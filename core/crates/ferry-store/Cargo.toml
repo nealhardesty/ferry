@@ -11,14 +11,21 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# SMB (ARCHITECTURE §7.3). Off by default: it brings in an SMB client and
+# its ciphers, which a build that does not need SMB should not pay for.
+smb = ["dep:smb2", "dep:zeroize", "tokio/net"]
+
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
 futures-core.workspace = true
 futures-util.workspace = true
 sha2.workspace = true
+smb2 = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 unicode-normalization.workspace = true
+zeroize = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rustix.workspace = true

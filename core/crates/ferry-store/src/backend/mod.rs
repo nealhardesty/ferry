@@ -3,6 +3,7 @@
 //! | Module | Store | Phase |
 //! |---|---|---|
 //! | [`sim`] | The simulated store the tests are built on (ARCHITECTURE §7.7) | 1 |
+//! | `smb` | SMB shares, behind the `smb` feature (ARCHITECTURE §7.3) | 1 |
 //! | [`device`] | Device folders (ARCHITECTURE §7.1) | 1 |
 //!
 //! # Adding a backend
@@ -28,3 +29,5 @@
 
 pub mod device;
 pub mod sim;
+#[cfg(feature = "smb")]
+pub mod smb;

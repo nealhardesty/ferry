@@ -57,6 +57,9 @@ zeroize = "1.9"
 # ferry-engine (SPEC §6.1): MD5 is what Drive and S3 supply as a content
 # hash; the engine hashes a device file with it to avoid a false conflict.
 md-5 = "0.11.0"
+# ferry-store's SMB backend (ARCHITECTURE §7.3): a pure-Rust SMB 2/3 client,
+# chosen over the `smb` crate by the phase 1 spike.
+smb2 = "0.44.0"
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"
