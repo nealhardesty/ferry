@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# make ios-build, ios-run, ios-test, ios-screenshot.
+#
+#   app.sh build        builds the app for a simulator; with DEVICE=generic,
+#                       for a device, unsigned (proves the device slice links)
+#   app.sh run          builds, boots the simulator, installs and launches
+#   app.sh test         unit tests and the interface smoke test
+#   app.sh screenshot   launches straight into a screen and saves a picture
+#
+# From the environment: DEVICE (a simulator's name, or "generic"),
+# CONFIG (debug|release), ONLY (one test target or Target/Class/test), SCREEN (settings|about|diagnostics), OUT (a path),
+# VERBOSE=1 for xcodebuild's full output.
+#
+# The project and the core's package must exist: the make targets see to it.
+set -euo pipefail
+# shellcheck source=scripts/ios/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+need_mac
+action="${1:-build}"
+DEVICE="${DEVICE:-}"
+case "${CONFIG:-debug}" in
+debug) configuration="Debug" ;;
+release) configuration="Release" ;;
+*) die "CONFIG must be debug or release" ;;
+esac
+
+[ -d "$PROJECT" ] || die "apple/Ferry.xcodeproj is missing. Run make ios-project."
+
+simulator() {
+    local line
+    line="$("$ROOT/scripts/ios/sim.sh" "$DEVICE")"
+    UDID="${line%%	*}"
+    SIM_NAME="${line#*	}"
+}
+
+app_path() {
+    echo "$DERIVED/Build/Products/$configuration-iphonesimulator/Ferry.app"
+}
+
+boot() {
+    xcrun simctl bootstatus "$UDID" -b >/dev/null
+}
+
+case "$action" in
+build)
+    if [ "$DEVICE" = "generic" ]; then
+        say "Building Ferry for a device, unsigned ($configuration)"
+        xcb -configuration "$configuration" -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO build
+        echo "Built $DERIVED/Build/Products/$configuration-iphoneos/Ferry.app (unsigned: it cannot be installed)"
+    else
+        simulator
+        say "Building Ferry for $SIM_NAME ($configuration)"
+        xcb -configuration "$configuration" -destination "platform=iOS Simulator,id=$UDID" build
+        echo "Built $(app_path)"
+    fi
+    ;;
+run)
+    simulator
+    say "Building Ferry for $SIM_NAME ($configuration)"
+    xcb -configuration "$configuration" -destination "platform=iOS Simulator,id=$UDID" build
+    say "Starting $SIM_NAME"
+    boot
+    if [ -z "${HEADLESS:-}" ]; then open -a Simulator --args -CurrentDeviceUDID "$UDID" || true; fi
+    xcrun simctl install "$UDID" "$(app_path)"
+    xcrun simctl launch "$UDID" "$FERRY_BUNDLE_ID"
+    echo "Ferry is running on $SIM_NAME."
+    ;;
+test)
+    simulator
+    say "Testing Ferry on $SIM_NAME"
+    result="$BUILD_DIR/test.xcresult"
+    rm -rf "$result"
+    only=""
+    if [ -n "${ONLY:-}" ]; then only="-only-testing:$ONLY"; fi
+    # shellcheck disable=SC2086  # $only is empty or one word
+    xcb -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
+        -resultBundlePath "$result" -parallel-testing-enabled NO $only test || {
+        "$ROOT/scripts/ios/test-failures.sh" "$result" || true
+        die "tests failed. Open ${result#"$ROOT"/} in Xcode for the details."
+    }
+    echo "Tests passed. Results: ${result#"$ROOT"/}"
+    ;;
+screenshot)
+    simulator
+    screen="${SCREEN:-about}"
+    out="${OUT:-$ROOT/dist/ios/screenshot-$screen.png}"
+    [ -d "$(app_path)" ] || die "the app is not built. Run make ios-build."
+    mkdir -p "$(dirname "$out")"
+    say "Taking a picture of $screen on $SIM_NAME"
+    boot
+    xcrun simctl install "$UDID" "$(app_path)"
+    xcrun simctl terminate "$UDID" "$FERRY_BUNDLE_ID" >/dev/null 2>&1 || true
+    xcrun simctl launch "$UDID" "$FERRY_BUNDLE_ID" -FerryOpen "$screen" >/dev/null
+    # Long enough for the launch animation and the sheet to settle.
+    sleep "${SETTLE:-6}"
+    xcrun simctl io "$UDID" screenshot "$out" >/dev/null
+    echo "Wrote $out"
+    ;;
+*)
+    die "usage: app.sh build|run|test|screenshot"
+    ;;
+esac

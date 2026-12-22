@@ -1,0 +1,63 @@
+import XCTest
+
+/// The smoke test: the app launches, the core starts, and the version the
+/// Rust core reports is on the About screen. If this passes, the whole stack
+/// is joined up: Rust, the bindings, the package, the project, the app.
+@MainActor
+final class SmokeTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    func testAboutShowsTheVersionFromTheCore() throws {
+        let app = XCUIApplication()
+        app.launch()
+
+        // The three places of SPEC §16.1 are there: a tab bar on iPhone, a
+        // sidebar or top bar on iPad.
+        for place in ["Browse", "Syncs", "Recents"] {
+            XCTAssertTrue(
+                app.descendants(matching: .any)[place].firstMatch.waitForExistence(timeout: 15),
+                "\(place) is missing")
+        }
+
+        app.buttons["root.settings"].firstMatch.tap()
+        app.descendants(matching: .any)["settings.about"].firstMatch.tap()
+
+        // The row reads as one element to VoiceOver: "Version, 0.2.0 (412) a1b2c3d".
+        let version = app.descendants(matching: .any)["about.version"].firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 10), "the version is not shown")
+        let text = version.label
+        let pattern = /\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)? \((\d+(\.\d+)?|dev)\) ([0-9a-f]{7}|unknown)$/
+        XCTAssertNotNil(try pattern.firstMatch(in: text), "not in the format of SPEC §24.1: \(text)")
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "About"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testTheSelfTestPassesInTheApp() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-FerryOpen", "diagnostics"]
+        app.launch()
+
+        let run = app.buttons["diagnostics.run"]
+        XCTAssertTrue(run.waitForExistence(timeout: 15), "Diagnostics did not open: \(app.debugDescription)")
+        run.tap()
+
+        // Every check ends as Passed, and the button comes back.
+        for check in ["runtime", "folders", "secrets", "platform-stores"] {
+            let row = app.descendants(matching: .any)["diagnostics.check.\(check)"].firstMatch
+            let passed = NSPredicate(format: "label CONTAINS[c] %@", "Passed")
+            expectation(for: passed, evaluatedWith: row)
+        }
+        waitForExpectations(timeout: 20)
+        XCTAssertTrue(run.waitForExistence(timeout: 10), "the run did not end")
+
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Diagnostics"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

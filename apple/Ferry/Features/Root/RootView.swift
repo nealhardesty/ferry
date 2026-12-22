@@ -1,0 +1,102 @@
+import FerryCore
+import SwiftUI
+
+/// The top of the app (SPEC §16.1): three places, as a tab bar on iPhone and
+/// a sidebar on iPad. The system decides which from the space it has.
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            switch model.coreState {
+            case .starting, .running:
+                TabView(selection: $model.place) {
+                    ForEach(Place.allCases) { place in
+                        Tab(value: place) {
+                            NavigationStack {
+                                content(for: place)
+                                    .navigationTitle(Text(place.title))
+                                    .toolbar { SettingsButton() }
+                            }
+                        } label: {
+                            Label {
+                                Text(place.title)
+                            } icon: {
+                                Image(systemName: place.symbol)
+                            }
+                        }
+                    }
+                }
+                .tabViewStyle(.sidebarAdaptable)
+            case .failed(let error):
+                CoreFailureView(error: error)
+            }
+        }
+        .sheet(isPresented: $model.showsSettings) {
+            SettingsView()
+        }
+    }
+
+    @ViewBuilder
+    private func content(for place: Place) -> some View {
+        switch place {
+        case .browse: BrowseHomeView()
+        case .syncs: SyncsView()
+        case .recents: RecentsView()
+        }
+    }
+}
+
+/// The way into Settings from every place.
+private struct SettingsButton: ToolbarContent {
+    @Environment(AppModel.self) private var model
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                model.showsSettings = true
+            } label: {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .accessibilityIdentifier("root.settings")
+        }
+    }
+}
+
+/// Shown instead of the app when the core cannot start (SPEC §16.4,
+/// "Error"): what failed, what to do next, and the code under Details.
+struct CoreFailureView: View {
+    @Environment(AppModel.self) private var model
+    let error: FerryError
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("Ferry could not start", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(error.headline)
+            Text(error.advice)
+            ErrorDetails(error: error)
+        } actions: {
+            Button("Try Again") {
+                Task { await model.start() }
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .accessibilityIdentifier("root.failure")
+    }
+}
+
+#Preview("Running") {
+    RootView().environment(AppModel(core: PreviewCore()))
+}
+
+#Preview("Core failed") {
+    CoreFailureView(
+        error: .Permission(
+            detail: ErrorDetail(
+                code: "core.folder.support", retryable: false,
+                path: "/var/mobile/Library/Application Support", message: "Operation not permitted"))
+    )
+    .environment(AppModel(core: PreviewCore()))
+}

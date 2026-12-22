@@ -4,7 +4,8 @@
 #   setup.sh core   the pinned Rust toolchain and the cargo tools the core
 #                   needs. This is what CI's Linux job runs.
 #   setup.sh all    the above, plus the iOS and Android Rust targets,
-#                   cargo-ndk and the linters.
+#                   cargo-ndk, the linters and, on a Mac, XcodeGen and
+#                   librsvg for the iOS app.
 #
 # It never installs Xcode, a JDK, the Android SDK or Docker, and never runs
 # anything with sudo: those are reported by make doctor for a person to do.
@@ -74,6 +75,12 @@ if [ "$mode" = "all" ]; then
     say "Linters"
     ensure shellcheck "shellcheck --version" shellcheck ""
     ensure actionlint "actionlint -version" actionlint ""
+    if [ "$(uname -s)" = "Darwin" ]; then
+        say "Tools for the iOS app"
+        # XcodeGen writes the Xcode project; librsvg renders the app icon.
+        ensure xcodegen "xcodegen --version" xcodegen ""
+        ensure rsvg-convert "rsvg-convert --version" librsvg ""
+    fi
 fi
 
 # ---- Generated files -------------------------------------------------------

@@ -90,6 +90,7 @@ version: ## Prints the version, build number and commit
 .PHONY: ci-plan
 ci-plan: ## Prints which parts of the tree exist, as key=value lines for CI to read
 	@echo "ios=$(if $(HAVE_IOS),true,false)"
+	@echo "ios_xcode=$(shell . $(SCRIPTS)/toolchain.env && echo $$IOS_CI_XCODE)"
 	@echo "android=$(if $(HAVE_ANDROID),true,false)"
 	@echo "scenarios=$(if $(wildcard $(CORE)/tests/scenarios),true,false)"
 	@echo "stores=$(if $(wildcard $(CORE)/tests/stores),true,false)"

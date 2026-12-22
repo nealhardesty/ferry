@@ -52,7 +52,9 @@ export FERRY_BUILD FERRY_COMMIT
 # The app projects arrive in later phases. Targets test these, never a phase
 # number, so nothing here needs editing when a project lands.
 
-HAVE_IOS     := $(wildcard $(APPLE)/Ferry.xcodeproj)
+# The iOS app is present when its XcodeGen spec is: Ferry.xcodeproj itself is
+# generated from it and is not in git (ARCHITECTURE §11.2).
+HAVE_IOS     := $(wildcard $(APPLE)/project.yml)
 HAVE_ANDROID := $(wildcard $(ANDROID)/settings.gradle.kts)
 HOST_OS      := $(shell uname -s)
 

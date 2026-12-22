@@ -1,0 +1,41 @@
+// Settings every target and both configurations share.
+//
+// The version comes from VERSION through `make version-sync` (SPEC §24).
+// The team ID comes from Signing.xcconfig, which is not in git (SPEC §25);
+// the "?" makes it optional, so a checkout with no team still builds for
+// the simulator.
+
+#include "Version.xcconfig"
+#include? "Signing.xcconfig"
+
+// iPhone and iPad, iOS and iPadOS 27.0 (D-14).
+SDKROOT = iphoneos
+IPHONEOS_DEPLOYMENT_TARGET = 27.0
+TARGETED_DEVICE_FAMILY = 1,2
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+
+// The core is built for Apple silicon only: aarch64-apple-ios and
+// aarch64-apple-ios-sim (ARCHITECTURE §11.1).
+ARCHS = arm64
+EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64
+
+// Swift 6, with complete concurrency checking and warnings as errors.
+SWIFT_VERSION = 6.0
+SWIFT_STRICT_CONCURRENCY = complete
+SWIFT_TREAT_WARNINGS_AS_ERRORS = YES
+GCC_TREAT_WARNINGS_AS_ERRORS = YES
+SWIFT_APPROACHABLE_CONCURRENCY = YES
+
+// Strings: every piece of text is in a string catalogue (SPEC §22.9).
+SWIFT_EMIT_LOC_STRINGS = YES
+LOCALIZATION_PREFERS_STRING_CATALOGS = YES
+STRING_CATALOG_GENERATE_SYMBOLS = NO
+
+// Signing. Automatic unless Signing.xcconfig or the command line says
+// otherwise. DEVELOPMENT_TEAM is deliberately not set here.
+CODE_SIGN_STYLE = Automatic
+
+ENABLE_USER_SCRIPT_SANDBOXING = YES
+ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES
