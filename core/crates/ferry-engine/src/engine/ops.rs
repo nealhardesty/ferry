@@ -12,7 +12,7 @@ use ferry_db::{
 };
 use ferry_store::{Ability, CancelToken, Entry, EntryKind, RelPath, Store, StoreExt};
 
-use super::apply::{Applier, PairStores, delete_from_trash};
+use super::apply::{Applier, PairStores, delete_from_trash, hash_file};
 use super::{Engine, RunOptions};
 use crate::error::{Error, Result};
 use crate::filter::{Filter, is_internal_name};
@@ -648,6 +648,7 @@ impl Engine {
         }
 
         let hub = hub?;
+        let cancel = CancelToken::new();
         let run = db.start_run(sync.id, RunTrigger::Manual, now)?;
         for pair in &chosen {
             let rows = rows_by_pair.remove(&pair.id).unwrap_or_default();
@@ -674,7 +675,34 @@ impl Engine {
                 // Confirmed by the snapshot and a fresh check of the hub.
                 let confirmed = ours.is_some_and(|o| unchanged(o, &row.hub, row.hash.as_ref()))
                     && unchanged(theirs, &row.target, row.hash.as_ref());
-                if !confirmed {
+                // This deletion has no trash behind it, so where the hub
+                // supplies a hash the target's bytes are checked against
+                // it: hashes compared where both have one, the target's
+                // copy read and hashed where only the hub has. The
+                // snapshot alone can be wrong about two files that were
+                // matched by size and time on a first run (SPEC §6.10).
+                let verified = match (confirmed, ours.and_then(|o| o.hash.as_ref())) {
+                    (false, _) => false,
+                    (true, None) => true,
+                    (true, Some(hub_hash)) => match &theirs.hash {
+                        Some(own) if own.algorithm == hub_hash.algorithm => {
+                            own.digest == hub_hash.digest
+                        }
+                        _ if theirs.size.unwrap_or(0) > inner.config.hash_limit => true,
+                        _ => {
+                            match hash_file(&target, &theirs.path, hub_hash.algorithm, &cancel)
+                                .await
+                            {
+                                Ok(Some(digest)) => digest.as_slice() == hub_hash.digest.as_ref(),
+                                // A hash of a kind the engine does not
+                                // compute: the details are all there is.
+                                Ok(None) => true,
+                                Err(_) => false,
+                            }
+                        }
+                    },
+                };
+                if !verified {
                     report.kept.push(theirs.path.as_str().to_owned());
                     continue;
                 }

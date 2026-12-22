@@ -5,17 +5,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ferry_db::{
-    Location, LocationKind, LocationMarker, MarkerKind, RunResult, Side, SnapshotEntry, SyncPair,
-    keys,
+    ItemAction, Location, LocationKind, LocationMarker, MarkerKind, NewTrashEntry, RunResult, Side,
+    SnapshotEntry, SyncPair, keys,
 };
-use ferry_store::{Ability, Entry, EntryKind, HashAlgorithm, RelPath, Store, StoreExt, Timestamp};
+use ferry_store::{
+    Ability, Entry, EntryKind, HashAlgorithm, Reason, RelPath, Store, StoreExt, Timestamp,
+};
 
-use super::apply::{delete_from_trash, hash_equals, hash_file};
+use super::apply::{delete_from_trash, hash_equals, hash_file, move_file, resume_move};
 use super::{Engine, PairReport, RunCtx, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::filter::{Filter, IGNORE_FILE, MARKER_FILE, is_temp_name};
-use crate::names::split_parent;
+use crate::names::{date_stamp, split_parent, trash_path};
 use crate::plan::{
     Compare, Excluded, Limits, PairInput, Plan, SideInput, key_of, pair_case_sensitive, plan_pair,
 };
@@ -405,7 +407,47 @@ impl Engine {
             let Ok(path) = RelPath::new(temp) else {
                 continue;
             };
+            if !is_temp_name(name) && item.action == ItemAction::Copy {
+                // A transfer written straight under the real name, on a
+                // store with neither atomic writes nor a rename, and cut
+                // short. A file there that is shorter than the one being
+                // sent is what the transfer left. It goes to trash, not
+                // to nothing: if it is not what it seems, it is not lost.
+                let cleared = match store.try_stat(&path).await {
+                    Ok(Some(entry))
+                        if entry.kind == EntryKind::File
+                            && entry.size.unwrap_or(0) < item.bytes =>
+                    {
+                        self.set_aside(ctx, pair, side, store, &entry).await
+                    }
+                    Ok(_) => true,
+                    Err(_) => false,
+                };
+                if cleared {
+                    db.clear_item_temp(item.id)?;
+                }
+                continue;
+            }
             if !is_temp_name(name) {
+                // Not a temporary file: the destination of a move on a
+                // store that cannot rename, cut short between its copy and
+                // its delete. Finish it.
+                let from = item.from_path.as_deref().and_then(|f| RelPath::new(f).ok());
+                let finished = match from {
+                    Some(from) => resume_move(
+                        store,
+                        &from,
+                        &path,
+                        self.inner.config.hash_limit,
+                        &ctx.options.cancel,
+                    )
+                    .await
+                    .is_ok(),
+                    None => true,
+                };
+                if finished {
+                    db.clear_item_temp(item.id)?;
+                }
                 continue;
             }
             match store.delete(&path).await {
@@ -416,6 +458,49 @@ impl Engine {
             }
         }
         Ok(())
+    }
+
+    /// Moves a file an interrupted transfer left under a real name into
+    /// its side's trash (or deletes it, where the sync keeps no trash).
+    async fn set_aside(
+        &self,
+        ctx: &RunCtx<'_>,
+        pair: &SyncPair,
+        side: Side,
+        store: &Arc<dyn Store>,
+        entry: &Entry,
+    ) -> bool {
+        if !ctx.sync.use_trash {
+            return store.delete(&entry.path).await.is_ok();
+        }
+        let now = self.inner.clock.now();
+        let date = date_stamp(ctx.started, self.inner.config.utc_offset_minutes);
+        for attempt in 1..=50 {
+            let Ok(to) = RelPath::new(trash_path(&date, entry.path.as_str(), attempt)) else {
+                return false;
+            };
+            match move_file(store, &entry.path, &to, &ctx.options.cancel).await {
+                Ok(_) => {
+                    let record = NewTrashEntry::file(
+                        side,
+                        entry.path.as_str(),
+                        to.as_str(),
+                        entry.size,
+                        now,
+                        ctx.sync.trash_days,
+                    );
+                    let _ = self.inner.db.record_trash(pair.id, &[record], ctx.run, now);
+                    return true;
+                }
+                Err(error)
+                    if matches!(
+                        error.reason(),
+                        Some(Reason::AlreadyExists | Reason::NotAFolder | Reason::IsAFolder)
+                    ) => {}
+                Err(_) => return false,
+            }
+        }
+        false
     }
 
     /// SPEC §6.6: temporary files older than 24 hours are removed at the

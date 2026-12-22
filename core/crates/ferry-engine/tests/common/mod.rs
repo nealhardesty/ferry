@@ -21,7 +21,149 @@ use ferry_db::{
 };
 use ferry_engine::{Clock, Engine, EngineConfig, RunOptions, RunReport, Stores};
 use ferry_store::backend::sim::SimStore;
-use ferry_store::{Abilities, Bytes, RelPath, Store};
+use ferry_store::{
+    Abilities, Body, ByteRange, ByteStream, Bytes, ChangeCursor, ChangePage, Entry, EntryStream,
+    ProbeReport, RelPath, Store, Timestamp, Usage, WriteOptions,
+};
+use std::sync::atomic::AtomicBool;
+use tokio::sync::Notify;
+
+/// Stops the world at a chosen store call: the app is killed there.
+///
+/// Every store of a world shares one gate. Armed with `n`, it lets `n`
+/// calls through; the next one never returns, and nor does any after it.
+/// The test then drops the run, which is what being killed is.
+#[derive(Debug, Default)]
+pub struct Gate {
+    armed: AtomicBool,
+    /// Whether the fatal call takes effect before the world stops.
+    after: AtomicBool,
+    left: AtomicI64,
+    dead: AtomicBool,
+    tripped: Notify,
+    calls: AtomicI64,
+}
+
+impl Gate {
+    pub fn arm(&self, calls: i64, after_effect: bool) {
+        self.left.store(calls, Ordering::SeqCst);
+        self.after.store(after_effect, Ordering::SeqCst);
+        self.dead.store(false, Ordering::SeqCst);
+        self.armed.store(true, Ordering::SeqCst);
+    }
+
+    pub fn disarm(&self) {
+        self.armed.store(false, Ordering::SeqCst);
+        self.dead.store(false, Ordering::SeqCst);
+    }
+
+    /// Calls seen since the world began.
+    pub fn calls(&self) -> i64 {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    /// Resolves when the world has stopped.
+    pub async fn tripped(&self) {
+        self.tripped.notified().await;
+    }
+
+    async fn check(&self, after: bool) {
+        if !self.armed.load(Ordering::SeqCst) {
+            return;
+        }
+        if !self.dead.load(Ordering::SeqCst) {
+            if self.after.load(Ordering::SeqCst) != after {
+                return;
+            }
+            if self.left.fetch_sub(1, Ordering::SeqCst) > 0 {
+                return;
+            }
+            self.dead.store(true, Ordering::SeqCst);
+            self.tripped.notify_one();
+        }
+        std::future::pending::<()>().await;
+    }
+
+    async fn before(&self) {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.check(false).await;
+    }
+
+    async fn after(&self) {
+        self.check(true).await;
+    }
+}
+
+/// A simulated store behind a [`Gate`].
+#[derive(Debug, Clone)]
+pub struct GatedStore {
+    pub inner: SimStore,
+    pub gate: Arc<Gate>,
+}
+
+macro_rules! gated {
+    ($self:ident, $call:expr) => {{
+        $self.gate.before().await;
+        let out = $call.await;
+        $self.gate.after().await;
+        out
+    }};
+}
+
+#[async_trait]
+impl Store for GatedStore {
+    fn abilities(&self) -> Abilities {
+        self.inner.abilities()
+    }
+    async fn list(&self, dir: &RelPath) -> ferry_store::Result<EntryStream> {
+        gated!(self, self.inner.list(dir))
+    }
+    async fn walk(&self, dir: &RelPath) -> ferry_store::Result<EntryStream> {
+        gated!(self, self.inner.walk(dir))
+    }
+    async fn stat(&self, path: &RelPath) -> ferry_store::Result<Entry> {
+        gated!(self, self.inner.stat(path))
+    }
+    async fn read(
+        &self,
+        path: &RelPath,
+        range: Option<ByteRange>,
+    ) -> ferry_store::Result<ByteStream> {
+        gated!(self, self.inner.read(path, range))
+    }
+    async fn write(
+        &self,
+        path: &RelPath,
+        body: Body,
+        options: WriteOptions,
+    ) -> ferry_store::Result<Entry> {
+        gated!(self, self.inner.write(path, body, options))
+    }
+    async fn create_dir(&self, path: &RelPath) -> ferry_store::Result<()> {
+        gated!(self, self.inner.create_dir(path))
+    }
+    async fn delete(&self, path: &RelPath) -> ferry_store::Result<()> {
+        gated!(self, self.inner.delete(path))
+    }
+    async fn rename(&self, from: &RelPath, to: &RelPath) -> ferry_store::Result<Entry> {
+        gated!(self, self.inner.rename(from, to))
+    }
+    async fn copy(&self, from: &RelPath, to: &RelPath) -> ferry_store::Result<Entry> {
+        gated!(self, self.inner.copy(from, to))
+    }
+    async fn set_modified(&self, path: &RelPath, time: Timestamp) -> ferry_store::Result<Entry> {
+        gated!(self, self.inner.set_modified(path, time))
+    }
+    async fn changes(&self, cursor: Option<&ChangeCursor>) -> ferry_store::Result<ChangePage> {
+        gated!(self, self.inner.changes(cursor))
+    }
+    async fn usage(&self) -> ferry_store::Result<Usage> {
+        gated!(self, self.inner.usage())
+    }
+    async fn probe(&self) -> ferry_store::Result<ProbeReport> {
+        gated!(self, self.inner.probe())
+    }
+}
 
 /// A clock that moves one millisecond each time it is read, and
 /// otherwise only when a test moves it.
@@ -89,6 +231,14 @@ pub struct Setup {
     pub filter: String,
 }
 
+fn engine_config(clock: &Arc<TestClock>) -> EngineConfig {
+    EngineConfig {
+        clock: clock.clone(),
+        retry_delays: vec![Duration::ZERO; 3],
+        ..EngineConfig::default()
+    }
+}
+
 impl Setup {
     pub fn new(mode: SyncMode) -> Self {
         Self {
@@ -149,6 +299,7 @@ pub struct World {
     pub target_locations: Vec<LocationId>,
     pub sync: SyncId,
     pub pairs: Vec<PairId>,
+    pub gate: Arc<Gate>,
 }
 
 pub fn p(path: &str) -> RelPath {
@@ -174,7 +325,14 @@ impl World {
         let hub_location = db
             .create_location(&LocationSpec::device("Hub", "/hub"), 1)
             .unwrap();
-        stores.add(hub_location.id, Arc::new(hub.clone()));
+        let gate = Arc::new(Gate::default());
+        let gated = |inner: &SimStore| -> Arc<dyn Store> {
+            Arc::new(GatedStore {
+                inner: inner.clone(),
+                gate: gate.clone(),
+            })
+        };
+        stores.add(hub_location.id, gated(&hub));
         let mut targets = Vec::new();
         let mut target_locations = Vec::new();
         for (i, abilities) in setup.targets.iter().enumerate() {
@@ -185,16 +343,11 @@ impl World {
                     1,
                 )
                 .unwrap();
-            stores.add(location.id, Arc::new(store.clone()));
+            stores.add(location.id, gated(&store));
             targets.push(store);
             target_locations.push(location.id);
         }
-        let config = EngineConfig {
-            clock: clock.clone(),
-            retry_delays: vec![Duration::ZERO; 3],
-            ..EngineConfig::default()
-        };
-        let engine = Engine::new(db.clone(), stores.clone(), config);
+        let engine = Engine::new(db.clone(), stores.clone(), engine_config(&clock));
         let mut spec = SyncSpec::new("Test", hub_location.id, setup.mode);
         spec.conflict_rule = setup.rule;
         spec.use_trash = setup.use_trash;
@@ -214,7 +367,25 @@ impl World {
             target_locations,
             sync: created.sync.id,
             pairs: created.pairs.iter().map(|pair| pair.id).collect(),
+            gate,
         }
+    }
+
+    /// The app starts again after being killed: a new engine over the same
+    /// database and the same stores, and crash recovery as at start-up.
+    pub fn restart(&mut self) {
+        self.gate.disarm();
+        self.engine = Engine::new(
+            self.db.clone(),
+            self.stores.clone(),
+            engine_config(&self.clock),
+        );
+        self.engine.recover().unwrap();
+    }
+
+    /// Sets the engine's clock.
+    pub fn set_clock(&self, millis: i64) {
+        self.clock.0.store(millis, Ordering::SeqCst);
     }
 
     pub fn target(&self) -> &SimStore {

@@ -437,7 +437,7 @@ impl<'a> Applier<'a> {
                 (ItemState::Skipped, Some("changed".to_owned()))
             }
             Err(Fail::Db(error)) => return Err(error),
-            Err(Fail::Store(error) | Fail::Trash(error))
+            Err(Fail::Store(error))
                 if matches!(error.kind(), ErrorKind::Conflict | ErrorKind::NotFound) =>
             {
                 // The file changed underneath (ARCHITECTURE §5.1).
@@ -682,7 +682,7 @@ impl<'a> Applier<'a> {
             // Step 6: the old file to trash, the new one into place.
             if let Some(old) = replaces {
                 match self.to_trash(to, dst_store, old).await {
-                    Ok(entry) => trashed = entry,
+                    Ok(entry) => self.note_trashed(entry)?,
                     Err(fail) => {
                         self.discard(id, dst_store, &temp).await;
                         return Err(fail);
@@ -698,16 +698,6 @@ impl<'a> Applier<'a> {
                 }
                 Err(error) => {
                     self.discard(id, dst_store, &temp).await;
-                    // The old file is already in trash. Say so, so that it
-                    // is listed there and expires with the rest.
-                    if let Some(entry) = trashed.take() {
-                        let _ = self.engine.db.record_trash(
-                            self.pair,
-                            &[entry],
-                            Some(self.run),
-                            self.now(),
-                        );
-                    }
                     return Err(error.into());
                 }
             }
@@ -734,12 +724,24 @@ impl<'a> Applier<'a> {
                             precondition = Precondition::Version(version);
                         }
                     } else {
-                        trashed = self.to_trash(to, dst_store, old).await?;
+                        let entry = self.to_trash(to, dst_store, old).await?;
+                        self.note_trashed(entry)?;
                         if can.has(Ability::WriteIfAbsent) {
                             precondition = Precondition::Absent;
                         }
                     }
                 }
+            }
+            // This store shows a file while it is being written, and has
+            // no rename to hide it behind. The journal keeps the path, so
+            // that if the run is killed mid-transfer the next one knows
+            // the short file there is its own leaving and not the user's
+            // (SPEC §6.13).
+            let partial_visible = !can.has(Ability::AtomicWrites);
+            if partial_visible {
+                self.engine
+                    .db
+                    .begin_item(id, Some(dest.as_str()), self.now())?;
             }
             match self
                 .transfer(id, src_store, &src, dst_store, dest, precondition)
@@ -751,12 +753,15 @@ impl<'a> Applier<'a> {
                         // The overwrite did not happen, so nothing was
                         // trashed after all.
                         let _ = dst_store.delete(&path).await;
-                    } else if !can.has(Ability::AtomicWrites)
-                        && !matches!(error.kind(), ErrorKind::Conflict)
-                    {
-                        // A partial file under the real name, where the
-                        // destination was empty before: remove it.
-                        let _ = dst_store.delete(dest).await;
+                    } else if partial_visible {
+                        if matches!(error.kind(), ErrorKind::Conflict) {
+                            // Something else is there, and it is not ours.
+                            let _ = self.engine.db.clear_item_temp(id);
+                        } else {
+                            // A partial file under the real name, where
+                            // the destination was empty before: remove it.
+                            self.discard(id, dst_store, dest).await;
+                        }
                     }
                     return Err(error.into());
                 }
@@ -784,6 +789,19 @@ impl<'a> Applier<'a> {
         let mut outcome = ItemOutcome::put(row).with_bytes(size);
         outcome.trash.extend(trashed);
         Ok(Done::Completed(Box::new(outcome)))
+    }
+
+    /// Records a file that has just moved to trash. This is said at once,
+    /// not with the item's completion: the file has moved whether or not
+    /// what follows succeeds, and it must be listed and expire like the
+    /// rest.
+    fn note_trashed(&self, entry: Option<NewTrashEntry>) -> Result<(), Fail> {
+        if let Some(entry) = entry {
+            self.engine
+                .db
+                .record_trash(self.pair, &[entry], Some(self.run), self.now())?;
+        }
+        Ok(())
     }
 
     /// Whether the destination is as the plan saw it: the file it is to
@@ -948,7 +966,7 @@ impl<'a> Applier<'a> {
                 .map_err(Fail::Trash)?;
             match move_file(store, &entry.path, &path, self.cancel).await {
                 Ok(_) => return Ok(Some(self.trash_record(side, entry, &path))),
-                Err(error) if error.reason() == Some(StoreReason::AlreadyExists) => {}
+                Err(error) if trash_name_taken(&error) => {}
                 Err(error) => return Err(Fail::Trash(error)),
             }
         }
@@ -973,7 +991,7 @@ impl<'a> Applier<'a> {
                     let record = self.trash_record(side, entry, &path);
                     return Ok((path, record));
                 }
-                Err(error) if error.reason() == Some(StoreReason::AlreadyExists) => {}
+                Err(error) if trash_name_taken(&error) => {}
                 Err(error) => return Err(Fail::Trash(error)),
             }
         }
@@ -1016,16 +1034,28 @@ impl<'a> Applier<'a> {
     ) -> Result<Done, Fail> {
         let store = self.stores.get(side);
         let now = self.now();
-        self.engine.db.begin_item(id, None, now)?;
+        // Where the store cannot rename, a move is a copy and a delete,
+        // and an interruption between the two leaves both. The journal
+        // keeps the destination, so the next run finishes the move
+        // instead of meeting a stray duplicate (SPEC §6.13).
+        let emulated = !store.abilities().has(Ability::Rename);
+        self.engine
+            .db
+            .begin_item(id, emulated.then(|| to.as_str()), now)?;
         match store.try_stat(&from.path).await? {
             Some(current) if still(from, &current) => {}
-            _ => return Ok(Done::Changed),
+            _ => {
+                let _ = self.engine.db.clear_item_temp(id);
+                return Ok(Done::Changed);
+            }
         }
         if store.try_stat(to).await?.is_some() {
+            let _ = self.engine.db.clear_item_temp(id);
             return Ok(Done::Changed);
         }
+        let limit = self.engine.config.hash_limit;
         let entry = if from.kind == EntryKind::Folder {
-            move_tree(store, &from.path, to, self.cancel).await?
+            move_tree(store, &from.path, to, limit, self.cancel).await?
         } else {
             move_file(store, &from.path, to, self.cancel).await?
         };
@@ -1047,6 +1077,17 @@ impl<'a> Applier<'a> {
         };
         Ok(Done::Completed(Box::new(outcome)))
     }
+}
+
+/// Whether a place in the trash is taken: by a file of the same name
+/// trashed earlier the same day, or by a file where a folder is wanted
+/// (a file `x` trashed, and now `x/y`), or the reverse. The next dated
+/// folder is tried.
+fn trash_name_taken(error: &ferry_store::Error) -> bool {
+    matches!(
+        error.reason(),
+        Some(StoreReason::AlreadyExists | StoreReason::NotAFolder | StoreReason::IsAFolder)
+    )
 }
 
 /// The journal's reason codes are static strings. Skip codes come from a
@@ -1127,17 +1168,116 @@ pub(crate) async fn move_file(
     Ok(entry)
 }
 
+/// Whether two files in one store hold the same bytes: by their hashes
+/// where the store supplies them, otherwise by reading both, up to
+/// `limit` bytes each. `false` whenever it cannot be shown.
+pub(crate) async fn same_bytes(
+    store: &Arc<dyn Store>,
+    a: &Entry,
+    b: &Entry,
+    limit: u64,
+    cancel: &CancelToken,
+) -> ferry_store::Result<bool> {
+    if a.kind != EntryKind::File || b.kind != EntryKind::File || a.size != b.size {
+        return Ok(false);
+    }
+    if let (Some(x), Some(y)) = (&a.hash, &b.hash)
+        && x.algorithm == y.algorithm
+    {
+        return Ok(x.digest == y.digest);
+    }
+    if a.size.unwrap_or(0) > limit {
+        return Ok(false);
+    }
+    let x = hash_file(store, &a.path, HashAlgorithm::Sha256, cancel).await?;
+    let y = hash_file(store, &b.path, HashAlgorithm::Sha256, cancel).await?;
+    Ok(x.is_some() && x == y)
+}
+
+/// Moves one file to a place that may already hold it: the second half of
+/// a move that was cut short between its copy and its delete. The source
+/// is deleted only when the destination is shown to hold the same bytes.
+async fn move_or_finish(
+    store: &Arc<dyn Store>,
+    source: &Entry,
+    to: &RelPath,
+    limit: u64,
+    cancel: &CancelToken,
+) -> ferry_store::Result<()> {
+    match store.try_stat(to).await? {
+        None => {
+            move_file(store, &source.path, to, cancel).await?;
+            Ok(())
+        }
+        Some(there) => {
+            if same_bytes(store, source, &there, limit, cancel).await? {
+                store.delete(&source.path).await
+            } else {
+                Err(ferry_store::Error::conflict("the destination exists")
+                    .with_reason(StoreReason::AlreadyExists)
+                    .with_path(to))
+            }
+        }
+    }
+}
+
+/// Finishes a move that an earlier run began on a store that cannot
+/// rename, and was cut short in (SPEC §6.13). Nothing is ever deleted
+/// that is not shown to exist, whole, at the destination; anything in
+/// doubt is left where it is for the planner to look at afresh.
+pub(crate) async fn resume_move(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+    limit: u64,
+    cancel: &CancelToken,
+) -> ferry_store::Result<()> {
+    let (Some(source), Some(dest)) = (store.try_stat(from).await?, store.try_stat(to).await?)
+    else {
+        // The move never began, or it finished.
+        return Ok(());
+    };
+    match (source.kind, dest.kind) {
+        (EntryKind::File, EntryKind::File) => {
+            if same_bytes(store, &source, &dest, limit, cancel).await? {
+                store.delete(from).await?;
+            }
+            Ok(())
+        }
+        (EntryKind::Folder, EntryKind::Folder) => {
+            match move_tree_by_file(store, from, to, limit, cancel).await {
+                Ok(_) => Ok(()),
+                // A file that differs at the destination: leave both.
+                Err(error) if error.reason() == Some(StoreReason::AlreadyExists) => Ok(()),
+                Err(error) => Err(error),
+            }
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Moves a folder and everything in it. A rename where the store has one;
 /// otherwise file by file, which can be repeated after an interruption.
 pub(crate) async fn move_tree(
     store: &Arc<dyn Store>,
     from: &RelPath,
     to: &RelPath,
+    limit: u64,
     cancel: &CancelToken,
 ) -> ferry_store::Result<Entry> {
     if store.abilities().has(Ability::Rename) {
         return store.rename(from, to).await;
     }
+    move_tree_by_file(store, from, to, limit, cancel).await
+}
+
+async fn move_tree_by_file(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+    limit: u64,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Entry> {
     let mut below = store.walk_all(from).await?;
     below.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
     store.create_dir(to).await?;
@@ -1149,9 +1289,7 @@ pub(crate) async fn move_tree(
         let dest = to.join_path(&rest);
         match entry.kind {
             EntryKind::Folder => store.create_dir(&dest).await?,
-            EntryKind::File => {
-                move_file(store, &entry.path, &dest, cancel).await?;
-            }
+            EntryKind::File => move_or_finish(store, entry, &dest, limit, cancel).await?,
             // Links and special files are not content; they stay.
             _ => {}
         }

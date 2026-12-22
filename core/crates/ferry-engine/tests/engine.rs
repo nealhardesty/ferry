@@ -1037,6 +1037,38 @@ async fn spec_6_15_an_excluded_folder_is_removed_only_where_it_matches_the_hub()
     assert_eq!(text(&w.hub, "big/one.bin").as_deref(), Some("one"));
 }
 
+#[tokio::test]
+async fn spec_6_15_removal_checks_the_bytes_where_the_hub_supplies_a_hash() {
+    // Two different files of one size, written at the same moment on two
+    // devices, on a target that supplies no hash: a first run matches
+    // them by size and time (SPEC §6.10). Removal has no trash behind it,
+    // so it reads the target's copy before deleting it.
+    let w = Setup::new(SyncMode::TwoWay)
+        .target(Abilities::all().without(Ability::ContentHash))
+        .build();
+    put(&w.hub, "big/a.bin", "the hub's bytes!");
+    put(w.target(), "big/a.bin", "the target's own");
+    put(&w.hub, "big/b.bin", "the same on both");
+    put(w.target(), "big/b.bin", "the same on both");
+    w.first_run().await;
+    assert_eq!(
+        text(w.target(), "big/a.bin").as_deref(),
+        Some("the target's own")
+    );
+    let report = w
+        .engine
+        .exclude(w.sync, None, "big", true, true)
+        .await
+        .unwrap();
+    assert_eq!(report.removed, 1);
+    assert_eq!(report.kept, vec!["big/a.bin".to_owned()]);
+    assert_eq!(
+        text(w.target(), "big/a.bin").as_deref(),
+        Some("the target's own")
+    );
+    assert_eq!(text(w.target(), "big/b.bin"), None);
+}
+
 // ---- SPEC §6.18: changing and resetting a sync ---------------------------------
 
 #[tokio::test]

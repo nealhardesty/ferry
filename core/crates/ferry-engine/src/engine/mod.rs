@@ -910,11 +910,9 @@ impl Engine {
                     NewRunItem::new(pair, item.key.clone(), item.journal_action(), item.side());
                 row.bytes = item.bytes();
                 row.detail = Some(item.reason.code().to_owned());
-                if let crate::plan::Action::Rename { from, moved, .. } = &item.action {
-                    row.from_path = Some(match moved {
-                        Some(moved) => moved.from_key.clone(),
-                        None => from.path.as_str().to_owned(),
-                    });
+                if let crate::plan::Action::Rename { from, .. } = &item.action {
+                    // The path as it is on the side being renamed.
+                    row.from_path = Some(from.path.as_str().to_owned());
                 }
                 row
             })
