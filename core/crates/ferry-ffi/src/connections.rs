@@ -191,8 +191,10 @@ pub struct DriveSettings {
 }
 
 /// A connection's settings, by kind.
+// As JSON: one object with one key, the kind (`{"smb": {…}}`). Each
+// variant's one field is named for its kind, so "untagged" writes that.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Enum)]
-#[serde(rename_all = "snake_case")]
+#[serde(untagged)]
 pub enum ConnectionSettings {
     /// An SMB server.
     Smb {

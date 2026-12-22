@@ -15,5 +15,26 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+# Every backend the store crate has. The command-line tool is not short of
+# space the way a phone is, so it builds them all unless told otherwise
+# (ARCHITECTURE §7.8). The API it calls is the same either way.
+default = ["smb", "s3"]
+smb = ["ferry-ffi/smb"]
+s3 = ["ferry-ffi/s3"]
+webdav = ["ferry-ffi/webdav"]
+drive = ["ferry-ffi/drive"]
+
 [dependencies]
+# The one crate of the workspace this tool may use (ARCHITECTURE §4): it is
+# a client of the API, exactly as the apps are.
 ferry-ffi = { path = "../ferry-ffi" }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zeroize = { workspace = true }
+# Turning the terminal's echo off for a password, without writing `unsafe`.
+rustix = { workspace = true, features = ["termios"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

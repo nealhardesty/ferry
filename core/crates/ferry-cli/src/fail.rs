@@ -1,0 +1,219 @@
+//! How a command fails: the exit status and what is said about it.
+//!
+//! The exit statuses are part of Ferry's public surface (SPEC §24.3):
+//! scripts branch on them.
+
+use std::path::Path;
+
+use ferry_ffi::{ErrorKind, FerryError};
+
+/// The command was not understood: a missing argument, an unknown flag.
+pub(crate) const EXIT_USAGE: u8 = 2;
+
+/// Why a command stopped.
+#[derive(Debug)]
+pub(crate) enum Failure {
+    /// The command line was wrong. Nothing was attempted.
+    Usage(String),
+    /// The core, a store or this machine refused.
+    Core(FerryError),
+    /// The command already printed what happened as its result (a failed
+    /// connection test's report); only the exit status is left to give.
+    Quiet(u8),
+}
+
+impl From<FerryError> for Failure {
+    fn from(error: FerryError) -> Self {
+        Self::Core(error)
+    }
+}
+
+impl Failure {
+    /// A mistake on the command line.
+    pub(crate) fn usage(text: impl Into<String>) -> Self {
+        Self::Usage(text.into())
+    }
+
+    /// A failure of this machine's file system, about `path`.
+    pub(crate) fn io(code: &str, path: &Path, error: &std::io::Error) -> Self {
+        Self::Core(FerryError::from_io(code, path, error))
+    }
+
+    /// A failure with a kind and a sentence.
+    pub(crate) fn new(kind: ErrorKind, code: &str, message: impl std::fmt::Display) -> Self {
+        Self::Core(FerryError::new(kind, code).with_message(message))
+    }
+
+    /// The process's exit status for this failure.
+    pub(crate) fn exit(&self) -> u8 {
+        match self {
+            Self::Usage(_) => EXIT_USAGE,
+            Self::Core(error) => exit_for(error.kind()),
+            Self::Quiet(status) => *status,
+        }
+    }
+
+    /// The stable code: `cli.usage`, or the core's.
+    pub(crate) fn code(&self) -> String {
+        match self {
+            Self::Usage(_) => "cli.usage".to_owned(),
+            Self::Core(error) => error.detail().code,
+            Self::Quiet(_) => String::new(),
+        }
+    }
+
+    /// What to tell a person, without the `ferry:` in front.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Usage(text) => text.clone(),
+            Self::Quiet(_) => String::new(),
+            Self::Core(error) => {
+                let detail = error.detail();
+                let mut text = match &detail.message {
+                    Some(message) => message.clone(),
+                    None => describe(error.kind()).to_owned(),
+                };
+                if let Some(path) = &detail.path
+                    && !text.contains(path.as_str())
+                {
+                    text = format!("{path}: {text}");
+                }
+                format!("{text} [{}]", detail.code)
+            }
+        }
+    }
+
+    /// What to try next, when there is something.
+    pub(crate) fn hint(&self) -> Option<&'static str> {
+        let code = self.code();
+        Some(match code.as_str() {
+            "cli.usage" => "Try 'ferry help'.",
+            "vault.locked" | "vault.password.needed" => {
+                "Give the password at the prompt, in FERRY_VAULT_PASSWORD, or on standard input \
+                 with --password-stdin. 'ferry vault unlock NAME --keep' stores it so later \
+                 commands do not ask."
+            }
+            "vault.unsupported" => {
+                "This vault is in a format Ferry does not read (SPEC §10.1). Open it with \
+                 Cryptomator and migrate it to format 8."
+            }
+            "cli.secrets.unchosen" => {
+                "Choose where secrets are kept: --secrets keychain (macOS), --secrets file \
+                 (a 0600 file in the data directory), or set FERRY_SECRETS."
+            }
+            "store.backend.not-built" => {
+                "This build of ferry leaves that kind of connection out. 'ferry doctor' lists \
+                 what was built."
+            }
+            _ => return None,
+        })
+    }
+}
+
+/// The exit status for each kind of error (SPEC §8).
+pub(crate) const fn exit_for(kind: ErrorKind) -> u8 {
+    match kind {
+        ErrorKind::Internal => 1,
+        ErrorKind::Auth => 3,
+        ErrorKind::Unreachable => 4,
+        ErrorKind::NotFound => 5,
+        ErrorKind::Permission => 6,
+        ErrorKind::Conflict => 7,
+        ErrorKind::Unsupported => 8,
+        ErrorKind::Corrupt => 9,
+        ErrorKind::Quota => 10,
+        ErrorKind::Locked => 11,
+        // What a shell reports for a command stopped by Ctrl-C.
+        ErrorKind::Cancelled => 130,
+    }
+}
+
+/// Every exit status and what it means, for `ferry help exit-codes`.
+pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
+    (0, "done"),
+    (1, "a bug in ferry, or a failure it has no better word for"),
+    (2, "the command line was wrong; nothing was attempted"),
+    (
+        3,
+        "wrong or missing credentials, a wrong vault password included",
+    ),
+    (4, "the server could not be reached"),
+    (5, "no such file, folder, location, connection or vault"),
+    (6, "the server or this machine refused permission"),
+    (
+        7,
+        "something is in the way: it already exists, or it is in use",
+    ),
+    (
+        8,
+        "this store, this vault format or this build cannot do that",
+    ),
+    (
+        9,
+        "damaged data: a vault that fails its checks, a short download",
+    ),
+    (10, "out of space or over quota"),
+    (11, "locked: a vault that needs its password"),
+    (130, "cancelled"),
+];
+
+const fn describe(kind: ErrorKind) -> &'static str {
+    match kind {
+        ErrorKind::Auth => "the credentials were refused",
+        ErrorKind::Unreachable => "it could not be reached",
+        ErrorKind::NotFound => "there is no such thing",
+        ErrorKind::Permission => "permission was refused",
+        ErrorKind::Conflict => "something is in the way",
+        ErrorKind::Unsupported => "that is not supported here",
+        ErrorKind::Corrupt => "the data is damaged",
+        ErrorKind::Quota => "there is no space left",
+        ErrorKind::Locked => "it is locked",
+        ErrorKind::Cancelled => "cancelled",
+        ErrorKind::Internal => "something went wrong inside ferry",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_kind_has_its_own_exit_status_and_the_table_lists_it() {
+        let kinds = [
+            ErrorKind::Internal,
+            ErrorKind::Auth,
+            ErrorKind::Unreachable,
+            ErrorKind::NotFound,
+            ErrorKind::Permission,
+            ErrorKind::Conflict,
+            ErrorKind::Unsupported,
+            ErrorKind::Corrupt,
+            ErrorKind::Quota,
+            ErrorKind::Locked,
+            ErrorKind::Cancelled,
+        ];
+        let mut seen = std::collections::BTreeSet::new();
+        for kind in kinds {
+            let status = exit_for(kind);
+            assert!(status != 0 && status != EXIT_USAGE);
+            assert!(seen.insert(status), "{kind:?} shares {status}");
+            assert!(EXIT_TABLE.iter().any(|(listed, _)| *listed == status));
+        }
+        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2);
+    }
+
+    #[test]
+    fn the_text_names_the_path_once_and_ends_with_the_code() {
+        let failure = Failure::Core(
+            FerryError::new(ErrorKind::NotFound, "store.not_found").with_path("a/b.txt"),
+        );
+        assert_eq!(
+            failure.text(),
+            "a/b.txt: there is no such thing [store.not_found]"
+        );
+        assert_eq!(failure.exit(), 5);
+        let usage = Failure::usage("missing <name>");
+        assert_eq!((usage.exit(), usage.code().as_str()), (2, "cli.usage"));
+        assert!(usage.hint().is_some());
+    }
+}
