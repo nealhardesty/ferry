@@ -54,6 +54,9 @@ sha1 = "0.11.0"
 sha2 = "0.11.3"
 subtle = "2.6"
 zeroize = "1.9"
+# ferry-engine (SPEC §6.1): MD5 is what Drive and S3 supply as a content
+# hash; the engine hashes a device file with it to avoid a false conflict.
+md-5 = "0.11.0"
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"
