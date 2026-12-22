@@ -23,6 +23,10 @@ This folder holds what sits beside them.
 
 Ferry carries its own handbook: short pages bundled with the app and published here, from one source (SPEC §22.5). It starts in phase 2. The pages will live in `docs/handbook/`.
 
+## Design
+
+[`design/`](design/README.md) holds the app icon's master artwork and its colours. `make icon` renders it.
+
 ## Handoffs
 
 [`handoff/`](handoff/) holds a short note from whoever last worked on each area: what exists, how to run and test it, what is unfinished, what surprised them. AGENTS.md describes the form.
