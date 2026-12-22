@@ -78,6 +78,15 @@ quick-xml = { version = "0.42.0", default-features = false }
 # backend, so nothing here links C and no other codec comes along.
 zip = { version = "9.2", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# ferry-serve (SPEC §9.5, §12): the loopback player speaks HTTP/1.1 through
+# hyper directly. These are the versions reqwest already brings in, so the
+# core still carries one HTTP stack; no router framework is needed for the
+# handful of fixed address prefixes in SPEC §12.2.
+http = "1.6"
+http-body = "1.1"
+httpdate = "1.0.4"
+hyper = { version = "1.13", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"

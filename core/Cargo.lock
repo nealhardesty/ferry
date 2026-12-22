@@ -849,8 +849,23 @@ dependencies = [
 name = "ferry-serve"
 version = "0.1.0-alpha.0"
 dependencies = [
+ "bytes",
+ "data-encoding",
  "ferry-db",
  "ferry-store",
+ "futures-core",
+ "futures-util",
+ "getrandom 0.4.4",
+ "http",
+ "http-body",
+ "httpdate",
+ "hyper",
+ "hyper-util",
+ "proptest",
+ "sha2",
+ "subtle",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]
