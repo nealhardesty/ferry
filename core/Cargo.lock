@@ -812,10 +812,14 @@ dependencies = [
  "ferry-serve",
  "ferry-store",
  "ferry-vault",
+ "futures-util",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
  "tokio-util",
  "uniffi",
+ "zeroize",
 ]
 
 [[package]]

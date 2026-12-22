@@ -8,7 +8,7 @@ use std::fmt;
 /// short commit, as in `0.3.0-beta.2 (412) a1b2c3d`. The apps show
 /// [`BuildInfo::summary`] and never assemble the line themselves, so both
 /// platforms and the command-line tool always agree.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct BuildInfo {
     /// The full semantic version, from the `VERSION` file.
     pub version: String,

@@ -33,6 +33,15 @@ print_stderr = "warn"
 # Builds the binding generators (src/bin/). Host only; `make bindings-swift`
 # turns it on. The library the apps link never carries it.
 bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+# One switch per network backend of `ferry-store` (ARCHITECTURE §7). The
+# exported API is the same whichever are on: a connection whose backend was
+# not built answers `Unsupported`, code `store.backend.not-built`, and
+# `Core::backends` says which are present. The command-line tool turns on
+# the ones that are finished.
+smb = ["ferry-store/smb"]
+s3 = ["ferry-store/s3"]
+webdav = ["ferry-store/webdav"]
+drive = ["ferry-store/drive"]
 
 [[bin]]
 name = "uniffi-bindgen"
@@ -56,9 +65,13 @@ ferry-git = { path = "../ferry-git" }
 ferry-serve = { path = "../ferry-serve" }
 
 async-trait.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
 tokio-util = { workspace = true, features = ["rt"] }
 uniffi.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

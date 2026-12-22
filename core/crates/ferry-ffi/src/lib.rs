@@ -49,33 +49,61 @@
 // Tests may unwrap; code a user can reach may not (SPEC §22.4).
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod abilities;
+mod accounts;
+mod backends;
 mod build_info;
+mod connections;
+mod convert;
 mod core;
 mod diagnostics;
 mod error;
 pub mod events;
+mod files;
 pub mod job;
+mod locations;
+mod registry;
 pub mod runtime;
 pub mod services;
+mod settings;
+mod vaults;
 
+pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
+pub use crate::accounts::{AccountDraft, AccountKind, AccountRecord, AccountState};
+pub use crate::backends::BackendInfo;
 pub use crate::build_info::{BuildInfo, build_info};
-pub use crate::core::{Core, CoreConfig, DeviceEnvironment, NetworkKind};
+pub use crate::connections::{
+    ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
+    ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ShareInfo,
+    SmbSettings, SmbSignIn, WebDavSettings,
+};
+pub use crate::core::{Core, CoreConfig, DeviceEnvironment, NetworkKind, StartReport, Tuning};
 pub use crate::diagnostics::{
-    SelfTestCheck, SelfTestOptions, SelfTestReport, SelfTestRun, SelfTestStep,
+    DatabaseReport, SelfTestCheck, SelfTestOptions, SelfTestReport, SelfTestRun, SelfTestStep,
+    TableRows,
 };
 pub use crate::error::{ErrorDetail, ErrorKind, FerryError};
-pub use crate::events::{Event, EventListener, EventSubscription};
-pub use crate::services::{PlatformEntry, PlatformStore, SecretStore, Services};
+pub use crate::events::{Definition, Event, EventListener, EventSubscription};
+pub use crate::files::{
+    EntryKind, EntryPage, FileEntry, FileJob, FileProgress, FileReport, ListRequest, SMALL_LIMIT,
+    SkippedEntry, SortKey,
+};
+pub use crate::locations::{
+    LocationDraft, LocationKind, LocationRecord, LocationUse, ProbeFinding, ProbeLine, ProbeRun,
+    ProbeSummary, StorageUsage,
+};
+pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
+pub use crate::settings::SettingRecord;
+pub use crate::vaults::{
+    LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,
+    VaultNotice, VaultRecord, VaultSettings, VaultStatus, vault_notices,
+};
 
-// The crates below are the core. They are named here so the dependency
-// graph in ARCHITECTURE §4 is real from the first commit, before any of
-// them has an API this crate calls.
-use ferry_db as _;
+// The crates below are the core. Those not yet called from here are named
+// so the dependency graph in ARCHITECTURE §4 stays real.
 use ferry_engine as _;
 use ferry_git as _;
 use ferry_ops as _;
 use ferry_serve as _;
-use ferry_store as _;
-use ferry_vault as _;
 
 uniffi::setup_scaffolding!();

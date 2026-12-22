@@ -5,15 +5,23 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::convert::{joined, now_ms};
 use crate::diagnostics::{self, SelfTestOptions, SelfTestRun};
 use crate::error::{ErrorKind, FerryError};
 use crate::events::{Bus, Event, EventListener, EventSubscription};
+use crate::files::Listings;
+use crate::registry::Registry;
 use crate::runtime;
 use crate::services::Services;
+use crate::vaults::{self, LockReason};
+
+/// The database's file name inside the support folder (ARCHITECTURE §8).
+pub(crate) const DATABASE_FILE: &str = "ferry.db";
 
 /// The app's own folders (ARCHITECTURE §10.1), as absolute paths. The core
 /// creates any that do not exist yet.
@@ -84,12 +92,58 @@ pub struct DeviceEnvironment {
     pub free_space_bytes: Option<u64>,
 }
 
+/// What starting the core found and did (ARCHITECTURE §8): the database
+/// opened or made, migrated, and tidied after whatever ended the last
+/// process.
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, uniffi::Record)]
+pub struct StartReport {
+    /// Whether the database was made by this start.
+    pub database_created: bool,
+    /// The schema number found in the file: 0 for a new one.
+    pub schema_before: u32,
+    /// The schema number now.
+    pub schema_now: u32,
+    /// The copies of the database taken before migrations, oldest first.
+    pub migration_backups: Vec<String>,
+    /// Sync runs that were still open, now ended as failed with the code
+    /// `interrupted`. The next run of each simply plans again (SPEC §7).
+    pub interrupted_runs: u32,
+    /// Manual transfers that were running, now marked interrupted.
+    pub interrupted_transfers: u32,
+    /// Rows removed by retention (ARCHITECTURE §8).
+    pub pruned_rows: u64,
+}
+
+/// Knobs that are not settings: how often the core looks for idle vaults.
+/// The apps never set these; tests do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tuning {
+    /// How often unlocked vaults are checked for having sat idle
+    /// (SPEC §10.5).
+    pub vault_idle_check: Duration,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            vault_idle_check: Duration::from_secs(5),
+        }
+    }
+}
+
 /// What a running core holds. Shared with the tasks it starts.
 #[derive(Debug)]
 pub(crate) struct Shared {
     pub(crate) config: CoreConfig,
     pub(crate) services: Services,
     pub(crate) bus: Bus,
+    /// The database (ARCHITECTURE §8). Cloned freely; calls block briefly.
+    pub(crate) db: ferry_db::Db,
+    /// Live stores and unlocked vaults, by location.
+    pub(crate) registry: Registry,
+    /// Folder listings kept for a moment, so paging does not list twice.
+    pub(crate) listings: Listings,
+    pub(crate) start: StartReport,
     /// Cancelled when the core stops; every job's token is its child.
     pub(crate) root: CancellationToken,
     /// Every task the core starts, so stopping can wait for them.
@@ -114,7 +168,104 @@ impl Shared {
 /// The running core. The app starts one at launch and keeps it.
 #[derive(Debug, uniffi::Object)]
 pub struct Core {
-    shared: Arc<Shared>,
+    pub(crate) shared: Arc<Shared>,
+}
+
+impl Drop for Core {
+    /// A core that is dropped without [`stop`](Core::stop) still winds its
+    /// tasks down and drops every vault's keys.
+    fn drop(&mut self) {
+        self.shared.root.cancel();
+        self.shared.registry.lock_all();
+    }
+}
+
+impl Core {
+    /// As [`start`](Self::start), with the knobs tests need.
+    ///
+    /// # Errors
+    ///
+    /// As [`start`](Self::start).
+    pub async fn start_with(
+        config: CoreConfig,
+        services: Services,
+        tuning: Tuning,
+    ) -> Result<Arc<Self>, FerryError> {
+        runtime::run(async move {
+            let folders: Vec<(&'static str, PathBuf)> = config
+                .folders()
+                .into_iter()
+                .map(|(name, path)| (name, path.to_owned()))
+                .collect();
+            let database = Path::new(&config.support_dir).join(DATABASE_FILE);
+            let opened = tokio::task::spawn_blocking(move || {
+                folders
+                    .iter()
+                    .try_for_each(|(name, path)| prepare_folder(name, path))?;
+                open_database(&database)
+            })
+            .await;
+            let (db, start) = joined(opened)?;
+            let shared = Arc::new(Shared {
+                config,
+                services,
+                bus: Bus::new(),
+                db,
+                registry: Registry::default(),
+                listings: Listings::default(),
+                start,
+                root: CancellationToken::new(),
+                tasks: TaskTracker::new(),
+                environment: Mutex::new(DeviceEnvironment::default()),
+                app_locked: AtomicBool::new(false),
+            });
+            vaults::spawn_idle_watch(&shared, tuning.vault_idle_check)?;
+            Ok(Arc::new(Self { shared }))
+        })
+        .await
+    }
+
+    /// The database, for the crates of the core that the command-line
+    /// tool's tests look into. Not part of the boundary.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn database(&self) -> &ferry_db::Db {
+        &self.shared.db
+    }
+}
+
+/// Opens the database, migrating it if need be, and tidies up after
+/// whatever ended the last process (ARCHITECTURE §8).
+fn open_database(path: &Path) -> Result<(ferry_db::Db, StartReport), FerryError> {
+    let db = ferry_db::Db::open(path)?;
+    let now = now_ms();
+    let opened = db.open_report().clone();
+    // A run still open belongs to a process that is gone: end it, so the
+    // next run plans again from the snapshot (SPEC §6.6, promise P4).
+    let interrupted_runs = db.close_interrupted_runs(now)?.len();
+    let interrupted_transfers = db.interrupt_running_transfers()?;
+    let pruned = db.prune(now)?;
+    let pruned_rows = pruned.run_items
+        + pruned.runs
+        + pruned.conflicts
+        + pruned.listings
+        + pruned.server_log_rows
+        + pruned.recents
+        + pruned.transfers;
+    let report = StartReport {
+        database_created: opened.created,
+        schema_before: opened.schema_before,
+        schema_now: opened.schema_now,
+        migration_backups: opened
+            .backups
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        interrupted_runs: u32::try_from(interrupted_runs).unwrap_or(u32::MAX),
+        interrupted_transfers: u32::try_from(interrupted_transfers).unwrap_or(u32::MAX),
+        pruned_rows,
+    };
+    Ok((db, report))
 }
 
 #[uniffi::export]
@@ -122,47 +273,26 @@ impl Core {
     /// Starts the core with the app's folders and services.
     ///
     /// Creates the folders that do not exist and checks each is a
-    /// directory. The database and the log are opened here as they arrive.
+    /// directory. Opens the database, `ferry.db` in the support folder,
+    /// migrating it when this build is newer; ends the runs and transfers
+    /// that the last process left open; applies retention
+    /// (ARCHITECTURE §8). [`start_report`](Self::start_report) says what
+    /// was found.
     ///
     /// # Errors
     ///
     /// `Permission`, `Quota` or `NotFound` with the folder's path when a
-    /// folder cannot be created; `Internal` for a path that is not absolute.
+    /// folder cannot be created; `Internal` for a path that is not
+    /// absolute; `Unsupported`, code `db.schema.too-new`, for a database
+    /// written by a newer build, which is left untouched.
     #[uniffi::constructor]
     pub async fn start(config: CoreConfig, services: Services) -> Result<Arc<Self>, FerryError> {
-        runtime::run(async move {
-            let folders: Vec<(&'static str, PathBuf)> = config
-                .folders()
-                .into_iter()
-                .map(|(name, path)| (name, path.to_owned()))
-                .collect();
-            let prepared = tokio::task::spawn_blocking(move || {
-                folders
-                    .iter()
-                    .try_for_each(|(name, path)| prepare_folder(name, path))
-            })
-            .await;
-            match prepared {
-                Ok(result) => result?,
-                Err(error) => return Err(FerryError::internal("core.task.panicked", error)),
-            }
-            Ok(Arc::new(Self {
-                shared: Arc::new(Shared {
-                    config,
-                    services,
-                    bus: Bus::new(),
-                    root: CancellationToken::new(),
-                    tasks: TaskTracker::new(),
-                    environment: Mutex::new(DeviceEnvironment::default()),
-                    app_locked: AtomicBool::new(false),
-                }),
-            }))
-        })
-        .await
+        Self::start_with(config, services, Tuning::default()).await
     }
 
     /// Stops the core: cancels every run, waits for each to wind down
-    /// cleanly, tells listeners with [`Event::Stopped`] and ends the stream.
+    /// cleanly, locks every vault and drops every live connection, tells
+    /// listeners with [`Event::Stopped`] and ends the stream.
     /// Safe to call more than once. Calls made afterwards fail with
     /// `Internal`, code `core.stopped`.
     pub async fn stop(&self) {
@@ -170,9 +300,19 @@ impl Core {
         // The result is `()` either way; stopping cannot usefully fail.
         let _ = runtime::run(async move {
             shared.root.cancel();
+            // Keys go first: a transfer still winding down ends at its
+            // next chunk with `Locked` or `Cancelled`, never with a key.
+            for vault_id in shared.registry.lock_all() {
+                shared.bus.emit(Event::VaultLocked {
+                    vault_id,
+                    reason: LockReason::Stopped,
+                });
+            }
+            shared.listings.clear();
             shared.bus.close();
             shared.tasks.close();
             shared.tasks.wait().await;
+            shared.registry.clear();
             Ok(())
         })
         .await;
@@ -188,6 +328,13 @@ impl Core {
     #[must_use]
     pub fn config(&self) -> CoreConfig {
         self.shared.config.clone()
+    }
+
+    /// What starting found: the database made or migrated, and what the
+    /// last process left unfinished.
+    #[must_use]
+    pub fn start_report(&self) -> StartReport {
+        self.shared.start.clone()
     }
 
     /// Subscribes to the event stream. The app does this once, at launch,
@@ -239,9 +386,21 @@ impl Core {
     }
 
     /// Tells the core the app lock was applied or lifted (SPEC §14.3).
+    /// Applying it locks every vault at once (SPEC §10.5); a vault whose
+    /// password is kept for unattended runs unlocks itself again when a
+    /// background run next needs it.
     pub fn report_app_lock(&self, locked: bool) {
         if self.shared.app_locked.swap(locked, Ordering::SeqCst) != locked {
             self.shared.bus.emit(Event::AppLockChanged { locked });
+            if locked {
+                self.shared.listings.clear();
+                for vault_id in self.shared.registry.lock_all() {
+                    self.shared.bus.emit(Event::VaultLocked {
+                        vault_id,
+                        reason: LockReason::AppLock,
+                    });
+                }
+            }
         }
     }
 
@@ -301,6 +460,34 @@ pub(crate) mod testing {
             temp_dir: sub("tmp"),
         };
         (config, dir)
+    }
+
+    /// A started core in a fresh temporary directory, with services that
+    /// keep everything in memory and a quick idle check.
+    pub(crate) fn started() -> (Arc<Core>, tempfile::TempDir) {
+        let (config, dir) = config();
+        let tuning = Tuning {
+            vault_idle_check: Duration::from_millis(50),
+        };
+        let core = runtime::block_on(Core::start_with(config, Services::in_memory(), tuning))
+            .expect("the core starts");
+        (core, dir)
+    }
+
+    /// A draft for a device folder.
+    pub(crate) fn device_draft(
+        name: &str,
+        folder: &Path,
+        create: bool,
+    ) -> crate::locations::LocationDraft {
+        crate::locations::LocationDraft {
+            name: name.to_owned(),
+            connection_id: None,
+            path: folder.to_string_lossy().into_owned(),
+            bookmark: None,
+            create_folder: create,
+            probe: true,
+        }
     }
 }
 

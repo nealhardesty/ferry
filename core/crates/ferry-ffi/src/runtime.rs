@@ -48,7 +48,10 @@ pub fn handle() -> Result<&'static Runtime, FerryError> {
                 .worker_threads(workers())
                 .max_blocking_threads(MAX_BLOCKING)
                 .thread_name("ferry-core")
-                .enable_time()
+                // Time always; the network driver whenever a backend that
+                // needs one was built in. `enable_time` alone leaves SMB
+                // and S3 panicking on their first socket (SPEC §27).
+                .enable_all()
                 .build()
                 .map_err(|error| error.to_string())
         })

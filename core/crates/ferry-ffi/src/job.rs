@@ -182,6 +182,69 @@ impl<T: Clone + Send + Sync + 'static> Job<T> {
     }
 }
 
+/// Declares the handle of one kind of run: an object with `id()`,
+/// `cancel()`, `is_cancelled()`, `is_finished()` and an async `wait()` that
+/// returns the run's report (ARCHITECTURE §9.6, "A cancellable run").
+///
+/// UniFFI has no generics, so each kind of run needs its own type; this
+/// writes it. The report is named by identifier, not by path, because the
+/// export macro reads the tokens.
+macro_rules! job_handle {
+    ($(#[$meta:meta])* $name:ident => $report:ident) => {
+        $(#[$meta])*
+        #[derive(Debug, uniffi::Object)]
+        pub struct $name {
+            job: $crate::job::Job<$report>,
+        }
+
+        impl $name {
+            pub(crate) fn new(job: $crate::job::Job<$report>) -> std::sync::Arc<Self> {
+                std::sync::Arc::new(Self { job })
+            }
+        }
+
+        #[uniffi::export]
+        impl $name {
+            /// The run's number, unique within the process. Events about
+            /// the run carry it.
+            #[must_use]
+            pub fn id(&self) -> u64 {
+                self.job.id()
+            }
+
+            /// Asks the run to stop. It stops at its next check: between
+            /// files, and between chunks inside a transfer.
+            pub fn cancel(&self) {
+                self.job.cancel();
+            }
+
+            /// Whether the run was asked to stop, or the core stopped.
+            #[must_use]
+            pub fn is_cancelled(&self) -> bool {
+                self.job.is_cancelled()
+            }
+
+            /// Whether the run has ended, either way.
+            #[must_use]
+            pub fn is_finished(&self) -> bool {
+                self.job.is_finished()
+            }
+
+            /// Waits for the run to end and returns its report. May be
+            /// called any number of times.
+            ///
+            /// # Errors
+            ///
+            /// `Cancelled` when the run was cancelled; otherwise whatever
+            /// stopped it.
+            pub async fn wait(&self) -> Result<$report, $crate::error::FerryError> {
+                self.job.wait().await
+            }
+        }
+    };
+}
+pub(crate) use job_handle;
+
 #[cfg(test)]
 mod tests {
     use super::*;

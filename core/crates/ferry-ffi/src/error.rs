@@ -9,7 +9,8 @@
 use std::fmt;
 
 /// The kinds of failure, as a plain value for tables and `switch`es.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum ErrorKind {
     /// Credentials rejected or expired.
     Auth,
@@ -52,7 +53,7 @@ impl ErrorKind {
 }
 
 /// What every [`FerryError`] carries beside its kind.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct ErrorDetail {
     /// A stable, dotted code such as `core.folder.unwritable`. Shown under
     /// Details and written to the log. Never translated, never reworded.
@@ -284,6 +285,24 @@ impl fmt::Display for FerryError {
 }
 
 impl std::error::Error for FerryError {}
+
+impl serde::Serialize for FerryError {
+    /// As one flat object: `kind`, `code`, `retryable`, `waiting`, `path`,
+    /// `message`. This is the form the command-line tool prints with
+    /// `--json`, and it is part of the public surface (SPEC §24.3).
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let detail = self.detail();
+        let mut out = serializer.serialize_struct("FerryError", 6)?;
+        out.serialize_field("kind", &self.kind())?;
+        out.serialize_field("code", &detail.code)?;
+        out.serialize_field("retryable", &detail.retryable)?;
+        out.serialize_field("waiting", &self.is_waiting())?;
+        out.serialize_field("path", &detail.path)?;
+        out.serialize_field("message", &detail.message)?;
+        out.end()
+    }
+}
 
 /// What UniFFI hands back when a service written in Swift or Kotlin fails
 /// in a way its signature does not declare: it threw something that is not

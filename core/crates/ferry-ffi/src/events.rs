@@ -18,10 +18,28 @@ use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::connections::ConnectionState;
 use crate::core::DeviceEnvironment;
 use crate::diagnostics::SelfTestStep;
 use crate::error::FerryError;
+use crate::files::FileProgress;
 use crate::runtime;
+use crate::vaults::LockReason;
+
+/// A list of things the user defines. Named in
+/// [`Event::DefinitionsChanged`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Definition {
+    /// Signed-in accounts.
+    Accounts,
+    /// Servers and buckets.
+    Connections,
+    /// Root folders.
+    Locations,
+    /// Vaults.
+    Vaults,
+}
 
 /// How many undelivered events are kept for a slow listener.
 const BACKLOG: usize = 512;
@@ -54,6 +72,45 @@ pub enum Event {
         done: u32,
         /// How many checks the run has.
         total: u32,
+    },
+    /// An account, connection, location or vault was added, changed or
+    /// removed: read that list again.
+    DefinitionsChanged {
+        /// Which list.
+        what: Definition,
+    },
+    /// What is known about reaching a connection changed
+    /// (SPEC §16.3: unreachable is waiting, not failed).
+    ConnectionStateChanged {
+        /// The connection.
+        connection_id: i64,
+        /// What is now known.
+        state: ConnectionState,
+    },
+    /// A setting was changed or reset.
+    SettingChanged {
+        /// The setting's key, such as `security.vault_lock_after_secs`.
+        key: String,
+    },
+    /// A vault was unlocked. Its location answers again.
+    VaultUnlocked {
+        /// The vault.
+        vault_id: i64,
+    },
+    /// A vault was locked and its keys dropped (SPEC §10.5). Its location
+    /// answers `Locked` until it is unlocked again.
+    VaultLocked {
+        /// The vault.
+        vault_id: i64,
+        /// Why.
+        reason: LockReason,
+    },
+    /// A file job moved on: a download, an upload, a delete.
+    FileProgress {
+        /// The job this belongs to: its handle's `id()`.
+        job: u64,
+        /// How far it has got.
+        progress: FileProgress,
     },
     /// The listener fell behind and this many events were dropped. Read the
     /// current state again.

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::build_info::BuildInfo;
-use crate::core::Shared;
+use crate::core::{Core, Shared};
 use crate::error::FerryError;
 use crate::events::Event;
 use crate::job::{Job, JobContext};
@@ -28,7 +28,8 @@ pub struct SelfTestOptions {
 }
 
 /// One thing the self-test checks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum SelfTestCheck {
     /// The runtime's worker threads and its timer.
     Runtime,
@@ -50,7 +51,7 @@ impl SelfTestCheck {
 }
 
 /// The result of one check.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SelfTestStep {
     /// What was checked.
     pub check: SelfTestCheck,
@@ -64,7 +65,7 @@ pub struct SelfTestStep {
 }
 
 /// The result of a whole self-test.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 pub struct SelfTestReport {
     /// The build that was tested.
     pub build: BuildInfo,
@@ -284,6 +285,92 @@ async fn check_stores(core: &Shared) -> Result<Option<String>, FerryError> {
     Ok(Some(notes.join(", ")))
 }
 
+/// How many rows a table holds.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+pub struct TableRows {
+    /// The table.
+    pub name: String,
+    /// Its rows.
+    pub rows: u64,
+}
+
+/// The database's size, shape and health, for Diagnostics
+/// (ARCHITECTURE §9.2, "Diagnostics": database statistics).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+pub struct DatabaseReport {
+    /// Where the file is.
+    pub path: Option<String>,
+    /// The schema number. Not the app version (SPEC §24.3).
+    pub schema_version: u32,
+    /// The SQLite compiled into this build.
+    pub sqlite_version: String,
+    /// `wal` on a file.
+    pub journal_mode: String,
+    /// The main file on disk, in bytes.
+    pub file_bytes: u64,
+    /// The write-ahead log on disk, in bytes.
+    pub wal_bytes: u64,
+    /// Bytes a vacuum would give back.
+    pub reclaimable_bytes: u64,
+    /// Every table and its rows, by name.
+    pub tables: Vec<TableRows>,
+    /// What the integrity check found wrong. Empty when sound.
+    pub problems: Vec<String>,
+    /// Whether the check found nothing wrong.
+    pub sound: bool,
+    /// Whether the full check ran, or the quick one.
+    pub full_check: bool,
+}
+
+#[uniffi::export]
+impl Core {
+    /// The database's statistics and an integrity check. The quick check
+    /// takes milliseconds; the full one reads every page, about 130 ms for
+    /// 200,000 snapshot rows on a laptop (ARCHITECTURE §8).
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read at all.
+    pub async fn database_report(&self, full_check: bool) -> Result<DatabaseReport, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            let db = shared.db.clone();
+            let report = tokio::task::spawn_blocking(move || {
+                let stats = db.stats()?;
+                let integrity = if full_check {
+                    db.integrity_check()?
+                } else {
+                    db.quick_check()?
+                };
+                Ok::<_, FerryError>(DatabaseReport {
+                    path: db.path().map(|path| path.to_string_lossy().into_owned()),
+                    schema_version: stats.schema_version,
+                    sqlite_version: stats.sqlite_version.clone(),
+                    journal_mode: stats.journal_mode.clone(),
+                    file_bytes: stats.file_bytes,
+                    wal_bytes: stats.wal_bytes,
+                    reclaimable_bytes: stats.free_pages.saturating_mul(stats.page_size),
+                    tables: stats
+                        .tables
+                        .iter()
+                        .map(|table| TableRows {
+                            name: table.name.clone(),
+                            rows: table.rows,
+                        })
+                        .collect(),
+                    sound: integrity.is_ok(),
+                    problems: integrity.problems,
+                    full_check,
+                })
+            })
+            .await;
+            crate::convert::joined(report)
+        })
+        .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,11 +505,41 @@ mod tests {
         let (report, config, _dir) = result.expect("the self-test runs");
         assert!(report.passed);
         for (name, folder) in config.folders() {
+            // The database lives in the support folder (ARCHITECTURE §8);
+            // everything else there would be the self-test's.
             let left: Vec<_> = std::fs::read_dir(folder)
                 .expect("the folder exists")
+                .filter_map(Result::ok)
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .filter(|file| !file.starts_with(crate::core::DATABASE_FILE))
                 .collect();
             assert!(left.is_empty(), "{name} still holds {left:?}");
         }
+    }
+
+    #[test]
+    fn the_database_report_says_what_is_in_it() {
+        let result = runtime::block_on(async {
+            let (core, _recorder, _subscription, dir) = started(Services::in_memory()).await?;
+            let quick = core.database_report(false).await?;
+            let full = core.database_report(true).await?;
+            Ok((quick, full, core.start_report(), dir))
+        });
+        let (quick, full, start, _dir) = result.expect("the report is made");
+        assert!(quick.sound && full.sound);
+        assert!(full.full_check && !quick.full_check);
+        assert_eq!(quick.journal_mode, "wal");
+        assert!(
+            quick
+                .path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("ferry.db"))
+        );
+        assert!(quick.tables.iter().any(|table| table.name == "location"));
+        assert!(start.database_created);
+        assert_eq!(start.schema_before, 0);
+        assert_eq!(start.schema_now, quick.schema_version);
+        assert_eq!(start.interrupted_runs, 0);
     }
 
     #[test]
