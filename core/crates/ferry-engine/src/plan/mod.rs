@@ -1221,12 +1221,20 @@ impl<'a> Planner<'a> {
             },
             (St::Deleted, St::Unchanged, _, Some(t)) => match mode {
                 SyncMode::TwoWay | SyncMode::Mirror => {
+                    if self.absence_is_no_deletion(key, Side::Hub, t) {
+                        return;
+                    }
                     self.trash(key, Side::Target, t, Reason::DeletedOnHub);
                 }
                 SyncMode::AddOnly => self.push(key, Action::Forget, Reason::LetGo),
             },
             (St::Unchanged, St::Deleted, Some(h), _) => match mode {
-                SyncMode::TwoWay => self.trash(key, Side::Hub, h, Reason::DeletedOnTarget),
+                SyncMode::TwoWay => {
+                    if self.absence_is_no_deletion(key, Side::Target, h) {
+                        return;
+                    }
+                    self.trash(key, Side::Hub, h, Reason::DeletedOnTarget);
+                }
                 SyncMode::Mirror | SyncMode::AddOnly => {
                     self.copy(key, Side::Target, h, None, Reason::MissingOnTarget);
                 }
@@ -1260,6 +1268,28 @@ impl<'a> Planner<'a> {
             // remaining combinations cannot be formed.
             _ => {}
         }
+    }
+
+    /// A file is missing from `side`, but `side` could not hold its name
+    /// at all (SPEC §6.5). Its absence there says nothing: it is not a
+    /// deletion to carry to the other side. The stale row is dropped and
+    /// the file reported, as it would be were it new.
+    fn absence_is_no_deletion(&mut self, key: &str, side: Side, other: &Entry) -> bool {
+        let path = self.dest_path(side, key, &other.path);
+        let Err(violation) = self.abilities(side).names.check_path(&path) else {
+            return false;
+        };
+        self.plan
+            .bookkeeping
+            .push(SnapshotChange::Forget(key.to_owned()));
+        self.skip(
+            key,
+            side,
+            path.as_str(),
+            violation.code(),
+            Reason::NameNotAllowed,
+        );
+        true
     }
 
     fn record(&mut self, key: &str, h: &Entry, t: &Entry, same: bool, reason: Reason) {
