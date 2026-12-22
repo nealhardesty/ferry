@@ -1,0 +1,1664 @@
+# Ferry: specification
+
+What Ferry does, and the exact rule for each case. Two implementers working from this document should build the same app.
+
+| Document | Answers |
+|---|---|
+| **SPEC.md** (this file) | What Ferry does: behaviour, rules, screens, settings, decisions |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How Ferry is built and why: crates, interfaces, data model, toolchain, testing |
+| [ROADMAP.md](ROADMAP.md) | What does not exist yet: phases, gates, open questions, backlog |
+| [README.md](README.md) | What it is, how to get it, how to build it |
+
+## How to read this document
+
+- **Status.** Nothing described here is built yet. The repository holds the scaffolding, the build and these documents. ROADMAP.md says which phase builds each part.
+- **Section numbers are stable.** Code comments, make targets and tests cite them (`SPEC §6.9`). `make docs-lint` fails when a citation names a section that does not exist. Add sections at the end of their group; do not renumber.
+- **An untagged statement is the design**: a decision, to be implemented as written.
+- **`⚠ V-nn`** marks a statement that rests on documentation or reports and has not been proven by running code. The number names an open question in ROADMAP §3, with the phase that must settle it.
+- **`D-nn`** names a settled decision in §4. Reopening one is a deliberate act, recorded there.
+- **`P1` to `P9`** name the engine's promises in §7.
+- **Required** means required for version 1.0. **Later** means after 1.0 and is listed in ROADMAP.md.
+- **Numbers given as defaults are settings. Numbers given as limits are constants in the code.**
+- **Hard-won facts**, the kind learned by running something and being surprised, go in §27 with the date.
+- This document was drawn from the design proposal of 2026-12-22. Where the two differ, this document is right.
+
+## Contents
+
+1. [Product](#1-product) · 2. [Vocabulary](#2-vocabulary) · 3. [Conventions](#3-conventions) · 4. [Decisions](#4-decisions)
+5. [Syncs](#5-syncs) · 6. [Sync rules](#6-sync-rules) · 7. [The engine's promises](#7-the-engines-promises)
+8. [Stores](#8-stores) · 9. [File operations](#9-file-operations) · 10. [Vaults](#10-vaults) · 11. [Git and GitHub](#11-git-and-github) · 12. [Built-in server and web shares](#12-built-in-server-and-web-shares) · 13. [Configuration export](#13-configuration-export)
+14. [Security and privacy](#14-security-and-privacy) · 15. [Background sync](#15-background-sync)
+16. [The apps: structure and screens](#16-the-apps-structure-and-screens) · 17. [File actions, marks and views](#17-file-actions-marks-and-views) · 18. [Settings](#18-settings) · 19. [iOS and iPadOS project](#19-ios-and-ipados-project) · 20. [Android project](#20-android-project) · 21. [Automation, links, notifications and widgets](#21-automation-links-notifications-and-widgets) · 22. [Viewers, editor and first launch](#22-viewers-editor-and-first-launch)
+23. [Performance targets](#23-performance-targets) · 24. [Versioning and the public surface](#24-versioning-and-the-public-surface) · 25. [What never goes in the repository](#25-what-never-goes-in-the-repository) · 26. [Unverified claims](#26-unverified-claims) · 27. [Field notes](#27-field-notes)
+
+---
+
+## 1. Product
+
+**Ferry** is a native file manager for iPhone, iPad and Android whose main job is sync. It keeps folders on remote stores mirrored to folders you choose on the device, in either direction, on a schedule or on change. Remote stores are SMB shares, Google Drive, S3, WebDAV, iCloud Drive (on Apple devices), git repositories and Cryptomator vaults.
+
+It is one shared Rust engine (sync, storage backends, vault crypto, git, server) under two thin native apps: SwiftUI on Apple platforms and Jetpack Compose on Android.
+
+### 1.1 Principles
+
+These six decide what goes in and what stays out. When a design question has no rule below, they are the rule.
+
+1. **Sync is the product.** Browsing, viewing and editing exist to serve files that sync. A sync takes under a minute to set up and then stays out of the way.
+2. **Show everything.** Dotfiles and other hidden files are one toggle away, on every location. Nothing is invisible.
+3. **Native on each platform.** It should look like Apple made it on iOS and like Google made it on Android. No cross-platform skin.
+4. **Simple first, deep on demand.** Three questions up front: from where, to where, how often. Everything else has a sane default behind an Advanced section.
+5. **Light tools, good handoffs.** View common formats and edit text. For anything heavier, hand the file to the right app and take it back.
+6. **No paywall, no account, no telemetry.** Credentials live in the Keychain or Android Keystore and never in the repository.
+
+### 1.2 What Ferry is not
+
+Ferry deliberately leaves out: PDF, image and video editing; a web browser or downloader; a VPN; a music library; document scanning; AI features; accounts, analytics and advertising. These are what make the reference apps feel overbuilt. ROADMAP §7 lists what is not planned, with reasons.
+
+### 1.3 What the reference apps taught
+
+Five apps were studied: Documents by Readdle, FileBrowser, Owlfiles, Solid Explorer and FolderSync. None combines scheduled sync to a destination you choose, a stated conflict rule, hidden files and an uncluttered interface. Three findings shaped this specification:
+
+- **Only FolderSync documents conflict handling, and it cannot keep both versions.** Ferry's default is to keep both, with a Conflicts inbox (§6.7).
+- **FolderSync's most common complaint is that waiting looks like failing.** Ferry keeps them apart: a run is done, waiting for a named condition, in need of approval, overdue, or failed (§16.3).
+- **Owlfiles lost Google Drive for most of a year over Google's security assessment.** Ferry's Drive support uses a client ID the user owns, so it cannot be switched off for everyone at once (§8.5).
+
+What Ferry does with each FolderSync idea:
+
+| FolderSync | Ferry |
+|---|---|
+| Per-pair database, three-way comparison, Reset | Kept as designed |
+| Delete only what the engine synced; unknown files become conflicts | Kept, and always on |
+| Never overwrite a file with an empty one | Kept, and always on |
+| Temporary upload name, size check, free-space check | Kept, always on, no switches |
+| Analyze dry run | Kept as Preview; runs automatically before a first sync |
+| Any endpoint to any endpoint | Kept |
+| Two ends per pair | Extended: one source, several targets |
+| Conflict choices without keep-both | Keep both becomes the default; standing rules stay as options |
+| No versioning | A 30-day trash per sync |
+| Skipped items with reasons | Kept in the run history |
+| Unmet condition shown as an error | Shown as "Waiting for Wi-Fi" and never as a failure |
+| Rules on the pair and on each schedule | One set of conditions per sync, with a global default |
+| "Assume files are identical" option | Automatic: the first run matches existing files by size and hash |
+| Left and right | "This device" and the connection's name |
+| Timestamp tolerance, thread counts, delays | Fixed sensible values; not exposed |
+| Cron expressions | Not in the interface; available from the command-line build |
+| Webhooks and Tasker | Shortcuts actions on iOS, intents on Android; webhooks later |
+| Own encryption format | Cryptomator vaults, readable by Cryptomator's own apps |
+
+---
+
+## 2. Vocabulary
+
+| Term | Meaning |
+|---|---|
+| **Connection** | A server or account: one SMB host, one bucket, one Drive account |
+| **Location** | Anywhere files live: a connection plus a root path. A device folder is a location with no connection. A vault is a location that wraps another location. Also: an iCloud folder, a git working copy |
+| **Sync** | One hub folder, one or more target folders, a mode and triggers. Everything else in the app exists to serve it |
+| **Hub** | The source of a sync. With several targets, the centre of the star |
+| **Target** | A spoke: one destination of a sync |
+| **Pair** | The hub and one target. Each pair has its own snapshot |
+| **Snapshot** | The engine's record of each file on each side after the last run: size, modified time, version tag, stable ID, and a hash where one was cheap |
+| **Run** | One pass over one sync: check conditions, scan, plan, apply |
+| **Plan** | The list of actions a run would take, with sizes. A plan can be previewed without being applied |
+| **Conflict** | A case the engine will not decide silently (§6.7) |
+| **Trash** | Where a sync puts what it removes or overwrites, for 30 days (§6.8) |
+| **Filter** | A pattern that matches names, in `.gitignore` syntax (§6.14) |
+| **Exclusion** | One specific item left out of a sync by hand (§6.15) |
+| **Placeholder** | An excluded item shown in its place in Browse. Nothing is on disk for it (§6.16) |
+| **Vault** | A Cryptomator vault: an encrypted folder tree inside another location (§10) |
+| **Share** | One folder or file served by the built-in server under a short name (§12) |
+
+**Hub and target are words for this document and the code.** The interface names the two sides by what they are, such as iPhone and Home Server, never left and right or source and target (§22.4).
+
+---
+
+## 3. Conventions
+
+- **Paths** are relative to a location's root, use `/` as separator and have no leading slash.
+- **Names** are compared in Unicode NFC form and written as found.
+- **Times** are UTC milliseconds since 1970. **Sizes** are bytes.
+- **Identifiers** are UUID version 7 strings.
+- **Modified-time tolerance** is 2 seconds wherever two times are compared, which covers file systems that store times in 2-second steps. It is a constant, not a setting.
+
+---
+
+## 4. Decisions
+
+All eighteen choices are settled and nothing is open. Each has a number so that code and commits can cite it.
+
+### 4.1 Settled from the brief
+
+| | Decision | Choice | Consequence |
+|---|---|---|---|
+| **D-01** | Architecture | Rust core with SwiftUI and Compose | The engine is written once; every screen is built twice |
+| **D-02** | Platform order | iPhone and iPad first, Android one phase behind | Android arrives in phase 4 with designs already settled |
+| **D-03** | First stores | SMB, S3 and Google Drive, all in phase 1 | Phase 1 is longer, and a Google client ID is needed before the first Drive test |
+| **D-04** | Cryptomator | Own implementation from the specification: read in phase 1, write in phase 3 | oxcrypt and the official apps serve as test references, not dependencies |
+| **D-05** | Build | Every task in the repository is a Makefile target | People and CI run the same commands |
+| **D-06** | Versioning | Semantic versioning, one number for the whole product | Phase 1 is 0.1.0 and phase 6 is 1.0.0 (§24) |
+| **D-07** | Distribution for now | TestFlight on iOS; a signed APK on GitHub Releases on Android | A paid Apple developer account; a release key that must never be lost |
+| **D-08** | iCloud Drive | A first-class location on iPhone and iPad | A Swift backend; no Android equivalent exists |
+| **D-09** | Exclusions | Everything syncs by default; items can be left out later | Excluded items stay visible as placeholders that open the source |
+
+### 4.2 Settled one by one on 2026-12-22
+
+| | Decision | Choice | Why | Alternative not taken |
+|---|---|---|---|---|
+| **D-10** | Google Drive sign-in | Your own Google client ID, pasted into settings | No security assessment, no weekly expiry, nothing shared to revoke | `drive.file` only: no setup, but sees only Ferry's own files |
+| **D-11** | Licence and repository | Apache-2.0, public from the first commit | Compatible with every chosen part; no secrets exist to hide; public repositories get free CI | Private until 1.0 |
+| **D-12** | Name | Ferry | Short, and it says what the app does. Store and trademark availability is still unchecked (ROADMAP §9) | Portage, Skiff, Tether |
+| **D-13** | Bundle and package identifier | `com.roadwaffle.ferry` on both platforms | The Google client IDs, the iCloud folder, the app group and the Android registration are all tied to it | An identifier built on a GitHub username |
+| **D-14** | Minimum versions | iOS and iPadOS 27; Android 12 (API 31) | iOS 27 lets a Shortcuts action run past 30 seconds, which nightly sync leans on; Android 12 has simpler storage permissions | iOS 26: one more year of devices, with Shortcuts runs limited to about 30 seconds |
+| **D-15** | Default conflict rule | Keep both | Nothing is ever lost silently | Newest wins: fewer prompts, occasional silent loss |
+| **D-16** | App lock | Biometrics with the device passcode as fallback, or a separate Ferry PIN; the user chooses in settings | The PIN keeps out someone who knows the phone's passcode | One method only |
+| **D-17** | Managing web shares | In the app only | Nothing reachable from the network can change what is shared | A password-protected admin page in the browser as well |
+| **D-18** | Android developer verification | A free limited-distribution account | Covers up to 50 devices, which is enough for a personal app | The 25 USD full account with identity documents, if Ferry is later offered to the public |
+
+Identifiers that follow from D-13: the share extension is `com.roadwaffle.ferry.share`, the widgets `com.roadwaffle.ferry.widgets`, the app group `group.com.roadwaffle.ferry`, the iCloud container `iCloud.com.roadwaffle.ferry`. Whether to list the app publicly on either store waits for phase 6.
+
+---
+
+## 5. Syncs
+
+A sync is one hub folder, one or more target folders, a mode, and triggers with conditions. The engine does **three-way sync**: it compares each side against a saved snapshot of how each file looked when it was last synced, so it can tell a deletion on one side from a new file on the other. This is the approach of Unison and rclone bisync, and it is what makes two-way sync safe.
+
+### 5.1 Modes
+
+| Mode | What it does | Typical use |
+|---|---|---|
+| **Mirror** | The target becomes a copy of the hub. Deletions follow. Nothing flows back | Reference files from the NAS on the phone; backup of a device folder |
+| **Two-way** | Changes on either side reach the other | Notes and working documents |
+| **Add only** | New and changed files are copied from hub to target. Nothing is ever deleted | Scan and download drop folders |
+
+Mirror down and Mirror up are one mode. The interface shows the name that fits, depending on whether the device folder is the target or the hub.
+
+### 5.2 Several targets
+
+A sync with several targets is a hub with spokes. Each target has its own snapshot. In a two-way sync, a run brings each target's changes into the hub and sends the hub's changes out to every target. In mirror and add-only syncs the hub is copied to each target and nothing flows back. A target that cannot be reached is skipped and catches up later (§6.11).
+
+Any location can be a hub or a target, so remote-to-remote sync (SMB to S3, Drive into a vault) needs no extra design.
+
+### 5.3 Triggers
+
+A sync can have several triggers.
+
+| Trigger | Behaviour |
+|---|---|
+| **Manual** | Pull to refresh on the folder, the Sync button, or Run Now |
+| **On open** | Runs when the app comes to the foreground |
+| **On change** | Runs a few seconds after a file is saved in Ferry; polls remote change feeds while the app is active. File-system events are a hint only: every run still scans |
+| **Scheduled** | Every 15 minutes up to daily at a set time, such as nightly at 02:00. What each operating system actually permits is §15 |
+| **Automation** | A Shortcuts action on iOS, or a request from an automation app on Android (§21) |
+
+Cron expressions are not in the interface. They are available from the command-line build.
+
+### 5.4 Conditions
+
+Conditions apply to any trigger, and are checked **for each target separately**:
+
+- Network type: Wi-Fi only (the default), or any
+- Named Wi-Fi networks (needs location permission; §19.3, §20.2)
+- Charging
+- Tailscale connected (§8.8)
+- Not in Low Power Mode
+- Each side can be reached
+
+There is one set of conditions per sync, with a global default in Settings. They are never duplicated on a schedule.
+
+### 5.5 A run
+
+A run is one pass over one sync. It moves through four steps and can be held in two states.
+
+```mermaid
+flowchart LR
+    T[Trigger fires] --> C{Conditions met?}
+    C -- yes --> S[Scan and plan]
+    C -- no --> W([Waiting])
+    S -- plan is safe --> A[Apply changes]
+    S -- a guard trips --> N([Needs approval])
+    N -- approved --> A
+    N -- cancelled or unattended --> R
+    W --> R
+    A --> R[[Result: done · done with issues · waiting · stopped by a guard · failed]]
+```
+
+1. **Trigger.** One of §5.3.
+2. **Conditions.** §5.4, per target.
+3. **Scan and plan.** Both sides are listed, filtered and compared with the snapshot. The store's change feed is used where one exists (Drive, from phase 3); otherwise list and compare. The result is a plan: a list of actions with sizes.
+4. **Apply.** Actions run four at a time on Wi-Fi and two at a time on mobile data. Upload or download to a temporary name, verify, then rename into place. Each completed action updates the snapshot, so an interrupted run resumes instead of restarting.
+
+**A run that cannot proceed never fails silently.** It ends as *waiting*, with the unmet condition named, or as *stopped by a guard*, with its plan kept for approval.
+
+A run ends in exactly one of five results: **done**, **done with issues**, **waiting**, **stopped by a guard**, **failed**.
+
+### 5.6 History
+
+Every run writes one plain line, such as "Nightly NAS: 14 down, 2 up, 1 conflict, 38 s", with the per-file detail one tap deeper. Run items are kept for the last 50 runs of each sync.
+
+---
+
+## 6. Sync rules
+
+This section gives the rule for each case.
+
+### 6.1 Detecting a change
+
+Each side is compared **with its own record in the snapshot, never with the other side**. One side's clock is never compared with the other's, so clock differences between a phone and a server do not matter.
+
+A file is **unchanged** on a side when its size matches the snapshot and one of these holds, tried in order:
+
+1. The store has version tags, and the tag matches.
+2. The modified time matches to within 2 seconds.
+
+Otherwise it is **changed**. A path in the snapshot but not on the side is **deleted**. A path on the side but not in the snapshot is **new**.
+
+**File contents are not read to detect changes.** Hashes are used in three places only:
+
+- when both sides changed and the sizes are equal, to avoid a false conflict;
+- on a first run, to match files already present on both sides;
+- in the on-demand Verify action (§9.1).
+
+A device file is hashed only when the other side supplies a hash without reading, and only up to 256 MB.
+
+### 6.2 Actions by mode
+
+"Seen" means the path is in the snapshot.
+
+| Hub | Target | Two-way | Mirror (hub to target) | Add only (hub to target) |
+|---|---|---|---|---|
+| Changed or new | Unchanged | Copy to target | Copy to target | Copy to target |
+| Unchanged | Changed | Copy to hub | Restore the hub's version; the target's goes to trash | Leave both |
+| Unchanged | New, never seen | Copy to hub | Keep it and raise a conflict | Leave it |
+| Deleted | Unchanged | Trash the target's copy | Trash the target's copy | Leave it; forget the path |
+| Unchanged | Deleted | Trash the hub's copy | Copy to target again | Copy to target again |
+| Changed | Changed, same content | Record, copy nothing | Record, copy nothing | Record, copy nothing |
+| Changed | Changed, different | Conflict | Hub's version wins; the target's goes to trash | Conflict |
+| Changed | Deleted | Restore to target | Copy to target | Copy to target |
+| Deleted | Changed | Restore to hub | Keep it and raise a conflict | Leave it; forget the path |
+| Deleted | Deleted | Forget the path | Forget the path | Forget the path |
+
+A mirror or add-only sync always runs from the hub to its targets, and nothing flows back.
+
+Three rules hold in every mode and cannot be switched off:
+
+- **Only delete what Ferry put there.** A file is removed from a target only if Ferry synced it there earlier. A file Ferry has never seen is kept and raised as a conflict, even in mirror mode.
+- **Never replace a file with an empty one.** A zero-byte source over a non-empty target is a conflict, since it usually means a failed write elsewhere.
+- **Nothing is visible under its real name until it is complete and verified** (§6.6).
+
+### 6.3 Folders, links and special files
+
+- **Folders** are created when first needed. An empty folder is synced only when both stores can hold one; its absence on a store that cannot is never read as a deletion.
+- **A deleted folder** is handled file by file. The folder is removed on the other side once it is empty there. If it still holds a file the engine has not seen, the file and the folder stay.
+- **A file replaced by a folder of the same name**, or the reverse, is a deletion followed by a new item. If the other side changed too, it is a conflict.
+- **Links** are not followed and not copied. They are listed in the run's report as skipped.
+- **Special files** such as sockets and devices are skipped silently.
+- **iCloud placeholders.** An iCloud file that is not downloaded is still a known file: its size and date are compared like any other, and it is downloaded only when its content has to be copied (§8.2).
+
+### 6.4 Renames and moves
+
+A rename is recognised only where the store on the side that changed has stable IDs. A deleted path and a new path with the same ID, size and modified time are one rename, applied as a rename on the other side with nothing transferred. This also covers a renamed folder.
+
+Everywhere else a rename is a deletion plus a new file. The deleted copy goes to trash, so the cost is a transfer, never data.
+
+A rename that changes only letter case is applied through a temporary name on stores that ignore case.
+
+### 6.5 Names
+
+**Ferry never rewrites a name to make it fit.**
+
+| Situation | Rule |
+|---|---|
+| A name the target cannot hold: it contains `\ / : * ? " < > \|`, a control character, or a trailing dot or space, or it is a reserved Windows name | Skipped and reported |
+| Two names on one side that differ only by case, going to a store that ignores case | The first in sort order is synced; the other is skipped and reported |
+| The same name in two Unicode forms | Treated as one path. The name is written as it was found on the side it came from |
+| Two Drive files with the same name in one folder | The newest is synced; the others are skipped and reported |
+| A path longer than the target allows | Skipped and reported |
+| Google Docs, Sheets and Slides | Skipped and reported: they have no file content to copy. Exporting them is later work |
+
+Skipped files appear **once** in the sync's Issues list, not in every run's report.
+
+### 6.6 Writing safely
+
+1. Before a transfer the engine records the source's size, modified time and version.
+2. On stores where a partial file would be visible, it writes to `.<name>.ferry-tmp-<id>` in the same folder.
+3. After the transfer it checks the size written, and compares hashes where the destination returns one.
+4. It reads the source's details again. If they changed during the transfer, the temporary file is discarded and the item is tried once more at the end of the run.
+5. Just before replacing or deleting a destination file, it reads that file's details again. If they differ from what the plan saw, the item is re-classified, which usually makes it a conflict. Where the store supports a precondition on the version, the write carries one.
+6. The old destination file moves to trash, the temporary file is renamed into place, and the modified time is set where the store allows.
+7. The snapshot row for that path is written **in the same database transaction** that marks the item done.
+
+Temporary files older than 24 hours are removed at the start of a run.
+
+### 6.7 Conflicts
+
+The default rule is to **keep both** (D-15). The hub's copy keeps its name. The target's copy is renamed beside it as
+
+```
+name (conflict, <side>, <date> <time>).ext        e.g.  notes (conflict, iPhone, 2026-12-22 14.32).md
+```
+
+where the side is Ferry's device name for a device folder and the connection's name for a remote one. Both files then sync normally, so every device ends with both. Ferry's device name is a setting, because iOS gives apps only a generic name.
+
+| Kind | Raised when | Default outcome |
+|---|---|---|
+| Both changed | Both sides changed to different content | Keep both |
+| Unknown file in a mirror target | A mirror would overwrite or delete a file Ferry never synced | Keep it; nothing is deleted |
+| Empty replacement | A zero-byte file would replace a non-empty one | Keep the non-empty file; ask |
+| Type changed | A file became a folder on one side and changed on the other | Keep both |
+
+**Standing rules** a sync can choose instead: newest wins, hub wins, or target wins. The interface names the last two This Device Wins and Remote Wins when exactly one side is a device folder.
+
+- *Newest wins* compares modified times across sides and is **the one place the two clocks meet**. When the times are within 2 seconds, or a side has no modified time, it falls back to keeping both.
+- Under every rule the losing copy goes to trash.
+
+The **Conflicts inbox** shows the two versions side by side, with a line comparison for text files, and three buttons: keep mine, keep theirs, keep both. iCloud's own conflict versions are listed there beside Ferry's (§8.2). Resolved conflicts are kept for 30 days.
+
+### 6.8 Trash
+
+- Each side of each pair has its own trash, at `.ferry-trash/<date of run>/<original path>` under that side's root. Moving a file there is a rename inside the store, so it is fast on everything except S3.
+- On **Drive**, the store's own trash is used instead.
+- On **S3**, trash costs a copy per file. It is on by default and can be switched off per sync for buckets that keep versions.
+- Trash is never scanned or synced.
+- Entries expire after 30 days by default and are purged at the start of a run.
+- If a store runs out of space, the oldest trash is purged first and the item retried once.
+- **If the trash cannot be written, the deletion or overwrite is not performed** and the item is reported.
+- A vault's sync trash sits inside the vault, encrypted.
+
+### 6.9 Guards
+
+A run stops before applying anything, and asks, when any of these is true:
+
+- It would delete or overwrite more than 25% of the files on a side, **and** more than 10 files. The percentage is a per-sync setting; the count is a limit.
+- A side that had files in the snapshot now lists as empty.
+- An identity marker is missing or wrong (§6.19).
+- It is the first run of the pair.
+- The plan would not fit in the free space a side reports (§6.17).
+
+A stopped run shows its plan. The user approves it once, or cancels. An unattended run that stops sends a notification and waits.
+
+The engine never treats an empty listing as "everything was deleted". The first listing of a newly picked folder on iOS can wrongly come back empty; this guard exists for that, for unmounted shares, and for wrong folders.
+
+### 6.10 First run
+
+With no trustworthy snapshot, **nothing is ever deleted, in any mode**.
+
+- A path on both sides with the same size, and the same hash or a modified time within 2 seconds, is recorded as already in sync.
+- A path on both sides that differs is a conflict.
+- A path on one side is copied to the other, except that a mirror or add-only sync never copies from target to hub: in a mirror the extra file is raised as a conflict, in add-only it is left.
+
+The first run of a new sync always shows its plan (Preview) before applying.
+
+### 6.11 Several targets
+
+- Each hub-and-target pair has its own snapshot and is planned and applied by itself, in the order the targets are listed.
+- A pair whose target cannot be reached is marked waiting. The other pairs run. The waiting pair catches up at the next run from its own snapshot.
+- If a later pair brings changes into the hub, the earlier pairs are run once more, so one run leaves every reachable target up to date. There is **at most one extra pass**.
+
+### 6.12 Overlap and concurrency
+
+- A sync's hub and target may not be the same folder or one inside the other. This is refused when the sync is saved.
+- Two syncs may share a folder. This is how a chain such as phone to server to bucket is built.
+- Two syncs whose folders are nested are allowed with a warning.
+- Only one run at a time touches a given location. Other runs wait. At most two runs are active at once.
+- A sync cannot use a git working copy's `.git` folder; it is always excluded.
+
+### 6.13 Failures and retries
+
+| Failure | Response |
+|---|---|
+| A transient error on one item | Retried 3 times, after 1, 4 and 16 seconds |
+| An item still failing | Marked failed. The run continues. Its snapshot row is untouched, so the next run tries again |
+| Five items in a row failing as unreachable | The run pauses as waiting for connection. Its journal is kept |
+| An authentication error | The run stops. The connection is marked as needing sign-in |
+| The app is suspended or killed | Nothing is lost. The next run plans again; completed items are already in the snapshot |
+| A large download interrupted | Resumed from where it stopped if the source's version is unchanged. Resuming uploads is later work |
+
+### 6.14 Filters
+
+- Patterns use `.gitignore` syntax and apply to both sides.
+- They come from three places, in order: Ferry's built-in list, the sync's own filter text, and a `.ferryignore` file at the hub's root. Nested `.ferryignore` files are later work.
+- The built-in list: `.DS_Store`, `._*`, `Thumbs.db`, `desktop.ini`, `~$*`, `.~lock.*`, `.ferry-trash/`, `.ferry-id`, `*.ferry-tmp-*`, and `.git/` unless the sync opts in.
+- **Hidden files are included by default.**
+- Optional limits per sync: largest file size, oldest modified date, and a smaller size limit that applies on mobile data.
+- A path that becomes excluded is dropped from the snapshot and left alone on both sides. It is never deleted.
+- A path that becomes included is treated as on a first run.
+
+### 6.15 Exclusions
+
+A new sync covers everything under its folders (D-09). Afterwards, any folder or file can be left out by hand. The example from the brief: all of Google Drive on the phone, except `movies/`.
+
+Filters and exclusions are separate. A filter is a pattern that matches names. An exclusion is one specific item, chosen in Browse or in the sync's Choose What Syncs screen.
+
+| Question | Rule |
+|---|---|
+| What does an exclusion belong to? | One target of a sync, or all of them. Drive can go whole to a server and, without `movies/`, to the phone |
+| How is it stored? | In the `exclusion` table: the path, and the item's stable ID where the store has one |
+| What if the item is renamed or moved on the hub? | With a stable ID, the exclusion follows it. Without one, the renamed item is new and syncs; the space check (§6.17) is the backstop |
+| What happens on the hub? | Nothing, ever |
+| What happens to copies already on the target? | The user chooses when excluding: remove them, or keep them. The dialog shows the space that removing would free |
+| How does removal work? | Each file is first confirmed to match the hub, by the snapshot and a fresh check of the hub. A file with changes not yet synced is synced first. Then the target's copy is deleted outright, not moved to trash. **This is the one place the engine deletes without trash**: the purpose is to free space, and the hub's copy has just been confirmed |
+| And if kept? | The copies stay and stop updating. Browse marks them as kept, not syncing |
+| What does a run do with an excluded path? | Ignores it on both sides. It is not in the snapshot. A file that appears there is neither copied nor deleted, and a deletion on the hub does not reach the target |
+| How is an item included again? | It is treated as on a first run: what is already there is matched, the rest is copied, nothing is deleted |
+| Is it portable? | Exclusions are part of the configuration export (§13) |
+
+### 6.16 Placeholders
+
+An excluded item still appears in its place when the target folder is browsed in Ferry, marked Not on This Device. Opening it goes to the source.
+
+- The core provides a **merged listing** for any folder inside a sync target: the entries really there, plus the hub's entries that are excluded or not yet synced, each flagged.
+- Opening a placeholder folder continues browsing at the same path in the hub location. Opening a placeholder file opens it from the hub, by the rules for opening remote files (§9.3).
+- **Nothing is written to disk for a placeholder.** Other apps and the Files app see only real files, and a run can never mistake a placeholder for content.
+- Offline, placeholders are drawn from the listing cache. Opening one reports that the source cannot be reached.
+
+### 6.17 Space check
+
+Before applying a plan, the engine adds up what each side will receive and compares it with the free space that side reports. A run that would not fit stops before copying anything and says how much is needed. This also catches a large folder arriving unexpectedly.
+
+### 6.18 Changing or deleting a sync
+
+- Changing the mode, or adding or removing a target, keeps the snapshots. The next run shows a preview.
+- Changing a folder discards that pair's snapshot. The next run is a first run.
+- Deleting a sync removes its definition, snapshots and history. **It never touches files on either side.** It offers to empty the sync's trash or leave it.
+- A sync with a side inside a locked vault does not run. It shows as waiting for unlock.
+- **Reset** is an action on every sync. It discards the snapshots, so the next run is a first run.
+
+### 6.19 Identity of a location
+
+A snapshot is only trustworthy if both folders are the ones it was taken from. Each side of a pair therefore carries an identity marker: a small hidden file, `.ferry-id`, written at the root when the pair is created, holding a random ID that the database also stores. Where the root cannot be written, the root's stable ID is used instead, and where neither exists the pair has no marker.
+
+Before every run the engine reads the markers. If one is missing or different, the snapshot is set aside and the run behaves as a first run: it matches what is already identical and never deletes. This covers a database restored from a backup onto a new phone, a share re-created on the server, and a folder swapped for another of the same name.
+
+---
+
+## 7. The engine's promises
+
+These are the properties the generated tests assert after every run (ARCHITECTURE §13). They are the engine's contract. A change that breaks one is wrong, whatever else it achieves.
+
+| | Promise | Meaning |
+|---|---|---|
+| **P1** | Nothing is lost | Every file content that existed before a run exists afterwards: in place, in a conflict copy, or in trash |
+| **P2** | Two-way converges | After a run with no conflicts and no skipped files, both sides are identical |
+| **P3** | A second run does nothing | Running again at once plans zero actions |
+| **P4** | Interruption is safe | Stopping after any action and running again reaches the same end state |
+| **P5** | Mirror and add-only never change the hub | |
+| **P6** | Add-only never deletes | |
+| **P7** | Excluded and filtered paths are never touched | On either side, except by the explicit remove step of an exclusion (§6.15) |
+| **P8** | A first run never deletes | In any mode |
+| **P9** | Guards hold | No plan over the threshold is applied without approval |
+
+---
+
+## 8. Stores
+
+Every store sits behind one storage interface in the core (ARCHITECTURE §6). This section gives what each store does as the user and the engine see it. Library choices and implementation notes are in ARCHITECTURE §7.
+
+| Store | Phase | Platforms |
+|---|---|---|
+| Device folders | 1 | All |
+| SMB | 1 | All |
+| S3 and compatibles | 1 | All |
+| Google Drive | 1 | All |
+| iCloud Drive | 2 | iPhone and iPad; a Mac later. Not Android |
+| WebDAV | 3 | All |
+| SFTP, OneDrive, Dropbox | Later | |
+
+### 8.1 Device folders
+
+- Folders in app storage, and on Android any path under All Files Access including SD cards and USB drives, are read and written directly.
+- A folder picked on iOS is held as a bookmark. The app resolves it and opens an access window around each operation. For folders owned by another provider, the final move into place goes through the system's file coordinator.
+- Android folders that only another app's document provider can reach are later work.
+- Which device folders can sync unattended on iOS is §19.6.
+
+### 8.2 iCloud Drive
+
+iCloud Drive is a first-class location on iPhone and iPad (D-08). It cannot be offered on Android: Apple provides no iCloud Drive interface outside its own platforms and Windows. The unofficial routes drive the iCloud website's private interface with the Apple account password, and **Ferry does not use them**.
+
+| Item | Rule |
+|---|---|
+| Ferry's own iCloud folder | A folder named Ferry that appears in iCloud Drive on every device and in the Files app. It needs no setup and no picking, and Ferry can reach it during background runs |
+| The rest of iCloud Drive | Picked once in the system picker, which Ferry opens at the top of iCloud Drive. Ferry keeps a bookmark. Whether the top level itself can be held, and whether the bookmark works in background runs: ⚠ V-05 |
+| Reading and writing | Through the system's file coordinator, so iCloud's own syncing is never caught mid-change |
+| Files not downloaded | Listed with their true size and modified time, taken from iCloud's records without downloading. **Detecting a change never downloads anything** |
+| Downloading | Only when a file's content has to be copied or opened. The download shows progress and can be cancelled |
+| After uploading | A choice per sync: keep the local copy, or release it once iCloud confirms the upload. Releasing makes a backup into iCloud possible without filling the phone |
+| Upload state | iCloud uploads on its own schedule after Ferry writes. Browse shows each file as uploading, uploaded or failed. A run counts as done when the files are written, and says so if iCloud is still uploading |
+| iCloud's own conflicts | iCloud can keep conflicting versions of a file. Ferry lists them in the Conflicts inbox beside its own |
+| Change notices | From iCloud's metadata query while Ferry runs |
+| Storage full | Uploads stall. The location shows iCloud's error |
+
+In Browse, an iCloud file has two extra actions: Download Now and Remove Download.
+
+### 8.3 SMB
+
+| Item | Rule |
+|---|---|
+| Settings | Home address, away address, port (445), share, user name, password, domain |
+| Dialects | SMB 2 and 3. SMB 1 is not supported and will not be added |
+| Security | Signing is required when the server offers it. Encryption is used when the server supports it. Sign-in is NTLM; Kerberos is not exposed in version 1.0 |
+| Guest access | Wanted. ⚠ V-01 |
+| Share list | A server's shares are listed after sign-in |
+| Stable ID | The file's index number plus the volume serial number. ⚠ V-17 |
+| Times | Set after each upload |
+| Large files | Random-access reads and offset writes, which also serve video seeking |
+| Change notices | Used later for on-change runs while connected |
+| Finding servers | Bonjour browsing through the platform's own API. Needs only the standard Local Network permission on iOS |
+| Background on iOS | An SMB transfer needs Ferry running; it can never be handed to the system (§15.1) |
+
+Ferry reaches SMB with its own client and **never through a share mounted by the Files app**, whose bookmarks and folder picking are unreliable (§19.6).
+
+### 8.4 S3
+
+| Item | Rule |
+|---|---|
+| Settings | Endpoint, region, bucket, prefix, access key, secret key, and path-style or host-style addressing. Path-style is the default. Custom endpoints cover MinIO, Backblaze B2, Wasabi and Cloudflare R2 |
+| Listing | Returns size, ETag and last-modified for every object |
+| Change detection | Size plus ETag. **The ETag is treated as an opaque tag and never as a hash**, since multipart uploads produce ETags that are not hashes |
+| Modified time | Cannot be set. Ferry stores the source file's time in the object's user metadata for other tools to read, and does not rely on it. The key name should match rclone's: ⚠ V-04 |
+| Rename | Copy then delete |
+| Uploads | Multipart above 8 MiB, in 8 MiB parts, four at a time. The service's limits are 5 MiB minimum per part and 10,000 parts |
+| Folders | S3 has none. Empty folders are not created and their absence means nothing |
+| Checksums | Optional and absent on many compatible services. Not relied on |
+| Trash | Costs a copy per file; can be switched off per sync (§6.8) |
+
+### 8.5 Google Drive
+
+| Item | Rule |
+|---|---|
+| Access | The full `drive` scope, which Google classes as restricted |
+| Client ID | Supplied by the user (D-10), one per platform. On iOS an iOS-type client for the bundle ID `com.roadwaffle.ferry`. On Android an Android-type client for the same package name and the published fingerprint of the release signing certificate, with the custom address scheme enabled in the client's advanced settings. ⚠ V-03 |
+| Sign-in | The system browser sheet on each platform, with PKCE and no client secret. The code-on-another-device flow cannot grant this scope |
+| Consent screen | Must be published as in production, without verification. Left in testing, sign-in expires every 7 days. Unverified apps show a warning to click through and are limited to 100 users |
+| Fallback | A desktop-type client with an optional secret field, for cases where the above fails. Untested on phones |
+| Identity | Everything is keyed on Drive's file ID. Paths are resolved through a cached tree |
+| Change detection | Size plus the MD5 that Drive holds for every binary file |
+| Change feed | One token per account, which does not expire. Ferry filters the feed to the sync's folder. Phase 1 lists folders in full; the feed arrives in phase 3 to make a no-change run nearly free |
+| Modified time | Set on upload |
+| Uploads | Resumable above 5 MB, in 8 MiB pieces. An upload session lasts a week |
+| Deleting | Moves to Drive's trash, which Drive empties after 30 days. Only the owner can trash a file; others' files are reported and left |
+| Google Docs, Sheets, Slides | Have no file content. Listed in Browse with a link that opens them in the browser; skipped by sync |
+| Shortcuts | Listed as links; not followed |
+| Duplicate names | Drive allows them. Browse shows all; sync takes the newest and reports the rest |
+| Limits | Two requests at a time per account. Rate-limit replies are retried with growing delays |
+| Later | Shared drives and Shared with Me; a no-setup mode on the `drive.file` scope that sees only files Ferry created |
+
+The client ID lives in the Keychain or Keystore and never in the repository (§25). `docs/guides/google-client-id.md` walks through creating one.
+
+### 8.6 WebDAV
+
+| Item | Rule |
+|---|---|
+| Settings | Address, user name, password, and an optional trusted certificate for home servers. Covers Nextcloud |
+| Listing | Size and last-modified always; ETag when the server sends one |
+| Change detection | Size plus ETag, or size plus modified time when there is no ETag |
+| Modified time | Not set. Each side's own time is kept in the snapshot, so this is harmless |
+| Rename and copy | The protocol's own move and copy |
+
+### 8.7 Certificates for remote stores
+
+Connections to public services are checked against a root list compiled into the app. A home server with its own certificate is trusted by showing its fingerprint on first connection and pinning it once the user accepts.
+
+### 8.8 Tailscale
+
+Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6).
+
+- **Detection.** Tailscale is treated as connected when a VPN interface on the device has an address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. A host in those ranges, or one ending `.ts.net`, is a tailnet host. The address range alone is not trusted on a mobile connection, because carriers use the same range.
+- **Home and away addresses.** A connection can hold two addresses for one server. Ferry tries the local one first and falls back to the tailnet one, and a small mark in Browse shows which is in use.
+- **As a condition.** "Only when Tailscale is connected" is available on any sync.
+- **When it is off.** An unreachable tailnet host with Tailscale disconnected gives "Tailscale is off" and a button that opens Tailscale, not a timeout.
+- **Patience.** Tailnet hosts get longer timeouts (60 seconds without progress, against 30), since relayed connections are slower to start.
+
+### 8.9 Credentials
+
+Passwords, tokens and keys are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
+
+---
+
+## 9. File operations
+
+Everything the user does by hand in Browse runs through one queue in the core.
+
+### 9.1 Operations
+
+| Operation | Rule |
+|---|---|
+| Copy, move | Inside one store, uses the store's own copy or rename. Across stores, streams through the phone in 1 MB pieces, so memory use does not grow with file size |
+| Rename, new folder, new file, duplicate | Immediate |
+| Delete | Permanent after a confirmation that states the count. On Drive, the store's trash is used. Sync deletions are different and always go to the sync's trash |
+| Compress | Creates a zip beside the selection |
+| Extract | Extracts a zip into a new folder beside it |
+| Open a zip | Device zips open as read-only folders. Remote zips, and zips with passwords, are later work |
+| Verify | Compares two folders by content and reports differences. Changes nothing |
+
+### 9.2 The queue
+
+- Each job shows in a Transfers sheet with progress, pause and cancel.
+- Two jobs run at once; the rest wait.
+- A name clash asks once: replace, keep both, or skip, with an option to apply the answer to the rest of the job.
+- A job interrupted by the app closing shows as interrupted and can be resumed. Files already copied in full are skipped by comparing size and modified time.
+- A move across stores deletes each source file only after its copy is verified.
+
+### 9.3 Opening and editing remote files
+
+1. Opening a remote file downloads it to a working folder in app storage that the system does not purge.
+2. The viewer or editor works on that copy.
+3. Saving uploads it with a precondition on the version that was downloaded.
+4. If the remote file changed in the meantime, the save is refused and Ferry offers: save as a conflict copy, overwrite, or discard.
+5. Working copies with no unsaved changes are removed after 7 days.
+
+### 9.4 Search
+
+Search looks for names under the current folder. It walks the store and streams matches as they are found; folders already in the listing cache answer first. Searching file contents, and a persistent index, are later work.
+
+### 9.5 Playing media from remote stores
+
+The system video and audio players need an address they can seek within. The core runs a small web server on the loopback address only, protected by a random token for each session, that serves any location with range requests. The player is given that address. This lets video on SMB, S3 or inside a vault play without downloading the whole file. It is the same serving code as the web shares (§12), and it is needed from phase 2.
+
+### 9.6 Thumbnails
+
+| Source | Method | Phase |
+|---|---|---|
+| Device files | The system thumbnail service, called by the app | 2 |
+| Drive files | Drive's own thumbnails | 2 |
+| Remote JPEG and HEIC | The core reads the start of the file and takes the preview stored inside it. ⚠ V-16 | 6 |
+| Other remote images under 20 MB | Downloaded once on Wi-Fi and reduced | 6 |
+| Remote video and documents | A type icon | |
+
+Thumbnails are cached on disk, keyed by location, path, size and version or modified time, in two sizes: 256 and 1,024 pixels. The cache is capped at 500 MB by default and drops the least recently used first. Requests are cancelled as rows scroll off screen. Thumbnails of vault files are kept in memory only.
+
+---
+
+## 10. Vaults
+
+Ferry reads Cryptomator vaults in phase 1 and writes them in phase 3, using its own Rust implementation of the published vault format (D-04). A vault is a location that wraps another location, so a vault on SMB, Drive, S3 or the device all work the same way, and "decrypt to the local file system" is an ordinary mirror sync. The reverse direction is an encrypted backup: sync a device folder into a vault that lives on S3 or Drive, and Cryptomator on a desktop can open the result.
+
+### 10.1 The format
+
+Format 8, current since 2021 ([architecture](https://docs.cryptomator.org/security/architecture/), [vault layout](https://docs.cryptomator.org/security/vault/)).
+
+| Part | What it is |
+|---|---|
+| `masterkey.cryptomator` | Two 256-bit keys, wrapped with a key derived from the password by scrypt |
+| `vault.cryptomator` | A signed settings file: format version, cipher choice, name-shortening threshold |
+| File names | Encrypted with AES-SIV, bound to the parent folder's ID, stored as `.c9r` |
+| Folders | Flattened under `d/`. Each folder's real location is a hash of its encrypted ID |
+| File contents | A 68-byte header, then 32 KiB chunks, each with its own nonce and authentication tag (AES-GCM) |
+| Long names | Replaced by a short hash in a `.c9s` folder that holds the full name |
+
+### 10.2 Why not Cryptomator's own libraries
+
+Cryptomator's Java and Swift libraries are AGPL, and its apps are GPL. Linking any of them would force Ferry under the same licence, and GPL code on the App Store is contested ground. Writing from the specification keeps Ferry's licence a free choice. Three third-party Rust implementations exist; none is audited. [oxcrypt](https://github.com/agucova/oxcrypt) is the most complete and is MPL-licensed. Ferry uses it as a reference and as a second opinion in tests, and does not depend on it.
+
+### 10.3 Unlocking
+
+1. Read `vault.cryptomator`, a signed token. Read its key reference, which must name `masterkey.cryptomator`.
+2. Read the master key file. Derive the wrapping key from the password with scrypt, using the salt and cost stored in the file.
+3. Unwrap the encryption key and the MAC key with AES key wrap. A wrong password fails here.
+4. Verify the token's signature with the two keys joined together. Check the format is 8. Read the cipher choice and the name-shortening threshold.
+5. Refuse anything unrecognised with a clear message: an older format, the newer UVF format, or a vault managed by Cryptomator Hub.
+
+### 10.4 Reading and writing
+
+| Task | Rule |
+|---|---|
+| Find a folder | Encrypt its folder ID with AES-SIV, hash with SHA-1, encode in Base32. The first two characters and the remaining thirty give the path under `d/`. The root folder's ID is the empty string |
+| Decrypt a name | Remove `.c9r`, decode Base64 URL form, decrypt with AES-SIV using the parent folder's ID as associated data |
+| Tell files from folders | A `.c9r` entry that is a file is a file. One that is a folder containing `dir.c9r` is a folder, and that file holds its ID. One containing `symlink.c9r` is a link, which Ferry lists but does not follow |
+| Long names | A `.c9s` folder holds the full encrypted name in `name.c9s` and the content in `contents.c9r` or `dir.c9r` |
+| Read content | Decrypt the header to get the file's content key. Decrypt 32 KiB chunks; each is bound to its chunk number and the header's nonce, so chunks cannot be reordered or moved between files |
+| Read a range | Decrypt only the chunks that cover it. This is what makes video seeking and partial reads work |
+| Size of a file | Calculated from the encrypted size; the file is not read |
+| Write a file | New random content key and nonces every time. Written to a temporary name and renamed, like every other write |
+| Create a folder | New random ID. Create its folder under `d/`, write `dir.c9r`, and write the `dirid.c9r` backup file the official apps write |
+| Rename | A file in the same folder: rename the encrypted file. Moved to another folder: the name is re-encrypted for the new parent; content is untouched. A folder: only its pointer is renamed; its ID and contents stay |
+| Delete a folder | Delete its contents under `d/`, then its pointer |
+
+Both cipher choices are supported for reading and writing: AES-GCM, the default for new vaults, and AES-CTR with HMAC, used by older ones.
+
+A vault inherits the abilities of the location under it, with two changes: it never has a content hash, and its names are limited by the vault format.
+
+### 10.5 Keys and locking
+
+- Keys exist only in the core's memory, in buffers that are wiped when released. They never cross to the app.
+- A vault locks after 10 minutes without use by default, when the app locks, and when the user locks it.
+- The password can be kept in the Keychain or Keystore behind biometrics. That is off by default.
+- **Unattended sync into or out of a vault needs the vault unlocked.** A per-vault switch, off by default, keeps the password available to background runs without biometrics. The app explains the trade when it is switched on.
+
+Ferry itself leaves nothing decrypted on disk. Thumbnails of vault files are kept in memory only. Working copies of vault files are saved back and wiped when the vault locks. Files the user syncs out of a vault into a device folder are ordinary files, by the user's choice, and default to private storage (§19.6).
+
+### 10.6 In the app
+
+- A vault appears in Locations with a lock. Unlocking asks for the password once; it can then be kept in the Keychain behind Face ID.
+- **The vault screens state that Ferry's implementation is unaudited**, where vaults are created.
+- Sharing an unlocked vault over the built-in server gives a laptop a decrypted view without installing Cryptomator, and the share stops when the vault locks.
+
+### 10.7 Phasing
+
+1. **Read (phase 1).** Unlock, list, read and mirror down. Tested against vaults made by the official desktop and mobile apps, including long names and both cipher choices.
+2. **Write (phase 3).** Create, modify, rename and delete inside a vault. The gate is a round trip: Ferry writes, the official app reads, and the reverse (⚠ V-10). During phase 3 testing, every write is read back and compared.
+3. **Create (phase 3).** New vaults from Ferry, in format 8.
+
+### 10.8 Not in version 1.0
+
+Changing a vault's password, recovery keys, Cryptomator Hub, and the UVF format. UVF was declared final in December 2026; the cipher layer is built so a second format can be added.
+
+---
+
+## 11. Git and GitHub
+
+Git arrives in phase 5. A repository is a location like any other: a working copy in Ferry's storage that Browse, the editor and other apps can all use.
+
+### 11.1 Scope
+
+| In version 1.0 | Later |
+|---|---|
+| Clone, with a shallow option for large repositories; deepening later is supported | SSH keys |
+| Fetch, pull by fast-forward or rebase, push | Stash, submodules, large-file storage |
+| Create and switch branches | Interactive rebase |
+| Stage, commit, view history and diffs | Merge-conflict editor |
+
+- **Library.** libgit2, which is GPLv2 with a linking exception that permits use in an app under any licence. gitoxide is pure Rust but cannot push or merge; revisit when push lands.
+- **Where repositories live.** By default in a `Repositories` folder in the app's visible storage, so the Files app and other apps can reach them. A repository can also be cloned into any device location.
+- **Remotes.** HTTPS only in version 1.0. Any host that accepts a user name and token works: GitHub, GitLab, Gitea, a home server. Pull request features are GitHub only.
+- **Identity.** Author name and email are settings, with a per-repository override. They default to the GitHub account's name and its no-reply address.
+- **Line endings and file modes** are left as git's defaults. The executable bit cannot be set on iOS and is preserved from the index.
+- Browse shows the current branch in the title bar and marks changed, new and conflicted files with badges, using the same badge slots as sync state.
+
+### 11.2 The Sync button
+
+A repository has a single Sync button. It is deliberately the same gesture as syncing a folder.
+
+1. Fetch from the remote.
+2. If files have changed, stage everything not ignored and commit. The message is a template, by default `Update from {device}: {count} files`.
+3. If the remote has new commits and there are no local ones, fast-forward.
+4. If both have new commits, rebase the local ones onto the remote. If that conflicts, undo the rebase and offer one safe exit: push the work to a new branch and open a pull request.
+5. Push. The first push of a new branch sets its upstream. **Nothing is ever force-pushed.**
+
+- A repository in a state the button cannot handle, such as a rebase left half-finished by another tool, shows the state and offers only to open the folder.
+- On a remote that is not GitHub, the exit from a conflict is to push to a new branch only.
+- During an unattended auto-sync a conflict pushes nothing: the repository is marked as needing attention and a notification is sent.
+
+### 11.3 Auto-sync
+
+Auto-sync runs the same steps a short time after a file is saved in Ferry, or on a schedule, using the sync trigger system. It is off by default for each repository.
+
+**Git as a sync source.** A repository's working copy can be the hub or target of an ordinary sync. Notes kept in git can then be mirrored into another app's folder. The `.git` folder is always excluded (§6.12).
+
+### 11.4 GitHub
+
+- **Sign-in** uses GitHub's device flow: Ferry shows a code, you approve it in a browser, and no client secret exists to leak from a public repository. The device flow needs a client ID for a GitHub OAuth app; a client ID is a public value, not a secret, and is compiled in. Pasting a fine-grained token works too.
+- **Repositories:** list yours and clone with one tap.
+- **Pull requests:** list, read the description and comments, see check status and changed files, and open a new one from the current branch.
+- Reviewing and merging stay in the GitHub app or the browser, one tap away.
+
+---
+
+## 12. Built-in server and web shares
+
+Ferry runs one small server that speaks two protocols over one list of shares: HTTPS for browsers and WebDAV for mounting as a network drive. It lives in the shared core and arrives in phase 6 on both platforms. The same server, on the loopback address, plays remote media from phase 2 (§9.5).
+
+### 12.1 Shares
+
+A share is one folder or one file, from any location, published under a short name. Several can be active at once. A share is created from Browse: long-press a folder or file and choose Share on Network.
+
+| Setting | Choices | Default |
+|---|---|---|
+| Shown as | **Listing:** a browsable index Ferry generates. **Site:** the folder's own `index.html` is served as a website | Listing |
+| Access | Anyone who can reach the phone, a password, or a secret link | Password |
+| Writing | Read-only, or uploads allowed | Read-only |
+| WebDAV | Also mountable as a drive, or browser only | Browser only |
+| Hidden files | Left out, or included | Left out |
+
+Any location can be shared. Sharing an S3 folder turns the phone into a bridge.
+
+### 12.2 Addresses
+
+| Address | Serves |
+|---|---|
+| `/` | The entry page. Lists open shares and password shares; secret-link shares are never listed. If a Site share is marked Home, that site is served here instead |
+| `/<name>/...` | A share. A folder path gives a listing or, for a Site share, its `index.html`. A file path gives the file |
+| `/<name>/...?zip` | A folder as one zip download, streamed |
+| `/s/<token>/...` | A secret-link share. The token is 128 random bits |
+| `/dav/<name>/...` | The same share over WebDAV, where the share allows it |
+| `/_ferry/shares.json` | The list of visible shares, so a custom Home page can link to them |
+| `/_ferry/assets/...` | The listing page's own styles, scripts and icons, compiled into the app |
+
+The default port is 8443, a high one. Whether the standard ports are available on iOS is uncertain and nothing depends on it (⚠ V-14).
+
+### 12.3 Behaviour
+
+- **The entry page** is the one address to hand out.
+- **Listings** sort by name, size or date, show thumbnails, and offer a whole folder as one zip download. Video and audio play in the browser with seeking. Markdown is rendered.
+- **Files** are served with range requests, a validator derived from size and modified time, and the right content type.
+- **Listing shares treat shared files as untrusted.** HTML and SVG files are served with a sandboxing header so a script inside one cannot use the visitor's sign-in to read other shares.
+- **Site shares** serve files exactly as they are, scripts included, with caching switched off so an edit shows on reload. A site sits under `/<name>/`, so its links must be relative. Only the Home site sits at the root.
+- **Uploads**, where a share allows them, are a drop area on the listing page. They go to a temporary name and are renamed when complete. **An upload never replaces a file**; a clash gets a numbered name. A size limit applies, 2 GB by default.
+- **Paths** are resolved by the storage interface inside the share's root. Parent-folder steps are refused and links are not followed.
+- **Hidden files** are left out of listings and refused by address unless the share includes them.
+- **Limits.** 32 connections at once. The server stops after 60 minutes without a request by default.
+- **Every request** is logged (capped at 1,000 rows) and sent to the app as an event.
+- **Announcing.** While running, the server is announced on the local network through the platform's own Bonjour or network-service API. On Android 17 this needs the local network permission.
+
+### 12.4 Access
+
+| Kind | Mechanism |
+|---|---|
+| Open | No check |
+| Password | HTTP Basic authentication, which browsers and WebDAV clients both support. Ferry generates the password, 20 characters, and shows it in the app beside the address. It is kept in the Keychain so the app can show it again |
+| Secret link | Knowing the address is the check |
+
+Passwords are only sent over HTTPS, or over plain HTTP if the user has switched that on for a network. Five wrong passwords from one address pause that address for a minute.
+
+### 12.5 Managing shares
+
+Shares are managed on a Sharing screen in the app **and nowhere else** (D-17). Nothing reachable from the network can change what is shared.
+
+- One switch for the server and one per share.
+- The addresses in use (local network, `.local` name, Tailscale), each as text and as a QR code.
+- A live list of recent requests: which device fetched what.
+- An auto-stop timer: 60 minutes without a request, by default.
+- Which networks to listen on: local network, Tailscale, or both.
+
+### 12.6 HTTPS and certificates
+
+The server uses HTTPS by default. The difficulty is not encryption but trust: a browser only accepts a certificate without complaint if something it already trusts vouches for it.
+
+| Certificate | What the browser shows | Setup | Phase |
+|---|---|---|---|
+| Ferry's own authority, not installed on the visiting device | A warning on first visit. Ferry shows the certificate's fingerprint to compare | None | 6 |
+| Ferry's own authority, installed | No warning on devices where the authority is installed | Install one profile on each of your own devices, once | 6 |
+| Your own certificate | No warning | Import a certificate and key for a name you control | 6 |
+| Let's Encrypt by DNS challenge | No warning, on any device | A domain you own and an API token for its DNS provider | Later |
+
+- Ferry creates its own certificate authority on first use, an ECDSA P-256 key valid for 10 years. The private key is kept in the Keychain or Keystore.
+- The server's certificate is issued by that authority, valid for 90 days, and reissued automatically when it nears expiry or when the phone's addresses change. It names the phone's `.local` name, its current local addresses, and its Tailscale address and name when present.
+- Ferry exports the authority as a profile and a QR code. On iOS, installing a profile is followed by a second switch under Certificate Trust Settings; the app's instructions say so.
+- **WebDAV clients are stricter than browsers.** Windows refuses an untrusted certificate outright. To mount a share as a drive, install the authority or use plain HTTP on a trusted network (⚠ V-15).
+- TLS 1.2 and 1.3 only. Plain HTTP can be switched on per network for old devices that cannot handle the certificate.
+- Traffic over a tailnet is already encrypted, so plain HTTP on the Tailscale address is not exposed on the wire; HTTPS still matters there because browsers restrict some features on plain HTTP.
+
+### 12.7 Limits
+
+- **On iOS the server runs only while Ferry is on screen.** iOS suspends an app's listening sockets as soon as the user leaves it. Ferry shows a Serving screen that keeps the display awake and says so plainly, and a banner in Browse says so while anything is being served.
+- **On Android it keeps running** behind a notification that shows the address and a Stop button.
+- **Reachability over Tailscale** is expected and needs a device test (⚠ V-14).
+
+---
+
+## 13. Configuration export
+
+An export is one JSON file with a format number. It holds connections, locations, syncs with their filters and exclusions, favourites, web shares, repositories and settings. It never holds snapshots, history or caches. The format number is its own integer, not the app version (§24).
+
+| Item | In the export | On import |
+|---|---|---|
+| Connections | Everything except secrets | Each asks for its password or sign-in on first use, unless secrets were included |
+| Remote locations | In full | Ready |
+| Device folders | A name and a note of what the folder was | Each must be picked again; paths do not carry between devices |
+| Syncs | In full | Disabled until their folders are ready. The first run is a first run |
+| Web shares | In full | Disabled |
+| Repositories | Remote address and branch | Offered for cloning |
+| Secrets | Left out by default | Included only if the user sets a passphrase |
+
+When secrets are included the whole file is encrypted with the passphrase in the `age` format. Nothing is hand-built, and the file can be opened with the standard `age` tool.
+
+### 13.1 Phone to phone
+
+A QR code cannot hold a configuration; it holds about 3 KB. The sending phone instead serves the export once on the local network, encrypted with a one-time key, and shows a QR code holding the address and the key. The receiving phone scans it and fetches the file. Both phones must be on the same network or tailnet. Sharing the file by any other means and opening it in Ferry is the fallback.
+
+---
+
+## 14. Security and privacy
+
+The brief allows a relaxed implementation with one fixed rule: **nothing secret in the repository** (§25). This section says what Ferry protects and what it does not.
+
+### 14.1 What is protected against
+
+| Threat | Protection |
+|---|---|
+| A lost or stolen phone | The system's file encryption; the optional app lock; vaults that lock |
+| Someone on the same network | TLS to every store that offers it; SMB signing; pinned certificates for home servers; HTTPS and passwords on web shares |
+| A visitor to a web share | Access limited to the share's folder; read-only by default; untrusted files sandboxed; nothing on the network can change settings |
+| A hostile file | Files are never executed. HTML is previewed with scripts off until the user switches them on for that file |
+| A public repository | No credentials, client IDs or signing keys in it. Client IDs are entered by the user; signing keys live in CI secrets |
+
+**Not protected against:** a compromised operating system, a server operator who alters files that are not in a vault, and analysis of traffic volume.
+
+### 14.2 Where secrets live
+
+| Secret | Stored | Available |
+|---|---|---|
+| Store passwords, keys and tokens | Keychain or Keystore, this device only | After the first unlock following a restart, so background sync works |
+| Vault password, if kept | Keychain or Keystore behind biometrics | Only with the user present |
+| Vault password with unattended sync on | Keychain or Keystore, this device only | After first unlock. Off by default |
+| Certificate authority key | Keychain or Keystore, this device only | After first unlock |
+| Vault keys | Core memory only | While the vault is unlocked |
+
+Secrets are never stored in the database: a `secret_ref` column holds the name of a Keychain or Keystore item. The database, logs and caches use the system's default file protection, which also allows background work after the first unlock.
+
+### 14.3 App lock
+
+- Off by default. When on, it asks for Face ID, Touch ID or fingerprint, with the device passcode as fallback (D-16).
+- It guards the interface. It is not a second layer of encryption.
+- It applies after a set time away: immediately, or 1, 5 or 15 minutes.
+- When it applies, vaults lock, and the app's preview in the app switcher is blanked. Android blocks screenshots while locked.
+- Scheduled syncs still run while locked. Shortcuts actions that only run syncs still work; actions that reveal file names or content require unlocking.
+- On iOS the server stops when the app leaves the screen, locked or not. On Android a running server continues behind its notification.
+
+**Ferry PIN.** A setting replaces the passcode fallback with a PIN of Ferry's own, six digits or more, so that someone who knows the phone's passcode still cannot open Ferry. Biometrics remain the quick way in. The core checks the PIN against a salted scrypt hash kept in the Keychain or Keystore; the PIN itself is never stored. After five wrong tries Ferry waits one minute, and the wait doubles with each further try, up to an hour. **There is no reset:** a forgotten PIN means deleting and reinstalling Ferry, which removes its own storage and saved sign-ins and leaves picked folders and remote stores untouched. The setup screen says so before the PIN is set.
+
+### 14.4 Privacy
+
+- No analytics, no crash reporting service, no advertising, no account.
+- Ferry contacts only the stores the user configures, and GitHub and Google when those features are used.
+- The log stays on the device until the user exports it. Logs contain paths and error codes. They never contain credentials, tokens, vault keys or file contents.
+- Notifications never include file names from a vault.
+
+### 14.5 Dependencies
+
+- Every dependency's licence is checked in CI (`make core-deny`). Permissive licences and MPL-2.0 are allowed. GPL and AGPL are refused. LGPL is allowed only where it can be met on both platforms, which today means the Android editor component (§22.2).
+- Known vulnerabilities are checked in CI (`make core-audit`).
+- The cryptography comes from maintained libraries: RustCrypto for vaults, `rustls` for TLS, `age` for exports. **Ferry writes no cipher of its own.**
+- Ferry's vault implementation is unaudited, and says so (§10.6).
+
+---
+
+## 15. Background sync
+
+Android can match FolderSync's nightly sync. **iOS cannot promise it:** no app may run on a schedule of its own choosing, so Ferry combines every mechanism iOS offers and reports honestly what ran.
+
+### 15.1 iOS
+
+| Mechanism | What iOS allows | Ferry uses it for |
+|---|---|---|
+| Background processing task | Minutes of work at a time the system picks, usually overnight on power. No guaranteed frequency (⚠ V-07) | The nightly run |
+| Background refresh task | About 30 seconds, when the system picks | Checking change feeds; small syncs |
+| Background transfer session | Uploads and downloads continue while the app is suspended. HTTP only, one request per file | S3 and Drive transfers. Not SMB, not WebDAV |
+| Continued processing task (iOS 26) | Work started by the user in the app carries on in the background with a system progress display. Developers report it ending when the device locks | Sync Now on a large sync |
+| Shortcuts automation | The user's own automation runs Ferry's Run Sync action at a time, on power, or on joining a Wi-Fi network | The most dependable nightly trigger, set up from a guided screen. Ferry requires iOS 27 (D-14), where the action can run past the 30 seconds an ordinary background action gets (⚠ V-08) |
+| Files app location (later) | The system itself asks Ferry to fetch and upload | Files that other apps open through Ferry |
+
+Two design consequences:
+
+- **HTTP stores sync better in the background than SMB.** An S3 or Drive transfer can be handed to the system and completes with the app suspended. An SMB transfer needs Ferry running. A nightly SMB sync therefore depends on the processing task or a Shortcuts automation.
+- **The core and the app split the work.** In the foreground the core does its own network I/O. In the background on iOS it plans the run and hands HTTP transfers to the system's transfer session, then records results when woken (ARCHITECTURE §9.4).
+
+**The app never pretends.** Each sync shows when it last ran and why a scheduled run did not: waiting for Wi-Fi, waiting for power, or not given time by iOS. If a sync has not run for longer than its schedule allows, it shows as Overdue and a notification offers to run it now.
+
+### 15.2 Android
+
+| Mechanism | What Android allows | Ferry uses it for |
+|---|---|---|
+| WorkManager periodic work | Runs as often as every 15 minutes, with conditions for network, charging and idle. Scheduled times are approximate: Android decides the minute | Every scheduled sync |
+| Foreground service | Long transfers with a visible notification. Data-sync services are capped at 6 hours in 24 on Android 15 and later | Large runs |
+| Folder watching | Notifies the app when files change (⚠ V-11) | On-change sync while the app is open |
+
+Reliability on Android depends on exempting Ferry from battery optimisation. The app asks once, explains why, and checks the setting when a scheduled run is missed. A permanently running watcher is not used; it would need a service that Android caps.
+
+### 15.3 Side by side
+
+| Trigger | iOS | Android |
+|---|---|---|
+| Manual | Yes | Yes |
+| On open | Yes | Yes |
+| On change | While the app is open | While the app is open; otherwise at the next periodic run |
+| Every 15 minutes | No | Yes |
+| Nightly | Most nights; dependable with a Shortcuts automation | Yes |
+| Named Wi-Fi, charging and Tailscale conditions | Yes | Yes |
+
+---
+
+## 16. The apps: structure and screens
+
+Both apps use the platform's standard components: SwiftUI on iOS, Compose with Material 3 on Android. They pick up the current system look, Dynamic Type, dark mode and accessibility without custom work. The only custom component on each platform is the code editor. Android follows the iOS design one phase later, and differs only where the platform does (§20.5).
+
+### 16.1 Navigation
+
+| Device | Navigation |
+|---|---|
+| iPhone | A tab bar: Browse, Syncs, Recents. Search is in each tab's title area |
+| iPad | A sidebar with the same three places, a split view, optional two panes, several windows, drag and drop, and keyboard shortcuts |
+| Android phone | A bottom bar with the same three places |
+| Android tablet | A side rail, and two panes |
+
+### 16.2 Screens
+
+| Screen | Holds |
+|---|---|
+| Browse home | Favourites (in an order you set; they also appear first in every copy, move and sync-target picker), Locations with reachability and Tailscale marks, recent folders. Add Connection |
+| Folder | The file list in the chosen view; a path bar that copies the full path on long press; view, sort and select controls; search; a New menu. Banners for offline, serving, and a sync in progress |
+| Viewer | One file, by type. Swipe to the next file. Slideshow for media |
+| Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
+| Transfers | Running and finished jobs, with pause, resume and cancel |
+| Add Connection | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first |
+| Connection detail | Addresses, sign-in, test, shares on the server, remove |
+| Syncs | Each sync with its last result, next run and Run Now. Conflicts and Issues at the top when there are any |
+| New Sync | Three questions: from where, to where, how often. Advanced holds the rest: mode, conditions, filters, conflict rule, with defaults already chosen |
+| Sync detail | Status, Run Now, Preview, history, issues, trash, exclusions, Reset, edit, delete |
+| Choose What Syncs | The sync's folder tree with a switch and a size on every folder |
+| Plan preview | What a run would do: counts by action, the list, sizes. Approve or cancel |
+| Run detail | One run's result, file by file |
+| Conflicts | Open conflicts. Each shows both versions side by side, a line comparison for text, and three choices |
+| Trash | A sync's trash by date, with restore and empty |
+| Recents | Recently opened files and visited folders |
+| Vault sheets | Unlock; create; vault settings |
+| Repository | Branch, changed files, Sync, history, a file's changes; commit sheet; branch switcher; clone |
+| Pull requests | List, detail with comments, checks and changed files, new pull request |
+| Sharing | The server switch, shares, addresses with QR codes, recent requests, certificate setup |
+| Share editor | The five settings of a share |
+| Settings | The groups in §18 |
+| Nightly sync guide | Steps for a Shortcuts automation on iOS; battery exemption on Android |
+| Move to another phone | Export, and the QR code hand-over |
+| Diagnostics | Log export, self-test, storage used by caches and trash |
+| Welcome | Three steps on first launch (§22.3) |
+| Lock | Shown when the app lock applies |
+| Help | The built-in handbook, with search. About, with version, build and licences |
+
+### 16.3 Sync status as shown
+
+A sync shows one of these, **never a bare failure for something that is only waiting**.
+
+| Status | Meaning |
+|---|---|
+| Up to date | The last run finished and nothing has been reported since |
+| Syncing | A run is in progress |
+| Done with issues | Finished, with skipped or failed files listed under Issues |
+| Waiting | A condition is not met. The condition is named: Wi-Fi, power, Tailscale, the server, a locked vault |
+| Needs approval | A guard stopped the run. The plan is ready to review |
+| Overdue | A scheduled run has not been given time by the system. Shown with Run Now |
+| Failed | The run could not proceed: sign-in rejected, store full, or an internal error |
+
+Every sync also carries a small label, "Syncs in background" or "Syncs when open", so the difference is never a surprise (§19.6).
+
+### 16.4 States every list handles
+
+| State | Shows |
+|---|---|
+| Loading | The last known contents at once, from the listing cache, with a progress mark. A blank spinner only when nothing is cached |
+| Empty | One line saying what belongs here and one button that adds it |
+| Offline | The cached contents, dimmed, with a banner naming the reason: no network, Tailscale off, server not answering |
+| Needs sign-in | The connection's name and a Sign In button |
+| Locked vault | An Unlock button |
+| Error | What failed, on which item, and what to do next. The error code is under Details |
+
+---
+
+## 17. File actions, marks and views
+
+### 17.1 Actions
+
+Actions appear in three places with the same names: a long-press menu, the selection toolbar, and on iPad the keyboard and pointer menus.
+
+| Action | Applies to | Note |
+|---|---|---|
+| Open | Files | In Ferry's viewer or editor |
+| Open In, Share | Files | Hands the file to another app. Device files open in place, so the other app's edits come back and sync |
+| Copy, Move | Any selection | A folder picker that lists favourites first |
+| Rename, Duplicate | One item | |
+| Delete | Any selection | Confirms with the count |
+| New Folder, New File | A folder | New File offers text, Markdown and HTML |
+| Compress, Extract | Selection; zip files | |
+| Get Info | One item | Size, dates, kind, full path with copy, sync state, and a checksum on request |
+| Add to Favourites | Folders and files | |
+| Keep on This Device | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
+| Keep in Sync | Remote folders | The same, two-way |
+| Don't Sync This | Items inside a sync | Excludes the item and asks whether to remove or keep the copies. Shows the space removing would free |
+| Sync This Again | Excluded items | Includes the item again |
+| Share on Network | Folders and files | Creates a web share |
+| Download Now, Remove Download | iCloud items | |
+| Copy Link | Any item | A Ferry link to the item (§21.3) |
+
+### 17.2 Marks on a file
+
+Each has a symbol and a spoken label; **none relies on colour alone**.
+
+| Mark | Meaning |
+|---|---|
+| Synced | Matches the other side as of the last run |
+| Waiting to upload, waiting to download | Changed, not yet synced |
+| Conflict | Has an open conflict |
+| Not on this device | An excluded item, shown as a placeholder. Opening it goes to the source |
+| Kept, not syncing | Excluded, with the copy kept |
+| Skipped | Sync cannot handle it; the reason is under Issues |
+| In iCloud, uploading, upload failed | iCloud's own state |
+| Changed, new, conflicted | Git state, inside a repository |
+
+### 17.3 Placeholders in Browse
+
+Inside a sync's target folder, excluded items sit in their normal place in the list, dimmed and marked Not on This Device. A folder placeholder opens into the source location at the same path. The path bar then shows the source's name with a marker, and going back returns to where the user was. A file placeholder opens from the source. **The user is never told to go and find the file somewhere else.**
+
+### 17.4 Views, sorting and search
+
+| View | Shows | Best for |
+|---|---|---|
+| List | Name, size, date, sync mark; sortable | Default everywhere |
+| Icons | Thumbnail grid, three sizes | Photos and scans |
+| Tree | Folders expand in place; columns on iPad | Projects and repositories |
+| Slideshow | Full-screen swipe through media | Photo folders |
+| Two panes | Two folders side by side, drag between them (iPad, tablets) | Moving files between locations |
+
+- The view is remembered for each folder, with a default in Settings.
+- **Sorting:** by name, date, size or kind, ascending or descending, folders first by default. Remembered with the view.
+- **Hidden files:** names beginning with a dot, and files flagged hidden or system on SMB. Shown dimmed. One switch in the view menu, remembered for each location, with the default (on) in Settings.
+- **Extensions are always shown.**
+- **Search** covers names under the current folder and streams results as they are found.
+
+---
+
+## 18. Settings
+
+Every setting lives in the core's database and travels in a configuration export. Per-sync, per-vault, per-share and per-repository options are edited on those items' own screens and start from the defaults here.
+
+| Group | Setting | Default |
+|---|---|---|
+| General | Device name, used in conflict copies and commit messages | The device model; asked at first launch |
+| Appearance | Theme | Follow the system |
+| Appearance | Accent colour | The system's |
+| Appearance | Default view; icon size | List; medium |
+| Appearance | Folders first | On |
+| Appearance | Show hidden files | On |
+| Appearance | Embellishments | On |
+| Sync defaults | Mode for a new sync | Two-way |
+| Sync defaults | Triggers for a new sync | Manual and on open |
+| Sync defaults | Conditions | Wi-Fi only |
+| Sync defaults | Conflict rule | Keep both |
+| Sync defaults | Trash kept for | 30 days |
+| Sync defaults | Mass-change guard | 25% |
+| Sync defaults | Size limit on mobile data | Off |
+| Sync defaults | Leave synced copies out of the device backup | On |
+| Sync defaults | Tell me when a scheduled sync is overdue | On |
+| Transfers | Transfers at once | 4 on Wi-Fi, 2 on mobile data |
+| Transfers | Ask before large transfers on mobile data | Above 100 MB |
+| Security | App lock; lock after | Off; immediately |
+| Security | App lock fallback: device passcode or a Ferry PIN | Device passcode |
+| Security | Lock vaults after | 10 minutes |
+| Recents | Keep recents; how many | On; 20 files and 10 folders |
+| Recents | Locations left out | None. Vaults are always left out |
+| Thumbnails | Remote thumbnails | On Wi-Fi only |
+| Thumbnails | Cache size | 500 MB |
+| Sharing | Port; HTTPS; plain HTTP | 8443; on; off |
+| Sharing | Networks | Local network and Tailscale |
+| Sharing | Stop when idle for | 60 minutes |
+| Sharing | Upload size limit | 2 GB |
+| Git | Author name and email; commit message | From the GitHub account; `Update from {device}: {count} files` |
+| Accounts | Google client ID; GitHub sign-in | Empty |
+| Automation | Let other apps start syncs (Android) | Off |
+| Updates | Check GitHub for a new version (Android) | Off |
+| Diagnostics | Log detail | Normal |
+
+A new sync made with Keep on This Device uses mirror mode with the same default triggers and conditions.
+
+---
+
+## 19. iOS and iPadOS project
+
+Platform requirements in this section were checked against Apple's documentation on 2026-12-22. The deployment target is iOS and iPadOS 27.0 (D-14).
+
+### 19.1 Targets
+
+| Target | Kind | Links the core | Phase |
+|---|---|---|---|
+| Ferry | The app, for iPhone and iPad | Yes | 2 |
+| FerryShare | Share extension | No | 3 |
+| FerryWidgets | Widgets and the Live Activity | No | 3 for the Live Activity, 6 for widgets |
+| Files app location | File Provider extension | Yes | Later |
+
+**The extensions do not link the core.** An extension is a separate program with a small memory allowance, and a copy of the core would be built into each one.
+
+- **The share extension** copies what it is given into an inbox folder in the app group container and records where the user wants it. Ferry files it on next launch or background wake.
+- **Widgets** read a small status file that the app writes to the app group container after every run.
+- **The database stays in the app's own Application Support folder.** Extensions never open it, because iOS ends an app that is suspended while holding a lock on a file in a shared container.
+
+### 19.2 Declarations
+
+| Key or capability | Why |
+|---|---|
+| Local network usage description, and the Bonjour service types Ferry browses and announces | SMB discovery and the built-in server |
+| Face ID usage description | App lock and vault unlock |
+| Location when-in-use description | Reading the Wi-Fi name, for the named-network condition only |
+| Camera usage description | Scanning the QR code when moving to another phone |
+| Background modes: fetch and processing; the permitted task identifiers | Scheduled sync |
+| File sharing enabled, and open documents in place | Ferry's folders appear in the Files app |
+| Document types: any file and folder | Ferry appears under Open In |
+| An exported type for Ferry's configuration file | Opening an export imports it |
+| A link scheme, `ferry` | Links into the app |
+| The export-compliance key | §19.7 |
+| The iCloud container, declared public | Ferry's folder appears in iCloud Drive |
+| Capability: App Groups | The share inbox and widget status |
+| Capability: Keychain Sharing | Extensions never need secrets today; reserved for the Files app location |
+| Capability: iCloud Documents | iCloud Drive |
+| Capability: Access Wi-Fi Information | The Wi-Fi name |
+| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space and user defaults |
+
+Push notifications are not needed.
+
+### 19.3 Reading the Wi-Fi name
+
+iOS gives an app the current network's name only if the app holds the Wi-Fi entitlement and the user has granted precise location. Ferry asks for location only when the user adds a named-network condition, and says why. Whether the name can be read during a background run is unconfirmed (⚠ V-09). The dependable alternative needs no permission at all: a Shortcuts automation that runs a sync when the phone joins a chosen network.
+
+### 19.4 Background work
+
+| Mechanism | Identifier | Used for |
+|---|---|---|
+| Background refresh | `com.roadwaffle.ferry.refresh` | About 30 seconds: check change feeds, run small syncs |
+| Background processing | `com.roadwaffle.ferry.sync` | Minutes, usually overnight on power: the scheduled runs. Requests network, and power when the sync asks for it |
+| Continued processing | `com.roadwaffle.ferry.sync.now` | A run the user started carries on after leaving the app, with a Live Activity |
+| System transfer session | One session | S3 and Drive transfers that finish while Ferry is suspended |
+
+On each wake the app asks the core what is due and runs it until the system's deadline. The core stops cleanly when told; the next wake continues from the journal.
+
+### 19.5 File protection
+
+Ferry's database, logs and caches keep the system default, which makes them readable after the first unlock following a restart. Stricter protection would stop background sync on a locked phone. Secrets follow §14.2.
+
+### 19.6 Where a sync can put files on iOS
+
+An iPhone has no shared disk. An app can read and write its own storage at any time, including in the background. Anything outside it needs the user to pick the file or folder once, and the memory of that grant is less dependable. ARCHITECTURE §10 explains the platform; this is what follows for Ferry.
+
+| Target | Shows in Files | Other apps edit in place | Unattended sync | Survives deleting Ferry | Use it for |
+|---|---|---|---|---|---|
+| In Ferry (its `Documents` folder) | Yes, under On My iPhone | Yes | Yes | No | The default for everything |
+| Private in Ferry (`Application Support`) | No | No | Yes | No | Decrypted vault contents and anything other apps should not see |
+| Ferry's own iCloud folder | Yes | Yes | Yes | Yes | A copy that should also reach a Mac through iCloud |
+| A picked folder in iCloud Drive | Yes | Yes | No, treated as foreground-only | Yes | The same, elsewhere in iCloud Drive |
+| Another app's folder | Yes | Yes | No, treated as foreground-only | Yes | Feeding one app: notes into Obsidian, media into VLC |
+| A USB drive | Yes | Not applicable | No, and picked again each time | Yes | One-off exports |
+
+The target picker groups these into three plain choices, each with its consequence in one line:
+
+- **In Ferry (recommended).** Syncs in the background. Visible in Files.
+- **Private in Ferry.** Syncs in the background. Hidden from Files and other apps.
+- **Another folder.** A picked folder in iCloud Drive or in another app. Syncs while Ferry is open. Ferry's own iCloud folder is the exception and can sync unattended.
+
+A "Why?" link beside the picker opens a one-screen explanation.
+
+| Limit of picked folders | What Ferry does |
+|---|---|
+| The user can revoke access in Settings | Every sync to a picked folder can fail at the first step. Ferry reports it and offers to pick again |
+| Bookmarks to drives and mounted shares break once the volume is disconnected | Picked folders on USB drives and on shares mounted by Files are for one-off copies, not standing syncs |
+| On iOS 26 the picker refuses folders on some Connect to Server shares | Ferry reaches SMB with its own client |
+| The first listing of a newly picked folder can wrongly come back empty | The empty-side guard (§6.9) |
+| No guarantee that bookmarks survive a restart or a system upgrade | Ferry checks each bookmark on launch and asks again when one has gone stale (⚠ V-05) |
+| Nothing documents access to a picked folder while the device is locked or in the background | Syncs to picked folders are treated as foreground-only until testing on a device shows otherwise (⚠ V-05) |
+
+Three more consequences:
+
+- **Deleting Ferry deletes its mirrors.** The app says so at the moment a first sync is created. Two-way syncs are safe because the remote still has everything.
+- **Decrypted vault files default to Private in Ferry.** Plaintext from a vault should not be visible to every app with a file picker, or land in a device backup, unless the user chooses that.
+- **Backups.** Everything in `Documents` and `Application Support` goes into the device's backup. Ferry marks synced mirrors as excluded from backup by default, since the remote already holds them, with a per-sync switch to include them. The flag can be cleared when a file is rewritten, so the engine sets it again after each write.
+
+Dotfiles: an app sees them in its own storage, so Show Hidden Files is straightforward there. Behaviour inside picked folders owned by other apps needs a device test (⚠ V-18).
+
+### 19.7 Export compliance
+
+Every upload to Apple is an export from the United States, TestFlight included, and a build without an answer is held as missing compliance. Ferry ships standard algorithms that are not the operating system's own: AES, scrypt and TLS from Rust libraries.
+
+- Each target's `Info.plist` sets `ITSAppUsesNonExemptEncryption` to `NO`.
+- The basis: only standard, published algorithms, and no distribution on the App Store in France.
+- **This must be revisited before any App Store release.**
+- This reading comes from Apple's published guidance and is not legal advice.
+
+---
+
+## 20. Android project
+
+Platform requirements in this section were checked against Android's documentation on 2026-12-22. The minimum is Android 12, API level 31 (D-14). The app targets the current API level, which on Android 17 brings the local network permission into force.
+
+### 20.1 Modules
+
+| Module | Holds |
+|---|---|
+| `app` | The Compose interface, workers, services and receivers |
+| `core` | The generated Kotlin bindings and thin wrappers. The native libraries are built by `make android-libs` |
+
+### 20.2 Permissions
+
+Each is requested at the moment it is first needed, after one sentence that says what it is for (§22.3).
+
+| Permission | Asked | Why |
+|---|---|---|
+| Internet, network state | Never asked | All network access |
+| Local network (Android 17) | Before the first SMB connection, discovery or server start | Android 17 blocks local traffic without it |
+| All files access | When the first device folder outside app storage is chosen | Syncing into and out of ordinary folders, SD cards and USB drives |
+| Notifications | At the first scheduled sync | Results, conflicts, overdue runs |
+| Foreground service, data sync type | Never asked | Long runs |
+| Ignore battery optimisation | At the first scheduled sync, with an explanation | Scheduled runs are otherwise deferred |
+| Fine location, and background location | Only when a named-network condition is added | Android hides the Wi-Fi name without them |
+| Biometrics | When app lock is switched on | App lock and vault unlock |
+| Camera | When scanning a QR code | Moving to another phone |
+
+On Android, Ferry asks for All Files Access and syncs to any folder on the device, on a schedule, with no foreground caveat. Outside Google Play the permission carries no policy restriction.
+
+### 20.3 Components
+
+| Component | Role |
+|---|---|
+| Main activity | The interface |
+| Sync worker | WorkManager periodic work, no more often than every 15 minutes, with network and charging constraints |
+| Sync service | A foreground service for long runs, with a progress notification. Android limits this kind to 6 hours in 24 and gives a few seconds' warning; the core stops cleanly and the next run continues |
+| Server service | A foreground service that keeps the web server running, with a notification that shows the address and a Stop button |
+| Share target | Receives files shared from other apps |
+| Automation receiver | Accepts requests from automation apps to run a sync or start and stop sharing. Off unless the user allows it in Settings |
+| Widgets | Sync status and Run Now |
+
+### 20.4 Distribution
+
+| Item | Rule |
+|---|---|
+| Package | One APK holding `arm64-v8a` and `x86_64`. 32-bit devices are left out |
+| Signing | APK signature schemes v2 and v3, with one release key. v3 allows the key to be rotated later |
+| The key | Generated once. Kept offline and, encoded, as a CI secret. **If it is lost, no update can install over an existing copy**, and the package cannot be registered with Google |
+| Fingerprint | The certificate's SHA-256 is published in the README so anyone can check an APK with `apksigner verify --print-certs` |
+| Page size | Native libraries are aligned to 16 KB, which newer devices require. `make android-verify` checks the result (⚠ V-12) |
+| Release assets | `ferry-<version>.apk` and `ferry-<version>.apk.sha256` |
+| Provenance | CI attaches a GitHub build attestation |
+| Updates | There is no store to update the app. Ferry can check GitHub for a newer release from Settings; the check is off by default. The tag equals `versionName`, which is what the Obtainium updater compares |
+| Developer verification | Ferry registers with Google's free limited-distribution account (D-18), which ties the package name to the signing key's fingerprint |
+
+### 20.5 Differences from iOS
+
+| Area | Android |
+|---|---|
+| Scheduled sync | Dependable, to within Android's scheduling |
+| Sync targets | Any folder, with All Files Access. No "Syncs when open" caveat |
+| Server | Keeps running in the background |
+| iCloud Drive | Not available |
+| Automation | Requests from automation apps, in place of Shortcuts |
+| Viewers | Ferry's own (§22.1), in place of Quick Look |
+| Screenshots | Blocked while the app lock applies |
+
+---
+
+## 21. Automation, links, notifications and widgets
+
+### 21.1 Shortcuts actions on iOS
+
+| Action | Input | Result | Needs the app open |
+|---|---|---|---|
+| Run Sync | A sync, or all that are due | A summary: counts, and whether it finished | No |
+| Get Sync Status | A sync | Last result, last run, next run, open issues | No |
+| Lock Vault | A vault, or all | Done | No |
+| Unlock Vault | A vault | Opens Ferry for Face ID | Yes |
+| Start Sharing, Stop Sharing | None | The address, when starting | Starting does |
+| Save to Ferry | Files and a favourite folder | Done | No |
+| Open Folder | A favourite | Opens it | Yes |
+
+**How long Run Sync can work.** Run Sync is built as the long-running form of action. It continues past the 30 seconds an ordinary background action gets, and shows a Live Activity while it runs. If the system still ends the action early, the run stops cleanly: S3 and Drive transfers already handed to the system finish without Ferry, and anything left stays in the journal for the next wake (⚠ V-08).
+
+Apple lists time of day, charger and Wi-Fi among the automation triggers that can run without asking. The nightly sync guide in the app builds one: at a set time, or when the charger is connected, run Run Sync.
+
+### 21.2 Automation on Android
+
+Apps such as Tasker send Ferry a request by name: run a sync, start sharing, stop sharing. Ferry ignores them unless the user has switched on Let Other Apps Start Syncs.
+
+### 21.3 Links
+
+| Link | Does |
+|---|---|
+| `ferry://open?location=<id>&path=<path>` | Opens a folder or file |
+| `ferry://sync/<id>` | Opens a sync |
+| `ferry://sync/<id>/run` | Opens the sync and asks before running it |
+| `ferry://import#<address and key>` | Starts a move from another phone |
+
+**A link only navigates.** Anything that changes files or settings asks first, because a link can come from anywhere.
+
+### 21.4 Notifications
+
+| Notification | Default | Buttons |
+|---|---|---|
+| A scheduled sync is overdue | On | Run Now |
+| A run needs approval | On | Review |
+| A conflict was raised | On | Review |
+| A run failed, or a connection needs sign-in | On | Open |
+| A sync is waiting for a locked vault | On, at most once a day | Unlock |
+| A repository needs attention | On | Open |
+| A run finished normally | Off | |
+
+Notifications never include file names from a vault.
+
+### 21.5 Widgets and live progress
+
+| Surface | Shows | Phase |
+|---|---|---|
+| Live Activity (iOS), progress notification (Android) | The running sync: files done, files left, a Stop button | 3 |
+| Small widget | One sync: status, last run, Run Now | 6 |
+| Medium widget | All syncs with their status | 6 |
+| Lock Screen widget (iOS) | The number of open issues and conflicts | 6 |
+
+### 21.6 Other system integration
+
+- **Share extension:** Save to Ferry from any app, into any location. The extension drops files in an inbox that the app files later (§19.1).
+- **Files app location** on iOS and **documents provider** on Android: Ferry's locations and unlocked vaults inside other apps' pickers. Later (ROADMAP §5).
+
+---
+
+## 22. Viewers, editor and first launch
+
+### 22.1 Viewer registry
+
+Each app keeps a table from file type to viewer. A viewer is one small unit that takes a file and shows it. **Adding a format means adding one viewer and one line in the table; nothing else changes.** A type with no viewer falls through to the system's preview on iOS, or to another app on Android.
+
+| Type | iOS | Android |
+|---|---|---|
+| Images, including HEIC and GIF | Quick Look | Ferry's image viewer with zoom |
+| Video and audio | The system player. Remote files stream through the core's loopback server (§9.5) | Media3 player, the same way |
+| PDF | Quick Look | The system PDF renderer |
+| Office documents | Quick Look | Handed to another app |
+| Markdown | Rendered to HTML by the core and shown in a web view, so both platforms render identically | The same |
+| HTML | A web view with scripts off. A switch turns them on for that file | The same |
+| Text and source code | The editor, read-only until Edit is tapped | The same |
+| Zip | Opens as a folder | The same |
+| Anything else | Quick Look, then Open In | Open with another app |
+
+### 22.2 Editor
+
+| Item | iOS | Android |
+|---|---|---|
+| Component | Runestone, MIT licence, built on tree-sitter | Sora Editor, LGPL 2.1, hosted in Compose through a view wrapper |
+| Features | Syntax highlighting, line numbers, find and replace, go to line, soft wrap, undo, a row of extra keys above the keyboard | The same |
+| Markdown | A preview toggle, rendered by the core | The same |
+| Limits | Files up to 5 MB open in the editor. Larger text files open read-only in pages | The same |
+| Encoding | UTF-8 is assumed, with detection of UTF-16 and Latin-1. The file's line endings and encoding are preserved on save | The same |
+
+Sora Editor's licence obliges Ferry to let users replace that library. On Android this is met by publishing the source and build instructions, which an open-source project does anyway. It is the one LGPL component in the product.
+
+**Saving.**
+
+- A device file saves in place.
+- A remote file saves by §9.3, including the check that the remote copy has not changed.
+- An unsaved buffer is kept on disk if the app is closed, and offered back on next launch.
+- A file inside a synced folder is picked up by the next run. If the sync has the on-change trigger, that run starts a few seconds after saving.
+
+### 22.3 First launch and permissions
+
+Welcome is three steps, and nothing else is asked at launch:
+
+1. One screen that says what Ferry does and asks for a device name.
+2. Add a first connection, or skip.
+3. On iOS, an offer to connect iCloud Drive.
+
+**Each permission is requested at the moment it is first needed, after one sentence that says what it is for.** A refused permission disables only the feature that needs it, and that feature's screen says how to grant it later.
+
+### 22.4 Wording
+
+- An error says **what happened, to which item, and what to do next**. Library error text never stands alone.
+- A waiting sync is never described as failed.
+- The two sides of a sync are named by what they are, such as iPhone and Home Server, never left and right or source and target.
+- The vault screens state that Ferry's implementation is unaudited.
+
+### 22.5 The handbook
+
+Ferry carries its own handbook: short pages bundled with the app, shown by the Markdown viewer, searchable, and readable offline. Every feature screen has a link to its page. The same pages are published in the repository's `docs/` folder, from one source. The handbook starts in phase 2 and is complete in phase 6.
+
+| Page | Covers |
+|---|---|
+| How a sync works | Hub and targets, the modes, what a run does, why nothing is deleted on a first run |
+| What the marks mean | Every mark on a file and every sync status |
+| Leaving things out | Filters, exclusions and placeholders |
+| Nightly sync on iPhone | What iOS allows, and how to set up the automation |
+| Conflicts and trash | What keep-both does, and how to get a file back |
+| Vaults | Unlocking, locking, what unaudited means |
+| iCloud Drive | Ferry's folder, the rest of iCloud Drive, downloads |
+| Sharing on your network | Shares, addresses, certificates |
+| Git | The Sync button and what happens on a conflict |
+| Moving to another phone | Export and the QR code |
+| When something goes wrong | Each error kind, in plain words |
+
+### 22.6 A little whimsy
+
+Functionality comes first, and Ferry is allowed some character where nothing is at stake. The name supplies the theme: crossings, ports, a manifest, a small boat.
+
+| Where it belongs | Where it never appears |
+|---|---|
+| The handbook: a friendly voice and small drawings | Errors and anything the user must act on |
+| Empty states, such as a Syncs screen with no crossings scheduled yet | Sync status, plans, conflicts and deletion prompts |
+| The Welcome and About screens | Vault, security and permission screens |
+| Small moments: a boat that crosses the pull-to-refresh area, a quiet flourish when a long run completes | Notifications |
+| Release notes | Anything read by a screen reader as a label |
+
+Three rules keep it in its place. An embellishment never replaces a plain statement of fact; it sits beside one. Motion follows the Reduce Motion setting. One switch in Settings, Embellishments, turns all of it off.
+
+### 22.7 Accessibility
+
+- Text follows the system's text size to its largest setting; layouts reflow.
+- Every control and every mark has a spoken label for VoiceOver and TalkBack.
+- No information is carried by colour alone.
+- Motion respects the Reduce Motion setting.
+- Touch targets meet the platform's minimum size.
+- On iPad and tablets every action is reachable from a keyboard.
+
+### 22.8 Keyboard shortcuts on iPad
+
+| Keys | Action |
+|---|---|
+| Command N, Shift Command N | New file, new folder |
+| Command F | Search |
+| Command R | Run the current folder's sync |
+| Command I | Get Info |
+| Space | Preview |
+| Command Delete | Delete |
+| Command 1 to 4 | Switch view |
+| Shift Command . | Show or hide hidden files |
+
+### 22.9 Languages
+
+English only in version 1.0. All text is in string catalogues from the first commit, and dates, numbers and sizes go through the system's formatters, so translation is possible later without touching code.
+
+---
+
+## 23. Performance targets
+
+These are proposed targets, to be confirmed or adjusted after the first measurements on a device. `make core-bench` measures the planner against them.
+
+| Measure | Target |
+|---|---|
+| First rows of a 10,000-entry folder on a local network | Under 1 second; the rest streams in |
+| Planning a 100,000-file sync with no changes, device to device | Under 30 seconds |
+| Core memory during a sync run | Under 150 MB |
+| Parallel transfers in a run | 4 on Wi-Fi, 2 on mobile data |
+| Interface thread blocked by a core call | Never; every call is asynchronous |
+
+---
+
+## 24. Versioning and the public surface
+
+Ferry has one version number for the whole product: core, command-line tool, iOS app and Android app (D-06). It follows semantic versioning and lives in the `VERSION` file. Nothing else is edited by hand; `make version-sync` writes every copy and `make version-check` fails when one disagrees.
+
+### 24.1 Where the number goes
+
+| Place | Receives | For 0.3.0-beta.2, build 412 |
+|---|---|---|
+| Cargo workspace | The full version | `0.3.0-beta.2` |
+| iOS marketing version | Major, minor and patch only. Apple allows digits and dots, so a pre-release label cannot appear | `0.3.0` |
+| iOS build number | The build number | `412` |
+| Android `versionName` | The full version | `0.3.0-beta.2` |
+| Android `versionCode` | The build number | `412` |
+| Git tag | `v` and the full version | `v0.3.0-beta.2` |
+| GitHub Release | Marked as a pre-release when the version has a label | Pre-release |
+| About screen, `ferry --version` | Version, build number and commit | `0.3.0-beta.2 (412) a1b2c3d` |
+
+### 24.2 Build number
+
+The build number is the count of commits on the main branch. It rises with every commit, is the same on both platforms, and can be recomputed from the repository. TestFlight requires build numbers to be unique and rising within a version, and Android refuses to install a lower `versionCode` over a higher one; a commit count satisfies both. `BUILD=` overrides it for the rare rebuild of the same commit.
+
+### 24.3 What each part means
+
+Semantic versioning is defined for programming interfaces. For an app, Ferry defines its **public surface** as:
+
+- the configuration export format (§13);
+- the link scheme and the Shortcuts actions (§21);
+- the command-line tool's commands and flags;
+- the files Ferry leaves in user folders: `.ferry-id`, `.ferryignore`, the trash layout `.ferry-trash/<date>/<path>`, and the temporary name `.<name>.ferry-tmp-<id>`.
+
+| Part | Raised when |
+|---|---|
+| Major | Something in the public surface is removed or changes meaning, or the database changes so that the previous version can no longer open it |
+| Minor | A feature is added. Additions to the public surface that older data still satisfies |
+| Patch | Fixes only |
+| Pre-release label | Builds before a release: `alpha.N`, `beta.N`, `rc.N` |
+
+Before 1.0, minor versions may break things, as semantic versioning allows. The database schema number and the export format number are separate integers and are not the app version.
+
+### 24.4 Versions and phases
+
+| Version | Phase | First ships as |
+|---|---|---|
+| 0.1.0 | 1: core and command-line tool | Source only |
+| 0.2.0 | 2: iPhone and iPad app | First TestFlight build |
+| 0.3.0 | 3: unattended sync, vault writing | TestFlight |
+| 0.4.0 | 4: Android | First APK on GitHub Releases |
+| 0.5.0 | 5: git and GitHub | Both |
+| 1.0.0 | 6: servers and polish | Both |
+
+### 24.5 Commit messages and the changelog
+
+Commits follow the Conventional Commits form, such as `feat(engine): follow renames by file ID`. `make changelog` turns them into `CHANGELOG.md`, grouped as added, changed and fixed. The same text becomes the GitHub Release notes and the TestFlight What to Test note. CONTRIBUTING.md has the form.
+
+---
+
+## 25. What never goes in the repository
+
+The repository is public from the first commit (D-11). `make secrets-check` and `.gitignore` enforce this list; CI runs the check on every change.
+
+| Never committed | Where it lives instead |
+|---|---|
+| Passwords, tokens, access keys of any real service | The Keychain or Keystore on a device; a keyring or environment variables for the command-line tool |
+| Google client IDs | Entered by each user in Settings (D-10) |
+| The Android release keystore and its passwords | Offline, and encoded as a CI secret |
+| The iOS distribution certificate, provisioning profiles and App Store Connect API key | CI secrets |
+| `apple/Config/Signing.xcconfig` (the team ID) | Each developer's machine. `Signing.xcconfig.example` shows the form |
+| Generated files: bindings, native libraries, `Version.xcconfig`, `version.properties`, anything in `dist/` | Rebuilt by `make` |
+| Anything derived from another app's code or assets | Nowhere. Ferry is written from published specifications |
+
+Three things look like secrets and are deliberately public:
+
+- **The GitHub OAuth client ID** for the device flow. A client ID is public by design (§11.4).
+- **Vault fixtures and their test password** under `core/fixtures/`. They hold sample data and exist to be read by tests (ARCHITECTURE §13).
+- **The credentials of the local test stores** in `scripts/stores/`. They guard throwaway containers on the loopback address.
+
+---
+
+## 26. Unverified claims
+
+The design was checked against documentation. Some points can only be settled by running code on a device, or were not found in a primary source. Each is marked `⚠ V-nn` where it appears and is listed in **ROADMAP §3** with the phase that must settle it first. When one is settled, its mark is removed here, its row in ROADMAP §3 is marked done, and what was learned goes in §27 with the date.
+
+Lower-stakes claims that remain unconfirmed and block nothing:
+
+- Whether Documents by Readdle has a hidden-files setting, and five other cells in the reference-app comparison (FileBrowser's text editor, Owlfiles' hidden files and remote-to-remote sync, Solid Explorer's hidden-files switch and current pricing).
+- Whether Tailscale can issue a trusted certificate to another app on a phone. No way was found, and this was not researched in depth.
+- The Files app has no option to show dotfiles; nothing found for iPadOS 26 or 27 changes that, though it was not checked on a device.
+- Developers report the continued processing task ending when the device locks. That is a forum report, not Apple documentation.
+
+---
+
+## 27. Field notes
+
+Hard-won facts: things learned by running something and being surprised. Newest first. Each has a date and says how it was learned. A note here outranks a guess anywhere else in this document.
+
+| Date | Fact | How it was learned |
+|---|---|---|
+| 2026-12-22 | macOS ships GNU Make 3.81 and bash 3.2. The Makefile and every script are written for those versions: no `.ONESHELL`, no `$(file …)`, no associative arrays | Building the scaffolding on macOS 26 |
+| 2026-12-22 | A comma inside a `$(call …)` argument silently splits the argument in GNU Make. Helper text passed to `say`, `pending` and `skip` must not contain commas | A step heading printed half its text |
+| 2026-12-22 | Cargo in Rust 1.100 warns on a path dependency that no code names (`cargo::unused_dependencies`), and `make core-lint` treats warnings as errors. A crate whose dependency exists to state the design names it with `use ferry_store as _;` | The first build of the empty workspace |
+| 2026-12-22 | The deployment target is iOS 27.0, and a deployment target cannot be newer than the SDK. Xcode 26 can upload to TestFlight but is not expected to build Ferry; `make doctor` warns below Xcode 27. Not yet tested, since no app project exists | Reasoning from D-14; the scaffolding machine has Xcode 26.5 |
+| 2026-12-22 | `minio/minio:latest` could not be resolved on Docker Hub or quay.io from the scaffolding machine. The local S3 test store is rclone's `serve s3` instead, which is a small subset of S3; real providers must be tested too (ROADMAP §2) | `docker manifest inspect` |
+| 2026-12-22 | `cargo-ndk` has no Homebrew formula; `make setup` builds it with cargo. `cargo-deny`, `cargo-audit` and `git-cliff` install from Homebrew in seconds | Running `make setup` |

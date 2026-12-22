@@ -1,0 +1,376 @@
+# Ferry: roadmap
+
+The source of truth for what does not exist yet. Read it before proposing new work.
+
+[SPEC.md](SPEC.md) says what Ferry does and [ARCHITECTURE.md](ARCHITECTURE.md) how it is built. This document says in what order, what proves each step is finished, what is still unknown, and what is parked. Section numbers are stable and cited as `ROADMAP §3`.
+
+No dates are attached. This is a personal project and the order matters more than the calendar.
+
+## Contents
+
+1. [Where things stand](#1-where-things-stand) · 2. [The phases](#2-the-phases) · 3. [Open questions](#3-open-questions) · 4. [Requested for later](#4-requested-for-later) · 5. [Ideas](#5-ideas) · 6. [Deferred from 1.0](#6-deferred-from-10) · 7. [Not planned](#7-not-planned) · 8. [How the backlog is kept](#8-how-the-backlog-is-kept) · 9. [Loose ends](#9-loose-ends)
+
+---
+
+## 1. Where things stand
+
+**Phase 0, scaffolding, is done. Phase 1 has not started.** No feature of Ferry exists yet.
+
+| Exists | State |
+|---|---|
+| The four documents, CONTRIBUTING.md and AGENTS.md | Written from the design proposal of 2026-12-22 |
+| The Makefile and every target named in ARCHITECTURE §11.3 | Real where the tree allows; the rest fail, naming their phase |
+| `make setup`, `make doctor` | Working on macOS. Written for Linux, not yet run there outside CI |
+| The Rust workspace: nine crates with the dependency graph of ARCHITECTURE §4 | Compiles; the graph is enforced by a test; no behaviour |
+| `ferry --version` | Prints version, build number and commit |
+| Versioning: `VERSION`, `bump-*`, `version-sync`, `changelog`, `release` | Working. No release has been tagged |
+| CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
+| Local test stores (`make stores-up`) | Written and validated as configuration. **Not yet started**: Docker was not running on the scaffolding machine |
+| `apple/`, `android/` | Configuration stubs and a README each. No Xcode or Gradle project |
+
+```mermaid
+flowchart LR
+    p0["<b>0 · Scaffolding</b><br/>build, documents<br/><i>done</i>"]:::done --> p1["<b>1 · Engine on the desk</b><br/>0.1.0"]
+    p1 --> p2["<b>2 · iPhone and iPad app</b><br/>0.2.0"]
+    p2 --> p3["<b>3 · Unattended sync</b><br/>0.3.0"]:::key
+    p3 --> p4["<b>4 · Android app</b><br/>0.4.0"]
+    p4 --> p5["<b>5 · Git and GitHub</b><br/>0.5.0"]
+    p5 --> p6["<b>6 · Version 1.0</b><br/>1.0.0"]
+    classDef done fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+    classDef key stroke-width:3px
+```
+
+---
+
+## 2. The phases
+
+Six phases, and version 1.0 is the end of phase 6. **Each phase ends at a gate. The next phase does not start until the gate is met.** Anything learned during a phase that is not needed for its gate goes to the backlog (§8), not into the phase.
+
+A phase is finished when its gate is met, its open questions (§3) are settled and recorded in SPEC §27, `make check` passes, and its version is tagged.
+
+### Phase 1 · Engine on the desk · 0.1.0
+
+> **Gate: sync tests pass on all stores, and Ferry opens a real vault.**
+
+Phase 1 builds no app, on purpose. The engine, the SMB client and vault reading are the three riskiest parts, and all three can be proven from a laptop with fast tests before any interface exists. Ships as source only.
+
+**It opens with two short spikes on a real iPhone**, because their answers could change the design:
+
+- [ ] **Spike: the Rust core called from Swift.** A UniFFI async function over Tokio, inside a minimal iOS app. Measure memory. Brings `make bindings-swift` to life. Settles V-02.
+- [ ] **Spike: each SMB client talking to the home NAS**, locally and over Tailscale, from the phone. `smb2` first, then `smb`. Try guest sign-in. Read stable IDs. Settles V-01 and V-17.
+
+Then, roughly in this order:
+
+- [ ] `ferry-store`: the interface, the `Entry` record, abilities, and the **simulated store** with switchable abilities and failure injection (ARCHITECTURE §7.7)
+- [ ] The four layers: name rules, concurrency limit, retry, timeout (ARCHITECTURE §6.4)
+- [ ] `ferry-db`: the schema for syncs, pairs, snapshots, runs, conflicts, trash and exclusions, with migrations
+- [ ] **The planner**, as a pure function, with property tests asserting P1 to P9 (SPEC §7). `make test-scenarios` and `make core-bench` come to life
+- [ ] Applying a plan: temporary names, verification, the journal, resumption (SPEC §6.6)
+- [ ] Conflicts with keep-both and the standing rules; per-sync trash with 30-day retention
+- [ ] Guards, preview, first-run behaviour, identity markers, the space check
+- [ ] Filters (`.gitignore` syntax, `.ferryignore`) and exclusions, engine side
+- [ ] Several targets per sync: hub and spokes, with the one extra pass
+- [ ] Backend: device folders
+- [ ] Backend: S3 through OpenDAL. Settles V-04
+- [ ] Backend: SMB, on whichever client the spike chose
+- [ ] Backend: Google Drive, written against Drive's API, listing in full. Needs a Google client ID first (D-10). Settles V-03. `make test-drive` comes to life
+- [ ] `ferry-vault`: unlock, list, read, read a range, both ciphers, long names. Fixture vaults from the official apps in `core/fixtures/`
+- [ ] `ferry-cli`: `sync plan`, `sync run`, `ls`, `connection`, `vault unlock`; secrets from the desktop keyring or environment variables
+- [ ] `make test-stores` against the containers; `make stores-up` proven on a running Docker
+
+**Each backend must also be proven against a real service**, not only a container:
+
+| Backend | Container (`make stores-up`) | Real service |
+|---|---|---|
+| SMB | Samba | The home NAS, on the local network and over Tailscale |
+| S3 | rclone `serve s3` (a small subset of S3) | At least one of Backblaze B2, Cloudflare R2, Wasabi or AWS |
+| Google Drive | None exists | A test Google account, by hand |
+
+Open questions to settle: V-01, V-02, V-03, V-04, V-17.
+
+### Phase 2 · iPhone and iPad app · 0.2.0
+
+> **Gate: it replaces Documents for everyday use.**
+
+The first TestFlight build. The app is useful to its owner at the end of this phase.
+
+- [ ] The Xcode project, `make xcframework`, and the `ios-*` targets; the TestFlight pipeline end to end
+- [ ] Browse: Favourites, Locations, recent folders; the folder screen with its path bar
+- [ ] Views: list and icons. View and sort remembered per folder
+- [ ] Hidden files: one switch per location, on by default
+- [ ] Add Connection, with servers found by Bonjour offered first
+- [ ] Viewers through the registry: Quick Look, rendered Markdown, sandboxed HTML, highlighted source
+- [ ] The editor (Runestone): text, Markdown, HTML and code
+- [ ] `ferry-ops`: the transfer queue, copy, move, delete, zip browse, extract and compress, name search
+- [ ] The loopback player in `ferry-serve`, so remote video and audio seek without downloading
+- [ ] Favourites and recents; settings; the configurable interface (theme, accent, default view)
+- [ ] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download
+- [ ] Syncs screen, New Sync with its three questions, sync detail, plan preview, run detail
+- [ ] One-tap **Keep on This Device** and **Keep in Sync**; **Don't Sync This** with placeholders that open the source
+- [ ] Triggers: manual and on open
+- [ ] The target picker's three choices, with "Syncs in background" and "Syncs when open" labels (SPEC §19.6)
+- [ ] Local thumbnails from the system service; Drive's own thumbnails
+- [ ] Welcome; the handbook's first pages; string catalogues from the first commit
+- [ ] The states every list handles (SPEC §16.4), and wording by SPEC §22.4
+
+Before this phase: an Apple Developer Program membership, and Xcode with the iOS 27 SDK (SPEC §27).
+
+Open questions to settle: V-05, V-06, V-18.
+
+### Phase 3 · Unattended sync · 0.3.0
+
+> **Gate: a week of nightly syncs with no manual run.**
+
+This is the phase the product exists for.
+
+- [ ] Background processing and refresh tasks; "what is due, run it until the deadline" in the core
+- [ ] System transfer sessions for S3 and Drive (ARCHITECTURE §9.4)
+- [ ] Continued processing for Sync Now, with a Live Activity
+- [ ] **Shortcuts actions** (SPEC §21.1), with Run Sync as a long-running action; the nightly sync guide
+- [ ] Scheduled and on-change triggers; conditions: named Wi-Fi, charging, Tailscale, Low Power Mode
+- [ ] Honest status: Waiting with the named condition, Overdue with Run Now, notifications (SPEC §21.4)
+- [ ] The Conflicts inbox with side-by-side versions and a line comparison; the Trash screen; Issues
+- [ ] Drive's change feed, so a no-change run is nearly free
+- [ ] **Vault writing and creating**, behind the round-trip gate with the official apps
+- [ ] WebDAV as a remote
+- [ ] Tailscale awareness: detection, the mark in Browse, home and away addresses, "Tailscale is off"
+- [ ] App lock: biometrics, passcode fallback, the Ferry PIN
+- [ ] The share extension, through the inbox in the app group container
+- [ ] Tree and slideshow views
+
+Open questions to settle: V-07, V-08, V-09, V-10.
+
+### Phase 4 · Android app · 0.4.0
+
+> **Gate: both phones run the same syncs from one configuration.**
+
+The first APK on GitHub Releases. Designs are already settled by the iOS app.
+
+- [ ] The Gradle project, `make bindings-kotlin`, `make android-libs`, and the `android-*` targets
+- [ ] The Compose app at feature parity with the iOS app, differing only where SPEC §20.5 says
+- [ ] All Files Access; scheduled sync to any folder through WorkManager; the foreground sync service
+- [ ] Battery-optimisation exemption, asked once and explained
+- [ ] Ferry's own viewers; the editor (Sora Editor)
+- [ ] Two panes on Android tablets **and** on iPad
+- [ ] **Configuration export**, and QR import from another phone (SPEC §13)
+- [ ] The automation receiver for Tasker and similar apps
+- [ ] The release key, generated once and stored offline and in CI; `make android-release` and `android-verify`
+- [ ] Registration with Google's limited-distribution account (D-18)
+- [ ] The APK's certificate fingerprint published in the README
+
+Before this phase: a JDK, the Android NDK r28 or later (`make doctor` lists both).
+
+Open questions to settle: V-11, V-12.
+
+### Phase 5 · Git and GitHub · 0.5.0
+
+> **Gate: clone, edit, push and open a pull request from a phone.**
+
+- [ ] **First: libgit2 built with HTTPS for both platforms.** Before any feature work
+- [ ] Clone (with a shallow option), fetch, pull, push; branches; stage, commit, history, diffs
+- [ ] The one-button Sync, which never forces (SPEC §11.2)
+- [ ] Auto-sync per repository, on the sync trigger system
+- [ ] A working copy as the hub or target of an ordinary sync
+- [ ] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
+- [ ] Git marks in Browse, in the same slots as sync marks
+
+Before this phase: a GitHub OAuth app, for its public client ID.
+
+Open questions to settle: V-13.
+
+### Phase 6 · Version 1.0 · 1.0.0
+
+> **Gate: a tagged release, installed on all four device types** (iPhone, iPad, Android phone, Android tablet).
+
+- [ ] Web shares over HTTPS: listings, sites, the entry page, zip download, the upload drop area
+- [ ] The WebDAV server over the same shares
+- [ ] Ferry's certificate authority, its export as a profile, an imported certificate
+- [ ] The Sharing screen; the Serving screen on iOS; the server service on Android
+- [ ] Remote thumbnails from the preview stored inside JPEG and HEIC files
+- [ ] Widgets: small, medium, Lock Screen
+- [ ] The handbook complete; embellishments, with their one switch
+- [ ] Polish, documentation, and the decision whether to list publicly on either store. If so: revisit export compliance (SPEC §19.7) and the full Google developer account (D-18)
+
+Open questions to settle: V-14, V-15, V-16.
+
+### Where every requested feature lands
+
+| Feature | Phase |
+|---|---|
+| Sync to configurable targets, several per sync | 1 |
+| Two-way sync with conflict handling | 1 engine, 3 inbox |
+| Leave folders and files out of a sync, with placeholders | 1 engine, 2 interface |
+| SMB · S3 push and pull · Google Drive | 1 |
+| Cryptomator vaults | 1 read, 3 write |
+| Per-sync trash · preview before a run · command-line build | 1 |
+| iPhone and iPad app · file viewing · text, HTML, Markdown and code editing | 2 |
+| Hidden files · favourites and recents · list and icon views | 2 |
+| iCloud Drive · zip · search by name · finding servers on the network | 2 |
+| One-tap Keep on This Device | 2 |
+| Fast thumbnails | 2 local, 6 remote |
+| Configurable interface · in-app handbook | 2 onwards |
+| Unattended and nightly sync · Shortcuts actions | 3 |
+| WebDAV as a remote · Tailscale awareness · home and away addresses | 3 |
+| App lock · tree and slideshow views · on-change trigger · share extension | 3 |
+| Android phone and tablet app · two-pane view | 4 |
+| Configuration export and QR import | 4 |
+| Git: clone, branch, edit, push · one-button up and down · GitHub pull requests | 5 |
+| WebDAV server · web shares · zip download and upload drop area | 6 |
+| Widgets | 6 |
+| SMB server · Mac and Windows apps · Files app location · Photos | Later (§4, §5) |
+
+---
+
+## 3. Open questions
+
+The design was checked against documentation. These points can only be settled by running code on a device, or were not found in a primary source. Each is marked `⚠ V-nn` where it appears in SPEC.md and ARCHITECTURE.md, and is assigned to the phase that needs the answer first.
+
+**When one is settled:** tick it here with the date, remove its mark where it appears, and write what was learned in SPEC §27. If the answer changes the design, change SPEC.md in the same commit.
+
+| | Question | Why it matters | Phase | Settled |
+|---|---|---|---|---|
+| **V-01** | Does `smb2` build and run on iOS and Android, against the home server, on the local network and over Tailscale? Does guest sign-in work? | Neither SMB library reports phone use. This is the first spike | 1 | |
+| **V-02** | Does a UniFFI async core with Tokio behave inside an iOS app, and how much memory does it use? | Extensions have small limits; Apple engineers cite 20 MB for a File Provider extension | 1 | |
+| **V-03** | Does Google sign-in work with a user-supplied iOS-type client and a callback scheme set at run time? With an Android-type client and the custom scheme enabled? | One open-source app's guide and Google's own post disagree about the Android step | 1 | |
+| **V-04** | What key does rclone use for modified time in S3 metadata? | Ferry should write the same one | 1 | |
+| **V-05** | Do bookmarks for picked folders, external drives and the iCloud Drive root survive restarts and background runs? | Decides which folders can sync unattended | 2 | |
+| **V-06** | Can an individual developer account add other people as internal testers? Does upload with only an API key work? | Affects who can receive TestFlight builds, and CI | 2 | |
+| **V-07** | How often does iOS actually grant the background processing task? | Sets honest expectations for nightly sync | 3 | |
+| **V-08** | What can a Shortcuts-triggered run finish? A background App Intent gets about 30 seconds on iOS 26; the long-running form needs iOS 27 | Shortcuts is the dependable nightly route only if this works | 3 | |
+| **V-09** | Can the Wi-Fi name be read during a background run on each platform? | The named-network condition depends on it | 3 | |
+| **V-10** | Do the official Cryptomator apps open and modify a vault Ferry wrote? | The gate for vault writing | 3 | |
+| **V-11** | Do file-change notices work on Android shared storage with All Files Access? | On-change sync on Android | 4 | |
+| **V-12** | Are the Rust libraries 16 KB aligned in the final APK? | Required by newer devices | 4 | |
+| **V-13** | Does libgit2 build with HTTPS for both platforms? | First task of the git phase | 5 | |
+| **V-14** | Is the server reachable over Tailscale on iOS? Does an iPhone answer to a `.local` name? Are the standard ports usable? | Addresses shown on the Sharing screen | 6 | |
+| **V-15** | Do Windows and macOS mount a WebDAV share using Ferry's certificate authority? | The advice given for mounting | 6 | |
+| **V-16** | Can the preview image be pulled from JPEG and HEIC files with a short ranged read, using the chosen library? | Remote thumbnails | 6 | |
+| **V-17** | Is an SMB file's index number plus the volume serial number a stable ID on the servers Ferry meets? | Rename detection and exclusions that follow a rename on SMB | 1 | |
+| **V-18** | Are dotfiles listed inside picked folders owned by other apps on iOS? | Show Hidden Files outside Ferry's own storage | 2 | |
+
+Lower-stakes claims that block nothing are listed in SPEC §26.
+
+---
+
+## 4. Requested for later
+
+Asked for by the owner, after 1.0.
+
+| Item | Size | Depends on |
+|---|---|---|
+| Photos, basic support | Medium on iOS; nothing on Android | The Swift backend pattern used for iCloud Drive (ARCHITECTURE §7.2) |
+| SMB server | Large | A foreground-only experiment; the Rust server library maturing |
+| Mac app | Large | The core as it stands; a new SwiftUI shell. iCloud Drive carries over |
+| Windows app | Large | A new shell over the core |
+
+### 4.1 Photos: outline
+
+"Basic" is taken to mean four things.
+
+1. **Browse** the photo library as a read-only location: albums as folders, items as files under their original names.
+2. **Back up**: an add-only sync from the library, or one album, to any location.
+3. **Save** an image or video from Ferry into Photos.
+4. **Import** chosen photos into a folder.
+
+| Platform | How |
+|---|---|
+| iOS and iPadOS | The photo library is not a folder. It is reached through the system's photo framework with the user's permission, which the user may limit to chosen photos. This is a second Swift backend behind the storage interface, like iCloud Drive. Items 3 and 4 are small and need no access to the library: saving needs only add permission, and the system's photo picker runs outside the app |
+| Android | Photos are ordinary files in the camera folder. With All Files Access, an add-only sync of that folder works from version 0.4 with nothing extra |
+
+Questions to settle when it is scheduled: whether a backup takes the original, the edited version or both; how a Live Photo's two files are named; whether photos held only in iCloud are downloaded for backup. Editing, people and shared albums are out of scope.
+
+### 4.2 SMB server: outline
+
+Feasible only as a foreground experiment. Two apps ship one on iOS today. A young Rust crate, [smb-server](https://github.com/paltaio/rust-smb-server), exists with pluggable storage. The evidence on using the standard port 445 on iOS conflicts: Apple engineers say the restriction does not apply on devices, while a shipping app says the port is unavailable and uses 4455. Nothing else in the design depends on it.
+
+---
+
+## 5. Ideas
+
+Proposed and not committed.
+
+| Item | Why | Size |
+|---|---|---|
+| Files app location on iOS; document provider on Android | Ferry's locations and unlocked vaults inside other apps' pickers. Apple engineers cite a 20 MB memory limit for the extension, so the core must be proven to fit (V-02) | Large |
+| Automatic trusted certificates through Let's Encrypt | No browser warning on any device, for users with their own domain. DNS challenge, so the phone need not be reachable from the internet | Medium |
+| SFTP, OneDrive and Dropbox | More stores. Each needs its own sign-in work | Medium each |
+| Google Drive: shared drives, Shared with Me, exporting Google Docs | Completes Drive | Medium |
+| Google Drive without a client ID | A no-setup mode on the `drive.file` scope that sees only files Ferry created. Suits backup and nothing else | Small |
+| Git over SSH; stash; submodules; large-file storage; a merge-conflict editor | Completes git. SSH needs two more C libraries cross-compiled for both platforms | Medium each |
+| The UVF vault format; changing a vault password; recovery keys | Keeps pace with Cryptomator. UVF was declared final in December 2026; no date was found for apps creating it by default | Medium |
+| Remote and password-protected zips; other archive formats | | Small each |
+| Searching file contents, with an index | | Large |
+| Resumable uploads | Large files on poor connections | Medium |
+| Instant on-change sync from SMB change notices | The library already supports them | Small |
+| Nested `.ferryignore` files | Matches `.gitignore` behaviour | Small |
+| Wake-on-LAN | Wake a sleeping server. On iOS it needs an entitlement Apple grants on request. It cannot cross a tailnet | Small |
+| Version history | Keep several past versions in a sync's trash and browse them | Medium |
+| Verify on a schedule | A periodic content comparison of both sides | Small |
+| Bandwidth limits and time windows | | Small |
+| A call to a web address after a run | Lets other tools react to a sync | Small |
+| A long-running mode for the command-line tool | Scheduled syncs on a server or desktop | Medium |
+| More viewers: EPUB, tables for CSV, a tree for JSON | The viewer registry makes each a small addition (SPEC §22.1) | Small each |
+| Control Center control on iOS; Quick Settings tile on Android | Run a sync without opening the app | Small |
+| An encrypted thumbnail cache for vaults | Vault thumbnails currently live in memory only | Small |
+| Translations | The text is already separated | Per language |
+| Store listings; external TestFlight testers | Wider distribution. The App Store needs the French encryption declaration (SPEC §19.7) | Medium |
+| A password-protected admin page for web shares | Manage shares from the laptop's browser. **Decided against on 2026-12-22** (D-17): shares are managed in the app only. Kept here in case that changes | Medium |
+
+---
+
+## 6. Deferred from 1.0
+
+Considered for 1.0 and moved out for a stated reason.
+
+| Item | Reason |
+|---|---|
+| Embedding Tailscale in the app | Adds a second runtime (Go) and makes Ferry a second device on the tailnet. The system app is used |
+| Android folders reachable only through another app's document provider | All Files Access covers ordinary storage |
+| 32-bit Android devices | Halves the build work; rare on Android 12 and later |
+| Kerberos sign-in for SMB | The library supports it; a home server does not need it |
+| System transfer hand-off for SMB and WebDAV on iOS | The system session carries HTTP only, and WebDAV servers at home are rarely worth the second code path |
+
+---
+
+## 7. Not planned
+
+| Item | Reason |
+|---|---|
+| iCloud Drive on Android | Apple offers no interface for it |
+| SMB 1 | Insecure and absent from the library |
+| Editing PDFs, images or video | The brief asks for hand-off to another app |
+| Accounts, analytics, advertising, a built-in browser, a VPN | The reasons the reference apps feel overbuilt |
+| Cryptomator Hub | A team product |
+| Document scanning, a music library, AI features | The same reasons; see SPEC §1.2 |
+
+---
+
+## 8. How the backlog is kept
+
+- There is one list. It lives in this file, and each entry is also a GitHub issue labelled `backlog`.
+- Each entry says what it is, why it is wanted, its size, and what it depends on.
+- Each entry has a status: **Requested** (§4), asked for by the owner; **Idea** (§5), proposed and not committed; **Deferred** (§6), considered for 1.0 and moved out for a stated reason; **Not planned** (§7), with the reason.
+- An entry enters a phase only by a deliberate decision, and gets a version number when it does.
+- The list is reviewed at every phase gate. Anything learned during a phase that is not needed for its gate goes here and not into the phase.
+- Finished items are ticked in §2 by whoever owns the phase. In a multi-agent session that is the supervisor (AGENTS.md).
+
+---
+
+## 9. Loose ends
+
+Small things that are nobody's phase and would otherwise be forgotten.
+
+| Item | Needed by |
+|---|---|
+| **The name.** Store and trademark availability of "Ferry" is unchecked (D-12) | Before any public listing |
+| **A Google client ID** for the owner's own testing (D-10). `docs/guides/google-client-id.md` has the steps | The first Drive test, phase 1 |
+| **Start Docker and run `make stores-up`** once. The compose file passed `docker compose config` and has never been started | Phase 1 |
+| **The `release` environment** in the repository's GitHub settings, restricted to tags, holding the signing secrets (ARCHITECTURE §12.4) | The first signed build, phase 2 |
+| **Apple Developer Program** membership, and the app ID with its capabilities (ARCHITECTURE §12.2) | Phase 2 |
+| **Xcode with the iOS 27 SDK.** The scaffolding machine has Xcode 26.5 (SPEC §27) | Phase 2 |
+| **A JDK and the Android NDK** on the build machine | Phase 4 |
+| **The Android release key**: generate once, store offline. Losing it is unrecoverable (SPEC §20.4) | Phase 4 |
+| **A GitHub OAuth app** for the device flow's public client ID | Phase 5 |
+| **Issue labels**: `backlog`, and one per phase | When the first backlog issue is filed |
+| The design proposal says "the main branch"; this repository's is `master`. The scripts read the default branch from the remote and assume nothing | Nothing; noted so it does not surprise |
+| The proposal lists `ferry config export` among the tool's commands and places configuration export in phase 4. This roadmap follows the phase: the command arrives in phase 4 | Phase 4 |
