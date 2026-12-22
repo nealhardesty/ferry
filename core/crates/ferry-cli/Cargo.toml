@@ -1,0 +1,19 @@
+[package]
+name = "ferry-cli"
+description = "The ferry command-line tool, built over the same API as the apps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "ferry"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+ferry-ffi = { path = "../ferry-ffi" }

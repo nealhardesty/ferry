@@ -1,0 +1,99 @@
+# Local test stores for `make stores-up` / `make test-stores`.
+#
+# Three servers stand in for the remote kinds the core talks to in phases 1
+# and 3. They listen on the loopback address only, on high ports, with
+# throwaway credentials that are published here on purpose: they guard
+# nothing. Data lives in named volumes and is deleted by `make stores-down`.
+#
+#   S3      http://127.0.0.1:19000   bucket ferry-test   key ferry / ferry-test-secret
+#   WebDAV  http://127.0.0.1:18080   user ferry / ferry-test-secret
+#   SMB     127.0.0.1 port 11445     share "ferry"       user ferry / ferry-test-secret
+#
+# These are conveniences for a build machine, not the measure of
+# compatibility: rclone's S3 server is a small subset of S3, and Samba is
+# one SMB server among several. ROADMAP.md lists the real services each
+# backend must also be proven against.
+
+name: ferry-stores
+
+services:
+  init:
+    image: alpine:3.22
+    command: ["sh", "-c", "mkdir -p /s3/ferry-test /dav /smb && chmod -R 0777 /s3 /dav /smb"]
+    volumes:
+      - s3:/s3
+      - dav:/dav
+      - smb:/smb
+
+  s3:
+    image: rclone/rclone:1
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    command:
+      - serve
+      - s3
+      - /data
+      - --addr=:9000
+      - --auth-key=ferry,ferry-test-secret
+      - --vfs-cache-mode=writes
+    ports:
+      - "127.0.0.1:19000:9000"
+    volumes:
+      - s3:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9000"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  webdav:
+    image: rclone/rclone:1
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    command:
+      - serve
+      - webdav
+      - /data
+      - --addr=:8080
+      - --user=ferry
+      - --pass=ferry-test-secret
+      - --etag-hash=auto
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - dav:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  smb:
+    image: ghcr.io/servercontainers/samba:latest
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      SAMBA_CONF_LOG_LEVEL: "1"
+      AVAHI_DISABLE: "1"
+      WSDD2_DISABLE: "1"
+      NETBIOS_DISABLE: "1"
+      ACCOUNT_ferry: "ferry-test-secret"
+      UID_ferry: "1000"
+      SAMBA_VOLUME_CONFIG_ferry: "[ferry]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry"
+    ports:
+      - "127.0.0.1:11445:445"
+    volumes:
+      - smb:/shares/ferry
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "445"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  s3:
+  dav:
+  smb:

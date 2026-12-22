@@ -1,0 +1,107 @@
+# Every night: known vulnerabilities, the long randomised sync run with a
+# fresh seed, and the integration tests against real protocol servers.
+# A failure opens an issue that carries the seed, so it can be replayed with
+# `make test-scenarios SEED=<n>` (ARCHITECTURE §13.1).
+#
+# The scenario and store jobs switch on when their tests exist (phase 1).
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Seed for the randomised run (empty for a fresh one)
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      scenarios: ${{ steps.plan.outputs.scenarios }}
+      stores: ${{ steps.plan.outputs.stores }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: make ci-plan | tee -a "$GITHUB_OUTPUT"
+
+  audit:
+    name: Known vulnerabilities
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core
+      - run: make core-audit
+      - if: failure()
+        run: >-
+          make ci-report-failure TITLE="Nightly: a dependency has a known vulnerability" DETAIL="make core-audit failed."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  scenarios:
+    name: Randomised sync scenarios
+    needs: plan
+    if: needs.plan.outputs.scenarios == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core
+      - name: Choose the seed
+        env:
+          GIVEN: ${{ inputs.seed }}
+        run: echo "SEED=${GIVEN:-$(date +%s)}" >> "$GITHUB_ENV"
+      - run: make test-scenarios SEED="$SEED" CONFIG=release
+      - if: failure()
+        run: >-
+          make ci-report-failure TITLE="Nightly: a sync scenario broke a promise" DETAIL="Replay with make test-scenarios SEED=$SEED"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  stores:
+    name: Real protocols (S3, SMB, WebDAV in containers)
+    needs: plan
+    if: needs.plan.outputs.stores == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core
+      - run: make stores-up test-stores
+      - if: always()
+        run: make stores-down
+      - if: failure()
+        run: >-
+          make ci-report-failure TITLE="Nightly: integration tests against the test stores failed" DETAIL="make stores-up test-stores failed."
+        env:
+          GH_TOKEN: ${{ github.token }}

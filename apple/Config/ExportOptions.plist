@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  How `make ios-export` turns an archive into a package for TestFlight
+  (ARCHITECTURE §12.2).
+
+  manageAppVersionAndBuildNumber is off on purpose: the build number is the
+  commit count, written by `make version-sync` (SPEC §24.2), and Xcode must
+  not rewrite it.
+
+  The team ID and the provisioning profiles are not here. In CI they come
+  from secrets; on a laptop from Signing.xcconfig, which is not in git.
+-->
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>export</string>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+	<key>uploadSymbols</key>
+	<true/>
+	<key>stripSwiftSymbols</key>
+	<true/>
+</dict>
+</plist>

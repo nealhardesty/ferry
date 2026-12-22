@@ -1,0 +1,760 @@
+# Ferry: architecture
+
+How Ferry is built, and why it is built that way.
+
+[SPEC.md](SPEC.md) says what Ferry does; this document says how the code is arranged to do it. [ROADMAP.md](ROADMAP.md) says which phase builds each part. Section numbers here are stable and are cited from code as `ARCHITECTURE §6`; `make docs-lint` checks every citation. The marks `⚠ V-nn` and `D-nn` mean what they mean in SPEC.md: an open question in ROADMAP §3, and a settled decision in SPEC §4.
+
+**Status.** The repository holds the workspace skeleton, the build and the documents. Every crate named below exists and compiles; none has behaviour yet.
+
+## Contents
+
+1. [The shape](#1-the-shape) · 2. [Options considered](#2-options-considered) · 3. [What lives where](#3-what-lives-where) · 4. [Crates and runtime](#4-crates-and-runtime) · 5. [Errors, events and logging](#5-errors-events-and-logging)
+6. [The storage interface](#6-the-storage-interface) · 7. [Backends](#7-backends) · 8. [Data model](#8-data-model) · 9. [The boundary between core and apps](#9-the-boundary-between-core-and-apps) · 10. [Platform storage](#10-platform-storage)
+11. [Toolchain and repository layout](#11-toolchain-and-repository-layout) · 12. [Build, release and CI](#12-build-release-and-ci) · 13. [Testing](#13-testing) · 14. [Dependencies](#14-dependencies) · 15. [Mac and Windows later](#15-mac-and-windows-later)
+
+---
+
+## 1. The shape
+
+One Rust core does the work; each platform gets a thin native app (D-01).
+
+```mermaid
+flowchart TB
+    subgraph apps[Native apps]
+        direction LR
+        ios["<b>iPhone and iPad app</b><br/>SwiftUI · Quick Look · Keychain<br/>Shortcuts · background tasks · Files"]
+        android["<b>Android app</b><br/>Jetpack Compose · Keystore<br/>WorkManager · intents"]
+        cli["<b>ferry</b> command-line tool<br/>Mac and Linux · the test harness"]
+        later["<i>Later: Mac and Windows</i><br/>native shell per platform"]
+    end
+
+    ffi["<b>ferry-ffi</b> · generated bindings (UniFFI)<br/>Swift and Kotlin call the same Rust API"]
+
+    subgraph core[Shared core, written in Rust]
+        direction LR
+        engine["<b>Sync engine</b><br/>snapshots, plans,<br/>conflicts, trash"]
+        ops["<b>File operations</b><br/>queue, archive,<br/>search, thumbnails"]
+        vault["<b>Vault layer</b><br/>Cryptomator format,<br/>wraps any location"]
+        git["<b>Git</b><br/>libgit2, GitHub"]
+        serve["<b>Built-in server</b><br/>HTTPS shares, WebDAV,<br/>loopback player"]
+        db[("<b>State store</b><br/>SQLite")]
+        store["<b>Storage interface</b><br/>one API for every location"]
+    end
+
+    subgraph stores[One backend per kind of store]
+        direction LR
+        device[On device] ~~~ smb[SMB] ~~~ drive[Google Drive] ~~~ s3[S3] ~~~ webdav[WebDAV] ~~~ icloud["iCloud Drive<br/><i>Swift, in the app</i>"]
+    end
+
+    ios --> ffi
+    android --> ffi
+    cli --> ffi
+    later -.-> ffi
+    ffi --> core
+    engine --> store
+    ops --> store
+    vault --> store
+    serve --> store
+    store --> stores
+```
+
+**The apps own everything the user touches and everything the operating system schedules. The core owns everything that must behave identically on both platforms:** what gets copied, when a conflict is raised, how a vault is decrypted.
+
+Three properties of this shape do most of the work in the rest of the document:
+
+1. **Every store looks the same from above.** The engine, the browser, the server and the vault layer use one storage interface and nothing else (§6). Remote-to-remote sync, a vault on any store, and a web share of an S3 folder all fall out of that without their own designs.
+2. **The boundary is coarse.** A few dozen calls such as "list this folder", "plan this sync" and "run this plan", with progress reported as one stream (§9). Chatty boundaries are where shared-core projects get slow and fragile.
+3. **Planning is pure.** The planner is a function from two listings, a snapshot and settings to a plan, with no I/O. That is what lets thousands of generated scenarios run in seconds, on a laptop, before any phone is involved (§13).
+
+---
+
+## 2. Options considered
+
+| Option | Interface on iOS | What is shared | Verdict for this app |
+|---|---|---|---|
+| **Rust core, UniFFI, SwiftUI and Compose** | Fully native | Engine, backends, vaults, git, server | **Chosen.** The native parts (Files integration, background transfers, biometrics) need native code in any option |
+| Kotlin Multiplatform with Compose on iOS | Drawn by Compose, not system controls | Interface and logic | No mature Kotlin libraries for SMB, vaults or git, so a Rust or C core is still needed underneath |
+| Flutter with a Rust core | Drawn by Flutter | Interface and logic | One interface to write, but the least native feel, and extensions still need native code |
+| Tauri mobile | A web view | Interface and logic | Thin mobile plugin coverage for background and file-provider work |
+| Embedding rclone | Any | Backends and sync | Huge backend list, but rclone's own documentation says the iOS build is untested, and it brings a Go runtime |
+
+The cost of the chosen option is writing the interface twice. The interface is the smaller half of this app, and "looks like Apple made it" is a stated goal (SPEC §1.1) that a shared interface cannot meet.
+
+**The pattern is proven.** UniFFI generates Swift and Kotlin bindings from a Rust interface, including async functions. It is at version 0.33 and Mozilla describes it as ready for production though short of 1.0. Firefox on iOS and Android and Bitwarden's mobile apps ship this way. Every minor release so far has had breaking changes, so the version is pinned exactly (§11.1).
+
+---
+
+## 3. What lives where
+
+| Shared Rust core | Native app |
+|---|---|
+| Sync planning, snapshots, conflicts, trash | Every screen and gesture |
+| Storage backends | Quick Look, system thumbnails, the text editor component |
+| Vault encryption | Keychain and Keystore |
+| Git and the GitHub client | Background scheduling and system transfer sessions |
+| Web and WebDAV server | Files app location and Android documents provider |
+| Database: syncs, favourites, recents, history, settings | Shortcuts actions, widgets, notifications |
+| Markdown rendering (so both platforms render identically) | The iCloud Drive backend (Swift, §7.2) |
+| Bonjour: nothing. | Bonjour browsing and announcing, through the platform's own API |
+
+The test for where something goes: **if it must behave identically on both platforms, it is core. If only the platform can do it, it is app, and the core reaches it through a service the app provides (§9.3).** Decisions go in the core; screens stay thin. That keeps the cost of the second interface down.
+
+---
+
+## 4. Crates and runtime
+
+```mermaid
+flowchart BT
+    store[ferry-store]
+    db[ferry-db]
+    vault[ferry-vault] --> store
+    engine[ferry-engine] --> store
+    engine --> db
+    ops[ferry-ops] --> store
+    ops --> db
+    git[ferry-git] --> db
+    serve[ferry-serve] --> store
+    serve --> db
+    ffi[ferry-ffi] --> vault & engine & ops & git & serve
+    cli[ferry-cli] --> ffi
+    apps([iOS and Android apps]) -.-> ffi
+```
+
+| Crate | Responsibility | May depend on | First phase |
+|---|---|---|---|
+| `ferry-store` | The storage interface, every backend, retry and rate-limit layers | (nothing in the workspace) | 1 |
+| `ferry-db` | The SQLite database, migrations, typed queries | (nothing in the workspace) | 1 |
+| `ferry-vault` | Cryptomator format 8 as a location that wraps another location | `ferry-store` | 1 read, 3 write |
+| `ferry-engine` | Sync planning, snapshots, conflicts, trash, run journal, triggers | `ferry-store`, `ferry-db` | 1 |
+| `ferry-ops` | Copy, move, delete, archive, search, thumbnails, the transfer queue | `ferry-store`, `ferry-db` | 2 |
+| `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-db` | 5 |
+| `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
+| `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
+| `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
+
+**This table is enforced.** `core/tests/tests/architecture.rs` reads every crate's manifest and fails when a dependency appears that the table does not allow. Changing the table is a design change: update this section and the test in one commit.
+
+Why the graph is this shape:
+
+- `ferry-store` and `ferry-db` are leaves. A backend never knows about syncs; the database never knows about stores.
+- `ferry-vault` depends only on `ferry-store` because a vault *is* a store. The engine never learns that one of its sides is encrypted.
+- `ferry-engine` and `ferry-ops` do not depend on each other. The engine is the automatic path and the operations queue is the manual one; they share stores and the database, not code paths, so a change to manual copying cannot change what sync does.
+- Nothing but `ferry-ffi` sees everything, and nothing but `ferry-cli` and the apps sees `ferry-ffi`.
+
+### 4.1 Runtime
+
+- **One runtime.** `ferry-ffi` creates one multi-threaded Tokio runtime when the app initialises the core, and shuts it down on exit. The apps never create threads for core work. How this behaves inside an iOS app, and what it costs in memory: ⚠ V-02.
+- **Cancellation.** Every long-running call returns a handle with a cancel method. Cancellation takes effect between files, and between chunks inside a transfer.
+- **Platform services.** The core cannot reach the Keychain, picked folders, system transfer sessions or network state by itself. The app supplies each as an object the core calls back into (§9.3).
+- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` will relax that for the generated UniFFI scaffolding, and only that crate may.
+
+---
+
+## 5. Errors, events and logging
+
+### 5.1 Errors
+
+Every failure the apps can see is one of these kinds, with a stable code, a retryable flag and optional detail such as the path. Apps turn a kind into words (SPEC §22.4: library error text never stands alone); they never parse messages.
+
+| Kind | Meaning | Typical handling |
+|---|---|---|
+| `Auth` | Credentials rejected or expired | Stop the run; mark the connection as needing sign-in |
+| `Unreachable` | Host not found, refused, or timed out | Retry; then report as **waiting, not failed** |
+| `NotFound` | Path does not exist | Per operation |
+| `Permission` | The store or the system refused access | Report with the path |
+| `Conflict` | A precondition failed: the file changed underneath | Re-plan the item |
+| `Unsupported` | The store cannot do this | Fall back or skip with a reason |
+| `Corrupt` | Data failed verification: bad vault chunk, size mismatch after transfer | Never retried silently; reported |
+| `Quota` | Store is full or rate-limited | Back off; report |
+| `Locked` | A vault is locked or the app is locked | Report as waiting |
+| `Cancelled` | The user or the system cancelled | No error shown |
+| `Internal` | A bug | Logged with detail |
+
+The split between `Unreachable`/`Locked` and everything else is what lets the interface keep "waiting" apart from "failed" (SPEC §16.3). A backend that maps a timeout to the wrong kind breaks that promise, so each backend's error mapping is tested.
+
+### 5.2 Events
+
+The apps subscribe once to a stream of typed events and drive every live display from it: run started, run progress, run finished, item failed, conflict raised, transfer progress, connection state changed, vault locked or unlocked, server request served, and settings changed. There is no polling across the boundary.
+
+### 5.3 Logging
+
+The core writes structured logs to a rotating file in the app's container, capped at 20 MB and 7 days. Logs contain paths and error codes. **They never contain credentials, tokens, vault keys or file contents.** Nothing is sent anywhere; the user exports the log from Diagnostics.
+
+---
+
+## 6. The storage interface
+
+Every store implements one interface. The engine, the browser, the server and the vault layer use nothing else.
+
+- A **connection** is a server or account: one SMB host, one bucket, one Drive account.
+- A **location** is a connection plus a root path. A device folder is a location with no connection. A vault is a location that wraps another location.
+
+### 6.1 Operations
+
+| Operation | Does | Notes |
+|---|---|---|
+| `list(dir)` | Streams the entries of one folder | Paged; the caller can stop early |
+| `walk(dir)` | Streams every entry below a folder | Uses a flat listing where the store has one (S3); otherwise parallel `list` calls |
+| `stat(path)` | Returns one entry | |
+| `read(path, range)` | Streams bytes | Range is optional |
+| `write(path, bytes, options)` | Writes a whole file and returns its new entry | Options: expected size, modified time to set, and a precondition on the version being replaced |
+| `create_dir(path)` | Creates a folder and any missing parents | |
+| `delete(path)` | Deletes one file or one empty folder | Recursive deletion is built above this, so it can be journalled |
+| `rename(from, to)` | Renames or moves inside the location | |
+| `copy(from, to)` | Copies inside the store without downloading | Only where the store supports it |
+| `set_modified(path, time)` | Sets the modified time | Only where the store supports it |
+| `changes(cursor)` | Returns what changed since a cursor | Only where the store has a change feed |
+| `usage()` | Returns space used and available | Optional |
+| `probe()` | Tests what the location can actually do | Run when a location is added |
+
+`delete` is deliberately small. A recursive delete that fails halfway must be resumable and reportable file by file, so recursion lives in the engine and the operations queue, where the journal is.
+
+### 6.2 Entry
+
+Every listing and `stat` returns the same record.
+
+| Field | Meaning |
+|---|---|
+| `path`, `name` | Relative to the location root |
+| `kind` | File, folder, link, or other |
+| `size` | Bytes; absent for folders |
+| `modified` | The store's modified time, if it has one |
+| `version` | An opaque tag that changes when content changes: ETag, Drive version, or absent |
+| `store_id` | A stable identity that survives renames: file number, Drive file ID, or absent |
+| `hash` | A content hash and its algorithm, only when the store supplies it without reading the file |
+| `hidden`, `read_only` | Flags, where the store has them |
+
+### 6.3 What each store can do
+
+**The engine chooses its method from these flags and never from the store's name.** "Probed" means it varies by server or volume, so Ferry tests it when the location is added and stores the answer.
+
+| Ability | Device | SMB | S3 | Google Drive | WebDAV |
+|---|---|---|---|---|---|
+| Set modified time | Yes | Yes | No | Yes | Probed |
+| Version tag | No | No | Yes (ETag) | Yes | Usually (ETag) |
+| Content hash without reading | No | No | Sometimes | Yes (MD5) | Rarely |
+| Stable ID | Yes | Yes (⚠ V-17) | No | Yes | No |
+| Rename in one step | Yes | Yes | No: copy then delete | Yes | Yes |
+| Copy inside the store | Yes | Later | Yes | Yes | Yes |
+| Change feed | While Ferry runs | Later | No | Yes | No |
+| Empty folders | Yes | Yes | No | Yes | Yes |
+| Case-sensitive names | Probed | Probed | Yes | Yes, and allows duplicates | Probed |
+| A write appears only when complete | No: needs a temporary name | No: needs a temporary name | Yes | Yes | Probed; a temporary name is used |
+
+A vault inherits the abilities of the location under it, with two changes: it never has a content hash, and its names are limited by the vault format. iCloud Drive has stable IDs and is otherwise like a device folder whose files may not be downloaded (§7.2).
+
+This table is why S3 and WebDAV, which cannot set times, still sync correctly: each side is compared with its own snapshot record (SPEC §6.1), so a store only has to be consistent with itself.
+
+### 6.4 Layers
+
+Each backend is wrapped in the same four layers, in this order from the outside in.
+
+1. **Name rules.** Rejects names the store cannot hold. SPEC §6.5 gives the rules; Ferry never rewrites a name to make it fit.
+2. **Concurrency limit.** A cap on parallel requests per connection: 4 by default, 2 for Drive.
+3. **Retry.** Repeats safe operations on transient errors with backoff. Writes are retried only when they can be restarted from the beginning.
+4. **Timeout.** 30 seconds without progress fails the request; 60 seconds for hosts reached over Tailscale.
+
+Layers are written once and tested against the simulated store (§7.7), so a new backend gets them for nothing.
+
+---
+
+## 7. Backends
+
+Library facts in this section were checked against each project's documentation on 2026-12-22. **None of the libraries has been run on a phone yet.** What each store does as the user sees it is SPEC §8; this section is how.
+
+| Store | Library | Phase |
+|---|---|---|
+| Device folders | Rust standard library, with native calls for picked folders | 1 |
+| iCloud Drive | A Swift backend in the app | 2 |
+| SMB | [`smb2`](https://github.com/vdavid/smb2) 0.44 first, [`smb`](https://docs.rs/crate/smb/latest) 0.13 as fallback | 1 |
+| S3 and compatibles | [OpenDAL](https://opendal.apache.org/docs/rust/opendal/services/index.html) 0.60 | 1 |
+| Google Drive | A direct client for Drive's own API | 1 |
+| WebDAV | OpenDAL 0.60 | 3 |
+| SFTP, OneDrive, Dropbox | OpenDAL | Later |
+
+OpenDAL supplies S3 and WebDAV. SMB, Google Drive and iCloud Drive each have their own client: OpenDAL has no SMB service, and it hides the file IDs that Drive sync depends on.
+
+### 7.1 Device folders
+
+- Plain paths use the Rust standard library.
+- A folder picked on iOS is held as a bookmark in the `location` table. The app resolves it and opens an access window around each operation, through the folder-access service (§9.3). For folders owned by another provider the final move into place goes through the system's file coordinator, called from the core through the app.
+- File-system events are a hint to start an on-change run. Every run still scans; events alone are never trusted.
+
+### 7.2 iCloud Drive
+
+A backend **written in Swift inside the app** and presented to the core through the storage interface. iCloud needs system calls that the Rust standard library does not have: file coordination, the metadata query that reports placeholders and upload state, and the calls that download and evict a file. The core sees an ordinary store whose entries carry true sizes and dates for files that are not downloaded.
+
+This is the pattern for any future store that only the platform can reach. Photos (ROADMAP §4) would be a second Swift backend of the same kind.
+
+### 7.3 SMB
+
+SMB is the first technical risk to retire (⚠ V-01).
+
+- The established libraries are awkward: libsmbclient is GPL, and libsmb2 is LGPL, which complicates App Store builds. The two pure-Rust clients avoid that. Both are young; neither claims iOS or Android support.
+- `smb2` supports signing, encryption and automatic reconnection and is used by a Mac file manager; its author says it is largely AI-written.
+- The phase 1 spike runs both against the home NAS from a phone, locally and over Tailscale, before anything is built on either. libsmb2 is the last resort, behind the same interface.
+- Discovery is not this crate's job. Bonjour browsing goes through the platform's own API on each platform (§9.3). On iOS a Rust mDNS library would need a multicast entitlement that Apple grants case by case.
+
+### 7.4 S3
+
+OpenDAL's S3 service. Two things Ferry adds on top:
+
+- **Rename** is reported as unsupported by OpenDAL on S3. Ferry implements it as copy then delete.
+- **Pre-signed addresses** for system transfers on iOS (§9.4), so no secret leaves the core.
+
+### 7.5 Google Drive
+
+Written directly against Drive's API. Sync needs file IDs, the change feed, trash and duplicate-name handling, which a path-based layer hides.
+
+- Everything is keyed on Drive's file ID. Paths are resolved through a cached tree.
+- Sign-in is the system browser sheet with PKCE and no client secret, using a client ID the user supplies (D-10, ⚠ V-03).
+- Phase 1 lists folders in full. The change feed arrives in phase 3, to make a no-change run nearly free.
+
+### 7.6 WebDAV
+
+OpenDAL's WebDAV service, in phase 3. Abilities vary by server, so `probe()` matters most here.
+
+### 7.7 The simulated store
+
+An in-memory backend that exists for tests and is the first backend built. Its abilities can be switched one by one (no modified times, no rename, case-blind names, no empty folders), and it can fail on command: mid-write, or after any number of operations. The property tests of the planner and every layer in §6.4 run against it. A real backend is correct when it passes the same conformance suite the simulated store defines.
+
+### 7.8 Certificates
+
+Connections to public services are checked against a root list compiled into the app. A home server with its own certificate is trusted by showing its fingerprint on first connection and pinning it once the user accepts.
+
+---
+
+## 8. Data model
+
+The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app's private Application Support folder.
+
+- **Only the app opens it.** Extensions never do, because iOS ends an app that is suspended while holding a lock on a file in a shared container. The share extension and widgets exchange small files with the app through the app group container instead (SPEC §19.1).
+- **Migrations** are numbered and forward-only, run at start-up. The file is copied aside before each one.
+- **Secrets are never stored in the database.** A `secret_ref` column holds the name of a Keychain or Keystore item.
+- The schema number is its own integer and is not the app version (SPEC §24.3).
+
+| Table | One row per | Main columns |
+|---|---|---|
+| `meta` | Key | Schema version, device ID, device name |
+| `account` | Signed-in account | Kind (Google, GitHub), display name, `secret_ref`, scopes |
+| `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, home address, away address, last success, state |
+| `location` | Root folder | Connection, root path, platform bookmark, vault it belongs to, probed abilities, identity marker |
+| `vault` | Vault | Location of the encrypted files, name, lock policy, `secret_ref` if the password is kept |
+| `sync` | Sync | Name, hub location, mode, conflict rule, trigger, conditions, filter text, guard percentage, trash days, enabled |
+| `sync_pair` | Hub and one target | Sync, target location, position, enabled, last run, last result |
+| `snapshot_entry` | File or folder in a pair | Pair, path, kind, then for each side: size, modified, version, store ID; an optional hash; time synced |
+| `run` | Sync run | Sync, trigger, start, end, result, counts, bytes, error code |
+| `run_item` | Planned action in a run | Run, pair, path, action, state, bytes, error code, temporary name |
+| `conflict` | Unresolved or resolved conflict | Pair, path, kind, both sides' details, name of the kept copy, state, resolution |
+| `trash_entry` | File moved to a sync's trash | Pair, side, original path, trash path, size, run, expiry |
+| `exclusion` | Item left out of a sync by hand | Sync, pair or all pairs, path, kind, stable ID, whether copies were kept |
+| `transfer` | Manual copy, move, delete or archive job | Source, destination, state, bytes done, bytes total, error |
+| `repo` | Git working copy | Location, remote address, account, branch, auto-sync policy, last sync |
+| `share` | Web share | Location, path, name in the address, kind, access, `secret_ref`, upload, WebDAV, hidden files, home flag, enabled, expiry |
+| `server_log` | Request served | Time, remote address, share, method, path, status, bytes. Capped at 1,000 rows |
+| `favourite` | Pinned folder or file | Location, path, name, position |
+| `recent` | Opened folder or file | Location, path, kind, time. Capped by a setting |
+| `folder_view` | Folder with remembered view settings | Location, path, view, sort order, hidden-files switch |
+| `listing_cache` | Folder last listed | Location, path, time, entries. Lets Browse open instantly and work offline |
+| `thumb` | Cached thumbnail | Location, path, version, size class, file name, last use |
+| `change_cursor` | Location with a change feed | Cursor, time |
+| `setting` | Setting | Key, value as JSON |
+
+**Retention.** Run items are kept for the last 50 runs of each sync; resolved conflicts for 30 days; the listing cache for 30 days since last use. The thumbnail files and the listing cache can be deleted at any time without loss.
+
+**The one transaction that matters.** The snapshot row for a path is written in the same transaction that marks its `run_item` done (SPEC §6.6). That single rule is what makes interruption safe (P4): after a crash, every completed action is in the snapshot and every incomplete one is not, so the next run simply plans again.
+
+Identity markers, which protect a snapshot from being applied to the wrong folder, are specified in SPEC §6.19.
+
+---
+
+## 9. The boundary between core and apps
+
+`ferry-ffi` is the only thing the apps link. UniFFI generates its Swift and Kotlin forms. The app and the core are always built from the same commit, so the boundary carries no version negotiation.
+
+### 9.1 Rules
+
+- Every call is asynchronous: `async` in Swift, `suspend` in Kotlin.
+- Records are plain values. Nothing on the app side holds a pointer into core state except opaque handles.
+- **File content does not cross the boundary.** The core reads and writes files by path; the app passes paths. The exception is small reads under 1 MB, for the editor and previews.
+- Long lists are paged.
+- Errors arrive as the typed error of §5.1.
+- Secrets cross only at the moment of use and are never returned to the app once stored, apart from share passwords.
+
+### 9.2 What the apps call
+
+| Group | Calls |
+|---|---|
+| Lifecycle | Start with the app's folders, stop, report the environment, report app lock and unlock, subscribe to events |
+| Connections | Create, edit, delete, test, list shares on a server, start and finish a sign-in |
+| Locations | Create, delete, probe, usage |
+| Browse | List, merged list for a sync target, stat, search, read to a file, thumbnail, recents, favourites, folder view settings |
+| Operations | Copy, move, rename, delete, new folder, new file, compress, extract, verify; list, pause, resume and cancel jobs |
+| Syncs | Create, edit, delete, reset; plan, run, approve, cancel; history, issues, conflicts and their resolution; trash list, restore and empty; exclusions add and remove |
+| Background | What is due, run what is due until a deadline, hand transfers to the system, take results back |
+| Vaults | Add, create, unlock, lock, status |
+| Git | Clone, status, stage, commit, branches, log, diff, sync |
+| GitHub | Device sign-in, repositories, pull requests: list, read, create |
+| Server | Start, stop, status; shares create, edit, delete; certificate details and export; loopback address for a file |
+| Settings | Get, set, export configuration, import configuration |
+| Diagnostics | Export the log, database statistics, run a self-test |
+
+### 9.3 What the apps provide
+
+The core calls back into the app for things only the platform can do.
+
+| Service | Purpose |
+|---|---|
+| Secret store | Read, write and delete a secret by name, in the Keychain or Keystore |
+| Folder access | Resolve a bookmark to a path, open and close its access window, move a finished file into place under file coordination, and say whether an iCloud item is downloaded |
+| System transfers | Take an upload or download request and run it while the app is suspended; report back when woken |
+| Environment | Pushed by the app whenever it changes: network type, Wi-Fi name, power, Low Power Mode, Tailscale addresses, free space |
+| Announcer | Advertise and browse services on the local network |
+| Platform stores | A whole store implemented by the app, presented through the storage interface: iCloud Drive today (§7.2) |
+
+The command-line tool provides the same services with desktop means: a keyring or environment variables for secrets, plain paths for folders, nothing for system transfers.
+
+### 9.4 System transfers on iOS
+
+A second way of moving files, built only for the cases where it pays. It arrives in phase 3.
+
+- It covers S3 and Google Drive, single files only.
+- For S3 the core produces a pre-signed address for each file, valid for hours, so no secret leaves the core. Files above 5 GB cannot be sent in one request and wait for a foreground run.
+- For Drive, an upload uses a resumable session address, which is valid for a week. A download carries an access token that lasts about an hour; if the system delays it longer, it fails and is retried at the next wake.
+- A file going into a vault is encrypted to a temporary file first, and that file is handed over.
+- When the system reports a transfer done, the core verifies it and updates the snapshot. Until then the item stays planned.
+- SMB and WebDAV never use this path.
+
+### 9.5 The command-line build
+
+`ferry-cli` uses the same interface as the apps. Its commands mirror the groups in §9.2: `ferry sync run`, `ferry sync plan`, `ferry ls`, `ferry vault unlock`, `ferry serve`, `ferry config export`. Its commands and flags are part of the public surface (SPEC §24.3).
+
+Each command lives in its own file, `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in one table, so several people can add commands without editing the same lines.
+
+It exists for three reasons: it is the test harness for the engine, it is a desktop tool from the first release, and it keeps the boundary honest, since anything the apps need the tool needs too.
+
+---
+
+## 10. Platform storage
+
+Which folders a sync can use, and whether it can run unattended, is decided by the platform. The rules for Ferry are SPEC §19.6; this section explains the ground they stand on.
+
+### 10.1 iOS and iPadOS
+
+An iPhone has no shared disk. Every app lives in its own sealed container, and the Files app is a window onto several separate stores owned by different apps and services, not a browser of one file system.
+
+```mermaid
+flowchart LR
+    subgraph ferry["Ferry's own storage · always reachable, including in the background"]
+        direction TB
+        docs["<b>Documents</b><br/>shows in Files under On My iPhone<br/>backed up · never purged"]
+        support["<b>Application Support</b><br/>database and settings · private<br/>backed up · never purged"]
+        caches["<b>Caches</b><br/>thumbnails · private<br/>not backed up · may be purged"]
+        tmp["<b>tmp</b><br/>partial transfers · private<br/>cleared while the app is closed"]
+    end
+    subgraph files[Shown together in the Files app]
+        direction TB
+        omi["<b>On My iPhone</b><br/>folders other apps share, plus loose<br/>folders the Files app keeps itself"]
+        icloud["<b>iCloud Drive</b><br/>synced by Apple · a file can be a<br/>placeholder until downloaded"]
+        providers["<b>Other apps' locations</b><br/>Drive, Dropbox, Working Copy:<br/>served on demand by that app"]
+        external["<b>External drives and servers</b><br/>USB drives, SD cards, SMB shares<br/>mounted by the Files app"]
+    end
+    photos["<b>Photos library</b><br/>not files: a separate library<br/>with its own permission"]
+
+    ferry -- "pick once, remembered" --> omi
+    ferry -- "pick once, remembered" --> icloud
+    ferry -- "pick once, remembered" --> providers
+    ferry == "pick again after unplug" ==> external
+    ferry -. "separate permission" .-> photos
+```
+
+**One rule explains almost everything.** An app can read and write its own storage at any time, including in the background. Anything outside it needs the user to pick the file or folder once in the system picker. The app can remember that grant with a bookmark, but the memory is less dependable, and for drives and network shares it often does not survive.
+
+| Folder in an app's container | Meant for | Backed up | System may delete |
+|---|---|---|---|
+| `Documents` | The user's files | Yes | No |
+| `Library/Application Support` | The app's own data, such as databases | Yes | No |
+| `Library/Caches` | Anything that can be rebuilt | No | Yes, when space is very low |
+| `tmp` | Scratch files | No | Yes, when the app is not running |
+
+What follows for the code:
+
+- **The database** lives in Application Support, never in the app group container (§8).
+- **The app group container** is used only to pass small files between the app and its extensions.
+- **Synced files never live in `Caches` or `tmp`.** Thumbnails do.
+- **Working copies** of remote files go where the system does not purge them.
+- **File protection** stays at the system default, readable after the first unlock following a restart, which is what a 02:00 sync on a locked phone needs.
+- **Reaching an outside folder** is three steps: the user picks it, the app opens a window of access around each use, and the app saves a bookmark. The third step is where the trouble is; SPEC §19.6 lists each limit and what Ferry does about it.
+- **Reading remote stores through Ferry's own network clients and writing into Ferry's own storage avoids every one of those limits.** That is why "In Ferry" is the recommended target.
+
+iCloud Drive files download on demand, and a listed file may be a placeholder. An app reading an iCloud folder must ask the system to download each file and wait; writing is simpler, since the system uploads what the app writes. iCloud Drive is not iCloud Backup.
+
+### 10.2 Android in contrast
+
+Android has a real shared disk and lets a file manager ask for nearly all of it, so most iOS limits do not apply.
+
+| Idea | iOS | Android |
+|---|---|---|
+| App-private storage | Data container | App-specific storage, removed on uninstall |
+| Shared disk | None | Shared storage. With All Files Access an app reads nearly all of it, except other apps' `Android/data` |
+| Store policy on broad access | Not offered | Google Play requires a declaration; file managers and backup apps are permitted uses. Ferry ships outside Play (D-07) |
+| Pick a folder and keep access | Picker plus bookmark; fragile for drives and shares | Storage Access Framework tree picker. The grant survives restarts. It cannot grant the storage root, `Download` or `Android/data` |
+| Show the app's files to other apps | File Provider extension | Documents provider |
+| Unattended scheduled sync to any folder | Not possible for picked folders | Possible |
+
+---
+
+## 11. Toolchain and repository layout
+
+### 11.1 Toolchain
+
+Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scripts/toolchain.env) and [`rust-toolchain.toml`](rust-toolchain.toml). `make doctor` checks every one and prints what is missing; `make setup` installs what can be installed without asking.
+
+| Tool | Version | Note |
+|---|---|---|
+| Rust | 1.100.0, pinned in `rust-toolchain.toml`. The core must build with 1.95 or later | The floor is set by OpenDAL 0.60 |
+| Rust targets, iOS | `aarch64-apple-ios`, `aarch64-apple-ios-sim` | Device and simulator on Apple silicon |
+| Rust targets, Android | `aarch64-linux-android`, `x86_64-linux-android` | Phones and tablets; emulators. 32-bit devices are left out |
+| UniFFI | 0.33, pinned exactly | The generator and the library must match |
+| Xcode | 26 or later to upload; 27 or later expected to build, since the deployment target is iOS 27.0 (SPEC §27) | Apple has required Xcode 26 and the iOS 26 SDK for uploads since April 2026 |
+| Android Gradle Plugin | 8.5.1 or later | Needed for 16 KB page alignment when packaging |
+| Android NDK | r28 or later, pinned | Aligns native libraries to 16 KB by default |
+| JDK | 17 or later | For Gradle |
+| `cargo-ndk` | 4.1 | Builds the core for each Android architecture |
+| JNA | 5.12 or later | Required by UniFFI's Kotlin bindings |
+| `cargo-deny`, `cargo-audit` | Current | Licence and vulnerability checks |
+| `git-cliff` | 2 | Writes the changelog from commit messages |
+| GitHub CLI | Current | Creates releases |
+| `shellcheck`, `actionlint`, Python 3 | Current | Lint the scripts and workflows; check the documents |
+| Docker | Current | The local test stores (§13.2) |
+
+Costs: the Apple Developer Program is 99 USD a year and is required for TestFlight. Android has one possible fee (SPEC §20.4, D-18).
+
+### 11.2 Layout
+
+What exists today is marked ●. What arrives later is marked with its phase.
+
+```
+ferry/
+  Makefile                  ● thin: includes mk/*.mk
+  mk/                       ● every target, one file per area
+  scripts/                  ● small helpers the make targets call; toolchain.env; stores/
+  VERSION                   ● the one version number
+  CHANGELOG.md              ● written by make changelog
+  README.md  SPEC.md  ARCHITECTURE.md  ROADMAP.md  CONTRIBUTING.md  AGENTS.md  LICENSE   ●
+  rust-toolchain.toml  rustfmt.toml  deny.toml  cliff.toml   ●
+  .github/workflows/        ● ci.yml, release.yml, nightly.yml, testflight-refresh.yml
+  core/
+    Cargo.toml              ● workspace; every crate inherits the version
+    crates/
+      ferry-store/          ● storage interface and backends
+      ferry-db/             ● database and migrations
+      ferry-vault/          ● Cryptomator format
+      ferry-engine/         ● sync planner, snapshots, trash
+      ferry-ops/            ● file operations, queue, thumbnails, search
+      ferry-git/            ● libgit2 wrapper, GitHub client
+      ferry-serve/          ● web and WebDAV server, certificates
+      ferry-ffi/            ● the UniFFI surface
+      ferry-cli/            ● command-line build
+    tests/                  ● architecture rules; scenario and store tests from phase 1
+    fixtures/               ● test vaults and sample trees (phase 1)
+  apple/                    ● Config/ only
+    Ferry.xcodeproj         phase 2
+    Config/                 ● ExportOptions.plist, Signing.xcconfig.example;
+                              Version.xcconfig (generated), Signing.xcconfig (not in git)
+    Ferry/                  phase 2: the app
+    FerryShare/             phase 3: share extension
+    FerryWidgets/           phase 3: Live Activity; phase 6: widgets
+    FerryCore/              generated, not in git: Swift package around the built core
+    FerryTests/  FerryUITests/
+  android/                  ● a README only
+    settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     phase 4
+    version.properties      generated, not in git
+    app/                    phase 4: the Compose app; jniLibs are generated
+    core/                   generated Kotlin bindings, not in git
+  docs/                     ● setup guides, handoffs; the handbook from phase 2
+  dist/                     build outputs, not in git
+```
+
+**Generated files are never committed.** A clean checkout builds with `make setup` followed by `make build`.
+
+### 11.3 The Makefile
+
+The Makefile is the only entry point (D-05). People and CI run the same targets, so a build that passes locally passes in CI for the same reason.
+
+- Every target carries a one-line description, and `make help`, the default target, prints them all.
+- The root `Makefile` is thin and is not edited day to day. Targets live in `mk/<area>.mk`. A new area is a new file.
+- A target that needs a Mac says so and stops with a clear message on Linux.
+- Targets take their options as variables: `CONFIG=debug` or `release`, `DEVICE=` for a simulator or device name, `SEED=` for randomised tests, `BUILD=` to override the build number.
+- Targets depend on each other, so `make ios-build` builds the core and bindings first if they are stale.
+- **A new script or build step is not finished until it has a target.**
+- **A target that cannot work yet says so and fails**, naming the phase that brings it. The aggregates `build`, `test` and `lint` skip such parts and name each one they skip. Nothing is skipped silently, and nothing pretends to pass.
+- It is written for GNU Make 3.81 and bash 3.2, the versions macOS ships (SPEC §27).
+
+| Area | Targets |
+|---|---|
+| General | `help` `doctor` `setup` `setup-core` `build` `test` `lint` `fmt` `check` `clean` `version` `ci-plan` |
+| Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
+| Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
+| iOS | `ios-build` `ios-run` `ios-test` `ios-lint` `ios-archive` `ios-export` `ios-upload` `ios-release` |
+| Android | `android-build` `android-run` `android-test` `android-connected-test` `android-lint` `android-release` `android-verify` |
+| Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
+| Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` |
+
+---
+
+## 12. Build, release and CI
+
+### 12.1 The pipeline
+
+**Nothing is released from a laptop.** A release is a tag; CI builds, signs and publishes from that tag, so every release can be traced to a commit.
+
+```mermaid
+flowchart LR
+    bump["<b>Bump the version</b><br/>make bump-minor"] --> tag["<b>Tag and push</b><br/>make release"]
+    tag --> ci["<b>CI runs the checks</b><br/>make check"]
+    ci --> apk["<b>Signed APK</b><br/>make android-release<br/><i>GitHub Release, attested</i>"]
+    ci --> tf["<b>TestFlight build</b><br/>make ios-release<br/><i>internal testers, 90 days</i>"]
+```
+
+1. `make bump-minor` (or `bump-patch`, `bump-major`, `bump-pre PRE=beta.1`) raises the version in `VERSION`, syncs it everywhere, rewrites the changelog and commits.
+2. `make release` checks the branch, the tree, the version, the changelog entry and that the commit is on the remote; runs `make check`; tags the commit and pushes the tag. `DRY_RUN=1` does every check and stops before tagging.
+3. CI sees the tag, runs `make check` again on clean machines, then runs the release jobs side by side.
+
+How version numbers behave is SPEC §24. Two mechanics worth knowing:
+
+- Bumping a part that a pre-release was already for finishes it: `0.2.0-beta.3` and `make bump-minor` gives `0.2.0`.
+- `make bump-pre` on a released version puts the label on the next minor version, since `0.2.0-beta.1` would sort before `0.2.0`. `PART=patch` or `PART=major` chooses another part.
+
+### 12.2 TestFlight
+
+| Item | Specification |
+|---|---|
+| Account | Apple Developer Program, 99 USD a year |
+| Testers | Internal testers only to begin with: up to 100 people who are members of the developer team in App Store Connect, 30 devices each. Internal builds need no review (⚠ V-06) |
+| External testers | Up to 10,000 by email or public link. The first build needs Apple's beta review. Not planned yet |
+| Expiry | A build stops working for testers 90 days after upload. A scheduled CI job re-uploads the latest release every 60 days so the installed app never expires |
+| Build | `xcodebuild archive`, then `xcodebuild -exportArchive` with [`ExportOptions.plist`](apple/Config/ExportOptions.plist): method `app-store-connect`, and Xcode's rewriting of the build number switched off |
+| Upload | `xcrun altool --upload-package` with an App Store Connect API key. Uploading straight from the export step with only an API key is reported as unreliable. Apple's Transporter app is the manual fallback (⚠ V-06) |
+| Signing in CI | Manual signing: one distribution certificate, and one provisioning profile each for the app, the share extension and the widgets, loaded into a temporary keychain from CI secrets |
+| Signing on a laptop | Xcode's automatic signing. The team ID sits in `Signing.xcconfig`, which is not in git |
+| Capabilities on the app ID | App Groups, iCloud with iCloud Documents, Access Wi-Fi Information, Keychain Sharing, Background Modes |
+
+Export compliance is SPEC §19.7. The Android APK, its signing and Google's developer verification are SPEC §20.4.
+
+### 12.3 Continuous integration
+
+CI is GitHub Actions. Standard runners are free for public repositories, the Mac ones included.
+
+| Workflow | Runs on | Jobs |
+|---|---|---|
+| `ci.yml` | Every pull request and every push to the main branch | Repository on Linux: `make lint` without the Rust parts. Core on Linux: `make core-lint core-test core-deny core-audit core-doc`. Android on Linux: `make android-build android-test android-lint`. iOS on a Mac runner with a pinned Xcode: `make ios-build ios-test ios-lint` |
+| `release.yml` | A pushed tag starting with `v` | `make check`; then `make android-release android-verify`, the attestation step and `make github-release`; and `make ios-release` |
+| `nightly.yml` | Every night | `make core-audit`; `make test-scenarios` with a fresh seed; `make stores-up test-stores`. A failure opens an issue with the seed |
+| `testflight-refresh.yml` | Every 60 days | Rebuilds the latest tag with a new build number and runs `make ios-release` |
+
+**Every step is a Makefile target**, with four exceptions that only the CI service can do: checking out the code, installing the pinned toolchains, restoring caches, and creating the attestation.
+
+**Jobs for parts that do not exist yet do not run.** Each workflow starts with a `plan` job that runs `make ci-plan`, which reports which parts of the tree exist (`ios`, `android`, `scenarios`, `stores`). The platform jobs are conditional on its output. Nothing in a workflow needs editing when the iOS project or the Android project lands: the job starts running the day the directory appears.
+
+### 12.4 Secrets
+
+| Secret | Used by |
+|---|---|
+| App Store Connect API key, key ID and issuer ID | `ios-upload` |
+| iOS distribution certificate and its password | `ios-archive` |
+| iOS provisioning profiles | `ios-archive` |
+| Android keystore, its password, key alias and key password | `android-release` |
+
+- Release jobs run in a protected environment, `release`, that only tags pushed by the owner can use. Pull requests from forks never see a secret.
+- No Google or GitHub client secret exists to store. The Google client ID is entered by each user. The GitHub client ID is public by design.
+- A full clone is fetched in release jobs, because the build number is the commit count.
+
+---
+
+## 13. Testing
+
+| Layer | What it proves | Target |
+|---|---|---|
+| Architecture rules | The crate graph matches §4 | `core-test` ● |
+| Unit tests | Each crate's parts in isolation | `core-test` |
+| Property tests of the planner | The engine's promises hold for thousands of generated folder trees and edit sequences | `core-test`, `test-scenarios` |
+| A simulated store | An in-memory backend whose abilities can be switched, and which fails on command (§7.7) | `core-test` |
+| Real protocols | S3, SMB and WebDAV servers in containers on the build machine | `test-stores` |
+| Google Drive | A test account, run by hand because it needs a sign-in | `test-drive` |
+| Vault fixtures | Vaults made by the official apps read correctly; vaults Ferry writes are read by a second implementation | `core-test` |
+| Git | Local bare repositories stand in for remotes | `core-test` |
+| Server | Requests against the server in-process: ranges, access rules, path escapes, uploads; the standard WebDAV conformance suite | `core-test` |
+| Bindings | Swift and Kotlin call the real core | `ios-test`, `android-test` |
+| Apps | View logic, and interface tests of the main flows against the simulated store | `ios-test`, `android-connected-test` |
+| Performance | The planner at 100,000 files against the targets in SPEC §23 | `core-bench` |
+
+● exists today. The rest arrive with the code they test.
+
+### 13.1 The promises as tests
+
+The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is a pair of folder trees, a sync's settings, and a sequence of edits and interruptions, all generated from a seed. A failure prints its seed; `make test-scenarios SEED=<n>` replays it exactly. The nightly workflow runs with a fresh seed and opens an issue carrying the seed when it fails.
+
+Because planning is pure (§1), most of this runs without touching a disk. The simulated store covers the rest: P4, interruption is safe, is tested by failing after every possible number of operations and running again.
+
+### 13.2 Local test stores
+
+`make stores-up` starts three containers on the loopback address with throwaway credentials: an S3 server and a WebDAV server (both rclone) and an SMB server (Samba). `scripts/stores/env.sh` exports their settings as `FERRY_TEST_*` variables for `make test-stores`.
+
+They are conveniences, not the measure of compatibility. rclone's S3 server is a small subset of S3, and Samba is one SMB server among several. ROADMAP §2 lists the real services each backend must also be proven against, starting with the home NAS for SMB.
+
+### 13.3 Vault tests
+
+- Fixture vaults made by the official desktop, iOS and Android apps are checked into `core/fixtures/` with a published test password. They cover both ciphers, long names, deep trees, empty files and files of exactly one chunk.
+- Each fixture is read and compared with its known plain contents.
+- Vaults written by Ferry are read back by a second implementation, the `oxcrypt` crate, used as a test-only dependency.
+- The manual gate before phase 3 ships: the official apps open and modify a vault Ferry wrote, and Ferry reads the result (⚠ V-10).
+
+### 13.4 Tests that cannot run
+
+A test that needs something absent (a container, a sign-in, a device) **skips loudly**, naming what is missing. It never passes quietly. Fixtures in git are synthetic or made for the purpose; nothing from a user's real data is ever committed (SPEC §25).
+
+---
+
+## 14. Dependencies
+
+The chosen parts. Versions were checked on 2026-12-22. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`.
+
+| Concern | Choice | Licence |
+|---|---|---|
+| Bindings | UniFFI 0.33 | MPL-2.0 |
+| Async runtime | Tokio | MIT |
+| S3, WebDAV and more | Apache OpenDAL 0.60 | Apache-2.0 |
+| SMB | `smb2` 0.44, with `smb` 0.13 as fallback | MIT or Apache-2.0 |
+| Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
+| Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
+| Git | `git2` 0.22 over libgit2 | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
+| GitHub | `octocrab` | MIT or Apache-2.0 |
+| Web server | `axum` 0.8, `hyper` 1 | MIT |
+| TLS and certificates | `rustls` 0.23, `rcgen` 0.14 | Apache-2.0, MIT or ISC |
+| WebDAV server | `dav-server` 0.12 | Apache-2.0 |
+| Configuration export | `age` | MIT or Apache-2.0 |
+| Database | SQLite | Public domain |
+| iOS editor | Runestone | MIT |
+| Android editor | Sora Editor | LGPL 2.1 (SPEC §22.2) |
+
+Nothing in the list is GPL without an exception, so the project can take any licence; it takes Apache-2.0 (D-11). The policy is in SPEC §14.5 and is enforced by [`deny.toml`](deny.toml): a licence is allowed by being listed, so a new one is a decision someone makes on purpose.
+
+**Build risks carried by dependencies**
+
+| Risk | Mitigation |
+|---|---|
+| Pure-Rust SMB is unproven on phones | Device spike first; a second Rust client; libsmb2 as a last resort, all behind one interface (⚠ V-01) |
+| libgit2 with TLS is awkward to cross-compile | HTTPS only at first; build spike is the first task of phase 5 (⚠ V-13) |
+| UniFFI changes between releases | Pin the version; keep the boundary small |
+
+---
+
+## 15. Mac and Windows later
+
+Neither is blocked by anything in this design, and the command-line build runs on both from phase 1.
+
+- **Mac.** The SwiftUI app extends to the Mac with modest work. The iCloud Drive backend carries over.
+- **Windows.** Needs a new shell; community UniFFI generators exist for C#.
+
+Both are in ROADMAP §4. The rule that keeps them cheap is the one in §3: decisions in the core, screens thin.

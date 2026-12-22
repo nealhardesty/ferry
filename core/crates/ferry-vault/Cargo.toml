@@ -1,0 +1,15 @@
+[package]
+name = "ferry-vault"
+description = "Cryptomator vault format 8 as a location that wraps another location"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferry-store = { path = "../ferry-store" }

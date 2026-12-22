@@ -1,0 +1,120 @@
+# What runs on every change. Every step is a make target, with the exceptions
+# only the CI service can do: checking out the code, installing the pinned
+# toolchains and restoring caches (ARCHITECTURE §12.3).
+#
+# Jobs for parts of the tree that do not exist yet do not run. The `plan` job
+# asks `make ci-plan` what exists; the iOS job switches on the day
+# apple/Ferry.xcodeproj appears and the Android job the day
+# android/settings.gradle.kts does. Nothing here needs editing for that.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.plan.outputs.ios }}
+      android: ${{ steps.plan.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: make ci-plan | tee -a "$GITHUB_OUTPUT"
+
+  repository:
+    name: Repository (scripts, workflows, documents)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install actionlint
+        run: |
+          bash <(curl -sSf https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: make version-check scripts-lint docs-lint
+
+  core:
+    name: Core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core
+      - run: make core-lint core-test
+      - if: runner.os == 'Linux'
+        run: make core-deny core-audit core-doc
+      - run: make cli-build CONFIG=release
+      - name: The command-line tool reports its build
+        run: core/target/release/ferry --version
+
+  ios:
+    name: iOS
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    # Pin the runner image and the Xcode version when the project lands in
+    # phase 2: the deployment target is iOS 27.0 (SPEC §27).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: make setup
+      - run: make ios-build ios-test ios-lint
+
+  android:
+    name: Android
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: make setup
+      - run: make android-build android-test android-lint
+
+  ok:
+    # One job to require in branch protection, whatever the plan switched on.
+    name: CI passed
+    if: always()
+    needs: [plan, repository, core, ios, android]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job passed or was skipped on purpose
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done

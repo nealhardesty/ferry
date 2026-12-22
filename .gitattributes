@@ -1,0 +1,16 @@
+* text=auto eol=lf
+*.sh text eol=lf
+Makefile text eol=lf
+*.mk text eol=lf
+
+# Binary test material
+*.c9r binary
+*.c9s binary
+*.zip binary
+*.png binary
+*.jpg binary
+*.heic binary
+
+# Generated; collapsed in diffs
+CHANGELOG.md linguist-generated=true
+core/Cargo.lock linguist-generated=true

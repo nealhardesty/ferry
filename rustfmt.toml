@@ -1,0 +1,5 @@
+# Formatting for all Rust in the repository. Stable options only.
+edition = "2024"
+max_width = 100
+use_small_heuristics = "Default"
+newline_style = "Unix"

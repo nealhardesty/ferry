@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Checks a commit message against Conventional Commits, the form the
+# changelog is written from (CONTRIBUTING.md). Installed by `make hooks`.
+set -euo pipefail
+
+first="$(sed -e '/^#/d' "$1" | head -n 1)"
+
+# Merges, reverts and fixups made by git itself pass through.
+case "$first" in
+"Merge "* | "Revert "* | "fixup! "* | "squash! "*) exit 0 ;;
+esac
+
+types='feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert'
+if ! grep -Eq "^($types)(\([a-z0-9-]+\))?!?: [^ ].*" <<<"$first"; then
+    {
+        echo "Commit message does not follow Conventional Commits:"
+        echo "  $first"
+        echo
+        echo "Expected:  type(scope): summary        e.g. feat(engine): follow renames by file ID"
+        echo "Types:     ${types//|/, }"
+        echo "Scopes:    engine, store, vault, ops, git, serve, db, ffi, cli, ios, android, build, docs"
+    } >&2
+    exit 1
+fi
+
+if [ "${#first}" -gt 100 ]; then
+    echo "The summary line is ${#first} characters; keep it to 100 or fewer." >&2
+    exit 1
+fi

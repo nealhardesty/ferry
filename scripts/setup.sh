@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# make setup: installs what can be installed without asking.
+#
+#   setup.sh core   the pinned Rust toolchain and the cargo tools the core
+#                   needs. This is what CI's Linux job runs.
+#   setup.sh all    the above, plus the iOS and Android Rust targets,
+#                   cargo-ndk and the linters.
+#
+# It never installs Xcode, a JDK, the Android SDK or Docker, and never runs
+# anything with sudo: those are reported by make doctor for a person to do.
+# Every step is safe to run again.
+set -euo pipefail
+# shellcheck source=scripts/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+
+mode="${1:-all}"
+case "$mode" in core | all) ;; *) die "usage: setup.sh core|all" ;; esac
+
+cd "$ROOT"
+channel="$(rust_channel)"
+[ -n "$channel" ] || die "rust-toolchain.toml has no channel"
+
+# ---- Rust ------------------------------------------------------------------
+have rustup || die "rustup is not installed. Install it from https://rustup.rs and run make setup again."
+
+say "Rust $channel with rustfmt and clippy"
+rustup toolchain install "$channel" --profile minimal --component rustfmt --component clippy --no-self-update
+
+if [ "$mode" = "all" ]; then
+    targets="$ANDROID_RUST_TARGETS"
+    if [ "$(uname -s)" = "Darwin" ]; then
+        targets="$IOS_RUST_TARGETS $targets"
+    else
+        note "Not a Mac: skipping the iOS targets ($IOS_RUST_TARGETS)."
+    fi
+    say "Rust targets for the apps"
+    # shellcheck disable=SC2086  # a deliberate word list
+    rustup target add --toolchain "$channel" $targets
+fi
+
+# ---- Tools -----------------------------------------------------------------
+# ensure NAME PROBE BREW_FORMULA CARGO_CRATE [CARGO_VERSION]
+# Installs with Homebrew where there is a formula (a download, not a build),
+# otherwise builds with cargo. An empty formula or crate means "not that way".
+ensure() {
+    local name="$1" probe="$2" formula="$3" crate="$4" version="${5:-}"
+    if eval "$probe" >/dev/null 2>&1; then
+        note "$name: already installed"
+        return 0
+    fi
+    if [ -n "$formula" ] && have brew; then
+        say "Installing $name with Homebrew"
+        brew install "$formula"
+    elif [ -n "$crate" ]; then
+        say "Building $name with cargo (this takes a few minutes)"
+        if [ -n "$version" ]; then
+            cargo install --locked "$crate" --version "^$version"
+        else
+            cargo install --locked "$crate"
+        fi
+    else
+        warn "$name is not installed and there is no unattended way to install it here."
+        return 0
+    fi
+}
+
+say "Cargo tools"
+ensure cargo-deny "cargo deny --version" cargo-deny cargo-deny
+ensure cargo-audit "cargo audit --version" cargo-audit cargo-audit
+ensure git-cliff "git-cliff --version" git-cliff git-cliff
+
+if [ "$mode" = "all" ]; then
+    ensure cargo-ndk "cargo ndk --version" "" cargo-ndk "$CARGO_NDK_VERSION"
+    say "Linters"
+    ensure shellcheck "shellcheck --version" shellcheck ""
+    ensure actionlint "actionlint -version" actionlint ""
+fi
+
+# ---- Generated files -------------------------------------------------------
+say "Generated version files"
+"$ROOT/scripts/version.sh" sync
+
+say "Fetching the core's dependencies"
+cargo fetch --manifest-path "$ROOT/core/Cargo.toml" --locked
+
+echo
+if [ "$mode" = "all" ]; then
+    STRICT="" "$ROOT/scripts/doctor.sh" || true
+    echo
+    echo "Next: make check"
+    echo "Optional: make hooks, to check commit messages before they are made."
+fi

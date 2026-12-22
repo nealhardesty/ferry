@@ -1,0 +1,73 @@
+# cargo-deny: which dependencies the core may have (make core-deny).
+#
+# The rule (SPEC §14.5): permissive licences and MPL-2.0 are allowed. GPL
+# and AGPL are refused, which keeps Ferry's own licence a free choice and
+# keeps contested licences out of an App Store binary. LGPL is allowed only
+# where its terms can be met on both platforms; today that is nowhere in
+# the Rust core. (The one LGPL component, Sora Editor, is a Kotlin library
+# in the Android app and is recorded in SPEC §22.2, not here.)
+#
+# A licence is allowed by being listed. Anything not listed fails the check,
+# so a new licence is a decision someone makes on purpose.
+
+[graph]
+# The platforms Ferry ships on, plus the build machines.
+targets = [
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-linux-android",
+    "x86_64-linux-android",
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+]
+# Add an exception here only with the reason beside it, for example:
+#   { crate = "libgit2-sys", allow = ["GPL-2.0-only WITH GCC-exception-2.0"] }
+# libgit2 is GPLv2 with a linking exception that permits use in an app under
+# any licence (SPEC §11.1). That entry arrives with ferry-git in phase 5.
+exceptions = []
+
+[licenses.private]
+# The workspace's own crates are unpublished and Apache-2.0.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    # Cryptomator's own libraries are AGPL. Ferry implements the vault
+    # format from the published specification instead (SPEC §10.2).
+    # (They are Java and Swift, so this cannot happen by accident in Rust;
+    # the comment is here so the reason is found where licences are read.)
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[advisories]
+# Known vulnerabilities are checked by `make core-audit` (cargo-audit) and
+# again here when `cargo deny check advisories` is run by hand.
+yanked = "deny"
+ignore = []

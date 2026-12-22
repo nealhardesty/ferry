@@ -1,0 +1,58 @@
+# A TestFlight build stops working for testers 90 days after upload. This
+# rebuilds the latest release every two months and uploads it again, so the
+# installed app never expires (ARCHITECTURE §12.2).
+#
+# It does nothing until the iOS project exists (phase 2).
+#
+# The build number must rise within a version. A refresh rebuilds the same
+# commit, so it appends the run number: build 412 is re-uploaded as 412.7.
+name: TestFlight refresh
+
+on:
+  schedule:
+    # The first of every second month: at most 62 days apart.
+    - cron: "0 6 1 */2 *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      ios: ${{ steps.plan.outputs.ios }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: tag
+        name: Find the latest release tag
+        run: echo "tag=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+      - id: plan
+        run: make ci-plan | tee -a "$GITHUB_OUTPUT"
+
+  refresh:
+    name: Rebuild and upload the latest release
+    needs: plan
+    if: needs.plan.outputs.ios == 'true' && needs.plan.outputs.tag != ''
+    runs-on: macos-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
+          fetch-depth: 0
+      - run: make setup
+      - name: Choose a build number above the one already uploaded
+        run: echo "BUILD=$(git rev-list --count HEAD).${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+      - run: make ios-release BUILD="$BUILD"
+        env:
+          APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILES_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILES_BASE64 }}

@@ -1,0 +1,11 @@
+// Copy this file to Signing.xcconfig and fill in your own team ID.
+//
+// Signing.xcconfig is ignored by git and refused by `make secrets-check`:
+// a team ID identifies a person's developer account and does not belong in
+// a public repository (SPEC §25).
+//
+// On a laptop Xcode signs automatically with this team. In CI, signing is
+// manual and comes from secrets (ARCHITECTURE §12.4); this file is not used.
+
+DEVELOPMENT_TEAM = XXXXXXXXXX
+CODE_SIGN_STYLE = Automatic
