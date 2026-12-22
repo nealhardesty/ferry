@@ -62,6 +62,8 @@ against Cryptomator's release key (fingerprint
 | Fixtures by the official command-line tool, both ciphers | Read in full; sizes and hashes match |
 | Official tool reads and changes Ferry-written vaults, both ciphers | Pass, when run with the tool; ignored otherwise |
 | Store conformance suite over the vault | Pass (48 checks, 3 not applicable) |
+| Model test: random runs of changes, vault against a plain store | Pass (96 cases by default; 2000 run once) |
+| Every multi-step change interrupted at each inner call | Pass: the entry is whole or invisible |
 | A second implementation by someone else (oxcrypt) | **Not done** (below) |
 | Fixtures by the desktop, iOS and Android apps | **Not done**; needs a person |
 | V-10: the GUI apps open and modify a Ferry-written vault | **Open**; needs a person |
