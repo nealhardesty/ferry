@@ -113,6 +113,7 @@ jobs:
       # is no certificate or profile to store (ARCHITECTURE §12.2, §12.4).
       - run: make ios-release
         env:
+          # Optional: without it the team is looked up with the key.
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}

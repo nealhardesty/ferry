@@ -8,21 +8,34 @@
 #                         package. Uploads nothing
 #   release.sh upload     uploads the package to TestFlight
 #
-# Signing is Xcode's automatic signing, the same on a laptop and in CI. It is
-# authorised by an App Store Connect API key, which lets xcodebuild create
-# and fetch what it needs: the App ID's capabilities, a certificate held by
-# Apple ("cloud signing") and the provisioning profile. There is no
-# certificate or profile to keep as a secret.
+# Signing is Xcode's automatic signing (-allowProvisioningUpdates): Xcode
+# registers the App ID's capabilities, signs the export with a distribution
+# certificate that Apple holds ("cloud signing") and creates the provisioning
+# profile. There is no certificate or profile to keep as a secret. What
+# authorises it is IOS_SIGNING:
+#
+#   key       an App Store Connect API key with the Admin role. What CI
+#             uses, and the default whenever a key ID is known.
+#   account   the Apple account signed in to Xcode on this Mac. The default
+#             when there is no key, and the way round a key that xcodebuild
+#             will not take yet: a key made forty minutes earlier was refused
+#             ("Authentication failed: Make sure a bearer token was
+#             provided") while App Store Connect itself accepted it, and was
+#             taken ten minutes later (SPEC §27).
 #
 # What it needs, and where each may come from:
 #
 #   The team ID          APPLE_TEAM_ID, or DEVELOPMENT_TEAM in
-#                        apple/Config/Signing.xcconfig (not in git)
+#                        apple/Config/Signing.xcconfig (not in git), or, with
+#                        a key, looked up from the App ID
 #   The API key's ID     APP_STORE_CONNECT_KEY_ID
 #   The issuer ID        APP_STORE_CONNECT_ISSUER_ID
 #   The key itself       one of: APP_STORE_CONNECT_API_KEY_BASE64 (the .p8
 #                        file, base64: what CI uses); APP_STORE_CONNECT_API_KEY_PATH;
 #                        or ~/.appstoreconnect/private_keys/AuthKey_<ID>.p8
+#
+# The key is always needed to validate and to upload; to archive and export
+# only when IOS_SIGNING is key.
 #
 # On a laptop, ~/.config/ferry/dev.env (or the file FERRY_DEV_ENV names) may
 # define these as KEY=value lines; the environment wins. Nothing here prints
@@ -117,6 +130,10 @@ See the top of scripts/ios/release.sh and ARCHITECTURE §12.4."
 
 require_team() {
     TEAM="$(team_id)"
+    if [ -z "$TEAM" ] && [ -n "$KEY_FILE" ] && [ -f "$KEY_FILE" ]; then
+        # The App ID's prefix is the team ID, and the key can read it.
+        TEAM="$(APP_STORE_CONNECT_API_KEY_PATH="$KEY_FILE" python3 "$ROOT/scripts/ios/asc.py" team-id "$FERRY_BUNDLE_ID" || true)"
+    fi
     case "$TEAM" in
     '' | XXXXXXXXXX)
         die "'make ios-$action' needs the team ID: set APPLE_TEAM_ID, or copy apple/Config/Signing.xcconfig.example to Signing.xcconfig and fill it in. (UNSIGNED=1 make ios-archive builds without one.)"
@@ -124,9 +141,24 @@ require_team() {
     esac
 }
 
-# The arguments that let xcodebuild sign: sets AUTH.
-auth_args() {
-    AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY_FILE -authenticationKeyID $APP_STORE_CONNECT_KEY_ID -authenticationKeyIssuerID $APP_STORE_CONNECT_ISSUER_ID"
+# How signing is authorised: sets MODE and AUTH (the xcodebuild arguments).
+signing() {
+    MODE="${IOS_SIGNING:-}"
+    if [ -z "$MODE" ]; then
+        if [ -n "${CI:-}" ] || [ -n "${APP_STORE_CONNECT_KEY_ID:-}" ]; then MODE="key"; else MODE="account"; fi
+    fi
+    case "$MODE" in
+    key)
+        require_key
+        AUTH="-allowProvisioningUpdates -authenticationKeyPath $KEY_FILE -authenticationKeyID $APP_STORE_CONNECT_KEY_ID -authenticationKeyIssuerID $APP_STORE_CONNECT_ISSUER_ID"
+        HOW="the App Store Connect API key"
+        ;;
+    account)
+        AUTH="-allowProvisioningUpdates"
+        HOW="the account signed in to Xcode"
+        ;;
+    *) die "IOS_SIGNING must be key or account, not '$MODE'" ;;
+    esac
 }
 
 archive_info() { # archive_info KEY
@@ -163,10 +195,9 @@ archive)
         xcb -configuration Release -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
             CODE_SIGNING_ALLOWED=NO archive
     else
+        signing
         require_team
-        require_key
-        auth_args
-        say "Archiving Ferry (automatic signing with the App Store Connect API key)"
+        say "Archiving Ferry (automatic signing, authorised by $HOW)"
         # shellcheck disable=SC2086  # $AUTH is a word list; no value in it has spaces
         xcb -configuration Release -destination "generic/platform=iOS" -archivePath "$ARCHIVE" \
             $AUTH DEVELOPMENT_TEAM="$TEAM" CODE_SIGN_STYLE=Automatic archive
@@ -180,9 +211,8 @@ export)
     if [ -z "$(archive_info SigningIdentity)" ]; then
         die "the archive is unsigned (it was made with UNSIGNED=1) and cannot be exported. Run make ios-archive."
     fi
+    signing
     require_team
-    require_key
-    auth_args
     # The committed options carry no team; add it for this run only.
     options="$BUILD_DIR/ExportOptions.plist"
     cp "$APPLE/Config/ExportOptions.plist" "$options"
@@ -192,8 +222,12 @@ export)
     say "Exporting the package for TestFlight"
     quiet="-quiet"
     if [ -n "${VERBOSE:-}" ]; then quiet=""; fi
+    # The export packs the .ipa with /usr/bin/rsync, which starts its other
+    # half as plain "rsync" from PATH. If that finds Homebrew's rsync, the two
+    # disagree about Apple's -E option and the export ends in "Copy failed"
+    # (SPEC §27). So the system's directories go first for this one command.
     # shellcheck disable=SC2086  # $AUTH and $quiet are word lists
-    xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT_DIR" \
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH" xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportPath "$EXPORT_DIR" \
         -exportOptionsPlist "$options" $AUTH $quiet
     rm -f "$options"
     exported="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.ipa' | head -n 1)"
