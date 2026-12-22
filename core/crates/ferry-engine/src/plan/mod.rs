@@ -72,10 +72,10 @@ pub fn unchanged(entry: &Entry, record: &SideState, hash: Option<&ferry_db::Cont
     if let (Some(now), Some(then)) = (entry.modified, record.modified) {
         return now.same_as(Timestamp::from_millis(then));
     }
-    if let (Some(now), Some(then)) = (&entry.hash, hash) {
-        if hash_kind(now.algorithm) == then.kind {
-            return now.digest.as_ref() == then.digest.as_slice();
-        }
+    if let (Some(now), Some(then)) = (&entry.hash, hash)
+        && hash_kind(now.algorithm) == then.kind
+    {
+        return now.digest.as_ref() == then.digest.as_slice();
     }
     true
 }
@@ -99,19 +99,19 @@ pub fn likeness(hub: &Entry, target: &Entry) -> Likeness {
     if hub.size != target.size {
         return Likeness::Different;
     }
-    if let (Some(a), Some(b)) = (&hub.hash, &target.hash) {
-        if a.algorithm == b.algorithm {
-            return if a.digest == b.digest {
-                Likeness::Same
-            } else {
-                Likeness::Different
-            };
-        }
+    if let (Some(a), Some(b)) = (&hub.hash, &target.hash)
+        && a.algorithm == b.algorithm
+    {
+        return if a.digest == b.digest {
+            Likeness::Same
+        } else {
+            Likeness::Different
+        };
     }
-    if let (Some(a), Some(b)) = (hub.modified, target.modified) {
-        if a.same_as(b) {
-            return Likeness::Same;
-        }
+    if let (Some(a), Some(b)) = (hub.modified, target.modified)
+        && a.same_as(b)
+    {
+        return Likeness::Same;
     }
     Likeness::Unknown
 }
@@ -741,10 +741,11 @@ impl<'a> Planner<'a> {
         }
         let mut gone_ids: HashMap<&str, u32> = HashMap::new();
         for row in self.input.snapshot {
-            if row.kind == RowKind::File && !self.side(x).nodes.contains_key(&row.path) {
-                if let Some(id) = &record(row, x).store_id {
-                    *gone_ids.entry(id.as_str()).or_insert(0) += 1;
-                }
+            if row.kind == RowKind::File
+                && !self.side(x).nodes.contains_key(&row.path)
+                && let Some(id) = &record(row, x).store_id
+            {
+                *gone_ids.entry(id.as_str()).or_insert(0) += 1;
             }
         }
         let mut found: Vec<(String, String, Entry, Entry, RelPath)> = Vec::new();
@@ -1119,15 +1120,15 @@ impl<'a> Planner<'a> {
     fn over_limits(&self, entry: Option<&Entry>) -> bool {
         let Some(entry) = entry else { return false };
         let limits = &self.input.limits;
-        if let (Some(max), Some(size)) = (limits.max_size, entry.size) {
-            if size > max {
-                return true;
-            }
+        if let (Some(max), Some(size)) = (limits.max_size, entry.size)
+            && size > max
+        {
+            return true;
         }
-        if let (Some(oldest), Some(modified)) = (limits.oldest_modified, entry.modified) {
-            if modified.as_millis() < oldest {
-                return true;
-            }
+        if let (Some(oldest), Some(modified)) = (limits.oldest_modified, entry.modified)
+            && modified.as_millis() < oldest
+        {
+            return true;
         }
         false
     }
@@ -1695,14 +1696,14 @@ impl<'a> Planner<'a> {
             (Side::Hub, s.bytes_to_hub, self.input.hub.free),
             (Side::Target, s.bytes_to_target, self.input.target.free),
         ] {
-            if let Some(available) = free {
-                if needed > available {
-                    guards.push(Guard::NoSpace {
-                        side,
-                        needed,
-                        available,
-                    });
-                }
+            if let Some(available) = free
+                && needed > available
+            {
+                guards.push(Guard::NoSpace {
+                    side,
+                    needed,
+                    available,
+                });
             }
         }
     }

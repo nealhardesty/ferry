@@ -1,0 +1,700 @@
+//! Getting a pair ready to plan: conditions, stores, leftovers, listings,
+//! identity markers, and the plan itself (SPEC §5.5 steps 2 and 3).
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use ferry_db::{
+    Location, LocationKind, LocationMarker, MarkerKind, RunResult, Side, SnapshotEntry, SyncPair,
+    keys,
+};
+use ferry_store::{Ability, Entry, EntryKind, HashAlgorithm, RelPath, Store, StoreExt, Timestamp};
+
+use super::apply::{delete_from_trash, hash_equals, hash_file};
+use super::{Engine, PairReport, RunCtx, unopened};
+use crate::error::{Error, Result};
+use crate::event::Event;
+use crate::filter::{Filter, IGNORE_FILE, MARKER_FILE, is_temp_name};
+use crate::names::split_parent;
+use crate::plan::{
+    Compare, Excluded, Limits, PairInput, Plan, SideInput, key_of, pair_case_sensitive, plan_pair,
+};
+use crate::trigger::unmet;
+
+/// One side's listing.
+#[derive(Debug)]
+pub(crate) struct Scan {
+    pub(crate) entries: Arc<Vec<Entry>>,
+    pub(crate) free: Option<u64>,
+    /// The identity marker as read (SPEC §6.19).
+    pub(crate) marker: Option<String>,
+    /// The hub's `.ferryignore`, when this is a hub and it has one.
+    pub(crate) ignore: Option<String>,
+}
+
+/// A pair, scanned and planned.
+pub(crate) struct Prepared {
+    pub(crate) pair: SyncPair,
+    pub(crate) target_location: Location,
+    pub(crate) target: Arc<dyn Store>,
+    pub(crate) hub_marker: Option<String>,
+    pub(crate) target_marker: Option<String>,
+    pub(crate) plan: Plan,
+}
+
+/// Why a pair could not be prepared.
+pub(crate) enum PairSetup {
+    /// The pair is finished for this run without being planned: waiting
+    /// for a condition or a connection, or failed.
+    Ended(Box<PairReport>),
+    /// The call itself failed.
+    Error(Error),
+}
+
+impl From<Error> for PairSetup {
+    fn from(error: Error) -> Self {
+        Self::Error(error)
+    }
+}
+
+impl From<ferry_db::Error> for PairSetup {
+    fn from(error: ferry_db::Error) -> Self {
+        Self::Error(error.into())
+    }
+}
+
+/// Ends the pair the way a store's failure says to.
+fn ended(pair: &SyncPair, side: Side, error: &ferry_store::Error) -> PairSetup {
+    let (result, code) = unopened(error);
+    PairSetup::Ended(Box::new(PairReport::ended(
+        pair.id,
+        result,
+        format!("{code}:{side}"),
+    )))
+}
+
+impl Engine {
+    /// A side's name in a conflict copy (SPEC §6.7): Ferry's device name
+    /// for a device folder, the connection's name for a remote one.
+    pub(crate) fn label(&self, location: &Location) -> Result<String> {
+        let db = &self.inner.db;
+        Ok(match location.kind {
+            LocationKind::Device | LocationKind::ICloud => db
+                .setting(&keys::DEVICE_NAME)?
+                .unwrap_or_else(|| location.name.clone()),
+            LocationKind::Remote => match location.connection_id {
+                Some(id) => db.connection(id)?.name.clone(),
+                None => location.name.clone(),
+            },
+            LocationKind::Vault => location.name.clone(),
+        })
+    }
+
+    /// Lists a side completely. A listing that fails part-way is an
+    /// error, never a short listing: the planner must not mistake what it
+    /// was not told about for what was deleted.
+    pub(crate) async fn scan(
+        &self,
+        store: &Arc<dyn Store>,
+        ctx: &RunCtx<'_>,
+        is_hub: bool,
+    ) -> ferry_store::Result<Scan> {
+        let cancel = &ctx.options.cancel;
+        let entries = cancel.run(store.walk_all(&RelPath::root())).await?;
+        let free = if store.abilities().has(Ability::Usage) {
+            match store.usage().await {
+                Ok(usage) => usage.available,
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        let marker = read_marker(store).await?;
+        let ignore = if is_hub {
+            read_small(store, IGNORE_FILE).await?
+        } else {
+            None
+        };
+        Ok(Scan {
+            entries: Arc::new(entries),
+            free,
+            marker,
+            ignore,
+        })
+    }
+
+    /// Checks a pair's conditions, opens its target, clears what an
+    /// interrupted run left, lists both sides and plans.
+    ///
+    /// With `touch` false nothing at all is changed, for a preview.
+    pub(crate) async fn prepare(
+        &self,
+        ctx: &RunCtx<'_>,
+        pair: &SyncPair,
+        hub_scan: &mut Option<Arc<Scan>>,
+        touch: bool,
+    ) -> std::result::Result<Prepared, PairSetup> {
+        let inner = &*self.inner;
+        let db = &inner.db;
+        // Read again: an earlier pass of this run may have established
+        // the snapshot.
+        let pair = db.pair(pair.id)?;
+        let target_location = db.location(pair.target_location_id)?;
+
+        // SPEC §5.4: conditions are checked for each target separately.
+        let needs_network = [ctx.hub_location, &target_location]
+            .iter()
+            .any(|l| matches!(l.kind, LocationKind::Remote));
+        if let Some(first) = unmet(&ctx.conditions, &ctx.options.environment, needs_network).first()
+        {
+            return Err(PairSetup::Ended(Box::new(PairReport::ended(
+                pair.id,
+                RunResult::Waiting,
+                first.code(),
+            ))));
+        }
+        let target = match inner.stores.open(&target_location).await {
+            Ok(target) => target,
+            Err(error) => return Err(ended(&pair, Side::Target, &error)),
+        };
+        if let Some(run) = ctx.run {
+            inner.emit(Event::PairScanning { run, pair: pair.id });
+        }
+        if touch {
+            self.clear_leftovers(ctx, &pair, &target).await?;
+            self.purge_expired_trash(ctx, &pair, &target).await?;
+        }
+
+        let hub = match hub_scan {
+            Some(scan) => Arc::clone(scan),
+            None => {
+                let scan = match self.scan(&ctx.hub, ctx, true).await {
+                    Ok(scan) => Arc::new(scan),
+                    Err(error) => return Err(ended(&pair, Side::Hub, &error)),
+                };
+                *hub_scan = Some(Arc::clone(&scan));
+                scan
+            }
+        };
+        let theirs = match self.scan(&target, ctx, false).await {
+            Ok(scan) => scan,
+            Err(error) => return Err(ended(&pair, Side::Target, &error)),
+        };
+        if touch {
+            self.remove_old_temps(&ctx.hub, &hub.entries).await;
+            self.remove_old_temps(&target, &theirs.entries).await;
+        }
+
+        let hub_abilities = ctx.hub.abilities();
+        let target_abilities = target.abilities();
+        let case_sensitive = pair_case_sensitive(&hub_abilities, &target_abilities);
+
+        // SPEC §6.19: is each folder the one the snapshot was taken from?
+        let identity_ok = |recorded: &Option<String>, found: &Option<String>| match recorded {
+            None => true,
+            Some(recorded) => found.as_ref() == Some(recorded),
+        };
+        let hub_ok = pair.is_first_run() || identity_ok(&pair.hub_marker, &hub.marker);
+        let target_ok = pair.is_first_run() || identity_ok(&pair.target_marker, &theirs.marker);
+        // A missing or wrong marker sets the snapshot aside: the run
+        // behaves as a first run, which never deletes.
+        let first_run = pair.is_first_run() || !hub_ok || !target_ok;
+
+        // SPEC §6.15: an exclusion follows its item by stable ID.
+        let mut exclusions = db.exclusions_of_pair(pair.id)?;
+        if touch
+            && hub_abilities.has(Ability::StableIds)
+            && exclusions.iter().any(|x| x.store_id.is_some())
+        {
+            let by_id: HashMap<&str, &Entry> = hub
+                .entries
+                .iter()
+                .filter_map(|e| e.store_id.as_ref().map(|id| (id.as_str(), e)))
+                .collect();
+            let mut moved = false;
+            for exclusion in &exclusions {
+                let Some(id) = exclusion.store_id.as_deref() else {
+                    continue;
+                };
+                if let Some(entry) = by_id.get(id)
+                    && entry.path.as_str() != exclusion.path
+                {
+                    db.move_exclusion(exclusion.id, entry.path.as_str())?;
+                    moved = true;
+                }
+            }
+            if moved {
+                exclusions = db.exclusions_of_pair(pair.id)?;
+            }
+        }
+        let excluded: Vec<Excluded> = exclusions
+            .iter()
+            .filter_map(|x| {
+                let path = RelPath::new(&x.path).ok()?;
+                Some(Excluded {
+                    key: key_of(&path, case_sensitive),
+                    folder: x.kind == ferry_db::EntryKind::Folder,
+                })
+            })
+            .collect();
+
+        let sync = ctx.sync;
+        let filter = Filter::for_sync(
+            &sync.filter_text,
+            hub.ignore.as_deref(),
+            sync.include_git,
+            !case_sensitive,
+        );
+        // SPEC §6.14: a smaller size limit applies on mobile data.
+        let max_size = match (
+            sync.max_file_size,
+            sync.mobile_max_size
+                .filter(|_| ctx.options.environment.on_mobile_data()),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let limits = Limits {
+            max_size,
+            oldest_modified: sync.oldest_modified,
+        };
+
+        let snapshot: Arc<Vec<SnapshotEntry>> = {
+            let db = db.clone();
+            let id = pair.id;
+            Arc::new(
+                tokio::task::spawn_blocking(move || db.load_snapshot(id))
+                    .await
+                    .map_err(|error| Error::Task(error.to_string()))??,
+            )
+        };
+        let hub_label = self.label(ctx.hub_location)?;
+        let target_label = self.label(&target_location)?;
+
+        let job = PlanJob {
+            mode: sync.mode,
+            rule: sync.conflict_rule,
+            first_run,
+            needs_preview: sync.needs_preview,
+            hub_entries: Arc::clone(&hub.entries),
+            hub_abilities,
+            hub_label,
+            hub_free: hub.free,
+            hub_ok,
+            target_entries: Arc::clone(&theirs.entries),
+            target_abilities,
+            target_label,
+            target_free: theirs.free,
+            target_ok,
+            snapshot,
+            filter,
+            excluded,
+            limits,
+            guard_percent: sync.guard_percent,
+            now: ctx.started,
+            utc_offset_minutes: inner.config.utc_offset_minutes,
+        };
+        let mut compared: HashMap<String, bool> = HashMap::new();
+        let (job, mut plan) = job.run(compared.clone()).await?;
+        if !plan.wants_compare.is_empty() {
+            // SPEC §6.1: hashes, to avoid a false conflict and to match
+            // files already present on both sides.
+            for want in &plan.wants_compare {
+                let same = match self.compare(ctx, &target, want).await {
+                    Ok(same) => same,
+                    Err(error) => return Err(ended(&pair, Side::Target, &error)),
+                };
+                compared.insert(want.key.clone(), same);
+            }
+            plan = job.run(compared).await?.1;
+        }
+        if let Some(run) = ctx.run {
+            inner.emit(Event::PairPlanned {
+                run,
+                pair: pair.id,
+                summary: plan.summary,
+                guards: plan.guards.clone(),
+            });
+        }
+        Ok(Prepared {
+            pair,
+            target_location,
+            target,
+            hub_marker: hub.marker.clone(),
+            target_marker: theirs.marker,
+            plan,
+        })
+    }
+
+    /// Decides whether two files that the listings cannot tell apart hold
+    /// the same bytes (SPEC §6.1).
+    ///
+    /// * When one store supplies a hash, the other file is read and hashed
+    ///   the same way, up to the limit of 256 MB.
+    /// * When neither does and both keep the times they are given, the
+    ///   differing times already say the files differ: nothing is read.
+    /// * When neither does and a side cannot keep a time, times say
+    ///   nothing, so both files are read, up to the same limit.
+    ///
+    /// Anything that cannot be decided counts as different, which keeps
+    /// both.
+    async fn compare(
+        &self,
+        ctx: &RunCtx<'_>,
+        target: &Arc<dyn Store>,
+        want: &Compare,
+    ) -> ferry_store::Result<bool> {
+        let limit = self.inner.config.hash_limit;
+        let cancel = &ctx.options.cancel;
+        let size = want.hub.size.unwrap_or(0);
+        if size > limit {
+            return Ok(false);
+        }
+        let usable = |algorithm: HashAlgorithm| {
+            matches!(
+                algorithm,
+                HashAlgorithm::Md5 | HashAlgorithm::Sha1 | HashAlgorithm::Sha256
+            )
+        };
+        if let Some(hash) = want.hub.hash.as_ref().filter(|h| usable(h.algorithm)) {
+            let computed = hash_file(target, &want.target.path, hash.algorithm, cancel).await?;
+            return Ok(computed.is_some_and(|c| hash_equals(hash, &c)));
+        }
+        if let Some(hash) = want.target.hash.as_ref().filter(|h| usable(h.algorithm)) {
+            let computed = hash_file(&ctx.hub, &want.hub.path, hash.algorithm, cancel).await?;
+            return Ok(computed.is_some_and(|c| hash_equals(hash, &c)));
+        }
+        if want.hub.hash.is_some() || want.target.hash.is_some() {
+            // A hash of a kind the engine does not compute.
+            return Ok(false);
+        }
+        let keeps_times = |store: &Arc<dyn Store>| {
+            let can = store.abilities();
+            can.has(Ability::ModifiedTimes) && can.has(Ability::SetModified)
+        };
+        if keeps_times(&ctx.hub) && keeps_times(target) {
+            return Ok(false);
+        }
+        let ours = hash_file(&ctx.hub, &want.hub.path, HashAlgorithm::Sha256, cancel).await?;
+        let theirs = hash_file(target, &want.target.path, HashAlgorithm::Sha256, cancel).await?;
+        Ok(ours.is_some() && ours == theirs)
+    }
+
+    /// Removes the temporary files an interrupted run left behind, by the
+    /// names its journal kept (SPEC §6.6, §6.13).
+    async fn clear_leftovers(
+        &self,
+        ctx: &RunCtx<'_>,
+        pair: &SyncPair,
+        target: &Arc<dyn Store>,
+    ) -> Result<()> {
+        let db = &self.inner.db;
+        for item in db.leftover_temp_files(pair.id)? {
+            // An item of this very run is in flight, not left over.
+            if Some(item.run_id) == ctx.run {
+                continue;
+            }
+            let (Some(temp), Some(side)) = (item.temp_name.as_deref(), item.side) else {
+                continue;
+            };
+            let store = match side {
+                Side::Hub => &ctx.hub,
+                Side::Target => target,
+            };
+            let name = split_parent(temp).1;
+            let Ok(path) = RelPath::new(temp) else {
+                continue;
+            };
+            if !is_temp_name(name) {
+                continue;
+            }
+            match store.delete(&path).await {
+                Ok(()) => db.clear_item_temp(item.id)?,
+                Err(error) if error.is_not_found() => db.clear_item_temp(item.id)?,
+                // Still unreachable: the name stays for the next run.
+                Err(_) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// SPEC §6.6: temporary files older than 24 hours are removed at the
+    /// start of a run. These are the ones no journal remembers.
+    async fn remove_old_temps(&self, store: &Arc<dyn Store>, entries: &[Entry]) {
+        let now = self.inner.clock.now();
+        let max_age = self.inner.config.temp_max_age_ms;
+        for entry in entries {
+            if entry.kind != EntryKind::File || !is_temp_name(entry.name()) {
+                continue;
+            }
+            let Some(modified) = entry.modified else {
+                continue;
+            };
+            if now.saturating_sub(modified.as_millis()) > max_age {
+                let _ = store.delete(&entry.path).await;
+            }
+        }
+    }
+
+    /// SPEC §6.8: trash entries expire, and are purged at the start of a
+    /// run.
+    async fn purge_expired_trash(
+        &self,
+        ctx: &RunCtx<'_>,
+        pair: &SyncPair,
+        target: &Arc<dyn Store>,
+    ) -> Result<()> {
+        let db = &self.inner.db;
+        let now = self.inner.clock.now();
+        loop {
+            let expired = db.expired_trash(Some(pair.id), now, 200)?;
+            if expired.is_empty() {
+                return Ok(());
+            }
+            let mut gone = Vec::new();
+            for entry in &expired {
+                let store = match entry.side {
+                    Side::Hub => &ctx.hub,
+                    Side::Target => target,
+                };
+                if delete_from_trash(store, &entry.trash_path).await.is_ok() {
+                    gone.push(entry.id);
+                }
+            }
+            db.forget_trash(&gone)?;
+            if gone.len() < expired.len() {
+                // Some could not be reached; they wait for the next run.
+                return Ok(());
+            }
+        }
+    }
+
+    /// Declares the pair's snapshot trustworthy, writing identity markers
+    /// where a side has none (SPEC §6.10, §6.19).
+    pub(crate) async fn establish(&self, ctx: &RunCtx<'_>, prepared: &Prepared) -> Result<()> {
+        let now = self.inner.clock.now();
+        let hub = self
+            .ensure_marker(ctx.hub_location, &ctx.hub, prepared.hub_marker.clone(), now)
+            .await?;
+        let target = self
+            .ensure_marker(
+                &prepared.target_location,
+                &prepared.target,
+                prepared.target_marker.clone(),
+                now,
+            )
+            .await?;
+        self.inner.db.establish_snapshot(
+            prepared.pair.id,
+            hub.as_deref(),
+            target.as_deref(),
+            now,
+        )?;
+        Ok(())
+    }
+
+    async fn ensure_marker(
+        &self,
+        location: &Location,
+        store: &Arc<dyn Store>,
+        found: Option<String>,
+        now: i64,
+    ) -> Result<Option<String>> {
+        let db = &self.inner.db;
+        // The marker may have been written since the scan, by an earlier
+        // pair of this run that shares the location.
+        let found = match found {
+            Some(found) if !found.starts_with(ID_PREFIX) => Some(found),
+            other => match read_marker(store).await {
+                Ok(Some(now_there)) => Some(now_there),
+                _ => other,
+            },
+        };
+        if let Some(value) = &found
+            && !value.starts_with(ID_PREFIX)
+        {
+            db.set_location_marker(
+                location.id,
+                Some(&LocationMarker {
+                    kind: MarkerKind::File,
+                    value: value.clone(),
+                }),
+                now,
+            )?;
+            return Ok(found);
+        }
+        // No file yet. Write one where the root can be written.
+        if store.abilities().has(Ability::Write) {
+            let id = uuid_v7(now);
+            if let Ok(path) = RelPath::new(MARKER_FILE)
+                && store.write_bytes(&path, id.clone().into()).await.is_ok()
+            {
+                db.set_location_marker(
+                    location.id,
+                    Some(&LocationMarker {
+                        kind: MarkerKind::File,
+                        value: id.clone(),
+                    }),
+                    now,
+                )?;
+                return Ok(Some(id));
+            }
+        }
+        // Where the root cannot be written, its stable ID stands in; where
+        // neither exists the pair has no marker.
+        match &found {
+            Some(value) => db.set_location_marker(
+                location.id,
+                Some(&LocationMarker {
+                    kind: MarkerKind::StoreId,
+                    value: value.clone(),
+                }),
+                now,
+            )?,
+            None => db.set_location_marker(location.id, None, now)?,
+        }
+        Ok(found)
+    }
+}
+
+/// The prefix of a marker that is the root's stable ID, not a file.
+const ID_PREFIX: &str = "id:";
+
+/// Reads a side's identity marker (SPEC §6.19): the content of
+/// `.ferry-id`, or failing that the root's stable ID.
+pub(crate) async fn read_marker(store: &Arc<dyn Store>) -> ferry_store::Result<Option<String>> {
+    if let Some(text) = read_small(store, MARKER_FILE).await? {
+        let value = text.trim();
+        if !value.is_empty() {
+            return Ok(Some(value.to_owned()));
+        }
+    }
+    if store.abilities().has(Ability::StableIds)
+        && let Ok(root) = store.stat(&RelPath::root()).await
+        && let Some(id) = root.store_id
+    {
+        return Ok(Some(format!("{ID_PREFIX}{}", id.as_str())));
+    }
+    Ok(None)
+}
+
+/// Reads a small text file at the root, if it is there.
+async fn read_small(store: &Arc<dyn Store>, name: &str) -> ferry_store::Result<Option<String>> {
+    const LIMIT: u64 = 1024 * 1024;
+    let path = RelPath::new(name)?;
+    let Some(entry) = store.try_stat(&path).await? else {
+        return Ok(None);
+    };
+    if entry.kind != EntryKind::File || entry.size.unwrap_or(0) > LIMIT {
+        return Ok(None);
+    }
+    match store.read_all(&path).await {
+        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
+        Err(error) if error.is_not_found() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// A UUID version 7 (SPEC §3): the time in the first 48 bits, random
+/// after.
+pub(crate) fn uuid_v7(now_ms: i64) -> String {
+    let mut bytes = [0_u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        // No randomness from the system: fall back on the address of a
+        // fresh allocation and the time, which is unique enough for a
+        // folder marker and never used as a secret.
+        let seed = Timestamp::now().as_millis() as u64 ^ (&raw const bytes as u64);
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = (seed.rotate_left((i as u32) * 7) & 0xff) as u8;
+        }
+    }
+    let ms = (now_ms.max(0) as u64).to_be_bytes();
+    bytes[..6].copy_from_slice(&ms[2..]);
+    bytes[6] = (bytes[6] & 0x0f) | 0x70;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
+/// Everything a plan is a function of, owned, so that planning a large
+/// pair can leave the async threads.
+struct PlanJob {
+    mode: ferry_db::SyncMode,
+    rule: ferry_db::ConflictRule,
+    first_run: bool,
+    needs_preview: bool,
+    hub_entries: Arc<Vec<Entry>>,
+    hub_abilities: ferry_store::Abilities,
+    hub_label: String,
+    hub_free: Option<u64>,
+    hub_ok: bool,
+    target_entries: Arc<Vec<Entry>>,
+    target_abilities: ferry_store::Abilities,
+    target_label: String,
+    target_free: Option<u64>,
+    target_ok: bool,
+    snapshot: Arc<Vec<SnapshotEntry>>,
+    filter: Filter,
+    excluded: Vec<Excluded>,
+    limits: Limits,
+    guard_percent: u8,
+    now: i64,
+    utc_offset_minutes: i32,
+}
+
+impl PlanJob {
+    fn plan(&self, compared: &HashMap<String, bool>) -> Plan {
+        plan_pair(&PairInput {
+            mode: self.mode,
+            rule: self.rule,
+            first_run: self.first_run,
+            needs_preview: self.needs_preview,
+            hub: SideInput {
+                entries: &self.hub_entries,
+                abilities: self.hub_abilities,
+                label: &self.hub_label,
+                free: self.hub_free,
+                identity_ok: self.hub_ok,
+            },
+            target: SideInput {
+                entries: &self.target_entries,
+                abilities: self.target_abilities,
+                label: &self.target_label,
+                free: self.target_free,
+                identity_ok: self.target_ok,
+            },
+            snapshot: &self.snapshot,
+            filter: &self.filter,
+            exclusions: &self.excluded,
+            limits: self.limits,
+            guard_percent: self.guard_percent,
+            compared,
+            now: self.now,
+            utc_offset_minutes: self.utc_offset_minutes,
+        })
+    }
+
+    /// Plans. A small pair is planned where it stands; a large one on the
+    /// blocking pool, so no async thread is held for long
+    /// (SPEC §23: the interface is never blocked by a core call).
+    async fn run(self, compared: HashMap<String, bool>) -> Result<(Self, Plan)> {
+        let size = self.hub_entries.len() + self.target_entries.len() + self.snapshot.len();
+        if size < 4_096 {
+            let plan = self.plan(&compared);
+            return Ok((self, plan));
+        }
+        tokio::task::spawn_blocking(move || {
+            let plan = self.plan(&compared);
+            (self, plan)
+        })
+        .await
+        .map_err(|error| Error::Task(error.to_string()))
+    }
+}

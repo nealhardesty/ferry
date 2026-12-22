@@ -380,10 +380,10 @@ pub fn due(triggers: &Triggers, happening: Happening, moment: Moment) -> Option<
         }
     }
     for trigger in &triggers.0 {
-        if let Trigger::Scheduled(schedule) = trigger {
-            if schedule_due(schedule, moment) {
-                return Some(RunTrigger::Scheduled);
-            }
+        if let Trigger::Scheduled(schedule) = trigger
+            && schedule_due(schedule, moment)
+        {
+            return Some(RunTrigger::Scheduled);
         }
     }
     None

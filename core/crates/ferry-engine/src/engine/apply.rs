@@ -1,0 +1,1206 @@
+//! Applying a plan (SPEC §6.6).
+//!
+//! This is the only part of the engine that changes a store. Each item is
+//! carried out by the procedure of SPEC §6.6 and then closed with
+//! [`Db::complete_item`](ferry_db::Db::complete_item), which writes the
+//! snapshot row in the same transaction that marks the item done. That is
+//! what makes interruption safe (P4): whatever was complete is in the
+//! snapshot, whatever was not is planned again.
+//!
+//! Three rules shape every action here:
+//!
+//! * **Look again before changing anything.** Just before a file is
+//!   replaced, moved or trashed, its details are read once more. If they
+//!   are not what the plan saw, the item is not applied; it is closed as
+//!   skipped with the code `changed` and the pair is planned again.
+//! * **Nothing is removed that is not first in trash.** If the trash
+//!   cannot be written the action is not performed (SPEC §6.8).
+//! * **Nothing appears under its real name until it is complete and
+//!   verified**, on stores where a partial file would otherwise be seen.
+
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+
+use ferry_db::{
+    ConflictId, ConflictResolution, EntryKind as RowKind, ItemOutcome, ItemState, NewConflict,
+    NewTrashEntry, PairId, RunId, RunItemId, Side, SideState, SnapshotChange, SnapshotEntry,
+};
+use ferry_store::{
+    Ability, Body, ByteStream, CancelToken, ContentHash, Entry, EntryKind, ErrorKind,
+    HashAlgorithm, Precondition, Reason as StoreReason, RelPath, Store, StoreExt, WriteOptions,
+};
+use futures_util::{StreamExt, TryStreamExt, stream};
+use md5::Md5;
+use sha1::Sha1;
+use sha2::{Digest, Sha256};
+
+use super::Inner;
+use crate::event::Event;
+use crate::filter::TRASH_DIR;
+use crate::names::{join, split_parent, temp_name, trash_path};
+use crate::plan::{Action, Moved, Plan, PlanItem, db_hash, side_state};
+
+/// The two stores of a pair.
+#[derive(Clone, Debug)]
+pub(crate) struct PairStores {
+    pub(crate) hub: Arc<dyn Store>,
+    pub(crate) target: Arc<dyn Store>,
+}
+
+impl PairStores {
+    pub(crate) fn get(&self, side: Side) -> &Arc<dyn Store> {
+        match side {
+            Side::Hub => &self.hub,
+            Side::Target => &self.target,
+        }
+    }
+}
+
+/// Why applying stopped before the plan was finished.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    /// The user or the system cancelled.
+    Cancelled,
+    /// A side rejected the credentials (SPEC §6.13).
+    Auth(Side),
+    /// Five items in a row could not reach a side (SPEC §6.13).
+    Waiting(Side, &'static str),
+    /// The database failed.
+    Fatal(String),
+}
+
+/// What applying a plan came to.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Applied {
+    pub(crate) stop: Option<Stop>,
+    /// An item found the world changed; the pair wants planning again.
+    pub(crate) replan: bool,
+    pub(crate) hub_changed: bool,
+    pub(crate) done: u64,
+    pub(crate) failed: u64,
+    pub(crate) skipped: u64,
+    pub(crate) conflicts: u64,
+    pub(crate) open_conflicts: u64,
+}
+
+enum Done {
+    Completed(Box<ItemOutcome>),
+    Skipped(&'static str),
+    /// A precondition did not hold: plan the path again.
+    Changed,
+}
+
+enum Fail {
+    Store(ferry_store::Error),
+    /// The trash could not be written, so nothing was removed.
+    Trash(ferry_store::Error),
+    Db(ferry_db::Error),
+}
+
+impl From<ferry_store::Error> for Fail {
+    fn from(error: ferry_store::Error) -> Self {
+        Self::Store(error)
+    }
+}
+
+impl From<ferry_db::Error> for Fail {
+    fn from(error: ferry_db::Error) -> Self {
+        Self::Db(error)
+    }
+}
+
+/// Hashes of what was sent, computed on the way, for stores that return a
+/// hash of what they received (SPEC §6.6 step 3).
+#[derive(Default)]
+struct Tee {
+    md5: Md5,
+    sha1: Sha1,
+    sha256: Sha256,
+}
+
+impl Tee {
+    fn digest(self, algorithm: HashAlgorithm) -> Option<Vec<u8>> {
+        match algorithm {
+            HashAlgorithm::Md5 => Some(self.md5.finalize().to_vec()),
+            HashAlgorithm::Sha1 => Some(self.sha1.finalize().to_vec()),
+            HashAlgorithm::Sha256 => Some(self.sha256.finalize().to_vec()),
+            _ => None,
+        }
+    }
+}
+
+/// Reads a file and hashes it with `algorithm`. `None` when the algorithm
+/// is not one the engine computes.
+pub(crate) async fn hash_file(
+    store: &Arc<dyn Store>,
+    path: &RelPath,
+    algorithm: HashAlgorithm,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Option<Vec<u8>>> {
+    if !matches!(
+        algorithm,
+        HashAlgorithm::Md5 | HashAlgorithm::Sha1 | HashAlgorithm::Sha256
+    ) {
+        return Ok(None);
+    }
+    let mut tee = Tee::default();
+    let mut stream = cancel.guard_bytes(store.read(path, None).await?);
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        match algorithm {
+            HashAlgorithm::Md5 => tee.md5.update(&chunk),
+            HashAlgorithm::Sha1 => tee.sha1.update(&chunk),
+            _ => tee.sha256.update(&chunk),
+        }
+    }
+    Ok(tee.digest(algorithm))
+}
+
+/// Whether what is at a path now is what the plan saw there.
+pub(crate) fn still(planned: &Entry, now: &Entry) -> bool {
+    if planned.kind != now.kind {
+        return false;
+    }
+    if planned.kind != EntryKind::File {
+        return true;
+    }
+    if planned.size != now.size {
+        return false;
+    }
+    if let (Some(a), Some(b)) = (&planned.version, &now.version)
+        && a != b
+    {
+        return false;
+    }
+    if let (Some(a), Some(b)) = (planned.modified, now.modified)
+        && !a.same_as(b)
+    {
+        return false;
+    }
+    true
+}
+
+/// Applies plans for one pair within one run.
+pub(crate) struct Applier<'a> {
+    pub(crate) engine: &'a Inner,
+    pub(crate) stores: &'a PairStores,
+    pub(crate) run: RunId,
+    pub(crate) pair: PairId,
+    pub(crate) cancel: &'a CancelToken,
+    pub(crate) parallel: usize,
+    pub(crate) use_trash: bool,
+    pub(crate) trash_days: u32,
+    /// The run's date, which names its trash folder (SPEC §6.8).
+    pub(crate) date: String,
+    /// The user chose this outcome in the Conflicts inbox: the rule
+    /// against replacing a file with an empty one does not apply, and the
+    /// first item that completes settles this conflict.
+    pub(crate) resolving: Option<(ConflictId, ConflictResolution)>,
+    state: State,
+}
+
+#[derive(Default)]
+struct State {
+    stop: Mutex<Option<Stop>>,
+    streak: AtomicU32,
+    replan: AtomicBool,
+    hub_changed: AtomicBool,
+    resolved: AtomicBool,
+    done: AtomicU64,
+    failed: AtomicU64,
+    skipped: AtomicU64,
+    conflicts: AtomicU64,
+    open_conflicts: AtomicU64,
+}
+
+impl<'a> Applier<'a> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        engine: &'a Inner,
+        stores: &'a PairStores,
+        run: RunId,
+        pair: PairId,
+        cancel: &'a CancelToken,
+        parallel: usize,
+        use_trash: bool,
+        trash_days: u32,
+        date: String,
+    ) -> Self {
+        Self {
+            engine,
+            stores,
+            run,
+            pair,
+            cancel,
+            parallel: parallel.max(1),
+            use_trash,
+            trash_days,
+            date,
+            resolving: None,
+            state: State::default(),
+        }
+    }
+
+    fn now(&self) -> i64 {
+        self.engine.clock.now()
+    }
+
+    fn stopped(&self) -> bool {
+        self.state
+            .stop
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
+
+    fn stop(&self, why: Stop) {
+        let mut stop = self
+            .state
+            .stop
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if stop.is_none() {
+            *stop = Some(why);
+        }
+    }
+
+    /// Applies `plan`, whose items were journalled as `ids`, in the plan's
+    /// order: stage by stage, files in parallel within a stage.
+    pub(crate) async fn apply(&self, plan: &Plan, ids: &[RunItemId]) -> Applied {
+        let items = &plan.items;
+        let mut index = 0;
+        while index < items.len() && !self.stopped() {
+            let stage = items[index].stage();
+            let end = index
+                + items[index..]
+                    .iter()
+                    .take_while(|item| item.stage() == stage)
+                    .count();
+            // Transfers and trashing run in parallel; renames and folder
+            // work go in order, because their order matters.
+            let limit = if matches!(stage, 1 | 4) {
+                self.parallel
+            } else {
+                1
+            };
+            if limit <= 1 {
+                for at in index..end {
+                    if self.stopped() {
+                        break;
+                    }
+                    self.process(ids[at], &items[at]).await;
+                }
+            } else {
+                stream::iter(index..end)
+                    .for_each_concurrent(limit, |at| self.process(ids[at], &items[at]))
+                    .await;
+            }
+            index = end;
+        }
+        let state = &self.state;
+        Applied {
+            stop: state
+                .stop
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
+            replan: state.replan.load(Ordering::SeqCst),
+            hub_changed: state.hub_changed.load(Ordering::SeqCst),
+            done: state.done.load(Ordering::SeqCst),
+            failed: state.failed.load(Ordering::SeqCst),
+            skipped: state.skipped.load(Ordering::SeqCst),
+            conflicts: state.conflicts.load(Ordering::SeqCst),
+            open_conflicts: state.open_conflicts.load(Ordering::SeqCst),
+        }
+    }
+
+    async fn process(&self, id: RunItemId, item: &PlanItem) {
+        if self.stopped() {
+            return;
+        }
+        if self.cancel.is_cancelled() {
+            self.stop(Stop::Cancelled);
+            return;
+        }
+        let touches_store = item.stage() <= 4;
+        if touches_store {
+            self.engine.emit(Event::ItemStarted {
+                run: self.run,
+                pair: self.pair,
+                item: id,
+                key: item.key.clone(),
+                action: item.journal_action(),
+                side: item.side(),
+                bytes: item.bytes(),
+            });
+        }
+        // SPEC §6.13: a transient error is retried three times, after 1, 4
+        // and 16 seconds.
+        let delays = &self.engine.config.retry_delays;
+        let mut attempt = 0;
+        let mut purged = false;
+        let result = loop {
+            match self.exec(id, item).await {
+                Err(Fail::Store(error) | Fail::Trash(error))
+                    if error.kind() == ErrorKind::Quota && !purged && item.side().is_some() =>
+                {
+                    // SPEC §6.8: out of space. The oldest trash goes first
+                    // and the item is tried once more.
+                    purged = true;
+                    if let Some(side) = item.side() {
+                        self.purge_oldest_trash(side).await;
+                    }
+                }
+                Err(Fail::Store(error))
+                    if error.is_retryable()
+                        && attempt < delays.len()
+                        && !self.cancel.is_cancelled() =>
+                {
+                    let wait = delays[attempt];
+                    attempt += 1;
+                    if !wait.is_zero()
+                        && self
+                            .cancel
+                            .run(async {
+                                tokio::time::sleep(wait).await;
+                                Ok(())
+                            })
+                            .await
+                            .is_err()
+                    {
+                        break Err(Fail::Store(ferry_store::Error::cancelled()));
+                    }
+                }
+                other => break other,
+            }
+        };
+        let closed = self.close(id, item, result);
+        if let Err(error) = closed {
+            self.stop(Stop::Fatal(error.to_string()));
+        }
+    }
+
+    /// Records how an item ended in the journal, and what that means for
+    /// the run.
+    fn close(
+        &self,
+        id: RunItemId,
+        item: &PlanItem,
+        result: Result<Done, Fail>,
+    ) -> ferry_db::Result<()> {
+        let db = &self.engine.db;
+        let now = self.now();
+        let state = &self.state;
+        let side = item.side().unwrap_or(Side::Target);
+        let (item_state, code): (ItemState, Option<String>) = match result {
+            Ok(Done::Completed(mut outcome)) => {
+                if let Some(settles) = self.resolving
+                    && !state.resolved.swap(true, Ordering::SeqCst)
+                {
+                    outcome.resolves = Some(settles);
+                }
+                db.complete_item(id, &outcome, now)?;
+                state.streak.store(0, Ordering::SeqCst);
+                state.done.fetch_add(1, Ordering::SeqCst);
+                if item.side() == Some(Side::Hub) && item.is_change() {
+                    state.hub_changed.store(true, Ordering::SeqCst);
+                }
+                if let Action::Conflict {
+                    kind, resolution, ..
+                } = &item.action
+                {
+                    state.conflicts.fetch_add(1, Ordering::SeqCst);
+                    if resolution.is_none() {
+                        state.open_conflicts.fetch_add(1, Ordering::SeqCst);
+                    }
+                    self.engine.emit(Event::ConflictRaised {
+                        run: self.run,
+                        pair: self.pair,
+                        key: item.key.clone(),
+                        kind: *kind,
+                        resolution: *resolution,
+                    });
+                }
+                (ItemState::Done, None)
+            }
+            Ok(Done::Skipped(reason)) => {
+                db.skip_item(id, reason, now)?;
+                state.skipped.fetch_add(1, Ordering::SeqCst);
+                (ItemState::Skipped, Some(reason.to_owned()))
+            }
+            Ok(Done::Changed) => {
+                // SPEC §6.6 step 5: re-classified, not applied.
+                db.skip_item(id, "changed", now)?;
+                state.replan.store(true, Ordering::SeqCst);
+                (ItemState::Skipped, Some("changed".to_owned()))
+            }
+            Err(Fail::Db(error)) => return Err(error),
+            Err(Fail::Store(error) | Fail::Trash(error))
+                if matches!(error.kind(), ErrorKind::Conflict | ErrorKind::NotFound) =>
+            {
+                // The file changed underneath (ARCHITECTURE §5.1).
+                db.skip_item(id, "changed", now)?;
+                state.replan.store(true, Ordering::SeqCst);
+                (ItemState::Skipped, Some("changed".to_owned()))
+            }
+            Err(fail) => {
+                let (error, trash) = match fail {
+                    Fail::Trash(error) => (error, true),
+                    Fail::Store(error) => (error, false),
+                    Fail::Db(error) => return Err(error),
+                };
+                let kind = error.kind();
+                // SPEC §6.8: the trash could not be written, so the
+                // deletion or overwrite was not performed.
+                let code = if trash && !kind.is_waiting() && kind != ErrorKind::Auth {
+                    "trash_failed"
+                } else {
+                    error.code()
+                };
+                db.fail_item(id, code, now)?;
+                state.failed.fetch_add(1, Ordering::SeqCst);
+                match kind {
+                    ErrorKind::Cancelled => self.stop(Stop::Cancelled),
+                    ErrorKind::Auth => self.stop(Stop::Auth(self.blame(item, &error))),
+                    kind if kind.is_waiting() => {
+                        // SPEC §6.13: five in a row, and the run pauses as
+                        // waiting. Its journal is kept.
+                        if state.streak.fetch_add(1, Ordering::SeqCst) + 1 >= 5 {
+                            self.stop(Stop::Waiting(self.blame(item, &error), kind.code()));
+                        }
+                    }
+                    _ => state.streak.store(0, Ordering::SeqCst),
+                }
+                (ItemState::Failed, Some(code.to_owned()))
+            }
+        };
+        let _ = side;
+        if item.stage() <= 4 || item_state != ItemState::Done {
+            self.engine.emit(Event::ItemFinished {
+                run: self.run,
+                pair: self.pair,
+                item: id,
+                key: item.key.clone(),
+                state: item_state,
+                code,
+            });
+        }
+        Ok(())
+    }
+
+    /// Which side an error is most likely about. A copy reads one side
+    /// and writes the other, and the error does not say which failed, so
+    /// the written side is named; the run's result is the same either way.
+    fn blame(&self, item: &PlanItem, _error: &ferry_store::Error) -> Side {
+        item.side().unwrap_or(Side::Target)
+    }
+
+    async fn exec(&self, id: RunItemId, item: &PlanItem) -> Result<Done, Fail> {
+        let key = item.key.as_str();
+        let now = self.now();
+        match &item.action {
+            Action::Copy {
+                to,
+                source,
+                dest,
+                replaces,
+            } => {
+                self.copy(id, key, *to, source, dest, replaces.as_ref())
+                    .await
+            }
+            Action::Trash { side, entry } => {
+                let store = self.stores.get(*side);
+                self.engine.db.begin_item(id, None, now)?;
+                match store.try_stat(&entry.path).await? {
+                    Some(current) if still(entry, &current) => {}
+                    _ => return Ok(Done::Changed),
+                }
+                let trashed = self.to_trash(*side, store, entry).await?;
+                let mut outcome = ItemOutcome::forget(key);
+                outcome.trash.extend(trashed);
+                Ok(Done::Completed(Box::new(outcome)))
+            }
+            Action::Rename {
+                side,
+                from,
+                to,
+                moved,
+            } => self.rename(id, key, *side, from, to, moved.as_ref()).await,
+            Action::CreateDir { side, path } => {
+                self.engine.db.begin_item(id, None, now)?;
+                self.stores.get(*side).create_dir(path).await?;
+                Ok(Done::Completed(Box::new(ItemOutcome::put(
+                    SnapshotEntry::folder(key, SideState::default(), SideState::default(), now),
+                ))))
+            }
+            Action::RemoveDir { side, path } => {
+                let store = self.stores.get(*side);
+                self.engine.db.begin_item(id, None, now)?;
+                match store.try_stat(path).await? {
+                    None => return Ok(Done::Completed(Box::new(ItemOutcome::forget(key)))),
+                    Some(entry) if entry.kind != EntryKind::Folder => return Ok(Done::Changed),
+                    Some(_) => {}
+                }
+                match store.delete(path).await {
+                    Ok(()) => Ok(Done::Completed(Box::new(ItemOutcome::forget(key)))),
+                    Err(error) if error.is_not_found() => {
+                        Ok(Done::Completed(Box::new(ItemOutcome::forget(key))))
+                    }
+                    // SPEC §6.3: it still holds something the engine has
+                    // not seen. The file and the folder stay.
+                    Err(error) if error.reason() == Some(StoreReason::FolderNotEmpty) => {
+                        Ok(Done::Skipped("not_empty"))
+                    }
+                    Err(error) => Err(error.into()),
+                }
+            }
+            Action::Record { hub, target, same } => {
+                let mut row = SnapshotEntry::file(key, side_state(hub), side_state(target), now);
+                if *same && let Some(hash) = hub.hash.as_ref().or(target.hash.as_ref()) {
+                    row = row.with_hash(db_hash(hash));
+                }
+                Ok(Done::Completed(Box::new(ItemOutcome::put(row))))
+            }
+            Action::Forget => Ok(Done::Completed(Box::new(ItemOutcome::forget(key)))),
+            Action::Conflict {
+                kind,
+                hub,
+                target,
+                resolution,
+                kept_copy,
+            } => {
+                let state =
+                    |entry: &Option<Entry>| entry.as_ref().map(side_state).unwrap_or_default();
+                let is_folder = |entry: &Option<Entry>| {
+                    entry.as_ref().is_some_and(|e| e.kind == EntryKind::Folder)
+                };
+                let mut conflict = NewConflict::new(key, *kind, state(hub), state(target));
+                if is_folder(hub) && is_folder(target) {
+                    conflict.entry_kind = RowKind::Folder;
+                }
+                conflict.kept_copy.clone_from(kept_copy);
+                conflict.resolution = *resolution;
+                Ok(Done::Completed(Box::new(
+                    ItemOutcome::unchanged().with_conflict(conflict),
+                )))
+            }
+            Action::Skip { code, .. } => {
+                // Leaked once per distinct code, of which there are a
+                // dozen: the journal's reason is a static string.
+                Ok(Done::Skipped(static_code(code)))
+            }
+        }
+    }
+
+    // ---- copying (SPEC §6.6) -----------------------------------------------
+
+    async fn copy(
+        &self,
+        id: RunItemId,
+        key: &str,
+        to: Side,
+        source: &Entry,
+        dest: &RelPath,
+        replaces: Option<&Entry>,
+    ) -> Result<Done, Fail> {
+        let src_store = self.stores.get(to.other());
+        let dst_store = self.stores.get(to);
+        let can = dst_store.abilities();
+        let now = self.now();
+
+        // Step 1: the source's details, as they are now.
+        let Some(src) = src_store.try_stat(&source.path).await? else {
+            return Ok(Done::Changed);
+        };
+        if src.kind != EntryKind::File {
+            return Ok(Done::Changed);
+        }
+        // SPEC §6.2: never replace a file with an empty one. The plan
+        // checked; the source may have been emptied since.
+        if self.resolving.is_none()
+            && src.size == Some(0)
+            && replaces.is_some_and(|old| old.size.unwrap_or(0) > 0)
+        {
+            return Ok(Done::Changed);
+        }
+        // A first look at the destination saves a transfer that step 5
+        // would throw away.
+        if !self.dest_is(dst_store, dest, replaces).await? {
+            return Ok(Done::Changed);
+        }
+
+        // Step 2: where a partial file would be visible, write beside the
+        // destination under a temporary name.
+        let use_temp = !can.has(Ability::AtomicWrites) && can.has(Ability::Rename);
+        let size = src.size.unwrap_or(0);
+        let mut trashed: Option<NewTrashEntry> = None;
+        let written = if use_temp {
+            let (parent, name) = split_parent(dest.as_str());
+            let unique = format!("{:x}-{:x}", self.run.0, id.0);
+            let temp = RelPath::new(join(
+                parent,
+                &temp_name(name, &unique, can.names.max_name_bytes as usize),
+            ))?;
+            self.engine.db.begin_item(id, Some(temp.as_str()), now)?;
+            let written = match self
+                .transfer(id, src_store, &src, dst_store, &temp, Precondition::None)
+                .await
+            {
+                Ok(written) => written,
+                Err(error) => {
+                    self.discard(id, dst_store, &temp).await;
+                    return Err(error.into());
+                }
+            };
+            // Step 4: the source again. If it changed while it was being
+            // read, the copy is of nothing in particular.
+            let again = match src_store.try_stat(&source.path).await {
+                Ok(again) => again,
+                Err(error) => {
+                    self.discard(id, dst_store, &temp).await;
+                    return Err(error.into());
+                }
+            };
+            if !again.is_some_and(|again| still(&src, &again)) {
+                self.discard(id, dst_store, &temp).await;
+                return Ok(Done::Changed);
+            }
+            // Step 5: the destination again, just before it is replaced.
+            match self.dest_is(dst_store, dest, replaces).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.discard(id, dst_store, &temp).await;
+                    return Ok(Done::Changed);
+                }
+                Err(error) => {
+                    self.discard(id, dst_store, &temp).await;
+                    return Err(error.into());
+                }
+            }
+            // Step 6: the old file to trash, the new one into place.
+            if let Some(old) = replaces {
+                match self.to_trash(to, dst_store, old).await {
+                    Ok(entry) => trashed = entry,
+                    Err(fail) => {
+                        self.discard(id, dst_store, &temp).await;
+                        return Err(fail);
+                    }
+                }
+            }
+            match dst_store.rename(&temp, dest).await {
+                Ok(entry) => {
+                    // Keep the written file's hash: a rename does not
+                    // change content.
+                    let hash = entry.hash.clone().or(written.hash.clone());
+                    entry.with_hash(hash)
+                }
+                Err(error) => {
+                    self.discard(id, dst_store, &temp).await;
+                    // The old file is already in trash. Say so, so that it
+                    // is listed there and expires with the rest.
+                    if let Some(entry) = trashed.take() {
+                        let _ = self.engine.db.record_trash(
+                            self.pair,
+                            &[entry],
+                            Some(self.run),
+                            self.now(),
+                        );
+                    }
+                    return Err(error.into());
+                }
+            }
+        } else {
+            self.engine.db.begin_item(id, None, now)?;
+            let mut precondition = Precondition::None;
+            let mut trash_copy: Option<RelPath> = None;
+            match replaces {
+                None => {
+                    if can.has(Ability::WriteIfAbsent) {
+                        precondition = Precondition::Absent;
+                    }
+                }
+                Some(old) => {
+                    if self.use_trash && can.has(Ability::AtomicWrites) && can.has(Ability::Copy) {
+                        // The old file stays in place until the new one
+                        // lands whole; its copy is already in trash.
+                        let (path, entry) = self.copy_to_trash(to, dst_store, old).await?;
+                        trash_copy = Some(path);
+                        trashed = Some(entry);
+                        if let (true, Some(version)) =
+                            (can.has(Ability::WriteIfVersion), old.version.clone())
+                        {
+                            precondition = Precondition::Version(version);
+                        }
+                    } else {
+                        trashed = self.to_trash(to, dst_store, old).await?;
+                        if can.has(Ability::WriteIfAbsent) {
+                            precondition = Precondition::Absent;
+                        }
+                    }
+                }
+            }
+            match self
+                .transfer(id, src_store, &src, dst_store, dest, precondition)
+                .await
+            {
+                Ok(written) => written,
+                Err(error) => {
+                    if let Some(path) = trash_copy {
+                        // The overwrite did not happen, so nothing was
+                        // trashed after all.
+                        let _ = dst_store.delete(&path).await;
+                    } else if !can.has(Ability::AtomicWrites)
+                        && !matches!(error.kind(), ErrorKind::Conflict)
+                    {
+                        // A partial file under the real name, where the
+                        // destination was empty before: remove it.
+                        let _ = dst_store.delete(dest).await;
+                    }
+                    return Err(error.into());
+                }
+            }
+        };
+
+        // The row records the source as it was when the transfer began.
+        // If it changed meanwhile (only possible on the direct path; the
+        // temporary-file path has already checked), the next plan sees it
+        // as changed again and copies again.
+        if !use_temp {
+            let again = src_store.try_stat(&source.path).await?;
+            if !again.is_some_and(|again| still(&src, &again)) {
+                self.state.replan.store(true, Ordering::SeqCst);
+            }
+        }
+        let (hub, target) = match to {
+            Side::Target => (&src, &written),
+            Side::Hub => (&written, &src),
+        };
+        let mut row = SnapshotEntry::file(key, side_state(hub), side_state(target), now);
+        if let Some(hash) = src.hash.as_ref().or(written.hash.as_ref()) {
+            row = row.with_hash(db_hash(hash));
+        }
+        let mut outcome = ItemOutcome::put(row).with_bytes(size);
+        outcome.trash.extend(trashed);
+        Ok(Done::Completed(Box::new(outcome)))
+    }
+
+    /// Whether the destination is as the plan saw it: the file it is to
+    /// replace, unchanged; or nothing at all.
+    async fn dest_is(
+        &self,
+        store: &Arc<dyn Store>,
+        dest: &RelPath,
+        replaces: Option<&Entry>,
+    ) -> ferry_store::Result<bool> {
+        let current = store.try_stat(dest).await?;
+        Ok(match (replaces, current) {
+            (None, None) => true,
+            (Some(old), Some(current)) => still(old, &current),
+            _ => false,
+        })
+    }
+
+    /// Streams `src` to `path` on `dst` and verifies what arrived
+    /// (SPEC §6.6 step 3): the size, and the hash where the destination
+    /// returns one.
+    async fn transfer(
+        &self,
+        id: RunItemId,
+        src_store: &Arc<dyn Store>,
+        src: &Entry,
+        dst_store: &Arc<dyn Store>,
+        path: &RelPath,
+        precondition: Precondition,
+    ) -> ferry_store::Result<Entry> {
+        let can = dst_store.abilities();
+        let size = src.size.unwrap_or(0);
+        let want_tee = can.has(Ability::ContentHash) && src.hash.is_none();
+        let tee: Arc<Mutex<Option<Tee>>> = Arc::new(Mutex::new(None));
+
+        let body = {
+            let store = Arc::clone(src_store);
+            let source = src.path.clone();
+            let cancel = self.cancel.clone();
+            let tee = Arc::clone(&tee);
+            let events = self.engine.events.clone();
+            let run = self.run;
+            Body::restartable(move || {
+                let store = Arc::clone(&store);
+                let source = source.clone();
+                // Each attempt starts the hash again.
+                *tee.lock().unwrap_or_else(PoisonError::into_inner) = want_tee.then(Tee::default);
+                let tee = Arc::clone(&tee);
+                let events = events.clone();
+                let mut sent = 0_u64;
+                let mut reported = 0_u64;
+                let opened = stream::once(async move { store.read(&source, None).await })
+                    .try_flatten()
+                    .map(move |chunk| {
+                        if let Ok(bytes) = &chunk {
+                            if let Some(tee) =
+                                tee.lock().unwrap_or_else(PoisonError::into_inner).as_mut()
+                            {
+                                tee.md5.update(bytes);
+                                tee.sha1.update(bytes);
+                                tee.sha256.update(bytes);
+                            }
+                            sent += bytes.len() as u64;
+                            if sent - reported >= 1 << 20 || sent == size {
+                                reported = sent;
+                                let _ = events.send(Event::ItemProgress {
+                                    run,
+                                    item: id,
+                                    bytes_done: sent,
+                                    bytes_total: size,
+                                });
+                            }
+                        }
+                        chunk
+                    });
+                let stream: ByteStream = Box::pin(opened);
+                // Cancellation takes effect between chunks.
+                cancel.guard_bytes(stream)
+            })
+            .with_size(size)
+        };
+        let mut options = WriteOptions::new()
+            .expect_size(size)
+            .precondition(precondition);
+        if let (true, Some(modified)) = (can.has(Ability::SetModified), src.modified) {
+            options = options.modified(modified);
+        }
+        let written = self
+            .cancel
+            .run(dst_store.write(path, body, options))
+            .await?;
+
+        let corrupt = |what: &str| {
+            ferry_store::Error::corrupt(format!("{what} after transfer")).with_path(path)
+        };
+        if written.size != Some(size) {
+            let _ = dst_store.delete(path).await;
+            return Err(corrupt("the size differs").with_reason(StoreReason::SizeMismatch));
+        }
+        if let Some(theirs) = &written.hash {
+            let ours: Option<Vec<u8>> = match &src.hash {
+                Some(hash) if hash.algorithm == theirs.algorithm => Some(hash.digest.to_vec()),
+                Some(_) => None,
+                None => tee
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take()
+                    .and_then(|tee| tee.digest(theirs.algorithm)),
+            };
+            if let Some(ours) = ours
+                && ours.as_slice() != theirs.digest.as_ref()
+            {
+                let _ = dst_store.delete(path).await;
+                return Err(corrupt("the hash differs"));
+            }
+        }
+        Ok(written)
+    }
+
+    /// Removes a temporary file and forgets its name. If the file cannot
+    /// be removed now, the name stays in the journal and the next run
+    /// removes it.
+    async fn discard(&self, id: RunItemId, store: &Arc<dyn Store>, temp: &RelPath) {
+        match store.delete(temp).await {
+            Ok(()) => {
+                let _ = self.engine.db.clear_item_temp(id);
+            }
+            Err(error) if error.is_not_found() => {
+                let _ = self.engine.db.clear_item_temp(id);
+            }
+            Err(_) => {}
+        }
+    }
+
+    // ---- trash (SPEC §6.8) -------------------------------------------------
+
+    fn trash_record(&self, side: Side, entry: &Entry, path: &RelPath) -> NewTrashEntry {
+        NewTrashEntry::file(
+            side,
+            entry.path.as_str(),
+            path.as_str(),
+            entry.size,
+            self.now(),
+            self.trash_days,
+        )
+    }
+
+    /// Moves a file to its side's trash. With trash switched off for the
+    /// sync, deletes it. An error means the file is still where it was.
+    async fn to_trash(
+        &self,
+        side: Side,
+        store: &Arc<dyn Store>,
+        entry: &Entry,
+    ) -> Result<Option<NewTrashEntry>, Fail> {
+        if !self.use_trash {
+            store.delete(&entry.path).await.map_err(Fail::Trash)?;
+            return Ok(None);
+        }
+        for attempt in 1..=50 {
+            let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
+                .map_err(Fail::Trash)?;
+            match move_file(store, &entry.path, &path, self.cancel).await {
+                Ok(_) => return Ok(Some(self.trash_record(side, entry, &path))),
+                Err(error) if error.reason() == Some(StoreReason::AlreadyExists) => {}
+                Err(error) => return Err(Fail::Trash(error)),
+            }
+        }
+        Err(Fail::Trash(ferry_store::Error::conflict(
+            "no free name in the trash",
+        )))
+    }
+
+    /// Copies a file into trash and leaves the original where it is, for
+    /// stores whose writes replace a file in one step.
+    async fn copy_to_trash(
+        &self,
+        side: Side,
+        store: &Arc<dyn Store>,
+        entry: &Entry,
+    ) -> Result<(RelPath, NewTrashEntry), Fail> {
+        for attempt in 1..=50 {
+            let path = RelPath::new(trash_path(&self.date, entry.path.as_str(), attempt))
+                .map_err(Fail::Trash)?;
+            match store.copy(&entry.path, &path).await {
+                Ok(_) => {
+                    let record = self.trash_record(side, entry, &path);
+                    return Ok((path, record));
+                }
+                Err(error) if error.reason() == Some(StoreReason::AlreadyExists) => {}
+                Err(error) => return Err(Fail::Trash(error)),
+            }
+        }
+        Err(Fail::Trash(ferry_store::Error::conflict(
+            "no free name in the trash",
+        )))
+    }
+
+    /// SPEC §6.8: when a store runs out of space, the oldest trash is
+    /// purged first.
+    async fn purge_oldest_trash(&self, side: Side) {
+        let Ok(oldest) = self.engine.db.oldest_trash(self.pair, side, 50) else {
+            return;
+        };
+        let store = self.stores.get(side);
+        let mut gone = Vec::new();
+        for entry in oldest {
+            let Ok(path) = RelPath::new(&entry.trash_path) else {
+                continue;
+            };
+            match store.delete(&path).await {
+                Ok(()) => gone.push(entry.id),
+                Err(error) if error.is_not_found() => gone.push(entry.id),
+                Err(_) => {}
+            }
+        }
+        let _ = self.engine.db.forget_trash(&gone);
+    }
+
+    // ---- renames (SPEC §6.4, §6.7) -----------------------------------------
+
+    async fn rename(
+        &self,
+        id: RunItemId,
+        key: &str,
+        side: Side,
+        from: &Entry,
+        to: &RelPath,
+        moved: Option<&Moved>,
+    ) -> Result<Done, Fail> {
+        let store = self.stores.get(side);
+        let now = self.now();
+        self.engine.db.begin_item(id, None, now)?;
+        match store.try_stat(&from.path).await? {
+            Some(current) if still(from, &current) => {}
+            _ => return Ok(Done::Changed),
+        }
+        if store.try_stat(to).await?.is_some() {
+            return Ok(Done::Changed);
+        }
+        let entry = if from.kind == EntryKind::Folder {
+            move_tree(store, &from.path, to, self.cancel).await?
+        } else {
+            move_file(store, &from.path, to, self.cancel).await?
+        };
+        let outcome = match moved {
+            // A conflict copy changes no snapshot row: the path it left
+            // is settled by the items beside this one.
+            None => ItemOutcome::unchanged(),
+            Some(moved) => {
+                let (hub, target) = match side {
+                    Side::Target => (&moved.other, &entry),
+                    Side::Hub => (&entry, &moved.other),
+                };
+                let mut row = SnapshotEntry::file(key, side_state(hub), side_state(target), now);
+                if let Some(hash) = moved.other.hash.as_ref().or(entry.hash.as_ref()) {
+                    row = row.with_hash(db_hash(hash));
+                }
+                ItemOutcome::moved(moved.from_key.clone(), key).and(SnapshotChange::Put(row))
+            }
+        };
+        Ok(Done::Completed(Box::new(outcome)))
+    }
+}
+
+/// The journal's reason codes are static strings. Skip codes come from a
+/// small fixed set; anything else is filed under one name.
+fn static_code(code: &str) -> &'static str {
+    const KNOWN: [&str; 12] = [
+        "link",
+        "read_only",
+        "name_forbidden_character",
+        "name_control_character",
+        "name_trailing_dot",
+        "name_trailing_space",
+        "name_reserved",
+        "name_too_long",
+        "path_too_long",
+        "not_empty",
+        "changed",
+        "unsynced_changes",
+    ];
+    KNOWN
+        .into_iter()
+        .find(|known| *known == code)
+        .unwrap_or("skipped")
+}
+
+/// Moves one file inside a store. A rename where the store has one;
+/// otherwise a copy and a delete. Refuses an existing destination.
+pub(crate) async fn move_file(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Entry> {
+    let can = store.abilities();
+    if can.has(Ability::Rename) {
+        return store.rename(from, to).await;
+    }
+    let entry = if can.has(Ability::Copy) {
+        store.copy(from, to).await?
+    } else {
+        if store.try_stat(to).await?.is_some() {
+            return Err(ferry_store::Error::conflict("the destination exists")
+                .with_reason(StoreReason::AlreadyExists)
+                .with_path(to));
+        }
+        let source = store.stat(from).await?;
+        let body = {
+            let store = Arc::clone(store);
+            let from = from.clone();
+            let cancel = cancel.clone();
+            Body::restartable(move || {
+                let store = Arc::clone(&store);
+                let from = from.clone();
+                let stream: ByteStream = Box::pin(
+                    stream::once(async move { store.read(&from, None).await }).try_flatten(),
+                );
+                cancel.guard_bytes(stream)
+            })
+        };
+        let mut options = WriteOptions::new().expect_size(source.size.unwrap_or(0));
+        if can.has(Ability::WriteIfAbsent) {
+            options = options.if_absent();
+        }
+        if let (true, Some(modified)) = (can.has(Ability::SetModified), source.modified) {
+            options = options.modified(modified);
+        }
+        match store.write(to, body, options).await {
+            Ok(entry) => entry,
+            Err(error) => {
+                if !matches!(error.kind(), ErrorKind::Conflict) {
+                    let _ = store.delete(to).await;
+                }
+                return Err(error);
+            }
+        }
+    };
+    store.delete(from).await?;
+    Ok(entry)
+}
+
+/// Moves a folder and everything in it. A rename where the store has one;
+/// otherwise file by file, which can be repeated after an interruption.
+pub(crate) async fn move_tree(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+    cancel: &CancelToken,
+) -> ferry_store::Result<Entry> {
+    if store.abilities().has(Ability::Rename) {
+        return store.rename(from, to).await;
+    }
+    let mut below = store.walk_all(from).await?;
+    below.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+    store.create_dir(to).await?;
+    for entry in &below {
+        cancel.check()?;
+        let Some(rest) = entry.path.strip_prefix(from) else {
+            continue;
+        };
+        let dest = to.join_path(&rest);
+        match entry.kind {
+            EntryKind::Folder => store.create_dir(&dest).await?,
+            EntryKind::File => {
+                move_file(store, &entry.path, &dest, cancel).await?;
+            }
+            // Links and special files are not content; they stay.
+            _ => {}
+        }
+    }
+    for entry in below.iter().rev() {
+        if entry.kind == EntryKind::Folder {
+            match store.delete(&entry.path).await {
+                Ok(()) => {}
+                Err(error) if error.is_not_found() => {}
+                Err(error) if error.reason() == Some(StoreReason::FolderNotEmpty) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    match store.delete(from).await {
+        Ok(()) => {}
+        Err(error) if error.is_not_found() => {}
+        Err(error) if error.reason() == Some(StoreReason::FolderNotEmpty) => {}
+        Err(error) => return Err(error),
+    }
+    Ok(Entry::folder(to.clone()))
+}
+
+/// Deletes a trashed file and then every folder above it that is left
+/// empty, up to and including the trash folder itself.
+pub(crate) async fn delete_from_trash(
+    store: &Arc<dyn Store>,
+    trash_path: &str,
+) -> ferry_store::Result<()> {
+    let path = RelPath::new(trash_path)?;
+    match store.delete(&path).await {
+        Ok(()) => {}
+        Err(error) if error.is_not_found() => {}
+        Err(error) => return Err(error),
+    }
+    let mut at = path;
+    while let Some(parent) = at.parent() {
+        if parent.is_root() || !parent.as_str().starts_with(TRASH_DIR) {
+            break;
+        }
+        if store.delete(&parent).await.is_err() {
+            break;
+        }
+        at = parent;
+    }
+    Ok(())
+}
+
+/// A hash a store supplied, compared with one computed here.
+pub(crate) fn hash_equals(supplied: &ContentHash, computed: &[u8]) -> bool {
+    supplied.digest.as_ref() == computed
+}
