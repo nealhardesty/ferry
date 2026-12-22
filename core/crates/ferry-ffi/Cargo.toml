@@ -8,8 +8,43 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
+# The lints are the workspace's, written out, with one difference: unsafe
+# code is denied here, not forbidden. UniFFI's generated scaffolding is
+# `extern "C"` and must be allowed; "forbid" cannot be relaxed from source
+# and "deny" can (ARCHITECTURE §4.1). `tests/boundary_rules.rs` fails if
+# this table drifts from the workspace's, or if anyone writes `unsafe` by
+# hand in this crate.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[features]
+# Builds the binding generators (src/bin/). Host only; `make bindings-swift`
+# turns it on. The library the apps link never carries it.
+bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+doc = false
+
+[[bin]]
+name = "uniffi-bindgen-swift"
+path = "src/bin/uniffi-bindgen-swift.rs"
+required-features = ["bindgen"]
+doc = false
 
 [dependencies]
 ferry-store = { path = "../ferry-store" }
@@ -19,3 +54,11 @@ ferry-engine = { path = "../ferry-engine" }
 ferry-ops = { path = "../ferry-ops" }
 ferry-git = { path = "../ferry-git" }
 ferry-serve = { path = "../ferry-serve" }
+
+async-trait.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio-util = { workspace = true, features = ["rt"] }
+uniffi.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

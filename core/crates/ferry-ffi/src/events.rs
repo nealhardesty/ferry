@@ -1,0 +1,328 @@
+//! The event stream (ARCHITECTURE §5.2).
+//!
+//! The app subscribes once and drives every live display from what
+//! arrives. There is no polling across the boundary.
+//!
+//! The mechanism is a trait the app implements, [`EventListener`]. The core
+//! calls it from its own threads, one event at a time and in order. On iOS
+//! the app's implementation feeds an `AsyncStream`; on Android a `Flow`.
+//!
+//! A listener that falls far behind does not hold the core up and does not
+//! grow a queue without bound: the oldest events are dropped and the
+//! listener is told how many with [`Event::Missed`], which means "read the
+//! current state again".
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tokio::sync::broadcast::{self, error::RecvError};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use crate::core::DeviceEnvironment;
+use crate::diagnostics::SelfTestStep;
+use crate::error::FerryError;
+use crate::runtime;
+
+/// How many undelivered events are kept for a slow listener.
+const BACKLOG: usize = 512;
+
+/// Something that happened in the core.
+///
+/// The list grows with the core: run started, run progress, run finished,
+/// item failed, conflict raised, transfer progress, connection state
+/// changed, vault locked or unlocked, server request served, settings
+/// changed. Each is added here by the work that brings it.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum Event {
+    /// The app reported a new environment (network, power, free space).
+    EnvironmentChanged {
+        /// What the app reported.
+        environment: DeviceEnvironment,
+    },
+    /// The app lock was applied or lifted.
+    AppLockChanged {
+        /// Whether the app is now locked.
+        locked: bool,
+    },
+    /// One check of a self-test finished.
+    SelfTestProgress {
+        /// The run this belongs to: [`SelfTestRun::id`](crate::SelfTestRun::id).
+        run: u64,
+        /// The check and how it went.
+        step: SelfTestStep,
+        /// How many checks have finished, this one included.
+        done: u32,
+        /// How many checks the run has.
+        total: u32,
+    },
+    /// The listener fell behind and this many events were dropped. Read the
+    /// current state again.
+    Missed {
+        /// How many events were dropped.
+        count: u64,
+    },
+    /// The core has stopped. Nothing follows this.
+    Stopped,
+}
+
+/// Implemented by the app: receives every event.
+///
+/// Called from the core's threads, never the interface thread, one event at
+/// a time. An implementation must return quickly: hand the event to a
+/// stream or a queue and come back.
+#[uniffi::export(foreign)]
+pub trait EventListener: Send + Sync {
+    /// Called once for every event, in order.
+    fn on_event(&self, event: Event);
+}
+
+/// A subscription to the event stream. Cancel it, or drop it, to stop
+/// receiving.
+///
+/// Not called `Subscription`: Combine has a protocol of that name, and
+/// SwiftUI re-exports Combine.
+#[derive(Debug, uniffi::Object)]
+pub struct EventSubscription {
+    token: CancellationToken,
+}
+
+#[uniffi::export]
+impl EventSubscription {
+    /// Stops delivery. Events already handed to the listener stay delivered.
+    pub fn cancel(&self) {
+        self.token.cancel();
+    }
+
+    /// Whether events are still being delivered.
+    #[must_use]
+    pub fn is_active(&self) -> bool {
+        !self.token.is_cancelled()
+    }
+}
+
+impl Drop for EventSubscription {
+    fn drop(&mut self) {
+        self.token.cancel();
+    }
+}
+
+/// Where the core publishes events and listeners are attached.
+#[derive(Debug)]
+pub(crate) struct Bus {
+    sender: Mutex<Option<broadcast::Sender<Event>>>,
+}
+
+impl Bus {
+    pub(crate) fn new() -> Self {
+        let (sender, _) = broadcast::channel(BACKLOG);
+        Self {
+            sender: Mutex::new(Some(sender)),
+        }
+    }
+
+    /// Publishes an event. With no listener it is dropped: events describe
+    /// change, and state can always be read directly.
+    pub(crate) fn emit(&self, event: Event) {
+        let guard = self.sender.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(sender) = guard.as_ref() {
+            // An error only means nobody is listening.
+            let _ = sender.send(event);
+        }
+    }
+
+    /// Publishes [`Event::Stopped`] and closes the stream. Listeners receive
+    /// what was already published, then end.
+    pub(crate) fn close(&self) {
+        let sender = self
+            .sender
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(sender) = sender {
+            let _ = sender.send(Event::Stopped);
+        }
+    }
+
+    /// Attaches a listener. Its events are delivered by a task tracked in
+    /// `tasks`, so stopping the core waits for the last delivery.
+    pub(crate) fn subscribe(
+        &self,
+        listener: Arc<dyn EventListener>,
+        tasks: &TaskTracker,
+    ) -> Result<Arc<EventSubscription>, FerryError> {
+        let receiver = self
+            .sender
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(broadcast::Sender::subscribe);
+        let Some(mut receiver) = receiver else {
+            return Err(FerryError::internal("core.stopped", "the core has stopped"));
+        };
+        let token = CancellationToken::new();
+        let stop = token.clone();
+        tasks.spawn_on(
+            async move {
+                loop {
+                    let next = tokio::select! {
+                        biased;
+                        () = stop.cancelled() => break,
+                        next = receiver.recv() => next,
+                    };
+                    match next {
+                        Ok(event) => listener.on_event(event),
+                        Err(RecvError::Lagged(count)) => listener.on_event(Event::Missed { count }),
+                        Err(RecvError::Closed) => break,
+                    }
+                }
+            },
+            runtime::handle()?.handle(),
+        );
+        Ok(Arc::new(EventSubscription { token }))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    //! A listener for tests: remembers what it was told.
+
+    use super::*;
+
+    /// Collects events and lets a test wait for one.
+    #[derive(Debug, Default)]
+    pub(crate) struct Recorder {
+        seen: Mutex<Vec<Event>>,
+        changed: tokio::sync::Notify,
+    }
+
+    impl Recorder {
+        pub(crate) fn events(&self) -> Vec<Event> {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone()
+        }
+
+        /// Waits until an event matching `wanted` has arrived.
+        pub(crate) async fn wait_for(&self, wanted: impl Fn(&Event) -> bool) -> Event {
+            loop {
+                let notified = self.changed.notified();
+                if let Some(found) = self.events().into_iter().find(|e| wanted(e)) {
+                    return found;
+                }
+                notified.await;
+            }
+        }
+    }
+
+    impl EventListener for Recorder {
+        fn on_event(&self, event: Event) {
+            self.seen
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(event);
+            self.changed.notify_waiters();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::Recorder;
+    use super::*;
+
+    #[test]
+    fn a_listener_receives_events_in_order_then_the_end() {
+        let bus = Bus::new();
+        let tasks = TaskTracker::new();
+        let recorder = Arc::new(Recorder::default());
+        let subscription = bus.subscribe(recorder.clone(), &tasks);
+        assert!(subscription.is_ok());
+
+        bus.emit(Event::AppLockChanged { locked: true });
+        bus.emit(Event::AppLockChanged { locked: false });
+        bus.close();
+        tasks.close();
+        let waited = runtime::block_on(async {
+            tasks.wait().await;
+            Ok(())
+        });
+        assert!(waited.is_ok());
+
+        assert_eq!(
+            recorder.events(),
+            [
+                Event::AppLockChanged { locked: true },
+                Event::AppLockChanged { locked: false },
+                Event::Stopped,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cancelled_subscription_receives_nothing_more() {
+        let bus = Bus::new();
+        let tasks = TaskTracker::new();
+        let recorder = Arc::new(Recorder::default());
+        let subscription = bus.subscribe(recorder.clone(), &tasks);
+        let Ok(subscription) = subscription else {
+            panic!("subscribing failed")
+        };
+        assert!(subscription.is_active());
+        subscription.cancel();
+        assert!(!subscription.is_active());
+        tasks.close();
+        let waited = runtime::block_on(async {
+            tasks.wait().await;
+            Ok(())
+        });
+        assert!(waited.is_ok());
+        bus.emit(Event::AppLockChanged { locked: true });
+        assert!(recorder.events().is_empty());
+    }
+
+    #[test]
+    fn a_slow_listener_is_told_how_much_it_missed() {
+        let bus = Bus::new();
+        let tasks = TaskTracker::new();
+        let recorder = Arc::new(Recorder::default());
+        // Publish more than the backlog before the delivery task can run:
+        // block_on holds this thread, and the events are sent synchronously.
+        let result = runtime::block_on(async {
+            let _subscription = bus.subscribe(recorder.clone(), &tasks)?;
+            for _ in 0..(BACKLOG * 4) {
+                bus.emit(Event::AppLockChanged { locked: true });
+            }
+            bus.close();
+            tasks.close();
+            tasks.wait().await;
+            Ok(())
+        });
+        assert!(result.is_ok());
+        let events = recorder.events();
+        assert_eq!(events.last(), Some(&Event::Stopped));
+        // Whether anything was missed depends on scheduling; when it was,
+        // the count plus what arrived accounts for every event.
+        let missed: u64 = events
+            .iter()
+            .map(|e| match e {
+                Event::Missed { count } => *count,
+                _ => 0,
+            })
+            .sum();
+        let delivered = events
+            .iter()
+            .filter(|e| matches!(e, Event::AppLockChanged { .. } | Event::Stopped))
+            .count() as u64;
+        assert_eq!(missed + delivered, (BACKLOG * 4) as u64 + 1);
+    }
+
+    #[test]
+    fn subscribing_after_the_core_stopped_is_an_error() {
+        let bus = Bus::new();
+        bus.close();
+        let tasks = TaskTracker::new();
+        let result = bus.subscribe(Arc::new(Recorder::default()), &tasks);
+        assert!(result.is_err());
+    }
+}

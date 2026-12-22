@@ -30,6 +30,10 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 rustix = { version = "1.1", features = ["fs"] }
 tokio = { version = "1.55", default-features = false }
 unicode-normalization = "0.1.26"
+# ferry-ffi (ARCHITECTURE §9): the boundary. UniFFI's generator and library
+# must match exactly, so the version is pinned with "=" (ARCHITECTURE §11.1).
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+tokio-util = { version = "0.7.20", default-features = false }
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"
