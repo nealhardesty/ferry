@@ -8,9 +8,10 @@
 //! layer above knows which requests are safe to repeat
 //! (ARCHITECTURE §6.4).
 
+use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use smb2::client::Connection;
 use smb2::{ClientConfig, SmbClient, Tree};
@@ -57,6 +58,70 @@ pub(super) struct Live {
     pub(super) tree: Arc<Tree>,
     pub(super) info: SmbSessionInfo,
     session_id: smb2::types::SessionId,
+    /// Handles given up but not yet closed on the server.
+    pub(super) closing: Arc<Closing>,
+}
+
+/// How long a call that changes something waits for handles this store
+/// has given up to be closed on the server.
+const SETTLE_WAIT: Duration = Duration::from_secs(2);
+
+/// Handles on their way to being closed.
+///
+/// A read or a listing that is dropped before its end still holds a handle
+/// on the server, and closing one takes a round trip that `Drop` cannot
+/// wait for. Until it is closed, the server treats the file as open: a
+/// delete is only *pending*, so the folder around it is "not empty", and a
+/// rename of that folder is refused. So the close is counted here, and a
+/// call that changes something waits (briefly) for the count to reach
+/// zero. Without this, "read the start of a file, drop the stream, delete
+/// the folder" fails every so often with `FolderNotEmpty`.
+#[derive(Default)]
+pub(super) struct Closing {
+    open: std::sync::atomic::AtomicUsize,
+    done: tokio::sync::Notify,
+}
+
+impl Closing {
+    /// Runs `close` in the background, counted until it ends. Outside a
+    /// runtime nothing can be run: the handle is then left to the client
+    /// library's own `Drop`.
+    pub(super) fn close_later<F>(self: &Arc<Self>, close: F)
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        self.open.fetch_add(1, Ordering::SeqCst);
+        let closing = Arc::clone(self);
+        runtime.spawn(async move {
+            // Never cut short: a close abandoned half-way is a handle the
+            // server keeps until the connection ends, and a file that
+            // cannot be deleted until then. The library bounds the wait.
+            close.await;
+            closing.open.fetch_sub(1, Ordering::SeqCst);
+            closing.done.notify_waiters();
+        });
+    }
+
+    /// Waits until nothing is being closed, or for [`SETTLE_WAIT`].
+    pub(super) async fn settle(&self) {
+        let _ = tokio::time::timeout(SETTLE_WAIT, async {
+            loop {
+                let done = self.done.notified();
+                tokio::pin!(done);
+                // Registered before the count is read, so that a close
+                // ending in between is not missed.
+                done.as_mut().enable();
+                if self.open.load(Ordering::SeqCst) == 0 {
+                    return;
+                }
+                done.await;
+            }
+        })
+        .await;
+    }
 }
 
 impl Live {
@@ -77,6 +142,11 @@ struct State {
     cannot_encrypt: bool,
     /// The address that answered last time is tried first.
     prefer_away: bool,
+    /// The last dial that failed, and when. A caller that was waiting for
+    /// that very dial is given its answer instead of dialling again, so
+    /// that four queued calls against a dead server wait for one timeout
+    /// and not four.
+    failed: Option<(Instant, Error)>,
 }
 
 /// The connection a store shares between its clones.
@@ -129,6 +199,7 @@ impl Sessions {
     /// died. Callers that arrive while a dial is in progress wait for it
     /// rather than starting their own.
     pub(super) async fn live(&self) -> Result<Arc<Live>> {
+        let asked = Instant::now();
         let mut state = self.state.lock().await;
         if let Some(live) = &state.live {
             if live.generation > self.dead.load(Ordering::SeqCst) {
@@ -137,14 +208,28 @@ impl Sessions {
             state.previous = Some(live.session_id);
             state.live = None;
         }
+        if let Some((when, failure)) = &state.failed
+            && *when >= asked
+        {
+            return Err(failure.clone());
+        }
         state.generation = state
             .generation
             .max(self.dead.load(Ordering::SeqCst))
             .saturating_add(1);
-        let live = Arc::new(self.dial(&mut state).await?);
-        state.live = Some(Arc::clone(&live));
-        self.connects.fetch_add(1, Ordering::Relaxed);
-        Ok(live)
+        match self.dial(&mut state).await {
+            Ok(live) => {
+                let live = Arc::new(live);
+                state.live = Some(Arc::clone(&live));
+                state.failed = None;
+                self.connects.fetch_add(1, Ordering::Relaxed);
+                Ok(live)
+            }
+            Err(failure) => {
+                state.failed = Some((Instant::now(), failure.clone()));
+                Err(failure)
+            }
+        }
     }
 
     /// Tries each address in turn (SPEC §8.8: the home address first, then
@@ -255,6 +340,15 @@ impl Sessions {
             }
         };
         let mut conn = client.connection_for(&tree).map_err(error::map)?;
+        // The client asks a quiet server "are you there?" and gives a
+        // request up to six times its deadline while that is answered: a
+        // NAS busy with a large write is slow, not gone. Its probe interval
+        // is fixed at five seconds, and three unanswered probes are its
+        // proof of silence, so a deadline shorter than fifteen seconds would
+        // otherwise be stretched to fifteen. Keep the two in proportion.
+        conn.set_keepalive(Some(
+            (self.config.response_timeout_for(address) / 6).min(Duration::from_secs(5)),
+        ));
         let session = client.session();
         let session_id = session.session_id;
         let signed = session.should_sign;
@@ -298,6 +392,7 @@ impl Sessions {
             tree: Arc::new(tree),
             info,
             session_id,
+            closing: Arc::new(Closing::default()),
         })
     }
 }

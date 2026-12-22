@@ -236,6 +236,11 @@ pub(super) fn judge(error: &smb2::Error) -> Verdict {
             _ => verdict(ErrorKind::Unreachable),
         };
     }
+    // "Nothing on the wire for so long" is a deadline that passed, whatever
+    // the library files it under.
+    if matches!(error, smb2::Error::ServerUnresponsive { .. }) {
+        return because(ErrorKind::Unreachable, Reason::Timeout);
+    }
     for_kind(error.kind())
 }
 

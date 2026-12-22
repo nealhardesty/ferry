@@ -63,12 +63,12 @@ mod tests;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::{StreamExt, stream};
-use smb2::{DirectoryEntry, DirectoryReader, FileAttributes, FileTimes, ListOptions};
+use smb2::{DirectoryEntry, DirectoryReader, FileAttributes, FileReader, FileTimes, ListOptions};
 
 use crate::ability::{Abilities, Ability, NameRules};
 use crate::body::{Body, ByteRange, ByteStream, EntryStream};
@@ -87,6 +87,11 @@ pub use session::{SmbSessionInfo, SmbShare, list_shares};
 
 use error::status;
 use session::{Live, Sessions};
+
+/// How long deleting a folder waits for files in it that are already
+/// deleted and only held open (by a read given up a moment ago, or by
+/// another client that is closing).
+const DEPARTING_WAIT: Duration = Duration::from_secs(5);
 
 /// How much of a file one read request asks for. SPEC §9.1 moves files in
 /// 1 MB pieces, so memory does not grow with file size.
@@ -231,6 +236,7 @@ impl SmbStore {
     ) -> Result<Entry> {
         let wire = self.wire(path)?;
         let live = self.sessions.live().await?;
+        live.closing.settle().await;
         let mut conn = live.conn();
         let info = match live.tree.stat(&mut conn, &wire).await {
             Ok(info) => info,
@@ -277,6 +283,34 @@ impl SmbStore {
             .join_path(path)
             .as_str()
             .to_owned())
+    }
+
+    /// Whether everything in the folder at `dir` is a file already deleted
+    /// and only waiting for its last handle to close. Any doubt is "no".
+    async fn holds_only_the_departing(&self, live: &Live, dir: &RelPath) -> bool {
+        let Ok(mut listing) = self.list(dir).await else {
+            return false;
+        };
+        let mut conn = live.conn();
+        while let Some(entry) = listing.next().await {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            let Ok(wire) = self.wire(&entry.path) else {
+                return false;
+            };
+            let gone = match live.tree.stat(&mut conn, &wire).await {
+                Ok(_) => false,
+                Err(refused) => matches!(
+                    refused.status().map(|s| s.0),
+                    Some(status::DELETE_PENDING | status::OBJECT_NAME_NOT_FOUND)
+                ),
+            };
+            if !gone {
+                return false;
+            }
+        }
+        true
     }
 
     // --- failures ------------------------------------------------------
@@ -441,6 +475,48 @@ struct Listing {
     ready: VecDeque<DirectoryEntry>,
 }
 
+impl Drop for Listing {
+    fn drop(&mut self) {
+        // A listing dropped before its end still holds the folder open.
+        if let Some(reader) = self.reader.take() {
+            self.live.closing.close_later(async move {
+                let _ = reader.close().await;
+            });
+        }
+    }
+}
+
+/// A file open for reading, closed on the server when the last piece of
+/// the stream reading it is gone.
+struct Reading {
+    reader: Option<Arc<FileReader>>,
+    live: Arc<Live>,
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        let Some(mut reader) = self.reader.take() else {
+            return;
+        };
+        self.live.closing.close_later(async move {
+            // Reads still in flight hold the file too; they are dropped
+            // with the stream, a moment before or after this.
+            let mut pause = Duration::from_millis(1);
+            loop {
+                match Arc::try_unwrap(reader) {
+                    Ok(reader) => {
+                        let _ = reader.close().await;
+                        return;
+                    }
+                    Err(shared) => reader = shared,
+                }
+                tokio::time::sleep(pause).await;
+                pause = (pause * 2).min(Duration::from_millis(100));
+            }
+        });
+    }
+}
+
 #[async_trait]
 impl Store for SmbStore {
     fn abilities(&self) -> Abilities {
@@ -534,15 +610,39 @@ impl Store for SmbStore {
         }
         let size = reader.size();
         let (start, end) = range.map_or((0, size), |range| range.clamp(size));
-        let reader = Arc::new(reader);
+        // The handle is given back when the last piece has been handed
+        // over, not when the caller gets round to dropping the stream: a
+        // file read to its end is a file that can be deleted or renamed.
+        let reading = Arc::new(std::sync::Mutex::new(Some(Reading {
+            reader: Some(Arc::new(reader)),
+            live: Arc::clone(&live),
+        })));
+        let release = {
+            let reading = Arc::clone(&reading);
+            move || {
+                if let Ok(mut held) = reading.lock() {
+                    held.take();
+                }
+            }
+        };
+        let finished = release.clone();
         let store = self.clone();
         let path = path.clone();
         let offsets = (start..end).step_by(READ_CHUNK as usize);
         let chunks = stream::iter(offsets)
             .map(move |offset| {
-                let reader = Arc::clone(&reader);
+                let reader = reading
+                    .lock()
+                    .ok()
+                    .and_then(|held| held.as_ref().and_then(|reading| reading.reader.clone()));
                 let length = READ_CHUNK.min(end - offset);
-                async move { (reader.read_at(offset, length).await, length) }
+                async move {
+                    let piece = match reader {
+                        Some(reader) => reader.read_at(offset, length).await,
+                        None => Err(smb2::Error::Cancelled),
+                    };
+                    (piece, length)
+                }
             })
             .buffered(READ_AHEAD)
             .scan(false, move |ended, (chunk, wanted)| {
@@ -563,9 +663,22 @@ impl Store for SmbStore {
                         Err(store.fail_reading(&live, refused, &path))
                     }
                 };
+                if *ended {
+                    release();
+                }
                 std::future::ready(Some(item))
             })
-            .filter(|item| std::future::ready(!matches!(item, Ok(bytes) if bytes.is_empty())));
+            .map(Some)
+            // Runs once, when everything before it has been taken.
+            .chain(stream::once(async move {
+                finished();
+                None
+            }))
+            .filter_map(|item| {
+                std::future::ready(
+                    item.filter(|item| !matches!(item, Ok(bytes) if bytes.is_empty())),
+                )
+            });
         Ok(Box::pin(chunks))
     }
 
@@ -593,6 +706,7 @@ impl Store for SmbStore {
         };
         let wire = self.wire(path)?;
         let live = self.sessions.live().await?;
+        live.closing.settle().await;
 
         let mut writer = match self.open_writer(&live, &wire, exclusive).await {
             Ok(writer) => writer,
@@ -659,6 +773,7 @@ impl Store for SmbStore {
         }
         let wire = self.wire(path)?;
         let live = self.sessions.live().await?;
+        live.closing.settle().await;
         let mut conn = live.conn();
         let refused = match live.tree.delete_file(&mut conn, &wire).await {
             Ok(()) => return Ok(()),
@@ -668,9 +783,25 @@ impl Store for SmbStore {
             return Err(self.fail_reading(&live, refused, path));
         }
         // It is a folder, or a link that stands for one.
-        match live.tree.delete_directory(&mut conn, &wire).await {
-            Ok(()) => Ok(()),
-            Err(refused) => Err(self.fail(&live, refused, path)),
+        let started = std::time::Instant::now();
+        loop {
+            let refused = match live.tree.delete_directory(&mut conn, &wire).await {
+                Ok(()) => return Ok(()),
+                Err(refused) => refused,
+            };
+            // A file deleted while anyone still has it open is only
+            // *marked*: it goes when the last handle closes, and until then
+            // the folder is "not empty". A folder whose every entry is on
+            // its way out is given a moment; one with anything real in it
+            // is refused at once.
+            if refused.status().map(|s| s.0) == Some(status::DIRECTORY_NOT_EMPTY)
+                && started.elapsed() < DEPARTING_WAIT
+                && self.holds_only_the_departing(&live, path).await
+            {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                continue;
+            }
+            return Err(self.fail(&live, refused, path));
         }
     }
 
@@ -684,6 +815,7 @@ impl Store for SmbStore {
             return Err(Error::unsupported("a folder cannot be moved into itself").with_path(to));
         }
         let live = self.sessions.live().await?;
+        live.closing.settle().await;
         let mut conn = live.conn();
         if from == to {
             return self.stat_on(&live, to, &to_wire).await;
@@ -725,6 +857,7 @@ impl Store for SmbStore {
         let from_wire = self.wire(from)?;
         let to_wire = self.wire(to)?;
         let live = self.sessions.live().await?;
+        live.closing.settle().await;
         let source = self.stat_on(&live, from, &from_wire).await?;
         match source.kind {
             EntryKind::File => {}
