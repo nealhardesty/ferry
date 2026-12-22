@@ -1,5 +1,7 @@
 # Ferry
 
+<img src="docs/design/icon.svg" alt="The Ferry icon: a brass porthole looking out at a ferry in the waves" width="128" align="right">
+
 **A file manager for iPhone, iPad and Android whose main job is sync.**
 
 Ferry keeps folders on remote stores mirrored to folders you choose on your device, in either direction, on a schedule or on change. SMB shares, Google Drive, S3, WebDAV, iCloud Drive, git repositories and Cryptomator vaults are all just *locations*, and any location can sync with any other.

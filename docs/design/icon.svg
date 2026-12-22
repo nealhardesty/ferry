@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><title>Ferry</title>
+<desc>A brass porthole looking out at a ferry riding in the waves. The master artwork for the app icon: a full square with no rounded corners, since each platform applies its own mask.</desc>
+<rect width="1024" height="1024" fill="#0B3954"/>
+<circle cx="512" cy="512" r="478" fill="#E0A458"/>
+<circle cx="512" cy="512" r="390" fill="#9C6A22"/>
+<g fill="#8A5A1F"><circle cx="944" cy="512" r="21"/><circle cx="817" cy="817" r="21"/><circle cx="512" cy="944" r="21"/><circle cx="207" cy="817" r="21"/><circle cx="80" cy="512" r="21"/><circle cx="207" cy="207" r="21"/><circle cx="512" cy="80" r="21"/><circle cx="817" cy="207" r="21"/></g>
+<clipPath id="glass"><circle cx="512" cy="512" r="362"/></clipPath>
+<g clip-path="url(#glass)"><rect x="140" y="140" width="744" height="744" fill="#CFEAF2"/>
+<circle cx="716" cy="318" r="72" fill="#FFB347"/>
+<path d="M110 592C155 616 200 616 245 592S335 568 380 592S470 616 515 592S605 568 650 592S740 616 785 592S875 568 920 592V920H110Z" fill="#3FA3C2"/>
+<rect x="532" y="318" width="64" height="92" fill="#E4572E"/><rect x="532" y="318" width="64" height="24" fill="#0B3954"/>
+<g fill="#F6F1E7"><rect x="412" y="406" width="230" height="76"/><rect x="342" y="478" width="350" height="84"/></g>
+<g fill="#0B3954"><rect x="440" y="428" width="174" height="28" rx="6"/><rect x="372" y="504" width="40" height="34" rx="6"/><rect x="436" y="504" width="40" height="34" rx="6"/><rect x="500" y="504" width="40" height="34" rx="6"/><rect x="564" y="504" width="40" height="34" rx="6"/><rect x="628" y="504" width="40" height="34" rx="6"/>
+<path d="M262 558H772L716 690H322Z"/></g>
+<path d="M282 578H750" stroke="#E4572E" stroke-width="16"/>
+<path d="M110 636C155 610 200 610 245 636S335 662 380 636S470 610 515 636S605 662 650 636S740 610 785 636S875 662 920 636V920H110Z" fill="#1C7C9C"/>
+<path d="M110 742C155 768 200 768 245 742S335 716 380 742S470 768 515 742S605 716 650 742S740 768 785 742S875 716 920 742V920H110Z" fill="#145C75"/></g></svg>

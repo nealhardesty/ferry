@@ -22,3 +22,7 @@ hooks: ## Installs the git hooks: commit messages are checked against Convention
 .PHONY: ci-report-failure
 ci-report-failure: ## Opens or updates a GitHub issue about a failed scheduled run (TITLE= DETAIL=). Called by CI
 	@$(SCRIPTS)/ci-issue.sh "$(TITLE)" "$(DETAIL)"
+
+.PHONY: icon
+icon: ## Renders the app icon from docs/design/icon.svg into dist/icon/
+	@$(SCRIPTS)/icon.sh

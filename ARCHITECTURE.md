@@ -599,7 +599,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | iOS | `ios-build` `ios-run` `ios-test` `ios-lint` `ios-archive` `ios-export` `ios-upload` `ios-release` |
 | Android | `android-build` `android-run` `android-test` `android-connected-test` `android-lint` `android-release` `android-verify` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
-| Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` |
+| Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
 
 ---
 
