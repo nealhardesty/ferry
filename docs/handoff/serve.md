@@ -26,7 +26,7 @@ cargo clippy --manifest-path core/Cargo.toml -p ferry-serve --all-targets -- -D 
 cargo test   --manifest-path core/Cargo.toml -p ferry-serve --release --test bench -- --nocapture
 ```
 
-103 tests: 82 in the crate (requests made in-process, with a simulated clock where time matters, and one property test: any range request returns exactly those bytes, for generated file sizes, block sizes, cache sizes, store chunk sizes and request sequences), 19 over real connections with a client that sends exactly the bytes it is told to (`tests/loopback.rs`), the measurement, and the documentation example. Nothing is skipped on this machine. One test skips, loudly, on a machine with no network address but loopback.
+104 tests: 83 in the crate (requests made in-process, with a simulated clock where time matters, and one property test: any range request returns exactly those bytes, for generated file sizes, block sizes, cache sizes, store chunk sizes and request sequences), 19 over real connections with a client that sends exactly the bytes it is told to (`tests/loopback.rs`), the measurement, and the documentation example. Nothing is skipped on this machine. One test skips, loudly, on a machine with no network address but loopback.
 
 The tests were checked against deliberate breakage: 17 one-line faults were put into the code in turn (no `Host` check, no query check, no peer check, no method check, a wrong cache index, no revocation check, and so on) and every one made a test fail.
 

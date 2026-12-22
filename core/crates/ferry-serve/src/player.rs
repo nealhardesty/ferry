@@ -305,7 +305,9 @@ impl LoopbackPlayer {
     /// Asks the store about the file first, so a path that is missing or
     /// is not a file fails here, with a typed error the app can show,
     /// instead of in the player with none. Starts the listener if it is
-    /// not running. Must be called inside the core's Tokio runtime.
+    /// not running. Must be called inside the core's Tokio runtime
+    /// (UniFFI polls an exported `async fn` on the caller's thread, so
+    /// `ferry-ffi` hands this call to the runtime, as it does every other).
     ///
     /// The address reaches exactly this file. It stops working when the
     /// registration is [revoked](Self::revoke), when it has gone unused
@@ -317,7 +319,7 @@ impl LoopbackPlayer {
     /// [`ServeError::Store`] when the store cannot be asked or has no such
     /// path; [`ServeError::NotAFile`] for a folder or a link;
     /// [`ServeError::Bind`] when the loopback address cannot be listened
-    /// on.
+    /// on; [`ServeError::NoRuntime`] outside the runtime.
     pub async fn register(
         &self,
         store: Arc<dyn Store>,
@@ -338,6 +340,9 @@ impl LoopbackPlayer {
         path: &RelPath,
         options: RegisterOptions,
     ) -> Result<Registration, ServeError> {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return Err(ServeError::NoRuntime);
+        }
         if path.is_root() {
             return Err(ServeError::NotAFile);
         }
@@ -523,8 +528,11 @@ impl LoopbackPlayer {
     /// # Errors
     ///
     /// [`ServeError::Bind`] when no loopback port can be listened on at
-    /// all.
+    /// all; [`ServeError::NoRuntime`] outside the runtime.
     pub async fn recover(&self) -> Result<Recovery, ServeError> {
+        if tokio::runtime::Handle::try_current().is_err() {
+            return Err(ServeError::NoRuntime);
+        }
         let inner = self.inner();
         let address = {
             let mut state = inner.lock();

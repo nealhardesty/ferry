@@ -1142,6 +1142,23 @@ async fn only_files_can_be_registered() {
     );
 }
 
+#[test]
+fn outside_the_runtime_a_call_fails_instead_of_panicking() {
+    let store = Watched::new();
+    store.sim.put(&path("a.mp3"), pattern(10)).unwrap();
+    let player = LoopbackPlayer::new(small());
+    let file = path("a.mp3");
+    let registering = std::pin::pin!(player.register(store.shared(), &file));
+    let outcome = futures_util::FutureExt::now_or_never(registering).expect("it does not wait");
+    assert!(matches!(outcome, Err(crate::ServeError::NoRuntime)));
+    let recovering = std::pin::pin!(player.recover());
+    let outcome = futures_util::FutureExt::now_or_never(recovering).expect("it does not wait");
+    assert!(matches!(outcome, Err(crate::ServeError::NoRuntime)));
+    // What needs no runtime still works there.
+    assert_eq!(player.revoke_all(), 0);
+    assert_eq!(player.status().listening, None);
+}
+
 #[tokio::test]
 async fn a_file_that_becomes_a_folder_is_just_gone() {
     let config = PlayerConfig {

@@ -23,6 +23,10 @@ pub enum ServeError {
     /// The operating system's random source failed, so no token was made.
     #[error("no random bytes for a token")]
     Random,
+    /// The call was made outside the core's Tokio runtime, where nothing
+    /// can listen. A mistake in the caller, reported instead of a panic.
+    #[error("called outside the Tokio runtime")]
+    NoRuntime,
     /// No such registration: it was revoked, it expired, or it never
     /// existed.
     #[error("no such registration")]
@@ -37,7 +41,7 @@ impl ServeError {
             Self::Store(error) => error.kind(),
             Self::NotAFile => ErrorKind::Unsupported,
             Self::UnknownRegistration => ErrorKind::NotFound,
-            Self::Bind(_) | Self::Random => ErrorKind::Internal,
+            Self::Bind(_) | Self::Random | Self::NoRuntime => ErrorKind::Internal,
         }
     }
 }
