@@ -589,6 +589,18 @@ Identity markers, which protect a snapshot from being applied to the wrong folde
 | Settings | Get, set, export configuration, import configuration |
 | Diagnostics | Export the log, database statistics, run a self-test |
 
+**Browse and Operations are `ferry-ops`.** Its crate documentation has a table with the call behind every item of those two rows; `ferry-ffi` wraps them and adds nothing. What the wrapper must know:
+
+- **One object, `Ops`,** made from the database, a way to open the store of a location (`Stores`), and the app's folders (`Config`). `start()` is called once after launch, inside the runtime: it marks jobs that were running as interrupted and sweeps the working-copy and thumbnail folders. `shutdown()` before suspension stops running jobs and marks them interrupted.
+- **One event stream** (`subscribe()`): job changed, job progress (at most ten a second for each job), an item failed, a name clash needs an answer, the queue's totals, a folder changed, a cached listing was checked, a file being opened got further. A subscriber that falls 4,096 events behind is told how many it missed and should ask again for what it shows.
+- **Queued operations return the job at once**; everything after that arrives as events. Rename, new folder and new file are immediate and return the new item.
+- **The merged list is one call with an overlay.** The engine says what it knows about a folder (marks, and placeholders for what is elsewhere); `ferry-ffi` passes that to `list` as plain data. `ferry-ops` never calls the engine (§4).
+- **Errors are one record**: the kind of §5.1, a stable code (`conflict.already_exists`), the path, the location, whether a retry can help, and a message for the log. A cancelled call is an error of kind `Cancelled`.
+- **Content crosses as paths.** `open_file` gives a path in app storage (or the file's own path on the device); thumbnails are files in the cache folder. The exceptions are files up to 1 MB (`read_small`, `write_small`, `new_file`) and vault thumbnails, which are bytes because they may not touch the disk.
+- **Thumbnails are made outside.** `ferry-ffi` installs one `ThumbnailProvider` that sends a request to the system thumbnail service (device files) or to Drive's thumbnail link; the core schedules, caches and evicts. Dropping a `thumbnail` call cancels it.
+- **The network decides the width.** `set_files_at_once(4)` on Wi-Fi, `2` on mobile data (SPEC §23), whenever the environment is reported.
+- **Archives are the `zip` crate** (MIT) with DEFLATE through `flate2`'s pure-Rust backend, bridged to the asynchronous stores on the blocking pool: reading through ranged reads, writing as a stream that is the body of one store write.
+
 ### 9.3 What the apps provide
 
 The core calls back into the app for things only the platform can do.

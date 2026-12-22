@@ -637,11 +637,12 @@ Everything the user does by hand in Browse runs through one queue in the core.
 | Operation | Rule |
 |---|---|
 | Copy, move | Inside one store, uses the store's own copy or rename. Across stores, streams through the phone in 1 MB pieces, so memory use does not grow with file size |
-| Rename, new folder, new file, duplicate | Immediate |
+| Rename, new folder, new file | Immediate. A name that is taken is refused, never replaced. Changing only the case of a name is a rename |
+| Duplicate | A copy beside the original under a numbered name (`notes 2.md`). It runs in the queue like any copy, because a folder can be large |
 | Delete | Permanent after a confirmation that states the count. On Drive, the store's trash is used. Sync deletions are different and always go to the sync's trash |
 | Compress | Creates a zip beside the selection |
 | Extract | Extracts a zip into a new folder beside it |
-| Open a zip | Device zips open as read-only folders. Remote zips, and zips with passwords, are later work |
+| Open a zip | A zip opens as a read-only folder. Only the index at the end of the file is read, in 256 KB ranges, so nothing is downloaded whole or extracted to look inside; this works on any store that can read a range of a file. Shown in the apps for device zips first; remote zips in the apps, and zips with passwords, are later work |
 | Verify | Compares two folders by content and reports differences. Changes nothing |
 
 ### 9.2 The queue
@@ -689,6 +690,63 @@ The system video and audio players need an address they can seek within. The cor
 | Remote video and documents | A type icon | |
 
 Thumbnails are cached on disk, keyed by location, path, size and version or modified time, in two sizes: 256 and 1,024 pixels. The cache is capped at 500 MB by default and drops the least recently used first. Requests are cancelled as rows scroll off screen. Thumbnails of vault files are kept in memory only.
+
+The core decides when a thumbnail is made and keeps what was made; it does not make pictures in phase 2. Three are made at once. The highest priority goes first and, among equals, the request made last, because the rows asked for last are the ones on screen. A request nobody waits for any more leaves the queue, or is stopped if it had started. One thumbnail is kept for each file and size: a new version's replaces the old one's. A failure, and "this file has no thumbnail", are not cached. Vault thumbnails are held in at most 32 MB of memory and dropped when the vault locks. The time a thumbnail was last used is recorded to the hour.
+
+### 9.7 The queue's rules, exactly
+
+What §9.1 to §9.4 leave open, as built in `ferry-ops`.
+
+**Jobs**
+
+- A job is planned before it works: the selection is walked and counted, so progress has a total from the first byte.
+- Up to four files of a job transfer at once (two on mobile data), and the cap is counted for each connection across all jobs, so two jobs on one server share it.
+- A job ends as *done* only if every item was handled. An item that fails (unreadable, refused, in the way) is reported and the job carries on with the rest; it then ends as *failed*, carrying the first failure, and can be resumed to try the failures again. A failure that says the store itself is unusable (sign-in, unreachable, full, locked) stops the job at once.
+- Pause stops a job after the pieces in flight; cancel does the same and the job cannot be resumed. Neither leaves a partial file under a real name.
+- **Resume runs the job again from the top** and skips what is already done: a file at the destination with the source's size and modified time is taken as copied. Where the store cannot keep a modified time (S3), the size must match and the destination's own time must fall within the job's lifetime, less five minutes of slack; this is the one place the queue compares two clocks. There is no journal of single files.
+- The report of a job (what failed and why, what a verify found different) is kept in memory for the last 50 jobs and is gone after a restart. The job's row, its counts and its first error are in the database.
+
+**Names that are taken**
+
+- A folder meeting a folder merges; clashes are then settled file by file.
+- A file meeting a file follows the job's rule: ask, replace, keep both, skip.
+- A file is never replaced by a folder, nor a folder by a file. Under *replace* such a pair is refused and reported; under *skip* it is skipped; under *keep both* the newcomer takes a numbered name. This holds at every depth of the tree.
+- *Keep both* numbers from 2: `notes 2.md`, `notes 3.md`; a folder is numbered whole (`Photos 2`).
+- A move onto itself does nothing. A copy onto itself is a duplicate.
+
+**Writing safely**
+
+- Where a store would show a half-written file, the bytes go to `.<name>.ferry-tmp-<id>` beside the target and are renamed into place (§6.6). Where the store can check, the write carries a precondition: nothing there, or the version that was seen.
+- Replacing on such a store moves the old file to `.<name>.ferry-old-<id>`, renames the new one in, and only then deletes the old. At no moment is there neither.
+- A call that fails may have done its work (a lost reply). After a failed step of a replace the store is asked what is there before anything is undone.
+- If the connection dies in the middle, the old file can be left under its hidden name. A resumed job puts it back before it carries on; and whenever a folder is listed while no job is at work, a `.ferry-old-` file whose own name is free gets its name back, and one whose name is taken (the replace had finished) is removed. Both hidden names are never listed and never found by search.
+- After each file the size is checked, and the content hash wherever the destination reports one (computed while streaming, so nothing is read twice). The source is looked at again after the copy; a file that changed while it was copied is copied once more, and reported if it changes again.
+- A move inside one location is a rename. Across locations each source file is deleted only once its copy has been seen, whole, at the destination; emptied folders go last, deepest first.
+- Recursive delete removes files first, then folders deepest first. Interrupted, exactly the files reported as deleted are gone.
+
+**Archives**
+
+- An entry's name is used as a path only if it is a plain relative one. An entry with `..`, a leading slash, a drive letter, a backslash path that climbs, or a NUL in its name is refused and reported, never repaired. So is a symbolic link, and so is an encrypted entry.
+- An entry that unpacks to more than its declared size is cut off as corrupt, and nothing of it is kept.
+- Names are read as UTF-8 when the bytes are valid UTF-8, whatever the archive's flag says, and otherwise as code page 437.
+- A zip is written as a stream straight into the destination and appears under its name only when complete. Sizes of 4 GB and more, and more than 65,535 entries, use the zip64 form. Files already compressed (pictures, video, audio, archives, office documents) are stored, not deflated again.
+- With no destination given, a zip is named after the one item selected (`Photos.zip`) or `Archive.zip`, and an extract goes into a new folder named after the zip; both take a numbered name if theirs is taken. Extracting a selection puts the chosen items at the top of the destination.
+
+**Listing**
+
+- A folder that was listed before is shown at once from the cache and checked in the background; an event says whether it changed. A list younger than 5 seconds is not checked again. Everything `ferry-ops` changes drops the cached folder it changed.
+- When the store cannot be reached the cached list is shown with the reason. A folder never listed has nothing to show, and says why.
+- Sorting by name ignores case and accents and reads runs of digits as numbers. Folders come first in either direction when that setting is on.
+- The hidden-files switch is remembered for each location, on its root.
+
+**Opening and saving**
+
+- A device file is opened where it is; nothing is copied.
+- A remote file is fetched to `working/<id>/<name>`, so a viewer sees its real name. Opened again unchanged, it is not fetched again. A working copy with unsaved changes is never fetched over, and never removed by the seven-day clean-up.
+- Files up to 1 MB can cross the boundary as bytes, in both directions; a save of those carries the same guard.
+- The conflict copy a refused save offers is named as in §6.7, with the time in UTC.
+
+Proven against the simulated store with failures injected at every call, and against real files in a temporary folder. Not yet run against a network store.
 
 ---
 
@@ -1783,3 +1841,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | `smb2` probes a quiet server every 5 seconds and treats three unanswered probes as proof of silence, so a response deadline shorter than 15 seconds is stretched to 15 unless the probe interval is shortened with it | A 2-second deadline that took 15 seconds to fire |
 | 2026-12-22 | On Samba the index number is the inode number: an ID was given to a different file within 20 create-and-delete rounds, and replacing a file through a temporary name changes the ID at that name. Across rename, move, overwrite in place, setting the time, reconnection and a second client the ID held | `make test-smb`, the stable-ID test (V-17) |
 | 2026-12-22 | An unoptimised build encrypts SMB at 2 to 8 MiB/s on a laptop; the same code built for release moved a 64 MiB file at 85 MiB/s up and 147 MiB/s down, signed and encrypted, to a container on the loopback address. Neither number says anything about a NAS or a phone | The large-file test, run both ways |
+| 2026-12-22 | A failed call may have done its work. Making every single store call of a move fail *after* taking effect showed three ways a replace went wrong without losing a byte: the old file stayed under its hidden backup name, a backup was left beside a finished replace, and a resumed keep-both move found its own earlier copy and forgot to delete the source. A replace now asks the store what is there after any failed step | `ferry-ops/tests/faults.rs`: 1,140 runs, one injected failure each, five kinds of failure |
+| 2026-12-22 | The `zip` crate (9.10) keeps one entry for each name: of two entries with the same name in an archive, one is in its index. An archive therefore cannot make Ferry write one name twice, even under "replace" | A hand-written archive with two `a.txt`: one write reached the store |
+| 2026-12-22 | 10,000 entries in one folder cost `ferry-ops` 7 ms to list, cache, sort and page in a release build (61 ms unoptimised); a re-sort is 4 ms; the first rows of a streamed listing arrive in 2 ms; the same folder from the database cache after a restart takes 5 ms. 10,000 real files on an internal SSD: 41 ms cold. The store was in memory or local: the network's share of the one second in §23 is not in these numbers | `cargo test --release -p ferry-ops --test timing -- --nocapture`, Apple M4 Pro, other builds running |
+| 2026-12-22 | The time a thumbnail was last used is rewritten at most once an hour (`ferry-db`), so which of two thumbnails used within the same hour is evicted first is not defined | An eviction test that used the real clock and failed |
