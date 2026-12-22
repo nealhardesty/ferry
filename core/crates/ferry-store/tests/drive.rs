@@ -52,6 +52,17 @@ pub fn p(path: &str) -> RelPath {
     RelPath::new(path).unwrap()
 }
 
+/// A server of this test's own.
+///
+/// `MockServer::start()` hands out servers from a pool and takes them back
+/// when a test ends. A request still in flight from the test before (an
+/// abandoned upload session being cancelled in the background) then
+/// arrives at the next test's server. Seen as one failure in thirty runs
+/// of the suite on a busy machine.
+pub async fn own_server() -> MockServer {
+    MockServer::builder().start().await
+}
+
 /// Small pieces and a low single-request limit, so that a test file of a
 /// megabyte exercises the resumable path, and no waiting between resumes.
 pub fn test_uploads() -> UploadSettings {

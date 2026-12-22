@@ -94,3 +94,9 @@ make test-drive     # by hand: the suite and more against Google; skips loudly i
   against a fake that returns one caught a non-empty folder being trashed as empty.
 - reqwest 0.13's own `rustls` feature checks certificates with the platform's verifier, not a
   compiled-in list. The backend uses the shared client in `backend::net` instead (§7.8).
+- `wiremock`'s `MockServer::start()` lends servers from a pool. A request still in flight when a
+  test ends (an abandoned upload being cancelled in the background) reaches the next test's
+  server: one failure in about thirty runs on a busy machine. The tests use
+  `MockServer::builder().start()`, a server of their own. Running sixteen copies of the suite
+  at once runs macOS out of local ports ("Can't assign requested address"); that is the
+  machine, not the backend.

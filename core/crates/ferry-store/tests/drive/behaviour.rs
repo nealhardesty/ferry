@@ -1584,7 +1584,9 @@ async fn a_folder_renamed_elsewhere_is_noticed_through_the_feed() {
 
 #[tokio::test]
 async fn folder_memory_saves_requests_and_expires() {
-    let rig = Rig::with(test_config().with_folder_cache(Duration::from_millis(150))).await;
+    // Remembered: with the default five minutes, a stat three folders down
+    // is one request.
+    let rig = Rig::new().await;
     rig.drive
         .write_bytes(&p("a/b/c/f.txt"), Bytes::from_static(b"f"))
         .await
@@ -1596,11 +1598,18 @@ async fn folder_memory_saves_requests_and_expires() {
         1,
         "the folders are remembered; the file is asked for"
     );
-    // Someone renames a folder on the way. Within the window the old path
-    // still resolves; after it, the truth is found.
+
+    // Expired: someone renames a folder on the way, and once the memory is
+    // older than its limit the truth is found. (No assertion depends on
+    // being quick, so a busy machine cannot fail this.)
+    let rig = Rig::with(test_config().with_folder_cache(Duration::from_millis(100))).await;
+    rig.drive
+        .write_bytes(&p("a/b/c/f.txt"), Bytes::from_static(b"f"))
+        .await
+        .unwrap();
     let b = rig.fake.named("b")[0].id.clone();
     rig.fake.rename(&b, "B2", None);
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
     assert!(!rig.drive.exists(&p("a/b/c/f.txt")).await.unwrap());
     assert!(rig.drive.exists(&p("a/B2/c/f.txt")).await.unwrap());
 }

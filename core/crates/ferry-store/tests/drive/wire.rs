@@ -81,7 +81,7 @@ async fn drive_at(server: &MockServer) -> DriveStore {
 
 #[tokio::test]
 async fn the_sign_in_address_is_what_google_documents_for_an_installed_app() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let client = oauth(&server);
     let request = client
         .begin(&Redirect::ReversedClientId, Some("someone@example.com"))
@@ -133,7 +133,7 @@ async fn the_sign_in_address_is_what_google_documents_for_an_installed_app() {
 
 #[tokio::test]
 async fn the_code_is_exchanged_with_the_verifier_and_no_secret() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     // The answer Google documents for an installed app's exchange.
     Mock::given(method("POST"))
         .and(path("/token"))
@@ -171,7 +171,9 @@ async fn the_code_is_exchanged_with_the_verifier_and_no_secret() {
         "tokens are not printed"
     );
 
-    let sent = form(&server.received_requests().await.unwrap()[0]);
+    let all = server.received_requests().await.unwrap();
+    assert_eq!(all.len(), 1);
+    let sent = form(&all[0]);
     assert_eq!(field(&sent, "client_id"), Some(CLIENT_ID));
     assert_eq!(field(&sent, "code"), Some("4/0Aexample-code"));
     assert_eq!(
@@ -191,7 +193,7 @@ async fn the_code_is_exchanged_with_the_verifier_and_no_secret() {
 
 #[tokio::test]
 async fn a_desktop_clients_secret_is_sent_when_there_is_one() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     Mock::given(method("POST"))
         .and(path("/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -227,7 +229,7 @@ async fn a_desktop_clients_secret_is_sent_when_there_is_one() {
 
 #[tokio::test]
 async fn a_redirect_that_is_not_this_sign_ins_is_refused() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let request = oauth(&server)
         .begin(&Redirect::ReversedClientId, None)
         .unwrap();
@@ -257,7 +259,7 @@ async fn a_redirect_that_is_not_this_sign_ins_is_refused() {
 async fn consent_without_drive_is_not_a_sign_in() {
     // The consent page lets the user untick a scope. Google then answers
     // 200 with tokens that cannot touch Drive.
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     Mock::given(method("POST"))
         .and(path("/token"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -283,7 +285,7 @@ async fn consent_without_drive_is_not_a_sign_in() {
 
 #[tokio::test]
 async fn refresh_answers_are_told_apart() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let client = oauth(&server);
     // Revoked, expired (7 days in Testing), or unused for six months.
     let gone = Mock::given(method("POST"))
@@ -332,7 +334,7 @@ async fn refresh_answers_are_told_apart() {
 
 #[tokio::test]
 async fn revoking_posts_the_token_and_reads_the_answer() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     Mock::given(method("POST"))
         .and(path("/revoke"))
         .and(body_string_contains("token=1%2F%2Fgood"))
@@ -353,7 +355,7 @@ async fn revoking_posts_the_token_and_reads_the_answer() {
     client.revoke(&Secret::new("1//gone")).await.unwrap();
 
     // Signing out forgets the token even when Google cannot be told.
-    let dead = MockServer::start().await;
+    let dead = crate::own_server().await;
     let dead_client = oauth(&dead);
     drop(dead);
     let tokens = Arc::new(MemoryTokenStore::with_token("1//kept"));
@@ -366,7 +368,7 @@ async fn revoking_posts_the_token_and_reads_the_answer() {
 
 #[tokio::test]
 async fn a_listing_in_googles_own_words() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let drive = drive_at(&server).await;
     Mock::given(method("GET"))
         .and(path("/drive/v3/files"))
@@ -514,7 +516,7 @@ async fn googles_error_bodies_become_ferrys_kinds() {
         (504, "gatewayTimeout", None, ErrorKind::Unreachable, true),
     ];
     for (status, reason, retry_after, kind, retryable) in cases {
-        let server = MockServer::start().await;
+        let server = crate::own_server().await;
         let drive = drive_at(&server).await;
         let mut answer = ResponseTemplate::new(*status).set_body_json(json!({
             "error": {
@@ -571,7 +573,7 @@ async fn an_answer_that_is_not_googles_json_is_still_an_error_of_the_right_kind(
         (429, "", ErrorKind::Quota),
         (404, "Not Found", ErrorKind::NotFound),
     ] {
-        let server = MockServer::start().await;
+        let server = crate::own_server().await;
         let drive = drive_at(&server).await;
         Mock::given(method("GET"))
             .and(path("/drive/v3/files"))
@@ -584,7 +586,7 @@ async fn an_answer_that_is_not_googles_json_is_still_an_error_of_the_right_kind(
     }
     // A 200 that is not JSON cannot be Google (TLS would have refused a
     // portal): it is reported as a fault, once, and not retried.
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let drive = drive_at(&server).await;
     Mock::given(method("GET"))
         .and(path("/drive/v3/files"))
@@ -599,7 +601,7 @@ async fn an_answer_that_is_not_googles_json_is_still_an_error_of_the_right_kind(
 
 #[tokio::test]
 async fn about_in_googles_own_words() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let drive = drive_at(&server).await;
     Mock::given(method("GET"))
         .and(path("/drive/v3/about"))
@@ -633,7 +635,7 @@ async fn about_in_googles_own_words() {
 
 #[tokio::test]
 async fn a_resumable_upload_follows_googles_documented_exchange() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let drive = drive_at(&server).await;
     let data = crate::pattern(6_000_000);
     let session = format!(
@@ -687,7 +689,7 @@ async fn a_resumable_upload_follows_googles_documented_exchange() {
 
 #[tokio::test]
 async fn an_upload_whose_md5_comes_back_wrong_is_reported_corrupt() {
-    let server = MockServer::start().await;
+    let server = crate::own_server().await;
     let drive = drive_at(&server).await;
     Mock::given(method("GET"))
         .and(path("/drive/v3/files"))

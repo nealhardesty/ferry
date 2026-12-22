@@ -287,7 +287,7 @@ fn ok(value: Value) -> ResponseTemplate {
 impl FakeDrive {
     /// Starts a server with an empty Drive behind it.
     pub async fn start() -> (Self, MockServer) {
-        let server = MockServer::start().await;
+        let server = crate::own_server().await;
         let fake = Self {
             state: Arc::new(Mutex::new(State {
                 files: BTreeMap::new(),
