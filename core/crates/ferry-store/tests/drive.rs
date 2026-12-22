@@ -44,9 +44,9 @@ mod wire;
 
 use fake::FakeDrive;
 
-/// A client ID of the right shape that belongs to nobody.
-pub const CLIENT_ID: &str =
-    "000000000000-ferrytestsferrytestsferrytests00.apps.googleusercontent.com";
+/// A client ID that belongs to nobody. Not of the exact shape Google issues,
+/// so `make secrets-check` can tell it from a real one (SPEC §25).
+pub const CLIENT_ID: &str = "000000000000-not-a-real-client.apps.googleusercontent.com";
 
 pub fn p(path: &str) -> RelPath {
     RelPath::new(path).unwrap()

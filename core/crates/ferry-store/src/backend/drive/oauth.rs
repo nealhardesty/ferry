@@ -780,7 +780,7 @@ mod tests {
 
     use super::*;
 
-    const CLIENT: &str = "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com";
+    const CLIENT: &str = "123456789012-not-a-real-client.apps.googleusercontent.com";
 
     fn client() -> OAuthClient {
         OAuthClient::new(OAuthConfig::new(CLIENT), reqwest::Client::new())
@@ -790,11 +790,11 @@ mod tests {
     fn the_reversed_client_id_is_the_ios_scheme() {
         assert_eq!(
             reversed_client_id(CLIENT).unwrap(),
-            "com.googleusercontent.apps.123456789012-abcdefghijklmnopqrstuvwxyz012345"
+            "com.googleusercontent.apps.123456789012-not-a-real-client"
         );
         assert_eq!(
             reversed_client_id(&format!("  {CLIENT}\n")).unwrap(),
-            "com.googleusercontent.apps.123456789012-abcdefghijklmnopqrstuvwxyz012345"
+            "com.googleusercontent.apps.123456789012-not-a-real-client"
         );
         for bad in [
             "",
@@ -817,7 +817,7 @@ mod tests {
         let client = client();
         assert_eq!(
             client.redirect_uri(&Redirect::ReversedClientId).unwrap(),
-            "com.googleusercontent.apps.123456789012-abcdefghijklmnopqrstuvwxyz012345:/oauth2redirect"
+            "com.googleusercontent.apps.123456789012-not-a-real-client:/oauth2redirect"
         );
         assert_eq!(
             client

@@ -40,7 +40,7 @@
 //!
 //! The backend passes the conformance suite against an in-process fake of
 //! Drive's API (`tests/drive.rs`), and its requests are checked against
-//! recorded shapes of Drive's answers. That proves the client against this
+//! documented shapes of Drive's answers. That proves the client against this
 //! project's reading of Google's documentation. `make test-drive` runs the
 //! same suite against Google itself, by hand, with a signed-in test
 //! account (ARCHITECTURE §13).

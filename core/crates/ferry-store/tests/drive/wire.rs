@@ -104,13 +104,11 @@ async fn the_sign_in_address_is_what_google_documents_for_an_installed_app() {
     // The reversed client ID, one slash (SPEC §8.5).
     assert_eq!(
         field(&query, "redirect_uri"),
-        Some(
-            "com.googleusercontent.apps.000000000000-ferrytestsferrytestsferrytests00:/oauth2redirect"
-        )
+        Some("com.googleusercontent.apps.000000000000-not-a-real-client:/oauth2redirect")
     );
     assert_eq!(
         reversed_client_id(CLIENT_ID).unwrap(),
-        "com.googleusercontent.apps.000000000000-ferrytestsferrytestsferrytests00"
+        "com.googleusercontent.apps.000000000000-not-a-real-client"
     );
     // The challenge is the SHA-256 of the verifier, and the verifier is
     // nowhere in the address.
