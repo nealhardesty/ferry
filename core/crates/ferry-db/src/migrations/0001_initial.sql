@@ -18,6 +18,9 @@
 --   * Deleting a definition that something else is built on is refused
 --     (ON DELETE RESTRICT). Deleting a sync or a pair removes its snapshot
 --     and history with it (ON DELETE CASCADE): SPEC §6.18.
+--   * Every referring column leads an index, so that deleting a parent never
+--     scans a child table. Those indexes are whole, not partial: the lookup
+--     a foreign key makes is not one this file should bet a planner on.
 
 -- ---------------------------------------------------------------- identity
 
@@ -66,7 +69,7 @@ CREATE TABLE connection (
     updated_at      INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX connection_account ON connection (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX connection_account ON connection (account_id);
 
 -- ----------------------------------------------------- locations and vaults
 
@@ -86,8 +89,8 @@ CREATE TABLE location (
     updated_at    INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX location_connection ON location (connection_id) WHERE connection_id IS NOT NULL;
-CREATE INDEX location_vault      ON location (vault_id)      WHERE vault_id IS NOT NULL;
+CREATE INDEX location_connection ON location (connection_id);
+CREATE INDEX location_vault      ON location (vault_id);
 
 CREATE TABLE vault (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,7 +125,7 @@ CREATE TABLE sync (
     trash_days       INTEGER NOT NULL DEFAULT 30,
     use_trash        INTEGER NOT NULL DEFAULT 1,
     enabled          INTEGER NOT NULL DEFAULT 1,
-    needs_preview    INTEGER NOT NULL DEFAULT 1,  -- the next run shows its plan (SPEC §6.10, §6.18)
+    needs_preview    INTEGER NOT NULL DEFAULT 1,  -- the next run shows its plan (SPEC §6.10 and SPEC §6.18)
     position         INTEGER NOT NULL DEFAULT 0,
     created_at       INTEGER NOT NULL,
     updated_at       INTEGER NOT NULL
@@ -152,7 +155,7 @@ CREATE TABLE sync_pair (
 ) STRICT;
 
 CREATE INDEX sync_pair_target   ON sync_pair (target_location_id);
-CREATE INDEX sync_pair_last_run ON sync_pair (last_run_id) WHERE last_run_id IS NOT NULL;
+CREATE INDEX sync_pair_last_run ON sync_pair (last_run_id);
 
 -- One row per file or folder per pair. Clustered on (pair, path), so a whole
 -- pair loads as one range scan in path order and a subtree is a sub-range.
@@ -239,7 +242,7 @@ CREATE TABLE sync_issue (
     UNIQUE (pair_id, path, code)
 ) STRICT;
 
-CREATE INDEX sync_issue_run ON sync_issue (last_run_id) WHERE last_run_id IS NOT NULL;
+CREATE INDEX sync_issue_run ON sync_issue (last_run_id);
 
 CREATE TABLE conflict (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -268,7 +271,7 @@ CREATE TABLE conflict (
 CREATE UNIQUE INDEX conflict_open  ON conflict (pair_id, path) WHERE state = 'open';
 CREATE INDEX conflict_state        ON conflict (state, resolved_at);
 CREATE INDEX conflict_pair         ON conflict (pair_id, id);
-CREATE INDEX conflict_run          ON conflict (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX conflict_run          ON conflict (run_id);
 
 CREATE TABLE trash_entry (
     id             INTEGER PRIMARY KEY,
@@ -285,7 +288,7 @@ CREATE TABLE trash_entry (
 
 CREATE INDEX trash_expiry ON trash_entry (expires_at);
 CREATE INDEX trash_pair   ON trash_entry (pair_id, side, trashed_at);
-CREATE INDEX trash_run    ON trash_entry (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX trash_run    ON trash_entry (run_id);
 
 CREATE TABLE exclusion (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -299,7 +302,7 @@ CREATE TABLE exclusion (
 ) STRICT;
 
 CREATE UNIQUE INDEX exclusion_item ON exclusion (sync_id, ifnull(pair_id, 0), path);
-CREATE INDEX exclusion_pair        ON exclusion (pair_id) WHERE pair_id IS NOT NULL;
+CREATE INDEX exclusion_pair        ON exclusion (pair_id);
 
 -- ------------------------------------------------------ manual operations
 
@@ -324,8 +327,8 @@ CREATE TABLE transfer (
 ) STRICT;
 
 CREATE INDEX transfer_state  ON transfer (state, id);
-CREATE INDEX transfer_source ON transfer (source_location) WHERE source_location IS NOT NULL;
-CREATE INDEX transfer_dest   ON transfer (dest_location)   WHERE dest_location IS NOT NULL;
+CREATE INDEX transfer_source ON transfer (source_location);
+CREATE INDEX transfer_dest   ON transfer (dest_location);
 
 -- ---------------------------------------------------------------------- git
 
@@ -348,7 +351,7 @@ CREATE TABLE repo (
     updated_at    INTEGER NOT NULL
 ) STRICT;
 
-CREATE INDEX repo_account ON repo (account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX repo_account ON repo (account_id);
 
 -- ------------------------------------------------------------------- server
 
@@ -385,7 +388,7 @@ CREATE TABLE server_log (
     bytes        INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
-CREATE INDEX server_log_share ON server_log (share_id) WHERE share_id IS NOT NULL;
+CREATE INDEX server_log_share ON server_log (share_id);
 
 -- ------------------------------------------------------------------- browse
 

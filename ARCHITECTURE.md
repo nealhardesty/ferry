@@ -326,43 +326,82 @@ Connections to public services are checked against a root list compiled into the
 
 ## 8. Data model
 
-The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app's private Application Support folder.
+The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app's private Application Support folder. `ferry-db` owns it: the schema, the migrations and a typed query for everything the other crates need. SQLite is compiled into the core (3.55 at schema 1), so both platforms run the same version.
 
 - **Only the app opens it.** Extensions never do, because iOS ends an app that is suspended while holding a lock on a file in a shared container. The share extension and widgets exchange small files with the app through the app group container instead (SPEC §19.1).
-- **Migrations** are numbered and forward-only, run at start-up. The file is copied aside before each one.
-- **Secrets are never stored in the database.** A `secret_ref` column holds the name of a Keychain or Keystore item.
-- The schema number is its own integer and is not the app version (SPEC §24.3).
+- **Migrations** are numbered and forward-only, run when the database is opened, each in one transaction. Before each one the file is copied aside as `ferry.db.before-v<N>`, a whole consistent database holding the schema from before migration N; the newest two copies are kept. A failed migration changes nothing. A new, empty file is not copied.
+- **Secrets are never stored in the database.** A `secret_ref` column holds the name of a Keychain or Keystore item. A test reads the schema and fails if a text column's name suggests anything else.
+- **The schema number is its own integer** and is not the app version (SPEC §24.3). It is SQLite's `user_version`, in the file header, so it can be read before anything is known about the tables and is written in the same transaction as the migration it records. A file with a higher number than the build understands is refused untouched.
+- **The file says whose it is.** The header's `application_id` is `0x46525259` (`FRRY`). A SQLite file without it that is not empty is refused, so Ferry never migrates another program's database.
+- **`ferry-db` has no clock.** Every call that records a time takes it as an argument, in Unix milliseconds, so the engine can be tested on a simulated clock.
+
+**Conventions.** Times are Unix milliseconds, UTC. Paths are relative to their location's root, `/`-separated, with no leading or trailing slash; the root is the empty string. The database compares paths as bytes, so the engine settles the Unicode form and letter case of a snapshot key (SPEC §6.5). Enumerations are short lower-case text with no `CHECK` constraint, so a new value never needs a table rebuild; the Rust types refuse a value they do not know. Every table is `STRICT`.
 
 | Table | One row per | Main columns |
 |---|---|---|
-| `meta` | Key | Schema version, device ID, device name |
-| `account` | Signed-in account | Kind (Google, GitHub), display name, `secret_ref`, scopes |
-| `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, home address, away address, last success, state |
-| `location` | Root folder | Connection, root path, platform bookmark, vault it belongs to, probed abilities, identity marker |
-| `vault` | Vault | Location of the encrypted files, name, lock policy, `secret_ref` if the password is kept |
-| `sync` | Sync | Name, hub location, mode, conflict rule, trigger, conditions, filter text, guard percentage, trash days, enabled |
-| `sync_pair` | Hub and one target | Sync, target location, position, enabled, last run, last result |
-| `snapshot_entry` | File or folder in a pair | Pair, path, kind, then for each side: size, modified, version, store ID; an optional hash; time synced |
-| `run` | Sync run | Sync, trigger, start, end, result, counts, bytes, error code |
-| `run_item` | Planned action in a run | Run, pair, path, action, state, bytes, error code, temporary name |
-| `conflict` | Unresolved or resolved conflict | Pair, path, kind, both sides' details, name of the kept copy, state, resolution |
-| `trash_entry` | File moved to a sync's trash | Pair, side, original path, trash path, size, run, expiry |
-| `exclusion` | Item left out of a sync by hand | Sync, pair or all pairs, path, kind, stable ID, whether copies were kept |
-| `transfer` | Manual copy, move, delete or archive job | Source, destination, state, bytes done, bytes total, error |
-| `repo` | Git working copy | Location, remote address, account, branch, auto-sync policy, last sync |
-| `share` | Web share | Location, path, name in the address, kind, access, `secret_ref`, upload, WebDAV, hidden files, home flag, enabled, expiry |
-| `server_log` | Request served | Time, remote address, share, method, path, status, bytes. Capped at 1,000 rows |
-| `favourite` | Pinned folder or file | Location, path, name, position |
+| `meta` | Key | Device ID (random, made with the database), creation time |
+| `account` | Signed-in account | Kind (Google, GitHub), display name, login, `secret_ref`, scopes, state |
+| `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, account, home address, away address, last success, state and its error code |
+| `location` | Root folder | Kind (device, iCloud, remote, vault), name, connection, root path, platform bookmark, vault it is the inside of, probed abilities as JSON, identity marker and its kind |
+| `vault` | Vault | Location of the encrypted files, name, lock-after time, keep-password and unattended switches, `secret_ref` if the password is kept |
+| `sync` | Sync | Name, hub location, mode, conflict rule, triggers as JSON, conditions as JSON, filter text, `.git` opt-in, size and age limits, guard percentage, trash days, trash switch, enabled, needs-preview flag, position |
+| `sync_pair` | Hub and one target | Sync, target location, position, enabled, when the snapshot was established, the two identity markers it was taken against, last run, last result and its detail, last success |
+| `snapshot_entry` | File or folder in a pair | Pair, path, kind, then for each side: size, modified, version, store ID; an optional hash and its algorithm; time synced |
+| `run` | Sync run | Sync, trigger, start, end, result, detail, error code, counts of files each way, trashed, renamed, conflicts, skipped and failed, bytes each way, whether its items were pruned |
+| `run_item` | Planned action in a run | Run, pair, position in the plan, path, a rename's old path, action, side written to, state, bytes planned and done, attempts, error code, detail, temporary name, start and finish |
+| `sync_issue` | File a sync cannot handle (SPEC §6.5) | Pair, path, reason code, side, detail, first and last seen, last run |
+| `conflict` | Unresolved or resolved conflict | Pair, path, kind, both sides' details, path of the kept copy, state, resolution, run, times raised, updated and resolved |
+| `trash_entry` | File moved to a sync's trash | Pair, side, original path, trash path, kind, size, run, time trashed, expiry |
+| `exclusion` | Item left out of a sync by hand | Sync, pair or all pairs, hub path, kind, stable ID, whether copies were kept |
+| `transfer` | Manual copy, move, delete or archive job | Kind, source location and paths, destination location and path, state, clash answer, bytes and files done and total, error code and path, times |
+| `repo` | Git working copy | Location, remote address, account, `secret_ref`, branch, auto-sync policy and schedule, author and message overrides, state, last sync and result |
+| `share` | Web share | Location, path, file or folder, name in the address, kind, access, `secret_ref`, upload, WebDAV, hidden files, home flag, enabled, expiry |
+| `server_log` | Request served | Time, remote address, share and its name, method, path, status, bytes. Capped at 1,000 rows |
+| `favourite` | Pinned folder or file | Location, path, kind, name, position |
 | `recent` | Opened folder or file | Location, path, kind, time. Capped by a setting |
-| `folder_view` | Folder with remembered view settings | Location, path, view, sort order, hidden-files switch |
-| `listing_cache` | Folder last listed | Location, path, time, entries. Lets Browse open instantly and work offline |
-| `thumb` | Cached thumbnail | Location, path, version, size class, file name, last use |
+| `folder_view` | Folder with remembered view settings | Location, path, view, sort key and direction, folders first, icon size, hidden-files switch |
+| `listing_cache` | Folder last listed | Location, path, time listed, time last used, entry count, entries. Lets Browse open instantly and work offline |
+| `thumb` | Cached thumbnail | Location, path, version, size class, file name, bytes, last use |
 | `change_cursor` | Location with a change feed | Cursor, time |
-| `setting` | Setting | Key, value as JSON |
+| `setting` | Setting the user changed | Key, value as JSON, time |
 
-**Retention.** Run items are kept for the last 50 runs of each sync; resolved conflicts for 30 days; the listing cache for 30 days since last use. The thumbnail files and the listing cache can be deleted at any time without loss.
+**What the columns mean, where it had to be decided.**
 
-**The one transaction that matters.** The snapshot row for a path is written in the same transaction that marks its `run_item` done (SPEC §6.6). That single rule is what makes interruption safe (P4): after a crash, every completed action is in the snapshot and every incomplete one is not, so the next run simply plans again.
+- **First run.** A pair's `snapshot_since` is empty until the engine declares the snapshot trustworthy at the end of a first run. Empty means the next run is a first run (SPEC §6.10), however many rows an interrupted first run has written. An empty snapshot is a different thing: two empty folders that have been synced have a snapshot with no rows.
+- **Identity markers** (SPEC §6.19). The marker belongs to the location: one `.ferry-id` at a root however many syncs use it. Each pair separately records the two marker values its snapshot was taken against. Before a run the engine compares what it reads at each root with the pair's record; a difference discards that pair's snapshot and leaves other pairs to judge their own.
+- **A snapshot row has one hash.** At the moment of syncing the content is the same on both sides.
+- **A run is open while its end time is empty.** Its counts are computed from its items in the transaction that ends it, so a history line stays true after its items are pruned. A run that ends as stopped by a guard, or as waiting, keeps its items as planned, and is opened again to apply them. At start-up every run still open is ended as failed with the code `interrupted`.
+- **A run item's action and side** are the vocabulary of SPEC §6.2: copy, trash, delete, rename, create folder, remove folder, record, forget, conflict, skip; the side is the one written to. States are planned, running, done, failed, skipped. The temporary name is kept from the start of a transfer until the item is done or the file is known to be gone.
+- **One open conflict per path per pair.** A run that meets the conflict again updates the same row.
+- **An excluded path is never in the snapshot.** Adding an exclusion removes its rows, and for a folder everything below it, in the same transaction.
+- **`needs_preview`** on a sync is set when it is made, reset, or its mode, hub or targets change (SPEC §6.10 and SPEC §6.18), and cleared by the engine when a previewed plan is approved.
+- **Changing a folder discards a snapshot** (SPEC §6.18) inside the transaction that changes it: a new hub discards every pair's, a new target that pair's.
+- **Deleting.** A definition that others are built on cannot be deleted from under them: an account with connections, a connection with locations, a location a sync or vault uses. Deleting a sync or a pair removes its snapshot, runs, conflicts, trash records, exclusions and issues with it and touches no file. Deleting a location takes its favourites, recents, views, cached listings, thumbnail records, shares, transfers and repository record. Records that named a run which has since been pruned keep their rows and lose the link.
+- **JSON columns belong to the crate that reads them.** Connection settings and probed abilities are the storage layer's; triggers and conditions are the engine's. The database stores them whole.
+- **Settings store only what the user changed.** Each key is declared once in `ferry-db` with its type and default (SPEC §18). The device name is a setting, not a `meta` row, because settings travel in an export.
+
+**Retention.** `Db::prune` applies all of it, at start-up and after each run.
+
+| Kept | For |
+|---|---|
+| Run items | The last 50 ended runs of each sync |
+| Run history lines | The last 1,000 runs of each sync |
+| Resolved conflicts | 30 days |
+| The listing cache | 30 days since last use |
+| The request log | 1,000 rows, enforced as each row is written |
+| Recents | The numbers in Settings, enforced as each is recorded |
+| Finished transfers | 7 days |
+| Thumbnails | Least recently used go first when the cache passes its size limit |
+
+Open runs, open conflicts, snapshot rows and trash records are never pruned. The thumbnail files and the listing cache can be deleted at any time without loss.
+
+**The one transaction that matters.** The snapshot row for a path is written in the same transaction that marks its `run_item` done (SPEC §6.6). That single rule is what makes interruption safe (P4): after a crash, every completed action is in the snapshot and every incomplete one is not, so the next run simply plans again. The interface makes the rule hard to break: the only call that marks an item done, `Db::complete_item`, takes the item's outcome, which carries the snapshot change along with any trash records and conflict, and applies it to the item's own pair. A test kills a process inside the transaction and finds neither half.
+
+**Sharing it between threads.** The handle is cloned freely. Inside are one writing connection behind a mutex, so writers queue instead of failing as busy, and a small pool of read-only connections that never wait for the writer. Calls are plain blocking functions. From asynchronous code a call that touches a row or a page is made directly; one proportional to a whole snapshot goes through the runtime's blocking pool.
+
+**Durability.** Connections use `synchronous = NORMAL`. A committed transaction survives the app being killed at any instant. Losing power can drop the last few commits, each one whole, and the next run then looks at those files again and finds the sides equal.
+
+**Measured** on 2026-12-22, on a Mac with an M4 Pro and its internal disk, release build, two pairs of 100,000 files in one database (`cargo test -p ferry-db --release --test bench -- --nocapture`): loading a pair's snapshot 36 ms; recording 100,000 rows in one transaction 146 ms; journalling a 100,000-action plan 130 ms; completing an item, with its snapshot row, 20 microseconds each, so two seconds for a run that changes every file; deleting the sync 125 ms; the file 48 MB. **No phone has run this yet**; these numbers say the database is not where a 100,000-file sync spends its time, and nothing about a phone's disk.
 
 Identity markers, which protect a snapshot from being applied to the wrong folder, are specified in SPEC §6.19.
 
