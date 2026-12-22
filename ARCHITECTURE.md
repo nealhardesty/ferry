@@ -143,10 +143,12 @@ Why the graph is this shape:
 
 ### 4.1 Runtime
 
-- **One runtime.** `ferry-ffi` creates one multi-threaded Tokio runtime when the app initialises the core, and shuts it down on exit. The apps never create threads for core work. How this behaves inside an iOS app, and what it costs in memory: ⚠ V-02.
+- **One runtime.** `ferry-ffi` owns one multi-threaded Tokio runtime for the whole process: two to four worker threads, by the number of cores, and at most sixteen more for blocking file work. It is created the first time the core is used and lives until the process ends. Stopping the core cancels every task and waits for each to wind down; the idle workers stay parked, which costs nothing. The apps never create threads for core work.
+- **Exported calls do their work on that runtime.** UniFFI polls an exported `async fn` on whichever thread the caller's executor wakes it on, a Swift concurrency thread or a Kotlin dispatcher, where there is no Tokio context. So every exported call hands its work to the runtime (`runtime::run`) and only awaits the task's handle from outside. A panic in the core becomes an `Internal` error in the app instead of taking it down. This is why the functions are not exported with UniFFI's `async_runtime = "tokio"`: that runs the future on a second, single-threaded runtime of its own.
+- **In an iOS app** this works: on the iOS 27.3 simulator the app with the core running uses about 24 MB, of which the core's runtime is a small part (SPEC §27 has the measurements). On a device, and inside an extension's limit, it is not yet measured: ⚠ V-02.
 - **Cancellation.** Every long-running call returns a handle with a cancel method. Cancellation takes effect between files, and between chunks inside a transfer.
 - **Platform services.** The core cannot reach the Keychain, picked folders, system transfer sessions or network state by itself. The app supplies each as an object the core calls back into (§9.3).
-- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` will relax that for the generated UniFFI scaffolding, and only that crate may.
+- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` relaxes that for the generated UniFFI scaffolding, and only that crate may: its own lint table is the workspace's with `unsafe_code` denied, not forbidden, and the crate allows it at its root, because the macros expand to `extern "C"` functions wherever something is exported. No `unsafe` is written by hand there. `core/crates/ferry-ffi/tests/boundary_rules.rs` fails if any appears, or if the crate's lints drift from the workspace's.
 
 ---
 
@@ -480,7 +482,7 @@ Identity markers, which protect a snapshot from being applied to the wrong folde
 
 ### 9.1 Rules
 
-- Every call is asynchronous: `async` in Swift, `suspend` in Kotlin.
+- Every call that can wait is asynchronous: `async` in Swift, `suspend` in Kotlin. The few that only read or set something in memory are plain functions: subscribing, cancelling, reporting the environment.
 - Records are plain values. Nothing on the app side holds a pointer into core state except opaque handles.
 - **File content does not cross the boundary.** The core reads and writes files by path; the app passes paths. The exception is small reads under 1 MB, for the editor and previews.
 - Long lists are paged.
@@ -538,6 +540,26 @@ A second way of moving files, built only for the cases where it pays. It arrives
 Each command lives in its own file, `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in one table, so several people can add commands without editing the same lines.
 
 It exists for three reasons: it is the test harness for the engine, it is a desktop tool from the first release, and it keeps the boundary honest, since anything the apps need the tool needs too.
+
+### 9.6 How the boundary is written
+
+`ferry-ffi` uses UniFFI's proc-macros; there is no interface file. Five patterns cover every call, and each is shown once in the crate, in the module named. A new call copies one of them.
+
+| Pattern | Where | How |
+|---|---|---|
+| An async call | `core.rs` | `#[uniffi::export] async fn` on an object. The body is `runtime::run(async move { … }).await`, so the work runs on the core's runtime (§4.1) |
+| The typed error | `error.rs` | `FerryError`, one variant per kind of §5.1, each carrying an `ErrorDetail`: a stable dotted code, the retryable flag, the path, and the library's text for Details. Every exported call returns `Result<_, FerryError>`. `kind()` and `detail()` are exported too |
+| The event stream | `events.rs` | A trait exported with `#[uniffi::export(foreign)]`, `EventListener`, with one method. `Core::subscribe` takes it and returns an `EventSubscription`; dropping that cancels it, so the app keeps it. The core calls the listener from its own threads, in order. A listener that falls behind is not waited for: the oldest events are dropped and it receives `Missed` with the count, meaning "read the current state again" |
+| A cancellable run | `job.rs` | The call returns an object at once, with `cancel()` and an async `wait()`. It is built on `Job<T>`: one task, one cancellation token that is a child of the core's, one result any number of callers can wait for. UniFFI has no generics, so each kind of run exports its own small handle type |
+| A service the app provides | `services.rs` | An `#[async_trait]` trait exported with `#[uniffi::export(foreign)]`, taking owned arguments and returning `Result<_, FerryError>`. The app implements it as a class; the core awaits it. An error the app throws that is not a `FerryError` arrives as `Internal`, code `app.service.unexpected`, through `From<UnexpectedUniFFICallbackError>` |
+
+Records, enums and objects carry `#[derive(uniffi::Record)]`, `Enum` or `Object`; a record may hold a service (`Services` holds the secret store). Methods on records and errors are exported with `#[uniffi::export] impl`.
+
+Names are chosen with both languages in mind. Two are not the obvious ones: `DeviceEnvironment`, because `Environment` is SwiftUI's, and `EventSubscription`, because `Subscription` is Combine's and SwiftUI re-exports it.
+
+**For Swift**, `make xcframework` builds the crate as a static library for each slice (`cargo rustc --crate-type staticlib`, so an ordinary build of the workspace does not pay for it), runs the binding generator built from the same UniFFI against that library, and assembles `apple/FerryCore/`: the generated `FerryCore.swift`, compiled in Swift 6 mode, over `FerryCoreFFI.xcframework`, which holds the library, the C header and its module map. The app depends on that package and on nothing else of the core. `core/crates/ferry-ffi/uniffi.toml` fixes the module names.
+
+**The proof that it works** is the app's test target: `apple/FerryTests/BoundaryTests.swift` starts the real core and has it call a secret store and a whole store written in Swift, throws typed and untyped errors from Swift through Rust and back, follows events, and cancels a run.
 
 ---
 
@@ -621,8 +643,11 @@ Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scrip
 | Rust | 1.100.0, pinned in `rust-toolchain.toml`. The core must build with 1.95 or later | The floor is set by OpenDAL 0.60 |
 | Rust targets, iOS | `aarch64-apple-ios`, `aarch64-apple-ios-sim` | Device and simulator on Apple silicon |
 | Rust targets, Android | `aarch64-linux-android`, `x86_64-linux-android` | Phones and tablets; emulators. 32-bit devices are left out |
-| UniFFI | 0.33, pinned exactly | The generator and the library must match |
-| Xcode | 26 or later to upload; 27 or later expected to build, since the deployment target is iOS 27.0 (SPEC §27) | Apple has required Xcode 26 and the iOS 26 SDK for uploads since April 2026 |
+| UniFFI | 0.33.0, pinned exactly (`=0.33.0`) | The generator and the library must match, so the generator is a binary of `ferry-ffi` itself, built from the same crate |
+| Xcode | 27 or later, with an iOS 27 simulator runtime: the deployment target is iOS 27.0 (SPEC §27). CI selects 27.3 | Apple has required Xcode 26 and the iOS 26 SDK for uploads since April 2026 |
+| XcodeGen | 2.42 or later | Writes `apple/Ferry.xcodeproj` from `apple/project.yml` (§11.2) |
+| librsvg | Current | `rsvg-convert` renders the app icon from `docs/design/icon.svg` |
+| `swift-format` | The one in Xcode | `make ios-lint`, `make ios-fmt` |
 | Android Gradle Plugin | 8.5.1 or later | Needed for 16 KB page alignment when packaging |
 | Android NDK | r28 or later, pinned | Aligns native libraries to 16 KB by default |
 | JDK | 17 or later | For Gradle |
@@ -664,15 +689,17 @@ ferry/
       ferry-cli/            ● command-line build
     tests/                  ● architecture rules; scenario and store tests from phase 1
     fixtures/               ● test vaults and sample trees (phase 1)
-  apple/                    ● Config/ only
-    Ferry.xcodeproj         phase 2
-    Config/                 ● ExportOptions.plist, Signing.xcconfig.example;
+  apple/                    ● the app shell; its features are phase 2
+    project.yml             ● the Xcode project, as XcodeGen reads it
+    Ferry.xcodeproj         generated from project.yml, not in git
+    Config/                 ● Base, Debug and Release.xcconfig; ExportOptions.plist;
+                              Signing.xcconfig.example;
                               Version.xcconfig (generated), Signing.xcconfig (not in git)
-    Ferry/                  phase 2: the app
+    Ferry/                  ● the app: App/ Core/ Services/ Features/ Shared/ Resources/
     FerryShare/             phase 3: share extension
     FerryWidgets/           phase 3: Live Activity; phase 6: widgets
     FerryCore/              generated, not in git: Swift package around the built core
-    FerryTests/  FerryUITests/
+    FerryTests/  FerryUITests/   ●
   android/                  ● a README only
     settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     phase 4
     version.properties      generated, not in git
@@ -683,6 +710,8 @@ ferry/
 ```
 
 **Generated files are never committed.** A clean checkout builds with `make setup` followed by `make build`.
+
+**The Xcode project is one of them.** `apple/project.yml` names the targets and the folders their sources come from, and `make ios-project` has XcodeGen write `Ferry.xcodeproj` from it. A project file is the hardest thing in a repository to merge, and several people add files to the app at once; with a generated project, adding a Swift file to a folder is the whole change. Build settings live in `apple/Config/*.xcconfig`, never in the project. The presence of `project.yml` is what tells the Makefile and CI that the iOS app exists. `apple/README.md` describes how the app's sources are organised.
 
 ### 11.3 The Makefile
 
@@ -702,7 +731,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | General | `help` `doctor` `setup` `setup-core` `build` `test` `lint` `fmt` `check` `clean` `version` `ci-plan` |
 | Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
-| iOS | `ios-build` `ios-run` `ios-test` `ios-lint` `ios-archive` `ios-export` `ios-upload` `ios-release` |
+| iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
 | Android | `android-build` `android-run` `android-test` `android-connected-test` `android-lint` `android-release` `android-verify` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
@@ -740,11 +769,12 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 | Testers | Internal testers only to begin with: up to 100 people who are members of the developer team in App Store Connect, 30 devices each. Internal builds need no review (⚠ V-06) |
 | External testers | Up to 10,000 by email or public link. The first build needs Apple's beta review. Not planned yet |
 | Expiry | A build stops working for testers 90 days after upload. A scheduled CI job re-uploads the latest release every 60 days so the installed app never expires |
-| Build | `xcodebuild archive`, then `xcodebuild -exportArchive` with [`ExportOptions.plist`](apple/Config/ExportOptions.plist): method `app-store-connect`, and Xcode's rewriting of the build number switched off |
-| Upload | `xcrun altool --upload-package` with an App Store Connect API key. Uploading straight from the export step with only an API key is reported as unreliable. Apple's Transporter app is the manual fallback (⚠ V-06) |
-| Signing in CI | Manual signing: one distribution certificate, and one provisioning profile each for the app, the share extension and the widgets, loaded into a temporary keychain from CI secrets |
-| Signing on a laptop | Xcode's automatic signing. The team ID sits in `Signing.xcconfig`, which is not in git |
-| Capabilities on the app ID | App Groups, iCloud with iCloud Documents, Access Wi-Fi Information, Keychain Sharing, Background Modes |
+| Build | `make ios-archive` runs `xcodebuild archive` on the release configuration, with the core built for the device at `opt-level = "s"` and full link-time optimisation. `make ios-export` runs `xcodebuild -exportArchive` with [`ExportOptions.plist`](apple/Config/ExportOptions.plist): method `app-store-connect`, and Xcode's rewriting of the build number switched off. The team ID is added to a copy of that file for the run; the committed file carries none |
+| Upload | `make ios-upload` runs `xcrun altool --upload-package <ipa> --api-key <id> --api-issuer <id> --p8-file-path <key>`, the form Xcode 27's `altool` documents. `make ios-validate` asks the same service whether it would accept the package and uploads nothing. Apple's Transporter app is the manual fallback (⚠ V-06) |
+| Signing | Xcode's automatic signing, the same in CI and on a laptop, authorised by an App Store Connect API key with the Admin role: `-allowProvisioningUpdates` with `-authenticationKeyPath`, `-authenticationKeyID` and `-authenticationKeyIssuerID`, on the archive and on the export. Xcode registers the App ID's capabilities, signs the export with a distribution certificate that Apple holds ("cloud signing"), and creates the provisioning profile. There is no certificate or profile to store, renew or leak. `IOS_SIGNING=account` uses the account signed in to Xcode instead, for a laptop with no key. Proven on a Mac, where it produced a package that App Store Connect validated; not yet run on a CI runner, which starts with an empty keychain (⚠ V-06) |
+| The team ID | `APPLE_TEAM_ID`; or, on a laptop, `Signing.xcconfig`, which is not in git; or, failing both, looked up with the key: it is the prefix of the App ID (`scripts/ios/asc.py`). Never in a committed file: `make ios-lint` refuses one |
+| Without credentials | `UNSIGNED=1 make ios-archive` builds the release archive unsigned, which proves the build. `make ios-build DEVICE=generic` proves the device slice links. Every release target stops with the name of the variable or file it lacks |
+| Capabilities on the app ID | Today: App Groups, iCloud with iCloud Documents, Keychain Sharing, Background Modes. Access Wi-Fi Information joins in phase 3 with the condition that needs it (SPEC §19.3) |
 
 Export compliance is SPEC §19.7. The Android APK, its signing and Google's developer verification are SPEC §20.4.
 
@@ -754,27 +784,30 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 
 | Workflow | Runs on | Jobs |
 |---|---|---|
-| `ci.yml` | Every pull request and every push to the main branch | Repository on Linux: `make lint` without the Rust parts. Core on Linux: `make core-lint core-test core-deny core-audit core-doc`. Android on Linux: `make android-build android-test android-lint`. iOS on a Mac runner with a pinned Xcode: `make ios-build ios-test ios-lint` |
+| `ci.yml` | Every pull request and every push to the main branch | Repository on Linux: `make lint` without the Rust parts. Core on Linux: `make core-lint core-test core-deny core-audit core-doc`. Android on Linux: `make android-build android-test android-lint`. iOS on the `xcode-27` runner image with Xcode 27.3 selected: `make ios-build ios-test ios-lint`, then `make ios-build DEVICE=generic` |
 | `release.yml` | A pushed tag starting with `v` | `make check`; then `make android-release android-verify`, the attestation step and `make github-release`; and `make ios-release` |
 | `nightly.yml` | Every night | `make core-audit`; `make test-scenarios` with a fresh seed; `make stores-up test-stores`. A failure opens an issue with the seed |
 | `testflight-refresh.yml` | Every 60 days | Rebuilds the latest tag with a new build number and runs `make ios-release` |
 
 **Every step is a Makefile target**, with four exceptions that only the CI service can do: checking out the code, installing the pinned toolchains, restoring caches, and creating the attestation.
 
-**Jobs for parts that do not exist yet do not run.** Each workflow starts with a `plan` job that runs `make ci-plan`, which reports which parts of the tree exist (`ios`, `android`, `scenarios`, `stores`). The platform jobs are conditional on its output. Nothing in a workflow needs editing when the iOS project or the Android project lands: the job starts running the day the directory appears.
+**Jobs for parts that do not exist yet do not run.** Each workflow starts with a `plan` job that runs `make ci-plan`, which reports which parts of the tree exist (`ios`, `android`, `scenarios`, `stores`). The platform jobs are conditional on its output. The iOS job runs because `apple/project.yml` exists; the Android job starts the day `android/settings.gradle.kts` appears, with no edit to a workflow.
+
+**The iOS jobs need Xcode 27**, because the deployment target is iOS 27.0, and GitHub's `macos-latest` is macOS 26 with Xcode 26. They run on the image labelled `xcode-27` and select the version in `scripts/toolchain.env` (`IOS_CI_XCODE`); if the image does not carry it, the job fails saying so and lists what is installed. The label is too new for `actionlint` and is declared in `.github/actionlint.yaml`.
 
 ### 12.4 Secrets
 
 | Secret | Used by |
 |---|---|
-| App Store Connect API key, key ID and issuer ID | `ios-upload` |
-| iOS distribution certificate and its password | `ios-archive` |
-| iOS provisioning profiles | `ios-archive` |
+| `APP_STORE_CONNECT_API_KEY_BASE64` (the `.p8` file, base64), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` | `ios-archive`, `ios-export` (signing) and `ios-upload` |
+| `APPLE_TEAM_ID`, optional | `ios-archive`, `ios-export`. Looked up with the key when absent. Not a credential, but it identifies the account, so it is not committed (SPEC §25) |
 | Android keystore, its password, key alias and key password | `android-release` |
 
 - Release jobs run in a protected environment, `release`, that only tags pushed by the owner can use. Pull requests from forks never see a secret.
 - No Google or GitHub client secret exists to store. The Google client ID is entered by each user. The GitHub client ID is public by design.
 - A full clone is fetched in release jobs, because the build number is the commit count.
+- There is no iOS certificate or provisioning profile among the secrets: signing is automatic and Apple holds the distribution certificate (§12.2).
+- On a laptop the same values may sit in `~/.config/ferry/dev.env` and the key in `~/.appstoreconnect/private_keys/`; `scripts/ios/release.sh` reads both and prints neither.
 
 ---
 
