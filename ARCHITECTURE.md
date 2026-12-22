@@ -209,6 +209,16 @@ Every store implements one interface. The engine, the browser, the server and th
 
 `delete` is deliberately small. A recursive delete that fails halfway must be resumable and reportable file by file, so recursion lives in the engine and the operations queue, where the journal is.
 
+**Rules every store keeps.** They are written out on the `Store` trait in `ferry-store`, and the conformance suite (§7.7) checks each one.
+
+- `write`, `rename`, `copy` and `create_dir` create missing parent folders, so a caller never has to know whether a store has real folders.
+- Nothing is replaced by accident. `rename` and `copy` refuse a destination that exists. Only `write` replaces, and only a file.
+- A missing path is `NotFound`. The wrong kind of thing is `Conflict` with a reason (`NotAFolder`, `IsAFolder`, `FolderNotEmpty`, `AlreadyExists`, `VersionMismatch`). An operation the store lacks is `Unsupported` with the reason `MissingAbility`. A body that is not the promised size is `Corrupt`.
+- Looking below a file or a link is `NotFound`; making something there is `Conflict`.
+- `stat` answers at the path it was asked for. Only a listing shows a name as it was written.
+- `write` returns the entry `stat` would return at that moment, so the engine records size, time, version and identity without a second round trip.
+- On a store without empty folders, a folder exists exactly while something is below it: `create_dir` succeeds and creates nothing, and listing a folder with nothing below it is `NotFound`. The root always lists.
+
 ### 6.2 Entry
 
 Every listing and `stat` returns the same record.
@@ -223,6 +233,8 @@ Every listing and `stat` returns the same record.
 | `store_id` | A stable identity that survives renames: file number, Drive file ID, or absent |
 | `hash` | A content hash and its algorithm, only when the store supplies it without reading the file |
 | `hidden`, `read_only` | Flags, where the store has them |
+
+In code the record is `Entry`. It is built with `Entry::file`, `Entry::folder` and `with_` methods and is marked non-exhaustive, so a field can be added without breaking a backend. A path is a `RelPath`: always well formed (no leading slash, no `.` or `..`, so it cannot climb out of its location), kept exactly as written, and compared through `RelPath::key`, which gives the NFC form and, for a store that ignores case, the case-folded form (SPEC §3). A time is a `Timestamp` in UTC milliseconds, with the 2-second tolerance as `Timestamp::same_as`.
 
 ### 6.3 What each store can do
 
@@ -245,6 +257,22 @@ A vault inherits the abilities of the location under it, with two changes: it ne
 
 This table is why S3 and WebDAV, which cannot set times, still sync correctly: each side is compared with its own snapshot record (SPEC §6.1), so a store only has to be consistent with itself.
 
+**The flags in code.** `Abilities` is a set of `Ability` flags, the step of the store's modified times in milliseconds, and its name rules (SPEC §6.5). The rows of the table are `SetModified`, `VersionTags`, `ContentHash`, `StableIds`, `AtomicRename`, `Copy`, `ChangeFeed`, `EmptyFolders`, `CaseSensitive` and `AtomicWrites`. The code needs eight more to say everything the engine asks:
+
+| Flag | Says |
+|---|---|
+| `Write` | The location accepts writes at all. Off for a read-only share |
+| `ModifiedTimes` | Entries carry a modified time |
+| `Rename` | `rename` can be called. `AtomicRename` says it is one step; S3 has the first and not the second |
+| `NormalizationSensitive` | Composed and decomposed Unicode forms are different names here |
+| `WriteIfAbsent`, `WriteIfVersion` | `write` honours a precondition: nothing there, or the version expected |
+| `RangeReads` | `read` honours a byte range without fetching the whole file |
+| `Usage` | `usage` reports numbers |
+
+Three flags rest on another: `SetModified` on `ModifiedTimes`, `WriteIfVersion` on `VersionTags`, `AtomicRename` on `Rename`. **A declaration must be right in both directions.** A store that claims an ability it lacks sends the engine down a path that fails; one that hides an ability it has makes the engine do work it need not, and is just as much a lie about which method is in use. The conformance suite fails both.
+
+**The probe is written once.** `probe::run` tests any store through the interface alone, inside a scratch folder `.ferry-probe-<id>` at the root that it removes: it writes a file and looks at what the entry carries, asks for the same name in another case and another Unicode form, sets a time and reads it back to find the step, renames, copies, makes an empty folder, reads a range, tries both preconditions, and writes one name of each kind SPEC §6.5 lists to see which the store refuses or silently changes. To learn whether a half-written file is visible it holds a write open after the first chunk and looks. A location that refuses writes is reported as read-only, not as an error. Whether a rename is one step cannot be seen from outside, so that flag stays as declared.
+
 ### 6.4 Layers
 
 Each backend is wrapped in the same four layers, in this order from the outside in.
@@ -255,6 +283,23 @@ Each backend is wrapped in the same four layers, in this order from the outside 
 4. **Timeout.** 30 seconds without progress fails the request; 60 seconds for hosts reached over Tailscale.
 
 Layers are written once and tested against the simulated store (§7.7), so a new backend gets them for nothing.
+
+What each layer does at the edges, as built (`ferry_store::layer`; `layer::stack` applies all four):
+
+- **Names** checks only what would be *created*: a write, a new folder, the destination of a rename or copy. A file that already has a bad name can still be listed, read, renamed away and deleted. The refusal carries the exact rule broken, so the engine can report it once.
+- **The limit** belongs to a connection, not a location: every location stacked from the same `LayerConfig` shares its slots. An open listing or download holds its slot until it is finished or dropped. The limit sits outside the retries, so a request that is backing off keeps its slot and a struggling server is not handed more work.
+- **Retry** goes by the error's own retryable flag (`Unreachable` and `Quota` by default; a full disk says no). Four attempts, waiting about 0.5, 1 and 2 seconds, each shortened by up to a fifth at random, and never shorter than the wait a server asked for. A write is repeated only when its `Body` can be produced again. A read that breaks part-way is resumed from the byte it reached, where the store has ranged reads. When a repeated `delete` finds the path gone, or a repeated `rename` finds the source gone and the destination there, the earlier attempt did the work and its answer was lost: that is success. A repeated `copy` or guarded `write` that finds its destination taken is reported as the `Conflict` it is, because nothing at this level can tell a lost answer from someone else's file; the engine looks again.
+- **Timeout** measures progress, not duration. A plain call must answer within the allowance; a listing or read must open within it and then deliver each next item within it; a write must keep taking bytes from its body. A timeout is `Unreachable`, so it is retried and then shown as waiting. One gap is known: a copy inside the store gives no sign of progress, so a server that takes longer than the allowance to copy a very large object is cut off.
+
+### 6.5 How the interface is written
+
+- **Async methods are boxed futures, through `async-trait`.** The interface is used as `Arc<dyn Store>`: the engine holds two stores of unknown type, a vault wraps any store, and each layer wraps any store. Rust's own `async fn` in traits cannot be used behind `dyn`, so each method returns a boxed `Send` future. The cost is one allocation per call, beside a network round trip or a system call.
+- **Listings and content are streams that own their state**, so they can move into tasks and through layers without borrowing the store. Backends fetch lazily; a caller that has seen enough drops the stream.
+- **A write takes a `Body`** that knows whether it can be produced again: bytes in memory and a reopenable source can, a one-shot stream cannot. That is the fact the retry layer needs.
+- **Cancellation is dropping.** Dropping a call or a stream stops the work behind it. A `CancelToken` turns a cancel request from another thread into exactly that, and yields `Cancelled`. The only thing a dropped write may leave is a partial file, and only where the store declares its writes are not atomic.
+- **Errors carry a kind, a finer reason, a retryable flag, an optional wait and an optional path** (§5.1). The message is for the log.
+- **A backend written in Swift** (§7.2) does not implement this trait across the binding. `ferry-ffi` declares a callback interface with paged listings and chunked reads, and a small Rust adapter presents it as a `Store`. Streams do not cross the binding; pages do. Not built yet.
+- **A backend does not retry, limit, time out or police names.** The layers do. A backend declares its abilities, maps its errors, and passes the suite.
 
 ---
 
@@ -279,6 +324,18 @@ OpenDAL supplies S3 and WebDAV. SMB, Google Drive and iCloud Drive each have the
 - Plain paths use the Rust standard library.
 - A folder picked on iOS is held as a bookmark in the `location` table. The app resolves it and opens an access window around each operation, through the folder-access service (§9.3). For folders owned by another provider the final move into place goes through the system's file coordinator, called from the core through the app.
 - File-system events are a hint to start an on-change run. Every run still scans; events alone are never trusted.
+
+As built (`ferry_store::backend::device`):
+
+- **It declares what a local folder really does.** A write is not atomic: the file appears empty and fills, and a failed or cancelled write leaves what had arrived. The engine therefore always uses a temporary name here (SPEC §6.6); the rename that finishes it is one step. No version tags, no content hashes, and no change feed: events are a hint, so `changes` is unsupported.
+- **Identity** is the device number and file number, in hexadecimal, for files and folders alike, so a renamed folder is followed too (SPEC §6.4).
+- **What varies is probed.** `DeviceStore::new` declares the platform's usual answer (names matched without case or Unicode form on Apple systems, exactly elsewhere); `probed()` tests the folder itself, which matters for SD cards and USB drives.
+- **Links are reported and never followed.** Every folder on the way to a path is checked not to be a link, and files are opened with no-follow, so a link inside a location cannot lead a sync out of it. The root itself may be reached through a link.
+- **Nothing is overwritten by a rename or a copy.** Rename uses the system's exclusive form (`renameat2` with no-replace on Linux and Android, `renamex_np` on Apple systems) and falls back to looking first where the file system lacks it. A copy creates its destination exclusively, copies inside the kernel where it can, and carries the source's modified time.
+- **Writes are flushed to the device** before they return, so that an item the journal marks done survives a power cut. Tests turn this off.
+- **Usage** is the volume's, from `statvfs`, not the folder's.
+- **The folder-access service** (§9.3) is the `FolderAccess` trait: the backend opens it before every operation and holds it until the operation, or the stream it returned, is finished. The move through the file coordinator is not built.
+- Names that are not UTF-8 cannot be paths in Ferry and are left out of listings. They cannot occur on Apple's file systems.
 
 ### 7.2 iCloud Drive
 
@@ -317,6 +374,16 @@ OpenDAL's WebDAV service, in phase 3. Abilities vary by server, so `probe()` mat
 ### 7.7 The simulated store
 
 An in-memory backend that exists for tests and is the first backend built. Its abilities can be switched one by one (no modified times, no rename, case-blind names, no empty folders), and it can fail on command: mid-write, or after any number of operations. The property tests of the planner and every layer in §6.4 run against it. A real backend is correct when it passes the same conformance suite the simulated store defines.
+
+As built (`ferry_store::backend::sim`, `ferry_store::testing::conformance`):
+
+- **Every ability switches on its own**, all eighteen of §6.3, and the store then behaves that way: without atomic writes a half-written file is there to see; without one-step rename both names exist for a moment; without empty folders a folder goes with its last file.
+- **Faults** strike before a call, part-way through it (after so many bytes of a write or read, so many entries of a listing, between the two halves of a rename), or after it has taken full effect, which is the lost answer that makes retrying interesting. A fault can be limited to operations and paths, let any number of calls through first, act a set number of times, and be an error or a delay.
+- **It is deterministic.** Time is a counter that moves at each change, by more than the 2-second tolerance unless a test asks otherwise. Identities and versions are counters. The same calls give the same store, byte for byte.
+- **It is cheap.** The tree is persistent: a fork or a snapshot is one pointer, and a change copies only the folders on the way to it. This is what lets thousands of generated scenarios each start from a copy.
+- **It keeps a log** of every call for tests to assert on, counts calls in flight, has a change feed with pages and expiry, a capacity that fills, and setters that stand for another device changing the store behind Ferry's back.
+
+**The conformance suite** is one call, `conformance::run(&store).await.assert_passed()`. It works in its own scratch folder through the interface alone, reads the store's declared abilities, and holds the store to them in both directions, along with the error kinds of §5.1 and every rule in §6.1. The simulated store passes it with every ability switched off alone, on alone, in the shape of each real store in §6.3, and under random sets of abilities; the suite is itself tested against stores that lie. The device-folder backend passes it, and a property test drives the simulated store and a real folder with the same random calls and requires the same answers, errors and resulting tree from both. That test is what makes an engine test on the simulated store say something about a phone's own storage.
 
 ### 7.8 Certificates
 
