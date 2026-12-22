@@ -1,0 +1,659 @@
+//! Copy and move (SPEC §9.1, §9.2).
+//!
+//! The order of steps for one file is the whole design:
+//!
+//! 1. look at the destination; settle a name clash by the job's rule;
+//! 2. write the file so that it appears only when complete
+//!    ([`write_safely`]);
+//! 3. check what arrived: size, and hash where the destination has one;
+//! 4. look at the source again: if it changed while it was read, do it
+//!    once more;
+//! 5. for a move, and only now, look at the destination once more and
+//!    delete the source.
+//!
+//! A move interrupted after any step leaves the file in at least one
+//! place, whole.
+
+use std::sync::Arc;
+
+use ferry_db::{LocationId, Transfer};
+use ferry_store::{
+    Ability, Entry, Error, Reason, RelPath, Result, Store, StoreExt, Timestamp, WriteOptions,
+};
+use futures_util::StreamExt;
+use futures_util::stream;
+
+use super::{ClashChoice, JobControl, JobPhase, JobSink, Settled, Tree, uncarriable};
+use crate::error::{DbResultExt, rel, stops_the_job};
+use crate::names::is_temporary;
+use crate::ops::Ops;
+use crate::transfer::{
+    Meter, check_written, delete_quietly, is_late_clash, move_into_place, restore_backup,
+    sha256_of, sibling, source_body, write_safely,
+};
+use crate::types::FileStamp;
+
+/// What became of one file.
+enum Outcome {
+    Carried,
+    Skipped,
+    AlreadyThere,
+}
+
+struct Carrier<'a> {
+    ops: &'a Ops,
+    control: &'a Arc<JobControl>,
+    src: Arc<dyn Store>,
+    dst: Arc<dyn Store>,
+    src_location: LocationId,
+    dst_location: LocationId,
+    moving: bool,
+    resumed: bool,
+    started_at: i64,
+}
+
+impl Ops {
+    pub(crate) async fn run_copy(
+        &self,
+        row: &Transfer,
+        control: &Arc<JobControl>,
+        moving: bool,
+        resumed: bool,
+    ) -> Result<()> {
+        let token = &control.token;
+        let (Some(src_location), Some(dst_location), Some(dest_path)) = (
+            row.source_location,
+            row.dest_location,
+            row.dest_path.as_deref(),
+        ) else {
+            return Err(Error::internal("a copy needs a source and a destination"));
+        };
+        let dest_dir = rel(dest_path)?;
+        let src = token.run(self.store(src_location)).await?;
+        let dst = token.run(self.store(dst_location)).await?;
+        if !dst.abilities().has(Ability::Write) {
+            return Err(Error::missing_ability("be written to").with_path(&dest_dir));
+        }
+        let carrier = Carrier {
+            ops: self,
+            control,
+            src,
+            dst,
+            src_location,
+            dst_location,
+            moving,
+            resumed,
+            started_at: row.started_at.unwrap_or_else(|| self.now()),
+        };
+
+        // Look at what there is to do, and count it.
+        let mut trees = Vec::new();
+        let mut quick = 0u64;
+        for path in &row.source_paths {
+            let path = rel(path)?;
+            control.set_current(&path);
+            let root = match token.run(carrier.src.stat(&path)).await {
+                Ok(root) => root,
+                // A resumed move already took this one.
+                Err(error) if error.is_not_found() && moving && resumed => continue,
+                Err(error) => {
+                    self.item_failed(control, &path, error)?;
+                    continue;
+                }
+            };
+            if carrier.same_store()
+                && root.is_folder()
+                && (dest_dir == root.path || dest_dir.starts_with(&root.path))
+            {
+                let error = Error::unsupported("a folder cannot be put inside itself");
+                self.item_failed(control, &root.path, error)?;
+                continue;
+            }
+            if let Some(error) = uncarriable(&root) {
+                self.item_failed(control, &root.path, error)?;
+                continue;
+            }
+            match carrier.rename_whole(&root, &dest_dir).await {
+                Ok(true) => {
+                    quick += 1;
+                    control.handled();
+                    continue;
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    self.item_failed(control, &root.path, error)?;
+                    continue;
+                }
+            }
+            let below = if root.is_folder() {
+                let mut walk = token.guard_entries(token.run(carrier.src.walk(&root.path)).await?);
+                let mut below = Vec::new();
+                while let Some(entry) = walk.next().await {
+                    let entry = entry?;
+                    if !is_temporary(entry.name()) {
+                        below.push(entry);
+                    }
+                }
+                below
+            } else {
+                Vec::new()
+            };
+            trees.push(Tree { root, below });
+        }
+        let files: u64 = trees.iter().map(|tree| tree.files().count() as u64).sum();
+        let bytes: u64 = trees
+            .iter()
+            .flat_map(Tree::files)
+            .map(|entry| entry.size.unwrap_or(0))
+            .sum();
+        control.set_totals(files + quick, bytes);
+        for _ in 0..quick {
+            control.file_finished(0);
+        }
+        control.set_phase(JobPhase::Working);
+        self.progress(control, true);
+
+        let mut outcome = Ok(());
+        for tree in &trees {
+            outcome = carrier.carry_tree(tree, &dest_dir).await;
+            if outcome.is_err() {
+                break;
+            }
+        }
+
+        // Whatever happened, lists showing these folders are out of date.
+        self.folder_changed(dst_location, dest_dir.as_str());
+        if moving {
+            for path in &row.source_paths {
+                if let Ok(path) = rel(path) {
+                    let parent = path.parent().unwrap_or_default();
+                    self.folder_changed(src_location, parent.as_str());
+                    self.forget_listing(src_location, path.as_str());
+                    self.forget_thumbnails(src_location, path.as_str());
+                }
+            }
+        }
+        outcome
+    }
+}
+
+impl Carrier<'_> {
+    fn same_store(&self) -> bool {
+        self.src_location == self.dst_location
+    }
+
+    /// A move inside one location to a free name is one rename, however
+    /// much is below it (SPEC §9.1). Returns whether that settled it.
+    async fn rename_whole(&self, root: &Entry, dest_dir: &RelPath) -> Result<bool> {
+        if !(self.moving && self.same_store() && self.dst.abilities().has(Ability::Rename)) {
+            return Ok(false);
+        }
+        let token = &self.control.token;
+        let target = dest_dir.join(root.name())?;
+        if target == root.path {
+            // Moved to where it is.
+            return Ok(true);
+        }
+        if token.run(self.dst.try_stat(&target)).await?.is_some() {
+            return Ok(false);
+        }
+        match token.run(self.dst.rename(&root.path, &target)).await {
+            Ok(_) => {
+                let db = &self.ops.inner.db;
+                db.move_favourites(self.src_location, root.path.as_str(), target.as_str())
+                    .store_err()?;
+                Ok(true)
+            }
+            // Someone took the name in between: settle it the long way.
+            Err(error) if is_late_clash(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn carry_tree(&self, tree: &Tree, dest_dir: &RelPath) -> Result<()> {
+        let ops = self.ops;
+        let control = self.control;
+        let token = &control.token;
+        let root = &tree.root;
+        let wanted = dest_dir.join(root.name())?;
+        if !root.is_folder() {
+            return self.carry_and_count(root, &wanted).await;
+        }
+
+        // The folder itself. Meeting a folder of the same name is not a
+        // clash: the two merge, and clashes are settled file by file.
+        let skip_all = |why: Option<Error>| -> Result<()> {
+            for entry in tree.files() {
+                control.file_finished(entry.size.unwrap_or(0));
+                if why.is_none() {
+                    control.skipped();
+                }
+            }
+            match why {
+                Some(error) => ops.item_failed(control, &root.path, error),
+                None => Ok(()),
+            }
+        };
+        let mut target_root = wanted.clone();
+        if let Some(existing) = token.run(self.dst.try_stat(&wanted)).await? {
+            if existing.is_folder() && self.same_store() && existing.path == root.path {
+                if self.moving {
+                    return skip_all(None);
+                }
+                // Copied beside itself: a duplicate.
+                match ops
+                    .free_name(&*self.dst, &wanted, true, token, |_| false)
+                    .await?
+                {
+                    Settled::Renamed(path) => target_root = path,
+                    Settled::AlreadyThere(_) => return skip_all(None),
+                }
+            } else if !existing.is_folder() {
+                let choice = ops
+                    .settle_clash(
+                        control,
+                        root,
+                        self.src_location,
+                        &existing,
+                        self.dst_location,
+                    )
+                    .await?;
+                match choice {
+                    ClashChoice::Skip => return skip_all(None),
+                    ClashChoice::Replace => {
+                        return skip_all(Some(
+                            Error::conflict("a file is not replaced by a folder")
+                                .with_reason(Reason::NotAFolder)
+                                .with_path(&wanted),
+                        ));
+                    }
+                    ClashChoice::KeepBoth => {
+                        match ops
+                            .free_name(&*self.dst, &wanted, true, token, |_| false)
+                            .await?
+                        {
+                            Settled::Renamed(path) => target_root = path,
+                            Settled::AlreadyThere(_) => return skip_all(None),
+                        }
+                    }
+                }
+            }
+        }
+        if let Err(error) = token.run(self.dst.create_dir(&target_root)).await {
+            return skip_all(Some(error));
+        }
+
+        // Folders first, in the order the walk gave them: parents before
+        // children. A folder that cannot be made takes what is below it
+        // out of the job, and says so once.
+        let place = |entry: &Entry| -> Result<RelPath> {
+            let tail = entry.path.strip_prefix(&root.path).ok_or_else(|| {
+                Error::internal("a walk returned a path outside its folder").with_path(&entry.path)
+            })?;
+            Ok(target_root.join_path(&tail))
+        };
+        let mut blocked: Vec<RelPath> = Vec::new();
+        for folder in tree.below.iter().filter(|entry| entry.is_folder()) {
+            if blocked.iter().any(|b| folder.path.starts_with(b)) {
+                continue;
+            }
+            if let Err(error) = token.run(self.dst.create_dir(&place(folder)?)).await {
+                ops.item_failed(control, &folder.path, error)?;
+                blocked.push(folder.path.clone());
+            }
+        }
+
+        // Then the files, several at once.
+        let mut work = Vec::new();
+        for entry in tree.below.iter().filter(|entry| !entry.is_folder()) {
+            if blocked.iter().any(|b| entry.path.starts_with(b)) {
+                control.file_finished(entry.size.unwrap_or(0));
+                continue;
+            }
+            work.push((entry.clone(), place(entry)?));
+        }
+        let mut running = stream::iter(work)
+            .map(|(entry, target): (Entry, RelPath)| async move {
+                self.carry_and_count(&entry, &target).await
+            })
+            .buffer_unordered(ops.files_at_once());
+        let mut stopped: Option<Error> = None;
+        while let Some(result) = running.next().await {
+            if let Err(error) = result
+                && stopped.is_none()
+            {
+                // Stop the files in flight too; each cleans up after itself.
+                stopped = Some(error);
+                token.cancel();
+            }
+        }
+        drop(running);
+        if let Some(error) = stopped {
+            return Err(error);
+        }
+
+        // A move takes the emptied folders with it, deepest first. One
+        // that still holds something (a skipped file, a failed one) stays.
+        if self.moving {
+            let folders = tree.below.iter().filter(|entry| entry.is_folder()).rev();
+            for folder in folders.chain(std::iter::once(root)) {
+                match token.run(self.src.delete(&folder.path)).await {
+                    Ok(()) => {}
+                    Err(error) if error.is_not_found() => {}
+                    Err(error) if error.reason() == Some(Reason::FolderNotEmpty) => {}
+                    Err(error) if stops_the_job(&error) => return Err(error),
+                    Err(error) => ops.item_failed(control, &folder.path, error)?,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Carries one file and accounts for it, whatever became of it.
+    async fn carry_and_count(&self, entry: &Entry, target: &RelPath) -> Result<()> {
+        let control = self.control;
+        let size = entry.size.unwrap_or(0);
+        if let Some(error) = uncarriable(entry) {
+            control.file_finished(size);
+            return self.ops.item_failed(control, &entry.path, error);
+        }
+        control.set_current(&entry.path);
+        let outcome = self.carry_file(entry, target).await;
+        match outcome {
+            Ok(Outcome::Carried) => control.handled(),
+            Ok(Outcome::Skipped | Outcome::AlreadyThere) => control.skipped(),
+            Err(error) => {
+                if stops_the_job(&error) {
+                    return Err(error.or_path(&entry.path));
+                }
+                control.file_finished(size);
+                self.ops.progress(control, false);
+                return self.ops.item_failed(control, &entry.path, error);
+            }
+        }
+        control.file_finished(size);
+        self.ops.progress(control, false);
+        Ok(())
+    }
+
+    async fn carry_file(&self, entry: &Entry, wanted: &RelPath) -> Result<Outcome> {
+        let ops = self.ops;
+        let control = self.control;
+        let token = &control.token;
+        let mut source = entry.clone();
+        let mut target = wanted.clone();
+        // Set once this call has written the target itself: writing it
+        // again is then no clash.
+        let mut ours = false;
+        let mut late_clashes = 0;
+        let mut rereads = 0;
+        let mut mended = !self.resumed;
+        loop {
+            token.check()?;
+            let mut replacing = None;
+            let mut found = token.run(self.dst.try_stat(&target)).await?;
+            if found.is_none() && !mended {
+                // The run before this one may have been cut off half-way
+                // through replacing this very file.
+                mended = true;
+                if token
+                    .run(restore_backup(&*self.dst, &target, &self.scratch()))
+                    .await?
+                {
+                    found = token.run(self.dst.try_stat(&target)).await?;
+                }
+            }
+            if let Some(existing) = found {
+                if ours {
+                    replacing = Some(existing);
+                } else if self.same_store() && existing.path == source.path {
+                    if self.moving {
+                        return Ok(Outcome::Skipped);
+                    }
+                    // Copied beside itself: a duplicate.
+                    match self.numbered(&target, &source).await? {
+                        Settled::Renamed(path) => target = path,
+                        Settled::AlreadyThere(_) => return Ok(Outcome::AlreadyThere),
+                    }
+                } else if self.resumed && self.already_copied(&source, &existing) {
+                    self.finish_move(&source, &existing.path).await?;
+                    return Ok(Outcome::AlreadyThere);
+                } else {
+                    let choice = ops
+                        .settle_clash(
+                            control,
+                            &source,
+                            self.src_location,
+                            &existing,
+                            self.dst_location,
+                        )
+                        .await?;
+                    match choice {
+                        ClashChoice::Skip => return Ok(Outcome::Skipped),
+                        ClashChoice::Replace if existing.is_folder() => {
+                            return Err(Error::conflict("a folder is not replaced by a file")
+                                .with_reason(Reason::IsAFolder)
+                                .with_path(&target));
+                        }
+                        ClashChoice::Replace => replacing = Some(existing),
+                        ClashChoice::KeepBoth => match self.numbered(&target, &source).await? {
+                            Settled::Renamed(path) => target = path,
+                            Settled::AlreadyThere(path) => {
+                                // The copy landed before the interruption;
+                                // a move still owes the delete.
+                                self.finish_move(&source, &path).await?;
+                                return Ok(Outcome::AlreadyThere);
+                            }
+                        },
+                    }
+                }
+            }
+
+            let slots = ops
+                .transfer_slots(self.src_location, self.dst_location, token)
+                .await?;
+            let put =
+                if self.moving && self.same_store() && self.dst.abilities().has(Ability::Rename) {
+                    // Inside one location a move is a rename, even onto a name
+                    // that had to be cleared first.
+                    let moved = move_into_place(
+                        &self.dst,
+                        &source.path,
+                        &target,
+                        replacing.is_some(),
+                        false,
+                        &self.scratch(),
+                    )
+                    .await;
+                    match moved {
+                        Ok(_) => return Ok(Outcome::Carried),
+                        Err(error) => Err(error),
+                    }
+                } else {
+                    self.put(&source, &target, replacing.as_ref()).await
+                };
+            drop(slots);
+            match put {
+                Ok(()) => {}
+                Err(error) if is_late_clash(&error) && late_clashes < 3 => {
+                    // Something appeared under the name after we looked.
+                    late_clashes += 1;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
+
+            // SPEC §6.6 step 4: was the source still what we set out to copy?
+            match token.run(self.src.try_stat(&source.path)).await? {
+                Some(now) if !FileStamp::of(&source).matches(&now) => {
+                    if rereads == 0 {
+                        rereads += 1;
+                        source = now;
+                        ours = true;
+                        continue;
+                    }
+                    return Err(
+                        Error::conflict("the file kept changing while it was copied")
+                            .with_path(&source.path),
+                    );
+                }
+                _ => {}
+            }
+            self.finish_move(&source, &target).await?;
+            return Ok(Outcome::Carried);
+        }
+    }
+
+    /// Step 5: a move deletes its source only once the copy is seen, whole,
+    /// at the destination (SPEC §9.2).
+    async fn finish_move(&self, source: &Entry, target: &RelPath) -> Result<()> {
+        if !self.moving {
+            return Ok(());
+        }
+        let token = &self.control.token;
+        let arrived = token.run(self.dst.stat(target)).await?;
+        let whole = arrived.is_file()
+            && match (source.size, arrived.size) {
+                (Some(sent), Some(there)) => sent == there,
+                _ => true,
+            };
+        if !whole {
+            return Err(
+                Error::corrupt("the copy is not what was sent; the original was kept")
+                    .with_reason(Reason::SizeMismatch)
+                    .with_path(target),
+            );
+        }
+        match self.src.delete(&source.path).await {
+            Err(error) if !error.is_not_found() => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Writes the file at `target` and checks it (steps 2 and 3).
+    async fn put(&self, source: &Entry, target: &RelPath, replacing: Option<&Entry>) -> Result<()> {
+        let ops = self.ops;
+        let token = &self.control.token;
+        let abilities = self.dst.abilities();
+        let id = self.scratch();
+
+        if self.same_store() && abilities.has(Ability::Copy) {
+            // The store copies without the bytes leaving it (SPEC §9.1).
+            let written = match replacing {
+                None => Some(token.run(self.dst.copy(&source.path, target)).await?),
+                Some(_) if abilities.has(Ability::Rename) => {
+                    let tmp = sibling(target, &crate::names::temp_name(target.name(), &id))?;
+                    if let Err(error) = token.run(self.dst.copy(&source.path, &tmp)).await {
+                        let _ = delete_quietly(&*self.dst, &tmp).await;
+                        return Err(error);
+                    }
+                    Some(move_into_place(&self.dst, &tmp, target, true, true, &id).await?)
+                }
+                // No rename to swap with: stream it, which replaces whole.
+                Some(_) => None,
+            };
+            if let Some(written) = written {
+                return self
+                    .checked(source, &written, None, replacing.is_none())
+                    .await;
+            }
+        }
+
+        let hashing = abilities.has(Ability::ContentHash) || ops.inner.config.verify_by_reading;
+        let sink = Arc::new(JobSink {
+            ops: ops.clone(),
+            control: Arc::clone(self.control),
+        });
+        let meter = Meter::new(Some(sink), hashing);
+        let body = source_body(&self.src, &source.path, source.size, &meter, token);
+        let mut options = WriteOptions::new();
+        if let Some(size) = source.size {
+            options = options.expect_size(size);
+        }
+        if let Some(modified) = source.modified {
+            options = options.modified(modified);
+        }
+        let written = write_safely(&self.dst, target, body, options, replacing, token, &id).await;
+        let digests = meter.digests();
+        meter.settle();
+        let written = written?;
+        self.checked(source, &written, digests.as_ref(), replacing.is_none())
+            .await?;
+        if ops.inner.config.verify_by_reading
+            && let Some(sent) = &digests
+        {
+            let there = sha256_of(&*self.dst, target, token, None).await?;
+            if there != sent.sha256 {
+                if replacing.is_none() {
+                    let _ = delete_quietly(&*self.dst, target).await;
+                }
+                return Err(
+                    Error::corrupt("read back, the copy differs from what was sent")
+                        .with_path(target),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Step 3. A copy that fails the check is removed when it is ours to
+    /// remove, so nothing wrong is left under a real name.
+    async fn checked(
+        &self,
+        source: &Entry,
+        written: &Entry,
+        sent: Option<&crate::transfer::Digests>,
+        remove_on_failure: bool,
+    ) -> Result<()> {
+        let result = check_written(source, written, sent);
+        if result.is_err() && remove_on_failure {
+            let _ = delete_quietly(&*self.dst, &written.path).await;
+        }
+        result
+    }
+
+    /// The identifier in this job's temporary and backup names. The same
+    /// every time the job runs, so a resumed run writes over what a cut-off
+    /// run left, and finds its backups.
+    fn scratch(&self) -> String {
+        format!("job{}", self.control.id)
+    }
+
+    async fn numbered(&self, target: &RelPath, source: &Entry) -> Result<Settled> {
+        self.ops
+            .free_name(&*self.dst, target, false, &self.control.token, |found| {
+                self.resumed && self.already_copied(source, found)
+            })
+            .await
+    }
+
+    /// SPEC §9.2: "Files already copied in full are skipped by comparing
+    /// size and modified time."
+    ///
+    /// Where the destination keeps the time it is given, the copy carries
+    /// the source's time, and the two are compared within the tolerance of
+    /// SPEC §6.1. Where it cannot (S3), the destination's time is when the
+    /// copy was made, so it must fall inside this job's own lifetime: the
+    /// one place this crate reads two clocks against each other, with five
+    /// minutes of slack.
+    fn already_copied(&self, source: &Entry, existing: &Entry) -> bool {
+        if !(source.is_file() && existing.is_file()) {
+            return false;
+        }
+        let (Some(sent), Some(there)) = (source.size, existing.size) else {
+            return false;
+        };
+        if sent != there {
+            return false;
+        }
+        let Some(there_at) = existing.modified else {
+            return false;
+        };
+        if self.dst.abilities().has(Ability::SetModified) {
+            source.modified.is_some_and(|at| at.same_as(there_at))
+        } else {
+            const SLACK_MS: i64 = 5 * 60 * 1000;
+            there_at >= Timestamp::from_millis(self.started_at - SLACK_MS)
+        }
+    }
+}
