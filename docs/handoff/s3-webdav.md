@@ -99,6 +99,22 @@ command and skips loudly without it.
 - **The test containers now run with `--no-unicode-normalization`.** Recreate them
   (`make stores-up`) if yours predate that.
 
+## What it costs
+
+A small program that links `ferry-store` and constructs the stores, built for macOS arm64 in
+release (`opt-level = "s"`, LTO, stripped). The app's own numbers will differ; the differences
+are the point.
+
+| Features | Size | Crates in `ferry-store`'s tree |
+|---|---|---|
+| none | 0.47 MB | 29 |
+| `webdav` | 2.58 MB | 117 |
+| `s3` | 3.99 MB | 190 |
+| `s3,webdav` | 4.04 MB | 191 |
+
+About 2 MB of either is the shared HTTP and TLS stack (reqwest, hyper, rustls, aws-lc-rs, the
+root list), which Drive needs too. WebDAV adds about 50 kB on top of S3.
+
 ## Requests for other owners
 
 - **`store.rs`:** a `WriteOptions` field for "the source's modified time, as a hint", which a
