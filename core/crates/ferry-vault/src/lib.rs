@@ -21,6 +21,8 @@
 //! Reading arrives in phase 1; writing and creating in phase 3, behind a
 //! round-trip gate with the official apps (ROADMAP §2).
 
-// Named so the dependency graph in ARCHITECTURE §4 is real from the first
-// commit, before there is an API to call.
+pub mod format;
+
+// Named so the dependency graph in ARCHITECTURE §4 is real while the store
+// layer is being written.
 use ferry_store as _;

@@ -13,3 +13,22 @@ workspace = true
 
 [dependencies]
 ferry-store = { path = "../ferry-store" }
+aes.workspace = true
+aes-gcm.workspace = true
+aes-kw.workspace = true
+aes-siv.workspace = true
+ctr.workspace = true
+data-encoding.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+scrypt.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+unicode-normalization.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
