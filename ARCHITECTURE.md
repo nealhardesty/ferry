@@ -356,10 +356,16 @@ SMB is the first technical risk to retire (⚠ V-01).
 
 ### 7.4 S3
 
-OpenDAL's S3 service. Two things Ferry adds on top:
+OpenDAL's S3 service (`opendal-core` and `opendal-service-s3` 0.60, not the `opendal` facade), behind the `s3` cargo feature of `ferry-store`. OpenDAL signs requests, reads listings and errors, and runs multipart uploads. Ferry hands it the HTTP client of §7.8 and adds:
 
-- **Rename** is reported as unsupported by OpenDAL on S3. Ferry implements it as copy then delete.
-- **Pre-signed addresses** for system transfers on iOS (§9.4), so no secret leaves the core.
+- **A tree.** A folder exists while a key lies below it. The checks a file system makes for free are made by asking: a write below a file, a write onto a folder and a listing of a file are refused. A write therefore costs the upload, one listing, one `HEAD` afterwards for the entry, and one `HEAD` per parent folder not checked in the last minute.
+- **Rename**, which OpenDAL reports as unsupported on S3: copy, then delete. For a folder every object is copied before any is deleted, and a failed copy undoes the rest, so the source is never left partial.
+- **Pre-signed addresses** for system transfers on iOS (§9.4), so no secret leaves the core: `S3Store::presign_get` and `presign_put`, computed locally, valid for at most a week, a `PUT` for at most 5 GiB.
+- **The source file's time in user metadata** under rclone's key (SPEC §8.4), through `S3Store::write_with_source_time`, since S3 cannot set an object's own time and the interface's `modified` option is refused by a store that cannot.
+- **Errors by meaning** (§5.1), read from the service's error code, with one extra request when a refused `HEAD` did not say why.
+- **A probe that tries conditional writes**, which vary by service, and declares them only if both a refusal and an acceptance were seen.
+
+Nothing is read from the device's environment: no `~/.aws`, no instance metadata. Proven against rclone's S3 server only; ROADMAP §2 lists the real services still to be tried.
 
 ### 7.5 Google Drive
 
@@ -402,7 +408,11 @@ Written directly against Drive's API. Sync needs file IDs, the change feed, tras
 
 ### 7.6 WebDAV
 
-OpenDAL's WebDAV service, in phase 3. Abilities vary by server, so `probe()` matters most here.
+A client of Ferry's own on `reqwest` and `quick-xml`, behind the `webdav` cargo feature, and not OpenDAL's WebDAV service. What makes WebDAV usable for sync is what a general client leaves out: Digest sign-in, setting a modified time (`X-OC-Mtime`, `PROPPATCH`), `MOVE` and `COPY` that refuse to overwrite, raw properties, and trying things to see what one server does. The protocol is small enough that owning the client costs less than working around one.
+
+Abilities vary by server, so `probe()` matters most here. Declared before a probe: what the protocol gives every server (listing with times and ETags, ranged reads, move, copy, empty folders) and what Ferry's own temporary-name upload gives (a write that appears only when complete, and "only if nothing is there"). Found by the probe: whether a modified time can be set, whether space is reported, whether names differ by case or Unicode form.
+
+Requests that carry a WebDAV verb never follow a redirect. Proven against rclone's WebDAV server only, which offers Basic and not Digest; Digest is tested against the examples in RFC 7616 and RFC 2617 and against a server in the test suite that checks the response. ROADMAP §2 lists the real servers still to be tried.
 
 ### 7.7 The simulated store
 
@@ -421,6 +431,10 @@ As built (`ferry_store::backend::sim`, `ferry_store::testing::conformance`):
 ### 7.8 Certificates
 
 Connections to public services are checked against a root list compiled into the app. A home server with its own certificate is trusted by showing its fingerprint on first connection and pinning it once the user accepts.
+
+`ferry_store::backend::net` is the one place this is set up, for every backend that speaks HTTP: a `reqwest` client on rustls (no OpenSSL), with `webpki-roots` compiled in, any authorities the user added (`TlsOptions::with_extra_root_pem`), or one pinned certificate by SHA-256 fingerprint (`with_pinned`), which is then the only certificate accepted, whatever its name or dates. `fetch_certificate(url)` completes a handshake without trusting anyone, to show the fingerprint before the user decides. A certificate that is not trusted is a permission error and is not retried; every other failure to reach a server is `Unreachable`.
+
+The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` feature selects. It builds C with the platform compiler; that it cross-compiles for iOS and Android inside `make ios-core` and `make android-core` has not been tried with these backends switched on.
 
 ---
 

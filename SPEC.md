@@ -554,10 +554,13 @@ Ferry reaches SMB with its own client and **never through a share mounted by the
 | Settings | Endpoint, region, bucket, prefix, access key, secret key, and path-style or host-style addressing. Path-style is the default. Custom endpoints cover MinIO, Backblaze B2, Wasabi and Cloudflare R2 |
 | Listing | Returns size, ETag and last-modified for every object |
 | Change detection | Size plus ETag. **The ETag is treated as an opaque tag and never as a hash**, since multipart uploads produce ETags that are not hashes |
-| Modified time | Cannot be set. Ferry stores the source file's time in the object's user metadata for other tools to read, and does not rely on it. The key name should match rclone's: ⚠ V-04 |
+| Modified time | Cannot be set: an object's time is when it was uploaded. Ferry stores the source file's time in the object's user metadata for other tools to read, and does not rely on it. The key is rclone's: `mtime` (the header `X-Amz-Meta-Mtime`), holding seconds since 1970 as a decimal with up to nine places and no trailing zeros (`1580608922.468`). rclone reads what Ferry writes and Ferry reads what rclone writes |
+| Conditional writes | "Only if nothing is there" and "only over this version" are used where the service honours them, which the probe finds out by trying. Off until probed |
+| Reads | A range with an end costs one extra request, to learn the object's size first |
+| Errors | A rejected key or signature is a sign-in failure; a refused object or a bucket that is missing or hidden is a permission failure, never "not found"; throttling and a full bucket are quota, the first retried and the second not |
 | Rename | Copy then delete |
-| Uploads | Multipart above 8 MiB, in 8 MiB parts, four at a time. The service's limits are 5 MiB minimum per part and 10,000 parts |
-| Folders | S3 has none. Empty folders are not created and their absence means nothing |
+| Uploads | Multipart above 8 MiB, in 8 MiB parts, four at a time. The service's limits are 5 MiB minimum per part and 10,000 parts. An upload that fails or is abandoned is aborted, so no parts are left to be charged for |
+| Folders | S3 has none. A folder exists while something is below it. Empty folders are not created and their absence means nothing. A folder marker left by another tool (a key ending in `/`) is shown as a folder |
 | Checksums | Optional and absent on many compatible services. Not relied on |
 | Trash | Costs a copy per file; can be switched off per sync (§6.8) |
 
@@ -591,10 +594,16 @@ The client ID lives in the Keychain or Keystore and never in the repository (§2
 
 | Item | Rule |
 |---|---|
-| Settings | Address, user name, password, and an optional trusted certificate for home servers. Covers Nextcloud |
+| Settings | Address, user name, password, and an optional trusted certificate for home servers. Covers Nextcloud. The address is the folder that becomes the location's root; a password inside the address is refused |
+| Sign-in | Basic or Digest, whichever the server asks for; Digest when it offers both. Nothing is sent until the server asks. A bearer token is also accepted. Basic over `http://` sends the password in the clear, and the app warns before saving such a location |
 | Listing | Size and last-modified always; ETag when the server sends one |
 | Change detection | Size plus ETag, or size plus modified time when there is no ETag |
-| Modified time | Not set. Each side's own time is kept in the snapshot, so this is harmless |
+| Modified time | Set where the server allows it, which the probe finds out: the `X-OC-Mtime` header on upload (ownCloud, Nextcloud, rclone), then a `PROPPATCH` of `lastmodified`. The result is always read back, and a server that says yes and does nothing counts as one that cannot. Where it cannot be set, each side's own time is kept in the snapshot, so this is harmless. Times are whole seconds |
+| Uploads | To a temporary name beside the file (`.ferry-tmp-…`), moved into place when complete, so a broken upload never leaves half a file. Temporary files are hidden from listings and removed when an upload fails. Can be switched off for a server whose move is broken |
+| Conditional writes | "Only if nothing is there", through a move that refuses to overwrite. "Only over this version" is not offered: servers exist that ignore `If-Match` and overwrite |
+| Deleting a folder | Only when it is empty. The protocol's own delete would take everything inside |
+| Redirects | Not followed. The error says to use the address the server redirects to |
+| Space | Read from the server's quota properties when it has them |
 | Rename and copy | The protocol's own move and copy |
 
 ### 8.7 Certificates for remote stores
@@ -1731,3 +1740,15 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | For an installed app Google documents the client secret as optional and always returns a refresh token on the first exchange; `access_type=offline` is a web-server setting. A refresh token dies after 7 days while the consent screen is in Testing, after six months unused, or when the account passes 100 live tokens for one client | Google's OAuth documentation |
 | 2026-12-22 | reqwest 0.13 with its `rustls` feature verifies servers through `rustls-platform-verifier`, which on Android must be initialised from Java. The Drive backend does not rely on it: it uses the shared client in `backend::net`, with the root list compiled in (ARCHITECTURE §7.8) | Reading reqwest's features while choosing the HTTP stack |
 | 2026-12-22 | Naming an `[[example]]` in a crate's manifest before its file exists stops Cargo reading the manifest, which breaks the build for every agent in the checkout until the file is written. Write the file first | Thirty seconds of a broken shared tree |
+| 2026-12-22 | rclone stores a file's modified time in S3 user metadata under the key `mtime` (`X-Amz-Meta-Mtime`), as seconds since 1970 in decimal with up to nine places and trailing zeros removed; a missing or unreadable value falls back to `LastModified`. rclone's own S3 server applies the header as the file's time. This settles V-04 | rclone `backend/s3/s3.go` (`metaMtime`) and `ncw/swift` `meta.go` at commit 8c74101; then `rclone lsjson` on an object Ferry wrote, and Ferry reading one `rclone copyto` wrote |
+| 2026-12-22 | OpenDAL 0.60 is published as separate crates. Ferry takes `opendal-core`, `opendal-service-s3`, `opendal-http-transport-reqwest` and `opendal-executor-tokio` (all Apache-2.0, minimum Rust 1.95), not the `opendal` facade, and hands it Ferry's own `reqwest` client so that one TLS setup serves every HTTP backend | Reading the crates; the first build |
+| 2026-12-22 | A `HEAD` that S3 refuses has no body, so a 403 does not say whether the key is wrong or the object is forbidden. Ferry asks a one-key listing, whose refusal carries the code (`SignatureDoesNotMatch`, `InvalidAccessKeyId`) | A wrong secret came back as a permission error on `stat` and a sign-in error on `list` |
+| 2026-12-22 | S3 listings give `LastModified` to the millisecond and `HEAD` gives whole seconds (rclone's server; AWS documents the same shapes). Ferry cuts both to the second so that a listing and a `stat` agree | The conformance suite's check that `stat` and `list` tell one story |
+| 2026-12-22 | OpenDAL treats a read whose range runs past the end of the object as a failure (`reader got too little data`), where S3 itself answers with what there is. Ferry asks the size first for a range with an end | The conformance suite's range checks |
+| 2026-12-22 | rclone's `serve s3` (1.76) honours `If-None-Match: *` and `If-Match` on `PUT` and on completing a multipart upload, answers 500 `InternalError` when two uploads create the same folder at the same moment, and without `--no-unicode-normalization` finds a name under either Unicode form while storing both. The test stores now run with that flag | The probe, the conformance suite, and the server's log (`Dir.Rename error: file does not exist`) |
+| 2026-12-22 | A request abandoned on the client can still complete on the server. A folder rename on S3 that stopped at the first failed copy left objects at the destination; it now waits for every copy before undoing them | The retry layer repeated a rename and found the destination already there |
+| 2026-12-22 | `std::io::Error::source()` returns the source of the error it wraps, not that error. A TLS failure that hyper carries inside an I/O error is found only by also looking at `get_ref()`; without that, an untrusted certificate read as "unreachable" and would have been retried for ever | The certificate test against a private authority |
+| 2026-12-22 | `webpki-roots` (Mozilla's root list) is under CDLA-Permissive-2.0, a data licence. `deny.toml` allows it for that crate alone | `make core-deny` |
+| 2026-12-22 | rclone's `serve webdav` (and anything else built on Go's `x/net/webdav`) answers 423 Locked to a request that touches a folder another request is creating. Ferry makes missing folders one at a time and waits out a 423 on requests that can be sent again | The conformance suite's concurrent writes |
+| 2026-12-22 | rclone's `serve webdav` offers Basic only; ignores `If-Match` and `If-None-Match` on `PUT` and overwrites; refuses `MOVE` and `COPY` onto an existing name with 412 under `Overwrite: F`; takes a modified time from `X-OC-Mtime` on `PUT` and from a `PROPPATCH` of `lastmodified` but refuses one of `getlastmodified`; answers `GET` on a folder with 200 and a web page; and reports no quota over a local folder | `curl` against the test store, then the probe |
+| 2026-12-22 | quick-xml 0.42 delivers `&amp;` and its kin as separate `GeneralRef` events, not inside the text event, and names are `&str` when reading from a string. Ferry collects the raw text of an element and unescapes it once at the end tag | A multistatus parser written from memory of an older version did not compile |
