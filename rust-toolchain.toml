@@ -1,0 +1,11 @@
+# The pinned Rust toolchain. rustup installs it on first use; `make setup`
+# does so explicitly. The minimum the core must build with is lower and is
+# written as rust-version in core/Cargo.toml (see scripts/toolchain.env).
+#
+# Targets for iOS and Android are added by `make setup`, not listed here, so
+# a machine that only builds the core does not download four extra standard
+# libraries.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

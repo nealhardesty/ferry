@@ -1,0 +1,54 @@
+# The Ferry core: one Rust workspace under two native apps.
+#
+# Which crate may depend on which is part of the design (ARCHITECTURE §4)
+# and is checked by core/tests/tests/architecture.rs. The apps link exactly
+# one crate, ferry-ffi.
+
+[workspace]
+resolver = "3"
+members = ["crates/*", "tests"]
+default-members = ["crates/*", "tests"]
+
+[workspace.package]
+version = "0.1.0-alpha.0" # ferry:version (written by make version-sync)
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+repository = "https://github.com/nealhardesty/ferry"
+publish = false
+
+# External dependencies are added here, once, when the code that needs them
+# lands, and inherited by crates with `name.workspace = true`. The chosen
+# parts and their versions are listed in ARCHITECTURE §14. Every addition
+# must pass `make core-deny` (licences) and `make core-audit`.
+[workspace.dependencies]
+
+[workspace.lints.rust]
+# ferry-ffi will need to relax this for the generated UniFFI scaffolding,
+# and only that crate may.
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Library error text never stands alone (SPEC §22.4): no unwrap on a path a
+# user can reach. Tests may.
+unwrap_used = "warn"
+expect_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+# panic stays "unwind": UniFFI turns a panic into an error at the boundary
+# instead of taking the app down.
+
+[profile.dev]
+debug = "line-tables-only"

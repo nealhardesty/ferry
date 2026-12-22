@@ -1,0 +1,21 @@
+[package]
+name = "ferry-ffi"
+description = "The only crate the apps link: owns the runtime and exposes the API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferry-store = { path = "../ferry-store" }
+ferry-db = { path = "../ferry-db" }
+ferry-vault = { path = "../ferry-vault" }
+ferry-engine = { path = "../ferry-engine" }
+ferry-ops = { path = "../ferry-ops" }
+ferry-git = { path = "../ferry-git" }
+ferry-serve = { path = "../ferry-serve" }

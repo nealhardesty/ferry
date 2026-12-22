@@ -1,0 +1,16 @@
+[package]
+name = "ferry-engine"
+description = "Sync planning, snapshots, conflicts, trash, the run journal and triggers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ferry-store = { path = "../ferry-store" }
+ferry-db = { path = "../ferry-db" }
