@@ -74,6 +74,7 @@ webpki-roots = "1.0.12"
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"
+wiremock = "0.6.5"
 
 [workspace.lints.rust]
 # ferry-ffi will need to relax this for the generated UniFFI scaffolding,

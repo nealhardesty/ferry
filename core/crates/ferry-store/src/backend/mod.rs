@@ -7,6 +7,7 @@
 //! | [`device`] | Device folders (ARCHITECTURE §7.1) | 1 |
 //! | `s3` | S3 and compatibles, on OpenDAL; behind the `s3` feature (ARCHITECTURE §7.4) | 1 |
 //! | `net` | Not a store: the HTTP client and TLS setup the HTTP backends share (ARCHITECTURE §7.8) | 1 |
+//! | `drive` | Google Drive, behind the `drive` feature (ARCHITECTURE §7.5) | 1 |
 //!
 //! # Adding a backend
 //!
@@ -30,7 +31,9 @@
 //!    (ARCHITECTURE §13.4).
 
 pub mod device;
-#[cfg(any(feature = "s3", feature = "webdav"))]
+#[cfg(feature = "drive")]
+pub mod drive;
+#[cfg(feature = "net")]
 pub mod net;
 #[cfg(feature = "s3")]
 pub mod s3;

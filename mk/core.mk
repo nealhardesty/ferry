@@ -74,5 +74,5 @@ test-stores: ## Integration tests against those servers
 	$(call pending,1,integration tests against the containers started by stores-up)
 
 .PHONY: test-drive
-test-drive: ## Google Drive tests against a test account, run by hand
-	$(call pending,1,the Google Drive tests (they need a sign-in and are never run by CI))
+test-drive: ## Google Drive tests against a test account, run by hand (see drive-login)
+	@$(SCRIPTS)/drive/test.sh

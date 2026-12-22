@@ -24,6 +24,17 @@ s3 = [
     "dep:opendal-http-transport-reqwest",
     "dep:opendal-service-s3",
 ]
+# Google Drive, on Drive's own API (ARCHITECTURE §7.5). Off by default: a
+# build that does not need it does not pay for it.
+drive = [
+    "net",
+    "dep:data-encoding",
+    "dep:getrandom",
+    "dep:md-5",
+    "dep:serde",
+    "dep:serde_json",
+    "dep:zeroize",
+]
 # WebDAV (ARCHITECTURE §7.6): the backend arrives in the next commit.
 webdav = ["net"]
 # SMB (ARCHITECTURE §7.3). Off by default: it brings in an SMB client and
@@ -33,14 +44,19 @@ smb = ["dep:smb2", "dep:zeroize", "tokio/net"]
 [dependencies]
 async-trait.workspace = true
 bytes.workspace = true
+data-encoding = { workspace = true, optional = true }
 futures-core.workspace = true
 futures-util.workspace = true
+getrandom = { workspace = true, optional = true }
+md-5 = { workspace = true, optional = true }
 opendal-core = { workspace = true, optional = true }
 opendal-executor-tokio = { workspace = true, optional = true }
 opendal-http-transport-reqwest = { workspace = true, optional = true }
 opendal-service-s3 = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 sha2.workspace = true
 smb2 = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
@@ -55,3 +71,9 @@ rustix.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+wiremock.workspace = true
+
+# `make drive-login`: the loopback sign-in for `make test-drive`.
+[[example]]
+name = "drive_login"
+required-features = ["drive"]
