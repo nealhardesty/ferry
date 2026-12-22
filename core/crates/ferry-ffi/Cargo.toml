@@ -36,8 +36,14 @@ bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
 # One switch per network backend of `ferry-store` (ARCHITECTURE §7). The
 # exported API is the same whichever are on: a connection whose backend was
 # not built answers `Unsupported`, code `store.backend.not-built`, and
-# `Core::backends` says which are present. The command-line tool turns on
-# the ones that are finished.
+# `Core::backends` says which are present.
+#
+# The default is every backend the API can open today, because the default
+# is what the apps link (scripts/bindings/apple.sh builds it as it is). A
+# build that must be smaller turns default features off and names the ones
+# it wants. `drive` compiles the Drive backend but nothing opens it until
+# sign-in is exported, so it is not in the default.
+default = ["smb", "s3", "webdav"]
 smb = ["ferry-store/smb"]
 s3 = ["ferry-store/s3"]
 webdav = ["ferry-store/webdav"]

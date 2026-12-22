@@ -16,19 +16,19 @@ path = "src/main.rs"
 workspace = true
 
 [features]
-# Every backend the store crate has. The command-line tool is not short of
-# space the way a phone is, so it builds them all unless told otherwise
-# (ARCHITECTURE §7.8). The API it calls is the same either way.
-default = ["smb", "s3"]
+# The backends, forwarded to the API crate (ARCHITECTURE §7.8). The
+# command-line tool is not short of space the way a phone is, so it builds
+# every one the API can open. The commands are the same whichever are on:
+# `ferry doctor` lists what was built.
+default = ["smb", "s3", "webdav"]
 smb = ["ferry-ffi/smb"]
 s3 = ["ferry-ffi/s3"]
 webdav = ["ferry-ffi/webdav"]
-drive = ["ferry-ffi/drive"]
 
 [dependencies]
 # The one crate of the workspace this tool may use (ARCHITECTURE §4): it is
 # a client of the API, exactly as the apps are.
-ferry-ffi = { path = "../ferry-ffi" }
+ferry-ffi = { path = "../ferry-ffi", default-features = false }
 async-trait = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

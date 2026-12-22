@@ -48,7 +48,7 @@ pub(crate) fn built() -> Vec<BackendInfo> {
         },
         BackendInfo {
             kind: ConnectionKind::WebDav,
-            built: false,
+            built: cfg!(feature = "webdav"),
         },
     ]
 }
@@ -315,13 +315,69 @@ fn open_s3(
     Err(not_built("S3"))
 }
 
-// ---------------------------------------------------- WebDAV and Drive
-//
-// Both backends were still being written in `ferry-store` when this was
-// (docs/handoff/api.md). Their settings are stored and listed; opening one
-// says the backend is not built. Wiring each is the body of one function
-// here, the `built` flag above, and a forwarded feature.
+// ------------------------------------------------------------- WebDAV
 
+/// The address of a location's folder: the connection's address with the
+/// location's path added, each part percent-encoded.
+#[cfg_attr(not(feature = "webdav"), allow(dead_code))]
+fn webdav_url(base: &str, root: &RelPath) -> String {
+    let mut url = base.trim().trim_end_matches('/').to_owned();
+    for part in root.as_str().split('/').filter(|part| !part.is_empty()) {
+        url.push('/');
+        for byte in part.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                url.push(char::from(byte));
+            } else {
+                url.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    url
+}
+
+#[cfg(feature = "webdav")]
+fn open_webdav(
+    webdav: &WebDavSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    use ferry_store::ProbeReport;
+    use ferry_store::backend::net::{CertFingerprint, TlsOptions};
+    use ferry_store::backend::webdav::{WebDavConfig, WebDavStore};
+
+    let mut config = WebDavConfig::new(webdav_url(&webdav.url, root));
+    match (
+        webdav
+            .user
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty()),
+        secret,
+    ) {
+        (Some(user), Some(password)) => config = config.with_password(user, password.as_str()),
+        (Some(_), None) => return Err(secret_missing("WebDAV password")),
+        // A secret with no user is a bearer token (an app password some
+        // servers hand out that way).
+        (None, Some(token)) => config = config.with_bearer(token.as_str()),
+        (None, None) => {}
+    }
+    if let Some(pin) = webdav
+        .pinned_certificate
+        .as_deref()
+        .map(str::trim)
+        .filter(|pin| !pin.is_empty())
+    {
+        config = config.with_tls(TlsOptions::new().with_pinned(CertFingerprint::from_hex(pin)?));
+    }
+    let mut store = WebDavStore::new(config)?;
+    if let Some(abilities) = probed {
+        store = store.with_probed(&ProbeReport::declared(abilities));
+    }
+    Ok(Arc::new(store))
+}
+
+#[cfg(not(feature = "webdav"))]
 fn open_webdav(
     _: &WebDavSettings,
     _: Option<Zeroizing<String>>,
@@ -330,6 +386,16 @@ fn open_webdav(
 ) -> Result<Arc<dyn Store>, FerryError> {
     Err(not_built("WebDAV"))
 }
+
+// ------------------------------------------------------- Google Drive
+//
+// The backend exists in `ferry-store` (ARCHITECTURE §7.5), but opening it
+// needs a signed-in account: the OAuth sign-in, the token refresh and the
+// client ID the app supplies (SPEC §25: never in the repository). Those
+// are the Accounts calls, which are not exported yet (docs/handoff/api.md).
+// A Drive connection's settings are stored and listed; opening one says
+// the backend is not built. Wiring it is the body of this function, the
+// `built` flag above, and the sign-in calls in `accounts.rs`.
 
 fn open_drive(
     _: &DriveSettings,
@@ -367,6 +433,19 @@ mod tests {
         assert!(!is_tailnet_host("100.128.0.1"));
         assert!(!is_tailnet_host("192.168.1.2"));
         assert!(!is_tailnet_host("nas.local"));
+    }
+
+    #[test]
+    fn a_webdav_location_is_its_connections_address_and_its_path() {
+        let root = RelPath::new("My Files/café").unwrap();
+        assert_eq!(
+            webdav_url("https://dav.example/remote.php/dav/ ", &root),
+            "https://dav.example/remote.php/dav/My%20Files/caf%C3%A9"
+        );
+        assert_eq!(
+            webdav_url("https://dav.example/", &RelPath::root()),
+            "https://dav.example"
+        );
     }
 
     #[test]
