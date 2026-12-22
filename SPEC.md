@@ -682,12 +682,12 @@ Format 8, current since 2021 ([architecture](https://docs.cryptomator.org/securi
 | `vault.cryptomator` | A signed settings file: format version, cipher choice, name-shortening threshold |
 | File names | Encrypted with AES-SIV, bound to the parent folder's ID, stored as `.c9r` |
 | Folders | Flattened under `d/`. Each folder's real location is a hash of its encrypted ID |
-| File contents | A 68-byte header, then 32 KiB chunks, each with its own nonce and authentication tag (AES-GCM) |
-| Long names | Replaced by a short hash in a `.c9s` folder that holds the full name |
+| File contents | A header holding the file's own content key (68 bytes with AES-GCM, 88 with AES-CTR and HMAC), then 32 KiB chunks, each with its own nonce and authentication tag (28 bytes more per chunk with AES-GCM, 48 with AES-CTR and HMAC). An empty file is the header alone |
+| Long names | An encrypted name longer than 220 characters, `.c9r` included, is replaced by `<Base64 URL form of its SHA-1>.c9s`, a folder that holds the full name. That is any name over 146 bytes of UTF-8 |
 
 ### 10.2 Why not Cryptomator's own libraries
 
-Cryptomator's Java and Swift libraries are AGPL, and its apps are GPL. Linking any of them would force Ferry under the same licence, and GPL code on the App Store is contested ground. Writing from the specification keeps Ferry's licence a free choice. Three third-party Rust implementations exist; none is audited. [oxcrypt](https://github.com/agucova/oxcrypt) is the most complete and is MPL-licensed. Ferry uses it as a reference and as a second opinion in tests, and does not depend on it.
+Cryptomator's Java and Swift libraries are AGPL, and its apps are GPL. Linking any of them would force Ferry under the same licence, and GPL code on the App Store is contested ground. Writing from the specification keeps Ferry's licence a free choice. Three third-party Rust implementations exist; none is audited. [oxcrypt](https://github.com/agucova/oxcrypt) is the most complete and is MPL-licensed. Ferry does not depend on it and nothing is taken from it. It was meant to be a second opinion in tests; that is not in place, because it is not published on crates.io and the core admits no git dependencies (§27). The second opinion that does run is the official one: Cryptomator's own command-line tool makes the fixture vaults Ferry reads, and reads the vaults Ferry writes (ARCHITECTURE §13.3).
 
 ### 10.3 Unlocking
 
@@ -697,6 +697,20 @@ Cryptomator's Java and Swift libraries are AGPL, and its apps are GPL. Linking a
 4. Verify the token's signature with the two keys joined together. Check the format is 8. Read the cipher choice and the name-shortening threshold.
 5. Refuse anything unrecognised with a clear message: an older format, the newer UVF format, or a vault managed by Cryptomator Hub.
 
+| What is found | Answer |
+|---|---|
+| The password is wrong | `Auth` |
+| No `vault.cryptomator`, and a `masterkey.cryptomator`: a vault older than format 8 | `Unsupported`, with advice to open it once in Cryptomator, which migrates it |
+| A `vault.uvf` | `Unsupported`: the Unified Vault Format (§10.8) |
+| A key reference that is not `masterkeyfile:masterkey.cryptomator` (Cryptomator Hub, or unknown) | `Unsupported`, said before any password is tried |
+| A format other than 8, or an unknown cipher choice, in correctly signed settings | `Unsupported` |
+| Settings signed with other keys, changed after signing, or with no signature algorithm | `Corrupt` |
+| A master key file that is missing or damaged | `Corrupt` |
+| A master key file that asks scrypt for more than 256 MiB of memory | `Unsupported`: a phone cannot be made to spend that on someone else's say-so |
+| None of a vault's files | `NotFound`: the location is not a vault |
+
+The password is normalised to Unicode Form C before use, as the official apps do, so a password typed on another keyboard still unlocks. The settings token accepts HS256, HS384 and HS512 and nothing else.
+
 ### 10.4 Reading and writing
 
 | Task | Rule |
@@ -704,23 +718,29 @@ Cryptomator's Java and Swift libraries are AGPL, and its apps are GPL. Linking a
 | Find a folder | Encrypt its folder ID with AES-SIV, hash with SHA-1, encode in Base32. The first two characters and the remaining thirty give the path under `d/`. The root folder's ID is the empty string |
 | Decrypt a name | Remove `.c9r`, decode Base64 URL form, decrypt with AES-SIV using the parent folder's ID as associated data |
 | Tell files from folders | A `.c9r` entry that is a file is a file. One that is a folder containing `dir.c9r` is a folder, and that file holds its ID. One containing `symlink.c9r` is a link, which Ferry lists but does not follow |
-| Long names | A `.c9s` folder holds the full encrypted name in `name.c9s` and the content in `contents.c9r` or `dir.c9r` |
+| Long names | A `.c9s` folder holds the full encrypted name in `name.c9s` and the content in `contents.c9r`, `dir.c9r` or `symlink.c9r`. The folder's own name must be the hash of what `name.c9s` holds |
+| Names | Stored in Unicode Form C, so either form of a name finds the one entry. Names that differ only in case are different entries. Ferry creates no name longer than 255 bytes, the most any common file system holds, so the official apps can always show what Ferry wrote |
+| What is not the vault's | Anything in a vault folder that is not `<name>.c9r`, `<name>.c9s` or `dirid.c9r` (a `.DS_Store`, a note) is ignored, never listed and never deleted. A folder holding such a file is not empty and cannot be deleted |
+| **An entry that cannot be read** | **The listing fails as `Corrupt`; the entry is never left out.** A name that does not decrypt for the folder it is in (damaged, moved in from another folder, a sync service's conflict copy), a long name without its `name.c9s`, a file too short to hold a header, a damaged folder pointer. An entry left out of a listing looks deleted to a sync, which would then delete the other copy. Browsing can ask for such entries to be skipped instead |
+| **A folder whose contents are missing** | **`Corrupt`, never "an empty folder".** The pointer exists and the place under `d/` it leads to does not. Only where the location underneath cannot hold an empty folder at all is this read as empty |
+| Half-made things | A `.c9r` or `.c9s` folder with no `dir.c9r`, `contents.c9r` or `symlink.c9r` in it is what an interrupted change leaves. It is not listed, and the next write of that name uses it. Every change of several steps is ordered so that stopping at any step leaves the entry whole or invisible |
 | Read content | Decrypt the header to get the file's content key. Decrypt 32 KiB chunks; each is bound to its chunk number and the header's nonce, so chunks cannot be reordered or moved between files |
 | Read a range | Decrypt only the chunks that cover it. This is what makes video seeking and partial reads work |
 | Size of a file | Calculated from the encrypted size; the file is not read |
-| Write a file | New random content key and nonces every time. Written to a temporary name and renamed, like every other write |
-| Create a folder | New random ID. Create its folder under `d/`, write `dir.c9r`, and write the `dirid.c9r` backup file the official apps write |
-| Rename | A file in the same folder: rename the encrypted file. Moved to another folder: the name is re-encrypted for the new parent; content is untouched. A folder: only its pointer is renamed; its ID and contents stay |
-| Delete a folder | Delete its contents under `d/`, then its pointer |
+| Write a file | New random content key and nonces every time, encrypted as it streams; nothing is held whole in memory. The location underneath writes it the way it writes any file, to a temporary name where it must (ARCHITECTURE §6.3) |
+| Create a folder | New random ID. Create its folder under `d/` with the `dirid.c9r` backup file the official apps write, then `dir.c9r`, which is the step that makes the folder exist |
+| Rename | A file in the same folder: rename the encrypted file. Moved to another folder: the name is re-encrypted for the new parent; content is untouched. A folder: only its pointer is renamed; its ID and contents stay, so renaming a folder is one step however much it holds |
+| Copy | Never by copying encrypted bytes. Two files with the same content key could have chunks exchanged between them unnoticed, so a copy inside a vault is a read and a write |
+| Delete a folder | Only when empty. Its folder under `d/` first, then its pointer: the location underneath refuses to remove a folder that something was just written into, which is the one check that cannot be raced |
 
 Both cipher choices are supported for reading and writing: AES-GCM, the default for new vaults, and AES-CTR with HMAC, used by older ones.
 
-A vault inherits the abilities of the location under it, with two changes: it never has a content hash, and its names are limited by the vault format.
+A vault inherits the abilities of the location under it, with these changes. It never has a content hash, a copy inside the store, or a change feed, because all three would speak of encrypted bytes and encrypted paths. It always has empty folders and case-sensitive names, whatever is underneath, because a folder is a pointer file and names that differ in case encrypt to unrelated names. Its names are limited to 255 bytes and by nothing else. A folder's stable ID is its vault folder ID, which survives a rename.
 
 ### 10.5 Keys and locking
 
 - Keys exist only in the core's memory, in buffers that are wiped when released. They never cross to the app.
-- A vault locks after 10 minutes without use by default, when the app locks, and when the user locks it.
+- A vault locks after 10 minutes without use by default, when the app locks, and when the user locks it. Locking drops the keys at once: every later call answers `Locked`, and a read or write under way stops within one 32 KiB chunk. Unlocking again carries on for whoever held the vault.
 - The password can be kept in the Keychain or Keystore behind biometrics. That is off by default.
 - **Unattended sync into or out of a vault needs the vault unlocked.** A per-vault switch, off by default, keeps the password available to background runs without biometrics. The app explains the trade when it is switched on.
 
@@ -734,13 +754,26 @@ Ferry itself leaves nothing decrypted on disk. Thumbnails of vault files are kep
 
 ### 10.7 Phasing
 
-1. **Read (phase 1).** Unlock, list, read and mirror down. Tested against vaults made by the official desktop and mobile apps, including long names and both cipher choices.
+1. **Read (phase 1).** Unlock, list, read and mirror down. Tested against vaults made by the official command-line tool, including long names and both cipher choices. Fixtures from the official desktop and mobile apps are still to be added; they need a person.
 2. **Write (phase 3).** Create, modify, rename and delete inside a vault. The gate is a round trip: Ferry writes, the official app reads, and the reverse (⚠ V-10). During phase 3 testing, every write is read back and compared.
 3. **Create (phase 3).** New vaults from Ferry, in format 8.
+
+The core's code for all three exists and is tested as of phase 1 (ARCHITECTURE §13.3); the phases say when the apps offer each. The half of V-10 a machine can run passes: the official command-line tool, which carries the desktop app's libraries, opens vaults Ferry created with either cipher, lists and reads everything Ferry wrote, changes the vault, and Ferry reads the result (`make vault-official`). The half that needs a person, the desktop, iOS and Android apps doing the same, is open.
 
 ### 10.8 Not in version 1.0
 
 Changing a vault's password, recovery keys, Cryptomator Hub, and the UVF format. UVF was declared final in December 2026; the cipher layer is built so a second format can be added.
+
+### 10.9 What the format does not protect
+
+These are properties of vault format 8, the same in every app that reads it. Ferry states them and does not paper over them.
+
+- **How much, and what shape.** File sizes, the number of files in each folder, the times of changes, and the shape of the tree can be read from the encrypted vault. Names and contents cannot.
+- **A file cut short at a chunk boundary.** Each chunk is sealed with its position, not with the file's length. If whole chunks are removed from the end of an encrypted file, what is left reads as a shorter file. A cut anywhere else, a chunk removed from the middle, chunks reordered, or a chunk from another file, is detected.
+- **Which content belongs to which name.** A file's content is not sealed to its name. Someone who can write to the vault's storage can exchange two encrypted files' contents, or put back an old version of a file, without the key.
+- **Folder pointers.** `dir.c9r` is not encrypted or signed. Someone who can write to the storage can point a folder at another folder's contents. Pointed at nothing, it reads as `Corrupt` (§10.4).
+
+The engine's own rules cover what these leave open for a sync: a first run never deletes, the snapshot is the reference for what changed, and deletions beyond the guard stop the run (§7).
 
 ---
 
@@ -1662,3 +1695,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | The deployment target is iOS 27.0, and a deployment target cannot be newer than the SDK. Xcode 26 can upload to TestFlight but is not expected to build Ferry; `make doctor` warns below Xcode 27. Not yet tested, since no app project exists | Reasoning from D-14; the scaffolding machine has Xcode 26.5 |
 | 2026-12-22 | `minio/minio:latest` could not be resolved on Docker Hub or quay.io from the scaffolding machine. The local S3 test store is rclone's `serve s3` instead, which is a small subset of S3; real providers must be tested too (ROADMAP §2) | `docker manifest inspect` |
 | 2026-12-22 | `cargo-ndk` has no Homebrew formula; `make setup` builds it with cargo. `cargo-deny`, `cargo-audit` and `git-cliff` install from Homebrew in seconds | Running `make setup` |
+| 2026-12-22 | The official Cryptomator tool writes an empty file as a bare header, 68 bytes with AES-GCM, with no chunk after it. It writes a folder's `dirid.c9r` backup as a header and one chunk, even for the root, whose ID is empty (96 bytes). Ferry writes both the same way, and reads an empty file in either form | Looking at vaults made by `cryptomator-cli` 0.7.1 |
+| 2026-12-22 | A shortened name is 32 characters: the SHA-1 in Base64 URL form **with** its `=` padding (28), then `.c9s`. Encrypted names keep their padding too. The threshold of 220 counts the whole stored name, `.c9r` included, so a name of 146 bytes is the longest stored unshortened | A test that assumed 27 + 4 failed against the official fixtures |
+| 2026-12-22 | `cryptomator-cli` (0.7.1) can make a vault but only with AES-GCM; it has no cipher option. Given a vault whose settings say `SIV_CTRMAC`, it reads and writes it correctly. Its `unlock` with `--mounter=org.cryptomator.frontend.webdav.mount.FallbackMounter --loopbackPort=N` serves the unlocked vault over WebDAV on the loopback address without mounting anything or needing macFUSE, which is how the fixtures are made and how `make vault-official` checks Ferry's vaults | Making the fixtures on macOS 27 |
+| 2026-12-22 | oxcrypt is not on crates.io; it exists only as a git repository, with a large dependency tree of its own. A vault it creates keeps its master key at `masterkey/masterkey.cryptomator`, which is not where the format or the official apps put it. `deny.toml` refuses git sources, so it cannot be a test dependency of the core as ARCHITECTURE §13.3 planned | `cargo search`, and reading its repository |
+| 2026-12-22 | `openssl enc -id-aes256-wrap` cannot read from a pipe ("Unstreamable cipher mode"); key wrap needs real files | Writing the fixture script |

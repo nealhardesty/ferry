@@ -744,10 +744,15 @@ They are conveniences, not the measure of compatibility. rclone's S3 server is a
 
 ### 13.3 Vault tests
 
-- Fixture vaults made by the official desktop, iOS and Android apps are checked into `core/fixtures/` with a published test password. They cover both ciphers, long names, deep trees, empty files and files of exactly one chunk.
-- Each fixture is read and compared with its known plain contents.
-- Vaults written by Ferry are read back by a second implementation, the `oxcrypt` crate, used as a test-only dependency.
-- The manual gate before phase 3 ships: the official apps open and modify a vault Ferry wrote, and Ferry reads the result (⚠ V-10).
+- **Published vectors** for every primitive as Ferry uses it: RFC 3394 (key wrap), RFC 7914 (scrypt), RFC 5297 and the 147 Wycheproof AES-SIV vectors (names), RFC 7515 and RFC 4231 (the settings token), NIST SP 800-38A (AES-CTR).
+- **Fixture vaults made by the official Cryptomator command-line tool** are checked into `core/fixtures/vaults/` with a published test password, one per cipher. They cover long names, deep trees, an empty file, files of one byte, one chunk less one, exactly one chunk, one chunk and one, two chunks and several, an empty folder, and names in several scripts. Each has a note saying which tool and version made it and when, and a manifest of sizes and SHA-256 hashes. `core/fixtures/vaults/make-official.sh` makes them (`make vault-fixtures`). The tool has no option for the older cipher, so for that fixture the script re-signs the settings with OpenSSL, never with Ferry, and the official tool then writes every file; the fixture's note says so. Fixtures from the desktop, iOS and Android apps are still to be added by a person.
+- **Each fixture is read and compared** with its manifest: every path, every size as listed and as read, every hash, and ranged reads against slices.
+- **The official tool reads what Ferry writes** (`make vault-official`, ignored without the tool): Ferry creates a vault with each cipher and fills it; the official tool opens it with the password, lists exactly those names in every folder and returns exactly those bytes; it then adds, overwrites and deletes; and Ferry reads the result. This is the half of V-10 a machine can run.
+- **A second implementation written by someone else is not in place.** The plan was the `oxcrypt` crate as a test-only dependency. It is not on crates.io and `deny.toml` refuses git sources (SPEC §27), so using it is a decision for `deny.toml`, not something a test may arrange around.
+- **The store layer passes the store conformance suite** (§7.7) over the simulated store, with both ciphers, over a store without empty folders, and over a store with no abilities but writing. A model test applies random runs of writes, folder creations, deletes and renames to a vault and to a plain store and requires the same answers and the same tree, with no encrypted file left over.
+- **Damage is typed.** A flipped bit anywhere in a header or chunk, swapped or repeated chunks, a chunk or header from another file, a cut inside a chunk, appended bytes, a changed or moved encrypted name, a wrong `name.c9s`, a damaged folder pointer, settings signed with other keys: each is `Corrupt`, and no byte that failed to authenticate is ever returned. A wrong password is `Auth`; another format is `Unsupported`.
+- **Interruptions.** Each multi-step change (create a folder, rename or delete a long name, delete a folder) is run with every one of its inner calls failed in turn; after each, the entry is whole or invisible, and the change can be done again.
+- The manual gate before phase 3 ships: the official desktop, iOS and Android apps open and modify a vault Ferry wrote, and Ferry reads the result (⚠ V-10).
 
 ### 13.4 Tests that cannot run
 
