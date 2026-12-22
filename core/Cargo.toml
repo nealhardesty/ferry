@@ -22,8 +22,11 @@ publish = false
 # parts and their versions are listed in ARCHITECTURE §14. Every addition
 # must pass `make core-deny` (licences) and `make core-audit`.
 [workspace.dependencies]
+# ferry-db (ARCHITECTURE §8): SQLite compiled in, typed records, JSON columns.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.157"
+thiserror = "2.0.21"
 # ferry-store (ARCHITECTURE §6): the interface, layers and device folders.
 async-trait = "0.1.92"
 bytes = "1.12"
