@@ -245,7 +245,7 @@ In code the record is `Entry`. It is built with `Entry::file`, `Entry::folder` a
 | Ability | Device | SMB | S3 | Google Drive | WebDAV |
 |---|---|---|---|---|---|
 | Set modified time | Yes | Yes | No | Yes | Probed |
-| Version tag | No | No | Yes (ETag) | Yes | Usually (ETag) |
+| Version tag | No | No | Yes (ETag) | Yes (head revision) | Usually (ETag) |
 | Content hash without reading | No | No | Sometimes | Yes (MD5) | Rarely |
 | Stable ID | Yes | Yes (⚠ V-17) | No | Yes | No |
 | Rename in one step | Yes | Yes | No: copy then delete | Yes | Yes |
@@ -368,6 +368,37 @@ Written directly against Drive's API. Sync needs file IDs, the change feed, tras
 - Everything is keyed on Drive's file ID. Paths are resolved through a cached tree.
 - Sign-in is the system browser sheet with PKCE and no client secret, using a client ID the user supplies (D-10, ⚠ V-03).
 - Phase 1 lists folders in full. The change feed arrives in phase 3, to make a no-change run nearly free.
+
+**As built.** `ferry_store::backend::drive`, behind the crate's `drive` feature. It speaks Drive v3 over the HTTP client and TLS setup every HTTP backend shares (§7.8), and passes the conformance suite (§7.7) against an in-process fake of Drive's API. What that does and does not prove is at the end of this section.
+
+| Part | What it is |
+|---|---|
+| `DriveConnection` | One account: the HTTP client, the sign-in, the addresses. Built from an `OAuthConfig` (the user's client ID) and a `TokenStore`. Cheap to clone; every location in the account shares one |
+| `DriveStore` | One location: a connection and a root, which is My Drive or a folder ID. `subfolder(path)` makes a store rooted lower down. Implements `Store` |
+| `oauth` | The sign-in for an installed app: `OAuthClient::begin` gives the address to open and the PKCE verifier to keep, `AuthorizationRequest::code_from_redirect` checks the redirect belongs to that request, `Authorizer::complete_sign_in` exchanges the code. Refresh, revoke and sign-out are here too |
+| `TokenStore` | Three methods, `load`, `save`, `clear`, for the refresh token. The apps implement it over the Keychain and Keystore; the core never writes a token anywhere itself. Access tokens stay in memory |
+
+**Paths.** A path is resolved folder by folder with a search by parent and name. Folder IDs are remembered for five minutes by default (`DriveConfig::with_folder_cache`); the last step, the item itself, is always asked of Drive, so a stat never answers from memory. Every listing and walk fills the memory, and the change feed corrects it. A folder renamed by another app inside the five minutes can make the old path answer for that long; a rename or delete through Ferry clears it at once.
+
+**Duplicate names.** Drive lets two items in one folder share a name, and a path can mean only one of them. The choice is the same every time and is made in one function: a folder before a file, before a shortcut, before a Google document; of folders the **oldest created**; of files the newest modified. Folders go by creation and not by modification because a folder's modified time moves whenever something inside it changes, so "newest" would send one path to a different tree from one run to the next. `list` and `walk` return the chosen item for each name; `DriveStore::list_items` returns every item with the others marked, which is what Browse shows and what sync reports (SPEC §8.5). Drive's search by name ignores case, so results are filtered to the exact name here.
+
+**What a path cannot say.** A name containing `/`, or that is `.` or `..`, has no path. Such an item is left out of `list` and `walk` and appears in `list_items`. It still counts when asking whether a folder is empty, so a folder holding only such items is never trashed as empty.
+
+**Listing.** `files.list` with `q` by parent, `fields` cut to what is read, and up to 1,000 items a page. A folder is read to its last page before its first entry is handed out, since which item a name means is not known until then. A page that is empty but carries a next-page token is not the end; every loop follows the token. `walk` goes level by level and asks for up to 50 folders' children in one request (`'a' in parents or 'b' in parents …`); when such a request returns nothing for several folders it asks each folder singly, in case a server does not honour the form.
+
+**Writing.** Up to 5 MB goes in one `multipart/related` request. Anything larger, or of unknown length, opens a resumable session and is sent in pieces of 8 MiB (a multiple of the 256 KiB Drive requires). The bytes are streamed from the source while the request is being sent, so the timeout layer sees progress (§6.4). When a piece fails, the store asks the session how much arrived (`Content-Range: bytes */total`) and carries on from there, keeping only the unconfirmed tail of the body in memory, so even a body that can be read only once survives a dropped connection. After three attempts without progress the write fails as `Unreachable`. A session Drive no longer knows (404 or 410) is a retryable failure, and the retry layer starts the write again when the body can be produced again. The last bytes are held back until the source has ended, so a body shorter or longer than announced never becomes a file (`SizeMismatch`). Drive's MD5 is compared with the MD5 of what was sent. A write to an existing path updates that file by ID and keeps its ID. A new file's MIME type is guessed from its extension so Drive's own apps can preview it. `WriteIfAbsent` and `WriteIfVersion` are not declared: Drive v3 has no conditional request, and a check before the write would be a promise the store cannot keep.
+
+**The rest.** A rename, a move, or both, is one `files.update` (`name`, `addParents`, `removeParents`) and keeps the file ID. `copy` is `files.copy` with the source's modified time sent in the same request, since a copy is otherwise stamped with the time it was made. `delete` sets `trashed`; `files.delete` is not called anywhere in the backend, and the fake counts permanent deletions so every test can assert there were none. The version tag is `headRevisionId`, which changes only with content, and falls back to `version`. The hash is `md5Checksum`. `usage` is `about.storageQuota`, whose `usage` counts Mail and Photos too, since that is what decides whether an upload fits.
+
+**Errors** follow §5.1. A 429, or a 403 whose reason is a rate limit, is `Quota` and retryable, carrying `Retry-After` when Drive sends one; a full Drive or a daily limit is `Quota` and not retryable. A 401 makes the connection fetch a new access token and send the request once more; a refresh token Google refuses is `Auth`, which the app answers by asking for sign-in again. Not reaching Google, or its sign-in service, is `Unreachable` and never `Auth`. 5xx is `Unreachable`. No error text carries a token, a session address or a request address.
+
+**The change feed** is implemented behind `changes(cursor)` and declared, though the engine does not use it before phase 3. A cursor is Drive's page token. Each changed item is placed by walking its parents up to the location's root, so changes elsewhere in the account are dropped, and each touched path is then resolved again, so the answer is always what the path means now: an entry, or removed. Two limits: an item deleted permanently that this store never saw is skipped, because Drive then reports only its ID; and a folder renamed elsewhere is reported as the folder's two paths, not as every path below it. A token Drive refuses comes back as `reset`, which tells the engine to scan in full.
+
+**System uploads on iOS (§9.4).** `DriveStore::open_upload` creates a resumable session for a path and returns its address, which the app hands to a background `URLSession`; the address is the permission, and needs no token. `upload_status` asks afterwards whether the file arrived.
+
+**Sign-in details.** The scope is `https://www.googleapis.com/auth/drive`. The redirect on iOS is the client ID reversed, `com.googleusercontent.apps.<id>:/oauth2redirect`, with one slash. `Redirect::Loopback` is the form for a Desktop-type client, which is the only type Google lets redirect to `127.0.0.1`: `make drive-login` uses it, and it is the fallback of SPEC §8.5. A client secret is sent only when one was configured. The scopes granted are read from the answer, because Google's consent page lets the user untick Drive; a sign-in without Drive is refused and nothing is stored.
+
+**What is proven, and what is not.** The tests (`make drive-test`) run the backend against a fake Drive written from Google's documentation, and against scripted answers in the documented shapes. They prove the client against this project's reading of the API. Nothing here has yet met Google: `make test-drive` is written and has never been run with an account, and no sign-in has been completed on a phone. ⚠ V-03
 
 ### 7.6 WebDAV
 
