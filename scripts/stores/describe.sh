@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Prints where the test stores started by `make stores-up` are listening.
+# The same values are exported as FERRY_TEST_* by scripts/stores/env.sh for
+# the integration tests.
+set -euo pipefail
+
+cat <<'EOF'
+
+Test stores are up (loopback only, throwaway credentials):
+
+  S3      http://127.0.0.1:19000   bucket ferry-test   key ferry   secret ferry-test-secret   path-style
+  WebDAV  http://127.0.0.1:18080   user ferry          password ferry-test-secret
+  SMB     127.0.0.1:11445          share ferry         user ferry  password ferry-test-secret
+
+  eval "$(scripts/stores/env.sh)"   exports these as FERRY_TEST_* variables
+  make stores-down                  stops them and deletes their data
+EOF

@@ -1,0 +1,78 @@
+# The Rust core and the command-line tool (core/).
+
+##@ Core
+
+.PHONY: core-build
+core-build: ## Builds the workspace for this machine
+	$(call say,Building the core ($(CONFIG)))
+	@$(CARGO) build $(CARGO_MANIFEST) --workspace --all-targets --locked $(CARGO_PROFILE_FLAG)
+
+.PHONY: core-test
+core-test: ## Unit and property tests
+	$(call say,Testing the core)
+	@$(CARGO) test $(CARGO_MANIFEST) --workspace --locked $(CARGO_PROFILE_FLAG)
+
+.PHONY: core-lint
+core-lint: ## Format check and Clippy with warnings as errors
+	$(call say,Checking Rust formatting)
+	@$(CARGO) fmt $(CARGO_MANIFEST) --all -- --check
+	$(call say,Running Clippy)
+	@$(CARGO) clippy $(CARGO_MANIFEST) --workspace --all-targets --locked -- -D warnings
+
+.PHONY: core-fmt
+core-fmt:
+	@$(CARGO) fmt $(CARGO_MANIFEST) --all
+
+.PHONY: core-deny
+core-deny: ## Licence check of every dependency
+	$(call say,Checking dependency licences and bans and sources)
+	@cd $(CORE) && $(CARGO) deny --locked --config $(ROOT)/deny.toml check bans licenses sources
+
+.PHONY: core-audit
+core-audit: ## Known-vulnerability check
+	$(call say,Checking dependencies for known vulnerabilities)
+	@cd $(CORE) && $(CARGO) audit --deny warnings
+
+.PHONY: core-bench
+core-bench: ## Planner benchmarks against the performance targets
+	$(call pending,1,the planner benchmarks (SPEC §23 gives the targets))
+
+.PHONY: core-doc
+core-doc: ## Builds the API documentation
+	$(call say,Building API documentation)
+	@RUSTDOCFLAGS="-D warnings" $(CARGO) doc $(CARGO_MANIFEST) --workspace --no-deps --locked
+	@echo "Open $(CORE)/target/doc/ferry_ffi/index.html"
+
+.PHONY: cli-build
+cli-build: ## Builds the command-line tool
+	$(call say,Building the ferry command-line tool ($(CONFIG)))
+	@$(CARGO) build $(CARGO_MANIFEST) -p ferry-cli --locked $(CARGO_PROFILE_FLAG)
+	@echo "Built $(CORE)/target/$(CONFIG)/ferry"
+
+.PHONY: cli-install
+cli-install: ## Installs the command-line tool on this machine
+	@$(CARGO) install --path $(CORE)/crates/ferry-cli --locked
+
+.PHONY: test-scenarios
+test-scenarios: ## The long randomised sync run, reproducible with SEED
+	$(call pending,1,the randomised sync scenarios (the nine promises in SPEC §7))
+
+STORES_COMPOSE := docker compose -p ferry-stores -f $(SCRIPTS)/stores/compose.yml
+
+.PHONY: stores-up
+stores-up: ## Starts local S3, SMB and WebDAV servers in containers
+	$(call say,Starting test stores)
+	@$(STORES_COMPOSE) up -d --wait
+	@$(SCRIPTS)/stores/describe.sh
+
+.PHONY: stores-down
+stores-down: ## Stops the test stores and deletes their data
+	@$(STORES_COMPOSE) down --volumes --remove-orphans
+
+.PHONY: test-stores
+test-stores: ## Integration tests against those servers
+	$(call pending,1,integration tests against the containers started by stores-up)
+
+.PHONY: test-drive
+test-drive: ## Google Drive tests against a test account, run by hand
+	$(call pending,1,the Google Drive tests (they need a sign-in and are never run by CI))
