@@ -3,8 +3,8 @@
 # toolchains and restoring caches (ARCHITECTURE §12.3).
 #
 # Jobs for parts of the tree that do not exist yet do not run. The `plan` job
-# asks `make ci-plan` what exists; the iOS job switches on the day
-# apple/Ferry.xcodeproj appears and the Android job the day
+# asks `make ci-plan` what exists; the iOS job runs because apple/project.yml
+# exists, and the Android job switches on the day
 # android/settings.gradle.kts does. Nothing here needs editing for that.
 name: CI
 
@@ -31,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ios: ${{ steps.plan.outputs.ios }}
+      ios_xcode: ${{ steps.plan.outputs.ios_xcode }}
       android: ${{ steps.plan.outputs.android }}
     steps:
       - uses: actions/checkout@v7
@@ -75,16 +76,42 @@ jobs:
     name: iOS
     needs: plan
     if: needs.plan.outputs.ios == 'true'
-    # Pin the runner image and the Xcode version when the project lands in
-    # phase 2: the deployment target is iOS 27.0 (SPEC §27).
-    runs-on: macos-latest
+    # The deployment target is iOS 27.0, so the build needs Xcode 27 and an
+    # iOS 27 simulator (SPEC §27). `xcode-27` is the GitHub-hosted image that
+    # carries them (actions/runner-images, images/macos/xcode-27-arm64-Readme.md);
+    # `macos-latest` is macOS 26 with Xcode 26 and cannot build Ferry. The
+    # Xcode version itself is pinned in scripts/toolchain.env (IOS_CI_XCODE).
+    runs-on: xcode-27
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count (SPEC §24.2).
+          fetch-depth: 0
+      - name: Select Xcode ${{ needs.plan.outputs.ios_xcode }}
+        env:
+          XCODE_VERSION: ${{ needs.plan.outputs.ios_xcode }}
+        run: |
+          app="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ ! -d "$app" ]; then
+            echo "::error::This runner image has no Xcode ${XCODE_VERSION}. Ferry's deployment target is iOS 27.0 and needs Xcode 27 (SPEC §27). Installed: $(echo /Applications/Xcode*.app)"
+            exit 1
+          fi
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
       - run: make setup
       - run: make ios-build ios-test ios-lint
+      - name: The device slice links too
+        run: make ios-build DEVICE=generic
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-results
+          path: apple/build/test.xcresult
+          if-no-files-found: ignore
 
   android:
     name: Android

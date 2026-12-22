@@ -1,0 +1,9 @@
+# Runner labels actionlint does not know yet.
+#
+# `xcode-27` is GitHub's hosted image with Xcode 27 (actions/runner-images,
+# images/macos/xcode-27-arm64-Readme.md). The iOS jobs need it: Ferry's
+# deployment target is iOS 27.0 (SPEC §27). Remove the entry once actionlint
+# lists the label itself.
+self-hosted-runner:
+  labels:
+    - xcode-27
