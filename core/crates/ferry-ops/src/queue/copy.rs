@@ -286,31 +286,98 @@ impl Carrier<'_> {
         // Folders first, in the order the walk gave them: parents before
         // children. A folder that cannot be made takes what is below it
         // out of the job, and says so once.
-        let place = |entry: &Entry| -> Result<RelPath> {
-            let tail = entry.path.strip_prefix(&root.path).ok_or_else(|| {
+        //
+        // `moved` says where each source folder lands. It starts with the
+        // root and gains a line whenever "keep both" gives a folder a
+        // numbered name because a file had its own.
+        let mut moved: Vec<(RelPath, RelPath)> = vec![(root.path.clone(), target_root.clone())];
+        let place = |moved: &[(RelPath, RelPath)], entry: &Entry| -> Result<RelPath> {
+            let outside = || {
                 Error::internal("a walk returned a path outside its folder").with_path(&entry.path)
-            })?;
-            Ok(target_root.join_path(&tail))
+            };
+            let (from, to) = moved
+                .iter()
+                .filter(|(from, _)| entry.path.starts_with(from))
+                .max_by_key(|(from, _)| from.depth())
+                .ok_or_else(outside)?;
+            let tail = entry.path.strip_prefix(from).ok_or_else(outside)?;
+            Ok(to.join_path(&tail))
         };
-        let mut blocked: Vec<RelPath> = Vec::new();
+        // Folders left out, and whether that was the user's rule (skip)
+        // and so nothing to report.
+        let mut blocked: Vec<(RelPath, bool)> = Vec::new();
         for folder in tree.below.iter().filter(|entry| entry.is_folder()) {
-            if blocked.iter().any(|b| folder.path.starts_with(b)) {
+            if blocked.iter().any(|(b, _)| folder.path.starts_with(b)) {
                 continue;
             }
-            if let Err(error) = token.run(self.dst.create_dir(&place(folder)?)).await {
+            let target = place(&moved, folder)?;
+            let Err(error) = token.run(self.dst.create_dir(&target)).await else {
+                continue;
+            };
+            // A file with the folder's name is a clash like any other, and
+            // is settled by the same rule as at the top of the tree.
+            let in_the_way = match token.run(self.dst.try_stat(&target)).await {
+                Ok(Some(existing)) if !existing.is_folder() => Some(existing),
+                _ => None,
+            };
+            let Some(existing) = in_the_way else {
                 ops.item_failed(control, &folder.path, error)?;
-                blocked.push(folder.path.clone());
+                blocked.push((folder.path.clone(), false));
+                continue;
+            };
+            let choice = ops
+                .settle_clash(
+                    control,
+                    folder,
+                    self.src_location,
+                    &existing,
+                    self.dst_location,
+                )
+                .await?;
+            let numbered = match choice {
+                ClashChoice::Skip => None,
+                ClashChoice::Replace => {
+                    let refused = Error::conflict("a file is not replaced by a folder")
+                        .with_reason(Reason::NotAFolder)
+                        .with_path(&target);
+                    ops.item_failed(control, &folder.path, refused)?;
+                    blocked.push((folder.path.clone(), false));
+                    continue;
+                }
+                ClashChoice::KeepBoth => {
+                    match ops
+                        .free_name(&*self.dst, &target, true, token, |_| false)
+                        .await?
+                    {
+                        Settled::Renamed(path) => Some(path),
+                        Settled::AlreadyThere(_) => None,
+                    }
+                }
+            };
+            let Some(numbered) = numbered else {
+                blocked.push((folder.path.clone(), true));
+                continue;
+            };
+            match token.run(self.dst.create_dir(&numbered)).await {
+                Ok(()) => moved.push((folder.path.clone(), numbered)),
+                Err(error) => {
+                    ops.item_failed(control, &folder.path, error)?;
+                    blocked.push((folder.path.clone(), false));
+                }
             }
         }
 
         // Then the files, several at once.
         let mut work = Vec::new();
         for entry in tree.below.iter().filter(|entry| !entry.is_folder()) {
-            if blocked.iter().any(|b| entry.path.starts_with(b)) {
+            if let Some((_, quietly)) = blocked.iter().find(|(b, _)| entry.path.starts_with(b)) {
                 control.file_finished(entry.size.unwrap_or(0));
+                if *quietly {
+                    control.skipped();
+                }
                 continue;
             }
-            work.push((entry.clone(), place(entry)?));
+            work.push((entry.clone(), place(&moved, entry)?));
         }
         let mut running = stream::iter(work)
             .map(|(entry, target): (Entry, RelPath)| async move {

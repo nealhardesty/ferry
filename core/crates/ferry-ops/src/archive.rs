@@ -1160,15 +1160,16 @@ impl Ops {
                     control.file_finished(entry.size);
                 }
                 let error = refused.unwrap_or_else(|| Problem::UnsafeName.error());
-                self.item_failed(
-                    control,
-                    &reported,
-                    Error::new(
-                        error.kind(),
-                        format!("{}: {}", error.message(), entry.shown),
-                    )
-                    .with_reason(error.reason().unwrap_or(Reason::InvalidPath)),
-                )?;
+                // Say which entry: its name as written may be no path at all.
+                let named = Error::new(
+                    error.kind(),
+                    format!("{}: {}", error.message(), entry.shown),
+                );
+                let named = match error.reason() {
+                    Some(reason) => named.with_reason(reason),
+                    None => named,
+                };
+                self.item_failed(control, &reported, named)?;
                 continue;
             };
             if entry.is_dir {
