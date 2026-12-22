@@ -134,8 +134,8 @@ impl fmt::Display for Ability {
 /// can hold.
 ///
 /// A backend returns what it *believes* from
-/// [`Store::abilities`](crate::Store::abilities); [`Store::probe`]
-/// (crate::Store::probe) returns what was *observed* on this server or
+/// [`Store::abilities`](crate::Store::abilities); [`Store::probe`](crate::Store::probe)
+/// returns what was *observed* on this server or
 /// volume. The observed set is what Ferry stores with the location.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Abilities {

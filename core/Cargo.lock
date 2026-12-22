@@ -506,6 +506,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "proptest",
+ "rustix",
  "sha2",
  "tempfile",
  "tokio",

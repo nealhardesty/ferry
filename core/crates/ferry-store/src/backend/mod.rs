@@ -3,6 +3,7 @@
 //! | Module | Store | Phase |
 //! |---|---|---|
 //! | [`sim`] | The simulated store the tests are built on (ARCHITECTURE §7.7) | 1 |
+//! | [`device`] | Device folders (ARCHITECTURE §7.1) | 1 |
 //!
 //! # Adding a backend
 //!
@@ -25,4 +26,5 @@
 //!    A backend that needs a server skips loudly when it is absent
 //!    (ARCHITECTURE §13.4).
 
+pub mod device;
 pub mod sim;

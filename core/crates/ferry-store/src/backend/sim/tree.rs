@@ -772,6 +772,10 @@ impl Tree {
             return Err(Error::unsupported("a folder cannot be moved into itself").with_path(to));
         }
         let same = self.check_destination(from, to)?;
+        if same && from == to {
+            // Asked to rename something to exactly itself: nothing to do.
+            return Ok(());
+        }
         if same {
             // Only the written form of the name can differ.
             let parent = from.parent().unwrap_or_default();

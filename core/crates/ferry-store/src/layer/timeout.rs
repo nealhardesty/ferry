@@ -27,8 +27,8 @@ use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Usage, WriteOpt
 ///   whenever the store asks for the next chunk, and applies once more
 ///   between the last chunk and the answer.
 ///
-/// A timeout is `Unreachable` with [`Reason::Timeout`]
-/// (crate::Reason::Timeout): retryable, and shown as *waiting*, not
+/// A timeout is `Unreachable` with [`Reason::Timeout`](crate::Reason::Timeout):
+/// retryable, and shown as *waiting*, not
 /// *failed* (ARCHITECTURE §5.1). The request that timed out is dropped,
 /// which cancels it.
 #[derive(Debug)]

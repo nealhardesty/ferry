@@ -16,8 +16,8 @@ use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Usage, WriteOpt
 /// **Ferry never rewrites a name to make it fit** (SPEC §6.5). A write,
 /// `create_dir`, or the destination of a `rename` or `copy` whose path
 /// breaks the store's [`NameRules`] fails as `Unsupported` with
-/// [`Reason::Name`], carrying the exact [`NameViolation`]
-/// (crate::NameViolation) and the path, before anything is sent. The
+/// [`Reason::Name`], carrying the exact [`NameViolation`](crate::NameViolation)
+/// and the path, before anything is sent. The
 /// engine skips the file and reports it once.
 ///
 /// Looking is never refused: a file that already has such a name can be
