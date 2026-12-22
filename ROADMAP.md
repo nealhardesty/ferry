@@ -74,8 +74,8 @@ Then, roughly in this order:
 - [ ] Backend: S3 through OpenDAL. Settles V-04
 - [ ] Backend: SMB, on whichever client the spike chose
 - [ ] Backend: Google Drive, written against Drive's API, listing in full. Needs a Google client ID first (D-10). Settles V-03. `make test-drive` comes to life
-- [ ] `ferry-vault`: unlock, list, read, read a range, both ciphers, long names. Fixture vaults from the official apps in `core/fixtures/`
-- [ ] `ferry-cli`: `sync plan`, `sync run`, `ls`, `connection`, `vault unlock`; secrets from the desktop keyring or environment variables
+- [ ] `ferry-vault`: unlock, list, read, read a range, write, rename, delete and create, both ciphers, long names. Fixture vaults from the official command-line tool in `core/fixtures/`; fixtures from the official apps need a person
+- [ ] `ferry-cli`: `sync plan`, `sync run`, `ls`, `connection`, `vault create`, `vault unlock` and every file command through an unlocked vault; secrets from the desktop keyring or environment variables
 - [ ] `make test-stores` against the containers; `make stores-up` proven on a running Docker
 
 **Each backend must also be proven against a real service**, not only a container:
@@ -131,7 +131,7 @@ This is the phase the product exists for.
 - [ ] Honest status: Waiting with the named condition, Overdue with Run Now, notifications (SPEC §21.4)
 - [ ] The Conflicts inbox with side-by-side versions and a line comparison; the Trash screen; Issues
 - [ ] Drive's change feed, so a no-change run is nearly free
-- [ ] **Vault writing and creating**, behind the round-trip gate with the official apps
+- [x] ~~Vault writing and creating~~ moved forward to phases 1 and 2 at the owner's request (2026-12-22). What stays here is the round trip with the official apps (V-10)
 - [ ] WebDAV as a remote
 - [ ] Tailscale awareness: detection, the mark in Browse, home and away addresses, "Tailscale is off"
 - [ ] App lock: biometrics, passcode fallback, the Ferry PIN
@@ -201,7 +201,7 @@ Open questions to settle: V-14, V-15, V-16.
 | Two-way sync with conflict handling | 1 engine, 3 inbox |
 | Leave folders and files out of a sync, with placeholders | 1 engine, 2 interface |
 | SMB · S3 push and pull · Google Drive | 1 |
-| Cryptomator vaults | 1 read, 3 write |
+| Cryptomator vaults | 1 read, write and create in the core and the command-line tool; 2 in the app |
 | Per-sync trash · preview before a run · command-line build | 1 |
 | iPhone and iPad app · file viewing · text, HTML, Markdown and code editing | 2 |
 | Hidden files · favourites and recents · list and icon views | 2 |
@@ -238,7 +238,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-07** | How often does iOS actually grant the background processing task? | Sets honest expectations for nightly sync | 3 | |
 | **V-08** | What can a Shortcuts-triggered run finish? A background App Intent gets about 30 seconds on iOS 26; the long-running form needs iOS 27 | Shortcuts is the dependable nightly route only if this works | 3 | |
 | **V-09** | Can the Wi-Fi name be read during a background run on each platform? | The named-network condition depends on it | 3 | |
-| **V-10** | Do the official Cryptomator apps open and modify a vault Ferry wrote? | The gate for vault writing | 3 | |
+| **V-10** | Do the official Cryptomator apps open and modify a vault Ferry wrote? | Vault writing ships in phase 2 with the unaudited notice; this confirms it. The command-line half passes (SPEC §10.7); the apps need a person | 2 | |
 | **V-11** | Do file-change notices work on Android shared storage with All Files Access? | On-change sync on Android | 4 | |
 | **V-12** | Are the Rust libraries 16 KB aligned in the final APK? | Required by newer devices | 4 | |
 | **V-13** | Does libgit2 build with HTTPS for both platforms? | First task of the git phase | 5 | |

@@ -755,8 +755,8 @@ Ferry itself leaves nothing decrypted on disk. Thumbnails of vault files are kep
 ### 10.7 Phasing
 
 1. **Read (phase 1).** Unlock, list, read and mirror down. Tested against vaults made by the official command-line tool, including long names and both cipher choices. Fixtures from the official desktop and mobile apps are still to be added; they need a person.
-2. **Write (phase 3).** Create, modify, rename and delete inside a vault. The gate is a round trip: Ferry writes, the official app reads, and the reverse (⚠ V-10). During phase 3 testing, every write is read back and compared.
-3. **Create (phase 3).** New vaults from Ferry, in format 8.
+2. **Write (phases 1 and 2).** Create, modify, rename and delete inside a vault: in the command-line tool in phase 1 and in the iPhone and iPad app in phase 2. Moved forward from phase 3 at the owner's request on 2026-12-22. The check is a round trip: Ferry writes, the official app reads, and the reverse (⚠ V-10). Until a person has run it with the official apps, the vault screens carry the unaudited notice (§10.6) wherever a vault is created or written, and advise keeping a second copy.
+3. **Create (phases 1 and 2).** New vaults from Ferry, in format 8, on the same schedule.
 
 The core's code for all three exists and is tested as of phase 1 (ARCHITECTURE §13.3); the phases say when the apps offer each. The half of V-10 a machine can run passes: the official command-line tool, which carries the desktop app's libraries, opens vaults Ferry created with either cipher, lists and reads everything Ferry wrote, changes the vault, and Ferry reads the result (`make vault-official`). The half that needs a person, the desktop, iOS and Android apps doing the same, is open.
 
