@@ -22,6 +22,17 @@ publish = false
 # parts and their versions are listed in ARCHITECTURE §14. Every addition
 # must pass `make core-deny` (licences) and `make core-audit`.
 [workspace.dependencies]
+# ferry-store (ARCHITECTURE §6): the interface, layers and device folders.
+async-trait = "0.1.92"
+bytes = "1.12"
+futures-core = "0.3.34"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+rustix = { version = "1.1", features = ["fs"] }
+tokio = { version = "1.55", default-features = false }
+unicode-normalization = "0.1.26"
+# Tests only.
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+tempfile = "3.27"
 
 [workspace.lints.rust]
 # ferry-ffi will need to relax this for the generated UniFFI scaffolding,

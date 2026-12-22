@@ -11,4 +11,22 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+# The conformance suite every backend is judged by (ARCHITECTURE §7.7), for
+# other crates' tests: `ferry-store = { ..., features = ["testing"] }` under
+# their dev-dependencies. This crate's own tests always have it.
+testing = []
+
 [dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures-core.workspace = true
+futures-util.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
