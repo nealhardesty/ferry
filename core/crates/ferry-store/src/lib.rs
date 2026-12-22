@@ -18,7 +18,7 @@
 //!
 //! # Using a store
 //!
-//! ```ignore
+//! ```
 //! # async fn demo() -> ferry_store::Result<()> {
 //! use ferry_store::backend::sim::SimStore;
 //! use ferry_store::{RelPath, Store, StoreExt, layer};
@@ -94,6 +94,7 @@ mod walk;
 
 pub mod backend;
 pub mod cancel;
+pub mod layer;
 pub mod probe;
 pub mod testing;
 

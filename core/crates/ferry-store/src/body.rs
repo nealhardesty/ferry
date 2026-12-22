@@ -2,7 +2,7 @@
 
 use std::fmt;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use bytes::{Bytes, BytesMut};
 use futures_core::Stream;
@@ -67,7 +67,9 @@ type Factory = Arc<dyn Fn() -> ByteStream + Send + Sync + 'static>;
 
 enum Source {
     Bytes(Bytes),
-    Once(ByteStream),
+    /// Behind a mutex only so that `Body` is `Sync` and can be borrowed
+    /// across an await; the lock is never contended.
+    Once(Mutex<ByteStream>),
     Restartable(Factory),
 }
 
@@ -110,7 +112,7 @@ impl Body {
         S: Stream<Item = Result<Bytes>> + Send + 'static,
     {
         Self {
-            source: Source::Once(Box::pin(stream)),
+            source: Source::Once(Mutex::new(Box::pin(stream))),
             size: None,
         }
     }
@@ -169,7 +171,7 @@ impl Body {
         match self.source {
             Source::Bytes(bytes) if bytes.is_empty() => Box::pin(stream::empty()),
             Source::Bytes(bytes) => Box::pin(stream::once(async move { Ok(bytes) })),
-            Source::Once(stream) => stream,
+            Source::Once(stream) => stream.into_inner().unwrap_or_else(PoisonError::into_inner),
             Source::Restartable(open) => open(),
         }
     }
@@ -184,7 +186,9 @@ impl Body {
     {
         let size = self.size;
         let source = match self.source {
-            Source::Once(stream) => Source::Once(wrap(stream)),
+            Source::Once(stream) => Source::Once(Mutex::new(wrap(
+                stream.into_inner().unwrap_or_else(PoisonError::into_inner),
+            ))),
             Source::Bytes(bytes) => Source::Restartable(Arc::new(move || {
                 wrap(Body::from_bytes(bytes.clone()).into_stream())
             })),
@@ -310,7 +314,6 @@ where
 }
 
 /// The error for a body that had to be repeated and could not be.
-#[allow(dead_code)]
 pub(crate) fn not_restartable() -> Error {
     Error::unsupported("the write's content can only be produced once")
         .with_reason(Reason::NotRestartable)
