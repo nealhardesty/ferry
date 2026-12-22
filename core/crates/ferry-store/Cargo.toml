@@ -35,8 +35,15 @@ drive = [
     "dep:serde_json",
     "dep:zeroize",
 ]
-# WebDAV (ARCHITECTURE §7.6): the backend arrives in the next commit.
-webdav = ["net"]
+# WebDAV, on a client of its own (ARCHITECTURE §7.6).
+webdav = [
+    "net",
+    "dep:data-encoding",
+    "dep:getrandom",
+    "dep:md-5",
+    "dep:percent-encoding",
+    "dep:quick-xml",
+]
 # SMB (ARCHITECTURE §7.3). Off by default: it brings in an SMB client and
 # its ciphers, which a build that does not need SMB should not pay for.
 smb = ["dep:smb2", "dep:zeroize", "tokio/net"]
@@ -53,6 +60,8 @@ opendal-core = { workspace = true, optional = true }
 opendal-executor-tokio = { workspace = true, optional = true }
 opendal-http-transport-reqwest = { workspace = true, optional = true }
 opendal-service-s3 = { workspace = true, optional = true }
+percent-encoding = { workspace = true, optional = true }
+quick-xml = { workspace = true, optional = true }
 reqwest = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }

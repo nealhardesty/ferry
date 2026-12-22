@@ -37,6 +37,10 @@ services:
       - --addr=:9000
       - --auth-key=ferry,ferry-test-secret
       - --vfs-cache-mode=writes
+      # rclone otherwise finds "é" (one code point) when asked for "é" (two)
+      # but stores both as separate files, which no real S3 service does and
+      # which neither value of the normalisation ability describes.
+      - --no-unicode-normalization
     ports:
       - "127.0.0.1:19000:9000"
     volumes:
@@ -60,6 +64,8 @@ services:
       - --user=ferry
       - --pass=ferry-test-secret
       - --etag-hash=auto
+      # As for S3 above: names are kept and found byte for byte.
+      - --no-unicode-normalization
     ports:
       - "127.0.0.1:18080:8080"
     volumes:

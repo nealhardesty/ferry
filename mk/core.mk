@@ -70,8 +70,9 @@ stores-down: ## Stops the test stores and deletes their data
 	@$(STORES_COMPOSE) down --volumes --remove-orphans
 
 .PHONY: test-stores
-test-stores: ## Integration tests against those servers
-	$(call pending,1,integration tests against the containers started by stores-up)
+test-stores: ## Integration tests against those servers (BACKENDS="s3 webdav" for some)
+	$(call say,Testing the storage backends against the test stores)
+	@$(SCRIPTS)/stores/test.sh $(BACKENDS)
 
 .PHONY: test-drive
 test-drive: ## Google Drive tests against a test account, run by hand (see drive-login)

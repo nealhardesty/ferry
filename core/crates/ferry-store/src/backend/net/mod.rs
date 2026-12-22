@@ -238,9 +238,10 @@ fn not_a_certificate() -> Error {
 pub(crate) enum Redirects {
     /// Follow them, as S3 needs for a bucket in another region. `reqwest`
     /// drops credentials when the host changes.
+    #[cfg_attr(not(any(test, feature = "s3")), allow(dead_code))]
     Follow,
     /// Hand them back. WebDAV verbs must not be replayed somewhere else.
-    #[cfg_attr(not(test), allow(dead_code))] // used by WebDAV, which is next
+    #[cfg_attr(not(any(test, feature = "webdav")), allow(dead_code))]
     Refuse,
 }
 

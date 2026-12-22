@@ -93,6 +93,6 @@ ci-plan: ## Prints which parts of the tree exist, as key=value lines for CI to r
 	@echo "ios_xcode=$(shell . $(SCRIPTS)/toolchain.env && echo $$IOS_CI_XCODE)"
 	@echo "android=$(if $(HAVE_ANDROID),true,false)"
 	@echo "scenarios=$(if $(wildcard $(CORE)/tests/scenarios),true,false)"
-	@echo "stores=$(if $(wildcard $(CORE)/tests/stores),true,false)"
+	@echo "stores=$(if $(wildcard $(addprefix $(CORE)/crates/ferry-store/tests/,s3.rs webdav.rs smb.rs)),true,false)"
 	@echo "version=$(FERRY_VERSION)"
 	@echo "prerelease=$(if $(findstring -,$(FERRY_VERSION)),true,false)"

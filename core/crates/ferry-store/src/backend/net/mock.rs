@@ -39,6 +39,7 @@ impl Recorded {
         self.target.split('?').next().unwrap_or("")
     }
 
+    #[cfg_attr(not(feature = "s3"), allow(dead_code))]
     pub(crate) fn query(&self) -> &str {
         self.target.split_once('?').map_or("", |(_, query)| query)
     }

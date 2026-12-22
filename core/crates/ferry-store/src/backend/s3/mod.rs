@@ -822,24 +822,24 @@ impl S3Store {
         // stream borrows nothing.
         let mut copies = stream::iter(pairs.clone().into_iter().map(|(old, new)| {
             let (store, at) = (self.clone(), from.clone());
-            async move { store.copy_object(&old, &new, &at).await.map(|()| new) }
+            async move { store.copy_object(&old, &new, &at).await }
         }))
         .buffer_unordered(RENAME_CONCURRENCY);
-        let mut copied = Vec::new();
+        // Every copy is waited for, even after one has failed: a request
+        // abandoned here may still complete on the service, and would
+        // leave an object at the destination that nothing knows about.
         let mut failure = None;
         while let Some(result) = copies.next().await {
-            match result {
-                Ok(new) => copied.push(new),
-                Err(error) => {
-                    failure = Some(error);
-                    break;
-                }
+            if let Err(error) = result {
+                failure.get_or_insert(error);
             }
         }
         drop(copies);
         if let Some(error) = failure {
-            for key in copied {
-                let _ = self.core.op.delete(&key).await;
+            // Undo: the source is whole, so the destination is removed
+            // entirely. Deleting a key that was never copied is harmless.
+            for (_, new) in &pairs {
+                let _ = self.core.op.delete(new).await;
             }
             return Err(error);
         }
