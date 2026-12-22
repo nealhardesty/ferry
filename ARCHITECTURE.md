@@ -247,9 +247,9 @@ In code the record is `Entry`. It is built with `Entry::file`, `Entry::folder` a
 | Set modified time | Yes | Yes | No | Yes | Probed |
 | Version tag | No | No | Yes (ETag) | Yes (head revision) | Usually (ETag) |
 | Content hash without reading | No | No | Sometimes | Yes (MD5) | Rarely |
-| Stable ID | Yes | Yes (⚠ V-17) | No | Yes | No |
+| Stable ID | Yes | Probed (⚠ V-17) | No | Yes | No |
 | Rename in one step | Yes | Yes | No: copy then delete | Yes | Yes |
-| Copy inside the store | Yes | Later | Yes | Yes | Yes |
+| Copy inside the store | Yes | Probed | Yes | Yes | Yes |
 | Change feed | While Ferry runs | Later | No | Yes | No |
 | Empty folders | Yes | Yes | No | Yes | Yes |
 | Case-sensitive names | Probed | Probed | Yes | Yes, and allows duplicates | Probed |
@@ -313,7 +313,7 @@ Library facts in this section were checked against each project's documentation 
 |---|---|---|
 | Device folders | Rust standard library, with native calls for picked folders | 1 |
 | iCloud Drive | A Swift backend in the app | 2 |
-| SMB | [`smb2`](https://github.com/vdavid/smb2) 0.44 first, [`smb`](https://docs.rs/crate/smb/latest) 0.13 as fallback | 1 |
+| SMB | [`smb2`](https://github.com/vdavid/smb2) 0.44 (§7.3 says why not [`smb`](https://docs.rs/crate/smb/latest)) | 1 |
 | S3 and compatibles | [OpenDAL](https://opendal.apache.org/docs/rust/opendal/services/index.html) 0.60 | 1 |
 | Google Drive | A direct client for Drive's own API | 1 |
 | WebDAV | OpenDAL 0.60 | 3 |
@@ -347,12 +347,49 @@ This is the pattern for any future store that only the platform can reach. Photo
 
 ### 7.3 SMB
 
-SMB is the first technical risk to retire (⚠ V-01).
+The [`smb2`](https://github.com/vdavid/smb2) crate (0.44), behind the `smb` cargo feature of `ferry-store`. Pure Rust, no unsafe code, SMB 2.0.2 to 3.1.1 and nothing older.
 
-- The established libraries are awkward: libsmbclient is GPL, and libsmb2 is LGPL, which complicates App Store builds. The two pure-Rust clients avoid that. Both are young; neither claims iOS or Android support.
-- `smb2` supports signing, encryption and automatic reconnection and is used by a Mac file manager; its author says it is largely AI-written.
-- The phase 1 spike runs both against the home NAS from a phone, locally and over Tailscale, before anything is built on either. libsmb2 is the last resort, behind the same interface.
-- Discovery is not this crate's job. Bonjour browsing goes through the platform's own API on each platform (§9.3). On iOS a Rust mDNS library would need a multicast entitlement that Apple grants case by case.
+**The spike.** libsmbclient is GPL and libsmb2 is LGPL, which complicates App Store builds, so the two pure-Rust clients were tried first. Both were run through the same harness on 2026-12-22 against Samba 4.23 in a container, and cross-compiled:
+
+| | `smb2` 0.44.0 | `smb` 0.13.0 |
+|---|---|---|
+| Licence, minimum Rust | MIT or Apache-2.0, 1.90 | MIT, 1.93 |
+| Crates it brings (its own lock file) | 75 | 293 |
+| `cargo deny` with Ferry's rules | Passes | Passes |
+| `cargo audit` | Clean | **Fails**: RUSTSEC-2023-0071 (`rsa`, through `sspi`), and an unmaintained crate |
+| Builds for `aarch64-apple-ios` and `-ios-sim`; checks for `aarch64-linux-android` | Yes | Yes |
+| Signs in at SMB 3.1.1, signed, AES-GCM encrypted | Yes | Yes |
+| A wrong password | Reported as a failed sign-in | Reported as "message not signed": cannot be told from a broken server |
+| Guest | With no account and as `Guest` | Only as a user named `GUEST` |
+| Listing a server's shares | Yes | **Fails against Samba** (the server refuses its RPC bind) |
+| After the connection drops | Dials again; in-flight calls fail cleanly | **Stays dead**; a new client must be built |
+| Index number and volume serial | Yes | Yes |
+| List, stat, ranged read, write, rename, delete, set time, attributes | Yes | Yes |
+
+**Decision: `smb2`.** `smb` fails `make core-audit` by itself, cannot list shares on the most common server, and leaves reconnection and telling a wrong password apart to the caller. It is not kept as a fallback: a second client that cannot pass the audit is not one Ferry could ship. libsmb2 was not needed and is not linked. `smb2` is young and its author says it is largely AI-written; what Ferry relies on is therefore held by tests against a real server rather than by trust.
+
+**What the spike did not do** is run on a phone, against the NAS, or over Tailscale: it had Samba on the loopback address and a cross-compiler. That is what remains of ⚠ V-01, and [`docs/handoff/smb.md`](docs/handoff/smb.md) has the checklist.
+
+As built (`ferry_store::backend::smb`):
+
+- **One connection per store, shared by its clones**, carrying many requests at once. A location's listings, reads and writes interleave on it; the concurrency limit of §6.4 decides how many.
+- **Signing is always on for an account**; the library refuses a server that will not sign. **Encryption has three settings** (SPEC §8.3): when offered (the default, which tries an encrypted session first and falls back to a signed one only when the server cannot encrypt), required, and only when the server demands it. The session reports which it got, and the probe notes it.
+- **A guest session is never mistaken for an account.** Many servers answer a failed sign-in with a guest session. The library refuses that, and Ferry reports `Auth`, so a mistyped user name cannot quietly show the guest's view. A guest who is refused a share is also `Auth`, so the app asks for credentials. Guest sessions are unsigned and unencrypted: the protocol gives them no key.
+- **No retries here; the retry layer does that** (§6.4). A call that meets a dead connection fails as `Unreachable` and marks it; the next call dials again, the home address first and then the away one (SPEC §8.8), starting with whichever answered last time. Callers queued behind a dial that failed are given its answer rather than each waiting out a timeout.
+- **Timeouts suit the link.** Connecting allows 10 seconds, and each request 30 without an answer; an address inside a tailnet (100.64.0.0/10, `fd7a:115c:a1e0::/48`, or a `.ts.net` name) gets 20 and 60. The library probes a quiet server and gives a request up to six times its allowance while the probes are answered, so a NAS that is slow under a large write is not cut off; a server that answers nothing is given up at the allowance.
+- **Names are refused, not mapped.** The library would write `?` as a private-use character, as macOS does. Ferry never rewrites a name (SPEC §6.5), so a name SMB cannot carry is refused before it reaches the library, with the rule it breaks. A name a Mac did write that way is listed exactly as stored.
+- **Stable IDs** are the volume serial and the file's index number, in hexadecimal. A server that reports no index number gives entries with no ID. The probe decides whether the location has them.
+- **A write is not atomic** (the engine uses a temporary name, SPEC §6.6). Missing folders are made first; the modified time is set on the open handle before it closes, so no second request can miss; "only if absent" is the server's own exclusive create.
+- **A read is ranged requests of 1 MB, four in flight**, so a seek costs one request and memory does not grow with the file. The handle is given back with the last piece rather than when the caller drops the stream.
+- **A file deleted while open is only marked.** It goes when its last handle closes, and until then its folder is "not empty". Ferry counts its own closes and waits for them before a change, and deleting a folder waits up to five seconds for files that are only on their way out.
+- **Copy is done by the server**, after the destination has been claimed with an exclusive create, and carries the source's time.
+- **Hidden and read-only flags** are read into every entry and set with `SmbStore::set_flags`. A name beginning with a dot is hidden whatever the flag says (SPEC §17.4).
+- **`list_shares`** lists a server's disk shares, without the administrative ones.
+- **Not built:** change notices (SPEC §8.3, later), DFS referrals (off), Kerberos, compression (off) and multichannel.
+
+The tests need a server: `make test-smb` runs them against the Samba containers or, given `FERRY_TEST_SMB_*`, against a NAS. They cover the conformance suite (on a share, through the layers, on a server held to SMB 2.1, and on a read-only share), each failure by kind, guest access, the three encryption settings, stable IDs across rename and reconnection, a connection that is cut or goes quiet, and a transfer cut in the middle.
+
+Discovery is not this crate's job. Bonjour browsing goes through the platform's own API on each platform (§9.3). On iOS a Rust mDNS library would need a multicast entitlement that Apple grants case by case.
 
 ### 7.4 S3
 
@@ -914,7 +951,7 @@ The chosen parts. Versions were checked on 2026-12-22. A dependency is added to 
 | Bindings | UniFFI 0.33 | MPL-2.0 |
 | Async runtime | Tokio | MIT |
 | S3, WebDAV and more | Apache OpenDAL 0.60 | Apache-2.0 |
-| SMB | `smb2` 0.44, with `smb` 0.13 as fallback | MIT or Apache-2.0 |
+| SMB | `smb2` 0.44 | MIT or Apache-2.0 |
 | Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
 | Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
 | Git | `git2` 0.22 over libgit2 | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
@@ -933,7 +970,8 @@ Nothing in the list is GPL without an exception, so the project can take any lic
 
 | Risk | Mitigation |
 |---|---|
-| Pure-Rust SMB is unproven on phones | Device spike first; a second Rust client; libsmb2 as a last resort, all behind one interface (⚠ V-01) |
+| Pure-Rust SMB is unproven on phones | `smb2` builds for iOS and passes every test against Samba (§7.3); it has still to run on a phone against the NAS (⚠ V-01). The `smb` crate was tried and ruled out, so the fallback is libsmb2, behind the same interface |
+| One young library carries SMB | Everything Ferry needs of it is pinned by tests that run against a real server (`make test-smb`), so an upgrade that changes behaviour fails loudly |
 | libgit2 with TLS is awkward to cross-compile | HTTPS only at first; build spike is the first task of phase 5 (⚠ V-13) |
 | UniFFI changes between releases | Pin the version; keep the boundary small |
 

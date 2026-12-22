@@ -229,7 +229,7 @@ The design was checked against documentation. These points can only be settled b
 
 | | Question | Why it matters | Phase | Settled |
 |---|---|---|---|---|
-| **V-01** | Does `smb2` build and run on iOS and Android, against the home server, on the local network and over Tailscale? Does guest sign-in work? | Neither SMB library reports phone use. This is the first spike | 1 | |
+| **V-01** | Does `smb2` build and run on iOS and Android, against the home server, on the local network and over Tailscale? Does guest sign-in work? | Neither SMB library reports phone use. This is the first spike | 1 | **Partly**, 2026-12-22. Yes: it builds for iOS and the simulator and checks for Android; against Samba in a container it passes the conformance suite and guest sign-in works. Not yet: running on a phone, the home server, Tailscale, an Android build with the NDK. Checklist in `docs/handoff/smb.md` |
 | **V-02** | Does a UniFFI async core with Tokio behave inside an iOS app, and how much memory does it use? | Extensions have small limits; Apple engineers cite 20 MB for a File Provider extension | 1 | |
 | **V-03** | Does Google sign-in work with a user-supplied iOS-type client and a callback scheme set at run time? With an Android-type client and the custom scheme enabled? | One open-source app's guide and Google's own post disagree about the Android step | 1 | |
 | **V-04** | What key does rclone use for modified time in S3 metadata? | Ferry should write the same one | 1 | |
@@ -245,7 +245,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-14** | Is the server reachable over Tailscale on iOS? Does an iPhone answer to a `.local` name? Are the standard ports usable? | Addresses shown on the Sharing screen | 6 | |
 | **V-15** | Do Windows and macOS mount a WebDAV share using Ferry's certificate authority? | The advice given for mounting | 6 | |
 | **V-16** | Can the preview image be pulled from JPEG and HEIC files with a short ranged read, using the chosen library? | Remote thumbnails | 6 | |
-| **V-17** | Is an SMB file's index number plus the volume serial number a stable ID on the servers Ferry meets? | Rename detection and exclusions that follow a rename on SMB | 1 | |
+| **V-17** | Is an SMB file's index number plus the volume serial number a stable ID on the servers Ferry meets? | Rename detection and exclusions that follow a rename on SMB | 1 | **Partly**, 2026-12-22. On Samba, yes: it holds across rename, move, overwrite, reconnection and a second client, and IDs are reused after a delete (SPEC §27). Not yet read from the home server or any other |
 | **V-18** | Are dotfiles listed inside picked folders owned by other apps on iOS? | Show Hidden Files outside Ferry's own storage | 2 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.

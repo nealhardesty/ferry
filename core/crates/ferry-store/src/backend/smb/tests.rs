@@ -641,7 +641,7 @@ fn settings_have_the_defaults_the_specification_gives() {
 #[test]
 fn a_password_is_never_printed() {
     let secret = "correct horse battery staple";
-    let credentials = SmbCredentials::account_in("HOME", "neal", secret);
+    let credentials = SmbCredentials::account_in("HOME", "alice", secret);
     let config = SmbConfig::new("nas", "media").with_credentials(credentials.clone());
     let store = SmbStore::new(config.clone());
     for text in [
@@ -653,11 +653,11 @@ fn a_password_is_never_printed() {
         assert!(!text.contains(secret), "{text}");
         assert!(!text.contains("horse"), "{text}");
         assert!(
-            text.contains("neal"),
+            text.contains("alice"),
             "the user name is not a secret: {text}"
         );
     }
-    assert_eq!(credentials.parts(), ("neal", secret, "HOME"));
+    assert_eq!(credentials.parts(), ("alice", secret, "HOME"));
     assert_eq!(SmbCredentials::Guest.parts(), ("Guest", "", ""));
     assert_eq!(SmbCredentials::Anonymous.parts(), ("", "", ""));
     assert!(SmbCredentials::Guest.is_guest() && SmbCredentials::Anonymous.is_guest());

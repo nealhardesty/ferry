@@ -201,7 +201,7 @@ pub fn is_tailnet_host(host: &str) -> bool {
 ///
 /// let config = SmbConfig::new("nas.local", "media")
 ///     .with_away_host("nas.tailnet-name.ts.net")
-///     .with_credentials(SmbCredentials::account("neal", "…"));
+///     .with_credentials(SmbCredentials::account("alice", "…"));
 /// assert_eq!(config.addresses().len(), 2);
 /// assert!(config.addresses()[1].is_tailnet());
 /// assert!(!format!("{config:?}").contains('…'));

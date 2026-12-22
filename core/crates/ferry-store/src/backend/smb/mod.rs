@@ -9,7 +9,7 @@
 //!
 //! let config = SmbConfig::new("nas.local", "media")
 //!     .with_away_host("nas.example.ts.net")
-//!     .with_credentials(SmbCredentials::account("neal", "secret"));
+//!     .with_credentials(SmbCredentials::account("alice", "secret"));
 //! // What does this server offer?
 //! let shares = ferry_store::backend::smb::list_shares(&config).await?;
 //! // Sign in, then find out what this share can really do.
