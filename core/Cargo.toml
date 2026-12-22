@@ -73,6 +73,11 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs
 webpki-roots = "1.0.12"
 percent-encoding = "2.3.2"
 quick-xml = { version = "0.42.0", default-features = false }
+# ferry-ops (SPEC §9.1): zip archives. The `zip` crate (MIT) reads and writes
+# the container; only DEFLATE is switched on, through flate2's pure-Rust
+# backend, so nothing here links C and no other codec comes along.
+zip = { version = "9.2", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"
