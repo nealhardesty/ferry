@@ -1,0 +1,9 @@
+{
+  "version": 999,
+  "scryptSalt": "k99tmSTV5aE=",
+  "scryptCostParam": 32768,
+  "scryptBlockSize": 8,
+  "primaryMasterKey": "YnYN0Oh0J7TC0sEe8JLPFIxAVhRKP4f8JN46cLwByLg/ZTRMLFuexw==",
+  "hmacMasterKey": "tkLl5mLnwb38KB4WO2rr506BQbSID5zV3u66TvtyozfHrElpASIz+w==",
+  "versionMac": "WgslYpoEQ9Bxxiv1tTI0INWMUVvVLfMksqPusWqRsVg="
+}

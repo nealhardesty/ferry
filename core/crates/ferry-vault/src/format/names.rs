@@ -248,7 +248,7 @@ impl<'a> NameCipher<'a> {
         let mut full = BASE64URL.encode(&encrypted);
         full.push_str(EXT_REGULAR);
         let threshold = usize::try_from(shortening_threshold).unwrap_or(usize::MAX);
-        let shortened = (full.len() > threshold).then(|| shorten(&full));
+        let shortened = (full.len() > threshold).then(|| shorten_name(&full));
         Ok(EncryptedName { full, shortened })
     }
 
@@ -278,8 +278,10 @@ impl<'a> NameCipher<'a> {
     }
 }
 
-/// The shortened form of a full encrypted name.
-pub(crate) fn shorten(full: &str) -> String {
+/// The shortened form of a full encrypted name (`.c9r` included):
+/// `base64url(sha1(full)) + ".c9s"`.
+#[must_use]
+pub fn shorten_name(full: &str) -> String {
     let mut short = BASE64URL.encode(&Sha1::digest(full.as_bytes()));
     short.push_str(EXT_SHORTENED);
     short
@@ -529,7 +531,7 @@ mod tests {
         // base64url of 20 bytes is 28 characters, plus ".c9s".
         assert_eq!(short.len(), 32);
         assert!(short.ends_with(".c9s"));
-        assert_eq!(short, shorten(&over.full));
+        assert_eq!(short, shorten_name(&over.full));
         assert_eq!(StoredName::classify(&short), StoredName::Shortened);
         // A lower threshold shortens sooner.
         assert!(

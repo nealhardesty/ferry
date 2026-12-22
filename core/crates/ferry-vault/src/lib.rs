@@ -22,7 +22,7 @@
 //! round-trip gate with the official apps (ROADMAP §2).
 
 pub mod format;
+mod store;
 
-// Named so the dependency graph in ARCHITECTURE §4 is real while the store
-// layer is being written.
-use ferry_store as _;
+pub use format::{CipherCombo, CreateOptions, ScryptParams, VaultConfig};
+pub use store::{MAX_NAME_BYTES, Undecryptable, VaultKind, VaultOptions, VaultStore};

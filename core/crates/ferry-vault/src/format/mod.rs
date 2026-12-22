@@ -40,7 +40,7 @@ pub use masterkey::{
 };
 pub use names::{
     CONTENTS_FILE, DATA_DIR, DIR_FILE, DIR_ID_BACKUP_FILE, DirId, EXT_REGULAR, EXT_SHORTENED,
-    EncryptedName, MAX_DIR_ID_LEN, NAME_FILE, SYMLINK_FILE, StoredName,
+    EncryptedName, MAX_DIR_ID_LEN, NAME_FILE, SYMLINK_FILE, StoredName, shorten_name,
 };
 
 use content::ContentCipher;
@@ -228,6 +228,16 @@ impl VaultCryptor {
     /// `Random` when the system's generator fails.
     pub fn encrypt_content(&self, cleartext: &[u8]) -> FormatResult<Vec<u8>> {
         ContentCipher::new(&self.keys, self.combo()).encrypt(cleartext)
+    }
+
+    /// Encrypts a folder's ID for the `dirid.c9r` backup kept inside that
+    /// folder's storage (SPEC §10.4, "Create a folder").
+    ///
+    /// # Errors
+    ///
+    /// `Random` when the system's generator fails.
+    pub fn encrypt_dir_id_backup(&self, dir_id: &DirId) -> FormatResult<Vec<u8>> {
+        ContentCipher::new(&self.keys, self.combo()).encrypt_dir_id_backup(dir_id.as_bytes())
     }
 
     /// Checks and decrypts a whole file held in memory.

@@ -22,9 +22,11 @@
 //! ordinary cause, a download that stops early, by comparing the bytes
 //! received with the size the inner store reported.
 //!
-//! The official apps write a file with no content as a header followed by
-//! one chunk holding zero bytes, and read a bare header as empty too
-//! (SPEC §27). Both are read here; the first is written.
+//! **Files with no content.** The official apps write an empty file as a
+//! bare header, and write the root folder's `dirid.c9r` (whose content,
+//! the root's ID, is the empty string) as a header followed by one chunk
+//! holding zero bytes. Both are read as empty. Ferry writes each the way
+//! the official apps do (SPEC §27).
 
 use std::fmt;
 
@@ -122,9 +124,7 @@ impl CipherCombo {
     /// crate writes it. `None` when it would not fit in 64 bits.
     #[must_use]
     pub fn ciphertext_size(self, cleartext_size: u64) -> Option<u64> {
-        let clear_chunk = CLEARTEXT_CHUNK_LEN as u64;
-        // An empty file still has one chunk, holding nothing.
-        let chunks = cleartext_size.div_ceil(clear_chunk).max(1);
+        let chunks = cleartext_size.div_ceil(CLEARTEXT_CHUNK_LEN as u64);
         chunks
             .checked_mul(self.chunk_overhead() as u64)?
             .checked_add(cleartext_size)?
@@ -495,6 +495,15 @@ impl<'a> ContentCipher<'a> {
         Ok(out)
     }
 
+    /// Encrypts a folder ID for its `dirid.c9r` backup: like a file, but
+    /// with one chunk even when the ID is the root's empty string, which
+    /// is how the official apps write it.
+    pub(crate) fn encrypt_dir_id_backup(&self, dir_id: &[u8]) -> FormatResult<Vec<u8>> {
+        let (file, mut out) = self.new_file()?;
+        out.extend_from_slice(&file.encrypt_chunk(0, dir_id)?);
+        Ok(out)
+    }
+
     /// Checks and decrypts a whole file held in memory.
     pub(crate) fn decrypt(&self, ciphertext: &[u8]) -> FormatResult<Vec<u8>> {
         let header_len = self.combo.header_len();
@@ -649,14 +658,15 @@ impl Encryptor {
         Ok(())
     }
 
-    /// Ends the input and appends the last chunk. A file with no content
-    /// gets one chunk holding nothing, as the official apps write it.
+    /// Ends the input and appends the last, shorter chunk if there is
+    /// one. A file with no content gets no chunk at all: it is a bare
+    /// header, as the official apps write it.
     ///
     /// # Errors
     ///
     /// `Random` when the system's generator fails.
     pub fn finish(mut self, out: &mut Vec<u8>) -> FormatResult<()> {
-        if self.pending.is_empty() && self.next_chunk > 0 {
+        if self.pending.is_empty() {
             return Ok(());
         }
         let chunk = Zeroizing::new(std::mem::take(&mut *self.pending));

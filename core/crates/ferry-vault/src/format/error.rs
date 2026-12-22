@@ -61,6 +61,12 @@ impl FormatError {
         Self::new(FormatErrorKind::Corrupt, what)
     }
 
+    /// A `Corrupt` failure found by the store layer, which sees the files
+    /// the format layer only describes.
+    pub(crate) fn corrupt_public(what: &'static str) -> Self {
+        Self::corrupt(what)
+    }
+
     pub(crate) fn unsupported(what: impl Into<Cow<'static, str>>) -> Self {
         Self::new(FormatErrorKind::Unsupported, what)
     }

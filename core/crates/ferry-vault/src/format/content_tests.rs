@@ -106,16 +106,28 @@ fn every_write_uses_a_new_key_and_new_nonces() {
 }
 
 #[test]
-fn an_empty_file_is_a_header_and_one_empty_chunk_and_a_bare_header_reads_as_empty() {
+fn an_empty_file_is_a_bare_header_and_a_header_with_an_empty_chunk_also_reads_as_empty() {
     let keys = keys();
     for combo in COMBOS {
         let cipher = ContentCipher::new(&keys, combo);
-        let encrypted = cipher.encrypt(b"").unwrap();
-        assert_eq!(encrypted.len(), combo.header_len() + combo.chunk_overhead());
-        assert_eq!(cipher.decrypt(&encrypted).unwrap(), b"");
-        let bare = &encrypted[..combo.header_len()];
-        assert_eq!(combo.cleartext_size(bare.len() as u64).unwrap(), 0);
-        assert_eq!(cipher.decrypt(bare).unwrap(), b"");
+        // As the official apps write an empty file.
+        let bare = cipher.encrypt(b"").unwrap();
+        assert_eq!(bare.len(), combo.header_len());
+        assert_eq!(combo.ciphertext_size(0), Some(combo.header_len() as u64));
+        assert_eq!(cipher.decrypt(&bare).unwrap(), b"");
+        // As they write the root folder's ID backup.
+        let chunked = cipher.encrypt_dir_id_backup(b"").unwrap();
+        assert_eq!(chunked.len(), combo.header_len() + combo.chunk_overhead());
+        assert_eq!(combo.cleartext_size(chunked.len() as u64).unwrap(), 0);
+        assert_eq!(cipher.decrypt(&chunked).unwrap(), b"");
+        // And an ordinary folder's.
+        let id = b"0f1e2d3c-4b5a-4978-8695-a4b3c2d1e0f9";
+        let backup = cipher.encrypt_dir_id_backup(id).unwrap();
+        assert_eq!(
+            backup.len(),
+            combo.header_len() + 36 + combo.chunk_overhead()
+        );
+        assert_eq!(cipher.decrypt(&backup).unwrap(), id);
     }
 }
 
