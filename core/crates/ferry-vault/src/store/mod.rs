@@ -39,6 +39,9 @@
 //!   which hides it first.
 //! * **Entries carry cleartext paths, and errors do too.** An encrypted
 //!   name never reaches the caller.
+//! * **What the format cannot protect is said, not hidden** (SPEC §10.9):
+//!   a file cut short exactly at a chunk boundary reads as a shorter file,
+//!   and a folder pointer is not sealed.
 //! * **Locking drops the keys.** After [`VaultStore::lock`] every call
 //!   answers `Locked`, and transfers in flight stop within one chunk.
 
@@ -1525,12 +1528,12 @@ impl Store for VaultStore {
                 Error::unsupported("the root of a location cannot be renamed").with_path(from),
             );
         }
-        if to != from && to.starts_with(from) {
-            return Err(Error::unsupported("a folder cannot be moved into itself").with_path(to));
-        }
         let (source, found) = self.find(&session, from).await?;
         if from == to {
             return self.entry(&session, to, &found);
+        }
+        if to.starts_with(from) {
+            return Err(Error::unsupported("a folder cannot be moved into itself").with_path(to));
         }
         let payload = match found {
             Found::File { .. } => Payload::File,

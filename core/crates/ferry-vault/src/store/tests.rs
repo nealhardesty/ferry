@@ -1465,7 +1465,7 @@ async fn a_damaged_file_is_corrupt_and_never_yields_an_unverified_byte() {
 
         // Whole chunks cut off the end are the one thing the format cannot
         // see: each chunk is sealed with its position, not with the file's
-        // length. Ferry returns the shorter file; SPEC §10.6 says so.
+        // length. Ferry returns the shorter file; SPEC §10.9 says so.
         edit(&sim, &inner, |b| b.truncate(header + 2 * chunk));
         let (got, error) = read_until_error(&vault, "f").await;
         assert!(error.is_none());
@@ -2368,4 +2368,142 @@ async fn listing_a_large_folder_looks_into_entries_several_at_a_time() {
     assert_eq!(fresh.list_all(&p("many")).await.unwrap().len(), 40);
     let calls = sim.take_log().len();
     assert!(calls <= 2, "listing 40 files took {calls} calls");
+}
+
+// ---- a vault behaves like a plain store, whatever is done to it --------
+
+mod model {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[derive(Clone, Debug)]
+    enum Step {
+        Write(String, usize),
+        Mkdir(String),
+        Delete(String),
+        Rename(String, String),
+        Reopen,
+    }
+
+    /// Few names, so steps collide: short, long, non-ASCII, and one that
+    /// differs from another only in case.
+    fn name() -> impl Strategy<Value = String> {
+        prop_oneof![
+            Just("a".to_owned()),
+            Just("A".to_owned()),
+            Just("b.txt".to_owned()),
+            Just("ü 日本".to_owned()),
+            Just(long_name("x")),
+            Just(long_name("y")),
+        ]
+    }
+
+    fn a_path() -> impl Strategy<Value = String> {
+        proptest::collection::vec(name(), 1..4).prop_map(|parts| parts.join("/"))
+    }
+
+    fn size() -> impl Strategy<Value = usize> {
+        prop_oneof![
+            Just(0usize),
+            1..100usize,
+            Just(32 * 1024),
+            Just(32 * 1024 + 1),
+            0..80_000usize
+        ]
+    }
+
+    fn step() -> impl Strategy<Value = Step> {
+        prop_oneof![
+            4 => (a_path(), size()).prop_map(|(p, n)| Step::Write(p, n)),
+            2 => a_path().prop_map(Step::Mkdir),
+            2 => a_path().prop_map(Step::Delete),
+            3 => (a_path(), a_path()).prop_map(|(a, b)| Step::Rename(a, b)),
+            1 => Just(Step::Reopen),
+        ]
+    }
+
+    async fn apply(store: &dyn Store, step: &Step, seed: usize) -> Option<ErrorKind> {
+        let result = match step {
+            Step::Write(path, len) => {
+                let content = Bytes::from(vec![(seed % 251) as u8; *len]);
+                store.write_bytes(&p(path), content).await.map(|_| ())
+            }
+            Step::Mkdir(path) => store.create_dir(&p(path)).await,
+            Step::Delete(path) => store.delete(&p(path)).await,
+            Step::Rename(from, to) => store.rename(&p(from), &p(to)).await.map(|_| ()),
+            Step::Reopen => Ok(()),
+        };
+        result.err().map(|e| e.kind())
+    }
+
+    async fn contents(store: &dyn Store) -> BTreeMap<String, Option<Bytes>> {
+        let mut found = BTreeMap::new();
+        for entry in store.walk_all(&RelPath::root()).await.unwrap() {
+            let content = if entry.is_file() {
+                let bytes = store.read_all(&entry.path).await.unwrap();
+                assert_eq!(entry.size, Some(bytes.len() as u64), "{}", entry.path);
+                Some(bytes)
+            } else {
+                None
+            };
+            found.insert(entry.path.as_str().to_owned(), content);
+        }
+        found
+    }
+
+    async fn run(combo: CipherCombo, steps: Vec<Step>) -> std::result::Result<(), TestCaseError> {
+        // The plain store the vault is compared with holds names in Form
+        // C too, since that is what a vault does to them.
+        let plain = SimStore::new();
+        let under = SimStore::new();
+        let mut vault = new_vault_over(&under, combo).await;
+        for (i, step) in steps.iter().enumerate() {
+            if matches!(step, Step::Reopen) {
+                vault = reopen(&under, VaultOptions::default()).await;
+            }
+            let expected = apply(&plain, step, i).await;
+            let got = apply(&vault, step, i).await;
+            prop_assert_eq!(got, expected, "step {}: {:?}", i, step);
+        }
+        prop_assert_eq!(contents(&vault).await, contents(&plain).await);
+        // Nothing depended on what this handle remembered.
+        let fresh = reopen(&under, VaultOptions::default()).await;
+        prop_assert_eq!(contents(&fresh).await, contents(&plain).await);
+        // And every file under the vault is accounted for: no node is
+        // left behind by anything that was deleted or renamed away.
+        let files = contents(&plain)
+            .await
+            .values()
+            .filter(|c| c.is_some())
+            .count();
+        let folders = contents(&plain).await.len() - files;
+        let stored = under.files();
+        let content_files = stored
+            .keys()
+            .filter(|k| {
+                k.ends_with(".c9r") && !k.ends_with("/dir.c9r") && !k.ends_with("/dirid.c9r")
+            })
+            .count();
+        let pointers = stored.keys().filter(|k| k.ends_with("/dir.c9r")).count();
+        let backups = stored.keys().filter(|k| k.ends_with("/dirid.c9r")).count();
+        prop_assert_eq!(content_files, files, "encrypted files");
+        prop_assert_eq!(pointers, folders, "folder pointers");
+        prop_assert_eq!(backups, folders + 1, "ID backups, the root's included");
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(96))]
+
+        #[test]
+        fn a_vault_and_a_plain_store_agree_after_any_run_of_changes(
+            steps in proptest::collection::vec(step(), 1..40),
+            gcm in any::<bool>(),
+        ) {
+            let combo = if gcm { CipherCombo::SivGcm } else { CipherCombo::SivCtrMac };
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            runtime.block_on(run(combo, steps))?;
+        }
+    }
 }
