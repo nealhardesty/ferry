@@ -60,6 +60,17 @@ md-5 = "0.11.0"
 # ferry-store's SMB backend (ARCHITECTURE §7.3): a pure-Rust SMB 2/3 client,
 # chosen over the `smb` crate by the phase 1 spike.
 smb2 = "0.44.0"
+# ferry-store's S3 and WebDAV backends (ARCHITECTURE §7.4, §7.6, §7.8).
+# OpenDAL is taken as its parts and not through the `opendal` facade, whose
+# default features bring every layer and register services before `main`.
+# The HTTP client and TLS are reqwest over rustls; no OpenSSL anywhere.
+opendal-core = { version = "0.60.0", default-features = false, features = ["reqsign-rustcrypto"] }
+opendal-executor-tokio = { version = "0.60.0", default-features = false }
+opendal-http-transport-reqwest = { version = "0.60.0", default-features = false }
+opendal-service-s3 = { version = "0.60.0", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["form", "http2", "json", "query", "rustls", "stream"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+webpki-roots = "1.0.12"
 # Tests only.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"

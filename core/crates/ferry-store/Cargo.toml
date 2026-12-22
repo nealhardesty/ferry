@@ -12,6 +12,20 @@ publish.workspace = true
 workspace = true
 
 [features]
+# The HTTP client and TLS setup that S3 and WebDAV share (ARCHITECTURE §7.8).
+# Not a backend: switched on by the two below.
+net = ["dep:reqwest", "dep:rustls", "dep:webpki-roots", "tokio/net"]
+# S3 and compatibles, on Apache OpenDAL (ARCHITECTURE §7.4). Off by default:
+# a build that does not need it does not pay for it.
+s3 = [
+    "net",
+    "dep:opendal-core",
+    "dep:opendal-executor-tokio",
+    "dep:opendal-http-transport-reqwest",
+    "dep:opendal-service-s3",
+]
+# WebDAV (ARCHITECTURE §7.6): the backend arrives in the next commit.
+webdav = ["net"]
 # SMB (ARCHITECTURE §7.3). Off by default: it brings in an SMB client and
 # its ciphers, which a build that does not need SMB should not pay for.
 smb = ["dep:smb2", "dep:zeroize", "tokio/net"]
@@ -21,10 +35,17 @@ async-trait.workspace = true
 bytes.workspace = true
 futures-core.workspace = true
 futures-util.workspace = true
+opendal-core = { workspace = true, optional = true }
+opendal-executor-tokio = { workspace = true, optional = true }
+opendal-http-transport-reqwest = { workspace = true, optional = true }
+opendal-service-s3 = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
 sha2.workspace = true
 smb2 = { workspace = true, optional = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 unicode-normalization.workspace = true
+webpki-roots = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]

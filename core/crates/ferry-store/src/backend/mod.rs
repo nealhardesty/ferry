@@ -5,6 +5,8 @@
 //! | [`sim`] | The simulated store the tests are built on (ARCHITECTURE §7.7) | 1 |
 //! | `smb` | SMB shares, behind the `smb` feature (ARCHITECTURE §7.3) | 1 |
 //! | [`device`] | Device folders (ARCHITECTURE §7.1) | 1 |
+//! | `s3` | S3 and compatibles, on OpenDAL; behind the `s3` feature (ARCHITECTURE §7.4) | 1 |
+//! | `net` | Not a store: the HTTP client and TLS setup the HTTP backends share (ARCHITECTURE §7.8) | 1 |
 //!
 //! # Adding a backend
 //!
@@ -28,6 +30,10 @@
 //!    (ARCHITECTURE §13.4).
 
 pub mod device;
+#[cfg(any(feature = "s3", feature = "webdav"))]
+pub mod net;
+#[cfg(feature = "s3")]
+pub mod s3;
 pub mod sim;
 #[cfg(feature = "smb")]
 pub mod smb;
