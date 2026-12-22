@@ -8,7 +8,7 @@ use crate::body::EntryStream;
 use crate::entry::EntryKind;
 use crate::error::Result;
 use crate::path::RelPath;
-use crate::store::Store;
+use crate::store::{Store, StoreExt};
 
 /// Streams every entry below `dir` by listing folder after folder.
 ///
@@ -71,4 +71,54 @@ struct WalkState {
     store: Arc<dyn Store>,
     current: Option<EntryStream>,
     pending: Vec<RelPath>,
+}
+
+/// Deletes `path` and everything below it, deepest first, one
+/// [`Store::delete`] at a time.
+///
+/// **Not for the engine or the operations queue.** Their recursive deletes
+/// are journalled item by item so that they can be resumed and reported
+/// (ARCHITECTURE §6.1). This is for places with nothing to journal: a
+/// probe's scratch folder, a test's leftovers.
+///
+/// Missing things are skipped, so it is safe to repeat. A failure does not
+/// stop it: everything that can be deleted is, and the first failure is
+/// returned at the end.
+///
+/// # Errors
+///
+/// The first failure other than `NotFound`.
+pub async fn remove_tree(store: &dyn Store, path: &RelPath) -> Result<()> {
+    let ignore_missing = |result: Result<()>| match result {
+        Err(error) if !error.is_not_found() => Err(error),
+        _ => Ok(()),
+    };
+    match store.try_stat(path).await? {
+        None => return Ok(()),
+        Some(entry) if entry.kind != EntryKind::Folder => {
+            return ignore_missing(store.delete(path).await);
+        }
+        Some(_) => {}
+    }
+    let mut below = match store.walk_all(path).await {
+        Ok(below) => below,
+        Err(error) if error.is_not_found() => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    // Deepest first, so every folder is empty by the time it is reached.
+    below.sort_by_key(|entry| std::cmp::Reverse(entry.path.depth()));
+    let mut first_failure = Ok(());
+    for entry in below {
+        let deleted = ignore_missing(store.delete(&entry.path).await);
+        if first_failure.is_ok() {
+            first_failure = deleted;
+        }
+    }
+    if !path.is_root() {
+        let deleted = ignore_missing(store.delete(path).await);
+        if first_failure.is_ok() {
+            first_failure = deleted;
+        }
+    }
+    first_failure
 }

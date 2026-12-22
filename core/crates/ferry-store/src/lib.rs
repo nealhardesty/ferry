@@ -14,7 +14,7 @@
 //! | [`backend`] | One module per backend. Today: [`backend::sim`], the simulated store (ARCHITECTURE §7.7), and [`backend::device`], device folders (ARCHITECTURE §7.1) |
 //! | [`probe`] | A probe that works on any store, by using it (ARCHITECTURE §6.3) |
 //! | [`cancel`] | Cancellation (ARCHITECTURE §4.1) |
-//! | [`testing`] | The conformance suite every backend is judged by. Needs the `testing` feature outside this crate's own tests |
+//! | [`testing`] | The conformance suite every backend is judged by |
 //!
 //! # Using a store
 //!
@@ -92,7 +92,10 @@ mod path;
 mod store;
 mod walk;
 
+pub mod backend;
 pub mod cancel;
+pub mod probe;
+pub mod testing;
 
 pub use async_trait::async_trait;
 pub use bytes::Bytes;
@@ -110,4 +113,4 @@ pub use store::{
     Change, ChangeCursor, ChangePage, Precondition, ProbeCheck, ProbeOutcome, ProbeReport, Store,
     StoreExt, Usage, WriteOptions,
 };
-pub use walk::walk_by_listing;
+pub use walk::{remove_tree, walk_by_listing};

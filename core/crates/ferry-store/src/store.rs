@@ -491,6 +491,9 @@ pub struct ProbeReport {
     pub abilities: Abilities,
     /// The findings, one per ability tested.
     pub checks: Vec<ProbeCheck>,
+    /// Anything else worth showing in Diagnostics, such as name rules the
+    /// probe had to tighten.
+    pub notes: Vec<String>,
 }
 
 impl ProbeReport {
@@ -500,6 +503,7 @@ impl ProbeReport {
         Self {
             abilities,
             checks: Vec::new(),
+            notes: Vec::new(),
         }
     }
 

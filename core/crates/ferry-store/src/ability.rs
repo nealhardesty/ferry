@@ -221,6 +221,37 @@ impl Abilities {
         self
     }
 
+    /// This set with every ability that cannot stand alone switched off
+    /// where the one it rests on is missing:
+    ///
+    /// * [`Ability::SetModified`] needs [`Ability::ModifiedTimes`]: a time
+    ///   that can be set but never seen is no use;
+    /// * [`Ability::WriteIfVersion`] needs [`Ability::VersionTags`];
+    /// * [`Ability::AtomicRename`] needs [`Ability::Rename`].
+    ///
+    /// A backend's declaration must already be coherent; the conformance
+    /// suite checks.
+    #[must_use]
+    pub const fn coherent(mut self) -> Self {
+        if !self.has(Ability::ModifiedTimes) {
+            self.set(Ability::SetModified, false);
+        }
+        if !self.has(Ability::VersionTags) {
+            self.set(Ability::WriteIfVersion, false);
+        }
+        if !self.has(Ability::Rename) {
+            self.set(Ability::AtomicRename, false);
+        }
+        self
+    }
+
+    /// Whether no ability is declared without the one it rests on
+    /// ([`coherent`](Self::coherent)).
+    #[must_use]
+    pub fn is_coherent(&self) -> bool {
+        self.coherent() == *self
+    }
+
     /// The abilities that are on, in [`Ability::ALL`] order.
     pub fn iter(&self) -> impl Iterator<Item = Ability> + '_ {
         Ability::ALL
