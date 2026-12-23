@@ -13,99 +13,110 @@ struct UnlockVaultView: View {
         _model = State(initialValue: UnlockVaultModel(session: session, vaultId: vaultId))
     }
 
+    private static let confirmRow = "vault.unlock.confirm-row"
+
     var body: some View {
         @Bindable var model = model
         NavigationStack {
-            Form {
-                Section {
-                    VStack(spacing: 10) {
-                        Image(systemName: model.stage == .unlocked ? "lock.open.fill" : "lock.fill")
-                            .font(.largeTitle)
-                            .foregroundStyle(.tint)
-                            .contentTransition(.symbolEffect(.replace))
-                            .accessibilityHidden(true)
-                        Text(verbatim: model.name)
-                            .font(.title2.bold())
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("vault.unlock.name")
-                        if let storage = model.storage {
-                            Text("Kept in \(storage.name)")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .listRowBackground(Color.clear)
-                }
-
-                if model.offersKept {
+            ScrollViewReader { scroller in
+                Form {
                     Section {
-                        Button {
-                            Task { await model.unlockWithKept() }
-                        } label: {
-                            Label {
-                                Text("Unlock with \(Text(model.biometry.name))")
-                            } icon: {
-                                Image(systemName: model.biometry.symbol)
+                        VStack(spacing: 10) {
+                            Image(systemName: model.stage == .unlocked ? "lock.open.fill" : "lock.fill")
+                                .font(.largeTitle)
+                                .foregroundStyle(.tint)
+                                .contentTransition(.symbolEffect(.replace))
+                                .accessibilityHidden(true)
+                            Text(verbatim: model.name)
+                                .font(.title2.bold())
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
+                                .accessibilityIdentifier("vault.unlock.name")
+                            if let storage = model.storage {
+                                Text("Kept in \(storage.name)")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
                             }
                         }
-                        .disabled(model.stage != .waiting)
-                        .accessibilityIdentifier("vault.unlock.biometry")
-                        Button("Type the Password Instead") { model.typeInstead() }
-                            .accessibilityIdentifier("vault.unlock.type-instead")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .listRowBackground(Color.clear)
                     }
-                } else {
-                    Section {
-                        SecretField(
-                            title: "Password", text: $model.password, identifier: "vault.unlock.password",
-                            focus: $focused
-                        )
-                        .submitLabel(.go)
-                        .onSubmit { unlock() }
-                        if model.offersKeeping {
-                            Toggle(isOn: $model.keepFromNow) {
-                                Text("Unlock with \(Text(model.biometry.name)) from now on")
-                            }
-                            .accessibilityIdentifier("vault.unlock.keep")
-                        }
-                    } footer: {
-                        if model.refusals >= 3 {
-                            Text(
-                                "The password has been refused \(model.refusals) times. Ferry cannot recover or reset a vault's password; nobody can."
-                            )
-                            .accessibilityIdentifier("vault.unlock.refusals")
-                        }
-                    }
-                }
 
-                if let problem = model.problem {
-                    Section {
-                        ProblemRow(problem: problem)
-                            .accessibilityIdentifier("vault.unlock.problem")
-                    }
-                }
-
-                if !model.offersKept {
-                    Section {
-                        Button {
-                            unlock()
-                        } label: {
-                            HStack {
-                                Spacer()
-                                if model.stage == .unlocking {
-                                    ProgressView().padding(.trailing, 6)
-                                    Text("Unlocking…")
-                                } else {
-                                    Text("Unlock").fontWeight(.semibold)
+                    if model.offersKept {
+                        Section {
+                            Button {
+                                Task { await model.unlockWithKept() }
+                            } label: {
+                                Label {
+                                    Text("Unlock with \(Text(model.biometry.name))")
+                                } icon: {
+                                    Image(systemName: model.biometry.symbol)
                                 }
-                                Spacer()
+                            }
+                            .disabled(model.stage != .waiting)
+                            .accessibilityIdentifier("vault.unlock.biometry")
+                            Button("Type the Password Instead") { model.typeInstead() }
+                                .accessibilityIdentifier("vault.unlock.type-instead")
+                        }
+                    } else {
+                        Section {
+                            SecretField(
+                                title: "Password", text: $model.password, identifier: "vault.unlock.password",
+                                focus: $focused
+                            )
+                            .submitLabel(.go)
+                            .onSubmit { unlock() }
+                            if model.offersKeeping {
+                                Toggle(isOn: $model.keepFromNow) {
+                                    Text("Unlock with \(Text(model.biometry.name)) from now on")
+                                }
+                                .accessibilityIdentifier("vault.unlock.keep")
+                            }
+                        } footer: {
+                            if model.refusals >= 3 {
+                                Text(
+                                    "The password has been refused \(model.refusals) times. Ferry cannot recover or reset a vault's password; nobody can."
+                                )
+                                .accessibilityIdentifier("vault.unlock.refusals")
                             }
                         }
-                        .disabled(!model.canUnlock)
-                        .accessibilityIdentifier("vault.unlock.confirm")
                     }
+
+                    if let problem = model.problem {
+                        Section {
+                            ProblemRow(problem: problem)
+                                .accessibilityIdentifier("vault.unlock.problem")
+                        }
+                    }
+
+                    if !model.offersKept {
+                        Section {
+                            Button {
+                                unlock()
+                            } label: {
+                                HStack {
+                                    Spacer()
+                                    if model.stage == .unlocking {
+                                        ProgressView().padding(.trailing, 6)
+                                        Text("Unlocking…")
+                                    } else {
+                                        Text("Unlock").fontWeight(.semibold)
+                                    }
+                                    Spacer()
+                                }
+                            }
+                            .disabled(!model.canUnlock)
+                            .accessibilityIdentifier("vault.unlock.confirm")
+                            .id(Self.confirmRow)
+                        }
+                    }
+                }
+                // A refusal takes the place Unlock had and pushes it under
+                // the keyboard on a phone: brought back, with the refusal
+                // above it.
+                .onChange(of: model.problem == nil) { _, none in
+                    if !none { withAnimation { scroller.scrollTo(Self.confirmRow, anchor: .bottom) } }
                 }
             }
             .navigationTitle("Unlock Vault")

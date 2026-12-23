@@ -402,8 +402,10 @@ final class FolderModel {
     func importFiles(_ urls: [URL]) async {
         guard !urls.isEmpty else { return }
         await attempt("Could not add the files") {
-            // Queued: the folder hears of it when the job has written here.
-            _ = try await self.core.importFiles(urls, to: self.ref.place)
+            // Queued: the folder hears of it when the job has written
+            // here. One that is done as it comes back already has.
+            let job = try await self.core.importFiles(urls, to: self.ref.place)
+            if job.state == .done { await self.load(.refresh) }
         }
     }
 

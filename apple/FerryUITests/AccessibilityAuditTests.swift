@@ -41,7 +41,7 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(name: "vaults", arguments: ["-FerrySettings", "vaults"], landmark: "vaults.add"),
         Screen(name: "security", arguments: ["-FerrySettings", "security"], landmark: "settings.security.app-lock"),
         Screen(name: "new-vault", arguments: ["-FerrySheet", "create-vault:1"], landmark: "vault.create.name"),
-        Screen(name: "add-location", arguments: ["-FerrySheet", "add-connection"], landmark: "connection.kind.smb"),
+        Screen(name: "add-location", arguments: ["-FerrySheet", "add-connection"], landmark: "connection.kind.folder"),
     ]
 
     func testTheMainScreensPassTheAuditAtTheDefaultTextSize() throws {

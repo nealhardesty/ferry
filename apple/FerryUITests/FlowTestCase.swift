@@ -140,7 +140,7 @@ class FlowTestCase: XCTestCase {
         let window = app.windows.firstMatch
         _ = found.waitForExistence(timeout: 5)
         for _ in 0..<14 {
-            if found.exists, found.isHittable { return found }
+            if found.exists, found.isHittable, !isUnderKeyboard(app, found) { return found }
             let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
             let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
             // Held at the end: a list still coasting takes the next tap as "stop".
@@ -266,6 +266,16 @@ class FlowTestCase: XCTestCase {
     }
 
     /// Browse's list of places, from wherever Browse is: back up its stack.
+    /// Whether the keyboard is drawn over an element. The keyboard is
+    /// another process's window, so an element under it still says it can
+    /// be tapped, and the tap types a letter.
+    func isUnderKeyboard(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
+        let keyboard = app.keyboards.firstMatch
+        guard keyboard.exists else { return false }
+        let keys = keyboard.frame
+        return keys.height > 0 && element.frame.maxY > keys.minY
+    }
+
     /// Waits until the screen has stopped moving: two pictures alike, one
     /// after the other. A sheet still sliding up is audited as clipped
     /// text, and a row pressed while its list is still sliding back is

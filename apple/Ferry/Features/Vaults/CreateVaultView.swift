@@ -165,6 +165,9 @@ struct CreateVaultView: View {
             }
         }
         .disabled(model.stage == .creating)
+        // The form is longer than a phone with its keyboard up: reading
+        // on puts the keyboard away, and Create Vault is not left under it.
+        .scrollDismissesKeyboard(.immediately)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("Cancel") { dismiss() }
