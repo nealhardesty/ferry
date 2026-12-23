@@ -48,7 +48,7 @@ impl From<ferry_store::Error> for FerryError {
             Some(reason) => format!("store.{}.{}", error.kind().code(), reason.code()),
             None => format!("store.{}", error.kind().code()),
         };
-        let mut out = Self::new(kind_of(error.kind()), &code)
+        let mut out = Self::new(kind_of(error.kind()), &crate::codes::stable(code))
             .with_retryable(error.is_retryable())
             .with_message(error.message());
         if let Some(path) = error.path() {
@@ -126,6 +126,37 @@ mod tests {
         assert_eq!(detail.code, "store.conflict.already_exists");
         assert_eq!(detail.path.as_deref(), Some("a/b.txt"));
         assert_eq!(detail.message.as_deref(), Some("taken"));
+    }
+
+    #[test]
+    fn a_certificate_nobody_trusts_has_one_stable_code() {
+        // SPEC §8.7: the app recognises it by code, shows the certificate
+        // and offers to trust it. Whatever kind the backend filed it
+        // under, and through whichever crate it came, the code is one.
+        let from_store: FerryError = ferry_store::Error::permission("not trusted (UnknownIssuer)")
+            .with_reason(ferry_store::Reason::UntrustedCertificate)
+            .with_retryable(false)
+            .into();
+        assert_eq!(from_store.kind(), ErrorKind::Permission);
+        assert_eq!(from_store.detail().code, "store.tls.untrusted");
+        assert!(!from_store.detail().retryable);
+
+        let through_ops: FerryError = ferry_ops::OpsError::from(
+            ferry_store::Error::permission("not trusted")
+                .with_reason(ferry_store::Reason::UntrustedCertificate),
+        )
+        .into();
+        assert_eq!(through_ops.detail().code, "store.tls.untrusted");
+
+        // And it survives being handed back down as a store's error, which
+        // is how a location's store reaches the engine and the queue.
+        let again: FerryError = crate::ops::store_error(&from_store).into();
+        assert_eq!(again.detail().code, "store.tls.untrusted");
+        assert_eq!(again.kind(), ErrorKind::Permission);
+
+        // Any other refusal is not mistaken for it.
+        let plain: FerryError = ferry_store::Error::permission("no").into();
+        assert_eq!(plain.detail().code, "store.permission");
     }
 
     #[test]

@@ -99,6 +99,21 @@ pub struct LocationRecord {
     pub created_ms: i64,
     /// When it last changed, in Unix milliseconds.
     pub updated_ms: i64,
+    /// Not a place of its own: a folder inside another location, made so
+    /// that a sync can have it as a side ([`Core::add_sync_folder`],
+    /// SPEC §6.21). The lists of places leave it out; a sync's side that
+    /// names it is shown as its parent's name and `parent_path`.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub hidden: bool,
+    /// For a hidden location: the location it is a folder of.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub parent_location_id: Option<i64>,
+    /// For a hidden location: the folder's path inside its parent.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub parent_path: Option<String>,
 }
 
 impl From<&ferry_db::Location> for LocationRecord {
@@ -119,6 +134,9 @@ impl From<&ferry_db::Location> for LocationRecord {
             probed_ms: location.probed_at,
             created_ms: location.created_at,
             updated_ms: location.updated_at,
+            hidden: location.hidden,
+            parent_location_id: location.parent_location_id.map(|id| id.0),
+            parent_path: location.parent_path.clone(),
         }
     }
 }
@@ -295,19 +313,159 @@ impl Shared {
                 .with_retryable(false)
                 .with_message("this is the inside of a vault: remove the vault instead"));
         }
-        if !self.db.location_use(location.id)?.deletable() {
+        // A folder of it that is a sync's side holds it too (SPEC §6.21).
+        let folders = self.db.sub_locations(location.id)?;
+        let mut in_use = !self.db.location_use(location.id)?.deletable();
+        for folder in &folders {
+            in_use |= !self.db.location_use(folder.id)?.deletable();
+        }
+        if in_use {
             return Err(FerryError::new(ErrorKind::Conflict, "location.in-use")
                 .with_retryable(false)
                 .with_message("a sync or a vault still uses this location"));
         }
+        // Its unused sync folders go with it, by the database's own rule.
         self.db.delete_location(location.id)?;
-        self.registry.forget_location(id);
-        self.listings.forget_location(id);
-        self.stop_playing(id);
+        for gone in std::iter::once(id).chain(folders.iter().map(|folder| folder.id.0)) {
+            self.registry.forget_location(gone);
+            self.listings.forget_location(gone);
+            self.stop_playing(gone);
+        }
         self.bus.emit(Event::DefinitionsChanged {
             what: Definition::Locations,
         });
         Ok(())
+    }
+}
+
+/// How long a sync folder that no sync uses is left alone: long enough
+/// for the form that made it to be saved.
+const UNUSED_FOLDER_GRACE_MS: i64 = 60 * 60 * 1000;
+
+impl Shared {
+    /// A folder inside a location as a location a sync can have as a
+    /// side (SPEC §6.21): the one there already is, or a new, hidden one.
+    async fn add_sync_folder(
+        &self,
+        location_id: i64,
+        path: &str,
+        create_folder: bool,
+    ) -> Result<LocationRecord, FerryError> {
+        self.ensure_running()?;
+        let mut parent = self.db.location(LocationId(location_id))?;
+        let mut path = rel_path(path)?;
+        // A folder of a folder is a folder of the place they are both in.
+        if let (Some(above), Some(at)) = (parent.parent_location_id, parent.parent_path.clone()) {
+            path = rel_path(&at)?.join_path(&path);
+            parent = self.db.location(above)?;
+        }
+        if path.is_root() {
+            return Ok(LocationRecord::from(&parent));
+        }
+        if let Some(existing) = self
+            .db
+            .sub_locations(parent.id)?
+            .iter()
+            .find(|folder| folder.parent_path.as_deref() == Some(path.as_str()))
+        {
+            return Ok(LocationRecord::from(existing));
+        }
+
+        // The folder is there, or is made, before anything is written.
+        let store = self.store(parent.id.0).await?;
+        match store.stat(&path).await {
+            Ok(found) if found.is_folder() => {}
+            Ok(_) => {
+                return Err(
+                    FerryError::new(ErrorKind::Conflict, "location.path.not-a-folder")
+                        .with_retryable(false)
+                        .with_path(path.as_str())
+                        .with_message("a sync's side is a folder"),
+                );
+            }
+            Err(error) if error.is_not_found() && create_folder => {
+                store.create_dir(&path).await?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+
+        let name = format!("{}/{}", parent.name, path.as_str());
+        let spec = match parent.kind {
+            ferry_db::LocationKind::Device => LocationSpec::device(
+                name,
+                Path::new(&parent.root_path)
+                    .join(path.as_str())
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            ferry_db::LocationKind::Remote => {
+                let connection = parent.connection_id.ok_or_else(|| {
+                    FerryError::internal(
+                        "location.connection.missing",
+                        "a remote location names no connection",
+                    )
+                })?;
+                let root = rel_path(&parent.root_path)?.join_path(&path);
+                LocationSpec::remote(name, connection, root.as_str())
+            }
+            ferry_db::LocationKind::Vault => {
+                let vault = parent.vault_id.ok_or_else(|| {
+                    FerryError::internal(
+                        "location.vault.missing",
+                        "a vault location names no vault",
+                    )
+                })?;
+                // The folder's path inside the vault: the registry opens
+                // it as that folder of the vault's own store.
+                let mut spec = LocationSpec::vault(name, vault);
+                spec.root_path = path.as_str().to_owned();
+                spec
+            }
+            ferry_db::LocationKind::ICloud => {
+                return Err(crate::backends::not_built("iCloud Drive"));
+            }
+        };
+        let created = self
+            .db
+            .create_sub_location(parent.id, path.as_str(), &spec, now_ms())?;
+        // It can do what its parent can: the same store, a folder down.
+        if let Some(abilities) = &parent.abilities {
+            self.db
+                .set_location_abilities(created.id, abilities, now_ms())?;
+        }
+        self.bus.emit(Event::DefinitionsChanged {
+            what: Definition::Locations,
+        });
+        Ok(LocationRecord::from(&self.db.location(created.id)?))
+    }
+
+    /// Removes the sync folders that no sync uses any more. `all`: also
+    /// the ones made within the hour, which a form may still be about to
+    /// use. Returns how many went.
+    pub(crate) fn sweep_sync_folders(&self, all: bool) -> u32 {
+        let Ok(locations) = self.db.locations() else {
+            return 0;
+        };
+        let now = now_ms();
+        let mut gone = 0;
+        for folder in locations
+            .iter()
+            .filter(|location| location.hidden && location.parent_location_id.is_some())
+        {
+            if !all && now - folder.created_at < UNUSED_FOLDER_GRACE_MS {
+                continue;
+            }
+            let unused = self
+                .db
+                .location_use(folder.id)
+                .is_ok_and(|uses| uses.deletable());
+            if unused && self.db.delete_location(folder.id).is_ok() {
+                self.registry.forget_location(folder.id.0);
+                self.listings.forget_location(folder.id.0);
+                gone += 1;
+            }
+        }
+        gone
     }
 }
 
@@ -389,6 +547,67 @@ impl Core {
         runtime::run(async move { shared.add_location(draft).await }).await
     }
 
+    /// A folder inside a location, as something a sync can have as a
+    /// side (SPEC §6.21): returns a location whose root is that folder.
+    /// Its `id` goes where a location's ID goes in a `SyncDraft` or
+    /// [`Core::add_sync_target`]. Any location will do as the parent: a
+    /// device folder, a folder on a connection, the inside of a vault.
+    ///
+    /// The location returned is `hidden`: it is not a place the user
+    /// added, the lists of places leave it out, and a side that names it
+    /// is shown as its parent with `parent_path` after it. Asking again
+    /// for the same folder returns the same location. For the root of a
+    /// location (an empty path) the location itself is returned.
+    ///
+    /// `create_folder`: make the folder when it is not there. Nothing
+    /// else is written to the store, and the location is not probed: it
+    /// can do what its parent can.
+    ///
+    /// One that no sync uses is removed again by itself: when a sync or a
+    /// target is removed, and when the core starts.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when the location or (without `create_folder`) the
+    /// folder is not there; `Conflict`, code `location.path.not-a-folder`,
+    /// when a file has the name; `Locked` inside a locked vault; the
+    /// store's own when it cannot be reached.
+    pub async fn add_sync_folder(
+        &self,
+        location_id: i64,
+        path: String,
+        create_folder: bool,
+    ) -> Result<LocationRecord, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared
+                .add_sync_folder(location_id, &path, create_folder)
+                .await
+        })
+        .await
+    }
+
+    /// The folders of a location that syncs have as sides: its hidden
+    /// locations, by path (SPEC §6.21). For showing, beside a location,
+    /// what syncs reach into it.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn sync_folders(&self, location_id: i64) -> Result<Vec<LocationRecord>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            Ok(shared
+                .db
+                .sub_locations(LocationId(location_id))?
+                .iter()
+                .map(LocationRecord::from)
+                .collect())
+        })
+        .await
+    }
+
     /// Renames a location. Nothing on the store changes.
     ///
     /// # Errors
@@ -431,7 +650,13 @@ impl Core {
         runtime::run(async move {
             shared.ensure_running()?;
             shared.db.location(LocationId(id))?;
-            let found = shared.db.location_use(LocationId(id))?;
+            let mut found = shared.db.location_use(LocationId(id))?;
+            // A sync whose side is a folder of it uses it too (SPEC §6.21).
+            for folder in shared.db.sub_locations(LocationId(id))? {
+                let uses = shared.db.location_use(folder.id)?;
+                found.syncs_as_hub += uses.syncs_as_hub;
+                found.sync_targets += uses.sync_targets;
+            }
             Ok(LocationUse {
                 syncs_as_hub: found.syncs_as_hub,
                 sync_targets: found.sync_targets,
@@ -501,6 +726,9 @@ impl Core {
         .await
     }
 }
+
+#[cfg(test)]
+mod folder_tests;
 
 #[cfg(test)]
 mod tests {

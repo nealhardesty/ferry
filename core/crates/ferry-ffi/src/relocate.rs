@@ -128,6 +128,15 @@ impl Core {
                     )
                     .with_message("only a folder on this device is found by a bookmark"));
                 }
+                // Its sync folders are folders of it: they move with it
+                // (SPEC §6.21).
+                for folder in shared.db.sub_locations(existing.id)? {
+                    if let Some(at) = &folder.parent_path {
+                        let moved = Path::new(&path).join(at).to_string_lossy().into_owned();
+                        shared.db.set_location_root(folder.id, &moved, now_ms())?;
+                        shared.registry.rebuild_location(folder.id.0);
+                    }
+                }
                 spec.root_path = path;
             }
             let updated = shared.db.update_location(existing.id, &spec, now_ms())?;

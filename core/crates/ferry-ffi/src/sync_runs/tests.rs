@@ -437,3 +437,281 @@ fn syncs_that_run_on_open_are_due_when_the_app_opens_and_a_disabled_one_never_is
     })
     .unwrap();
 }
+
+#[test]
+fn a_run_names_its_sync_and_its_run_and_every_running_run_can_be_found_and_cancelled() {
+    let (core, dir) = started();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    for n in 0..400 {
+        write(&a, &format!("many/{n:03}.txt"), &[7_u8; 2000]);
+    }
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "A", &a).await;
+        let target = folder(&core, "B", &b).await;
+        let sync = core
+            .add_sync(new_sync_draft(
+                "Pair".into(),
+                hub,
+                vec![target],
+                SyncMode::TwoWay,
+            ))
+            .await?
+            .sync
+            .sync
+            .id;
+        assert!(core.running_syncs().is_empty());
+
+        // The handle says what it is a run of, before and after.
+        let handle = core.start_sync(sync, RunTrigger::Automation)?;
+        assert_eq!(handle.sync_id(), sync);
+        assert_eq!(handle.trigger(), RunTrigger::Automation);
+        let listed = core.running_syncs();
+        assert!(
+            listed.iter().any(|run| run.id() == handle.id()) || handle.is_finished(),
+            "a run that has not ended is in the list"
+        );
+        let stopped = handle.wait().await?;
+        assert_eq!(handle.run_id(), Some(stopped.run.id));
+        assert!(
+            core.running_syncs().is_empty(),
+            "an ended run is not listed"
+        );
+        assert!(!core.sync(sync).await?.running);
+
+        // A run somebody else started is found in the list and cancelled
+        // through the handle found there.
+        let started = core.approve_run(stopped.run.id)?;
+        let found = core
+            .running_syncs()
+            .into_iter()
+            .find(|run| run.sync_id() == sync)
+            .expect("the run is listed while it runs");
+        assert_eq!(found.id(), started.id());
+        assert!(core.sync(sync).await?.running);
+        // `run_due` leaves a sync alone while a run of it is under way.
+        found.cancel();
+        assert!(started.is_cancelled(), "it is the same run");
+        let ended = started.wait().await;
+        match ended {
+            Err(error) => assert_eq!(error.kind(), ErrorKind::Cancelled),
+            Ok(outcome) => assert!(outcome.run.result.is_some(), "{outcome:?}"),
+        }
+        assert!(found.is_finished());
+        assert!(core.running_syncs().is_empty());
+        let copied = std::fs::read_dir(b.join("many")).map_or(0, Iterator::count);
+        assert!(copied <= 400);
+        // The run it was is in the history under the ID the handle gave.
+        if let Some(run_id) = found.run_id() {
+            let history = core.sync_runs(sync, None, 10).await?;
+            assert!(history.runs.iter().any(|run| run.id == run_id));
+        }
+
+        // A sync that is switched off gives no handle at all.
+        core.set_sync_enabled(sync, false).await?;
+        assert!(core.start_sync(sync, RunTrigger::Manual).is_err());
+        assert!(core.running_syncs().is_empty());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_stopped_run_says_which_guards_stopped_it_with_their_numbers_and_each_target_is_remembered() {
+    let (core, dir) = started();
+    let (a, b, c) = (
+        dir.path().join("a"),
+        dir.path().join("b"),
+        dir.path().join("c"),
+    );
+    for n in 0..12 {
+        write(&a, &format!("keep/{n}.txt"), b"x");
+    }
+    write(&a, "stay.txt", b"s");
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "A", &a).await;
+        let one = folder(&core, "B", &b).await;
+        let two = folder(&core, "C", &c).await;
+        let made = core
+            .add_sync(new_sync_draft(
+                "M".into(),
+                hub,
+                vec![one, two],
+                SyncMode::Mirror,
+            ))
+            .await?;
+        let sync = made.sync.sync.id;
+        let pairs: Vec<i64> = made.sync.targets.iter().map(|t| t.pair_id).collect();
+        assert!(core.pending_approval_detail(sync).await?.is_none());
+
+        // The first run: stopped on both targets, as a first run.
+        let first = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+        let waiting = core.pending_approval_detail(sync).await?.unwrap();
+        assert_eq!(waiting.run.id, first.run.id);
+        assert_eq!(waiting.run.result, Some(RunResult::StoppedByGuard));
+        assert_eq!(waiting.pairs.len(), 2);
+        assert_eq!(
+            waiting.pairs.iter().map(|p| p.pair_id).collect::<Vec<_>>(),
+            pairs
+        );
+        for pair in &waiting.pairs {
+            assert!(pair.guards.iter().any(|guard| guard.code == "first_run"));
+            assert_eq!(pair.summary.copy_to_target, 13);
+        }
+        assert!(waiting.guards.iter().all(|g| !g.guard.message.is_empty()));
+        assert_eq!(
+            waiting
+                .guards
+                .iter()
+                .filter(|g| g.guard.code == "first_run")
+                .map(|g| (g.pair_id, g.location_id))
+                .collect::<Vec<_>>(),
+            [(pairs[0], Some(one)), (pairs[1], Some(two))]
+        );
+        // The history has the same, for that run.
+        assert_eq!(core.sync_run_pairs(first.run.id).await?, first.pairs);
+        let done = core.approve_run(first.run.id)?.wait().await?;
+        assert_eq!(done.run.result, Some(RunResult::Done), "{done:?}");
+        assert!(core.pending_approval_detail(sync).await?.is_none());
+
+        // Most of the hub goes: the guard, with what it counted.
+        std::fs::remove_dir_all(a.join("keep")).unwrap();
+        let stopped = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+        assert!(stopped.needs_approval);
+        let waiting = core.pending_approval_detail(sync).await?.unwrap();
+        assert_eq!(waiting.run.id, stopped.run.id);
+        assert_eq!(waiting.guards.len(), 2, "{:?}", waiting.guards);
+        for found in &waiting.guards {
+            let guard = &found.guard;
+            assert_eq!(guard.code, "too_many_deletes");
+            assert_eq!(guard.side, Some(SyncSide::Target));
+            assert_eq!(
+                (guard.removes, guard.files, guard.percent),
+                (Some(12), Some(13), Some(25))
+            );
+        }
+        // The plain call still answers as it did.
+        assert_eq!(
+            core.pending_approval(sync).await?.unwrap().id,
+            stopped.run.id
+        );
+
+        // Every run keeps each target's ending, the old ones too.
+        let kept = core.sync_run_pairs(done.run.id).await?;
+        assert_eq!(kept, done.pairs);
+        assert_eq!(
+            kept.iter().map(|p| (p.result, p.done)).collect::<Vec<_>>(),
+            [(RunResult::Done, 14), (RunResult::Done, 14)]
+        );
+        let kept = core.sync_run_pairs(stopped.run.id).await?;
+        assert_eq!(kept[0].guards, stopped.pairs[0].guards);
+        assert_eq!(kept[1].result, RunResult::StoppedByGuard);
+        // A run nobody made has nothing, and says so with an empty list.
+        assert!(core.sync_run_pairs(9_999).await?.is_empty());
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn the_next_run_is_known_for_a_schedule_and_for_nothing_else() {
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "A", &dir.path().join("a")).await;
+        let target = folder(&core, "B", &dir.path().join("b")).await;
+        let made = core
+            .add_sync(new_sync_draft(
+                "S".into(),
+                hub,
+                vec![target],
+                SyncMode::TwoWay,
+            ))
+            .await?;
+        let sync = made.sync.sync.id;
+        // By hand and on open: nobody knows when.
+        assert_eq!(made.sync.next_run_ms, None);
+        assert_eq!(core.next_sync_run(sync).await?, None);
+
+        let mut draft = core.sync(sync).await?.sync.settings;
+        draft.triggers = vec![
+            crate::syncs::SyncTrigger::Manual,
+            crate::syncs::SyncTrigger::Every { minutes: 30 },
+        ];
+        let before = crate::convert::now_ms();
+        let edited = core.update_sync(sync, draft.clone()).await?;
+        // Never run: owed now.
+        let owed = edited.next_run_ms.expect("a schedule has a next run");
+        assert!(
+            (before..=crate::convert::now_ms()).contains(&owed),
+            "{owed}"
+        );
+
+        let ran = run(&core, sync).await;
+        let last = core.sync(sync).await?.last_run.unwrap().started_ms;
+        assert!(last >= ran.run.started_ms);
+        let next = core.next_sync_run(sync).await?;
+        assert_eq!(next, Some(last + 30 * 60_000));
+        assert_eq!(core.sync(sync).await?.next_run_ms, next);
+        let listed = core.syncs().await?;
+        assert_eq!(listed[0].next_run_ms, next);
+
+        // A time of day is in local time, as the app last said.
+        draft.triggers = vec![crate::syncs::SyncTrigger::Daily {
+            hour: 3,
+            minute: 30,
+        }];
+        core.update_sync(sync, draft).await?;
+        core.set_utc_offset_minutes(0);
+        let utc = core.next_sync_run(sync).await?.unwrap();
+        core.set_utc_offset_minutes(120);
+        let east = core.next_sync_run(sync).await?.unwrap();
+        assert!(utc > last && east > last);
+        assert_eq!((utc - east).rem_euclid(86_400_000), 2 * 3_600_000);
+        assert_eq!(utc.rem_euclid(86_400_000), (3 * 60 + 30) * 60_000);
+
+        // Switched off, nothing fires; and there is no such sync.
+        core.set_sync_enabled(sync, false).await?;
+        assert_eq!(core.next_sync_run(sync).await?, None);
+        assert_eq!(core.sync(sync).await?.next_run_ms, None);
+        let missing = core.next_sync_run(9_999).await.unwrap_err();
+        assert_eq!(missing.kind(), ErrorKind::NotFound);
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn an_items_failure_carries_words_beside_its_code() {
+    let item = |code: Option<&str>| ferry_db::RunItem {
+        id: ferry_db::RunItemId(1),
+        run_id: RunId(1),
+        pair_id: PairId(1),
+        seq: 0,
+        path: "a.txt".into(),
+        from_path: None,
+        action: ferry_db::ItemAction::Copy,
+        side: Some(ferry_db::Side::Target),
+        state: ferry_db::ItemState::Failed,
+        bytes: 1,
+        bytes_done: 0,
+        attempts: 3,
+        error_code: code.map(str::to_owned),
+        detail: None,
+        temp_name: None,
+        started_at: None,
+        finished_at: None,
+    };
+    let refused = RunItemRecord::from(item(Some("permission")));
+    assert_eq!(refused.error_code.as_deref(), Some("permission"));
+    assert_eq!(
+        refused.error_message.as_deref(),
+        Some("Access was refused.")
+    );
+    let trash = RunItemRecord::from(item(Some("trash_failed")));
+    assert!(trash.error_message.unwrap().contains("trash"));
+    // No code, no words; a code from a newer build, no words either, and
+    // the code is still there to show.
+    assert_eq!(RunItemRecord::from(item(None)).error_message, None);
+    let unknown = RunItemRecord::from(item(Some("flux_capacitor")));
+    assert_eq!(unknown.error_message, None);
+    assert_eq!(unknown.error_code.as_deref(), Some("flux_capacitor"));
+}

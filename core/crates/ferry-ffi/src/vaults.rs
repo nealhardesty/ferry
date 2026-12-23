@@ -395,8 +395,23 @@ impl Shared {
             .db
             .locations()?
             .iter()
-            .find(|location| location.vault_id == Some(VaultId(vault_id)))
+            .find(|location| {
+                location.vault_id == Some(VaultId(vault_id))
+                    && location.parent_location_id.is_none()
+            })
             .map(|location| location.id.0))
+    }
+
+    /// Every location that reaches inside a vault: its inside, and the
+    /// folders of it that syncs have as sides (SPEC §6.21).
+    pub(crate) fn insides_of(&self, vault_id: i64) -> Result<Vec<i64>, FerryError> {
+        Ok(self
+            .db
+            .locations()?
+            .iter()
+            .filter(|location| location.vault_id == Some(VaultId(vault_id)))
+            .map(|location| location.id.0)
+            .collect())
     }
 
     fn vault_record(&self, vault: &ferry_db::Vault) -> Result<VaultRecord, FerryError> {
@@ -674,7 +689,12 @@ impl Shared {
         self.ensure_running()?;
         let vault = self.db.vault(VaultId(vault_id))?;
         if let Some(inside) = self.inside_of(vault_id)? {
-            if !self.db.location_use(LocationId(inside))?.deletable() {
+            let mut in_use = !self.db.location_use(LocationId(inside))?.deletable();
+            let folders = self.db.sub_locations(LocationId(inside))?;
+            for folder in &folders {
+                in_use |= !self.db.location_use(folder.id)?.deletable();
+            }
+            if in_use {
                 return Err(FerryError::new(ErrorKind::Conflict, "vault.in-use")
                     .with_retryable(false)
                     .with_message("a sync still uses this vault; remove it from the sync first"));

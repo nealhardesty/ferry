@@ -303,6 +303,12 @@ pub struct BrowseItem {
     pub mark: Option<ItemMark>,
     /// For a placeholder: where opening it reads from.
     pub source: Option<ItemPlace>,
+    /// It is one of the favourites. Filled by [`Core::browse`]; rows from
+    /// anywhere else (a search hit, a clash question) leave it `false`,
+    /// and [`Core::is_favourite`] answers for those.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub is_favourite: bool,
 }
 
 impl From<ferry_ops::Item> for BrowseItem {
@@ -321,6 +327,7 @@ impl From<ferry_ops::Item> for BrowseItem {
             extension: item.extension,
             mark: item.mark.map(Into::into),
             source: item.source.map(Into::into),
+            is_favourite: false,
         }
     }
 }
@@ -792,7 +799,8 @@ impl From<OpsError> for FerryError {
     /// queue makes itself use the same form.
     fn from(error: OpsError) -> Self {
         let kind = crate::convert::kind_of(error.kind);
-        let mut out = FerryError::new(kind, &format!("store.{}", error.code))
+        let code = crate::codes::stable(format!("store.{}", error.code));
+        let mut out = FerryError::new(kind, &code)
             .with_retryable(error.retryable)
             .with_message(error.message);
         if let Some(path) = error.path {
@@ -850,10 +858,19 @@ impl Stores for CoreStores {
 /// those. The kind survives.
 pub(crate) fn store_error(error: &FerryError) -> ferry_store::Error {
     let detail = error.detail();
-    ferry_store::Error::new(
+    let untrusted = detail.code == crate::codes::TLS_UNTRUSTED;
+    let out = ferry_store::Error::new(
         store_kind(error.kind()),
         detail.message.unwrap_or(detail.code),
-    )
+    );
+    if untrusted {
+        // The one reason the app must still recognise on the way back up
+        // (SPEC §8.7).
+        out.with_reason(ferry_store::Reason::UntrustedCertificate)
+            .with_retryable(false)
+    } else {
+        out
+    }
 }
 
 pub(crate) const fn store_kind(kind: ErrorKind) -> ferry_store::ErrorKind {
@@ -1029,6 +1046,7 @@ impl Shared {
                 },
                 mark: None,
                 source: None,
+                is_favourite: false,
             });
         }
         // A vault that is a sync's target shows the engine's marks and
@@ -1064,6 +1082,7 @@ impl Shared {
                         },
                         mark: Some(entry.mark.into()),
                         source: Some(placeholder.source.into()),
+                        is_favourite: false,
                         name: entry.name,
                     });
                 }
@@ -1072,11 +1091,12 @@ impl Shared {
         sort_rows(&mut items, view.sort);
         let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
         let offset = request.offset.min(total);
-        let page: Vec<BrowseItem> = items
+        let mut page: Vec<BrowseItem> = items
             .into_iter()
             .skip(offset as usize)
             .take(clamp(request.limit) as usize)
             .collect();
+        self.decorate(request.location_id, &request.path, &mut page);
         let end = offset + u32::try_from(page.len()).unwrap_or(0);
         Ok(BrowsePage {
             location_id: request.location_id,
@@ -1216,10 +1236,14 @@ impl Core {
                 ask = ask.overlay(overlay);
             }
             let listing = shared.ops.list(ask).await?;
+            // What the overlay left bare is marked from the snapshot, and
+            // the favourites are flagged: database reads only.
+            let mut items: Vec<BrowseItem> = listing.items.into_iter().map(Into::into).collect();
+            shared.decorate(listing.location.0, &listing.path, &mut items);
             Ok(BrowsePage {
                 location_id: listing.location.0,
                 path: listing.path,
-                items: listing.items.into_iter().map(Into::into).collect(),
+                items,
                 total: listing.total,
                 offset: listing.offset,
                 next_offset: listing.next_offset,

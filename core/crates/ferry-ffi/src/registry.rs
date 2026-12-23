@@ -197,8 +197,15 @@ impl Shared {
                         "a vault location names no vault",
                     )
                 })?;
-                let vault = self.unlocked_vault(vault_id.0).await?;
-                return Ok(Arc::new(vault) as Arc<dyn Store>);
+                let vault = Arc::new(self.unlocked_vault(vault_id.0).await?) as Arc<dyn Store>;
+                // A folder inside the vault that is a sync's side
+                // (SPEC §6.21): the same handle, a folder down. Nothing is
+                // kept for it, so it locks when the vault does.
+                if location.parent_location_id.is_some() && !location.root_path.is_empty() {
+                    let root = crate::convert::rel_path(&location.root_path)?;
+                    return Ok(Arc::new(layer::Subtree::new(vault, root)) as Arc<dyn Store>);
+                }
+                return Ok(vault);
             }
             if let Some(store) = locked(&self.registry.stores).get(&location_id) {
                 return Ok(Arc::clone(store));

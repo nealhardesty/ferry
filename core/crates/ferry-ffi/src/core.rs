@@ -248,6 +248,8 @@ impl Core {
             });
             vaults::spawn_idle_watch(&shared, tuning.vault_idle_check)?;
             crate::ops::start(&shared)?;
+            // Sync folders that no sync came to use (SPEC §6.21).
+            shared.sweep_sync_folders(true);
             Ok(Arc::new(Self { shared }))
         })
         .await

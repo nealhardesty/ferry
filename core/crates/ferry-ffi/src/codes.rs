@@ -1,0 +1,410 @@
+//! The stable table of codes, and words for each (ARCHITECTURE §5.1.1).
+//!
+//! A failure crosses the boundary as a kind and a code. The kind is what
+//! the app acts on. The code is what it shows under Details, and what an
+//! item of a run or a transfer keeps as the reason it failed: a short
+//! string in a database row, not a sentence.
+//!
+//! **A code alone is not something to show a person**, and the apps were
+//! left to invent words for each. The decision here: the codes are a
+//! closed, documented table, and the core supplies plain English for every
+//! one of them through [`error_words`]. The words are a fallback and a
+//! reference, not the interface: an app that has its own, translated
+//! string for a code uses it, and asks the core only for a code it has no
+//! string for, so that no row ever shows a bare code. Records that carry
+//! an item's failure carry the words too (`RunItemRecord::error_message`).
+//!
+//! Why not store a message with every failed item: the message a library
+//! gives is for the log (SPEC §22.4), is not translated, and can name
+//! things a row should not; and one run can fail ten thousand items the
+//! same way. A code is a few bytes and reads the same in every language.
+//!
+//! Adding a code means adding it to this table: the tests fail otherwise,
+//! for every kind and reason a store can raise.
+
+/// Where a code is met.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Family {
+    /// An error kind (ARCHITECTURE §5.1). The first part of every store
+    /// code, and the whole `error_code` of a sync item that failed.
+    Kind,
+    /// A finer reason after a kind: `conflict.already_exists`.
+    Reason,
+    /// Why a sync item failed or was skipped, or why a file cannot be
+    /// synced (SPEC §6.5): `RunItemRecord::error_code`, `SyncIssue::code`.
+    Item,
+    /// A code that stands whole, whatever raised it.
+    Whole,
+}
+
+/// One row of the table.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Code {
+    pub(crate) code: &'static str,
+    pub(crate) family: Family,
+    pub(crate) words: &'static str,
+}
+
+const fn row(code: &'static str, family: Family, words: &'static str) -> Code {
+    Code {
+        code,
+        family,
+        words,
+    }
+}
+
+/// The code of a server certificate this device does not trust, whatever
+/// kind of store met it and through whichever crate it came. The app
+/// answers it by showing the certificate and offering to trust it
+/// (SPEC §8.7): `fetch_certificate`, then the connection's
+/// `pinned_certificate`.
+pub const TLS_UNTRUSTED: &str = "store.tls.untrusted";
+
+/// Every code an item, a transfer or a store error can carry.
+pub(crate) const CODES: &[Code] = &[
+    // The kinds.
+    row(
+        "auth",
+        Family::Kind,
+        "The sign-in was refused or has expired.",
+    ),
+    row(
+        "unreachable",
+        Family::Kind,
+        "The server could not be reached.",
+    ),
+    row("not_found", Family::Kind, "It is no longer there."),
+    row("permission", Family::Kind, "Access was refused."),
+    row(
+        "conflict",
+        Family::Kind,
+        "It changed while Ferry was working on it.",
+    ),
+    row("unsupported", Family::Kind, "This storage cannot do that."),
+    row("corrupt", Family::Kind, "The data did not pass its check."),
+    row(
+        "quota",
+        Family::Kind,
+        "The storage is full or is limiting requests.",
+    ),
+    row("locked", Family::Kind, "It is locked."),
+    row("cancelled", Family::Kind, "It was cancelled."),
+    row("internal", Family::Kind, "Ferry made a mistake."),
+    // The reasons.
+    row(
+        "not_a_folder",
+        Family::Reason,
+        "Something that is not a folder has that name.",
+    ),
+    row("is_a_folder", Family::Reason, "A folder has that name."),
+    row(
+        "folder_not_empty",
+        Family::Reason,
+        "The folder is not empty.",
+    ),
+    row(
+        "already_exists",
+        Family::Reason,
+        "Something with that name is already there.",
+    ),
+    row(
+        "version_mismatch",
+        Family::Reason,
+        "It changed since it was last read.",
+    ),
+    row(
+        "size_mismatch",
+        Family::Reason,
+        "The transfer ended with the wrong number of bytes.",
+    ),
+    row("invalid_path", Family::Reason, "That is not a usable path."),
+    row(
+        "missing_ability",
+        Family::Reason,
+        "This storage cannot do that.",
+    ),
+    row(
+        "is_a_link",
+        Family::Reason,
+        "Links are not followed or copied.",
+    ),
+    row("timeout", Family::Reason, "The server stopped answering."),
+    row(
+        "not_restartable",
+        Family::Reason,
+        "The transfer failed and could not be repeated.",
+    ),
+    row(
+        "injected",
+        Family::Reason,
+        "A failure made on purpose by a test.",
+    ),
+    row(
+        "untrusted_certificate",
+        Family::Reason,
+        "The server's certificate is not trusted.",
+    ),
+    row("too_large", Family::Reason, "It is too large for this."),
+    row(
+        "names_not_kept",
+        Family::Reason,
+        "The app closed before this could finish, and names inside a vault are not written down.",
+    ),
+    row(
+        "name_forbidden_character",
+        Family::Reason,
+        "The name has a character this storage cannot hold.",
+    ),
+    row(
+        "name_control_character",
+        Family::Reason,
+        "The name has a control character.",
+    ),
+    row(
+        "name_trailing_dot",
+        Family::Reason,
+        "The name ends with a dot, which this storage cannot hold.",
+    ),
+    row(
+        "name_trailing_space",
+        Family::Reason,
+        "The name ends with a space, which this storage cannot hold.",
+    ),
+    row(
+        "name_reserved",
+        Family::Reason,
+        "The name is reserved on this storage.",
+    ),
+    row(
+        "name_too_long",
+        Family::Reason,
+        "The name is too long for this storage.",
+    ),
+    row(
+        "path_too_long",
+        Family::Reason,
+        "The path is too long for this storage.",
+    ),
+    // Sync items and issues.
+    row(
+        "changed",
+        Family::Item,
+        "It changed while the sync was running. The next run takes it.",
+    ),
+    row(
+        "trash_failed",
+        Family::Item,
+        "The old version could not be moved to the trash, so nothing was removed.",
+    ),
+    row(
+        "not_empty",
+        Family::Item,
+        "The folder still has files in it, so it was left.",
+    ),
+    row(
+        "unsynced_changes",
+        Family::Item,
+        "It has changes that are not synced yet, so it was left.",
+    ),
+    row("link", Family::Item, "Links are not synced."),
+    row("read_only", Family::Item, "The file is read-only here."),
+    row(
+        "duplicate_name",
+        Family::Item,
+        "Two names here differ only by case or accents, which the other side cannot tell apart.",
+    ),
+    row("skipped", Family::Item, "It was skipped."),
+    // Whole codes.
+    row(
+        TLS_UNTRUSTED,
+        Family::Whole,
+        "The server's certificate is not trusted. Look at it, and trust it if it is yours.",
+    ),
+];
+
+fn find(code: &str) -> Option<&'static Code> {
+    CODES.iter().find(|known| known.code == code)
+}
+
+/// The stable form of a code from below the boundary. Almost always the
+/// code itself; the exception is the one failure the app must recognise
+/// whatever kind the backend filed it under.
+pub(crate) fn stable(code: String) -> String {
+    let untrusted = code
+        .rsplit('.')
+        .next()
+        .is_some_and(|last| last == "untrusted_certificate");
+    if untrusted {
+        TLS_UNTRUSTED.to_owned()
+    } else {
+        code
+    }
+}
+
+/// Plain English for a code, or `None` for a code this build does not
+/// know. Takes any form a record carries: `permission`,
+/// `conflict.already_exists`, `store.conflict.already_exists`,
+/// `trash_failed`, `store.tls.untrusted`. The finest part that is known
+/// decides, so a code with a reason this build has not met still gets the
+/// words of its kind.
+///
+/// One short sentence, for a row under a failed item. An app with its own
+/// string for a code uses that; this is for the codes it has none for.
+#[uniffi::export]
+#[must_use]
+pub fn error_words(code: String) -> Option<String> {
+    words_for(&code).map(str::to_owned)
+}
+
+pub(crate) fn words_for(code: &str) -> Option<&'static str> {
+    if let Some(whole) = find(code).filter(|known| known.family == Family::Whole) {
+        return Some(whole.words);
+    }
+    let bare = code.strip_prefix("store.").unwrap_or(code);
+    // From the finest part outwards: the reason, then the kind.
+    let mut parts: Vec<&str> = bare.split('.').collect();
+    while let Some(last) = parts.pop() {
+        if let Some(known) = find(last).filter(|known| known.family != Family::Whole) {
+            return Some(known.words);
+        }
+    }
+    None
+}
+
+/// One code and its words, for a reference screen or a test.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+pub struct ErrorCode {
+    /// The code, as records carry it.
+    pub code: String,
+    /// `kind`, `reason`, `item` or `whole`: where it is met.
+    pub family: String,
+    /// Plain English for it.
+    pub words: String,
+}
+
+/// The whole table: every code an item, a transfer or a store error can
+/// carry, with its words (ARCHITECTURE §5.1.1).
+#[uniffi::export]
+#[must_use]
+pub fn error_codes() -> Vec<ErrorCode> {
+    CODES
+        .iter()
+        .map(|known| ErrorCode {
+            code: known.code.to_owned(),
+            family: match known.family {
+                Family::Kind => "kind",
+                Family::Reason => "reason",
+                Family::Item => "item",
+                Family::Whole => "whole",
+            }
+            .to_owned(),
+            words: known.words.to_owned(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use ferry_store::{ErrorKind, NameViolation, Reason};
+
+    /// Every reason a store can raise. `Reason` is not exhaustive outside
+    /// its crate, so the match below cannot be made to fail the build;
+    /// the list is checked against the store's own test of its codes by
+    /// their number.
+    const REASONS: [Reason; 20] = [
+        Reason::NotAFolder,
+        Reason::IsAFolder,
+        Reason::FolderNotEmpty,
+        Reason::AlreadyExists,
+        Reason::VersionMismatch,
+        Reason::SizeMismatch,
+        Reason::InvalidPath,
+        Reason::MissingAbility,
+        Reason::IsALink,
+        Reason::Timeout,
+        Reason::NotRestartable,
+        Reason::Injected,
+        Reason::UntrustedCertificate,
+        Reason::Name(NameViolation::ForbiddenCharacter),
+        Reason::Name(NameViolation::ControlCharacter),
+        Reason::Name(NameViolation::TrailingDot),
+        Reason::Name(NameViolation::TrailingSpace),
+        Reason::Name(NameViolation::ReservedName),
+        Reason::Name(NameViolation::NameTooLong),
+        Reason::Name(NameViolation::PathTooLong),
+    ];
+
+    #[test]
+    fn every_kind_and_reason_a_store_raises_has_words() {
+        for kind in ErrorKind::ALL {
+            let known = find(kind.code()).unwrap_or_else(|| panic!("{kind} is not in the table"));
+            assert_eq!(known.family, Family::Kind);
+            assert_eq!(
+                words_for(&format!("store.{}", kind.code())),
+                Some(known.words)
+            );
+        }
+        for reason in REASONS {
+            let known = find(reason.code())
+                .unwrap_or_else(|| panic!("{} is not in the table", reason.code()));
+            assert_eq!(known.family, Family::Reason, "{}", reason.code());
+        }
+    }
+
+    #[test]
+    fn the_table_has_no_code_twice_and_no_empty_words() {
+        let mut seen = HashSet::new();
+        for known in CODES {
+            assert!(seen.insert(known.code), "{} is listed twice", known.code);
+            assert!(known.words.ends_with('.'), "{}", known.code);
+            assert!(known.words.len() > 10, "{}", known.code);
+        }
+        assert_eq!(error_codes().len(), CODES.len());
+    }
+
+    #[test]
+    fn the_finest_part_that_is_known_decides() {
+        let taken = find("already_exists").unwrap().words;
+        assert_eq!(words_for("conflict.already_exists"), Some(taken));
+        assert_eq!(words_for("store.conflict.already_exists"), Some(taken));
+        // A reason from a newer build: the kind still speaks.
+        assert_eq!(
+            words_for("store.conflict.something_new"),
+            Some(find("conflict").unwrap().words)
+        );
+        assert_eq!(
+            words_for("permission"),
+            Some(find("permission").unwrap().words)
+        );
+        assert_eq!(
+            words_for("trash_failed"),
+            Some(find("trash_failed").unwrap().words)
+        );
+        assert_eq!(
+            error_words("store.unsupported.names_not_kept".into()),
+            Some(find("names_not_kept").unwrap().words.to_owned())
+        );
+        // What nobody knows has no words, and says so, not something vague.
+        assert_eq!(words_for("flux.capacitor"), None);
+        assert_eq!(error_words(String::new()), None);
+    }
+
+    #[test]
+    fn an_untrusted_certificate_has_one_code_whatever_raised_it() {
+        for raw in [
+            "store.permission.untrusted_certificate",
+            "store.unreachable.untrusted_certificate",
+            "permission.untrusted_certificate",
+        ] {
+            assert_eq!(stable(raw.to_owned()), TLS_UNTRUSTED);
+        }
+        assert_eq!(stable("store.permission".into()), "store.permission");
+        assert_eq!(
+            words_for(TLS_UNTRUSTED),
+            Some(find(TLS_UNTRUSTED).unwrap().words)
+        );
+    }
+}

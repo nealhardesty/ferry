@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use ferry_db::{ConflictId, ExclusionId, LocationId, PageRequest, PairId, RunId, SyncId};
+use ferry_db::{ConflictId, ExclusionId, PageRequest, PairId, RunId, SyncId};
 use ferry_engine::plan::{Action, Guard, Plan, PlanItem};
 use ferry_engine::trigger::{Environment, Happening, Network};
 use ferry_engine::{Approval, PairPreview, Presence, RunOptions, RunReport};
@@ -19,7 +20,7 @@ use crate::convert::rel_path;
 use crate::core::{Core, DeviceEnvironment, NetworkKind, Shared};
 use crate::error::{ErrorKind, FerryError};
 use crate::events::Event;
-use crate::job::{Job, job_handle};
+use crate::job::Job;
 use crate::ops::mirror;
 use crate::runtime;
 use crate::syncs::SyncSide;
@@ -494,12 +495,112 @@ impl From<&RunReport> for RunOutcome {
     }
 }
 
-job_handle!(
-    /// A run in progress: cancel it, or wait for what it came to. Its
-    /// progress arrives as the `Sync…` cases of [`Event`], which carry
-    /// the run's and the sync's IDs.
-    SyncRun => RunOutcome
-);
+/// A run in progress: cancel it, or wait for what it came to. Its
+/// progress arrives as the `Sync…` cases of [`Event`], which carry the
+/// run's and the sync's IDs; `sync_id()` and `run_id()` say which those
+/// are for this handle.
+///
+/// The handle of every run under way is also to be had from
+/// [`Core::running_syncs`], so a screen that did not start a run can
+/// still cancel it.
+#[derive(Debug, uniffi::Object)]
+pub struct SyncRun {
+    job: Job<RunOutcome>,
+    sync_id: i64,
+    trigger: RunTrigger,
+    /// The run's row. Zero until the engine has made it.
+    run_id: Arc<AtomicI64>,
+}
+
+#[uniffi::export]
+impl SyncRun {
+    /// The handle's number, unique within the process. Not the run's ID
+    /// in the history: that is `run_id()`.
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        self.job.id()
+    }
+
+    /// The sync this is a run of.
+    #[must_use]
+    pub fn sync_id(&self) -> i64 {
+        self.sync_id
+    }
+
+    /// The run's ID in the history, as `SyncRunStarted` and every later
+    /// event carry it. `None` until the run has a row: while it waits its
+    /// turn behind another run (SPEC §6.12), and for a run that was
+    /// refused before it began.
+    #[must_use]
+    pub fn run_id(&self) -> Option<i64> {
+        match self.run_id.load(Ordering::Relaxed) {
+            0 => None,
+            id => Some(id),
+        }
+    }
+
+    /// What started it.
+    #[must_use]
+    pub fn trigger(&self) -> RunTrigger {
+        self.trigger
+    }
+
+    /// Asks the run to stop. It stops at its next check: between files,
+    /// and between chunks inside a transfer.
+    pub fn cancel(&self) {
+        self.job.cancel();
+    }
+
+    /// Whether the run was asked to stop, or the core stopped.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.job.is_cancelled()
+    }
+
+    /// Whether the run has ended, either way.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.job.is_finished()
+    }
+
+    /// Waits for the run to end and returns its report. May be called
+    /// any number of times.
+    ///
+    /// # Errors
+    ///
+    /// `Cancelled` when the run was cancelled; otherwise whatever
+    /// stopped it.
+    pub async fn wait(&self) -> Result<RunOutcome, FerryError> {
+        self.job.wait().await
+    }
+}
+
+/// A run that a guard stopped, with everything needed to show why
+/// (SPEC §6.9): [`Core::pending_approval_detail`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct PendingApproval {
+    /// The stopped run. Its `id` is what [`Core::approve_run`] takes.
+    pub run: RunRecord,
+    /// Each target of that run, in order, with the guards that stopped it
+    /// and their numbers: how many files would be removed, out of how
+    /// many, against which percentage; how many bytes are needed and how
+    /// many are free. A target that was not stopped has no guards.
+    pub pairs: Vec<PairOutcome>,
+    /// Every guard of the run in one list, each with the pair it stopped,
+    /// for a screen that shows them without the targets between.
+    pub guards: Vec<PendingGuard>,
+}
+
+/// One guard of a stopped run, and the target it stopped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct PendingGuard {
+    /// The pair.
+    pub pair_id: i64,
+    /// The pair's target location.
+    pub location_id: Option<i64>,
+    /// The guard, with its numbers and a sentence.
+    pub guard: SyncGuard,
+}
 
 /// One item of a plan: what would be done to one path, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
@@ -692,7 +793,8 @@ pub struct RunItemRecord {
     pub bytes_done: u64,
     /// How many times it was tried.
     pub attempts: u32,
-    /// Why it failed or was skipped, as a code.
+    /// Why it failed or was skipped, as a code from the table of
+    /// ARCHITECTURE §5.1.1.
     pub error_code: Option<String>,
     /// More about it: the reason of the plan.
     pub detail: Option<String>,
@@ -700,6 +802,12 @@ pub struct RunItemRecord {
     pub started_ms: Option<i64>,
     /// When it finished.
     pub finished_ms: Option<i64>,
+    /// `error_code` in plain English ([`crate::error_words`]): one short
+    /// sentence to show under the row when the app has no string of its
+    /// own for the code. `None` when there is no code, or the code is one
+    /// this build does not know.
+    #[uniffi(default = None)]
+    pub error_message: Option<String>,
 }
 
 impl From<ferry_db::RunItem> for RunItemRecord {
@@ -715,6 +823,11 @@ impl From<ferry_db::RunItem> for RunItemRecord {
             bytes: item.bytes,
             bytes_done: item.bytes_done,
             attempts: item.attempts,
+            error_message: item
+                .error_code
+                .as_deref()
+                .and_then(crate::codes::words_for)
+                .map(str::to_owned),
             error_code: item.error_code,
             detail: item.detail,
             started_ms: item.started_at,
@@ -1058,6 +1171,93 @@ fn remember_outcome(shared: &Shared, sync_id: i64, outcome: &RunOutcome) {
 
 // -------------------------------------------------------------- running
 
+/// Takes a run out of the list of running syncs when it is dropped.
+struct Unlist(Arc<Shared>, u64);
+
+impl Drop for Unlist {
+    fn drop(&mut self) {
+        self.0
+            .syncs
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.1);
+    }
+}
+
+impl Shared {
+    /// The runs under way in this process, oldest first.
+    pub(crate) fn running_runs(&self) -> Vec<Arc<SyncRun>> {
+        let mut runs: Vec<Arc<SyncRun>> = self
+            .syncs
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .filter(|run| !run.is_finished())
+            .cloned()
+            .collect();
+        runs.sort_by_key(|run| run.id());
+        runs
+    }
+
+    /// Whether a run of a sync is under way in this process.
+    pub(crate) fn is_running(&self, sync_id: i64) -> bool {
+        self.syncs
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .any(|run| run.sync_id == sync_id && !run.is_finished())
+    }
+
+    /// When a sync's schedule next asks for a run (SPEC §5.3), or `None`
+    /// when that cannot be known.
+    pub(crate) fn next_run_of(&self, sync: &ferry_db::Sync) -> Option<i64> {
+        if !sync.spec.enabled {
+            return None;
+        }
+        let triggers =
+            ferry_engine::trigger::Triggers::from_json(&sync.spec.triggers).unwrap_or_default();
+        let moment = ferry_engine::trigger::Moment {
+            now: crate::convert::now_ms(),
+            utc_offset_minutes: self
+                .syncs
+                .utc_offset
+                .load(std::sync::atomic::Ordering::Relaxed),
+            last_run: self
+                .db
+                .last_run(sync.id)
+                .ok()
+                .flatten()
+                .map(|run| run.started_at),
+        };
+        ferry_engine::trigger::next_scheduled(&triggers, moment)
+    }
+
+    /// How each target of a run fared, from the history.
+    fn run_pairs(self: &Arc<Self>, run_id: i64) -> Result<Vec<PairOutcome>, FerryError> {
+        Ok(self
+            .engine()?
+            .pair_outcomes(RunId(run_id))?
+            .into_iter()
+            .map(|pair| PairOutcome {
+                pair_id: pair.pair.0,
+                result: pair.result.into(),
+                detail: pair.detail,
+                guards: pair.guards.iter().map(Into::into).collect(),
+                summary: (&pair.summary.unwrap_or_default()).into(),
+                done: pair.done,
+                failed: pair.failed,
+                skipped: pair.skipped,
+                conflicts: pair.conflicts,
+                open_conflicts: pair.open_conflicts,
+                issues: pair.issues,
+            })
+            .collect())
+    }
+}
+
 pub(crate) fn environment(device: &DeviceEnvironment) -> Environment {
     let network = match device.network {
         NetworkKind::Offline => Network::Offline,
@@ -1106,44 +1306,67 @@ impl Shared {
                     .with_message("the sync is switched off"),
             );
         }
+        let trigger = RunTrigger::from(options.trigger);
+        let run_id = Arc::new(AtomicI64::new(0));
         let core = Arc::clone(self);
+        let seen = Arc::clone(&run_id);
+        // The run does not start until its handle is in the list of
+        // running syncs, so that it cannot end before it was listed.
+        let (listed, is_listed) = tokio::sync::oneshot::channel::<()>();
         let job = Job::spawn(&self.tasks, &self.root, move |job| async move {
+            let _ = is_listed.await;
+            // Taken out of the list however this ends, a panic included.
+            let _unlist = Unlist(Arc::clone(&core), job.id());
             let cancel = CancelToken::new();
-            let running = |on: bool| {
-                let mut set = core
-                    .syncs
-                    .running
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                if on {
-                    set.insert(sync_id);
-                } else {
-                    set.remove(&sync_id);
-                }
-            };
-            running(true);
+            let mut events = engine.subscribe();
             let run = engine.run(SyncId(sync_id), options.with_cancel(cancel.clone()));
             tokio::pin!(run);
-            let report = tokio::select! {
-                report = &mut run => report,
-                () = job.token().cancelled() => {
-                    // The engine stops between files and between chunks,
-                    // and closes the run's row itself.
-                    cancel.cancel();
-                    run.await
+            let (mut stopping, mut listening) = (false, true);
+            let report = loop {
+                tokio::select! {
+                    report = &mut run => break report,
+                    () = job.token().cancelled(), if !stopping => {
+                        // The engine stops between files and between
+                        // chunks, and closes the run's row itself.
+                        cancel.cancel();
+                        stopping = true;
+                    }
+                    event = events.recv(), if listening => match event {
+                        Ok(ferry_engine::Event::RunStarted { run, sync, .. })
+                            if sync.0 == sync_id =>
+                        {
+                            seen.store(run.0, Ordering::Relaxed);
+                            listening = false;
+                        }
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => listening = false,
+                        _ => {}
+                    },
                 }
             };
-            running(false);
             core.syncs
                 .overlays
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .clear();
             let outcome = RunOutcome::from(&report?);
+            // Whatever the events said, this is the run it was.
+            seen.store(outcome.run.id, Ordering::Relaxed);
             remember_outcome(&core, sync_id, &outcome);
             Ok(outcome)
         })?;
-        Ok(SyncRun::new(job))
+        let run = Arc::new(SyncRun {
+            job,
+            sync_id,
+            trigger,
+            run_id,
+        });
+        self.syncs
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(run.id(), Arc::clone(&run));
+        let _ = listed.send(());
+        Ok(run)
     }
 
     /// The marks and placeholders of one folder of a location that is a
@@ -1156,12 +1379,22 @@ impl Shared {
         fresh: bool,
     ) -> Option<ferry_ops::Overlay> {
         const KEPT: Duration = Duration::from_secs(30);
-        let pair = self
-            .db
-            .pairs_at_location(LocationId(location_id))
-            .ok()?
-            .into_iter()
-            .find(|pair| pair.enabled)?;
+        // The folder as a folder of a sync's target: the location itself,
+        // or a folder of it that is a side by way of a hidden location
+        // (SPEC §6.21). A hub has nothing to be shown in place of: its
+        // rows are marked from the snapshot (`marks.rs`).
+        let (pair, dir_in_side) =
+            self.sides_at(location_id, path)
+                .into_iter()
+                .find_map(|side| {
+                    let pair = self
+                        .db
+                        .pairs_at_location(side.location)
+                        .ok()?
+                        .into_iter()
+                        .find(|pair| pair.enabled && pair.target_location_id == side.location)?;
+                    Some((pair, side.dir))
+                })?;
         let key = (location_id, path.to_owned());
         if !fresh
             && let Some((at, overlay)) = self
@@ -1175,7 +1408,7 @@ impl Shared {
             return Some(overlay.clone());
         }
         let sync = self.db.sync(pair.sync_id).ok()?;
-        let dir = RelPath::new(path).ok()?;
+        let dir = RelPath::new(dir_in_side.as_str()).ok()?;
         let engine = self.engine().ok()?;
         let (rows, _) = engine.merged_listing(pair.id, &dir).await.ok()?;
         let conflicts: Vec<String> = self
@@ -1510,6 +1743,119 @@ impl Core {
         .await
     }
 
+    /// The run of a sync that is waiting for approval, with the guards
+    /// that stopped it and their numbers (SPEC §6.9): what the approval
+    /// screen shows before [`Core::approve_run`]. `None` when no run of
+    /// the sync is waiting. Read from the history and from what the core
+    /// kept when the run stopped, so it is the same after a restart, and
+    /// no store is touched.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when the run's row has been pruned.
+    pub async fn pending_approval_detail(
+        &self,
+        sync_id: i64,
+    ) -> Result<Option<PendingApproval>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let Some(pending) = read_approvals(&shared).remove(&sync_id.to_string()) else {
+                return Ok(None);
+            };
+            let run: RunRecord = shared.db.run(RunId(pending.run_id))?.into();
+            let mut pairs = shared.run_pairs(pending.run_id)?;
+            if pairs.iter().all(|pair| pair.guards.is_empty()) {
+                // A run stopped by a build that did not yet keep each
+                // target's outcome: what was kept for the approval says
+                // the same about the guards.
+                let mut by_pair: Vec<(i64, Vec<SyncGuard>)> = Vec::new();
+                for (pair, guard) in &pending.guards {
+                    match by_pair.iter_mut().find(|(id, _)| id == pair) {
+                        Some((_, guards)) => guards.push(guard.clone()),
+                        None => by_pair.push((*pair, vec![guard.clone()])),
+                    }
+                }
+                pairs = by_pair
+                    .into_iter()
+                    .map(|(pair_id, guards)| PairOutcome {
+                        pair_id,
+                        result: RunResult::StoppedByGuard,
+                        detail: None,
+                        guards,
+                        summary: PlanSummary::default(),
+                        done: 0,
+                        failed: 0,
+                        skipped: 0,
+                        conflicts: 0,
+                        open_conflicts: 0,
+                        issues: 0,
+                    })
+                    .collect();
+            }
+            let mut guards = Vec::new();
+            for pair in &pairs {
+                let location_id = shared
+                    .db
+                    .pair(PairId(pair.pair_id))
+                    .ok()
+                    .map(|found| found.target_location_id.0);
+                for guard in &pair.guards {
+                    guards.push(PendingGuard {
+                        pair_id: pair.pair_id,
+                        location_id,
+                        guard: guard.clone(),
+                    });
+                }
+            }
+            Ok(Some(PendingApproval { run, pairs, guards }))
+        })
+        .await
+    }
+
+    /// How each target of a run fared, in the order of the sync's
+    /// targets (SPEC §6.11): result, the unmet condition or the guards,
+    /// the numbers of its plan, and its counts. It is what the run's
+    /// report said when it ended, kept with the run, so the history can
+    /// show "Phone: done · NAS: waiting" for any run and not only the
+    /// latest. Empty for a run that failed before it reached its targets,
+    /// and for a run made before this was kept.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn sync_run_pairs(&self, run_id: i64) -> Result<Vec<PairOutcome>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move { shared.run_pairs(run_id) }).await
+    }
+
+    /// The runs under way in this process, oldest first, each as the
+    /// handle its starter was given: `sync_id()`, `run_id()`, `cancel()`,
+    /// `wait()`. For a screen that did not start the run (a sync started
+    /// by [`Core::run_due`], by a schedule or by another screen) and for
+    /// "cancel all" before the app is suspended.
+    #[must_use]
+    pub fn running_syncs(&self) -> Vec<Arc<SyncRun>> {
+        self.shared.running_runs()
+    }
+
+    /// When a sync's schedule next asks for a run, in Unix milliseconds
+    /// (SPEC §5.3), or `None` when that cannot be known: the sync is
+    /// switched off, or it has no scheduled trigger (opening the app, a
+    /// change and a person come when they come). A time that is not in
+    /// the future means the run is owed and starts at the next
+    /// [`Core::run_due`]. In local time as
+    /// [`Core::set_utc_offset_minutes`] last said.
+    ///
+    /// The same value is `SyncOverview::next_run_ms`.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`.
+    pub async fn next_sync_run(&self, sync_id: i64) -> Result<Option<i64>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move { Ok(shared.next_run_of(&shared.db.sync(SyncId(sync_id))?)) }).await
+    }
+
     /// The syncs that should run now (SPEC §5.3). `app_opened`: the app
     /// has just come to the foreground, which is when "on open" syncs
     /// are due; otherwise only schedules are looked at.
@@ -1533,14 +1879,7 @@ impl Core {
     pub fn run_due(&self, app_opened: bool) -> Result<Vec<Arc<SyncRun>>, FerryError> {
         let mut runs = Vec::new();
         for due in self.shared.due(app_opened)? {
-            let busy = self
-                .shared
-                .syncs
-                .running
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .contains(&due.sync_id);
-            if busy {
+            if self.shared.is_running(due.sync_id) {
                 continue;
             }
             let options = self.shared.run_options(due.trigger, Approval::Ask);

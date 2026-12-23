@@ -7,7 +7,7 @@
 //! described with. Runs, history, conflicts, trash and exclusions are in
 //! `sync_runs.rs`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Instant;
@@ -381,6 +381,12 @@ pub struct SyncOverview {
     pub issues: u64,
     /// A run of it is under way in this process.
     pub running: bool,
+    /// When its schedule next asks for a run, in Unix milliseconds
+    /// (SPEC §5.3). `None` when that cannot be known: it is switched off,
+    /// or none of its triggers is a schedule. Not in the future: the run
+    /// is owed, and starts at the next `run_due`.
+    #[uniffi(default = None)]
+    pub next_run_ms: Option<i64>,
 }
 
 /// Another sync whose folder is nested with one of this sync's
@@ -407,8 +413,8 @@ pub(crate) struct Syncs {
     engine: OnceLock<Engine>,
     /// Minutes east of UTC, as the app last said.
     pub(crate) utc_offset: AtomicI32,
-    /// Syncs with a run under way in this process.
-    pub(crate) running: Mutex<HashSet<i64>>,
+    /// The runs under way in this process, by their handle's number.
+    pub(crate) running: Mutex<HashMap<u64, Arc<crate::sync_runs::SyncRun>>>,
     /// Overlays of target folders, kept for a moment.
     pub(crate) overlays: Mutex<HashMap<(i64, String), (Instant, ferry_ops::Overlay)>>,
 }
@@ -418,7 +424,7 @@ impl Default for Syncs {
         Self {
             engine: OnceLock::new(),
             utc_offset: AtomicI32::new(0),
-            running: Mutex::new(HashSet::new()),
+            running: Mutex::new(HashMap::new()),
             overlays: Mutex::new(HashMap::new()),
         }
     }
@@ -532,12 +538,8 @@ impl Shared {
         &self,
         overview: ferry_db::SyncOverview,
     ) -> Result<SyncOverview, FerryError> {
-        let running = self
-            .syncs
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .contains(&overview.sync.id.0);
+        let running = self.is_running(overview.sync.id.0);
+        let next_run_ms = self.next_run_of(&overview.sync);
         let targets: Vec<SyncTarget> = overview.pairs.into_iter().map(Into::into).collect();
         let sync = overview.sync;
         Ok(SyncOverview {
@@ -557,6 +559,7 @@ impl Shared {
             open_conflicts: overview.open_conflicts,
             issues: overview.issues,
             running,
+            next_run_ms,
         })
     }
 
@@ -782,6 +785,8 @@ impl Core {
                 .delete_sync(SyncId(sync_id), empty_trash)
                 .await?;
             crate::sync_runs::forget_approval(&shared, sync_id);
+            // A folder that was only this sync's side is nobody's now.
+            shared.sweep_sync_folders(false);
             shared.syncs_changed();
             Ok(())
         })
@@ -829,6 +834,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.db.remove_pair(PairId(pair_id), now_ms())?;
+            shared.sweep_sync_folders(false);
             shared.syncs_changed();
             Ok(())
         })

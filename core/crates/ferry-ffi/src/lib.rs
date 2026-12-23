@@ -53,6 +53,7 @@ mod abilities;
 mod accounts;
 mod backends;
 mod build_info;
+mod codes;
 mod connections;
 mod convert;
 mod core;
@@ -63,15 +64,18 @@ pub mod events;
 mod files;
 pub mod job;
 mod locations;
+mod marks;
 mod ops;
 mod play;
 mod registry;
 mod relocate;
 pub mod runtime;
+mod save;
 pub mod services;
 mod settings;
 mod sync_runs;
 mod syncs;
+mod thumb_source;
 mod thumbs;
 mod vaults;
 mod working;
@@ -80,6 +84,7 @@ pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
 pub use crate::accounts::{AccountDraft, AccountKind, AccountRecord, AccountState};
 pub use crate::backends::BackendInfo;
 pub use crate::build_info::{BuildInfo, build_info};
+pub use crate::codes::{ErrorCode, TLS_UNTRUSTED, error_codes, error_words};
 pub use crate::connections::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
     ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ServerCertificate,
@@ -112,15 +117,16 @@ pub use crate::ops::{
     TransferState, ViewKind,
 };
 pub use crate::play::PlayableFile;
+pub use crate::save::SaveStream;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
 pub use crate::sync_runs::{
     ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
     ConflictVersion, DueSync, ExcludeOutcome, ExclusionRecord, IssuePage, MergedListing, MergedRow,
-    PairOutcome, PairPlan, PlanItemRecord, PlanPage, PlanSummary, RunCounts, RunItemPage,
-    RunItemRecord, RunOutcome, RunPage, RunProgress, RunRecord, RunResult, RunTrigger, SyncAction,
-    SyncGuard, SyncIssue, SyncItemState, SyncPresence, SyncPreview, SyncRun, TrashPage,
-    TrashRecord, TrashSummary,
+    PairOutcome, PairPlan, PendingApproval, PendingGuard, PlanItemRecord, PlanPage, PlanSummary,
+    RunCounts, RunItemPage, RunItemRecord, RunOutcome, RunPage, RunProgress, RunRecord, RunResult,
+    RunTrigger, SyncAction, SyncGuard, SyncIssue, SyncItemState, SyncPresence, SyncPreview,
+    SyncRun, TrashPage, TrashRecord, TrashSummary,
 };
 pub use crate::syncs::{
     ConflictRule, SyncConditions, SyncCreated, SyncDraft, SyncMode, SyncOverview, SyncRecord,

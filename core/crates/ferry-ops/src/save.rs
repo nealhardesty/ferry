@@ -95,6 +95,14 @@ impl SaveStream {
         self.refused.is_some()
     }
 
+    /// A token that gives the save up from anywhere, as
+    /// [`abort`](Self::abort) does: for a caller that holds the stream
+    /// behind a lock while a `write` is waiting.
+    #[must_use]
+    pub fn canceller(&self) -> CancelToken {
+        self.token.clone()
+    }
+
     /// Bytes taken so far.
     #[must_use]
     pub fn written(&self) -> u64 {

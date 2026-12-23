@@ -6,7 +6,7 @@
 //! time. A row that leaves the screen drops its call, and the request is
 //! abandoned.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferry_db::LocationId;
@@ -24,15 +24,28 @@ pub struct ThumbnailRequest {
     pub location_id: i64,
     /// The file.
     pub path: String,
-    /// The file itself, when it is an ordinary file on this device. When
-    /// `None`, read it through the core: [`Core::read_range`], or
-    /// [`Core::play_address`] for the system's media classes.
+    /// A file to make the thumbnail from, as an absolute path: the file
+    /// itself when it is an ordinary file on this device; for a picture on
+    /// a server, a temporary copy of it, or of the preview a camera stored
+    /// inside it, that the core fetched within its bounds (at most 4 MB)
+    /// and removes when this call returns. When `None` and `source_bytes`
+    /// is `None` too, the core fetched nothing (a video, a document, a
+    /// picture too large with no preview inside): answer `None`, or read
+    /// it through [`Core::read_range`] or [`Core::play_address`].
     pub local_path: Option<String>,
     /// The longest side wanted, in pixels: 256 or 1024.
     pub pixels: u32,
     /// The file is inside a vault: answer with `bytes`, and write nothing
     /// to disk (SPEC §10.5).
     pub memory_only: bool,
+    /// A picture to make the thumbnail from, in memory: for a file inside
+    /// a vault that is not on this device, where `local_path` cannot be
+    /// given because nothing decrypted is written to disk. It is the
+    /// picture itself when that is small, or the preview a camera stored
+    /// inside a larger one, already carrying the picture's orientation.
+    /// Decode it, scale it, answer with `bytes`.
+    #[uniffi(default = None)]
+    pub source_bytes: Option<Vec<u8>>,
 }
 
 /// A thumbnail the app made. One of `bytes` and `file`.
@@ -68,6 +81,58 @@ pub struct ThumbnailRef {
 struct Provider {
     shared: std::sync::Weak<Shared>,
     maker: Arc<dyn ThumbnailMaker>,
+    /// Where the sources of remote thumbnails are written for a moment.
+    scratch: PathBuf,
+    next: std::sync::atomic::AtomicU64,
+}
+
+/// What the app is given to make a remote file's thumbnail from.
+enum Fetched {
+    /// Nothing: the app decides.
+    Nothing,
+    /// A temporary file, removed when this is dropped.
+    File(crate::thumb_source::Scratch),
+    /// Bytes in memory, for a file inside a vault.
+    Memory(Vec<u8>),
+}
+
+impl Provider {
+    /// Fetches, within bounds, what a thumbnail of a file that is not on
+    /// this device is made from (`thumb_source.rs`). A failure to fetch is
+    /// the request's failure: `Unreachable` and `Locked` are not
+    /// remembered, so the row asks again.
+    async fn fetch(
+        &self,
+        shared: &Shared,
+        request: &ThumbRequest,
+        memory_only: bool,
+    ) -> OpsResult<Fetched> {
+        if !crate::thumb_source::is_picture(&request.path) {
+            return Ok(Fetched::Nothing);
+        }
+        let Ok(path) = RelPath::new(&request.path) else {
+            return Ok(Fetched::Nothing);
+        };
+        let store = shared
+            .store(request.location.0)
+            .await
+            .map_err(|error| OpsError::from(crate::ops::store_error(&error)))?;
+        let small = request.size == ThumbSize::Small;
+        let Some(source) =
+            crate::thumb_source::fetch(&*store, &path, request.file_size, small).await?
+        else {
+            return Ok(Fetched::Nothing);
+        };
+        if memory_only {
+            return Ok(Fetched::Memory(source.bytes));
+        }
+        let name = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        match crate::thumb_source::Scratch::write(&self.scratch, name, &source).await {
+            Ok(file) => Ok(Fetched::File(file)),
+            // No room for a temporary file: the row shows a type icon.
+            Err(_) => Ok(Fetched::Nothing),
+        }
+    }
 }
 
 #[ferry_store::async_trait]
@@ -89,6 +154,22 @@ impl ferry_ops::ThumbnailProvider for Provider {
                 local.extend(path.segments());
                 local.to_string_lossy().into_owned()
             });
+        // A file that is not on this device: fetch a bounded piece of it
+        // for the app to draw from. Held until the app has answered.
+        let fetched = if local_path.is_none()
+            && matches!(
+                found.kind,
+                ferry_db::LocationKind::Remote | ferry_db::LocationKind::Vault
+            ) {
+            self.fetch(&shared, request, memory_only).await?
+        } else {
+            Fetched::Nothing
+        };
+        let (local_path, source_bytes) = match &fetched {
+            Fetched::Nothing => (local_path, None),
+            Fetched::File(file) => (Some(file.path().to_string_lossy().into_owned()), None),
+            Fetched::Memory(bytes) => (None, Some(bytes.clone())),
+        };
         let made = self
             .maker
             .make(ThumbnailRequest {
@@ -97,6 +178,7 @@ impl ferry_ops::ThumbnailProvider for Provider {
                 local_path,
                 pixels: request.size.pixels(),
                 memory_only,
+                source_bytes,
             })
             .await
             .map_err(|error| {
@@ -106,14 +188,20 @@ impl ferry_ops::ThumbnailProvider for Provider {
                     detail.message.unwrap_or(detail.code),
                 ))
             })?;
-        Ok(made.and_then(|image| match (image.bytes, image.file) {
-            (Some(bytes), _) => Some(ThumbData::Bytes {
-                bytes,
-                extension: image.extension,
-            }),
-            (None, Some(file)) => Some(ThumbData::File(PathBuf::from(file))),
-            (None, None) => None,
-        }))
+        let scratch = match &fetched {
+            Fetched::File(file) => Some(file.path().to_owned()),
+            _ => None,
+        };
+        let data = match made.map(|image| (image.bytes, image.file, image.extension)) {
+            Some((Some(bytes), _, extension)) => Some(ThumbData::Bytes { bytes, extension }),
+            // An app that hands the temporary source back as its
+            // thumbnail has made none: the file is about to be removed.
+            Some((None, Some(file), _)) if scratch.as_deref() == Some(Path::new(&file)) => None,
+            Some((None, Some(file), _)) => Some(ThumbData::File(PathBuf::from(file))),
+            Some((None, None, _)) | None => None,
+        };
+        drop(fetched);
+        Ok(data)
     }
 }
 
@@ -122,9 +210,14 @@ impl Core {
     /// Hands the core what makes thumbnails. Until this is called, every
     /// thumbnail is `None`.
     pub fn set_thumbnail_maker(&self, maker: Arc<dyn ThumbnailMaker>) {
+        let scratch = Path::new(&self.shared.config.caches_dir).join("thumb-src");
+        // Whatever a process that was killed left there.
+        crate::thumb_source::clear_scratch(&scratch);
         self.shared.ops.set_thumbnail_provider(Arc::new(Provider {
             shared: Arc::downgrade(&self.shared),
             maker,
+            scratch,
+            next: std::sync::atomic::AtomicU64::new(0),
         }));
     }
 
