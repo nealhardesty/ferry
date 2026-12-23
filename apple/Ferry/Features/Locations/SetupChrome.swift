@@ -40,6 +40,7 @@ struct SetupChrome: ViewModifier {
         let running: Bool
         @ViewBuilder var content: Content
         @Environment(\.scenePhase) private var scenePhase
+        @Environment(AppModel.self) private var model
 
         var body: some View {
             content
@@ -60,7 +61,13 @@ struct SetupChrome: ViewModifier {
                         .preferredColorScheme(session.settings.colourScheme)
                 }
                 .task(id: running) {
-                    if running { await session.start(launch: .fromProcess()) }
+                    guard running else { return }
+                    let launch = SetupLaunch.fromProcess()
+                    await session.start(launch: launch)
+                    if let route = launch.settings {
+                        model.settingsPath = [route]
+                        model.showsSettings = true
+                    }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     Task { await session.appLock.scenePhaseChanged(to: phase) }

@@ -60,6 +60,12 @@ Launch arguments (debug builds; a person never sets them):
   simulator needs `-FerryWelcome skip`**, or Welcome covers the app.
 - `-FerrySheet add-connection|add-folder|create-vault[:loc]|add-vault[:loc]|places|unlock:<vault>|vault:<vault>`.
 
+- `-FerrySettings places|vaults|security|appearance|files|handbook|vault:<id>|connection:<id>|location:<id>`:
+  Settings, open on that screen.
+
+Mind the shell when passing these to `simctl launch`: zsh does not split an unquoted variable, so
+`A="-FerryPreviewCore YES"; … $A` arrives as one argument and the real core starts instead.
+
 ## For other screens
 
 - `@Environment(SetupSession.self) private var setup` anywhere under the root: `setup.locations`,

@@ -71,6 +71,7 @@ struct VaultsView: View {
             }
         }
         .navigationTitle("Vaults")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {

@@ -41,6 +41,7 @@ struct HandbookView: View {
         }
         .searchable(text: $query, prompt: Text("Search the handbook"))
         .navigationTitle("Handbook")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

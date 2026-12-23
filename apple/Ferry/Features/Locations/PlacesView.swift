@@ -81,6 +81,7 @@ struct PlacesView: View {
             }
         }
         .navigationTitle("Locations")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {

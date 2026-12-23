@@ -130,6 +130,8 @@ struct SetupLiveTests {
         #expect(detail.removed)
         #expect(try await session.core.detectVault(locationId: made.vault.storageLocationId) == .cryptomator)
 
+        // Tidy: the location made for the encrypted files, then the files.
+        try await session.removeLocation(made.vault.storageLocationId)
         await delete(session, locationId: top.id, path: create.folderName)
     }
 

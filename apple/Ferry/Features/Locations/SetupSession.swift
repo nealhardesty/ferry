@@ -304,6 +304,7 @@ final class SetupSession {
 ///
 ///     -FerryWelcome show|skip      Welcome, whatever has been set up
 ///     -FerrySheet add-connection|add-folder|create-vault|add-vault|places|unlock:<id>|vault:<id>
+///     -FerrySettings places|vaults|security|appearance|files|handbook|vault:<id>|connection:<id>|location:<id>
 struct SetupLaunch: Sendable, Equatable {
     enum Welcome: String, Sendable {
         case automatic
@@ -313,8 +314,10 @@ struct SetupLaunch: Sendable, Equatable {
 
     var welcome: Welcome = .automatic
     var sheet: SetupSheet?
+    /// A screen inside Settings to open on.
+    var settings: SettingsRoute?
 
-    static let none = SetupLaunch(welcome: .skip, sheet: nil)
+    static let none = SetupLaunch(welcome: .skip, sheet: nil, settings: nil)
 
     static func fromProcess(_ defaults: UserDefaults = .standard) -> SetupLaunch {
         var launch = SetupLaunch()
@@ -324,7 +327,27 @@ struct SetupLaunch: Sendable, Equatable {
         if let name = defaults.string(forKey: "FerrySheet") {
             launch.sheet = sheet(named: name)
         }
+        if let name = defaults.string(forKey: "FerrySettings") {
+            launch.settings = settings(named: name)
+        }
         return launch
+    }
+
+    static func settings(named name: String) -> SettingsRoute? {
+        let parts = name.split(separator: ":", maxSplits: 1)
+        let id = parts.count > 1 ? Int64(parts[1]) : nil
+        switch parts.first.map(String.init) {
+        case "places": return .places
+        case "vaults": return .vaults
+        case "security": return .security
+        case "appearance": return .appearance
+        case "files": return .files
+        case "handbook": return .handbook
+        case "vault": return id.map { .vault($0) }
+        case "connection": return id.map { .connection($0) }
+        case "location": return id.map { .location($0) }
+        default: return nil
+        }
     }
 
     static func sheet(named name: String) -> SetupSheet? {
