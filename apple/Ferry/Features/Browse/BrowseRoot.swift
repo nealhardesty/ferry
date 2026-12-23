@@ -45,7 +45,7 @@ private struct BrowseStack: View {
             BrowseHomeView(pane: pane)
                 .navigationTitle("Browse")
                 .toolbar { HomeToolbar() }
-                .browseDestinations()
+                .browseDestinations(pane: pane)
         }
         .environment(pane)
     }
@@ -61,53 +61,74 @@ private struct BrowseSplit: View {
                 .navigationTitle("Browse")
                 .toolbar { HomeToolbar() }
         } detail: {
-            HStack(spacing: 0) {
-                PaneView(pane: services.pane)
-                if let second = services.secondPane {
-                    Divider()
-                    PaneView(pane: second, closes: true)
-                }
-            }
+            PaneArea()
         }
         .navigationSplitViewStyle(.balanced)
     }
 }
 
-/// One pane: a stack of folders from a place's root.
+/// The panes, one or two.
+///
+/// A pane here is not a navigation stack. The column adopts a stack put in
+/// it as its own, and once that has pushed a folder it will not give way:
+/// a second pane asked for from inside a folder never appeared (found on
+/// the iPad simulator, iOS 27.3), and two stacks side by side pour both
+/// their bars into the column's one. So the column's bar is hidden and
+/// each pane carries its own (`PaneChrome`), showing the newest of its path.
+private struct PaneArea: View {
+    @Environment(BrowseServices.self) private var services
+
+    var body: some View {
+        HStack(spacing: 0) {
+            PaneView(pane: services.pane)
+            if let second = services.secondPane {
+                Divider()
+                PaneView(pane: second, closes: true)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// One pane: the folder its path ends at, under a bar of its own.
 private struct PaneView: View {
     @Environment(BrowseServices.self) private var services
     @Bindable var pane: BrowsePane
     var closes = false
 
-    var body: some View {
-        NavigationStack(path: $pane.path) {
-            Group {
-                if let root = pane.root {
-                    FolderScreen(ref: root)
-                        .id(root)
-                } else {
-                    ContentUnavailableView {
-                        Label("Choose a place", systemImage: "sidebar.left")
-                    } description: {
-                        Text("Pick a location or a favourite from the sidebar.")
-                    }
-                }
-            }
-            .toolbar {
-                if closes {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            services.secondPane = nil
-                        } label: {
-                            Label("Close Pane", systemImage: "xmark")
-                        }
-                        .accessibilityIdentifier("pane.close")
-                    }
-                }
-            }
-            .browseDestinations()
+    private var chrome: PaneChrome {
+        var chrome = PaneChrome(inline: true)
+        if closes {
+            let services = services
+            chrome.close = { services.secondPane = nil }
         }
-        .environment(pane)
+        return chrome
+    }
+
+    var body: some View {
+        top
+            .environment(\.paneChrome, chrome)
+            .environment(pane)
+    }
+
+    /// The newest of the pane's path; its own bar goes back.
+    @ViewBuilder private var top: some View {
+        switch pane.path.last {
+        case .folder(let ref):
+            FolderScreen(ref: ref).id(ref)
+        case .archive(let ref):
+            ArchiveScreen(ref: ref).id(ref)
+        case nil:
+            if let root = pane.root {
+                FolderScreen(ref: root).id(root)
+            } else {
+                ContentUnavailableView {
+                    Label("Choose a place", systemImage: "sidebar.left")
+                } description: {
+                    Text("Pick a location or a favourite from the sidebar.")
+                }
+            }
+        }
     }
 }
 
@@ -130,13 +151,17 @@ private struct HomeToolbar: ToolbarContent {
 }
 
 extension View {
-    /// Where Browse's routes lead.
-    func browseDestinations() -> some View {
+    /// Where Browse's routes lead. The pane is handed on by hand: what a
+    /// stack pushes inside a split view's detail does not inherit it.
+    func browseDestinations(pane: BrowsePane) -> some View {
         navigationDestination(for: BrowseRoute.self) { route in
-            switch route {
-            case .folder(let ref): FolderScreen(ref: ref)
-            case .archive(let ref): ArchiveScreen(ref: ref)
+            Group {
+                switch route {
+                case .folder(let ref): FolderScreen(ref: ref)
+                case .archive(let ref): ArchiveScreen(ref: ref)
+                }
             }
+            .environment(pane)
         }
     }
 }

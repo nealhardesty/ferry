@@ -273,7 +273,10 @@ struct FolderFooter: View {
                 Text("\(model.hiddenCount) hidden")
             }
             if !model.canWrite {
-                Label("Read-only", systemImage: "lock")
+                HStack(spacing: 4) {
+                    Image(systemName: "lock").accessibilityHidden(true)
+                    Text("Read-only")
+                }
             }
         }
         .font(.footnote)
@@ -299,6 +302,12 @@ struct PathBar: View {
         [ref.at("")] + FileNames.crumbs(of: ref.path).map { ref.at($0.path) }
     }
 
+    /// A vault shows whether it is open; anything else is a place.
+    private var rootSymbol: String {
+        guard services.isVault(ref.locationId) else { return "externaldrive" }
+        return services.vault(inside: ref.locationId)?.unlocked == true ? "lock.open" : "lock"
+    }
+
     private var fullPath: String {
         ref.locationName + (ref.path.isEmpty ? "" : "/" + ref.path)
     }
@@ -319,7 +328,7 @@ struct PathBar: View {
                         } label: {
                             HStack(spacing: 4) {
                                 if index == 0 {
-                                    Image(systemName: services.isVault(ref.locationId) ? "lock.open" : "externaldrive")
+                                    Image(systemName: rootSymbol)
                                         .font(.caption)
                                         .accessibilityHidden(true)
                                 }

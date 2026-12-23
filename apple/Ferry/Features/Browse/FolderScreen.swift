@@ -56,6 +56,8 @@ private struct FolderBody: View {
     @Bindable var model: FolderModel
     @Bindable var search: FolderSearchModel
 
+    @Environment(\.paneChrome) private var paneChrome
+    @State private var paneSearching = false
     @State private var prompts = FolderPrompts()
     @State private var photos: [PhotosPickerItem] = []
     @State private var dropTargeted = false
@@ -71,6 +73,17 @@ private struct FolderBody: View {
             .navigationTitle(Text(verbatim: ref.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
+            // Two panes side by side would pour both their bars into one:
+            // each then carries its own, in its header.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if paneChrome.inline, model.isSelecting {
+                    HStack { SelectionBar(model: model, actions: actions) }
+                        .labelStyle(.iconOnly)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 12)
+                        .background(.bar)
+                }
+            }
             .toolbar(model.isSelecting ? .visible : .automatic, for: .bottomBar)
             .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
             .searchScopes($search.scope, activation: .onSearchPresentation) {
@@ -139,8 +152,72 @@ private struct FolderBody: View {
         }
     }
 
+    /// The pane's own bar, when two are shown: back, the folder's name,
+    /// and the same controls the navigation bar has.
+    private var paneBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 16) {
+                if model.isSelecting {
+                    Button(model.selection.count == model.items.count ? "Select None" : "Select All") {
+                        if model.selection.count == model.items.count {
+                            model.selection = []
+                        } else {
+                            model.selectAll()
+                        }
+                    }
+                } else if !pane.path.isEmpty {
+                    Button {
+                        pane.path.removeLast()
+                    } label: {
+                        Label("Back", systemImage: "chevron.backward")
+                    }
+                    .accessibilityIdentifier("pane.back")
+                }
+                Text(verbatim: ref.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if model.isSelecting {
+                    Button("Done") { model.isSelecting = false }
+                        .fontWeight(.semibold)
+                } else {
+                    Button {
+                        paneSearching.toggle()
+                        if !paneSearching { search.query = "" }
+                    } label: {
+                        Label("Search", systemImage: "magnifyingglass")
+                    }
+                    .accessibilityIdentifier("pane.search")
+                    FolderMenu(model: model, prompts: $prompts)
+                    if let close = paneChrome.close {
+                        Button(action: close) {
+                            Label("Close Pane", systemImage: "xmark")
+                        }
+                        .accessibilityIdentifier("pane.close")
+                    }
+                }
+            }
+            .labelStyle(.iconOnly)
+            .imageScale(.large)
+            if paneSearching {
+                TextField(text: $search.query, prompt: Text("Search in “\(ref.title)”")) {
+                    Text("Search")
+                }
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 2)
+    }
+
     private var header: some View {
         VStack(spacing: 6) {
+            if paneChrome.inline { paneBar }
             PathBar(ref: ref) { pane.show($0) }
             if let reason = model.staleBecause, model.phase == .loaded {
                 ListBanner(
@@ -574,4 +651,16 @@ enum PhotoImport {
     }
     .environment(BrowsePane())
     .browsePreview()
+}
+
+/// How a folder screen carries its controls: in the navigation bar, or,
+/// when it is one of two panes, in a bar of its own.
+struct PaneChrome {
+    var inline = false
+    /// Closes the pane, for the second of two.
+    var close: (@MainActor () -> Void)?
+}
+
+extension EnvironmentValues {
+    @Entry var paneChrome = PaneChrome()
 }

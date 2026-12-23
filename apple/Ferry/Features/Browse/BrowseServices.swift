@@ -147,9 +147,10 @@ final class BrowseServices {
         }
     }
 
-    /// `-FerryBrowse 1:Photos` opens a folder at launch, `-FerryView
-    /// 1:Photos/Fog.png` a file, `-FerryTransfers YES` the Transfers sheet,
-    /// `-FerryPanes YES` a second pane. For `make ios-screenshot` and the
+    /// `-FerryBrowse 1:Photos` opens a folder at launch (`-FerryIcons YES`:
+    /// as icons; `-FerryPanes YES`: with a second pane), `-FerryView
+    /// 1:Photos/Fog.png` a file (`-FerryEdit YES`: in the editor),
+    /// `-FerryTransfers YES` the Transfers sheet. For screenshots and the
     /// interface tests; a person never sets them.
     private func applyLaunchArguments() async {
         let defaults = UserDefaults.standard
@@ -160,6 +161,13 @@ final class BrowseServices {
             return ItemPlace(locationId: location, path: String(text[text.index(after: colon)...]))
         }
         if let folder = place("FerryBrowse") {
+            if defaults.bool(forKey: "FerryIcons") {
+                try? await core.setFolderView(
+                    locationId: folder.locationId, path: folder.path,
+                    settings: FolderViewSettings(
+                        view: .icons, sortKey: nil, sortDescending: nil, foldersFirst: nil, iconSize: nil,
+                        showHidden: nil))
+            }
             pane.show(ref(folder))
             if defaults.bool(forKey: "FerryPanes") {
                 let second = BrowsePane()
@@ -259,6 +267,12 @@ struct BrowseHost: ViewModifier {
         let services = holder.services(for: model.core)
         Presenter(services: services, running: model.coreState == .running) { content }
             .environment(services)
+            .task {
+                // `-FerryPlace recents`: start in another place, for screenshots.
+                if let wanted = UserDefaults.standard.string(forKey: "FerryPlace").flatMap(Place.init(rawValue:)) {
+                    model.place = wanted
+                }
+            }
     }
 
     private struct Presenter<Content: View>: View {
