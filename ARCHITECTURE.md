@@ -956,9 +956,21 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 
 ### 13.1 The promises as tests
 
-The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is a pair of folder trees, a sync's settings, and a sequence of edits and interruptions, all generated from a seed. A failure prints its seed; `make test-scenarios SEED=<n>` replays it exactly. The nightly workflow runs with a fresh seed and opens an issue carrying the seed when it fails.
+The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is one to three targets around a hub, each store with its own randomly chosen abilities, a sync's settings, and several rounds of edits on every side, all generated from a seed. A failure prints its seed; `make test-scenarios ONLY=<n>` replays that one history, printing every run. The nightly workflow runs `make test-scenarios SEED=<n>` with a fresh seed and opens an issue carrying it when it fails; the same `SEED` and `COUNT` play the same histories.
 
-Because planning is pure (§1), most of this runs without touching a disk. The simulated store covers the rest: P4, interruption is safe, is tested by failing after every possible number of operations and running again.
+Because planning is pure (§1), most of this runs without touching a disk. The simulated store covers the rest. All of it lives in `core/crates/ferry-engine/tests`:
+
+| File | What it holds |
+|---|---|
+| `plan_tables.rs` | One test for each row of each table and each rule of SPEC §6, named for its section (`spec_6_2_row_07_…`). The planner alone |
+| `engine.rs` | Whole runs against simulated stores, one behaviour each, named the same way |
+| `scenarios.rs` | The generated histories. After every run: P1 (every content that was there is in place, in a conflict copy or in trash), P5, P6, P7 and P8 against the stores themselves; P9 by running unapproved first (a stopped run changed nothing; a run that went ahead stayed under the threshold); then runs until one has nothing to do, for P3 and P2. One run in each history is cut short, by an outage of one store or by killing the engine at a store call, and the end state is compared with the same history uninterrupted (P4). For short histories this is done at **every** store call of the run, three ways: killed before the call, killed after it took effect, and an outage from it on |
+| `model.rs` | SPEC §6.2's table written a second time as a plain model over file contents, sharing no code with the planner. After every run the stores and each side's trash must hold exactly what the model says. And symmetry: a two-way sync ends the same whichever folder is called the hub |
+| `bench.rs` | The measures of SPEC §23 at 100,000 files (`make core-bench`), ignored in a normal test run |
+
+`cargo test` plays a bounded subset in seconds (60 histories, 3 cut everywhere, 400 against the model). `make test-scenarios` plays 2,000 by default in a release build; `COUNT=` or `SECONDS=` sets the length.
+
+The engine is killed in these tests by a wrapper around the simulated store that stops answering at a chosen call, after which the engine's future is dropped and a new engine is opened over the same database and stores: what a process death leaves.
 
 ### 13.2 Local test stores
 

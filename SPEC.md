@@ -469,6 +469,50 @@ A snapshot is only trustworthy if both folders are the ones it was taken from. E
 
 Before every run the engine reads the markers. If one is missing or different, the snapshot is set aside and the run behaves as a first run: it matches what is already identical and never deletes. This covers a database restored from a backup onto a new phone, a share re-created on the server, and a folder swapped for another of the same name.
 
+### 6.20 Clarifications from building the engine
+
+Where the sections above were silent, or two of them pulled apart, the engine was built to the reading that cannot lose data (P1), and the reading is recorded here. Every one is covered by a test in `core/crates/ferry-engine/tests`.
+
+**Detecting and comparing (§6.1, §6.10)**
+
+1. *Unchanged* is tried in this order: version tag; modified time within 2 seconds; a content hash where the store supplies one of the kind the snapshot holds; and where a side has none of the three, size alone.
+2. *The same content*, for two files on different sides: different sizes are different; hashes of one kind decide; failing that, modified times within 2 seconds mean the same (the first-run rule of §6.10); failing that the engine does not know, reads both files up to the 256 MB limit and plans again with the answer. Past the limit the two are treated as different.
+3. A path is compared by a key: its name in NFC, and folded for case when either side ignores case. A new file is written into an existing folder under the spelling that folder already has. A rename that changes only case is not carried across.
+4. A file missing from a side that could not have held its name (§6.5) is not a deletion: it is skipped and reported.
+
+**Actions (§6.2 to §6.4)**
+
+5. P3's "zero actions" counts what changes a store or the snapshot. A skipped link, or a conflict still waiting in the inbox, is reported on every run and changes nothing.
+6. Mirror: a file on the target that Ferry never put there (new on the target; or new on both and different; or changed there while the hub's was deleted) is kept and raised in the conflict inbox. It is never deleted by rule.
+7. Add-only, where the rule picks the target's version: nothing flows back (P5), so both files stay. The target's file is recorded as its own, not as a copy of the hub's: an add-only run leaves it alone from then on, and if the sync later becomes two-way it is carried to the hub, so that two-way still converges (P2).
+8. Renames are followed per file, never per folder; not in add-only; and in a mirror only from hub to target.
+9. A folder is recorded only when both sides hold it and can hold empty folders. A folder is removed only if it is empty once the plan has been applied. Where a file on one side meets a folder of the same name on the other, the folder makes way without a conflict if every file in it is one Ferry synced there and is unchanged, or if it holds nothing at all (except on a first run, which removes nothing).
+10. A link or special file is a skipped item in the run's report, not an issue of the sync. Links, special files and the losers of a name collision are *blocked*: never treated as absent, so nothing is ever deleted or overwritten on their account. When a plan takes away the name another one lost to, the engine plans again in the same run.
+11. Ferry's own names are never copied, deleted or counted, whatever the filters say: `.ferry-trash`, `.ferry-id`, temporary files, and the scratch folders `.ferry-probe-*` (a store probe) and `ferry-conformance-*` (the store test suite).
+
+**Conflicts (§6.7)**
+
+12. Keep both: the hub's file keeps the name; the target's is renamed beside it on the target, the hub's version is copied to the target, and in a two-way sync the renamed copy is copied to the hub. Where a file and a folder contend for one name, the target's item is renamed and the engine plans again.
+13. Never replace with an empty file applies when a rule would pick the empty file. Keep-both with an empty file on one side is an ordinary keep-both: nothing is replaced.
+14. Newest wins when both sides have a time and the times are more than 2 seconds apart; otherwise both are kept.
+
+**Writing, trash and interruption (§6.6, §6.8, §6.13)**
+
+15. Where a day's trash folder already holds the path, or holds a file where a folder is wanted, the file goes to `.ferry-trash/<date>.<n>/…`. A file moved to trash is recorded at once, not when its item completes.
+16. The journal names what an interrupted item may have left: its temporary file; the destination of a move made by copy and delete on a store that cannot rename; and the real name of a file written directly on a store that has neither atomic writes nor rename. The next run finishes the move if the destination holds the same bytes; a file shorter than the one being sent is the engine's own partial write and is moved to trash (not deleted, in case it is not what it seems); anything else is left for the planner to look at afresh.
+17. On a store with no atomic way to swap two files, a run that is killed while replacing a file, or whose store becomes unreachable at that moment, may stop between the old file reaching trash and the new one landing. The old content is in trash (P1) and the next run puts the new file in place (P4). This is the only moment a file can be absent from where an add-only sync or a first run found it.
+
+**Guards and several targets (§6.9 to §6.11)**
+
+18. Approving a stopped run starts a new run. It is planned afresh and goes ahead only if it trips no guard other than those approved, with no more deletions than were shown.
+19. Before anything is applied, every pair is planned and an unapproved guard on any pair stops the whole run. A pair whose plan must be made again because an earlier pair changed the hub is checked again; if the new plan trips a guard, that pair is held for approval and the others finish.
+20. A first run ignores the snapshot entirely. The snapshot is trusted once one pass has been applied to its end, including a pass in which some items failed: a failed item has no row and is planned again. The extra pass of §6.11 that follows in the same run is an ordinary run.
+21. With several targets, the pairs meet the hub one after another, and where two targets disagree about a file the outcome depends on that order. An outage of one target leaves that pair waiting while the others run, and a run killed part-way through a later pair resumes with the earlier pairs first: either way the order is another, and a conflict between two targets may fall the other way. P1 to P3 and P5 to P9 hold in every order. P4's "same end state" is promised for a pair; across targets that disagree with each other it is promised only that nothing is lost and that the sync settles.
+
+**Exclusions (§6.15)**
+
+22. Removing a target's copies of an excluded folder deletes a file only when it is shown to be the hub's: by the hub's hash where there is one (the target's file is read to check, up to the 256 MB limit), otherwise by the snapshot. A copy that cannot be confirmed is kept and reported.
+
 ---
 
 ## 7. The engine's promises
@@ -486,6 +530,8 @@ These are the properties the generated tests assert after every run (ARCHITECTUR
 | **P7** | Excluded and filtered paths are never touched | On either side, except by the explicit remove step of an exclusion (§6.15) |
 | **P8** | A first run never deletes | In any mode |
 | **P9** | Guards hold | No plan over the threshold is applied without approval |
+
+What each promise means at its edges (what counts as an action for P3, the one moment a file being replaced is in trash and not yet in place for P4, P6 and P8, the order of several targets for P4) is stated in §6.20.
 
 ---
 
@@ -1887,3 +1933,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | `security -i` (macOS), fed commands on standard input, exits 0 whatever a command did; the only way to learn that `add-generic-password` worked is to read the item back. Feeding it on standard input is still the only way to store a secret without it appearing in `ps` | `ferry-cli`'s Keychain store, whose test (`FERRY_TEST_KEYCHAIN=1`) reads back what it wrote |
 | 2026-12-22 | `ferry-ops` keeps folder listings in the database, and a folder's view and a favourite are rows keyed by path, so any of them used on the inside of a vault writes decrypted names to disk. `ferry-ffi` keeps the inside of a vault away from all three; the queue's own rows still name a vault's files while a job is unfinished | A test that browsed a locked vault and was handed the cached rows |
 | 2026-12-22 | `basic-toml` (RUSTSEC-2026-0374, unmaintained) is in `Cargo.lock` only through `askama_derive`, a procedural macro of `uniffi_bindgen`, which is behind `ferry-ffi`'s `bindgen` feature. It runs while the binding generator is compiled and is in nothing shipped. The exception is `core/.cargo/audit.toml` | `cargo tree -i basic-toml --all-features` |
+| 2026-12-22 | Planning a 100,000-file sync with no changes takes 0.15 s in the planner alone and 0.6 s with both listings and the snapshot read (release build, stores and database in memory, so no disk or network is in it): two hundredths of §23's 30 seconds. Memory is another matter. The planner's process peaks at 110 MB, of which 58 MB is the two listings and the snapshot it is handed. The whole engine's process, which also holds both simulated stores and the database in memory, peaks at 413 MB after three plans and climbs to about 500 MB over ten before levelling off; how much of that is the engine's and whether the climb is the allocator keeping freed pages has not been separated. §23's 150 MB is therefore **not shown to be met** at this size, and has not been measured on a device | `make core-bench` and `FERRY_BENCH_ROUNDS=10 scripts/engine/bench.sh`, Apple M4 Pro, other builds running |
+| 2026-12-22 | A store with neither atomic writes nor rename shows a file under its real name while it is being written, and one without rename moves by copy and delete. A run killed inside either leaves something the next run cannot tell from the user's work: a short file it took for an edit, a duplicate it took for a second conflict. Temporary names do not cover these two cases; the journal has to name the real path as well (§6.20, 16) | Generated histories, seeds 42, 176 and 5312 of `make test-scenarios`, each killed at one particular store call |
+| 2026-12-22 | Matching by size and modified time (§6.10) is not proof of the same bytes: two different files of one length written within two seconds of each other match. Harmless where a wrong match only postpones a copy; not where the next step deletes without trash, as removing an exclusion's copies did (§6.20, 22) | Generated history, seed 94 |
+| 2026-12-22 | A plan that was checked against the guards is not the plan that is applied, once an earlier target has changed the hub: the pair is planned again, and the new plan can delete more than the one that was approved (§6.20, 19) | Generated history, seed 5432: 16 of 30 files removed from the third target of a run nobody approved |
+| 2026-12-22 | With several targets, "the same end state after an interruption" is not a property of the whole sync when two targets disagree about a file: which wins depends on the order the pairs meet the hub, and any interruption changes that order (§6.20, 21) | Generated histories, seeds 1001, 5711 and 11259 |

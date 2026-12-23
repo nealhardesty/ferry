@@ -6,14 +6,14 @@
 //! run, finished or cut short, the promises are checked against the
 //! stores themselves, not against anything the engine reports.
 //!
-//! A failure prints its seed. `make test-scenarios SEED=<n>` plays that
+//! A failure prints its seed. `make test-scenarios ONLY=<n>` plays that
 //! one history again, exactly.
 //!
 //! | Variable | Meaning |
 //! |---|---|
-//! | `FERRY_SCENARIO_SEED` | Play this one seed |
+//! | `FERRY_SCENARIO_SEED` | Play this one seed, cut at every store call (`make test-scenarios ONLY=n`) |
 //! | `FERRY_SCENARIO_COUNT` | How many seeds (default 60) |
-//! | `FERRY_SCENARIO_BASE` | The first seed (default 1) |
+//! | `FERRY_SCENARIO_BASE` | The first seed (default 1; `make test-scenarios SEED=n`) |
 //! | `FERRY_SCENARIO_SECONDS` | Keep going for this long instead of a count |
 
 #![allow(
@@ -191,6 +191,10 @@ enum Cut {
     /// The app is killed at this store call; `after` says whether the call
     /// took effect first.
     Crash { calls: i64, after: bool },
+    /// Not cut at all: the run a cut one is compared with. It is started
+    /// the way the cut one is, with everything approved, so that the two
+    /// differ in the cut and in nothing else.
+    Never,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -265,6 +269,11 @@ struct Stats {
     p9_bounded: u64,
     conflicts: u64,
     items: u64,
+    /// Conflicts in the last round played. Not summed.
+    round_conflicts: u64,
+    /// Cut runs whose end state was not compared (several targets in
+    /// conflict with each other; see `check_p4`).
+    p4_order: u64,
 }
 
 impl Stats {
@@ -278,13 +287,14 @@ impl Stats {
         self.p9_bounded += other.p9_bounded;
         self.conflicts += other.conflicts;
         self.items += other.items;
+        self.p4_order += other.p4_order;
     }
 }
 
 macro_rules! fail {
     ($d:expr, $round:expr, $($arg:tt)*) => {
         panic!(
-            "\n\nseed {} round {} ({:?}, {:?}, {} target(s)): {}\n\nreplay: make test-scenarios SEED={}\n",
+            "\n\nseed {} round {} ({:?}, {:?}, {} target(s)): {}\n\nreplay: make test-scenarios ONLY={}\n",
             $d.shape.seed,
             $round,
             $d.mode,
@@ -696,12 +706,13 @@ impl Driver {
                     continue;
                 }
                 // A run killed while replacing a file (add-only does
-                // replace, SPEC §6.2 row 2) may die between the old file
-                // going to trash and the new one landing, where the store
-                // has no atomic way to swap them. The old one is in
+                // replace, SPEC §6.2 row 1), or whose store goes away at
+                // that moment, may stop between the old file going to
+                // trash and the new one landing, where the store has no
+                // atomic way to swap them (SPEC §6.20, 17). The old one is in
                 // trash; the next run puts the new one there, and that is
                 // checked once it has resumed.
-                if what == "crash" && a.trash.contains(content) {
+                if (what == "crash" || what == "outage") && a.trash.contains(content) {
                     continue;
                 }
                 fail!(self, round, "P6 ({what}): {path} is gone from target {i}");
@@ -819,6 +830,7 @@ impl Driver {
     fn after_report(&mut self, report: &RunReport) {
         self.stats.runs += 1;
         self.stats.conflicts += report.pairs.iter().map(|p| p.conflicts).sum::<u64>();
+        self.stats.round_conflicts += report.pairs.iter().map(|p| p.conflicts).sum::<u64>();
         self.stats.items += report.pairs.iter().map(|p| p.done).sum::<u64>();
         // A pair's first run is over once its snapshot is established
         // (SPEC §6.10), which a pass with failed items also does, and
@@ -896,6 +908,7 @@ impl Driver {
     /// nothing is left to do. Returns the user's files on every side.
     async fn round(&mut self, round: usize, cut: Option<Cut>) -> Vec<BTreeMap<String, Bytes>> {
         let mut rng = Rng::new(self.shape.seed ^ ((round as u64 + 1) << 40));
+        self.stats.round_conflicts = 0;
         self.w
             .set_clock(common::T0 + 3_600_000 * (round as i64 + 1));
         self.meddle(round, &mut rng).await;
@@ -962,6 +975,12 @@ impl Driver {
                 }
                 self.settle(round, report, false).await;
             }
+            Some(Cut::Never) => {
+                let report = self
+                    .run_checked(round, "approved", RunOptions::manual().approve_everything())
+                    .await;
+                self.settle(round, report, true).await;
+            }
             Some(cut) => {
                 self.stats.interrupted += 1;
                 let options = RunOptions::manual().approve_everything();
@@ -975,6 +994,7 @@ impl Driver {
                         store.clear_faults();
                         let _ = report;
                     }
+                    Cut::Never => {}
                     Cut::Crash { calls, after } => {
                         let before = self.views();
                         // With several targets a killed run may already
@@ -1222,21 +1242,43 @@ async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
 async fn check_p4(
     shape: &Shape,
     clean: &[Vec<BTreeMap<String, Bytes>>],
+    whole_conflicts: u64,
     interrupt: Interrupt,
 ) -> Stats {
     let (cut_states, mut stats, _) = play(shape, Some(interrupt)).await;
     let round = interrupt.round;
-    // With several targets, an outage on one leaves that pair waiting
-    // while the others run (SPEC §6.11), so the pairs meet the hub in
-    // another order than they would have, and a conflict between two
-    // targets may fall the other way. Every promise was still checked
-    // along the way; only "the same end state" does not apply. A kill
-    // stops everything, so the order is kept and it does.
-    if shape.targets.len() > 1 && matches!(interrupt.cut, Cut::Outage { .. }) {
+    // With several targets, the pairs meet the hub one after another, and
+    // where two targets disagree about a file the outcome depends on the
+    // order (SPEC §6.11). An outage of one target leaves that pair
+    // waiting while the others run; a kill part-way through a later pair
+    // has the earlier pairs meet a half-changed hub when the run resumes.
+    // Either way the order is another, and a conflict between targets may
+    // fall another way (SPEC §6.20, 21). Every promise was still checked
+    // along the way; "the same end state" is compared only where the
+    // order cannot matter: one target, or a kill in a round without
+    // conflicts.
+    if shape.targets.len() > 1
+        && (matches!(interrupt.cut, Cut::Outage { .. })
+            || whole_conflicts > 0
+            || stats.round_conflicts > 0)
+    {
+        stats.p4_order += 1;
         return stats;
     }
     let (expected, got) = (&clean[round], &cut_states[round]);
+    // Where a side ignores case, which spelling a new folder gets depends
+    // on what was there when it was made (SPEC §6.20, 3): `Docs` or
+    // `docs` is one folder to such a pair, and is compared as one.
+    let cased = shape.hub.has(Ability::CaseSensitive)
+        && shape.targets.iter().all(|t| t.has(Ability::CaseSensitive));
+    let fold = |files: &BTreeMap<String, Bytes>| -> BTreeMap<String, Bytes> {
+        files
+            .iter()
+            .map(|(path, content)| (key_of(&p(path), cased), content.clone()))
+            .collect()
+    };
     for (i, (a, b)) in expected.iter().zip(got).enumerate() {
+        let (a, b) = (&fold(a), &fold(b));
         if a != b {
             let diff: Vec<String> = a
                 .keys()
@@ -1252,7 +1294,7 @@ async fn check_p4(
                 .collect();
             panic!(
                 "\n\nseed {} round {round}: P4: after {:?}, side {i} ends differently:\n  {}\n\n\
-                 replay: make test-scenarios SEED={}\n",
+                 replay: make test-scenarios ONLY={}\n",
                 shape.seed,
                 interrupt.cut,
                 diff.join("\n  "),
@@ -1268,11 +1310,20 @@ async fn check_p4(
 /// the seed chooses, by an outage and by a kill.
 async fn scenario(seed: u64, exhaustive: bool) -> Stats {
     let shape = Shape::of(seed);
-    let (clean, mut stats, _) = play(&shape, None).await;
+    let (_, mut stats, _) = play(&shape, None).await;
     let mut rng = Rng::new(seed ^ 0xC0FFEE);
     let round = rng.below(shape.rounds);
     let calls = calls_of_round(&shape, round).await;
     let sides = shape.targets.len() + 1;
+    // What the cut runs are compared with: the same history, with the
+    // chosen round's run started the same way and left to finish.
+    let never = Interrupt {
+        round,
+        cut: Cut::Never,
+    };
+    let (whole, more, _) = play(&shape, Some(never)).await;
+    let whole_conflicts = more.round_conflicts;
+    stats.add(&more);
     let cuts: Vec<Cut> = if exhaustive {
         // Every possible number of operations, both ways of dying.
         (0..=calls)
@@ -1311,7 +1362,8 @@ async fn scenario(seed: u64, exhaustive: bool) -> Stats {
         ]
     };
     for cut in cuts {
-        stats.add(&check_p4(&shape, &clean, Interrupt { round, cut }).await);
+        let cut = Interrupt { round, cut };
+        stats.add(&check_p4(&shape, &whole, whole_conflicts, cut).await);
     }
     stats
 }
@@ -1331,7 +1383,8 @@ fn runtime() -> tokio::runtime::Runtime {
 fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
     println!(
         "{what}: {seeds} seeds, {} runs ({} cut short, {} stopped by a guard), {} items applied, \
-         {} conflicts; checked P2 {} times, P3 {}, P4 {}, P9 bound {}; {:.1}s",
+         {} conflicts; checked P2 {} times, P3 {}, P4 {} (and {} cut runs with several targets \
+         in conflict, where only the promises were checked, not the end state), P9 bound {}; {:.1}s",
         stats.runs,
         stats.interrupted,
         stats.stopped,
@@ -1340,6 +1393,7 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
         stats.p2_checked,
         stats.p3_checked,
         stats.p4_checked,
+        stats.p4_order,
         stats.p9_bounded,
         started.elapsed().as_secs_f64()
     );
@@ -1374,7 +1428,7 @@ fn the_promises_hold_over_generated_histories() {
     }
     report("scenarios", seeds, &total, started);
     println!(
-        "seeds {base}..{} (replay one with: make test-scenarios SEED=<n>)",
+        "seeds {base}..{} (replay one with: make test-scenarios ONLY=<n>)",
         base + seeds
     );
     assert!(total.p2_checked > 0 && total.p3_checked > 0 && total.p4_checked > 0);

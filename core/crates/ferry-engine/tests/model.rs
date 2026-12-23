@@ -136,6 +136,12 @@ enum St {
     Deleted,
 }
 
+/// What the model remembers of a target file that an add-only sync left
+/// as the user had it: content no file in a history has.
+fn not_ferrys() -> Bytes {
+    Bytes::from_static(b"\0not ferry's\0")
+}
+
 fn st(now: Option<&Bytes>, was: Option<&Bytes>) -> St {
     match (now, was) {
         (None, None) => St::Absent,
@@ -281,8 +287,10 @@ impl Model {
                         ConflictRule::HubWins => to_target(&mut out, &mut synced),
                         ConflictRule::TargetWins => {
                             // Nothing flows back (P5); both stay as they
-                            // are, and are remembered as they are.
-                            synced.insert(key.clone(), (h.unwrap().clone(), t.unwrap().clone()));
+                            // are. The target's file is its own, not
+                            // Ferry's: it is remembered as nothing that
+                            // any file could match.
+                            synced.insert(key.clone(), (h.unwrap().clone(), not_ferrys()));
                         }
                         _ => {
                             let (h, t) = (h.unwrap().clone(), t.unwrap().clone());
@@ -434,6 +442,7 @@ async fn against_the_model(seed: u64) -> (u64, u64) {
         conflicts += report.pairs[0].conflicts;
         let context = format!(
             "seed {seed} round {round} ({mode:?}, {rule:?}, first run: {was_first})\n\
+             replay: make test-scenarios ONLY={seed}\n\
              hub before: {:?}\ntarget before: {:?}\nreport: {report:?}",
             hub_before.keys().collect::<Vec<_>>(),
             target_before.keys().collect::<Vec<_>>()
@@ -579,7 +588,9 @@ async fn symmetric(seed: u64) -> u64 {
             all.sort();
             all
         };
-        let context = format!("seed {seed} round {round}\nx: {rx:?}\ny: {ry:?}");
+        let context = format!(
+            "seed {seed} round {round}\nreplay: make test-scenarios ONLY={seed}\nx: {rx:?}\ny: {ry:?}"
+        );
         // Either way round, both folders end up the same.
         assert_eq!(
             user_files(&x.hub),
@@ -611,12 +622,17 @@ async fn symmetric(seed: u64) -> u64 {
 #[test]
 fn a_two_way_sync_is_symmetric() {
     let rt = runtime();
-    let base = env_u64("FERRY_SCENARIO_BASE").unwrap_or(1);
-    let count = env_u64("FERRY_MODEL_COUNT").unwrap_or(200);
+    let only = env_u64("FERRY_SCENARIO_SEED");
+    let base = only.unwrap_or_else(|| env_u64("FERRY_SCENARIO_BASE").unwrap_or(1));
+    let count = if only.is_some() {
+        1
+    } else {
+        env_u64("FERRY_MODEL_COUNT").unwrap_or(200)
+    };
     let mut clean = 0;
     for seed in base..base + count {
         clean += rt.block_on(symmetric(seed));
     }
     println!("symmetry: {count} seeds, {clean} rounds without a conflict compared name for name");
-    assert!(clean > 0);
+    assert!(clean > 0 || only.is_some());
 }

@@ -34,8 +34,9 @@ core-audit: ## Known-vulnerability check
 	@cd $(CORE) && $(CARGO) audit --deny warnings
 
 .PHONY: core-bench
-core-bench: ## Planner benchmarks against the performance targets
-	$(call pending,1,the planner benchmarks (SPEC §23 gives the targets))
+core-bench: ## Planner benchmarks against the performance targets (FILES=100000)
+	$(call say,Measuring the planner against SPEC §23)
+	@CARGO="$(CARGO)" $(if $(FILES),FERRY_BENCH_FILES=$(FILES)) $(SCRIPTS)/engine/bench.sh
 
 .PHONY: core-doc
 core-doc: ## Builds the API documentation
@@ -54,8 +55,15 @@ cli-install: ## Installs the command-line tool on this machine
 	@$(CARGO) install --path $(CORE)/crates/ferry-cli --locked
 
 .PHONY: test-scenarios
-test-scenarios: ## The long randomised sync run, reproducible with SEED
-	$(call pending,1,the randomised sync scenarios (the nine promises in SPEC §7))
+test-scenarios: ## The long randomised sync run: SEED=n starts it at seed n; ONLY=n replays one history; COUNT=n or SECONDS=n sets its length
+	$(call say,Checking the nine promises over generated histories)
+	@CARGO="$(CARGO)" \
+	 $(if $(SEED),FERRY_SCENARIO_BASE=$(SEED)) \
+	 $(if $(ONLY),FERRY_SCENARIO_SEED=$(ONLY)) \
+	 $(if $(COUNT),FERRY_SCENARIO_COUNT=$(COUNT)) \
+	 $(if $(SECONDS),FERRY_SCENARIO_SECONDS=$(SECONDS)) \
+	 $(if $(EXHAUSTIVE),FERRY_SCENARIO_EXHAUSTIVE=$(EXHAUSTIVE)) \
+	 $(SCRIPTS)/engine/scenarios.sh
 
 STORES_COMPOSE := docker compose -p ferry-stores -f $(SCRIPTS)/stores/compose.yml
 

@@ -201,7 +201,11 @@ fn engine_plans_and_runs_no_changes() {
         assert_eq!(report.pairs[0].summary.copy_to_hub, 0);
 
         let mut best = Duration::MAX;
-        for round in 0..3 {
+        let rounds = std::env::var("FERRY_BENCH_ROUNDS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(3);
+        for round in 0..rounds {
             let started = Instant::now();
             let preview = w.engine.preview(w.sync, &Environment::default()).await.unwrap();
             let took = started.elapsed();
@@ -214,7 +218,10 @@ fn engine_plans_and_runs_no_changes() {
             );
             best = best.min(took);
         }
-        verdict(&format!("planning a {n}-file sync with no changes (best of 3)"), best);
+        verdict(
+            &format!("planning a {n}-file sync with no changes (best of {rounds})"),
+            best,
+        );
 
         let started = Instant::now();
         let report = w.engine.run(w.sync, RunOptions::manual()).await.unwrap();

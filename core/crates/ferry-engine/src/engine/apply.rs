@@ -558,8 +558,20 @@ impl<'a> Applier<'a> {
             }
             Action::Record { hub, target, same } => {
                 let mut row = SnapshotEntry::file(key, side_state(hub), side_state(target), now);
-                if *same && let Some(hash) = hub.hash.as_ref().or(target.hash.as_ref()) {
-                    row = row.with_hash(db_hash(hash));
+                if *same {
+                    if let Some(hash) = hub.hash.as_ref().or(target.hash.as_ref()) {
+                        row = row.with_hash(db_hash(hash));
+                    }
+                } else {
+                    // An add-only sync kept the target's own version
+                    // (P5: nothing flows back). The row must not say the
+                    // two were ever the same, or a later two-way run would
+                    // leave them different for good (P2). So nothing is
+                    // recorded of the target's file: it reads as changed
+                    // from what Ferry put there, which is the truth. An
+                    // add-only run leaves such a file alone; a two-way
+                    // run carries it to the hub; a mirror replaces it.
+                    row.target = ferry_db::SideState::default();
                 }
                 Ok(Done::Completed(Box::new(ItemOutcome::put(row))))
             }

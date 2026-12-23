@@ -956,8 +956,12 @@ impl<'a> Planner<'a> {
                 }
             }
         }
-        // Everything the folder holds is in the sync's view of it.
-        raw == nodes && (has_row || nodes > 0)
+        // Everything the folder holds is in the sync's view of it. A
+        // folder that holds nothing at all loses nothing by making way,
+        // whoever made it: that is also what is left of a folder whose
+        // files a run had moved to trash when it was cut short (P4). A
+        // first run removes nothing (P8).
+        raw == nodes && (has_row || nodes > 0 || !self.input.first_run)
     }
 
     fn mixed_key(&mut self, key: &str, decision: Mixed) {
@@ -1676,6 +1680,21 @@ impl<'a> Planner<'a> {
             }
         }
         self.plan.summary = s;
+        // SPEC §6.5: a name that lost a collision is left alone. When
+        // this plan takes names away, the one it lost to may be among
+        // them, and then the loser is free. Look again once it is done,
+        // so that one run settles what one run can.
+        let takes_names_away =
+            s.removes_on_hub + s.removes_on_target + s.remove_dirs + s.renames > 0;
+        if takes_names_away
+            && self
+                .plan
+                .issues
+                .iter()
+                .any(|issue| issue.code.ends_with("_collision"))
+        {
+            self.plan.needs_follow_up = true;
+        }
     }
 
     /// SPEC §6.9.
