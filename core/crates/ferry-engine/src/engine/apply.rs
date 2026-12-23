@@ -1256,6 +1256,54 @@ pub(crate) async fn resume_move(
     }
 }
 
+/// The short files an interrupted move left at its destination, on a
+/// store that shows a file while it is being written: each is there
+/// beside a longer original. They are the move's own, and in the way of
+/// finishing it.
+pub(crate) async fn partial_leftovers(
+    store: &Arc<dyn Store>,
+    from: &RelPath,
+    to: &RelPath,
+) -> ferry_store::Result<Vec<Entry>> {
+    if store.abilities().has(Ability::AtomicWrites) {
+        return Ok(Vec::new());
+    }
+    let (Some(source), Some(dest)) = (store.try_stat(from).await?, store.try_stat(to).await?)
+    else {
+        return Ok(Vec::new());
+    };
+    let shorter = |source: &Entry, dest: &Entry| {
+        dest.kind == EntryKind::File
+            && source.kind == EntryKind::File
+            && dest.size.unwrap_or(0) < source.size.unwrap_or(0)
+    };
+    match (source.kind, dest.kind) {
+        (EntryKind::File, EntryKind::File) => Ok(if shorter(&source, &dest) {
+            vec![dest]
+        } else {
+            Vec::new()
+        }),
+        (EntryKind::Folder, EntryKind::Folder) => {
+            let mut out = Vec::new();
+            for entry in store.walk_all(from).await? {
+                let Some(rest) = entry.path.strip_prefix(from) else {
+                    continue;
+                };
+                let Ok(there) = to.join(rest.as_str()) else {
+                    continue;
+                };
+                if let Some(dest) = store.try_stat(&there).await?
+                    && shorter(&entry, &dest)
+                {
+                    out.push(dest);
+                }
+            }
+            Ok(out)
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
 /// Moves a folder and everything in it. A rename where the store has one;
 /// otherwise file by file, which can be repeated after an interruption.
 pub(crate) async fn move_tree(

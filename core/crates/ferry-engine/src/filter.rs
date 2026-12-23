@@ -48,11 +48,25 @@ desktop.ini
 .~lock.*
 ";
 
-/// Whether one name is Ferry's own: the trash folder, the identity marker
-/// or a temporary file.
+/// What the name of the scratch folder of a store probe begins with
+/// (`ferry_store::probe`). A probe cut short leaves one behind.
+pub const PROBE_PREFIX: &str = ".ferry-probe-";
+/// What the name of the scratch folder of the store conformance suite
+/// begins with. It is a developer's tool, but it runs against real
+/// accounts, and what it leaves must never be carried to another side.
+pub const CONFORMANCE_PREFIX: &str = "ferry-conformance-";
+
+/// Whether one name is Ferry's own: the trash folder, the identity marker,
+/// a temporary file, or the scratch folder of a probe or of the
+/// conformance suite. Such a name is never copied, never deleted and
+/// never counted, on either side.
 #[must_use]
 pub fn is_internal_name(name: &str) -> bool {
-    name == TRASH_DIR || name == MARKER_FILE || name.contains(TEMP_INFIX)
+    name == TRASH_DIR
+        || name == MARKER_FILE
+        || name.contains(TEMP_INFIX)
+        || name.starts_with(PROBE_PREFIX)
+        || name.starts_with(CONFORMANCE_PREFIX)
 }
 
 /// Whether any segment of a path is Ferry's own ([`is_internal_name`]).
@@ -638,5 +652,9 @@ mod tests {
         assert!(is_temp_name(".a.txt.ferry-tmp-01"));
         assert!(!is_temp_name("a.txt"));
         assert!(!is_internal_path("ferry-trash/x"));
+        assert!(is_internal_path(".ferry-probe-01j/a.txt"));
+        assert!(is_internal_path("ferry-conformance-9f/x/y"));
+        assert!(!is_internal_path("ferry-conformance"));
+        assert!(!is_internal_path("my.ferry-probe-notes"));
     }
 }

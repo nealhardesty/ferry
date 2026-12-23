@@ -1201,3 +1201,26 @@ async fn events_tell_the_story_of_a_run_in_order() {
     );
     let _ = Approval::Ask;
 }
+
+/// What a store probe or the conformance suite left behind is Ferry's
+/// own, like trash and markers: never copied, never deleted, never
+/// counted (SPEC §6.14).
+#[tokio::test]
+async fn spec_6_14_probe_and_conformance_leftovers_are_never_synced() {
+    let w = Setup::new(SyncMode::TwoWay).build();
+    put(&w.hub, "a.txt", "a");
+    put(&w.hub, ".ferry-probe-01h/blob", "probe");
+    put(w.target(), "ferry-conformance-7c/deep/file", "suite");
+    w.first_run().await;
+    assert_eq!(text(w.target(), "a.txt").as_deref(), Some("a"));
+    assert!(text(w.target(), ".ferry-probe-01h/blob").is_none());
+    assert!(text(&w.hub, "ferry-conformance-7c/deep/file").is_none());
+    // And when the probe cleans up after itself, nothing is "deleted".
+    w.hub.remove(&p(".ferry-probe-01h"));
+    let report = w.run().await;
+    assert_eq!(report.pairs[0].summary.changes, 0, "{report:?}");
+    assert_eq!(
+        text(w.target(), "ferry-conformance-7c/deep/file").as_deref(),
+        Some("suite")
+    );
+}

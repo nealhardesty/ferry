@@ -460,8 +460,7 @@ pub fn trash_files(store: &SimStore) -> BTreeMap<String, Bytes> {
 }
 
 pub fn is_internal(path: &str) -> bool {
-    path.split('/')
-        .any(|name| name == ".ferry-trash" || name == ".ferry-id" || name.contains(".ferry-tmp-"))
+    path.split('/').any(ferry_engine::filter::is_internal_name)
 }
 
 pub fn put(store: &SimStore, path: &str, content: &str) {

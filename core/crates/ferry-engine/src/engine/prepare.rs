@@ -12,7 +12,9 @@ use ferry_store::{
     Ability, Entry, EntryKind, HashAlgorithm, Reason, RelPath, Store, StoreExt, Timestamp,
 };
 
-use super::apply::{delete_from_trash, hash_equals, hash_file, move_file, resume_move};
+use super::apply::{
+    delete_from_trash, hash_equals, hash_file, move_file, partial_leftovers, resume_move,
+};
 use super::{Engine, PairReport, RunCtx, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
@@ -433,6 +435,13 @@ impl Engine {
                 // store that cannot rename, cut short between its copy and
                 // its delete. Finish it.
                 let from = item.from_path.as_deref().and_then(|f| RelPath::new(f).ok());
+                if let Some(from) = &from
+                    && let Ok(partial) = partial_leftovers(store, from, &path).await
+                {
+                    for entry in &partial {
+                        self.set_aside(ctx, pair, side, store, entry).await;
+                    }
+                }
                 let finished = match from {
                     Some(from) => resume_move(
                         store,

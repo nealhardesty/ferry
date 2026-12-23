@@ -319,7 +319,8 @@ impl Driver {
             excluded: Vec::new(),
             counter: 0,
             stats: Stats::default(),
-            trace: std::env::var("FERRY_SCENARIO_SEED").is_ok(),
+            trace: std::env::var("FERRY_SCENARIO_SEED").is_ok()
+                || std::env::var("FERRY_SCENARIO_TRACE").is_ok(),
         }
     }
 
@@ -657,19 +658,7 @@ impl Driver {
                 fail!(self, round, "P5 ({what}): the hub's folders changed");
             }
         }
-        // P6: add-only never deletes.
-        if self.mode == SyncMode::AddOnly {
-            for (i, (b, a)) in before.iter().zip(after).enumerate().skip(1) {
-                // A file is where it was, or (a conflict that keeps both)
-                // renamed beside itself with its content whole.
-                for (path, content) in &b.user {
-                    if !a.tree.contains_key(&p(path)) && !a.user.values().any(|now| now == content)
-                    {
-                        fail!(self, round, "P6 ({what}): {path} is gone from target {i}");
-                    }
-                }
-            }
-        }
+        self.check_p6(round, what, before, after);
         // P7: excluded and filtered paths are never touched, on either side.
         for (i, (b, a)) in before.iter().zip(after).enumerate() {
             for (path, item) in &b.tree {
@@ -691,6 +680,32 @@ impl Driver {
         }
         if what != "outage" && what != "crash" {
             self.check_p8(round, what, before, after, first);
+        }
+    }
+
+    /// P6: add-only never deletes.
+    fn check_p6(&mut self, round: usize, what: &str, before: &[View], after: &[View]) {
+        if self.mode != SyncMode::AddOnly {
+            return;
+        }
+        for (i, (b, a)) in before.iter().zip(after).enumerate().skip(1) {
+            // A file is where it was, or (a conflict that keeps both)
+            // renamed beside itself with its content whole.
+            for (path, content) in &b.user {
+                if a.tree.contains_key(&p(path)) || a.user.values().any(|now| now == content) {
+                    continue;
+                }
+                // A run killed while replacing a file (add-only does
+                // replace, SPEC §6.2 row 2) may die between the old file
+                // going to trash and the new one landing, where the store
+                // has no atomic way to swap them. The old one is in
+                // trash; the next run puts the new one there, and that is
+                // checked once it has resumed.
+                if what == "crash" && a.trash.contains(content) {
+                    continue;
+                }
+                fail!(self, round, "P6 ({what}): {path} is gone from target {i}");
+            }
         }
     }
 
@@ -805,11 +820,21 @@ impl Driver {
         self.stats.runs += 1;
         self.stats.conflicts += report.pairs.iter().map(|p| p.conflicts).sum::<u64>();
         self.stats.items += report.pairs.iter().map(|p| p.done).sum::<u64>();
+        // A pair's first run is over once its snapshot is established
+        // (SPEC §6.10), which a pass with failed items also does, and
+        // which the pair's result alone does not show: a pair that
+        // finished and then could not be reached for its extra pass
+        // (SPEC §6.11) ends the run waiting.
         for (i, pair) in report.pairs.iter().enumerate() {
-            if matches!(pair.result, RunResult::Done | RunResult::DoneWithIssues) {
+            let established = !self.w.db.pair(pair.pair).unwrap().is_first_run();
+            if established || matches!(pair.result, RunResult::Done | RunResult::DoneWithIssues) {
                 self.first[i] = false;
             }
         }
+    }
+
+    /// Prints a run and what it did, when a seed is being replayed.
+    fn trace_report(&self, report: &RunReport) {
         if self.trace {
             println!(
                 "    run {:?} -> {:?} {:?}",
@@ -850,6 +875,7 @@ impl Driver {
         let first = self.first.clone();
         let report = self.w.engine.run(self.w.sync, options).await.unwrap();
         let after = self.views();
+        self.trace_report(&report);
         // A pair that was planned more than once in this run (SPEC §6.11's
         // extra pass) finished its first run at the first pass; what
         // followed was an ordinary run from the snapshot just made.
@@ -915,6 +941,24 @@ impl Driver {
                         let after = self.views();
                         self.check_bounds(round, &before, &after, &report);
                     }
+                    // With several targets a pair may be held by a guard
+                    // on the plan made again after an earlier pair changed
+                    // the hub, while the others finished.
+                    let held = |r: &RunReport| {
+                        r.pairs
+                            .iter()
+                            .any(|pair| pair.result == RunResult::StoppedByGuard)
+                    };
+                    if held(&report) {
+                        self.stats.stopped += 1;
+                        report = self
+                            .w
+                            .engine
+                            .approve(&report, RunOptions::manual())
+                            .await
+                            .unwrap();
+                        self.after_report(&report);
+                    }
                 }
                 self.settle(round, report, false).await;
             }
@@ -957,6 +1001,7 @@ impl Driver {
                             fail!(self, round, "recovery left a run open");
                         }
                         if let Some(report) = outcome {
+                            self.trace_report(&report);
                             self.after_report(&report);
                         }
                         // The killed run may have finished a pair's first
@@ -978,8 +1023,9 @@ impl Driver {
                 // P8 across the cut: a first run that was stopped half-way
                 // through replacing a file has it in trash for a moment;
                 // once resumed, everything that was there is there.
+                let after = self.views();
+                self.check_p6(round, "cut and resumed", &before_cut, &after);
                 if self.shape.targets.len() == 1 && report.pairs[0].passes <= 1 {
-                    let after = self.views();
                     self.check_p8(round, "cut and resumed", &before_cut, &after, &first_cut);
                 }
                 self.settle(round, report, true).await;

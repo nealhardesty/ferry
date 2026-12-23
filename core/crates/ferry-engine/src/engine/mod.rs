@@ -689,10 +689,16 @@ impl Engine {
     ///
     /// # Errors
     ///
-    /// When `stopped` did not end as stopped by a guard; otherwise as
+    /// When no pair of `stopped` was stopped by a guard; otherwise as
     /// [`Engine::run`].
     pub async fn approve(&self, stopped: &RunReport, mut options: RunOptions) -> Result<RunReport> {
-        if stopped.run.result != Some(RunResult::StoppedByGuard) {
+        // A run of several targets may have finished for some and been
+        // held for one whose plan changed under it (SPEC §6.11).
+        let held = stopped
+            .pairs
+            .iter()
+            .any(|pair| pair.result == RunResult::StoppedByGuard);
+        if stopped.run.result != Some(RunResult::StoppedByGuard) && !held {
             return Err(Error::invalid(
                 "not_stopped",
                 "only a run stopped by a guard can be approved",
@@ -860,6 +866,18 @@ impl Engine {
             } else {
                 prepared
             };
+            // The plan that was checked before anything was applied is
+            // not this one any more. A guard holds for the plan that is
+            // about to be applied (P9), so it is asked again.
+            if hub_dirty {
+                let guards = options
+                    .approval
+                    .open_guards(prepared.pair.id, &prepared.plan);
+                if !guards.is_empty() {
+                    reports[index] = Some(self.held_by_guard(run, &prepared, guards).await?);
+                    continue;
+                }
+            }
             let (report, stop) = self.apply_pair(&ctx, prepared, &mut hub_scan).await?;
             if report.changed_hub {
                 hub_dirty = true;
@@ -882,12 +900,26 @@ impl Engine {
                 hub_scan = None;
                 let prepared = match self.prepare(&ctx, pair, &mut hub_scan, true).await {
                     Ok(prepared) => prepared,
-                    Err(PairSetup::Ended(report)) => {
-                        reports[index] = Some(*report);
+                    Err(PairSetup::Ended(ended)) => {
+                        // What the pair did in its first pass stays in
+                        // its report; only how it ended changes.
+                        if let Some(first) = reports[index].as_mut() {
+                            merge(first, *ended);
+                        }
                         continue;
                     }
                     Err(PairSetup::Error(error)) => return Err(error),
                 };
+                let guards = options
+                    .approval
+                    .open_guards(prepared.pair.id, &prepared.plan);
+                if !guards.is_empty() {
+                    let held = self.held_by_guard(run, &prepared, guards).await?;
+                    if let Some(first) = reports[index].as_mut() {
+                        merge(first, held);
+                    }
+                    continue;
+                }
                 let (extra, stop) = self.apply_pair(&ctx, prepared, &mut hub_scan).await?;
                 if let Some(first) = reports[index].as_mut() {
                     merge(first, extra);
@@ -898,6 +930,24 @@ impl Engine {
             }
         }
         Ok(reports.into_iter().flatten().collect())
+    }
+
+    /// A pair whose plan, made again after an earlier pair changed the
+    /// hub, trips a guard nobody approved: the plan is kept in the journal
+    /// for approval and nothing of it is applied (SPEC §6.9).
+    async fn held_by_guard(
+        &self,
+        run: RunId,
+        prepared: &Prepared,
+        guards: Vec<Guard>,
+    ) -> Result<PairReport> {
+        self.journal(run, prepared.pair.id, &prepared.plan).await?;
+        let mut report = PairReport::new(prepared.pair.id);
+        report.result = RunResult::StoppedByGuard;
+        report.summary = prepared.plan.summary;
+        report.detail = Some(guard_codes(&guards));
+        report.guards = guards;
+        Ok(report)
     }
 
     /// Writes a plan into the run's journal and returns the items' rows.
