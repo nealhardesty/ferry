@@ -178,6 +178,7 @@ final class SyncFormModel {
             }
             let created = try await core.addSync(draft: draft)
             warnings = created.warnings
+            await SyncPlaces.namePrivateFolders(of: created.sync, core: core)
             return created.sync
         } catch {
             let error = FerryError.from(error)

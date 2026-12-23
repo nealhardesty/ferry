@@ -22,6 +22,9 @@ struct FolderScreen: View {
         let model = holder.model ?? make()
         FolderBody(model: model, search: holder.search ?? FolderSearchModel(ref: ref, core: services.core))
             .task { await model.appear() }
+            // A screen that is not showing follows nothing: it asks again
+            // when it is back (`appear`).
+            .onDisappear { model.disappear() }
     }
 
     private func make() -> FolderModel {
@@ -141,6 +144,11 @@ private struct FolderBody: View {
                 default:
                     break
                 }
+            }
+            // The unlock sheet has gone: whatever was heard or missed
+            // meanwhile, a folder still showing "locked" looks again.
+            .onChange(of: services.unlocking) { _, request in
+                if request == nil, model.phase == .locked { Task { await model.load(.refresh) } }
             }
             // Keyboard shortcuts only: the same actions are in the menus, where
             // VoiceOver and the interface tests find them.

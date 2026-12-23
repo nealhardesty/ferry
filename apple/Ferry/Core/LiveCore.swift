@@ -42,7 +42,35 @@ actor LiveCore: CoreClient {
     }
 
     func browse(request: BrowseRequest) async throws -> BrowsePage {
-        try await running().browse(request: request)
+        let core = try running()
+        guard await isVault(request.locationId, core: core) else { return try await core.browse(request: request) }
+        // One listing of a vault at a time. Several asked for at once,
+        // just after the vault was unlocked, were none of them answered,
+        // about one time in three: every screen on the vault stayed
+        // "locked" (found 2026-12-23; VaultLiveTests, SPEC §27).
+        await vaultTurn.wait(for: request.locationId)
+        defer { vaultTurn.done(for: request.locationId) }
+        return try await core.browse(request: request)
+    }
+
+    private let vaultTurn = Turns()
+    private var vaultLocations: Set<Int64> = []
+    private var plainLocations: Set<Int64> = []
+
+    /// Whether a location is the inside of a vault. A location's kind
+    /// never changes, so it is asked for once.
+    private func isVault(_ id: Int64, core: Core) async -> Bool {
+        if vaultLocations.contains(id) { return true }
+        if plainLocations.contains(id) { return false }
+        guard let locations = try? await core.locations() else { return false }
+        for location in locations {
+            if location.kind == .vault {
+                vaultLocations.insert(location.id)
+            } else {
+                plainLocations.insert(location.id)
+            }
+        }
+        return vaultLocations.contains(id)
     }
 
     nonisolated func memoryFootprint() -> UInt64? {
@@ -80,5 +108,38 @@ struct AppFolders: Sendable {
                 cachesDir: try folder(.cachesDirectory),
                 tempDir: fileManager.temporaryDirectory.path(percentEncoded: false)
             ))
+    }
+}
+
+/// Turns taken one at a time, by key, in the order asked for.
+final class Turns: @unchecked Sendable {
+    private let lock = NSLock()
+    private var busy: Set<Int64> = []
+    private var waiting: [Int64: [CheckedContinuation<Void, Never>]] = [:]
+
+    func wait(for key: Int64) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            lock.lock()
+            if busy.insert(key).inserted {
+                lock.unlock()
+                continuation.resume()
+            } else {
+                waiting[key, default: []].append(continuation)
+                lock.unlock()
+            }
+        }
+    }
+
+    func done(for key: Int64) {
+        lock.lock()
+        if var queue = waiting[key], !queue.isEmpty {
+            let next = queue.removeFirst()
+            waiting[key] = queue.isEmpty ? nil : queue
+            lock.unlock()
+            next.resume()
+        } else {
+            busy.remove(key)
+            lock.unlock()
+        }
     }
 }

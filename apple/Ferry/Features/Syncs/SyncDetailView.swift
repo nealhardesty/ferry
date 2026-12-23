@@ -306,6 +306,9 @@ private struct TargetRow: View {
             } label: {
                 Label("Options for \(syncs.name(of: target.locationId))", systemImage: "ellipsis.circle")
                     .labelStyle(.iconOnly)
+                    // A finger's width to tap, whatever the symbol's size.
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityIdentifier("syncdetail.target.menu")
         }

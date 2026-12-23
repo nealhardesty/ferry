@@ -97,8 +97,16 @@ struct VaultLiveTests {
             _ = try await core.createFile(
                 locationId: made.inside, folder: "", name: "Diary.txt", content: Data("x".utf8))
             #expect(try await core.lockVault(id: made.vault.vault.id))
+            // As Browse meets it: the folder was written into before the
+            // vault locked, so it is asked for in full; and the first
+            // password is wrong.
+            StaleFolders.note(ItemPlace(locationId: made.inside, path: ""))
             let folder = screen(core, made.inside)
             await folder.appear()
+            #expect(folder.phase == .locked, "\(folder.phase)")
+            await #expect(throws: FerryError.self) {
+                _ = try await core.unlockVault(id: made.vault.vault.id, password: "not-the-password")
+            }
             #expect(folder.phase == .locked, "\(folder.phase)")
 
             _ = try await core.unlockVault(id: made.vault.vault.id, password: "tide-pool-lantern-42")
@@ -109,7 +117,118 @@ struct VaultLiveTests {
             }
             #expect(folder.phase == .loaded, "\(folder.phase)")
             #expect(folder.names == ["Diary.txt"])
+            // Asked for in full, as pull-to-refresh does, it is still open.
+            await folder.refresh()
+            #expect(folder.phase == .loaded, "after a full refresh: \(folder.phase)")
             folder.disappear()
+
+            // The same after the queue has written into the vault: a copy
+            // in, a lock, an unlock, and a folder opened then.
+            try Data("o".utf8).write(to: made.root.appendingPathComponent("Outside.txt"))
+            let job = try await core.queueCopy(
+                from: made.outer.id, paths: ["Outside.txt"], to: ItemPlace(locationId: made.inside, path: ""),
+                clash: .ask)
+            _ = try await settled(core, job.id)
+            #expect(try await core.lockVault(id: made.vault.vault.id))
+            _ = try await core.unlockVault(id: made.vault.vault.id, password: "tide-pool-lantern-42")
+            for mode in [BrowseMode.cacheThenRefresh, .refresh, .cacheOnly] {
+                do {
+                    let page = try await core.browse(
+                        request: BrowseRequest(
+                            locationId: made.inside, path: "", sort: nil, showHidden: nil, mode: mode, offset: 0,
+                            limit: 100))
+                    #expect(Set(page.items.map(\.name)) == ["Diary.txt", "Outside.txt"], "\(mode)")
+                } catch {
+                    Issue.record("browse \(mode) after lock and unlock: \(error)")
+                }
+            }
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    @Test("Several screens on a vault all get an answer when it is unlocked", .timeLimit(.minutes(1)))
+    func unlockAnswersAll() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: "Diary.txt", content: Data("d".utf8))
+            _ = try await core.createFolder(locationId: made.inside, path: "Inbox")
+            // Six screens: four on the vault's top folder, two on a folder in it.
+            var screens: [FolderModel] = []
+            for index in 0..<6 {
+                let folder = FolderModel(
+                    ref: FolderRef(locationId: made.inside, path: index < 4 ? "" : "Inbox", locationName: "Vault"),
+                    core: core)
+                await folder.appear()
+                screens.append(folder)
+            }
+            // The queue writes into the vault and deletes from it, as a
+            // person copying a file in and thinking better of it.
+            try Data("o".utf8).write(to: made.root.appendingPathComponent("Outside.txt"))
+            let copy = try await core.queueCopy(
+                from: made.outer.id, paths: ["Outside.txt"], to: ItemPlace(locationId: made.inside, path: ""),
+                clash: .ask)
+            _ = try await settled(core, copy.id)
+            let delete = try await core.queueDelete(locationId: made.inside, paths: ["Outside.txt"])
+            _ = try await settled(core, delete.id)
+
+            #expect(try await core.lockVault(id: made.vault.vault.id))
+            for folder in screens { await BrowseFixture.eventually("locked") { folder.phase == .locked } }
+            await #expect(throws: FerryError.self) {
+                _ = try await core.unlockVault(id: made.vault.vault.id, password: "not-the-password")
+            }
+            _ = try await core.unlockVault(id: made.vault.vault.id, password: "tide-pool-lantern-42")
+            for (index, folder) in screens.enumerated() {
+                await BrowseFixture.eventually("screen \(index) is \(folder.phase)", within: .seconds(15)) {
+                    folder.phase == .loaded
+                }
+            }
+            for folder in screens { folder.disappear() }
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    @Test(
+        "Files picked from outside go into a vault through the queue, and their copies are cleared away",
+        .timeLimit(.minutes(1)))
+    func importIn() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        do {
+            // Two files of one name from two folders, as a picker may give.
+            let first = made.root.appendingPathComponent("picked-a", isDirectory: true)
+            let second = made.root.appendingPathComponent("picked-b", isDirectory: true)
+            for folder in [first, second] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            try Data("one".utf8).write(to: first.appendingPathComponent("Note.txt"))
+            try Data("two".utf8).write(to: second.appendingPathComponent("Note.txt"))
+
+            let job = try await core.importFiles(
+                [first.appendingPathComponent("Note.txt"), second.appendingPathComponent("Note.txt")],
+                to: ItemPlace(locationId: made.inside, path: ""))
+            // A job in the queue, as SPEC §9.7 has it: it can be watched, paused and tried again.
+            #expect(try await core.transfers(after: nil, limit: 50).transfers.contains { $0.id == job.id })
+            let record = try await settled(core, job.id)
+            #expect(record.state == .done, "\(record.state)")
+
+            let folder = screen(core, made.inside)
+            await folder.refresh()
+            #expect(folder.names.count == 2, "\(folder.names)")
+            #expect(folder.names.contains("Note.txt"))
+
+            // The copies made for the queue to read are gone once it is done.
+            await BrowseFixture.eventually("the import's own copies are removed", within: .seconds(10)) {
+                let left = (try? FileManager.default.contentsOfDirectory(atPath: ImportStaging.root.path)) ?? []
+                return left.isEmpty
+            }
         } catch {
             await made.tidy()
             throw error

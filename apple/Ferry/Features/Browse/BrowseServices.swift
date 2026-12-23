@@ -143,6 +143,9 @@ final class BrowseServices {
         case .folderChanged(let location, let path):
             // Heard here too, for the folders no screen is showing.
             StaleFolders.note(ItemPlace(locationId: location, path: path))
+        case .syncRunFinished:
+            // A run writes where it needs to and names no folder.
+            StaleFolders.noteAll()
         case .definitionsChanged, .vaultUnlocked, .missed:
             await reloadDefinitions()
         case .vaultLocked:

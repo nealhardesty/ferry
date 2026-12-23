@@ -96,6 +96,8 @@ final class VaultFlowTests: FlowTestCase {
         secret.tap()
         secret.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + Self.vaultPassword)
         tap(app, "vault.unlock.confirm", "Unlock")
+        waitGone(element(app, "vault.unlock.confirm"), "the unlock sheet")
+        attach(app, "vault-unlocked")
         wait(app, "item.Diary.txt", "the file, after unlocking")
         wait(app, "item.Inbox", "the folder, after unlocking")
 
@@ -110,6 +112,8 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "folder.unlock", "Unlock")
         type(app, "vault.unlock.password", Self.vaultPassword, "the password field")
         tap(app, "vault.unlock.confirm", "Unlock")
+        waitGone(element(app, "vault.unlock.confirm"), "the unlock sheet")
+        attach(app, "vault-unlocked-after-relaunch")
         tap(app, "item.Diary.txt", "the file")
         wait(app, "viewer.text", "the text viewer")
         let page = app.textViews.firstMatch
@@ -140,7 +144,9 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "syncpicker.locked.Safe", "the locked vault")
         type(app, "vault.unlock.password", Self.vaultPassword, "the password field")
         tap(app, "vault.unlock.confirm", "Unlock")
+        // Unlocked, a vault opens like any place: all of it is chosen here.
         tap(app, "syncpicker.location.Safe", "the vault, unlocked")
+        tap(app, "syncpicker.choose", "the button that chooses this folder")
         tap(app, "newsync.save", "Continue")
 
         wait(app, "plan.firstrun", "the first-run note")

@@ -67,6 +67,36 @@ enum SyncPlaces {
         return folder.isEmpty ? location.name : FileNames.name(of: folder)
     }
 
+    /// Names a new sync's private folder after the sync. The folder is
+    /// made when it is chosen, which is usually before the sync has the
+    /// name it ends with: "On My iPhone (Private in Ferry)" tells nobody
+    /// which sync it belongs to. One that another sync also uses keeps
+    /// its name.
+    static func namePrivateFolders(of sync: SyncOverview, core: any CoreClient) async {
+        guard let support = try? await core.folders().supportDir,
+            let locations = try? await core.locations(), let syncs = try? await core.syncs()
+        else { return }
+        let base = (support.hasSuffix("/") ? String(support.dropLast()) : support) + "/Private/"
+        let settings = sync.sync.settings
+        let wanted = privateName(settings.name)
+        for id in [settings.hubLocationId] + settings.targetLocationIds {
+            guard let location = locations.first(where: { $0.id == id }), location.kind == .device,
+                !location.hidden, location.path.hasPrefix(base), location.name != wanted,
+                !locations.contains(where: { $0.name == wanted })
+            else { continue }
+            let shared = syncs.contains { other in
+                other.sync.id != sync.sync.id
+                    && ([other.sync.settings.hubLocationId] + other.sync.settings.targetLocationIds).contains(id)
+            }
+            if !shared { _ = try? await core.renameLocation(id: id, name: wanted) }
+        }
+    }
+
+    private static func privateName(_ name: String) -> String {
+        let safe = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
+        return String(localized: "\(safe.isEmpty ? "Sync" : safe) (Private in Ferry)")
+    }
+
     /// "Private in Ferry" (SPEC §19.6): a folder in the app's own support
     /// directory, hidden from Files and other apps.
     static func privateLocation(named name: String, among known: [LocationRecord], core: any CoreClient) async throws
@@ -79,7 +109,7 @@ enum SyncPlaces {
         if let existing = known.first(where: { $0.kind == .device && $0.path == path }) { return existing }
         return try await core.addLocation(
             draft: LocationDraft(
-                name: String(localized: "\(safe.isEmpty ? "Sync" : safe) (Private in Ferry)"), connectionId: nil,
+                name: privateName(name), connectionId: nil,
                 path: path, bookmark: nil, createFolder: true, probe: true))
     }
 }

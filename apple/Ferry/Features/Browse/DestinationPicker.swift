@@ -176,6 +176,7 @@ private struct DestinationFolder: View {
             }
         }
         .task { await model.appear() }
+        .onDisappear { model.disappear() }
     }
 
     private func make() -> FolderModel {

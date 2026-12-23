@@ -128,16 +128,26 @@ struct VaultRow: View {
                 symbol: status.unlocked ? "lock.open.fill" : "lock.fill", tint: status.unlocked ? .green : .gray)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: status.vault.name)
-                HStack(spacing: 4) {
-                    Text(status.unlocked ? "Unlocked" : "Locked")
-                    if let storage {
-                        Text(verbatim: "·")
-                        Text(verbatim: storage.name)
+                // On one line where it fits; at the largest text sizes,
+                // one under the other, in full.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        Text(status.unlocked ? "Unlocked" : "Locked")
+                        if let storage {
+                            Text(verbatim: "·")
+                            Text(verbatim: storage.name)
+                        }
+                    }
+                    .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(status.unlocked ? "Unlocked" : "Locked")
+                        if let storage {
+                            Text(verbatim: storage.name)
+                        }
                     }
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)

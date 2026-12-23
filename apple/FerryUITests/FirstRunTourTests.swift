@@ -27,13 +27,14 @@ final class FirstRunTourTests: FlowTestCase {
         attach(app, "tour-05-sync-what")
         tap(app, SetupNames.ownFolder(app, prefix: "syncpicker.location."), "Ferry's own folder")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
-        type(app, "newsync.name", "Everyday", "the sync's name")
-        reach(app, "newsync.target", "the second question").tap()
+        tap(app, "newsync.target", "the second question")
         wait(app, "syncpicker.private", "Private in Ferry")
         attach(app, "tour-06-sync-where")
         tap(app, "syncpicker.private", "Private in Ferry")
         _ = reach(app, "newsync.mode.twoWay", "the two-way choice")
         attach(app, "tour-07-new-sync")
+        // The name is further down the form, suggested from the folder.
+        retype(app, "newsync.name", "Everyday", "the sync's name")
         reach(app, "newsync.save", "Continue").tap()
 
         // The plan first: a first run deletes nothing, and nothing has happened yet.

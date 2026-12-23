@@ -82,6 +82,7 @@ final class FolderModel {
     /// events for this folder.
     func appear() async {
         follow()
+        if NewFolders.holds(ref.place) { holdsEmptyFolders = false }
         // A folder something was written into since it was last asked for
         // is asked for again, not taken from memory (StaleFolders).
         await load(StaleFolders.take(ref.place) ? .refresh : .cacheThenRefresh)
@@ -181,6 +182,16 @@ final class FolderModel {
             items = []
             selection = []
             phase = .locked
+        } else if error.kind() == .notFound, NewFolders.holds(ref.place) {
+            // A folder just named on a store that keeps no empty folders
+            // (S3) is not there until something is in it: shown as empty,
+            // which it is, not as missing.
+            items = []
+            total = 0
+            hiddenCount = 0
+            nextOffset = nil
+            staleBecause = nil
+            phase = .loaded
         } else if phase == .loaded, !items.isEmpty {
             // What was here stays, with the reason beside it.
             staleBecause = error
@@ -203,7 +214,15 @@ final class FolderModel {
                     self.staleBecause = nil
                     if changed { await self.load(.cacheOnly) }
                 case .listingRefreshFailed(let id, let folder, let error) where id == location && folder == path:
-                    self.fail(error)
+                    if error.kind() == .locked, self.phase != .locked {
+                        // A check begun while the vault was locked, ending
+                        // after it was unlocked, says "locked" about a
+                        // vault that no longer is. Asked again, the core
+                        // says how it is now.
+                        await self.load(.cacheThenRefresh)
+                    } else {
+                        self.fail(error)
+                    }
                 case .folderChanged(let id, let folder):
                     guard id == location, folder == path else {
                         StaleFolders.note(ItemPlace(locationId: id, path: folder))
@@ -218,6 +237,10 @@ final class FolderModel {
                     // Listing is where a file stranded by a cut-off replace
                     // gets its name back (SPEC §9.7).
                     await self.load(.refresh)
+                case .syncRunFinished:
+                    // A run may have written here and names no folder.
+                    await self.load(.refresh)
+                    _ = StaleFolders.take(ItemPlace(locationId: location, path: path))
                 case .vaultLocked, .vaultUnlocked, .missed:
                     await self.load(.cacheThenRefresh)
                 default:
@@ -310,6 +333,9 @@ final class FolderModel {
         return await attempt("Could not make “\(name)”") {
             _ = try await self.core.createFolder(
                 locationId: self.ref.locationId, path: FileNames.join(self.ref.path, name))
+            if !self.holdsEmptyFolders {
+                NewFolders.note(ItemPlace(locationId: self.ref.locationId, path: FileNames.join(self.ref.path, name)))
+            }
             await self.load(.refresh)
         }
     }
@@ -417,6 +443,20 @@ final class FolderModel {
     }
 }
 
+/// Folders named on a store that keeps no empty folders, which exist only
+/// once something is put in them (SPEC §8).
+@MainActor
+enum NewFolders {
+    private static var named: Set<ItemPlace> = []
+
+    static func note(_ place: ItemPlace) {
+        if named.count > 500 { named.removeAll() }
+        named.insert(place)
+    }
+
+    static func holds(_ place: ItemPlace) -> Bool { named.contains(place) }
+}
+
 /// Folders written into while no screen was showing them.
 ///
 /// The core says a folder changed (`folderChanged`) and forgets its cached
@@ -428,16 +468,31 @@ final class FolderModel {
 @MainActor
 enum StaleFolders {
     private static var changed: Set<ItemPlace> = []
+    /// After `noteAll`: every folder is taken as changed until it has been
+    /// asked for once, and these are the ones that have been.
+    private static var everything = false
+    private static var askedSince: Set<ItemPlace> = []
 
     static func note(_ place: ItemPlace) {
-        // Bounded: a long session of syncing does not grow it for ever.
-        if changed.count > 2_000 { changed.removeAll() }
+        // Bounded: a long session does not grow it for ever, and nothing
+        // noted is forgotten by the bound.
+        if changed.count > 2_000 { noteAll() }
         changed.insert(place)
+    }
+
+    /// Something wrote to folders without naming them: a sync's run.
+    static func noteAll() {
+        everything = true
+        changed.removeAll()
+        askedSince.removeAll()
     }
 
     /// Whether the folder changed since it was last asked for; asking clears it.
     static func take(_ place: ItemPlace) -> Bool {
-        changed.remove(place) != nil
+        let noted = changed.remove(place) != nil
+        guard everything else { return noted }
+        if askedSince.count > 2_000 { askedSince.removeAll() }
+        return askedSince.insert(place).inserted || noted
     }
 }
 

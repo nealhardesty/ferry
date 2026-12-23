@@ -41,10 +41,6 @@ enum PlaceVisibility {
         return path.isEmpty ? parent.name : "\(parent.name) › \(path)"
     }
 
-    /// Kept until the sync screens stop calling it: the core marks these
-    /// locations itself now.
-    static func noteMadeForSync(_ locationId: Int64, core: any SetupCore) async {}
-
     static func showsAll(core: any SetupCore) async -> Bool {
         (try? await core.settingJSON(key: showAllKey)) == "true"
     }
