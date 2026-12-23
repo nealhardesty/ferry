@@ -135,7 +135,7 @@ pub use open::{OpenTask, SaveMode, SaveOutcome, SmallFile, WorkingCopy};
 pub use ops::{CHUNK, Config, Ops, SMALL_READ_LIMIT};
 pub use queue::{
     ClashChoice, ClashQuestion, Difference, DifferenceKind, ItemFailure, Job, JobPhase,
-    JobProgress, JobReport, Measure, QueueSummary,
+    JobProgress, JobReport, Measure, NAMES_NOT_KEPT, QueueSummary,
 };
 pub use search::{SearchBatch, SearchHit, SearchRequest, SearchStream};
 pub use thumbs::{ThumbData, ThumbRequest, ThumbSize, Thumbnail, ThumbnailProvider};

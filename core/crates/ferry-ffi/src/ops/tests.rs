@@ -394,6 +394,52 @@ fn the_queue_works_into_a_vault_and_waits_when_it_is_locked() {
             }
         }
 
+        // A job on the vault stores no path: the database and its journal
+        // are read, byte for byte, while one is queued and after it ends.
+        let on_disk = |needle: &str| {
+            let mut stack = vec![dir.path().join("Library"), dir.path().join("tmp")];
+            while let Some(folder) = stack.pop() {
+                for entry in std::fs::read_dir(folder).unwrap() {
+                    let path = entry.unwrap().path();
+                    if path.is_dir() {
+                        stack.push(path);
+                    } else if std::fs::read(&path)
+                        .unwrap()
+                        .windows(needle.len())
+                        .any(|window| window == needle.as_bytes())
+                    {
+                        return Some(path);
+                    }
+                }
+            }
+            None
+        };
+        let within = core.queue_copy(
+            inside,
+            vec!["in/secret.txt".into()],
+            inside,
+            "zebra-crossing-folder".into(),
+            ClashPolicy::Ask,
+        )?;
+        assert_eq!(within.source_paths, ["in/secret.txt"]);
+        assert_eq!(on_disk("zebra-crossing"), None);
+        assert_eq!(on_disk("secret.txt"), None);
+        assert_eq!(finished(&core, within.id).await.state, TransferState::Done);
+        let listed = core.transfers(None, 50).await?.transfers;
+        assert!(
+            listed
+                .iter()
+                .any(|job| job.dest_path.as_deref() == Some("zebra-crossing-folder")),
+            "this launch still shows the job whole"
+        );
+        assert_eq!(on_disk("zebra-crossing"), None);
+        assert_eq!(on_disk("secret.txt"), None);
+        let stored = core
+            .database()
+            .transfer(ferry_db::TransferId(within.id))
+            .unwrap();
+        assert!(stored.source_paths.is_empty());
+
         // Locked: browsing says so, and a job does not pretend.
         core.lock_vault(vault.vault.id)?;
         assert!(

@@ -38,12 +38,24 @@ pub trait Stores: Send + Sync + 'static {
         let _ = (location, path);
         None
     }
+
+    /// Whether the names of this location's files must never be written
+    /// to disk in the clear: the inside of a vault (SPEC §10.5).
+    ///
+    /// A job that reads from or writes to such a location keeps its paths
+    /// in memory and stores a row without them, so it cannot be resumed by
+    /// a later launch. The default is `false`.
+    fn keeps_names_private(&self, location: LocationId) -> bool {
+        let _ = location;
+        false
+    }
 }
 
 /// A fixed table of stores. For the command-line tool and for tests.
 #[derive(Default)]
 pub struct StoreMap {
     stores: RwLock<HashMap<LocationId, Entry>>,
+    private: RwLock<Vec<LocationId>>,
 }
 
 struct Entry {
@@ -67,6 +79,15 @@ impl StoreMap {
     /// open in place.
     pub fn insert_local(&self, location: LocationId, store: Arc<dyn Store>, root: PathBuf) {
         self.put(location, store, Some(root));
+    }
+
+    /// Says that a location's file names are never to be stored in the
+    /// clear, as the inside of a vault's are (SPEC §10.5).
+    pub fn keep_names_private(&self, location: LocationId) {
+        self.private
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(location);
     }
 
     /// Forgets a location.
@@ -113,6 +134,13 @@ impl Stores for StoreMap {
             local.push(segment);
         }
         Some(local)
+    }
+
+    fn keeps_names_private(&self, location: LocationId) -> bool {
+        self.private
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&location)
     }
 }
 

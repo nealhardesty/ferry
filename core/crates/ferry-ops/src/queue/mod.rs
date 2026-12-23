@@ -414,6 +414,26 @@ impl ProgressSink for JobSink {
 pub(crate) struct QueueState {
     running: Mutex<HashMap<TransferId, Arc<JobControl>>>,
     reports: Mutex<VecDeque<(TransferId, JobReport)>>,
+    /// The paths of jobs that touch a location whose names are private
+    /// (SPEC §10.5). Their rows in the database hold no path at all.
+    sealed: Mutex<HashMap<TransferId, SealedNames>>,
+}
+
+/// What a sealed job's row would have held, had it been allowed to.
+#[derive(Clone, Default)]
+struct SealedNames {
+    source_paths: Vec<String>,
+    dest_path: Option<String>,
+    error_path: Option<String>,
+}
+
+/// The error code of a job whose names did not outlive the launch that
+/// queued it.
+pub const NAMES_NOT_KEPT: &str = "names_not_kept";
+
+/// A row stored without its paths. Every other job has at least one.
+fn is_sealed(row: &Transfer) -> bool {
+    row.source_paths.is_empty()
 }
 
 const REPORTS_KEPT: usize = 50;
@@ -448,6 +468,13 @@ impl Ops {
             .map(|t| t.id)
             .collect();
         db.interrupt_running_transfers()?;
+        // A job on a vault kept its paths in memory only (SPEC §10.5), and
+        // that memory is gone: it cannot be picked up, and says so.
+        for row in db.unfinished_transfers()? {
+            if is_sealed(&row) {
+                db.fail_transfer(row.id, NAMES_NOT_KEPT, None, self.now())?;
+            }
+        }
         for id in was_running {
             self.emit(OpsEvent::JobChanged(self.job(id)?));
         }
@@ -596,10 +623,21 @@ impl Ops {
         for path in &paths {
             rel(path)?;
         }
-        let mut new = NewTransfer::new(kind, source, paths);
+        // A job that touches the inside of a vault stores no path: not
+        // the vault's, and not the other side's either, which would name
+        // what is in the vault just as well (SPEC §10.5).
+        let stores = &self.inner.stores;
+        let private = stores.keeps_names_private(source)
+            || dest.is_some_and(|(location, _)| stores.keeps_names_private(location));
+        let sealed = private.then(|| SealedNames {
+            source_paths: paths.clone(),
+            dest_path: dest.map(|(_, path)| path.to_owned()),
+            error_path: None,
+        });
+        let mut new = NewTransfer::new(kind, source, if private { Vec::new() } else { paths });
         if let Some((location, path)) = dest {
             rel(path)?;
-            new = new.to(location, path);
+            new = new.to(location, if private { "" } else { path });
         }
         new.clash = clash;
         let row =
@@ -612,7 +650,10 @@ impl Ops {
                     }
                     other => OpsError::from(other),
                 })?;
-        let job = Job::from_row(&row);
+        if let Some(names) = sealed {
+            lock(&self.inner.queue.sealed).insert(row.id, names);
+        }
+        let job = self.live(&row);
         self.emit(OpsEvent::JobChanged(job.clone()));
         self.pump();
         self.emit_queue();
@@ -721,6 +762,13 @@ impl Ops {
                 format!("a {} job cannot be resumed", job.state),
             ));
         }
+        if job.source_paths.is_empty() {
+            // Its paths were in memory only, and an earlier launch's.
+            return Err(OpsError::new(
+                ErrorKind::Conflict,
+                "this job was on a vault, whose file names are never stored: start it again",
+            ));
+        }
         self.inner
             .db
             .set_transfer_state(id, TransferState::Queued, self.now())?;
@@ -771,6 +819,7 @@ impl Ops {
             ));
         }
         self.inner.db.delete_transfer(id)?;
+        lock(&self.inner.queue.sealed).remove(&id);
         Ok(())
     }
 
@@ -780,7 +829,10 @@ impl Ops {
     ///
     /// If the database cannot be written.
     pub fn clear_finished_jobs(&self) -> OpsResult<u64> {
-        Ok(self.inner.db.clear_finished_transfers(None)?)
+        let cleared = self.inner.db.clear_finished_transfers(None)?;
+        let db = &self.inner.db;
+        lock(&self.inner.queue.sealed).retain(|id, _| db.transfer(*id).is_ok());
+        Ok(cleared)
     }
 
     /// Counts what is below some paths: files, folders and bytes. For the
@@ -813,7 +865,37 @@ impl Ops {
 
     // ------------------------------------------------------------ internals
 
+    /// A row with the paths it was stored without, while this launch
+    /// still has them.
+    fn unsealed(&self, mut row: Transfer) -> Transfer {
+        if is_sealed(&row)
+            && let Some(names) = lock(&self.inner.queue.sealed).get(&row.id)
+        {
+            row.source_paths.clone_from(&names.source_paths);
+            row.dest_path.clone_from(&names.dest_path);
+            if row.error_code.is_some() {
+                row.error_path.clone_from(&names.error_path);
+            }
+        }
+        row
+    }
+
+    /// Records a job as failed. The path it failed on is stored unless
+    /// the job is sealed, when it is kept in memory beside the others.
+    fn record_failure(&self, id: TransferId, code: &str, path: Option<&str>, now: i64) {
+        let mut sealed = lock(&self.inner.queue.sealed);
+        let stored = match sealed.get_mut(&id) {
+            Some(names) => {
+                names.error_path = path.map(str::to_owned);
+                None
+            }
+            None => path,
+        };
+        let _ = self.inner.db.fail_transfer(id, code, stored, now);
+    }
+
     fn live(&self, row: &Transfer) -> Job {
+        let row = &self.unsealed(row.clone());
         let mut job = Job::from_row(row);
         if let Some(control) = lock(&self.inner.queue.running).get(&row.id) {
             control.overlay(&mut job);
@@ -859,6 +941,16 @@ impl Ops {
             let Ok(Some(row)) = self.inner.db.next_queued_transfer() else {
                 break;
             };
+            let row = self.unsealed(row);
+            if is_sealed(&row) {
+                // Queued by an earlier launch, on a vault: nothing says
+                // what it was to copy. It ends here, and says why.
+                let _ = self
+                    .inner
+                    .db
+                    .fail_transfer(row.id, NAMES_NOT_KEPT, None, self.now());
+                continue;
+            }
             if self
                 .inner
                 .db
@@ -930,25 +1022,24 @@ impl Ops {
             (Ok(()), _) if report.failure_count > 0 => TransferState::Failed,
             (Ok(()), _) => TransferState::Done,
         };
-        let recorded = match (&outcome, state) {
+        match (&outcome, state) {
             (Err(error), TransferState::Failed) => {
                 let error = OpsError::from(error);
-                db.fail_transfer(id, &error.code, error.path.as_deref(), now)
+                self.record_failure(id, &error.code, error.path.as_deref(), now);
             }
             (Ok(()), TransferState::Failed) => {
                 // Finished, but not everything could be done. The first
                 // failure names the job's error; the report has the rest.
                 let first = report.failures.first();
-                db.fail_transfer(
+                self.record_failure(
                     id,
                     first.map_or("internal", |f| f.error.code.as_str()),
                     first.map(|f| f.path.as_str()),
                     now,
-                )
+                );
             }
-            _ => db.set_transfer_state(id, state, now),
-        };
-        drop(recorded);
+            _ => drop(db.set_transfer_state(id, state, now)),
+        }
         lock(&self.inner.queue.running).remove(&id);
         {
             let mut reports = lock(&self.inner.queue.reports);

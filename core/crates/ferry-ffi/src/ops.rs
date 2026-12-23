@@ -831,6 +831,19 @@ impl Stores for CoreStores {
         (found.kind == ferry_db::LocationKind::Device)
             .then(|| PathBuf::from(&found.root_path).join(path.as_str()))
     }
+
+    /// The inside of a vault: a job on it stores no path (SPEC §10.5).
+    /// A location that cannot be looked up is treated as one, so that a
+    /// doubt never writes a name down.
+    fn keeps_names_private(&self, location: LocationId) -> bool {
+        let Some(shared) = self.0.upgrade() else {
+            return true;
+        };
+        shared
+            .db
+            .location(location)
+            .map_or(true, |found| found.kind == ferry_db::LocationKind::Vault)
+    }
 }
 
 /// One of the core's errors as a store's, for the crates that speak
