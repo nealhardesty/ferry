@@ -2507,3 +2507,101 @@ mod model {
         }
     }
 }
+
+/// The store under a vault usually limits how many requests are in flight
+/// at once, and an open stream is one of them (ARCHITECTURE §6.4). The
+/// vault must never hold one open while it asks for another: with every
+/// slot held that way, nothing is answered again (SPEC §27, 2026-12-23).
+///
+/// One slot makes it certain instead of likely: any call here that asks
+/// for a second request while holding a first would wait for itself, and
+/// the limit would have to let it through.
+#[tokio::test]
+async fn the_vault_never_holds_one_request_open_while_asking_for_another() {
+    use ferry_store::layer::{LayerConfig, STALL, stack};
+    use futures_util::future::join_all;
+
+    for combo in COMBOS {
+        let sim = SimStore::new();
+        let config = LayerConfig::default().with_concurrency(1);
+        let inner = stack(Arc::new(sim.clone()), &config);
+        let all = async {
+            let vault = VaultStore::create(
+                Arc::clone(&inner),
+                PASSWORD,
+                fast(combo),
+                VaultOptions::default(),
+            )
+            .await
+            .unwrap();
+            let long = long_name("list");
+            vault.create_dir(&p("Inbox/deep")).await.unwrap();
+            vault
+                .write_bytes(&p("Diary.txt"), "d".into())
+                .await
+                .unwrap();
+            vault
+                .write_bytes(&p(&format!("Inbox/{long}")), pattern(70_000))
+                .await
+                .unwrap();
+            vault.create_dir(&p(&format!("{long}-dir"))).await.unwrap();
+            vault.create_link(&p("link"), "Diary.txt").await.unwrap();
+
+            // Six screens at once, as Browse asks when a vault is unlocked.
+            let top = RelPath::root();
+            let inbox = p("Inbox");
+            let listings = join_all((0..6).map(|i| {
+                let vault = vault.clone();
+                let dir = if i < 4 { top.clone() } else { inbox.clone() };
+                async move { vault.list_all(&dir).await }
+            }))
+            .await;
+            for (index, listed) in listings.into_iter().enumerate() {
+                let listed = listed.unwrap();
+                assert_eq!(listed.len(), if index < 4 { 4 } else { 2 }, "{listed:?}");
+            }
+
+            // Every other kind of call, with a stream of the vault's own
+            // open across some of them.
+            let mut open = vault.list(&top).await.unwrap();
+            let first = open.next().await.unwrap().unwrap();
+            vault.stat(&first.path).await.unwrap();
+            let rest: Vec<_> = open.collect().await;
+            assert_eq!(rest.len(), 3);
+            assert_eq!(vault.walk_all(&top).await.unwrap().len(), 6);
+            assert_eq!(
+                vault.read_all(&p(&format!("Inbox/{long}"))).await.unwrap(),
+                pattern(70_000)
+            );
+            assert_eq!(vault.read_link(&p("link")).await.unwrap(), "Diary.txt");
+            vault
+                .write(
+                    &p("Diary.txt"),
+                    Body::from_bytes("again"),
+                    WriteOptions::new(),
+                )
+                .await
+                .unwrap();
+            vault
+                .rename(&p("Diary.txt"), &p(&format!("Inbox/{long}-2")))
+                .await
+                .unwrap();
+            vault.rename(&p("Inbox"), &p("Outbox")).await.unwrap();
+            vault.delete(&p("link")).await.unwrap();
+            vault.delete(&p(&format!("Outbox/{long}"))).await.unwrap();
+            vault.delete(&p("Outbox/deep")).await.unwrap();
+            vault.lock();
+            vault.unlock_again(PASSWORD).await.unwrap();
+            assert_eq!(vault.list_all(&p("Outbox")).await.unwrap().len(), 1);
+        };
+        tokio::time::timeout(STALL / 2, all)
+            .await
+            .expect("a call on the vault waited for a request of its own to end");
+        assert_eq!(
+            config.concurrency.let_through(),
+            0,
+            "{combo:?}: a call held one request open and asked for another"
+        );
+        assert_eq!(config.concurrency.available(), 1);
+    }
+}

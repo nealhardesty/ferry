@@ -473,7 +473,18 @@ impl VaultStore {
     ///
     /// `Locked`.
     pub fn config(&self) -> Result<VaultConfig> {
-        Ok(self.session()?.cryptor.config().clone())
+        // Not through `session()`: looking at a vault's settings is not
+        // using it. A screen that shows a vault's status asks for this as
+        // often as it likes, and the vault must still lock for idleness
+        // under it (SPEC §10.5).
+        let session = self
+            .shared
+            .session
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .ok_or_else(locked)?;
+        Ok(session.cryptor.config().clone())
     }
 
     /// The store this vault's encrypted files are in.
@@ -1269,9 +1280,17 @@ impl Store for VaultStore {
             }
             Err(error) => return Err(readdress(error, dir)),
         };
+        // The whole inner listing is taken before any entry in it is
+        // looked into, and the inner stream is dropped. An open listing
+        // is a request in flight on the store underneath, and looking
+        // into an entry is another: to ask for the second while holding
+        // the first is to wait for a slot that only this call can give
+        // back, and a few listings at once then wait for each other for
+        // ever (SPEC §27, 2026-12-23; `ferry_store::layer::Limit`).
+        let listed: Vec<Result<Entry>> = listing.collect().await;
         let this = self.clone();
         let dir = dir.clone();
-        let entries = listing
+        let entries = stream::iter(listed)
             .map(move |item| {
                 let (this, session, id, dir) =
                     (this.clone(), session.clone(), id.clone(), dir.clone());
