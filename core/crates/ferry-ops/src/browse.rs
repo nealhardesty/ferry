@@ -17,6 +17,7 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering as Atomic};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
@@ -236,6 +237,10 @@ pub struct Listing {
 pub(crate) struct ListingState {
     memo: Mutex<Memo>,
     refreshing: Mutex<HashSet<(LocationId, String)>>,
+    /// Goes up whenever a listing is dropped because its folder changed.
+    /// A listing that was being fetched meanwhile may show the folder as
+    /// it was, so it is handed to whoever asked and not kept.
+    dropped: AtomicU64,
 }
 
 #[derive(Default)]
@@ -282,6 +287,12 @@ impl Memo {
                 self.folders.remove(&old);
             }
         }
+    }
+
+    fn forget_one(&mut self, location: LocationId, dir: &str) {
+        let key = (location, dir.to_owned());
+        self.folders.remove(&key);
+        self.order.retain(|k| *k != key);
     }
 
     fn forget(&mut self, location: LocationId, dir: &str) {
@@ -681,7 +692,7 @@ impl Ops {
                     if !batch.is_empty() {
                         let _ = sender.send(Ok(batch)).await;
                     }
-                    let _ = ops.remember(location, &dir, all).await;
+                    let _ = ops.remember(location, &dir, all, None).await;
                 }
                 Err(error) if error.kind() == ErrorKind::Cancelled => {}
                 Err(error) => {
@@ -947,6 +958,7 @@ impl Ops {
     /// Asks the store, and remembers the answer. The flag says whether the
     /// answer differs from what was held before.
     async fn fetch(&self, location: LocationId, dir: &RelPath) -> Result<(Held, bool)> {
+        let asked = self.inner.listings.dropped.load(Atomic::Acquire);
         let store = self.store(location).await?;
         let (mut entries, stranded) = list_folder(&*store, dir).await?;
         // A replace that was cut off between moving the old file aside and
@@ -972,16 +984,34 @@ impl Ops {
                 entries = list_folder(&*store, dir).await?.0;
             }
         }
-        self.remember(location, dir, entries).await
+        self.remember(location, dir, entries, Some(asked)).await
     }
 
+    /// Keeps a folder's entries. `asked`: the count of dropped listings
+    /// when the store was asked. If a listing was dropped since, a job
+    /// changed some folder while this one was being read, and what was
+    /// read may be from before the change: it is returned and not kept,
+    /// so the next list asks the store again.
     async fn remember(
         &self,
         location: LocationId,
         dir: &RelPath,
         entries: Vec<Entry>,
+        asked: Option<u64>,
     ) -> Result<(Held, bool)> {
         let key = (location, dir.as_str().to_owned());
+        let raced = |ops: &Self| {
+            asked.is_some_and(|asked| ops.inner.listings.dropped.load(Atomic::Acquire) != asked)
+        };
+        if raced(self) {
+            let held = Held {
+                entries: Arc::new(entries),
+                listed_at: self.now(),
+                fetched: None,
+                sorted: None,
+            };
+            return Ok((held, true));
+        }
         let before = self.memo().folders.get(&key).cloned();
         let changed = match &before {
             Some(held) => !same_contents(&held.entries, &entries),
@@ -1012,6 +1042,18 @@ impl Ops {
             fetched: Some(Instant::now()),
             sorted: None,
         };
+        if raced(self) {
+            // Dropped while the cache was being written: the row just
+            // written may be the stale one.
+            let _ = self.inner.db.drop_listing(location, &key.1);
+            return Ok((
+                Held {
+                    fetched: None,
+                    ..held
+                },
+                true,
+            ));
+        }
         self.memo().put(key, held.clone());
         Ok((held, changed))
     }
@@ -1122,8 +1164,24 @@ impl Ops {
     /// Drops what is cached for a folder and everything below it, in
     /// memory and in the database. Called when an operation changed it.
     pub(crate) fn forget_listing(&self, location: LocationId, path: &str) {
+        self.inner.listings.dropped.fetch_add(1, Atomic::AcqRel);
         self.memo().forget(location, path);
         let _ = self.inner.db.drop_listings(location, path);
+    }
+
+    /// Drops what is cached for one folder, and for the folders below it
+    /// when `below` is set, without announcing anything. For whoever
+    /// changed the folder by another road than this crate (a sync run):
+    /// the next [`Ops::list`] of it asks the store.
+    pub fn forget_folder(&self, location: LocationId, path: &str, below: bool) {
+        if below {
+            self.forget_listing(location, path);
+        } else {
+            self.inner.listings.dropped.fetch_add(1, Atomic::AcqRel);
+            self.memo().forget_one(location, path);
+            let _ = self.inner.db.drop_listing(location, path);
+        }
+        self.inner.stores.folder_changed(location, path, below);
     }
 
     /// The cached entries of every cached folder at or below `dir`, for

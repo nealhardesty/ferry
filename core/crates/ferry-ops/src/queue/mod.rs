@@ -438,6 +438,45 @@ pub const DEVICE_FILES: LocationId = LocationId(0);
 pub const NAMES_NOT_KEPT: &str = "names_not_kept";
 
 /// A row stored without its paths. Every other job has at least one.
+/// The folders a job may change, from its row alone: where it writes, and
+/// for a move or a delete the folders its selection is in.
+fn touched_by(row: &Transfer) -> Vec<(LocationId, String)> {
+    let parent = |path: &str| {
+        path.rsplit_once('/')
+            .map_or("", |(parent, _)| parent)
+            .to_owned()
+    };
+    let mut touched = Vec::new();
+    if let (Some(location), Some(path)) = (row.dest_location, row.dest_path.as_deref()) {
+        match row.kind {
+            // The destination is a folder.
+            TransferKind::Copy | TransferKind::Move | TransferKind::Upload => {
+                touched.push((location, path.to_owned()));
+            }
+            // The destination is the archive, or the folder made for it.
+            TransferKind::Compress | TransferKind::Extract => {
+                touched.push((location, parent(path)));
+            }
+            _ => {}
+        }
+    }
+    if let Some(location) = row.source_location {
+        match row.kind {
+            TransferKind::Move | TransferKind::Delete => {
+                touched.extend(row.source_paths.iter().map(|path| (location, parent(path))));
+            }
+            // Beside the archive, when the row names no other place.
+            TransferKind::Compress | TransferKind::Extract if row.dest_path.is_none() => {
+                touched.extend(row.source_paths.iter().map(|path| (location, parent(path))));
+            }
+            _ => {}
+        }
+    }
+    touched.sort();
+    touched.dedup();
+    touched
+}
+
 fn is_sealed(row: &Transfer) -> bool {
     row.source_paths.is_empty()
 }
@@ -990,6 +1029,7 @@ impl Ops {
             let control = Arc::new(JobControl::new(&row));
             running.insert(row.id, Arc::clone(&control));
             let ops = self.clone();
+            let touched = touched_by(&row);
             tokio::spawn(async move {
                 let id = row.id;
                 // The work runs in its own task so that a panic in it ends
@@ -1002,6 +1042,17 @@ impl Ops {
                     Ok(outcome) => outcome,
                     Err(_) => Err(Error::internal("the job stopped unexpectedly")),
                 };
+                let short = outcome.is_err() || lock(&control.report).failure_count > 0;
+                if short {
+                    // A job that ended early, or left some of its items
+                    // undone, may have written before it did, and left by
+                    // a road that announces nothing. The folders it was to
+                    // change are taken as changed, so no list goes on
+                    // showing them as they were.
+                    for (location, folder) in &touched {
+                        ops.folder_changed(*location, folder);
+                    }
+                }
                 ops.finish(id, &control, outcome);
             });
         }

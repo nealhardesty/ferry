@@ -595,6 +595,22 @@ impl Db {
         })
     }
 
+    /// Drops the cached listing of `dir` alone: its own contents changed
+    /// and nothing is known about the folders below it.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn drop_listing(&self, location: LocationId, dir: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM listing_cache WHERE location_id = ?1 AND path = ?2",
+                params![location, dir],
+            )?;
+            Ok(())
+        })
+    }
+
     /// Empties the listing cache. Nothing is lost by it.
     ///
     /// # Errors

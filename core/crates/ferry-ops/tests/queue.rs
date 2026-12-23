@@ -876,3 +876,49 @@ async fn a_copy_checked_by_reading_back_is_still_a_copy() {
     assert_eq!(w.sb.count(Op::Read), 3, "each file was read back");
     assert_eq!(files(&w.sb).len(), 3);
 }
+
+#[tokio::test]
+async fn a_job_that_ends_early_still_says_which_folders_it_changed() {
+    // A move of two files inside one store: the first is moved by a
+    // rename, then the store stops answering and the job ends where it
+    // stands. The folder it wrote into, and the one it took from, are
+    // announced and dropped from the cache all the same.
+    let w = World::new();
+    put(&w.sa, "from/one.txt", "1");
+    put(&w.sa, "from/two.txt", "2");
+    w.sa.mkdir(&p("to")).unwrap();
+    w.ops.start().unwrap();
+    for dir in ["from", "to"] {
+        w.ops
+            .list(ferry_ops::ListRequest::new(w.a, dir))
+            .await
+            .unwrap();
+    }
+    let mut events = w.ops.subscribe();
+    w.sa.inject(
+        Fault::fail(Error::unreachable("gone"))
+            .on(Op::Stat)
+            .at(&p("from/two.txt")),
+    );
+    let job = w
+        .ops
+        .move_items(
+            w.a,
+            vec!["from/one.txt".into(), "from/two.txt".into()],
+            w.a,
+            "to",
+            ClashPolicy::Ask,
+        )
+        .unwrap();
+    let job = settled(&w.ops, job.id).await;
+    assert_ne!(job.state, TransferState::Done, "{job:?}");
+    let mut changed = Vec::new();
+    while let Some(event) = events.try_next() {
+        if let OpsEvent::FolderChanged { location, path } = event {
+            changed.push((location, path));
+        }
+    }
+    assert!(changed.iter().any(|(_, path)| path == "to"), "{changed:?}");
+    assert!(changed.contains(&(w.a, "from".into())), "{changed:?}");
+    assert_eq!(w.ops.cached_at(w.a, "from").unwrap(), None);
+}

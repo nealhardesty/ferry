@@ -843,3 +843,46 @@ async fn old_working_copies_are_cleaned_but_unsaved_edits_are_kept() {
         "unsaved"
     );
 }
+
+#[tokio::test]
+async fn a_listing_read_while_its_folder_was_changing_is_not_kept() {
+    // The store is asked for a folder; before it answers, something
+    // changes the folder and says so. The answer may be from before the
+    // change, so it must not become the cached list.
+    let w = World::new();
+    folder(&w);
+    w.sa.inject(Fault::delay(Duration::from_millis(150)).on(Op::List));
+    let ops = w.ops.clone();
+    let location = w.a;
+    let listing = tokio::spawn(async move {
+        ops.list(ListRequest::new(location, "d").mode(ListMode::Refresh))
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    // As a sync's run does when it has written into the folder.
+    w.ops.forget_folder(w.a, "d", false);
+    let listing = listing.await.unwrap().unwrap();
+    assert!(!listing.from_cache);
+    assert_eq!(
+        w.ops.cached_at(w.a, "d").unwrap(),
+        None,
+        "the list read across the change was kept"
+    );
+    // The next one asks the store, and that one is kept.
+    w.ops.list(ListRequest::new(w.a, "d")).await.unwrap();
+    assert!(w.ops.cached_at(w.a, "d").unwrap().is_some());
+}
+
+#[tokio::test]
+async fn forgetting_one_folder_leaves_the_folders_below_it_cached() {
+    let w = World::new();
+    folder(&w);
+    put(&w.sa, "d/zebra/stripe.txt", "s");
+    w.ops.list(ListRequest::new(w.a, "d")).await.unwrap();
+    w.ops.list(ListRequest::new(w.a, "d/zebra")).await.unwrap();
+    w.ops.forget_folder(w.a, "d", false);
+    assert_eq!(w.ops.cached_at(w.a, "d").unwrap(), None);
+    assert!(w.ops.cached_at(w.a, "d/zebra").unwrap().is_some());
+    w.ops.forget_folder(w.a, "", true);
+    assert_eq!(w.ops.cached_at(w.a, "d/zebra").unwrap(), None);
+}

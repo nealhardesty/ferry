@@ -213,6 +213,7 @@ impl Ops {
 
     pub(crate) fn folder_changed(&self, location: LocationId, path: &str) {
         self.forget_listing(location, path);
+        self.inner.stores.folder_changed(location, path, true);
         self.emit(OpsEvent::FolderChanged {
             location,
             path: path.to_owned(),

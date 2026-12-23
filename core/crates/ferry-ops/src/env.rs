@@ -49,6 +49,18 @@ pub trait Stores: Send + Sync + 'static {
         let _ = location;
         false
     }
+
+    /// Told that an operation changed what is in a folder, or below it
+    /// when `below` is set: before the event goes out, and before the job
+    /// that did it is reported finished.
+    ///
+    /// For an owner that keeps listings of its own (`ferry-ffi` keeps a
+    /// vault's in memory, since they may not be written down): it drops
+    /// them here, so that a list asked for the moment a job ends is not
+    /// answered with what was there before. The default does nothing.
+    fn folder_changed(&self, location: LocationId, path: &str, below: bool) {
+        let _ = (location, path, below);
+    }
 }
 
 /// A fixed table of stores. For the command-line tool and for tests.
