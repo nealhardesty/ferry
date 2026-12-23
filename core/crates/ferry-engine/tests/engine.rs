@@ -1224,3 +1224,117 @@ async fn spec_6_14_probe_and_conformance_leftovers_are_never_synced() {
         Some("suite")
     );
 }
+
+// ---- SPEC §6.11: the history remembers each target --------------------------------
+
+#[tokio::test]
+async fn spec_6_11_a_run_is_remembered_target_by_target() {
+    let w = Setup::new(SyncMode::TwoWay).targets(2).build();
+    for i in 0..40 {
+        put(&w.hub, &format!("f{i:02}.txt"), &format!("file {i}"));
+    }
+    // The first run stops at its guard, on both targets, and says which.
+    let first = w.run().await;
+    assert_eq!(first.run.result, Some(RunResult::StoppedByGuard));
+    let kept = w.engine.pair_outcomes(first.run.id).unwrap();
+    assert_eq!(kept.len(), 2);
+    for (kept, said) in kept.iter().zip(&first.pairs) {
+        assert_eq!(kept.pair, said.pair);
+        assert_eq!(kept.result, RunResult::StoppedByGuard);
+        assert_eq!(kept.guards, said.guards);
+        assert!(kept.guards.contains(&Guard::FirstRun));
+        assert_eq!(kept.summary, Some(said.summary));
+        assert_eq!(kept.summary.unwrap().copy_to_target, 40);
+        assert_eq!(kept.done, 0);
+    }
+    w.first_run().await;
+
+    // One target away, the other done: each keeps its own ending, in the
+    // order of the sync's targets.
+    put(&w.hub, "new.txt", "new");
+    w.stores.set_down(w.target_locations[0], true);
+    let mixed = w.run().await;
+    assert_eq!(mixed.run.result, Some(RunResult::DoneWithIssues));
+    let kept = w.engine.pair_outcomes(mixed.run.id).unwrap();
+    assert_eq!(
+        kept.iter().map(|k| (k.pair, k.result)).collect::<Vec<_>>(),
+        [
+            (w.pairs[0], RunResult::Waiting),
+            (w.pairs[1], RunResult::Done)
+        ]
+    );
+    assert_eq!(kept[0].detail, mixed.pairs[0].detail);
+    assert!(
+        kept[0]
+            .detail
+            .as_deref()
+            .unwrap()
+            .starts_with("unreachable")
+    );
+    assert_eq!(kept[0].summary, None, "it was never planned");
+    assert_eq!((kept[1].done, kept[1].failed), (1, 0));
+    assert_eq!(kept[1].summary.unwrap().copy_to_target, 1);
+    w.stores.set_down(w.target_locations[0], false);
+
+    // Too many deletions: the numbers of the guard are kept with the run,
+    // and survive a restart, which a report in memory does not.
+    assert!(done(&w.run().await));
+    for i in 0..20 {
+        w.hub.remove(&p(&format!("f{i:02}.txt")));
+    }
+    let stopped = w.run().await;
+    let mut w = w;
+    w.restart();
+    let kept = w.engine.pair_outcomes(stopped.run.id).unwrap();
+    assert!(
+        matches!(
+            kept[0].guards[..],
+            [Guard::TooManyDeletes {
+                side: Side::Target,
+                removes: 20,
+                files: 41,
+                percent: 25,
+            }]
+        ),
+        "{:?}",
+        kept[0].guards
+    );
+    // The earlier runs still say what they said.
+    assert_eq!(w.engine.pair_outcomes(first.run.id).unwrap().len(), 2);
+    // A run that does not exist has nothing.
+    assert!(
+        w.engine
+            .pair_outcomes(ferry_db::RunId(9_999))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn spec_5_3_the_next_run_of_a_sync_is_known_only_for_a_schedule() {
+    let w = World::new(SyncMode::TwoWay);
+    // The default triggers are by hand and on opening the app.
+    assert_eq!(w.engine.next_run(w.sync, 0).unwrap(), None);
+
+    let mut spec = ferry_db::SyncSpec::new("Test", w.hub_location, SyncMode::TwoWay);
+    spec.conditions = Some(serde_json::json!({ "wifi_only": false }));
+    spec.triggers = serde_json::json!([
+        "manual",
+        { "scheduled": { "every": { "minutes": 30 } } }
+    ]);
+    w.db.update_sync(w.sync, &spec, 1).unwrap();
+    // Never run: owed now.
+    let now = 1_800_000_000_000;
+    w.set_clock(now);
+    assert_eq!(w.engine.next_run(w.sync, 0).unwrap(), Some(now));
+    let report = w.first_run().await;
+    assert_eq!(
+        w.engine.next_run(w.sync, 0).unwrap(),
+        Some(report.run.started_at + 30 * 60_000)
+    );
+    // Switched off, its triggers do not fire.
+    w.db.set_sync_enabled(w.sync, false, 2).unwrap();
+    assert_eq!(w.engine.next_run(w.sync, 0).unwrap(), None);
+    // No such sync.
+    assert!(w.engine.next_run(ferry_db::SyncId(999), 0).is_err());
+}

@@ -824,6 +824,81 @@ mod tests {
     }
 
     #[test]
+    fn spec_5_3_the_next_scheduled_run_is_known_and_nothing_else_is() {
+        let every = Trigger::Scheduled(Schedule::Every { minutes: 60 });
+        let nightly = Trigger::Scheduled(Schedule::Daily { hour: 2, minute: 0 });
+        // 02:00 on the 23rd, UTC.
+        let two = NOW - (14 * HOUR + 32 * 60_000 + 10_000) + 24 * HOUR + 2 * HOUR;
+
+        // Opening the app, a change, a person: nobody knows when.
+        let unknowable = Triggers(vec![
+            Trigger::Manual,
+            Trigger::OnOpen,
+            Trigger::OnChange { delay_secs: 5 },
+            Trigger::Automation,
+        ]);
+        assert_eq!(next_scheduled(&unknowable, moment(NOW, Some(NOW))), None);
+        assert_eq!(
+            next_scheduled(&Triggers(Vec::new()), moment(NOW, None)),
+            None
+        );
+
+        // An interval counts from the last run; never run, it is owed now.
+        let hourly = Triggers(vec![Trigger::Manual, every.clone()]);
+        assert_eq!(
+            next_scheduled(&hourly, moment(NOW, Some(NOW - 10 * 60_000))),
+            Some(NOW + 50 * 60_000)
+        );
+        assert_eq!(next_scheduled(&hourly, moment(NOW, None)), Some(NOW));
+        // Overdue: the time is in the past, which is how "owed" reads.
+        let owed = next_scheduled(&hourly, moment(NOW, Some(NOW - 3 * HOUR))).unwrap();
+        assert_eq!(owed, NOW - 2 * HOUR);
+
+        // A time of day, in local time.
+        let night = Triggers(vec![nightly.clone()]);
+        assert_eq!(next_scheduled(&night, moment(NOW, Some(NOW))), Some(two));
+        assert_eq!(next_scheduled(&night, moment(NOW, None)), Some(two));
+        let east = Moment {
+            now: NOW,
+            utc_offset_minutes: 600,
+            last_run: Some(NOW),
+        };
+        assert_eq!(next_scheduled(&night, east), Some(two - 10 * HOUR));
+        // Never run and its time passed a minute ago: that firing is owed.
+        assert_eq!(
+            next_scheduled(&night, moment(two + 60_000, None)),
+            Some(two)
+        );
+
+        // Several schedules: the earliest.
+        let both = Triggers(vec![nightly, every]);
+        assert_eq!(
+            next_scheduled(&both, moment(NOW, Some(NOW))),
+            Some(NOW + HOUR)
+        );
+
+        // Whatever `due` honours, this names no later than now, and what
+        // it does not, this puts in the future.
+        for last in [None, Some(NOW - 5 * HOUR), Some(NOW - 60_000), Some(NOW)] {
+            for triggers in [&hourly, &night, &both] {
+                let m = moment(NOW, last);
+                let next = next_scheduled(triggers, m).unwrap();
+                assert_eq!(
+                    due(triggers, Happening::Tick, m).is_some(),
+                    next <= NOW,
+                    "{triggers:?} {last:?}"
+                );
+            }
+        }
+
+        // A cron expression nobody can read never fires.
+        let broken = Triggers(vec![Trigger::Scheduled(Schedule::Cron {
+            expr: "not cron".into(),
+        })]);
+        assert_eq!(next_scheduled(&broken, moment(NOW, Some(NOW))), None);
+    }
+
+    #[test]
     fn spec_5_3_cron_from_the_command_line() {
         let cron = |expr: &str| Schedule::Cron { expr: expr.into() };
         let start_of_minute = NOW - 10_000;
