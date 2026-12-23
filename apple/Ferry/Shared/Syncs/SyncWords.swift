@@ -1,0 +1,448 @@
+import FerryCore
+import SwiftUI
+
+/// Syncs in words (SPEC §22.4). The two sides are named by what they are,
+/// "iPhone" and "Home Server", never hub and target; a waiting sync is never
+/// described as failed; and every code the core gives has a sentence here,
+/// with the code itself kept for Details.
+
+/// The names of the two sides of one pair, as the user knows them.
+struct SideNames: Equatable, Sendable {
+    var hub: String
+    var target: String
+
+    func name(_ side: SyncSide) -> String {
+        side == .hub ? hub : target
+    }
+
+    func other(_ side: SyncSide) -> String {
+        side == .hub ? target : hub
+    }
+}
+
+extension SyncMode {
+    var title: LocalizedStringResource {
+        switch self {
+        case .twoWay: "Two-way"
+        case .mirror: "Mirror"
+        case .addOnly: "Add only"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .twoWay: "arrow.left.arrow.right"
+        case .mirror: "arrow.right.to.line"
+        case .addOnly: "plus.square.on.square"
+        }
+    }
+
+    /// What the mode does, in one sentence (SPEC §5.1).
+    var blurb: LocalizedStringResource {
+        switch self {
+        case .twoWay: "Changes on either side reach the other."
+        case .mirror: "The second folder becomes a copy of the first. Nothing flows back."
+        case .addOnly: "New and changed files are copied across. Nothing is ever deleted."
+        }
+    }
+
+    /// What the mode does with a deletion: the question people ask first.
+    var deletionLine: LocalizedStringResource {
+        switch self {
+        case .twoWay: "Delete a file on one side and it goes to trash on the other."
+        case .mirror: "Delete a file in the first folder and its copy goes to trash. Delete the copy and it comes back."
+        case .addOnly: "Delete a file on either side and nothing happens to the other."
+        }
+    }
+}
+
+extension ConflictRule {
+    var title: LocalizedStringResource {
+        switch self {
+        case .keepBoth: "Keep both"
+        case .newestWins: "Newest wins"
+        case .hubWins: "First folder wins"
+        case .targetWins: "Second folder wins"
+        }
+    }
+
+    /// The rule's name with the sides named (SPEC §6.7).
+    func title(_ names: SideNames) -> String {
+        switch self {
+        case .keepBoth: String(localized: "Keep both")
+        case .newestWins: String(localized: "Newest wins")
+        case .hubWins: String(localized: "\(names.hub) wins")
+        case .targetWins: String(localized: "\(names.target) wins")
+        }
+    }
+
+    var blurb: LocalizedStringResource {
+        switch self {
+        case .keepBoth: "Both versions stay, one under a name that says it is a conflict copy. Nothing is lost."
+        case .newestWins: "The version changed last stays. The other goes to trash."
+        case .hubWins, .targetWins: "That side's version stays. The other goes to trash."
+        }
+    }
+}
+
+extension RunTrigger {
+    var title: LocalizedStringResource {
+        switch self {
+        case .manual: "Started by hand"
+        case .onOpen: "Started when Ferry opened"
+        case .onChange: "Started by a change"
+        case .scheduled: "Started on schedule"
+        case .automation: "Started by an automation"
+        }
+    }
+}
+
+/// Why a run is waiting (SPEC §16.3): the unmet condition, named.
+enum SyncWaiting {
+    /// The first code in a run's or a pair's detail. The core writes the
+    /// code first, sometimes with more after it.
+    static func code(in detail: String?) -> String {
+        guard let detail else { return "" }
+        let end = detail.firstIndex { !($0.isLetter || $0 == "_") } ?? detail.endIndex
+        return String(detail[..<end]).lowercased()
+    }
+
+    static func words(_ detail: String?) -> LocalizedStringResource {
+        switch code(in: detail) {
+        case "locked": "Waiting for a vault to be unlocked"
+        case "offline": "Waiting for a network"
+        case "not_on_wifi": "Waiting for Wi-Fi"
+        case "wrong_wifi": "Waiting for one of its Wi-Fi networks"
+        case "not_charging": "Waiting for power"
+        case "no_tailscale": "Waiting for Tailscale"
+        case "low_power": "Waiting for Low Power Mode to end"
+        case "unreachable": "Waiting for the server to answer"
+        default: "Waiting until it can run"
+        }
+    }
+
+    static func symbol(_ detail: String?) -> String {
+        switch code(in: detail) {
+        case "locked": "lock"
+        case "offline", "unreachable": "wifi.slash"
+        case "not_on_wifi", "wrong_wifi": "wifi.exclamationmark"
+        case "not_charging": "battery.25percent"
+        case "no_tailscale": "network.slash"
+        case "low_power": "battery.25percent"
+        default: "hourglass"
+        }
+    }
+
+    static func advice(_ detail: String?) -> LocalizedStringResource {
+        switch code(in: detail) {
+        case "locked": "Unlock the vault and it runs. Nothing is wrong."
+        case "offline", "unreachable": "It runs when the other side can be reached. Nothing is wrong."
+        default: "It runs when that changes, or when you start it by hand. Nothing is wrong."
+        }
+    }
+}
+
+extension SyncGuard {
+    var title: LocalizedStringResource {
+        switch code {
+        case "first_run": "First run"
+        case "needs_preview": "The sync changed"
+        case "too_many_deletes": "Many files would be removed"
+        case "empty_side": "A folder is unexpectedly empty"
+        case "identity": "This may not be the same folder"
+        case "no_space": "Not enough room"
+        default: "Ferry stopped to ask"
+        }
+    }
+
+    var symbol: String {
+        switch code {
+        case "first_run": "sparkles"
+        case "needs_preview": "slider.horizontal.3"
+        case "too_many_deletes": "trash"
+        case "empty_side": "questionmark.folder"
+        case "identity": "person.crop.circle.badge.questionmark"
+        case "no_space": "externaldrive.badge.exclamationmark"
+        default: "hand.raised"
+        }
+    }
+
+    /// The guard in a sentence, with the side named (SPEC §6.9).
+    func sentence(_ names: SideNames) -> String {
+        let where_ = side.map(names.name) ?? names.target
+        switch code {
+        case "first_run":
+            return String(
+                localized:
+                    "This is the first run. It deletes nothing on either side: files are matched and copied, never removed."
+            )
+        case "needs_preview":
+            return String(localized: "The sync was changed since it last ran, so it shows its plan before it goes on.")
+        case "too_many_deletes":
+            return String(
+                localized:
+                    "This run would move \(removes ?? 0) of the \(files ?? 0) files in \(where_) to trash. That is more than the \(Int(percent ?? 0))% this sync may remove without asking."
+            )
+        case "empty_side":
+            return String(
+                localized:
+                    "\(where_) is empty, and it held files last time. It may be unmounted, or not the folder it was. Going on would treat every file as deleted."
+            )
+        case "identity":
+            return String(
+                localized:
+                    "\(where_) does not carry the marker this sync left in it. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing."
+            )
+        case "no_space":
+            let need = (needed ?? 0).formatted(.byteCount(style: .file))
+            let free = (available ?? 0).formatted(.byteCount(style: .file))
+            return String(localized: "\(where_) needs \(need) for this run and has \(free) free.")
+        default:
+            return message
+        }
+    }
+}
+
+extension SyncAction {
+    var symbol: String {
+        switch self {
+        case .copy: "arrow.right.circle"
+        case .trash: "trash"
+        case .delete: "xmark.bin"
+        case .rename: "pencil"
+        case .createDir: "folder.badge.plus"
+        case .removeDir: "folder.badge.minus"
+        case .record: "checkmark.circle"
+        case .forget: "minus.circle"
+        case .conflict: "exclamationmark.triangle"
+        case .skip: "forward"
+        }
+    }
+
+    /// The action as a filter names it.
+    var filterTitle: LocalizedStringResource {
+        switch self {
+        case .copy: "Copies"
+        case .trash: "To trash"
+        case .delete: "Deletions"
+        case .rename: "Renames"
+        case .createDir: "New folders"
+        case .removeDir: "Removed folders"
+        case .record: "Already the same"
+        case .forget: "Forgotten"
+        case .conflict: "Conflicts"
+        case .skip: "Skipped"
+        }
+    }
+
+    /// What is done, with the side written to named: "Copy to NAS".
+    func words(side: SyncSide?, _ names: SideNames) -> String {
+        let place = side.map(names.name)
+        switch self {
+        case .copy: return place.map { String(localized: "Copy to \($0)") } ?? String(localized: "Copy")
+        case .trash:
+            return place.map { String(localized: "Move to trash in \($0)") } ?? String(localized: "Move to trash")
+        case .delete: return place.map { String(localized: "Delete from \($0)") } ?? String(localized: "Delete")
+        case .rename: return place.map { String(localized: "Rename in \($0)") } ?? String(localized: "Rename")
+        case .createDir:
+            return place.map { String(localized: "New folder in \($0)") } ?? String(localized: "New folder")
+        case .removeDir:
+            return place.map { String(localized: "Remove the empty folder in \($0)") }
+                ?? String(localized: "Remove the empty folder")
+        case .record: return String(localized: "Nothing to copy")
+        case .forget: return String(localized: "Stop tracking")
+        case .conflict: return String(localized: "Conflict")
+        case .skip: return String(localized: "Skip")
+        }
+    }
+}
+
+/// Why a plan does what it does to one item, from the planner's code.
+enum SyncReason {
+    static func words(code: String, fallback: String, _ names: SideNames) -> String {
+        let hub = names.hub
+        let target = names.target
+        switch code {
+        case "new_on_hub": return String(localized: "New in \(hub)")
+        case "changed_on_hub": return String(localized: "Changed in \(hub)")
+        case "new_on_target": return String(localized: "New in \(target)")
+        case "changed_on_target": return String(localized: "Changed in \(target)")
+        case "deleted_on_hub": return String(localized: "Deleted in \(hub), unchanged in \(target)")
+        case "deleted_on_target": return String(localized: "Deleted in \(target), unchanged in \(hub)")
+        case "missing_on_target": return String(localized: "Deleted in \(target); this sync puts it back")
+        case "mirror_restores":
+            return String(localized: "Changed in \(target); a mirror restores the version from \(hub)")
+        case "change_beats_delete":
+            return String(localized: "Changed on one side and deleted on the other: the change wins")
+        case "same_content": return String(localized: "Changed on both sides to the same content")
+        case "already_in_sync": return String(localized: "Already the same on both sides")
+        case "gone_from_both": return String(localized: "Gone from both sides")
+        case "let_go":
+            return String(localized: "Deleted in \(hub); the copy in \(target) stays and is no longer tracked")
+        case "hub_wins_in_mirror":
+            return String(localized: "Changed on both sides; in a mirror the version from \(hub) wins")
+        case "both_changed": return String(localized: "Changed on both sides, differently")
+        case "conflict_copy":
+            return String(localized: "The version from \(target), kept beside the other as a conflict copy")
+        case "conflict_hub_version": return String(localized: "The version from \(hub) of a file in conflict")
+        case "rule_hub_wins":
+            return String(localized: "Changed on both sides; this sync's rule keeps the version from \(hub)")
+        case "rule_target_wins":
+            return String(localized: "Changed on both sides; this sync's rule keeps the version from \(target)")
+        case "rule_newest_wins": return String(localized: "Changed on both sides; this sync's rule keeps the newer one")
+        case "unknown_in_mirror": return String(localized: "\(target) holds a file Ferry never put there. It is kept")
+        case "empty_replacement":
+            return String(localized: "An empty file would replace one with content. Nothing is replaced")
+        case "type_changed": return String(localized: "A file on one side, a folder on the other")
+        case "replaced_by_folder": return String(localized: "A file was replaced by a folder of the same name")
+        case "replaced_by_file": return String(localized: "A folder was replaced by a file of the same name")
+        case "renamed_on_hub": return String(localized: "Renamed or moved in \(hub)")
+        case "renamed_on_target": return String(localized: "Renamed or moved in \(target)")
+        case "new_folder": return String(localized: "A new folder")
+        case "folder_deleted": return String(localized: "The folder was deleted on the other side and is empty here")
+        case "link": return String(localized: "A link: not followed and not copied")
+        case "name_not_allowed": return String(localized: "The other side cannot hold a file with this name")
+        case "read_only": return String(localized: "The other side cannot be written to")
+        case "exclusion_removed": return String(localized: "Left out of this sync; its copy is being removed")
+        default: return fallback
+        }
+    }
+
+    /// Why an item failed or was skipped, from its code. The code stays
+    /// visible beside the words.
+    static func failure(code: String?) -> String {
+        switch code {
+        case nil: return String(localized: "No reason was recorded")
+        case "cancelled": return String(localized: "The run was cancelled before this file")
+        case "name_not_allowed": return String(localized: "The other side cannot hold a file with this name")
+        case "link": return String(localized: "A link: not followed and not copied")
+        case "read_only": return String(localized: "The other side cannot be written to")
+        case "too_long": return String(localized: "The path is longer than the other side allows")
+        case "case_clash": return String(localized: "Another file differs from this one only by capital letters")
+        case let code? where code.contains("unreachable"): return String(localized: "The server stopped answering")
+        case let code? where code.contains("auth"): return String(localized: "The sign-in was not accepted")
+        case let code? where code.contains("quota") || code.contains("space"):
+            return String(localized: "There was no room left")
+        case let code? where code.contains("locked"): return String(localized: "The vault was locked")
+        case let code? where code.contains("changed"):
+            return String(localized: "The file changed while it was being copied")
+        default: return String(localized: "This file could not be handled")
+        }
+    }
+}
+
+extension ConflictKind {
+    var title: LocalizedStringResource {
+        switch self {
+        case .bothChanged: "Changed on both sides"
+        case .unknownInMirror: "A file Ferry did not put there"
+        case .emptyReplacement: "An empty file would replace this"
+        case .typeChanged: "A file on one side, a folder on the other"
+        }
+    }
+
+    func explanation(_ names: SideNames) -> String {
+        switch self {
+        case .bothChanged:
+            String(localized: "Both \(names.hub) and \(names.target) changed this file since they last agreed.")
+        case .unknownInMirror:
+            String(
+                localized:
+                    "\(names.target) is a mirror of \(names.hub), and it holds this file, which Ferry never copied there. A mirror would remove it, so Ferry kept it and is asking."
+            )
+        case .emptyReplacement:
+            String(
+                localized:
+                    "One side now holds an empty file where the other has content. That usually means a write failed somewhere, so Ferry replaced nothing."
+            )
+        case .typeChanged:
+            String(localized: "This name is a file on one side and a folder on the other, and both changed.")
+        }
+    }
+}
+
+extension ConflictResolution {
+    func words(_ names: SideNames) -> String {
+        switch self {
+        case .keepHub: String(localized: "Kept the version from \(names.hub)")
+        case .keepTarget: String(localized: "Kept the version from \(names.target)")
+        case .keepBoth: String(localized: "Kept both")
+        case .gone: String(localized: "The files are gone")
+        }
+    }
+}
+
+extension RunResult {
+    var title: LocalizedStringResource {
+        switch self {
+        case .done: "Done"
+        case .doneWithIssues: "Done with issues"
+        case .waiting: "Waiting"
+        case .stoppedByGuard: "Needs approval"
+        case .failed: "Failed"
+        }
+    }
+}
+
+extension RunRecord {
+    /// Whether the user stopped it: the engine records that as failed with
+    /// the code `cancelled`, and the screens say Cancelled.
+    var wasCancelled: Bool { result == .failed && errorCode == "cancelled" }
+
+    var took: Duration? {
+        endedMs.map { .milliseconds($0 - startedMs) }
+    }
+
+    /// The run in one plain line (SPEC §5.6): "14 to NAS, 2 to iPhone, 1
+    /// conflict, 38 s".
+    func line(_ names: SideNames) -> String {
+        var parts: [String] = []
+        if counts.filesToTarget > 0 { parts.append(String(localized: "\(counts.filesToTarget) to \(names.target)")) }
+        if counts.filesToHub > 0 { parts.append(String(localized: "\(counts.filesToHub) to \(names.hub)")) }
+        if counts.trashed > 0 { parts.append(String(localized: "\(counts.trashed) to trash")) }
+        if counts.renamed > 0 { parts.append(String(localized: "\(counts.renamed) renamed")) }
+        if counts.conflicts > 0 { parts.append(String(localized: "^[\(counts.conflicts) conflict](inflect: true)")) }
+        if counts.failed > 0 { parts.append(String(localized: "\(counts.failed) failed")) }
+        if counts.skipped > 0 { parts.append(String(localized: "\(counts.skipped) skipped")) }
+        if parts.isEmpty {
+            switch result {
+            case .done, .doneWithIssues: parts.append(String(localized: "Nothing to do"))
+            case .waiting: parts.append(String(localized: SyncWaiting.words(detail)))
+            case .stoppedByGuard: parts.append(String(localized: "Stopped to ask; nothing changed"))
+            case .failed:
+                parts.append(wasCancelled ? String(localized: "Cancelled") : String(localized: "Could not run"))
+            case nil: parts.append(String(localized: "Running"))
+            }
+        }
+        if let took, result == .done || result == .doneWithIssues { parts.append(SyncFormat.duration(took)) }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Numbers as the sync screens write them.
+enum SyncFormat {
+    static func bytes(_ count: UInt64) -> String {
+        Int64(clamping: count).formatted(.byteCount(style: .file))
+    }
+
+    static func duration(_ duration: Duration) -> String {
+        let seconds = max(1, Int(duration.components.seconds))
+        if seconds < 60 { return String(localized: "\(seconds) s") }
+        return Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .narrow))
+    }
+
+    static func date(_ ms: Int64) -> Date {
+        Date(timeIntervalSince1970: Double(ms) / 1000)
+    }
+
+    /// "12 minutes ago", or "just now" inside a minute.
+    static func ago(_ ms: Int64, now: Date = Date()) -> String {
+        let then = date(ms)
+        if now.timeIntervalSince(then) < 60 { return String(localized: "just now") }
+        return then.formatted(.relative(presentation: .named, unitsStyle: .wide))
+    }
+
+    static func stamp(_ ms: Int64) -> String {
+        date(ms).formatted(date: .abbreviated, time: .shortened)
+    }
+}

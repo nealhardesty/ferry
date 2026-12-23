@@ -1,0 +1,245 @@
+import FerryCore
+import SwiftUI
+
+/// The one-tap ways into a sync from other screens (SPEC §17.1):
+///
+/// | Action | On | Does |
+/// |---|---|---|
+/// | Keep on This Device | a remote folder | New Sync, mirror, with the folder filled in: one question left, where to put it |
+/// | Keep in Sync | a remote folder | The same, two-way |
+/// | Don't Sync This | an item inside a sync | Leaves it out, asking whether to remove or keep the copies |
+///
+/// Browse puts them in a context menu with one line:
+///
+///     .contextMenu { SyncEntryMenuItems(locationId: item.locationId, path: item.path, isFolder: true) }
+///
+/// Nothing else is needed: the sheets are presented by `SyncsHost` at the
+/// root. The functions below are for a caller that wants its own buttons.
+struct SyncEntryMenuItems: View {
+    @Environment(SyncsSession.self) private var syncs: SyncsSession?
+    @Environment(AppModel.self) private var app
+    let locationId: Int64
+    let path: String
+    let isFolder: Bool
+
+    var body: some View {
+        if let syncs {
+            if isFolder, SyncEntry.canBeSynced(locationId: locationId, syncs: syncs) {
+                Button {
+                    Task { await SyncEntry.start(.mirror, locationId: locationId, path: path, syncs: syncs, app: app) }
+                } label: {
+                    Label("Keep on This Device", systemImage: "arrow.down.to.line")
+                }
+                Button {
+                    Task { await SyncEntry.start(.twoWay, locationId: locationId, path: path, syncs: syncs, app: app) }
+                } label: {
+                    Label("Keep in Sync", systemImage: "arrow.left.arrow.right")
+                }
+            }
+            if !path.isEmpty, !SyncEntry.memberships(locationId: locationId, syncs: syncs).isEmpty {
+                Button {
+                    SyncEntry.dontSync(locationId: locationId, path: path, isFolder: isFolder, syncs: syncs)
+                } label: {
+                    Label("Don't Sync This", systemImage: "minus.circle")
+                }
+            }
+        }
+    }
+}
+
+/// A sync that reaches a location, and the pair it reaches it by.
+struct SyncMembership: Equatable, Identifiable, Sendable {
+    var sync: SyncOverview
+    /// The pair whose target the location is. `nil`: the location is the
+    /// sync's first folder, and leaving something out applies everywhere.
+    var pairId: Int64?
+    var id: Int64 { sync.sync.id }
+}
+
+/// Something to leave out of a sync, on its way to a decision.
+struct ExcludeRequest: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    var locationId: Int64
+    var path: String
+    var isFolder: Bool
+    var memberships: [SyncMembership]
+}
+
+@MainActor
+enum SyncEntry {
+    /// Keep on This Device and Keep in Sync are for remote folders.
+    static func canBeSynced(locationId: Int64, syncs: SyncsSession) -> Bool {
+        guard let location = syncs.location(locationId) else { return false }
+        return location.kind == .remote || location.kind == .iCloud
+    }
+
+    /// The syncs a location is a side of.
+    static func memberships(locationId: Int64, syncs: SyncsSession) -> [SyncMembership] {
+        syncs.syncs.compactMap { sync in
+            if let target = sync.targets.first(where: { $0.locationId == locationId }) {
+                return SyncMembership(sync: sync, pairId: target.pairId)
+            }
+            return sync.sync.settings.hubLocationId == locationId ? SyncMembership(sync: sync, pairId: nil) : nil
+        }
+    }
+
+    /// Opens New Sync with the folder as what to sync and the mode chosen:
+    /// the one question left is where to put it.
+    static func start(_ mode: SyncMode, locationId: Int64, path: String, syncs: SyncsSession, app: AppModel) async {
+        guard let location = syncs.location(locationId) else { return }
+        do {
+            let hub = try await SyncPlaces.location(for: path, in: location, among: syncs.locations, core: app.core)
+            await syncs.reloadPlaces()
+            syncs.newSyncStart = NewSyncStart(
+                hub: hub.id, target: nil, mode: mode, name: path.isEmpty ? location.name : FileNames.name(of: path))
+            app.place = .syncs
+            syncs.showsNewSync = true
+        } catch {
+            syncs.problem = Problem(FerryError.from(error))
+        }
+    }
+
+    /// Asks whether to remove or keep the copies, then leaves the item out.
+    static func dontSync(locationId: Int64, path: String, isFolder: Bool, syncs: SyncsSession) {
+        let found = memberships(locationId: locationId, syncs: syncs)
+        guard !found.isEmpty else { return }
+        syncs.excluding = ExcludeRequest(locationId: locationId, path: path, isFolder: isFolder, memberships: found)
+    }
+}
+
+/// Don't Sync This (SPEC §6.15): one item, left out of one sync. Nothing
+/// ever happens on the first folder; the copies elsewhere are removed or
+/// kept, as chosen here, with the space removing would free.
+struct DontSyncThisSheet: View {
+    @Environment(SyncsSession.self) private var syncs
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let request: ExcludeRequest
+
+    @State private var chosen: Int64?
+    @State private var size: UInt64?
+    @State private var working = false
+    @State private var outcome: ExcludeOutcome?
+    @State private var problem: Problem?
+
+    private var membership: SyncMembership? {
+        request.memberships.first { $0.id == chosen } ?? request.memberships.first
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Label {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: FileNames.name(of: request.path)).font(.headline)
+                            Text(verbatim: request.path).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: request.isFolder ? "folder" : "doc")
+                    }
+                    if request.memberships.count > 1 {
+                        Picker("Leave Out Of", selection: Binding(get: { membership?.id }, set: { chosen = $0 })) {
+                            ForEach(request.memberships) { membership in
+                                Text(verbatim: membership.sync.sync.settings.name).tag(Optional(membership.id))
+                            }
+                        }
+                    }
+                } footer: {
+                    if let membership {
+                        let hub = syncs.name(of: membership.sync.sync.settings.hubLocationId)
+                        Text(
+                            "“\(membership.sync.sync.settings.name)” will stop carrying this. Nothing happens to it in \(hub), now or later."
+                        )
+                    }
+                }
+
+                if let outcome {
+                    Section {
+                        Label {
+                            Text(verbatim: summary(outcome))
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                        ForEach(outcome.kept, id: \.self) { path in
+                            Text("Kept, because it holds changes not yet synced: \(path)")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityIdentifier("dontsync.done")
+                } else {
+                    Section {
+                        Button {
+                            exclude(removing: false)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Keep the Copies")
+                                Text("They stay where they are and stop updating.")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("dontsync.keep")
+                        Button(role: .destructive) {
+                            exclude(removing: true)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: removeTitle)
+                                Text(
+                                    "Each copy is checked against the original first. These are deleted, not moved to trash: the point is the space."
+                                )
+                                .font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("dontsync.remove")
+                    } header: {
+                        Text("The copies already made")
+                    }
+                    .disabled(working)
+                }
+            }
+            .navigationTitle("Don't Sync This")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: outcome == nil ? .cancellationAction : .confirmationAction) {
+                    Button(outcome == nil ? "Cancel" : "Done") { dismiss() }
+                        .accessibilityIdentifier("dontsync.close")
+                }
+            }
+            .problemAlert($problem)
+            .task {
+                size = try? await app.core.measure(locationId: request.locationId, paths: [request.path]).bytes
+            }
+        }
+        .accessibilityIdentifier("dontsync")
+    }
+
+    private var removeTitle: String {
+        guard let size, size > 0 else { return String(localized: "Remove the Copies") }
+        return String(localized: "Remove the Copies and Free \(SyncFormat.bytes(size))")
+    }
+
+    private func summary(_ outcome: ExcludeOutcome) -> String {
+        if outcome.removed == 0 { return String(localized: "Left out. The copies were kept.") }
+        return String(
+            localized:
+                "Left out. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
+        )
+    }
+
+    private func exclude(removing: Bool) {
+        guard let membership else { return }
+        working = true
+        Task {
+            defer { working = false }
+            do {
+                outcome = try await app.core.exclude(
+                    syncId: membership.sync.sync.id, pairId: membership.pairId, path: request.path,
+                    isFolder: request.isFolder, removeCopies: removing)
+                await syncs.refresh()
+            } catch {
+                problem = Problem(FerryError.from(error))
+            }
+        }
+    }
+}

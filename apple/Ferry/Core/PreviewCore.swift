@@ -16,6 +16,8 @@ final class PreviewCore: CoreClient {
     let setup: PreviewSetup
     /// The files, jobs and events behind Browse (PreviewWorld.swift).
     let world = PreviewWorld()
+    /// The syncs, their runs, conflicts and trash (PreviewSyncs.swift).
+    let syncWorld = PreviewSyncs()
     private var hub: EventHub { world.hub }
 
     init(

@@ -42,6 +42,9 @@ struct RootView: View {
         .sheet(isPresented: $model.showsSettings) {
             SettingsView()
         }
+        // The syncs: the session, and the app's hooks (time zone, run what
+        // is due at launch and on coming forward). Inside the app lock.
+        .modifier(SyncsHost())
         // Opens the location a setup screen asks for, in Browse.
         .modifier(SetupOpenRequests())
         // Browse's services, and what it presents over the whole app: the
