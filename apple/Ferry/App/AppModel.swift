@@ -135,7 +135,8 @@ final class AppModel {
             self.environment = environment
         case .stopped:
             coreState = .starting
-        case .appLockChanged, .selfTestProgress, .missed:
+        default:
+            // Screens that care about an event subscribe through EventHub.
             break
         }
     }
