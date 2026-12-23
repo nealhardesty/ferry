@@ -66,6 +66,7 @@ mod locations;
 mod ops;
 mod play;
 mod registry;
+mod relocate;
 pub mod runtime;
 pub mod services;
 mod settings;
@@ -81,8 +82,8 @@ pub use crate::backends::BackendInfo;
 pub use crate::build_info::{BuildInfo, build_info};
 pub use crate::connections::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
-    ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ShareInfo,
-    SmbSettings, SmbSignIn, WebDavSettings,
+    ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ServerCertificate,
+    ShareInfo, SmbSettings, SmbSignIn, WebDavSettings,
 };
 pub use crate::core::{Core, CoreConfig, DeviceEnvironment, NetworkKind, StartReport, Tuning};
 pub use crate::diagnostics::{

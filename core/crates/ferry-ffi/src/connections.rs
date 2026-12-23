@@ -369,6 +369,36 @@ job_handle!(
     ConnectionTestRun => ConnectionReport
 );
 
+/// A server's certificate as it presented it, before anyone has decided
+/// to trust it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ServerCertificate {
+    /// Its SHA-256 fingerprint as 64 hex digits: what
+    /// `WebDavSettings::pinned_certificate` takes.
+    pub fingerprint: String,
+    /// The same, as people compare it: `AB:CD:…`.
+    pub fingerprint_shown: String,
+    /// The certificate in DER form, for an app that wants to show its
+    /// subject and dates.
+    pub der: Vec<u8>,
+}
+
+#[cfg(any(feature = "webdav", feature = "s3", feature = "drive"))]
+async fn fetch_certificate(url: &str) -> Result<ServerCertificate, FerryError> {
+    let found = ferry_store::backend::net::fetch_certificate(url.trim()).await?;
+    Ok(ServerCertificate {
+        fingerprint: found.fingerprint.to_hex(),
+        fingerprint_shown: found.fingerprint.to_string(),
+        der: found.der,
+    })
+}
+
+#[cfg(not(any(feature = "webdav", feature = "s3", feature = "drive")))]
+#[allow(clippy::unused_async)]
+async fn fetch_certificate(_: &str) -> Result<ServerCertificate, FerryError> {
+    Err(backends::not_built("HTTP"))
+}
+
 /// What a test needs: the settings and the secret to try them with.
 struct Candidate {
     settings: ConnectionSettings,
@@ -879,6 +909,67 @@ impl Core {
                 Ok(report)
             })?;
             Ok(ConnectionTestRun::new(job))
+        })
+        .await
+    }
+
+    /// Tests a saved connection as it would be after an edit, without
+    /// saving the edit: the draft's settings, with the draft's secret
+    /// when it gives one and the connection's stored secret when it does
+    /// not. The edit screen's Test button: the stored secret is never
+    /// shown to the app, so it cannot send it back.
+    ///
+    /// Nothing is recorded on the connection.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a connection that does not exist. A server that
+    /// cannot be reached is not an error here: it is the report.
+    pub async fn test_connection_edit(
+        &self,
+        id: i64,
+        draft: ConnectionDraft,
+    ) -> Result<Arc<ConnectionTestRun>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            let saved = shared.saved_candidate(id).await?;
+            let candidate = Candidate {
+                settings: draft.settings.clone(),
+                secret: draft
+                    .secret
+                    .clone()
+                    .filter(|secret| !secret.is_empty())
+                    .map(Zeroizing::new)
+                    .or(saved.secret),
+                account_id: draft.account_id.or(saved.account_id),
+            };
+            let core = Arc::clone(&shared);
+            let job = Job::spawn(&shared.tasks, &shared.root, move |job| {
+                examine(core, candidate, job)
+            })?;
+            Ok(ConnectionTestRun::new(job))
+        })
+        .await
+    }
+
+    /// Connects to an `https://` address far enough to see the server's
+    /// certificate, and stops: no request, no credential and no path is
+    /// sent. The first half of trusting a home server's own certificate
+    /// (SPEC §8.7): show the fingerprint, and when the user accepts it,
+    /// put `fingerprint` in the connection's `pinned_certificate`.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for an address that is not `https://`, and, code
+    /// `store.backend.not-built`, in a build with no HTTP backend;
+    /// `Unreachable` when the server cannot be reached or does not speak
+    /// TLS.
+    pub async fn fetch_certificate(&self, url: String) -> Result<ServerCertificate, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            fetch_certificate(&url).await
         })
         .await
     }

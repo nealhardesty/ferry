@@ -245,3 +245,76 @@ fn a_failed_sign_in_never_says_its_secret() {
         }
     }
 }
+
+#[test]
+fn an_edit_is_tested_with_the_stored_secret_and_a_certificate_is_only_fetched_over_tls() {
+    let (core, _dir) = started();
+    runtime::block_on(async {
+        let settings = ConnectionSettings::S3 {
+            s3: S3Settings {
+                endpoint: Some("http://127.0.0.1:1".into()),
+                region: None,
+                bucket: "ferry".into(),
+                prefix: None,
+                access_key_id: "AKIDEXAMPLE".into(),
+                virtual_host_style: false,
+            },
+        };
+        let saved = core
+            .add_connection(draft(settings.clone(), "Stored-Synthetic-Key"))
+            .await?;
+        // The edit gives no secret: the stored one is used, so the test
+        // gets as far as the server (which is not there) instead of
+        // stopping at "the secret is missing".
+        let mut edit = draft(settings, "");
+        edit.secret = None;
+        let report = core
+            .test_connection_edit(saved.id, edit)
+            .await?
+            .wait()
+            .await?;
+        assert!(!report.ok);
+        if cfg!(feature = "s3") {
+            assert_eq!(report.state, ConnectionState::Unreachable, "{report:?}");
+        }
+        assert_ne!(
+            report.failure.as_ref().map(|f| f.detail().code),
+            Some("connection.secret.missing".to_owned())
+        );
+        assert!(!everything(&report).contains("Stored-Synthetic-Key"));
+        // Nothing was recorded on the connection.
+        assert_eq!(
+            core.connection(saved.id).await?.state,
+            ConnectionState::Unknown
+        );
+        let none = core
+            .test_connection_edit(saved.id + 100, draft(dead_dav(), "x"))
+            .await;
+        assert_eq!(none.err().map(|e| e.kind()), Some(ErrorKind::NotFound));
+
+        let plain = core
+            .fetch_certificate("http://127.0.0.1:1".into())
+            .await
+            .unwrap_err();
+        assert_eq!(plain.kind(), ErrorKind::Unsupported);
+        if cfg!(feature = "webdav") {
+            let dead = core
+                .fetch_certificate("https://127.0.0.1:1".into())
+                .await
+                .unwrap_err();
+            assert_eq!(dead.kind(), ErrorKind::Unreachable);
+        }
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+fn dead_dav() -> ConnectionSettings {
+    ConnectionSettings::WebDav {
+        webdav: WebDavSettings {
+            url: "http://127.0.0.1:1/dav".into(),
+            user: None,
+            pinned_certificate: None,
+        },
+    }
+}

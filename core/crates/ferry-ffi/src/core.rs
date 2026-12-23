@@ -218,6 +218,9 @@ impl Core {
             })
             .await;
             let (db, start) = joined(opened)?;
+            // Before anything opens a location: the app's container may
+            // have moved since the last start (`relocate.rs`).
+            crate::relocate::follow_the_container(&db, &config)?;
             // The queue's own files: working copies and thumbnails. They
             // can be made again, so they live with the caches.
             let ops_config = ferry_ops::Config::new(Path::new(&config.caches_dir).join("ops"));
