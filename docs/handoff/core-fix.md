@@ -133,7 +133,7 @@ of this agent's own under `core/target/`.
 | `make core-test` | **1201 passed, 0 failed, 50 ignored** (the ignored are the store, Drive and benchmark tests that need a server or `--ignored`) |
 | `make core-deny` | bans ok, licenses ok, sources ok |
 | `make secrets-check` | pass |
-| `make docs-lint` | **fails, not from here**: `apple/Ferry/Features/Browse/BrowseServices.swift:413` cites SPEC §23.2, which is not a section |
+| `make docs-lint` | pass (it failed for a while on a citation in a Swift file of the app's, since corrected there) |
 | `make test-scenarios` | 3,000 histories from seed 2690 pass (`SEED=2690 COUNT=3000`). **Seeds 2689 and 1798045758 fail, and did before this work**: see §5 |
 | `make core-bench` | all three measures inside their targets; numbers below |
 | `make bindings-swift` | wrote the bindings; `isFerryInternal` is in `FerryCore.swift` |
