@@ -360,10 +360,14 @@ struct PlanItemRow: View {
     }
 }
 
-#Preview("Guard") {
-    NavigationStack { PlanPreviewView(syncId: 4) }.syncPreview()
-}
+#if DEBUG
+    #Preview("Guard") {
+        NavigationStack { PlanPreviewView(syncId: 4) }.syncPreview()
+    }
+#endif
 
-#Preview("First run") {
-    NavigationStack { PlanPreviewView(syncId: 6) }.syncPreview()
-}
+#if DEBUG
+    #Preview("First run") {
+        NavigationStack { PlanPreviewView(syncId: 6) }.syncPreview()
+    }
+#endif

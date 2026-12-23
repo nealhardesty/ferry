@@ -96,6 +96,8 @@ struct AddVaultView: View {
     }
 }
 
-#Preview {
-    SetupPreview { session in AddVaultView(session: session, locationId: 6) }
-}
+#if DEBUG
+    #Preview {
+        SetupPreview { session in AddVaultView(session: session, locationId: 6) }
+    }
+#endif

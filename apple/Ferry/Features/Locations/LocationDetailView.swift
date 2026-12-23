@@ -258,14 +258,18 @@ struct LocationDetailView: View {
     }
 }
 
-#Preview("In use") {
-    SetupPreview { _ in
-        NavigationStack { LocationDetailView(locationId: 2) }
+#if DEBUG
+    #Preview("In use") {
+        SetupPreview { _ in
+            NavigationStack { LocationDetailView(locationId: 2) }
+        }
     }
-}
+#endif
 
-#Preview("Holds a vault not added") {
-    SetupPreview { _ in
-        NavigationStack { LocationDetailView(locationId: 6) }
+#if DEBUG
+    #Preview("Holds a vault not added") {
+        SetupPreview { _ in
+            NavigationStack { LocationDetailView(locationId: 6) }
+        }
     }
-}
+#endif

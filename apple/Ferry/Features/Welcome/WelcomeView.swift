@@ -270,6 +270,8 @@ private struct HandbookTeaser: View {
     }
 }
 
-#Preview("Welcome") {
-    SetupPreview(scenario: .fresh) { session in WelcomeView(session: session) }
-}
+#if DEBUG
+    #Preview("Welcome") {
+        SetupPreview(scenario: .fresh) { session in WelcomeView(session: session) }
+    }
+#endif

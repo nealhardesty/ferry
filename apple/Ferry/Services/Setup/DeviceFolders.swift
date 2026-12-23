@@ -96,41 +96,43 @@ final class SystemDeviceFolders: DeviceFolders {
     }
 }
 
-/// A stand-in for previews and tests: opens nothing. A bookmark is the
-/// UTF-8 of the path it resolves to; `moved` sends a path somewhere else,
-/// as the system does when it moves a folder, and `lost` cannot be opened.
-final class PreviewDeviceFolders: DeviceFolders {
-    private let state: Mutex<State>
+#if DEBUG
+    /// A stand-in for previews and tests: opens nothing. A bookmark is the
+    /// UTF-8 of the path it resolves to; `moved` sends a path somewhere else,
+    /// as the system does when it moves a folder, and `lost` cannot be opened.
+    final class PreviewDeviceFolders: DeviceFolders {
+        private let state: Mutex<State>
 
-    private struct State {
-        var moved: [String: String]
-        var lost: Set<String>
-        var closed: [String] = []
-    }
-
-    init(moved: [String: String] = [:], lost: Set<String> = []) {
-        state = Mutex(State(moved: moved, lost: lost))
-    }
-
-    static func bookmark(for path: String) -> Data { Data(path.utf8) }
-
-    func adopt(_ url: URL) throws -> PickedFolder {
-        let path = url.path(percentEncoded: false)
-        return PickedFolder(name: url.lastPathComponent, path: path, bookmark: Self.bookmark(for: path))
-    }
-
-    func open(bookmark: Data) -> FolderCheck {
-        let path = String(decoding: bookmark, as: UTF8.self)
-        return state.withLock { state in
-            if state.lost.contains(path) { return .lost }
-            if let now = state.moved[path] { return .open(path: now, fresh: Self.bookmark(for: now)) }
-            return .open(path: path, fresh: nil)
+        private struct State {
+            var moved: [String: String]
+            var lost: Set<String>
+            var closed: [String] = []
         }
-    }
 
-    func close(path: String) {
-        state.withLock { $0.closed.append(path) }
-    }
+        init(moved: [String: String] = [:], lost: Set<String> = []) {
+            state = Mutex(State(moved: moved, lost: lost))
+        }
 
-    var closedPaths: [String] { state.withLock { $0.closed } }
-}
+        static func bookmark(for path: String) -> Data { Data(path.utf8) }
+
+        func adopt(_ url: URL) throws -> PickedFolder {
+            let path = url.path(percentEncoded: false)
+            return PickedFolder(name: url.lastPathComponent, path: path, bookmark: Self.bookmark(for: path))
+        }
+
+        func open(bookmark: Data) -> FolderCheck {
+            let path = String(decoding: bookmark, as: UTF8.self)
+            return state.withLock { state in
+                if state.lost.contains(path) { return .lost }
+                if let now = state.moved[path] { return .open(path: now, fresh: Self.bookmark(for: now)) }
+                return .open(path: path, fresh: nil)
+            }
+        }
+
+        func close(path: String) {
+            state.withLock { $0.closed.append(path) }
+        }
+
+        var closedPaths: [String] { state.withLock { $0.closed } }
+    }
+#endif

@@ -496,8 +496,10 @@ struct TransfersIndicator: View {
     }
 }
 
-#Preview("Transfers") {
-    Color.clear
-        .sheet(isPresented: .constant(true)) { TransfersView() }
-        .browsePreview()
-}
+#if DEBUG
+    #Preview("Transfers") {
+        Color.clear
+            .sheet(isPresented: .constant(true)) { TransfersView() }
+            .browsePreview()
+    }
+#endif

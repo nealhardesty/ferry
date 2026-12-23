@@ -59,6 +59,8 @@ struct AboutView: View {
     }
 }
 
-#Preview {
-    NavigationStack { AboutView() }.environment(AppModel(core: PreviewCore()))
-}
+#if DEBUG
+    #Preview {
+        NavigationStack { AboutView() }.environment(AppModel(core: PreviewCore()))
+    }
+#endif

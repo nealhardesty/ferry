@@ -13,15 +13,18 @@ struct SyncRow: View {
         let status = syncs.status(of: sync)
         let stacked = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: sync.sync.settings.name)
-                        .font(.headline)
-                    SyncSidesLine(sync: sync)
-                    SyncStatusLine(sync: sync, status: status)
-                }
+            // The button shares a line with the name only: the sides and the
+            // state below have the row's whole width, and do not wrap in a
+            // narrow column beside it.
+            HStack(alignment: .center, spacing: 12) {
+                Text(verbatim: sync.sync.settings.name)
+                    .font(.headline)
                 Spacer(minLength: 0)
                 if !stacked { SyncRowButton(sync: sync, status: status) }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                SyncSidesLine(sync: sync)
+                SyncStatusLine(sync: sync, status: status)
             }
             if let live = syncs.live[sync.sync.id] {
                 LiveProgress(run: live, names: syncs.names(sync), compact: true)

@@ -70,10 +70,12 @@ struct PasswordStrengthMeter: View {
     }
 }
 
-#Preview {
-    Form {
-        ForEach(PreviewCore().vaultNotices, id: \.code) { VaultNoticeCard(notice: $0) }
-        PasswordStrengthMeter(strength: .assess("correct horse battery"))
-        PasswordStrengthMeter(strength: .assess("abc"))
+#if DEBUG
+    #Preview {
+        Form {
+            ForEach(PreviewCore().vaultNotices, id: \.code) { VaultNoticeCard(notice: $0) }
+            PasswordStrengthMeter(strength: .assess("correct horse battery"))
+            PasswordStrengthMeter(strength: .assess("abc"))
+        }
     }
-}
+#endif

@@ -176,6 +176,11 @@ struct ItemMenu: View {
                 Label("Add to Favourites", systemImage: "star")
             }
         }
+        // Keep on This Device, Keep in Sync, Don't Sync This (SPEC §17.1):
+        // shown only where each applies.
+        Section {
+            SyncEntryMenuItems(locationId: item.locationId, path: item.path, isFolder: item.kind == .folder)
+        }
         Section {
             Button {
                 actions.model.isSelecting = true

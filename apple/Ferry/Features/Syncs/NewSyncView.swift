@@ -212,6 +212,9 @@ struct NewSyncView: View {
 struct SyncPlaceLabel: View {
     @Environment(SyncsSession.self) private var syncs
     let locationId: Int64
+    /// A line under the name, beside the icon and not below it: how the
+    /// place's last run went.
+    var detail: String?
 
     var body: some View {
         let location = syncs.location(locationId)
@@ -222,6 +225,11 @@ struct SyncPlaceLabel: View {
                     .foregroundStyle(.primary)
                 if let vault {
                     Text(vault.unlocked ? "A vault, unlocked" : "A vault, locked")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let detail {
+                    Text(verbatim: detail)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -475,8 +483,10 @@ struct SyncEditView: View {
     }
 }
 
-#Preview {
-    Text(verbatim: "")
-        .sheet(isPresented: .constant(true)) { NewSyncView(start: nil) }
-        .syncPreview()
-}
+#if DEBUG
+    #Preview {
+        Text(verbatim: "")
+            .sheet(isPresented: .constant(true)) { NewSyncView(start: nil) }
+            .syncPreview()
+    }
+#endif

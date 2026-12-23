@@ -93,16 +93,18 @@ struct SystemAuthenticator: DeviceAuthenticator {
     }
 }
 
-/// A stand-in for previews and tests: answers what it was told to.
-final class PreviewAuthenticator: DeviceAuthenticator {
-    let kind: BiometryKind
-    let result: AuthenticationResult
+#if DEBUG
+    /// A stand-in for previews and tests: answers what it was told to.
+    final class PreviewAuthenticator: DeviceAuthenticator {
+        let kind: BiometryKind
+        let result: AuthenticationResult
 
-    init(kind: BiometryKind = .faceID, result: AuthenticationResult = .success) {
-        self.kind = kind
-        self.result = result
+        init(kind: BiometryKind = .faceID, result: AuthenticationResult = .success) {
+            self.kind = kind
+            self.result = result
+        }
+
+        func biometry() -> BiometryKind { kind }
+        func authenticate(reason: String) async -> AuthenticationResult { result }
     }
-
-    func biometry() -> BiometryKind { kind }
-    func authenticate(reason: String) async -> AuthenticationResult { result }
-}
+#endif

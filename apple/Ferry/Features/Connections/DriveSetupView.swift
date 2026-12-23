@@ -160,8 +160,10 @@ struct DriveAccountRow: View {
     }
 }
 
-#Preview {
-    SetupPreview { session in
-        NavigationStack { DriveSetupView(session: session) }
+#if DEBUG
+    #Preview {
+        SetupPreview { session in
+            NavigationStack { DriveSetupView(session: session) }
+        }
     }
-}
+#endif

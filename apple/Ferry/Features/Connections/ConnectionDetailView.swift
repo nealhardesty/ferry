@@ -241,8 +241,10 @@ struct ConnectionDetailView: View {
     }
 }
 
-#Preview {
-    SetupPreview { _ in
-        NavigationStack { ConnectionDetailView(connectionId: 1) }
+#if DEBUG
+    #Preview {
+        SetupPreview { _ in
+            NavigationStack { ConnectionDetailView(connectionId: 1) }
+        }
     }
-}
+#endif

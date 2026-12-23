@@ -141,6 +141,8 @@ private struct KindRow: View {
     }
 }
 
-#Preview {
-    SetupPreview { _ in AddConnectionView() }
-}
+#if DEBUG
+    #Preview {
+        SetupPreview { _ in AddConnectionView() }
+    }
+#endif

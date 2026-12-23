@@ -156,6 +156,8 @@ struct SettingsView: View {
     }
 }
 
-#Preview {
-    SetupPreview { _ in SettingsView() }
-}
+#if DEBUG
+    #Preview {
+        SetupPreview { _ in SettingsView() }
+    }
+#endif

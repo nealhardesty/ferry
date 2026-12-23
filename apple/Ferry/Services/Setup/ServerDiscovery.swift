@@ -58,16 +58,18 @@ struct BonjourDiscovery: ServerDiscovering {
     }
 }
 
-/// A stand-in for previews and tests.
-struct PreviewDiscovery: ServerDiscovering {
-    var found: [DiscoveredServer] = [
-        DiscoveredServer(name: "Attic NAS", host: "Attic-NAS.local"),
-        DiscoveredServer(name: "Mac mini", host: "Mac-mini.local"),
-    ]
+#if DEBUG
+    /// A stand-in for previews and tests.
+    struct PreviewDiscovery: ServerDiscovering {
+        var found: [DiscoveredServer] = [
+            DiscoveredServer(name: "Attic NAS", host: "Attic-NAS.local"),
+            DiscoveredServer(name: "Mac mini", host: "Mac-mini.local"),
+        ]
 
-    func servers() -> AsyncStream<[DiscoveredServer]> {
-        AsyncStream { continuation in
-            continuation.yield(found)
+        func servers() -> AsyncStream<[DiscoveredServer]> {
+            AsyncStream { continuation in
+                continuation.yield(found)
+            }
         }
     }
-}
+#endif

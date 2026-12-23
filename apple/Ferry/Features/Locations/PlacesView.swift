@@ -155,14 +155,18 @@ struct PlacesView: View {
     }
 }
 
-#Preview("Populated") {
-    SetupPreview { _ in
-        NavigationStack { PlacesView().setupDestinations() }
+#if DEBUG
+    #Preview("Populated") {
+        SetupPreview { _ in
+            NavigationStack { PlacesView().setupDestinations() }
+        }
     }
-}
+#endif
 
-#Preview("Empty") {
-    SetupPreview(scenario: .fresh) { _ in
-        NavigationStack { PlacesView().setupDestinations() }
+#if DEBUG
+    #Preview("Empty") {
+        SetupPreview(scenario: .fresh) { _ in
+            NavigationStack { PlacesView().setupDestinations() }
+        }
     }
-}
+#endif

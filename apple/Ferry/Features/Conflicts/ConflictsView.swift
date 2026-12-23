@@ -264,6 +264,8 @@ private struct VersionTile: View {
     }
 }
 
-#Preview {
-    NavigationStack { ConflictsView(syncId: nil) }.syncPreview()
-}
+#if DEBUG
+    #Preview {
+        NavigationStack { ConflictsView(syncId: nil) }.syncPreview()
+    }
+#endif

@@ -254,6 +254,9 @@ enum TransferWords {
         let count = record.sourcePaths.count
         let name = record.sourcePaths.first.map(FileNames.name(of:)) ?? ""
         let single = count == 1
+        // A job in or out of a vault keeps no names (SPEC §10.5): it is
+        // told by what it does, not as "0 items".
+        if count == 0 { return unnamed(record.kind, finished) }
         switch (record.kind, finished) {
         case (.copy, false): return single ? "Copying “\(name)”" : "Copying \(count) items"
         case (.copy, true): return single ? "Copied “\(name)”" : "Copied \(count) items"
@@ -271,6 +274,19 @@ enum TransferWords {
         case (.download, true): return "Downloaded “\(name)”"
         case (.upload, false): return "Uploading “\(name)”"
         case (.upload, true): return "Uploaded “\(name)”"
+        }
+    }
+
+    private static func unnamed(_ kind: TransferKind, _ finished: Bool) -> LocalizedStringResource {
+        switch kind {
+        case .copy: finished ? "Copied files" : "Copying files"
+        case .move: finished ? "Moved files" : "Moving files"
+        case .delete: finished ? "Deleted files" : "Deleting files"
+        case .compress: finished ? "Compressed files" : "Compressing files"
+        case .extract: finished ? "Extracted an archive" : "Extracting an archive"
+        case .verify: finished ? "Compared files" : "Comparing files"
+        case .download: finished ? "Downloaded files" : "Downloading files"
+        case .upload: finished ? "Uploaded files" : "Uploading files"
         }
     }
 

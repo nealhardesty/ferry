@@ -122,7 +122,7 @@ struct BrowseHomeView: View {
                 }
             }
             Section("Locations") {
-                ForEach(services.locations, id: \.id) { location in
+                ForEach(services.places, id: \.id) { location in
                     let vault = services.vault(inside: location.id)
                     Button {
                         pane.show(FolderRef(locationId: location.id, path: "", locationName: location.name))
@@ -155,6 +155,12 @@ struct BrowseHomeView: View {
                     }
                     .accessibilityIdentifier("home.add-connection")
                 }
+                if let newVault = setup.newVault {
+                    Button(action: newVault) {
+                        Label("New Vault", systemImage: "lock.shield")
+                    }
+                    .accessibilityIdentifier("home.new-vault")
+                }
             }
             if !model.recentFolders.isEmpty {
                 Section("Recent Folders") {
@@ -177,7 +183,7 @@ struct BrowseHomeView: View {
         }
         .listStyle(.insetGrouped)
         .overlay {
-            if services.locations.isEmpty, model.loaded {
+            if services.places.isEmpty, model.loaded {
                 ContentUnavailableView {
                     Label("No locations yet", systemImage: "externaldrive.badge.plus")
                 } description: {
@@ -259,6 +265,7 @@ struct BrowseHomeView: View {
 
 /// One place in Browse home.
 struct PlaceRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let title: String
     var subtitle = ""
     let symbol: String
@@ -282,7 +289,7 @@ struct PlaceRow: View {
                     Text(verbatim: subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 }
             }
             Spacer(minLength: 8)
@@ -308,15 +315,20 @@ struct PlaceRow: View {
 ///     .environment(\.browseSetup, BrowseSetup(addConnection: { model.showsAddConnection = true }))
 struct BrowseSetup {
     var addConnection: (@MainActor () -> Void)?
+    /// New Vault (SPEC §10.7): an encrypted folder is a place like any
+    /// other, so it is made from the list of places.
+    var newVault: (@MainActor () -> Void)?
 }
 
 extension EnvironmentValues {
     @Entry var browseSetup = BrowseSetup()
 }
 
-#Preview("Browse home") {
-    NavigationStack {
-        BrowseHomeView(pane: BrowsePane()).navigationTitle("Browse")
+#if DEBUG
+    #Preview("Browse home") {
+        NavigationStack {
+            BrowseHomeView(pane: BrowsePane()).navigationTitle("Browse")
+        }
+        .browsePreview()
     }
-    .browsePreview()
-}
+#endif

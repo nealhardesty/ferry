@@ -107,10 +107,12 @@ struct ModeCard: View {
     }
 }
 
-#Preview {
-    Form {
-        ForEach([SyncMode.twoWay, .mirror, .addOnly], id: \.self) { mode in
-            ModeCard(mode: mode, selected: mode == .twoWay)
+#if DEBUG
+    #Preview {
+        Form {
+            ForEach([SyncMode.twoWay, .mirror, .addOnly], id: \.self) { mode in
+                ModeCard(mode: mode, selected: mode == .twoWay)
+            }
         }
     }
-}
+#endif

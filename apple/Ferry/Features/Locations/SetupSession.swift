@@ -340,15 +340,15 @@ struct SetupLaunch: Sendable, Equatable {
 
     static let none = SetupLaunch(welcome: .skip, sheet: nil, settings: nil)
 
-    static func fromProcess(_ defaults: UserDefaults = .standard) -> SetupLaunch {
+    static func fromProcess() -> SetupLaunch {
         var launch = SetupLaunch()
-        if let welcome = defaults.string(forKey: "FerryWelcome").flatMap(Welcome.init(rawValue:)) {
+        if let welcome = LaunchArguments.string("FerryWelcome").flatMap(Welcome.init(rawValue:)) {
             launch.welcome = welcome
         }
-        if let name = defaults.string(forKey: "FerrySheet") {
+        if let name = LaunchArguments.string("FerrySheet") {
             launch.sheet = sheet(named: name)
         }
-        if let name = defaults.string(forKey: "FerrySettings") {
+        if let name = LaunchArguments.string("FerrySettings") {
             launch.settings = settings(named: name)
         }
         return launch

@@ -264,14 +264,18 @@ struct CreatedVaultView: View {
     }
 }
 
-#Preview("New Vault") {
-    SetupPreview { session in CreateVaultView(session: session) }
-}
-
-#Preview("Created") {
-    NavigationStack {
-        CreatedVaultView(
-            status: PreviewData.vault(id: 9, name: "Papers", storage: 1, inside: 10, unlocked: true),
-            storage: "On My iPhone", finish: { _ in })
+#if DEBUG
+    #Preview("New Vault") {
+        SetupPreview { session in CreateVaultView(session: session) }
     }
-}
+#endif
+
+#if DEBUG
+    #Preview("Created") {
+        NavigationStack {
+            CreatedVaultView(
+                status: PreviewData.vault(id: 9, name: "Papers", storage: 1, inside: 10, unlocked: true),
+                storage: "On My iPhone", finish: { _ in })
+        }
+    }
+#endif

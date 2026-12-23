@@ -166,6 +166,8 @@ extension View {
     }
 }
 
-#Preview("Browse") {
-    BrowseRoot().browsePreview()
-}
+#if DEBUG
+    #Preview("Browse") {
+        BrowseRoot().browsePreview()
+    }
+#endif

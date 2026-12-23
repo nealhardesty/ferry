@@ -138,10 +138,14 @@ struct UnlockVaultView: View {
     }
 }
 
-#Preview("Password") {
-    SetupPreview { session in UnlockVaultView(session: session, vaultId: 1) }
-}
+#if DEBUG
+    #Preview("Password") {
+        SetupPreview { session in UnlockVaultView(session: session, vaultId: 1) }
+    }
+#endif
 
-#Preview("Kept password") {
-    SetupPreview { session in UnlockVaultView(session: session, vaultId: 2) }
-}
+#if DEBUG
+    #Preview("Kept password") {
+        SetupPreview { session in UnlockVaultView(session: session, vaultId: 2) }
+    }
+#endif

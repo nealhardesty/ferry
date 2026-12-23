@@ -4,6 +4,12 @@
   The privacy manifest (SPEC §19.2). Ferry collects nothing and tracks
   nobody (SPEC §14.4). It uses three required-reason APIs, in the app and in
   the Rust core it links: file timestamps, disk space and user defaults.
+
+  Checked against the linked binary on 2026-12-22 (`nm -u` on the release
+  build): stat, lstat, fstat, fstatat (file timestamps); statfs, statvfs,
+  fstatfs (disk space); NSUserDefaults. Nothing in it reads the system boot
+  time (the core's clock is clock_gettime, which is not on the list) or the
+  active keyboards.
 -->
 <plist version="1.0">
 <dict>
@@ -26,15 +32,19 @@
 			</array>
 		</dict>
 		<dict>
-			<!-- Free space, checked before a sync writes (SPEC §6.17). -->
+			<!-- Free space, checked before a sync writes (SPEC §6.17), and
+			     shown for a location in Settings › Places. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryDiskSpace</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>E174.1</string>
+				<string>85F4.1</string>
 			</array>
 		</dict>
 		<dict>
+			<!-- Whether Welcome has been seen: read and written by the app
+			     alone. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>

@@ -18,17 +18,19 @@ struct SetupServices: Sendable {
             defaults: .standard)
     }
 
-    /// Stand-ins that touch nothing.
-    static func preview(
-        authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
-        folders: any DeviceFolders = PreviewDeviceFolders(),
-        web: any WebSignIn = PreviewWebSignIn()
-    ) -> SetupServices {
-        SetupServices(
-            authenticator: authenticator, web: web,
-            discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
-            defaults: .volatile())
-    }
+    #if DEBUG
+        /// Stand-ins that touch nothing.
+        static func preview(
+            authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
+            folders: any DeviceFolders = PreviewDeviceFolders(),
+            web: any WebSignIn = PreviewWebSignIn()
+        ) -> SetupServices {
+            SetupServices(
+                authenticator: authenticator, web: web,
+                discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
+                defaults: .volatile())
+        }
+    #endif
 }
 
 /// The few things the app remembers that are not settings (SPEC §18 lists
@@ -40,14 +42,16 @@ struct SetupDefaults: @unchecked Sendable {
 
     static let standard = SetupDefaults(store: .standard)
 
-    /// A store of its own that starts empty and is never written to disk
-    /// under the app's name: for previews and tests.
-    static func volatile() -> SetupDefaults {
-        let name = "ferry.preview." + UUID().uuidString
-        let store = UserDefaults(suiteName: name) ?? .standard
-        store.removePersistentDomain(forName: name)
-        return SetupDefaults(store: store)
-    }
+    #if DEBUG
+        /// A store of its own that starts empty and is never written to disk
+        /// under the app's name: for previews and tests.
+        static func volatile() -> SetupDefaults {
+            let name = "ferry.preview." + UUID().uuidString
+            let store = UserDefaults(suiteName: name) ?? .standard
+            store.removePersistentDomain(forName: name)
+            return SetupDefaults(store: store)
+        }
+    #endif
 
     var welcomeDone: Bool {
         get { store.bool(forKey: "FerryWelcomeDone") }

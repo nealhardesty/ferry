@@ -106,7 +106,7 @@ struct SyncsHost: ViewModifier {
         /// opens the Syncs place on that screen, for `make ios-screenshot`
         /// and the interface tests. A person never sets it.
         private func applyLaunchArguments() {
-            guard let text = UserDefaults.standard.string(forKey: "FerrySyncs"), session.launchRoute == nil,
+            guard let text = LaunchArguments.string("FerrySyncs"), session.launchRoute == nil,
                 !session.launched
             else { return }
             session.launched = true

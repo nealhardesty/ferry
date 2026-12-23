@@ -182,7 +182,9 @@ struct SyncRowMenu: View {
     }
 }
 
-#Preview {
-    NavigationStack { SyncsView().navigationTitle("Syncs") }
-        .syncPreview()
-}
+#if DEBUG
+    #Preview {
+        NavigationStack { SyncsView().navigationTitle("Syncs") }
+            .syncPreview()
+    }
+#endif

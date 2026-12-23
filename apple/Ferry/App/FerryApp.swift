@@ -19,7 +19,8 @@ struct FerryApp: App {
     private static func core() -> any CoreClient {
         #if DEBUG
             let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            if hostsUnitTests || UserDefaults.standard.bool(forKey: "FerryPreviewCore") { return PreviewCore() }
+            if hostsUnitTests || LaunchArguments.bool("FerryPreviewCore") { return PreviewCore() }
+            FreshStart.applyIfAsked()
         #endif
         return LiveCore()
     }

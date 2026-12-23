@@ -96,6 +96,11 @@ final class BrowseServices {
 
     private(set) var locations: [LocationRecord] = []
     private(set) var vaults: [VaultStatus] = []
+    /// Locations left out of lists of places: a vault's encrypted files, a
+    /// folder a sync made a location for (`PlaceVisibility`).
+    private(set) var tuckedAway: Set<Int64> = []
+    /// The locations to list in Browse home and in the destination picker.
+    var places: [LocationRecord] { locations.filter { !tuckedAway.contains($0.id) } }
     /// Whether small embellishments are wanted (SPEC §22.6).
     private(set) var embellishments = true
 
@@ -129,18 +134,24 @@ final class BrowseServices {
     func reloadDefinitions() async {
         if let found = try? await core.locations() { locations = found }
         if let found = try? await core.vaults() { vaults = found }
+        tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
         embellishments = await core.browseSetting(key: "appearance.embellishments") != "false"
     }
 
     private func apply(_ event: Event) async {
         switch event {
+        case .folderChanged(let location, let path):
+            // Heard here too, for the folders no screen is showing.
+            StaleFolders.note(ItemPlace(locationId: location, path: path))
         case .definitionsChanged, .vaultUnlocked, .missed:
             await reloadDefinitions()
         case .vaultLocked:
             // Nothing of a locked vault's files stays in memory (SPEC §10.5).
             thumbnails.forgetAll()
             await reloadDefinitions()
-        case .settingChanged(let key) where key == "appearance.embellishments":
+        case .settingChanged(let key)
+        where key == "appearance.embellishments" || key == PlaceVisibility.showAllKey
+            || key == PlaceVisibility.syncFoldersKey || key == SetupSession.vaultStorageKey:
             await reloadDefinitions()
         default:
             break
@@ -153,15 +164,14 @@ final class BrowseServices {
     /// `-FerryTransfers YES` the Transfers sheet. For screenshots and the
     /// interface tests; a person never sets them.
     private func applyLaunchArguments() async {
-        let defaults = UserDefaults.standard
         func place(_ key: String) -> ItemPlace? {
-            guard let text = defaults.string(forKey: key), let colon = text.firstIndex(of: ":"),
+            guard let text = LaunchArguments.string(key), let colon = text.firstIndex(of: ":"),
                 let location = Int64(text[..<colon])
             else { return nil }
             return ItemPlace(locationId: location, path: String(text[text.index(after: colon)...]))
         }
         if let folder = place("FerryBrowse") {
-            if defaults.bool(forKey: "FerryIcons") {
+            if LaunchArguments.bool("FerryIcons") {
                 try? await core.setFolderView(
                     locationId: folder.locationId, path: folder.path,
                     settings: FolderViewSettings(
@@ -169,7 +179,7 @@ final class BrowseServices {
                         showHidden: nil))
             }
             pane.show(ref(folder))
-            if defaults.bool(forKey: "FerryPanes") {
+            if LaunchArguments.bool("FerryPanes") {
                 let second = BrowsePane()
                 second.show(ref(ItemPlace(locationId: 2, path: "")))
                 secondPane = second
@@ -182,9 +192,9 @@ final class BrowseServices {
                     mode: .cacheThenRefresh, offset: 0, limit: 500)),
             let item = page.items.first(where: { $0.path == file.path })
         {
-            open(item, among: page.items, editing: defaults.bool(forKey: "FerryEdit"))
+            open(item, among: page.items, editing: LaunchArguments.bool("FerryEdit"))
         }
-        if defaults.bool(forKey: "FerryTransfers") { showsTransfers = true }
+        if LaunchArguments.bool("FerryTransfers") { showsTransfers = true }
     }
 
     func location(_ id: Int64) -> LocationRecord? {
@@ -269,7 +279,7 @@ struct BrowseHost: ViewModifier {
             .environment(services)
             .task {
                 // `-FerryPlace recents`: start in another place, for screenshots.
-                if let wanted = UserDefaults.standard.string(forKey: "FerryPlace").flatMap(Place.init(rawValue:)) {
+                if let wanted = LaunchArguments.string("FerryPlace").flatMap(Place.init(rawValue:)) {
                     model.place = wanted
                 }
             }
@@ -308,27 +318,31 @@ struct UnlockRequest: Identifiable, Equatable {
     var id: Int64 { location.id }
 }
 
-extension View {
-    /// Everything a Browse screen needs to run in a preview: a started
-    /// model over `PreviewCore`, and the services.
-    func browsePreview(_ core: PreviewCore = PreviewCore()) -> some View {
-        BrowsePreviewHost(core: core) { self }
+#if DEBUG
+    extension View {
+        /// Everything a Browse screen needs to run in a preview: a started
+        /// model over `PreviewCore`, and the services.
+        func browsePreview(_ core: PreviewCore = PreviewCore()) -> some View {
+            BrowsePreviewHost(core: core) { self }
+        }
     }
-}
+#endif
 
-private struct BrowsePreviewHost<Content: View>: View {
-    @State private var model: AppModel
-    private let content: Content
+#if DEBUG
+    private struct BrowsePreviewHost<Content: View>: View {
+        @State private var model: AppModel
+        private let content: Content
 
-    init(core: PreviewCore, @ViewBuilder content: () -> Content) {
-        _model = State(initialValue: AppModel(core: core))
-        self.content = content()
+        init(core: PreviewCore, @ViewBuilder content: () -> Content) {
+            _model = State(initialValue: AppModel(core: core))
+            self.content = content()
+        }
+
+        var body: some View {
+            content
+                .modifier(BrowseHost())
+                .environment(model)
+                .task { await model.start() }
+        }
     }
-
-    var body: some View {
-        content
-            .modifier(BrowseHost())
-            .environment(model)
-            .task { await model.start() }
-    }
-}
+#endif

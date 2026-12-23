@@ -50,9 +50,11 @@ struct SecretField: View {
     }
 }
 
-#Preview {
-    @Previewable @State var text = ""
-    Form {
-        SecretField(title: "Password", text: $text)
+#if DEBUG
+    #Preview {
+        @Previewable @State var text = ""
+        Form {
+            SecretField(title: "Password", text: $text)
+        }
     }
-}
+#endif

@@ -383,18 +383,22 @@ private struct DiscoveredServers: View {
     }
 }
 
-#Preview("SMB") {
-    SetupPreview { session in
-        NavigationStack {
-            ConnectionFormView(model: ConnectionFormModel(session: session, kind: .smb)) { _, _ in }
+#if DEBUG
+    #Preview("SMB") {
+        SetupPreview { session in
+            NavigationStack {
+                ConnectionFormView(model: ConnectionFormModel(session: session, kind: .smb)) { _, _ in }
+            }
         }
     }
-}
+#endif
 
-#Preview("WebDAV") {
-    SetupPreview { session in
-        NavigationStack {
-            ConnectionFormView(model: ConnectionFormModel(session: session, kind: .webDav)) { _, _ in }
+#if DEBUG
+    #Preview("WebDAV") {
+        SetupPreview { session in
+            NavigationStack {
+                ConnectionFormView(model: ConnectionFormModel(session: session, kind: .webDav)) { _, _ in }
+            }
         }
     }
-}
+#endif

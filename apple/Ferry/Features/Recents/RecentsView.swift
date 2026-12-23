@@ -151,7 +151,9 @@ struct RecentsView: View {
     }
 }
 
-#Preview {
-    NavigationStack { RecentsView().navigationTitle("Recents") }
-        .browsePreview()
-}
+#if DEBUG
+    #Preview {
+        NavigationStack { RecentsView().navigationTitle("Recents") }
+            .browsePreview()
+    }
+#endif

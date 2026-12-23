@@ -51,8 +51,10 @@ struct HandbookLink: View {
     }
 }
 
-#Preview("A link") {
-    Form {
-        HandbookLink(.vaults, library: HandbookPreview.library)
+#if DEBUG
+    #Preview("A link") {
+        Form {
+            HandbookLink(.vaults, library: HandbookPreview.library)
+        }
     }
-}
+#endif

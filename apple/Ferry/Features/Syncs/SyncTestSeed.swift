@@ -9,6 +9,8 @@
     ///     -FerrySyncSeed fresh   removes what an earlier test left, then makes
     ///                            Documents/ferry-ui-sync/{From,To} with fifteen files in
     ///                            From, and a location for each
+    ///     -FerrySyncSeed stray   the same, and one file in To that From does not have: a
+    ///                            mirror's first run leaves it as a conflict to settle
     ///     -FerrySyncSeed thin    deletes all but one of From's files (more than 25% and
     ///                            more than 10, SPEC §6.9), so the
     ///                            next run trips the mass-change guard
@@ -30,7 +32,7 @@
                 let root = documents.appendingPathComponent(folder)
                 let files = FileManager.default
                 switch step {
-                case "fresh":
+                case "fresh", "stray":
                     for sync in try await core.syncs() where sync.sync.settings.name.hasPrefix(syncPrefix) {
                         try? await core.removeSync(id: sync.sync.id, emptyTrash: true)
                     }
@@ -52,6 +54,10 @@
                                 name: name == "From" ? from : to, connectionId: nil,
                                 path: root.appendingPathComponent(name).path, bookmark: nil, createFolder: true,
                                 probe: true))
+                    }
+                    if step == "stray" {
+                        try Data("Left behind in the second folder.\n".utf8).write(
+                            to: root.appendingPathComponent("To/Stray note.txt"))
                     }
                 case "thin":
                     for index in 1...14 {

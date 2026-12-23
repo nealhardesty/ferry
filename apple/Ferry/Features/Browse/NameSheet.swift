@@ -94,6 +94,9 @@ struct NameSheet: View {
 
     @State private var name = ""
     @State private var selection: TextSelection?
+    /// Whether the name has been selected once: only the first time the
+    /// field begins editing, never again under the user's own cursor.
+    @State private var selected = false
     @State private var working = false
     @FocusState private var focused: Bool
 
@@ -149,21 +152,25 @@ struct NameSheet: View {
                 name = request.firstFree(among: taken)
                 focused = true
             }
-            .onChange(of: focused) { _, isFocused in
-                guard isFocused else { return }
-                // Select the name without its extension, as renaming usually
-                // keeps the extension. The field takes a selection only once
-                // it is editing, so this waits a turn for the focus to land.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(80))
-                    let stem = FileNames.split(name).stem
-                    let end = name.index(name.startIndex, offsetBy: min(stem.count, name.count))
-                    selection = TextSelection(range: name.startIndex..<end)
-                }
+            // Select the name without its extension, as renaming usually
+            // keeps the extension. The field takes a selection only once it
+            // is editing, and says when that is: waiting a fixed moment
+            // after asking for focus was too short on a slow machine, and
+            // what was typed then landed after the old name.
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { _ in
+                guard !selected else { return }
+                selected = true
+                Task { selectStem() }
             }
         }
         .presentationDetents([.height(220)])
         .interactiveDismissDisabled(working)
+    }
+
+    private func selectStem() {
+        let stem = FileNames.split(name).stem
+        let end = name.index(name.startIndex, offsetBy: min(stem.count, name.count))
+        selection = TextSelection(range: name.startIndex..<end)
     }
 
     private func submit() {

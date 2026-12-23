@@ -45,20 +45,22 @@ struct KeychainClientIDStore: ClientIDStore {
     }
 }
 
-/// A stand-in for previews and tests.
-final class PreviewClientIDStore: ClientIDStore, @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: String?
+#if DEBUG
+    /// A stand-in for previews and tests.
+    final class PreviewClientIDStore: ClientIDStore, @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String?
 
-    func googleClientID() -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
+        func googleClientID() -> String? {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
 
-    func setGoogleClientID(_ value: String?) {
-        lock.lock()
-        defer { lock.unlock() }
-        self.value = (value ?? "").isEmpty ? nil : value
+        func setGoogleClientID(_ value: String?) {
+            lock.lock()
+            defer { lock.unlock() }
+            self.value = (value ?? "").isEmpty ? nil : value
+        }
     }
-}
+#endif

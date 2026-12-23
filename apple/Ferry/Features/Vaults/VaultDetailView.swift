@@ -222,14 +222,18 @@ struct VaultDetailView: View {
     }
 }
 
-#Preview("Locked") {
-    SetupPreview { session in
-        NavigationStack { VaultDetailView(session: session, vaultId: 1) }
+#if DEBUG
+    #Preview("Locked") {
+        SetupPreview { session in
+            NavigationStack { VaultDetailView(session: session, vaultId: 1) }
+        }
     }
-}
+#endif
 
-#Preview("Unlocked") {
-    SetupPreview { session in
-        NavigationStack { VaultDetailView(session: session, vaultId: 2) }
+#if DEBUG
+    #Preview("Unlocked") {
+        SetupPreview { session in
+            NavigationStack { VaultDetailView(session: session, vaultId: 2) }
+        }
     }
-}
+#endif

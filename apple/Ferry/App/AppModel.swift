@@ -54,7 +54,7 @@ struct LaunchOptions: Equatable, Sendable {
 
     /// Reads `-FerryOpen <screen>` from the launch arguments.
     static func fromProcess() -> LaunchOptions {
-        let name = UserDefaults.standard.string(forKey: "FerryOpen")
+        let name = LaunchArguments.string("FerryOpen")
         return LaunchOptions(screen: name.flatMap(Screen.init(rawValue:)))
     }
 }

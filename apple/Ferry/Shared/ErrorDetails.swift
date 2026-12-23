@@ -25,12 +25,14 @@ struct ErrorDetails: View {
     }
 }
 
-#Preview {
-    Form {
-        ErrorDetails(
-            error: .NotFound(
-                detail: ErrorDetail(
-                    code: "store.smb.missing", retryable: false, path: "/Photos/2026",
-                    message: "STATUS_OBJECT_NAME_NOT_FOUND")))
+#if DEBUG
+    #Preview {
+        Form {
+            ErrorDetails(
+                error: .NotFound(
+                    detail: ErrorDetail(
+                        code: "store.smb.missing", retryable: false, path: "/Photos/2026",
+                        message: "STATUS_OBJECT_NAME_NOT_FOUND")))
+        }
     }
-}
+#endif

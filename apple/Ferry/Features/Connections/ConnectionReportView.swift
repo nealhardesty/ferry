@@ -175,32 +175,36 @@ struct CertificateSheet: View {
     }
 }
 
-#Preview("Report") {
-    Form {
-        ConnectionReportView(
-            report: PreviewCore.examine(
-                ConnectionDraft(
-                    name: "NAS",
-                    settings: .smb(
-                        smb: SmbSettings(
-                            host: "nas.local", awayHost: nil, port: 445, share: "home", user: "sam", domain: nil,
-                            signIn: .account)), secret: "x", accountId: nil)))
-        ConnectionReportView(
-            report: PreviewCore.examine(
-                ConnectionDraft(
-                    name: "NAS",
-                    settings: .smb(
-                        smb: SmbSettings(
-                            host: "nas.local", awayHost: nil, port: 445, share: "home", user: "sam", domain: nil,
-                            signIn: .account)), secret: PreviewSetup.refusedPassword, accountId: nil)))
+#if DEBUG
+    #Preview("Report") {
+        Form {
+            ConnectionReportView(
+                report: PreviewCore.examine(
+                    ConnectionDraft(
+                        name: "NAS",
+                        settings: .smb(
+                            smb: SmbSettings(
+                                host: "nas.local", awayHost: nil, port: 445, share: "home", user: "sam", domain: nil,
+                                signIn: .account)), secret: "x", accountId: nil)))
+            ConnectionReportView(
+                report: PreviewCore.examine(
+                    ConnectionDraft(
+                        name: "NAS",
+                        settings: .smb(
+                            smb: SmbSettings(
+                                host: "nas.local", awayHost: nil, port: 445, share: "home", user: "sam", domain: nil,
+                                signIn: .account)), secret: PreviewSetup.refusedPassword, accountId: nil)))
+        }
     }
-}
+#endif
 
-#Preview("Certificate") {
-    CertificateSheet(
-        certificate: PresentedCertificate(
-            host: "home.example", fingerprint: PreviewSetup.selfSignedFingerprint,
-            fingerprintShown:
-                "5F:2A:9C:04:D1:B8:7E:63:A0:C4:F1:9D:27:B6:E8:35:1C:9A:40:FD:6E:2B:73:81:D0:5C:4A:9F:E1:B3:D7:26",
-            subject: "home.example"), decide: { _ in })
-}
+#if DEBUG
+    #Preview("Certificate") {
+        CertificateSheet(
+            certificate: PresentedCertificate(
+                host: "home.example", fingerprint: PreviewSetup.selfSignedFingerprint,
+                fingerprintShown:
+                    "5F:2A:9C:04:D1:B8:7E:63:A0:C4:F1:9D:27:B6:E8:35:1C:9A:40:FD:6E:2B:73:81:D0:5C:4A:9F:E1:B3:D7:26",
+                subject: "home.example"), decide: { _ in })
+    }
+#endif

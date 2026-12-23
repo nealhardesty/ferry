@@ -70,28 +70,30 @@ struct SystemWebSignIn: WebSignIn {
     }
 }
 
-/// A stand-in for previews and tests: comes straight back as the browser
-/// would, with a code, a refusal, or the sheet closed.
-struct PreviewWebSignIn: WebSignIn {
-    enum Outcome: Sendable {
-        case approved
-        case declined
-        case closed
-    }
-
-    var outcome: Outcome = .approved
-
-    @MainActor
-    func authenticate(url: URL, callbackScheme: String) async throws -> URL {
-        let query: String
-        switch outcome {
-        case .approved: query = "code=preview-code&state=preview"
-        case .declined: query = "error=access_denied"
-        case .closed: throw WebSignInError.cancelled
+#if DEBUG
+    /// A stand-in for previews and tests: comes straight back as the browser
+    /// would, with a code, a refusal, or the sheet closed.
+    struct PreviewWebSignIn: WebSignIn {
+        enum Outcome: Sendable {
+            case approved
+            case declined
+            case closed
         }
-        guard let back = URL(string: "\(callbackScheme):/oauth2redirect?\(query)") else {
-            throw WebSignInError.failed("not an address")
+
+        var outcome: Outcome = .approved
+
+        @MainActor
+        func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+            let query: String
+            switch outcome {
+            case .approved: query = "code=preview-code&state=preview"
+            case .declined: query = "error=access_denied"
+            case .closed: throw WebSignInError.cancelled
+            }
+            guard let back = URL(string: "\(callbackScheme):/oauth2redirect?\(query)") else {
+                throw WebSignInError.failed("not an address")
+            }
+            return back
         }
-        return back
     }
-}
+#endif

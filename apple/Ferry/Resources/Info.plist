@@ -4,10 +4,14 @@
   The app's declarations (SPEC §19.2). Each key is here because a feature
   needs it; the comment beside a group says which. Keys for features that
   have not arrived are added by the work that brings them:
-    document types and the exported configuration type (viewers, phase 2;
-    configuration export, phase 4), the `ferry` link scheme (phase 3),
-    Face ID (app lock), location (the named-network condition, phase 3)
-    and camera (moving to another phone, phase 6).
+    document types and the exported configuration type (configuration
+    export, phase 4), the `ferry` link scheme (phase 3), location (the
+    named-network condition, phase 3) and camera (moving to another phone,
+    phase 6).
+  Not here on purpose: a photo library usage string (Add from Photos uses
+  the system's picker, which runs outside the app and needs no permission),
+  and a URL scheme for Google's sign-in (the browser sheet is given the
+  scheme at run time, SPEC §8.5).
 -->
 <plist version="1.0">
 <dict>
@@ -35,7 +39,14 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.productivity</string>
 
-	<!-- Export compliance (SPEC §19.7). Revisit before any App Store release. -->
+	<!-- Export compliance (SPEC §19.7). Ferry encrypts with standard,
+	     published algorithms that are not the system's own (AES-GCM,
+	     AES-CTR with HMAC, AES-SIV, scrypt and TLS, from Rust libraries).
+	     Apple asks for no documentation for that unless the app is sold on
+	     the App Store in France, and it is not (TestFlight only). So: NO,
+	     and a build is not held for an answer. Change this, and file the
+	     French declaration, before any App Store release that includes
+	     France. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 

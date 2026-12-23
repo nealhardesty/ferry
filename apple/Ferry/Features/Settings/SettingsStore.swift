@@ -15,6 +15,8 @@ extension SettingKey where Value == Bool {
     static let embellishments = SettingKey(name: "appearance.embellishments", fallback: true)
     static let appLock = SettingKey(name: "security.app_lock", fallback: false)
     static let recentsEnabled = SettingKey(name: "recents.enabled", fallback: true)
+    /// The app's own: list the locations Browse leaves out (`PlaceVisibility`).
+    static let showStorageLocations = SettingKey(name: PlaceVisibility.showAllKey, fallback: false)
 }
 
 extension SettingKey where Value == Int {
@@ -60,6 +62,9 @@ final class SettingsStore {
     private var defaults: [String: String] = [:]
     private var changed: Set<String> = []
 
+    /// The settings under `app.` that a screen shows.
+    private static let ownKeys = [PlaceVisibility.showAllKey]
+
     /// Whether the core has answered at least once.
     private(set) var loaded = false
     /// Why the last read or change failed.
@@ -76,6 +81,10 @@ final class SettingsStore {
             values = Dictionary(records.map { ($0.key, $0.valueJson) }, uniquingKeysWith: { $1 })
             defaults = Dictionary(records.map { ($0.key, $0.defaultJson) }, uniquingKeysWith: { $1 })
             changed = Set(records.filter(\.changed).map(\.key))
+            // The app's own keys are not in the core's list: asked for by name.
+            for key in Self.ownKeys {
+                if let json = try? await core.settingJSON(key: key), json != "null" { values[key] = json }
+            }
             loaded = true
         } catch {
             self.error = FerryError.from(error)

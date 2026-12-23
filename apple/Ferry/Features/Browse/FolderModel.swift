@@ -79,7 +79,9 @@ final class FolderModel {
     /// events for this folder.
     func appear() async {
         follow()
-        await load(.cacheThenRefresh)
+        // A folder something was written into since it was last asked for
+        // is asked for again, not taken from memory (StaleFolders).
+        await load(StaleFolders.take(ref.place) ? .refresh : .cacheThenRefresh)
         if phase == .loaded {
             try? await core.noteRecent(locationId: ref.locationId, path: ref.path, isFolder: true)
         }
@@ -196,8 +198,15 @@ final class FolderModel {
                     if changed { await self.load(.cacheOnly) }
                 case .listingRefreshFailed(let id, let folder, let error) where id == location && folder == path:
                     self.fail(error)
-                case .folderChanged(let id, let folder) where id == location && folder == path:
-                    await self.load(.cacheThenRefresh)
+                case .folderChanged(let id, let folder):
+                    guard id == location, folder == path else {
+                        StaleFolders.note(ItemPlace(locationId: id, path: folder))
+                        continue
+                    }
+                    // Asked for again in full: a listing kept from before
+                    // the change is not always dropped (StaleFolders).
+                    await self.load(.refresh)
+                    _ = StaleFolders.take(ItemPlace(locationId: id, path: folder))
                 case .transferChanged(let record)
                 where (record.state == .failed || record.state == .cancelled) && record.touches(location):
                     // Listing is where a file stranded by a cut-off replace
@@ -398,6 +407,30 @@ final class FolderModel {
             problem = Problem(title: title, error: .unexpected(error))
         }
         return false
+    }
+}
+
+/// Folders written into while no screen was showing them.
+///
+/// The core says a folder changed (`folderChanged`) and forgets its cached
+/// listing, but a vault's folder listed again straight afterwards still
+/// came back as it was before a queued copy, stamped as new, until it was
+/// asked for with `refresh` (found 2026-12-23; VaultLiveTests, SPEC §27).
+/// So a changed folder is asked for in full the next time it is shown:
+/// one listing, which the forgotten cache would have cost anyway.
+@MainActor
+enum StaleFolders {
+    private static var changed: Set<ItemPlace> = []
+
+    static func note(_ place: ItemPlace) {
+        // Bounded: a long session of syncing does not grow it for ever.
+        if changed.count > 2_000 { changed.removeAll() }
+        changed.insert(place)
+    }
+
+    /// Whether the folder changed since it was last asked for; asking clears it.
+    static func take(_ place: ItemPlace) -> Bool {
+        changed.remove(place) != nil
     }
 }
 

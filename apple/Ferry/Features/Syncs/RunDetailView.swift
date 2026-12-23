@@ -647,6 +647,8 @@ struct SyncExclusionsView: View {
     }
 }
 
-#Preview("Run") {
-    NavigationStack { RunDetailView(runId: 501, syncId: 5) }.syncPreview()
-}
+#if DEBUG
+    #Preview("Run") {
+        NavigationStack { RunDetailView(runId: 501, syncId: 5) }.syncPreview()
+    }
+#endif

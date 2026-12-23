@@ -235,6 +235,8 @@ private struct TrashRow: View {
     }
 }
 
-#Preview {
-    NavigationStack { SyncTrashView(syncId: 5) }.syncPreview()
-}
+#if DEBUG
+    #Preview {
+        NavigationStack { SyncTrashView(syncId: 5) }.syncPreview()
+    }
+#endif

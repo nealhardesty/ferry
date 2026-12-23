@@ -225,6 +225,8 @@ extension NetworkKind {
     }
 }
 
-#Preview {
-    SetupPreview { _ in NavigationStack { DiagnosticsView() }.environment(AppModel(core: PreviewCore())) }
-}
+#if DEBUG
+    #Preview {
+        SetupPreview { _ in NavigationStack { DiagnosticsView() }.environment(AppModel(core: PreviewCore())) }
+    }
+#endif

@@ -23,8 +23,14 @@ struct SetupChrome: ViewModifier {
         func session(for core: any CoreClient) -> SetupSession {
             if let session { return session }
             // Over the stand-in core, the device's services are stand-ins
-            // too: no Face ID prompt, no network, no Keychain.
-            let made = SetupSession(core: core, services: core is PreviewCore ? .preview() : .live())
+            // too: no Face ID prompt, no network, no Keychain. A release
+            // build has neither.
+            #if DEBUG
+                let services: SetupServices = core is PreviewCore ? .preview() : .live()
+            #else
+                let services = SetupServices.live()
+            #endif
+            let made = SetupSession(core: core, services: services)
             session = made
             return made
         }

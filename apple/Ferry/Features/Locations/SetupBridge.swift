@@ -13,7 +13,11 @@ extension View {
                 AnyView(VaultGateUnlock(session: session, location: location, done: done))
             }
         )
-        .environment(\.browseSetup, BrowseSetup(addConnection: { session.present(.addConnection) }))
+        .environment(
+            \.browseSetup,
+            BrowseSetup(
+                addConnection: { session.present(.addConnection) },
+                newVault: { session.present(.createVault(locationId: nil)) }))
     }
 }
 

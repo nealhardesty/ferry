@@ -121,8 +121,10 @@ enum HandbookPreview {
     ])
 }
 
-#Preview("The handbook") {
-    NavigationStack {
-        HandbookView(library: HandbookPreview.library)
+#if DEBUG
+    #Preview("The handbook") {
+        NavigationStack {
+            HandbookView(library: HandbookPreview.library)
+        }
     }
-}
+#endif

@@ -33,10 +33,14 @@ enum SyncPlaces {
         }) {
             return existing
         }
-        return try await core.addLocation(
+        let made = try await core.addLocation(
             draft: LocationDraft(
                 name: name(for: folder, in: location), connectionId: location.connectionId, path: wanted,
                 bookmark: nil, createFolder: false, probe: true))
+        // Browse and the pickers leave it out while `location` is listed:
+        // the folder is already reached through it (`PlaceVisibility`).
+        await PlaceVisibility.noteMadeForSync(made.id, core: core)
+        return made
     }
 
     /// "Private in Ferry" (SPEC §19.6): a folder in the app's own support

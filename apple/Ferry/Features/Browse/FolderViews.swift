@@ -55,6 +55,7 @@ struct FolderList: View {
 
 /// The icons view (SPEC §17.4): a thumbnail grid in three sizes.
 struct FolderGrid: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Bindable var model: FolderModel
     let actions: ItemActions
 
@@ -66,9 +67,16 @@ struct FolderGrid: View {
         }
     }
 
+    /// The least width of a cell. At the accessibility text sizes a name
+    /// needs room for a word, so there are fewer, wider cells; the picture
+    /// stays the size that was chosen.
+    private var cell: CGFloat {
+        typeSize.isAccessibilitySize ? max(side, 150) : side
+    }
+
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: side, maximum: side * 1.5), spacing: 14)], spacing: 18) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: cell, maximum: cell * 1.5), spacing: 14)], spacing: 18) {
                 ForEach(model.items, id: \.path) { item in
                     GridCell(
                         item: item, side: side, selecting: model.isSelecting,
@@ -151,6 +159,7 @@ private struct FolderDropTarget: ViewModifier {
 
 /// One row of the list. Extensions are always shown (SPEC §17.4).
 struct ItemRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: BrowseItem
     var selecting = false
     /// Shown instead of size and date: where a search hit is.
@@ -172,12 +181,13 @@ struct ItemRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: item.name)
                     .font(.body)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                     .foregroundStyle(item.hidden ? .secondary : .primary)
                 Text(verbatim: subtitle ?? Self.detail(item))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    // Size and date on one line; at the largest text sizes they wrap.
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
             Spacer(minLength: 8)
             if let mark = item.mark {
@@ -216,6 +226,7 @@ struct ItemRow: View {
 
 /// One cell of the grid.
 struct GridCell: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let item: BrowseItem
     let side: CGFloat
     var selecting = false
@@ -240,11 +251,11 @@ struct GridCell: View {
                 Text(verbatim: item.name)
                     .font(.caption)
                     .multilineTextAlignment(.center)
-                    .lineLimit(2, reservesSpace: true)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: !typeSize.isAccessibilitySize)
                     .foregroundStyle(item.hidden ? .secondary : .primary)
                 if item.kind != .folder {
                     Text(verbatim: FileFormat.size(item.size))
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -293,6 +304,8 @@ struct FolderFooter: View {
 /// a long press copies the whole path (SPEC §16.2).
 struct PathBar: View {
     @Environment(BrowseServices.self) private var services
+    /// Grows with the text size, so the path is never cut off top and bottom.
+    @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = 34
     let ref: FolderRef
     let go: (FolderRef) -> Void
 
@@ -351,7 +364,7 @@ struct PathBar: View {
             }
             .onAppear { proxy.scrollTo(ref.id, anchor: .trailing) }
         }
-        .frame(height: 34)
+        .frame(height: height)
         .contextMenu {
             Button {
                 UIPasteboard.general.string = fullPath
@@ -417,6 +430,8 @@ struct LockedVaultState: View {
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("folder.unlock")
         }
+        // A container of its own, so the name does not replace the button's.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("folder.locked")
     }
 }

@@ -83,14 +83,17 @@ extension View {
     }
 }
 
-#Preview {
-    Form {
-        ProblemRow(
-            problem: Problem(
-                .Unreachable(
-                    detail: ErrorDetail(
-                        code: "store.unreachable", retryable: true, path: nil, message: "connection timed out"))))
-        ProblemRow(
-            problem: Problem("That password does not open this vault.", advice: "Check the keyboard and try again."))
+#if DEBUG
+    #Preview {
+        Form {
+            ProblemRow(
+                problem: Problem(
+                    .Unreachable(
+                        detail: ErrorDetail(
+                            code: "store.unreachable", retryable: true, path: nil, message: "connection timed out"))))
+            ProblemRow(
+                problem: Problem("That password does not open this vault.", advice: "Check the keyboard and try again.")
+            )
+        }
     }
-}
+#endif

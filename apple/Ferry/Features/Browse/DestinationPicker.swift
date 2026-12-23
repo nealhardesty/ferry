@@ -55,7 +55,7 @@ struct DestinationPicker: View {
                     }
                 }
                 Section("Locations") {
-                    ForEach(services.locations, id: \.id) { location in
+                    ForEach(services.places, id: \.id) { location in
                         NavigationLink(value: FolderRef(locationId: location.id, path: "", locationName: location.name))
                         {
                             Label {

@@ -344,7 +344,15 @@ final class SyncsSession {
     func reloadPlaces() async {
         if let found = try? await core.locations() { locations = found }
         if let found = try? await core.vaults() { vaults = found }
+        tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
     }
+
+    /// Locations a picker leaves out: a vault's encrypted files, and a
+    /// folder an earlier sync made a location for (`PlaceVisibility`). They
+    /// stay in `locations`, where names are looked up.
+    private(set) var tuckedAway: Set<Int64> = []
+    /// The locations a side of a sync can be chosen from.
+    var places: [LocationRecord] { locations.filter { !tuckedAway.contains($0.id) } }
 
     func sync(_ id: Int64) -> SyncOverview? {
         syncs.first { $0.sync.id == id }

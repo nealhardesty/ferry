@@ -280,13 +280,8 @@ private struct TargetRow: View {
 
     var body: some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 3) {
-                SyncPlaceLabel(locationId: target.locationId)
-                Text(verbatim: line)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
-            .opacity(target.enabled ? 1 : 0.55)
+            SyncPlaceLabel(locationId: target.locationId, detail: line)
+                .opacity(target.enabled ? 1 : 0.55)
             Spacer(minLength: 8)
             Menu {
                 Button {
@@ -332,6 +327,8 @@ private struct TargetRow: View {
     }
 }
 
-#Preview {
-    NavigationStack { SyncDetailView(syncId: 5).syncDestinations() }.syncPreview()
-}
+#if DEBUG
+    #Preview {
+        NavigationStack { SyncDetailView(syncId: 5).syncDestinations() }.syncPreview()
+    }
+#endif

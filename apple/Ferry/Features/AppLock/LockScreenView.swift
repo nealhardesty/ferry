@@ -73,14 +73,16 @@ struct LockScreenView: View {
     }
 }
 
-#Preview("Locked") {
-    let core = PreviewCore()
-    let settings = SettingsStore(core: core)
-    let model = AppLockModel(core: core, settings: settings, authenticator: PreviewAuthenticator(result: .failed))
-    return LockScreenView(model: model)
-        .task {
-            await settings.set(.appLock, to: true)
-            await model.lock()
-            await model.unlock()
-        }
-}
+#if DEBUG
+    #Preview("Locked") {
+        let core = PreviewCore()
+        let settings = SettingsStore(core: core)
+        let model = AppLockModel(core: core, settings: settings, authenticator: PreviewAuthenticator(result: .failed))
+        return LockScreenView(model: model)
+            .task {
+                await settings.set(.appLock, to: true)
+                await model.lock()
+                await model.unlock()
+            }
+    }
+#endif

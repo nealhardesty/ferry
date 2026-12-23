@@ -298,20 +298,37 @@ struct FilesSettingsView: View {
             } footer: {
                 Text("Thumbnails of files in a vault are kept in memory only, never on disk.")
             }
+
+            Section {
+                Toggle("Show storage locations", isOn: binding(settings, .showStorageLocations))
+                    .accessibilityIdentifier("settings.files.storage-locations")
+            } header: {
+                Text("Browse")
+            } footer: {
+                Text(
+                    "Lists the folders that hold a vault's encrypted files, and the folders a sync was pointed at inside another location. They are normally left out: a vault's files are reached through the vault, and a synced folder through the location it is in."
+                )
+            }
         }
         .navigationTitle("Files and Transfers")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-#Preview("Appearance") {
-    SetupPreview { _ in NavigationStack { AppearanceSettingsView() } }
-}
+#if DEBUG
+    #Preview("Appearance") {
+        SetupPreview { _ in NavigationStack { AppearanceSettingsView() } }
+    }
+#endif
 
-#Preview("Security") {
-    SetupPreview { _ in NavigationStack { SecuritySettingsView() } }
-}
+#if DEBUG
+    #Preview("Security") {
+        SetupPreview { _ in NavigationStack { SecuritySettingsView() } }
+    }
+#endif
 
-#Preview("Files") {
-    SetupPreview { _ in NavigationStack { FilesSettingsView() } }
-}
+#if DEBUG
+    #Preview("Files") {
+        SetupPreview { _ in NavigationStack { FilesSettingsView() } }
+    }
+#endif

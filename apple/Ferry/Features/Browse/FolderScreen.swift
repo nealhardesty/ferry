@@ -61,6 +61,10 @@ private struct FolderBody: View {
     @State private var prompts = FolderPrompts()
     @State private var photos: [PhotosPickerItem] = []
     @State private var dropTargeted = false
+    /// Whether this screen has shown the vault's files, or already asked
+    /// for it to be unlocked: it asks once, by itself, when it is opened on
+    /// a locked vault, and never when a vault locks under it.
+    @State private var settledLock = false
 
     private var ref: FolderRef { model.ref }
     private var actions: ItemActions {
@@ -85,6 +89,9 @@ private struct FolderBody: View {
                 }
             }
             .toolbar(model.isSelecting ? .visible : .automatic, for: .bottomBar)
+            // The places give way to the selection's actions: on an iPhone
+            // the tab bar floats over the bottom bar and would cover them.
+            .toolbar(model.isSelecting && !paneChrome.inline ? .hidden : .automatic, for: .tabBar)
             .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
             .searchScopes($search.scope, activation: .onSearchPresentation) {
                 Text("This Folder").tag(FolderSearchModel.Scope.folder)
@@ -119,6 +126,21 @@ private struct FolderBody: View {
                 guard !picked.isEmpty else { return }
                 photos = []
                 Task { await model.importFiles(await PhotoImport.files(from: picked)) }
+            }
+            // A locked vault that was tapped leads straight to the unlock
+            // sheet, and then into the vault (SPEC §16.4).
+            .onChange(of: model.phase, initial: true) { _, phase in
+                switch phase {
+                case .locked where !settledLock:
+                    settledLock = true
+                    if services.unlocking == nil, let location = services.location(ref.locationId) {
+                        services.unlocking = UnlockRequest(location: location)
+                    }
+                case .loaded, .failed:
+                    settledLock = true
+                default:
+                    break
+                }
             }
             // Keyboard shortcuts only: the same actions are in the menus, where
             // VoiceOver and the interface tests find them.
@@ -440,6 +462,8 @@ private struct FolderMenu: View {
                         systemImage: model.isFavourite ? "star.slash" : "star")
                 }
                 .accessibilityIdentifier("folder.menu.favourite")
+                // The folder on screen, as a sync (SPEC §17.1).
+                SyncEntryMenuItems(locationId: model.ref.locationId, path: model.ref.path, isFolder: true)
                 if sizeClass == .regular {
                     Button {
                         if services.secondPane == nil {
@@ -559,6 +583,9 @@ private struct SelectionBar: View {
                 } label: {
                     Label("Get Info", systemImage: "info.circle")
                 }
+                Section {
+                    SyncEntryMenuItems(locationId: only.locationId, path: only.path, isFolder: only.kind == .folder)
+                }
             }
         } label: {
             Label("More", systemImage: "ellipsis.circle")
@@ -629,29 +656,35 @@ enum PhotoImport {
     }
 }
 
-#Preview("Folder") {
-    NavigationStack {
-        FolderScreen(ref: FolderRef(locationId: 1, path: "", locationName: "On My iPhone"))
+#if DEBUG
+    #Preview("Folder") {
+        NavigationStack {
+            FolderScreen(ref: FolderRef(locationId: 1, path: "", locationName: "On My iPhone"))
+        }
+        .environment(BrowsePane())
+        .browsePreview()
     }
-    .environment(BrowsePane())
-    .browsePreview()
-}
+#endif
 
-#Preview("Offline, from the cache") {
-    NavigationStack {
-        FolderScreen(ref: FolderRef(locationId: 5, path: "", locationName: "Nextcloud"))
+#if DEBUG
+    #Preview("Offline, from the cache") {
+        NavigationStack {
+            FolderScreen(ref: FolderRef(locationId: 5, path: "", locationName: "Nextcloud"))
+        }
+        .environment(BrowsePane())
+        .browsePreview()
     }
-    .environment(BrowsePane())
-    .browsePreview()
-}
+#endif
 
-#Preview("Locked vault") {
-    NavigationStack {
-        FolderScreen(ref: FolderRef(locationId: 3, path: "", locationName: "Papers"))
+#if DEBUG
+    #Preview("Locked vault") {
+        NavigationStack {
+            FolderScreen(ref: FolderRef(locationId: 3, path: "", locationName: "Papers"))
+        }
+        .environment(BrowsePane())
+        .browsePreview()
     }
-    .environment(BrowsePane())
-    .browsePreview()
-}
+#endif
 
 /// How a folder screen carries its controls: in the navigation bar, or,
 /// when it is one of two panes, in a bar of its own.

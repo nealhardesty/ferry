@@ -104,16 +104,20 @@ struct CoreFailureView: View {
     }
 }
 
-#Preview("Running") {
-    RootView().environment(AppModel(core: PreviewCore()))
-}
+#if DEBUG
+    #Preview("Running") {
+        RootView().environment(AppModel(core: PreviewCore()))
+    }
+#endif
 
-#Preview("Core failed") {
-    CoreFailureView(
-        error: .Permission(
-            detail: ErrorDetail(
-                code: "core.folder.support", retryable: false,
-                path: "/var/mobile/Library/Application Support", message: "Operation not permitted"))
-    )
-    .environment(AppModel(core: PreviewCore()))
-}
+#if DEBUG
+    #Preview("Core failed") {
+        CoreFailureView(
+            error: .Permission(
+                detail: ErrorDetail(
+                    code: "core.folder.support", retryable: false,
+                    path: "/var/mobile/Library/Application Support", message: "Operation not permitted"))
+        )
+        .environment(AppModel(core: PreviewCore()))
+    }
+#endif

@@ -144,8 +144,10 @@ struct VaultRow: View {
     }
 }
 
-#Preview {
-    SetupPreview { _ in
-        NavigationStack { VaultsView() }
+#if DEBUG
+    #Preview {
+        SetupPreview { _ in
+            NavigationStack { VaultsView() }
+        }
     }
-}
+#endif

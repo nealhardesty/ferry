@@ -213,8 +213,10 @@ private struct HandbookTable: View {
     }
 }
 
-#Preview("A page") {
-    NavigationStack {
-        HandbookPageView(page: HandbookPreview.page)
+#if DEBUG
+    #Preview("A page") {
+        NavigationStack {
+            HandbookPageView(page: HandbookPreview.page)
+        }
     }
-}
+#endif
