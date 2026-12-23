@@ -18,7 +18,7 @@ use ferry_store::{Abilities, RelPath, Store};
 use zeroize::Zeroizing;
 
 use crate::connections::{
-    ConnectionKind, ConnectionSettings, DriveSettings, S3Settings, SmbSettings, WebDavSettings,
+    ConnectionKind, ConnectionSettings, S3Settings, SmbSettings, WebDavSettings,
 };
 use crate::error::{ErrorKind, FerryError};
 
@@ -44,7 +44,7 @@ pub(crate) fn built() -> Vec<BackendInfo> {
         },
         BackendInfo {
             kind: ConnectionKind::GoogleDrive,
-            built: false,
+            built: cfg!(feature = "drive"),
         },
         BackendInfo {
             kind: ConnectionKind::WebDav,
@@ -168,7 +168,12 @@ pub(crate) async fn open(
         ConnectionSettings::Smb { smb } => open_smb(smb, secret, root, probed),
         ConnectionSettings::S3 { s3 } => open_s3(s3, secret, root, probed),
         ConnectionSettings::WebDav { webdav } => open_webdav(webdav, secret, root, probed),
-        ConnectionSettings::GoogleDrive { drive } => open_drive(drive, secret, root, probed),
+        // A Drive is opened through its account (`drive.rs`), which the
+        // caller has: `Shared::open_backend`.
+        ConnectionSettings::GoogleDrive { .. } => Err(FerryError::internal(
+            "connection.drive.unexpected",
+            "a Google Drive is opened through its account",
+        )),
     }
 }
 
@@ -385,25 +390,6 @@ fn open_webdav(
     _: Option<Abilities>,
 ) -> Result<Arc<dyn Store>, FerryError> {
     Err(not_built("WebDAV"))
-}
-
-// ------------------------------------------------------- Google Drive
-//
-// The backend exists in `ferry-store` (ARCHITECTURE §7.5), but opening it
-// needs a signed-in account: the OAuth sign-in, the token refresh and the
-// client ID the app supplies (SPEC §25: never in the repository). Those
-// are the Accounts calls, which are not exported yet (docs/handoff/api.md).
-// A Drive connection's settings are stored and listed; opening one says
-// the backend is not built. Wiring it is the body of this function, the
-// `built` flag above, and the sign-in calls in `accounts.rs`.
-
-fn open_drive(
-    _: &DriveSettings,
-    _: Option<Zeroizing<String>>,
-    _: &RelPath,
-    _: Option<Abilities>,
-) -> Result<Arc<dyn Store>, FerryError> {
-    Err(not_built("Google Drive"))
 }
 
 #[cfg(test)]

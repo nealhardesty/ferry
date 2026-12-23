@@ -31,6 +31,7 @@ use zeroize::Zeroizing;
 
 use crate::abilities;
 use crate::backends;
+use crate::connections::ConnectionSettings;
 use crate::core::Shared;
 use crate::error::{ErrorKind, FerryError};
 use crate::events::Event;
@@ -232,7 +233,10 @@ impl Shared {
                 let secret = self.connection_secret(&connection).await?;
                 let root = crate::convert::rel_path(&location.root_path)?;
                 let settings = backends::settings_of(&connection)?;
-                let backend = backends::open(&settings, secret, &root, probed).await?;
+                let account = connection.account_id.map(|id| id.0);
+                let backend = self
+                    .open_backend(&settings, secret, account, &root, probed)
+                    .await?;
                 Ok(layer::stack(
                     backend,
                     &self.registry.layers_for(&connection),
@@ -243,6 +247,24 @@ impl Shared {
                 "location.vault.unexpected",
                 "the inside of a vault is opened through its vault",
             )),
+        }
+    }
+
+    /// The backend for a connection's settings: a Drive through its
+    /// account, every other kind from its settings and its secret.
+    pub(crate) async fn open_backend(
+        &self,
+        settings: &ConnectionSettings,
+        secret: Option<Zeroizing<String>>,
+        account_id: Option<i64>,
+        root: &RelPath,
+        probed: Option<Abilities>,
+    ) -> Result<Arc<dyn Store>, FerryError> {
+        match settings {
+            ConnectionSettings::GoogleDrive { drive } => {
+                self.open_drive(account_id, drive, root, probed).await
+            }
+            other => backends::open(other, secret, root, probed).await,
         }
     }
 

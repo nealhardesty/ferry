@@ -7,6 +7,7 @@ pub(crate) mod completions;
 pub(crate) mod connection;
 pub(crate) mod cp;
 pub(crate) mod doctor;
+pub(crate) mod drive;
 pub(crate) mod get;
 pub(crate) mod location;
 pub(crate) mod ls;

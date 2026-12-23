@@ -24,7 +24,7 @@ pub(crate) const COMMAND: Command = Command {
     name: "account",
     summary: "list, add and remove signed-in accounts",
     about: "An account is one sign-in (Google, GitHub) that several connections or\n\
-            repositories can share. Signing in itself happens in the apps, in a browser.\n\
+            repositories can share. 'ferry drive login' signs in to Google in a browser.\n\
             Here an account is added with a token you already have: read from\n\
             FERRY_ACCOUNT_TOKEN, or from standard input with --password-stdin, and kept in\n\
             the secret store. Without either, the account is added signed out.",

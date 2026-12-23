@@ -1137,6 +1137,17 @@ fn what_is_not_built_says_so_and_completions_cover_every_command() {
         }
     }
     bench.run(&["completions", "powershell"]).fails(2);
+    // Google Drive without a client of your own: said, and nothing done.
+    let fresh = Bench::new();
+    let drive = fresh.run(&["drive", "login", "--json"]).fails(3);
+    assert_eq!(drive.error()["code"], "cli.drive.client-id.missing");
+    assert!(!fresh.path("data").exists(), "nothing was created");
+    assert_eq!(
+        bench.run(&["drive", "status", "--json"]).ok().json(),
+        serde_json::json!([])
+    );
+    let backends = bench.run(&["doctor", "--json"]).ok().out;
+    assert!(backends.contains("google_drive"), "{backends}");
     // The bash script is real bash.
     let script = bench.run(&["completions", "bash"]).ok().out;
     let path = bench.write("ferry.bash", script.as_bytes());

@@ -57,6 +57,7 @@ mod connections;
 mod convert;
 mod core;
 mod diagnostics;
+mod drive;
 mod error;
 pub mod events;
 mod files;
@@ -87,6 +88,9 @@ pub use crate::core::{Core, CoreConfig, DeviceEnvironment, NetworkKind, StartRep
 pub use crate::diagnostics::{
     DatabaseReport, SelfTestCheck, SelfTestOptions, SelfTestReport, SelfTestRun, SelfTestStep,
     TableRows,
+};
+pub use crate::drive::{
+    DriveAccountInfo, DriveRedirect, DriveSignIn, DriveSignInDraft, drive_callback_scheme,
 };
 pub use crate::error::{ErrorDetail, ErrorKind, FerryError};
 pub use crate::events::{Definition, Event, EventListener, EventSubscription};

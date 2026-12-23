@@ -41,9 +41,8 @@ bindgen = ["uniffi/cli", "uniffi/cargo-metadata"]
 # The default is every backend the API can open today, because the default
 # is what the apps link (scripts/bindings/apple.sh builds it as it is). A
 # build that must be smaller turns default features off and names the ones
-# it wants. `drive` compiles the Drive backend but nothing opens it until
-# sign-in is exported, so it is not in the default.
-default = ["smb", "s3", "webdav"]
+# it wants.
+default = ["smb", "s3", "webdav", "drive"]
 smb = ["ferry-store/smb"]
 s3 = ["ferry-store/s3"]
 webdav = ["ferry-store/webdav"]

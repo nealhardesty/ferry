@@ -5,10 +5,9 @@
 //! it. Its tokens live in the app's secret store under `account.<id>.token`
 //! and are never returned.
 //!
-//! The sign-in itself (the browser sheet, the exchange of the code) belongs
-//! to the Drive backend and is not wired here yet: an account can be
-//! recorded, listed and removed, which is what the screens and the
-//! command-line tool need to exist around it.
+//! Signing in to Google is in `drive.rs`: it makes the account, and keeps
+//! its refresh token and its client where this module says. Here an
+//! account is recorded by hand (a GitHub token), listed and removed.
 
 use std::fmt;
 use std::sync::Arc;
@@ -218,6 +217,13 @@ impl Core {
             if let Some(name) = account.secret_ref.clone() {
                 shared.services.secrets.delete(name).await?;
             }
+            // A Google account's client and its live connection go too.
+            shared.drive.forget(id);
+            shared
+                .services
+                .secrets
+                .delete(crate::drive::client_secret_name(id))
+                .await?;
             shared.bus.emit(Event::DefinitionsChanged {
                 what: Definition::Accounts,
             });

@@ -152,6 +152,8 @@ pub(crate) struct Shared {
     pub(crate) working: crate::working::Working,
     /// The sync engine and what is kept beside it (`syncs.rs`).
     pub(crate) syncs: crate::syncs::Syncs,
+    /// Google Drive sign-ins and connections (`drive.rs`).
+    pub(crate) drive: crate::drive::Drive,
     pub(crate) start: StartReport,
     /// Cancelled when the core stops; every job's token is its child.
     pub(crate) root: CancellationToken,
@@ -227,6 +229,7 @@ impl Core {
                 ),
                 working: crate::working::Working::default(),
                 syncs: crate::syncs::Syncs::default(),
+                drive: crate::drive::Drive::default(),
                 config,
                 services,
                 bus: Bus::new(),

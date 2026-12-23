@@ -373,6 +373,8 @@ job_handle!(
 struct Candidate {
     settings: ConnectionSettings,
     secret: Option<Zeroizing<String>>,
+    /// The account a Drive signs in through.
+    account_id: Option<i64>,
 }
 
 fn line(label: &str, value: impl Into<String>, ok: bool) -> ReportLine {
@@ -518,7 +520,11 @@ async fn smb_session_lines(
 
 /// Runs the test and writes the report. Never fails: a failure is the
 /// report.
-async fn examine(candidate: Candidate, job: JobContext) -> Result<ConnectionReport, FerryError> {
+async fn examine(
+    shared: Arc<Shared>,
+    candidate: Candidate,
+    job: JobContext,
+) -> Result<ConnectionReport, FerryError> {
     let began = Instant::now();
     let mut lines = Vec::new();
     let mut shares = Vec::new();
@@ -561,13 +567,15 @@ async fn examine(candidate: Candidate, job: JobContext) -> Result<ConnectionRepo
             job.until_cancelled(smb_session_lines(smb, candidate.secret.clone(), &mut lines))
                 .await?;
         }
-        let store = backends::open(
-            &candidate.settings,
-            candidate.secret.clone(),
-            &RelPath::root(),
-            None,
-        )
-        .await?;
+        let store = shared
+            .open_backend(
+                &candidate.settings,
+                candidate.secret.clone(),
+                candidate.account_id,
+                &RelPath::root(),
+                None,
+            )
+            .await?;
         let (count, more) = list_root(store.as_ref(), &job).await?;
         let listed = if more {
             format!("more than {count} entries at the top")
@@ -743,6 +751,7 @@ impl Shared {
         Ok(Candidate {
             settings: backends::settings_of(&connection)?,
             secret: self.connection_secret(&connection).await?,
+            account_id: connection.account_id.map(|id| id.0),
         })
     }
 
@@ -865,7 +874,7 @@ impl Core {
             let candidate = shared.saved_candidate(id).await?;
             let core = Arc::clone(&shared);
             let job = Job::spawn(&shared.tasks, &shared.root, move |job| async move {
-                let report = examine(candidate, job).await?;
+                let report = examine(Arc::clone(&core), candidate, job).await?;
                 core.record_state(id, &report);
                 Ok(report)
             })?;
@@ -889,9 +898,11 @@ impl Core {
         let candidate = Candidate {
             settings: draft.settings.clone(),
             secret: draft.secret.clone().map(Zeroizing::new),
+            account_id: draft.account_id,
         };
+        let shared = Arc::clone(&self.shared);
         let job = Job::spawn(&self.shared.tasks, &self.shared.root, move |job| {
-            examine(candidate, job)
+            examine(shared, candidate, job)
         })?;
         Ok(ConnectionTestRun::new(job))
     }
