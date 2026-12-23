@@ -14,19 +14,19 @@ No dates are attached. This is a personal project and the order matters more tha
 
 ## 1. Where things stand
 
-**Phase 0 is done. Phases 1 and 2 are being built together on the `phase-1` branch** (status of 2026-12-23). The core's stores, database, vault layer, file operations, loopback player, API and command-line tool exist and are tested on a Mac; the sync engine and the app's screens are in progress. Nothing has run on a physical phone, and no backend has met a real service: each crate's handoff in `docs/handoff/` says exactly what was and was not proven.
+**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and the first build, 0.1.0 (135), was uploaded to TestFlight on 2026-12-23 and processed by Apple.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
 
 | Exists | State |
 |---|---|
 | The four documents, CONTRIBUTING.md and AGENTS.md | Written from the design proposal of 2026-12-22 |
 | The Makefile and every target named in ARCHITECTURE §11.3 | Real where the tree allows; the rest fail, naming their phase |
 | `make setup`, `make doctor` | Working on macOS. Written for Linux, not yet run there outside CI |
-| The Rust workspace: nine crates with the dependency graph of ARCHITECTURE §4 | `ferry-store` (device folders, SMB, S3, WebDAV, Google Drive, the simulated store), `ferry-db`, `ferry-vault`, `ferry-ops`, `ferry-serve` (loopback player), `ferry-ffi` and `ferry-cli` are built and tested. `ferry-engine` is in progress; `ferry-git` is empty |
-| The `ferry` command (SPEC §24.6) | Connections, locations, vaults (create, unlock, write), file commands, `play-url`. `ferry sync` answers "not built" until the engine is wired |
+| The Rust workspace: nine crates with the dependency graph of ARCHITECTURE §4 | `ferry-store` (device folders, SMB, S3, WebDAV, Google Drive, the simulated store), `ferry-db`, `ferry-vault`, `ferry-ops`, `ferry-serve` (loopback player), `ferry-ffi` and `ferry-cli` are built and tested. `ferry-engine` is built and tested (planner, apply, conflicts, guards, filters, several targets); `ferry-git` is empty |
+| The `ferry` command (SPEC §24.6) | Connections, locations, vaults (create, unlock, write), file commands, `play-url`. `ferry sync` plans, runs, approves, resolves conflicts and restores from trash; `save`, `import`, `errors` |
 | Versioning: `VERSION`, `bump-*`, `version-sync`, `changelog`, `release` | Working. No release has been tagged |
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
-| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. A key-signed archive exported and was validated by App Store Connect; nothing has been uploaded |
+| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 227 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
 | `android/` | Configuration stubs and a README. No Gradle project |
 
 ```mermaid
@@ -95,7 +95,7 @@ Open questions to settle: V-01, V-02, V-03, V-04, V-17.
 
 The first TestFlight build. The app is useful to its owner at the end of this phase.
 
-- [ ] The Xcode project, `make xcframework`, and the `ios-*` targets; the TestFlight pipeline end to end
+- [x] The Xcode project, `make xcframework`, and the `ios-*` targets; the TestFlight pipeline end to end
 - [ ] Browse: Favourites, Locations, recent folders; the folder screen with its path bar
 - [ ] Views: list and icons. View and sort remembered per folder
 - [ ] Hidden files: one switch per location, on by default
@@ -106,9 +106,9 @@ The first TestFlight build. The app is useful to its owner at the end of this ph
 - [x] The loopback player in `ferry-serve`, so remote video and audio seek without downloading *No real player has used it yet.*
 - [ ] Favourites and recents; settings; the configurable interface (theme, accent, default view)
 - [ ] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download
-- [ ] Syncs screen, New Sync with its three questions, sync detail, plan preview, run detail
+- [x] Syncs screen, New Sync with its three questions, sync detail, plan preview, run detail
 - [ ] One-tap **Keep on This Device** and **Keep in Sync**; **Don't Sync This** with placeholders that open the source
-- [ ] Triggers: manual and on open
+- [x] Triggers: manual and on open
 - [ ] The target picker's three choices, with "Syncs in background" and "Syncs when open" labels (SPEC §19.6)
 - [ ] Local thumbnails from the system service; Drive's own thumbnails
 - [ ] Welcome; the handbook's first pages; string catalogues from the first commit
@@ -251,6 +251,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-19** | Does the loopback player recover after iOS suspends its socket, and does AVPlayer seek through it against a slow store? | Remote video on the phone (SPEC §9.5) | 2 | |
 | **V-20** | Does the "already copied" rule of the transfer queue hold against a real S3 bucket's clock, and is browsing a zip in place over SMB or S3 fast enough to offer? | Resuming a copy to S3; remote zips (SPEC §9.7) | 2 | |
 | **V-21** | Does key-driven automatic signing work on a CI runner with an empty keychain, and do GitHub's runners carry Xcode 27? | Releases from CI rather than from the owner's Mac (ARCHITECTURE §12) | 2 | |
+| **V-22** | Does a vault answer every one of several listings asked at once just after it is unlocked? The app serialises listings per vault because the core did not (2 failures in 6 runs without, 0 in 8 with) | Browsing a vault on iPad's two panes (SPEC §10) | 2 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
