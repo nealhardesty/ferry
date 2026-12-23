@@ -93,6 +93,28 @@ final class FolderModel {
     }
 
     func load(_ mode: BrowseMode) async {
+        if mode == .refresh {
+            // A change heard while the server is being asked must not put
+            // the older, cached listing over the answer: it waits its turn.
+            refreshing += 1
+            await fetch(mode)
+            refreshing -= 1
+            if refreshing == 0, changedMeanwhile {
+                changedMeanwhile = false
+                await fetch(.cacheThenRefresh)
+            }
+        } else if refreshing > 0 {
+            changedMeanwhile = true
+        } else {
+            await fetch(mode)
+        }
+    }
+
+    /// Full refreshes under way, and whether a change was heard during one.
+    private var refreshing = 0
+    private var changedMeanwhile = false
+
+    private func fetch(_ mode: BrowseMode) async {
         generation += 1
         let mine = generation
         do {
