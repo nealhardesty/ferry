@@ -14,7 +14,8 @@ core-gaps pass added. Written 2026-12-23. The sync screens' half of the adoption
 | `apple/Ferry/Core/LiveCore.swift` | `browse` gives a vault's listings one turn at a time (`Turns`); see "Core defects" |
 | `apple/Ferry/Core/LiveCore+Browse.swift` | Saves over 1 MB, and every save into a vault, go through `begin_save` in pieces; the scratch-file upload is gone. Picked and dropped files go through `queue_import` from `Application Support/Imports/<uuid>` (excluded from backup, removed when the job ends, swept at launch) |
 | `apple/Ferry/Features/Browse/FolderModel.swift` | `StaleFolders` (a folder written into is asked for in full when next shown; every folder after a sync's run), `NewFolders` (a folder just named on S3 shows as empty, not missing), followers that stop when the screen goes |
-| `apple/Ferry/Features/Browse/FolderScreen.swift`, `ItemActions.swift` | Sync actions in file menus; a locked vault opened from Browse offers its unlock sheet by itself; Remove from Favourites by `is_favourite`; the tab bar steps aside while selecting on iPhone |
+| `apple/Ferry/Features/Browse/FolderScreen.swift`, `ItemActions.swift` | Sync actions in file menus; a locked vault opened from Browse offers its unlock sheet by itself; Remove from Favourites by `is_favourite`; the tab bar steps aside while selecting on iPhone; Transfers in the folder's menu (the toolbar's ring shows only while something runs or has failed) |
+| `apple/Ferry/Shared/Syncs/SyncPlaces.swift` | `namePrivateFolders`: a new sync's "Private in Ferry" folder is named after the sync when the sync is saved |
 | `apple/Ferry/Services/ThumbnailMakerService.swift` | A vault's picture is drawn from `source_bytes` in memory and answered as bytes |
 | `apple/Ferry/Services/Setup/ServerCertificate.swift` | The pinning sheet is offered on the code `store.tls.untrusted`, never on a message's text |
 | `apple/FerryUITests/FlowTestCase.swift` | The one place interface tests wait, tap, type, scroll and keep pictures. No sleeps |
@@ -57,8 +58,17 @@ See the report of the pass for the exact counts of the last gate. Standing limit
 - Contrast: the audit says "nearly passed" for the system's secondary text and for white on the
   system blue of prominent buttons. These are kept with the test's results and not failed on. The
   accent colour is the owner's to choose.
-- Audit findings that name no element, and "clipped" text on a sheet at half height, are noted and
-  not failed on: they came and went between runs of the same screen.
+- The audit test fails on missing descriptions, small hit regions, wrong traits and unreachable
+  elements. "Text clipped" and "Dynamic Type partially unsupported" are kept as notes and not
+  failed on: the audit said them of text the picture beside it showed whole and scaled, in one
+  launch and not the next (SPEC §27). The pictures at the largest size are the check; I looked at
+  every one. One real truncation was found that way and fixed (the vault row).
+- Browse lists `.ferry-id` and `.ferry-trash` in a synced folder, because hidden files are shown
+  by default (SPEC §18) and these are ordinary hidden files to the core's listing. A person can
+  open and delete them there. Whether Ferry's own names should be listed at all is the owner's
+  call.
+- The first-hour tour closes the system's passcode question unanswered, so the app lock being
+  switched *on* is not covered by an interface test.
 - `UIBackgroundModes` and the background task identifiers are declared and nothing registers a
   task yet (phase 2).
 - Export compliance is answered as exempt (SPEC §19.7); it should be looked at again before the
