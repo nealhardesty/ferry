@@ -192,6 +192,8 @@ A sync can have several triggers.
 
 Cron expressions are not in the interface. They are available from the command-line build.
 
+**The next run.** A sync with a scheduled trigger knows when its schedule next asks for a run, and shows it. An interval counts from the last run, and one that has never run is owed at once; a time of day is the next such time. A time that is not in the future means the run is owed and starts the next time the system lets Ferry work (§15), so the interface says "due" and not a time in the past. A sync with no schedule has no next run to show: opening the app, a change and a person come when they come. A sync that is switched off has none.
+
 ### 5.4 Conditions
 
 Conditions apply to any trigger, and are checked **for each target separately**:
@@ -376,6 +378,8 @@ A run stops before applying anything, and asks, when any of these is true:
 
 A stopped run shows its plan. The user approves it once, or cancels. An unattended run that stops sends a notification and waits.
 
+What stopped a run is kept with the run, for each target: which guard, and its numbers (how many files would be removed, out of how many, against which percentage; how many bytes are needed and how many are free). Asking a sync what it is waiting for answers from that record and starts nothing, so the question can be shown again after the app restarts, and by a run nobody was watching.
+
 The engine never treats an empty listing as "everything was deleted". The first listing of a newly picked folder on iOS can wrongly come back empty; this guard exists for that, for unmounted shares, and for wrong folders.
 
 ### 6.10 First run
@@ -393,6 +397,7 @@ The first run of a new sync always shows its plan (Preview) before applying.
 - Each hub-and-target pair has its own snapshot and is planned and applied by itself, in the order the targets are listed.
 - A pair whose target cannot be reached is marked waiting. The other pairs run. The waiting pair catches up at the next run from its own snapshot.
 - If a later pair brings changes into the hub, the earlier pairs are run once more, so one run leaves every reachable target up to date. There is **at most one extra pass**.
+- How the run ended is kept for each pair as well as for the whole run: its result, the unmet condition or the guards that stopped it, the numbers of its plan, and how many items were done, failed and skipped. A history line of a sync with several targets can therefore say which place waited and which was stopped. The record is of the pair's last pass in that run, and goes when the run's history line does.
 
 ### 6.12 Overlap and concurrency
 
@@ -513,6 +518,22 @@ Where the sections above were silent, or two of them pulled apart, the engine wa
 **Exclusions (§6.15)**
 
 23. Removing a target's copies of an excluded folder deletes a file only when it is shown to be the hub's: by the hub's hash where there is one (the target's file is read to check, up to the 256 MB limit), otherwise by the snapshot. A copy that cannot be confirmed is kept and reported.
+
+### 6.21 A folder inside a location as a side
+
+A side of a sync is a folder. It need not be the top of a place the user added: "the 2024 folder of the photos on my NAS" and "the Backups folder inside my vault" are sides too, and choosing one must not add a place to Browse.
+
+- **Asking for a folder of a location returns something a sync can use as a side**, and adds nothing the user can see. The same folder asked for twice is the same side. The root of a location is the location itself. A folder of a folder is a folder of the place both are in.
+- **Any location will do**: a device folder, a folder on a connection, the inside of a vault. Inside a vault the side is that folder of the unlocked vault and nothing else: it is locked when the vault is, it locks with it, and a run that needs it then waits (§6.20, 22). The names inside it are kept off the device exactly as the vault's are (§10.5).
+- **A hub's folder must exist.** A target's is made if it is missing. A file with that name is refused.
+- **Everywhere a sync is shown, such a side is shown as its place and the path**: "NAS › Photos/2024". It is never listed among the places and never offered as a place to browse, rename or remove.
+- **Browsing the place shows the sync.** The marks of §17.2 appear on the rows of that folder, and below it, when it is reached through the place it is in.
+- **The place cannot be removed while a sync uses a folder of it**, and says so with the syncs that do. A vault likewise. When a folder picked from another app moves, its sides move with it (§19.6).
+- **Overlap is judged on the folders themselves** (§6.12): a side inside another side of the same sync is refused, whichever way each was named.
+- **A side no sync uses is forgotten** by itself: when the sync or target that used it is removed, and at the next start for one that was asked for and never used. Nothing on any store is touched by either.
+- **The identity marker** (§6.19) is written in the folder that is the side, as for any side.
+
+How it is built, and why a side is not simply "a location and a path", is ARCHITECTURE §8.
 
 ---
 
@@ -686,6 +707,7 @@ Everything the user does by hand in Browse runs through one queue in the core.
 | Copy, move | Inside one store, uses the store's own copy or rename. Across stores, streams through the phone in 1 MB pieces, so memory use does not grow with file size |
 | Rename, new folder, new file | Immediate. A name that is taken is refused, never replaced. Changing only the case of a name is a rename |
 | Duplicate | A copy beside the original under a numbered name (`notes 2.md`). It runs in the queue like any copy, because a folder can be large |
+| Import | Files and folders from outside every location (picked in the system's picker, dropped on the app, sent from another app) are copied into a folder. It is one job in the queue like any copy, with the same progress, pause, cancel and name-clash question; a folder comes with everything in it. The sources are never changed or removed. Into a vault the content is encrypted on the way and the names of what is being imported are held in memory only, so such a job does not outlive the app closing |
 | Delete | Permanent after a confirmation that states the count. On Drive, the store's trash is used. Sync deletions are different and always go to the sync's trash |
 | Compress | Creates a zip beside the selection |
 | Extract | Extracts a zip into a new folder beside it |
@@ -707,6 +729,8 @@ Everything the user does by hand in Browse runs through one queue in the core.
 3. Saving uploads it with a precondition on the version that was downloaded.
 4. If the remote file changed in the meantime, the save is refused and Ferry offers: save as a conflict copy, overwrite, or discard.
 5. Working copies with no unsaved changes are removed after 7 days.
+
+**A file edited in memory is saved from memory.** A text of any size that the editor holds is handed to the core a piece at a time (8 MB at most, two waiting at once) and the pieces go straight into the store's own write, with the same precondition and the same three offers as step 4. Nothing is written to the device on the way. This is the only way an edited file inside a vault is saved: a working copy of it on disk would be the decrypted file, sitting in app storage for as long as the upload takes. Until the save is complete the file in the store is the old one, whole; a save that is given up, or cut off, or ends short of the length it promised, leaves it so. Whether the file changed underneath is known before the first piece is sent, so a long text is not uploaded only to be refused.
 
 ### 9.4 Search
 
@@ -732,11 +756,14 @@ The system video and audio players need an address they can seek within. The cor
 |---|---|---|
 | Device files | The system thumbnail service, called by the app | 2 |
 | Drive files | Drive's own thumbnails | 2 |
-| Remote JPEG and HEIC | The core reads the start of the file and takes the preview stored inside it. ⚠ V-16 | 6 |
-| Other remote images under 20 MB | Downloaded once on Wi-Fi and reduced | 6 |
+| Remote JPEG | For the small size, the core reads the first 128 KB of the file and takes the preview a camera stored inside it (EXIF), carrying the picture's orientation over to it. Built, and proven against made-up files; ⚠ V-16 is still open for real cameras' files and for HEIC, whose preview is found differently and is not read yet | 2 |
+| Other remote pictures of at most 4 MB | Fetched whole, once, and handed to the app to reduce: JPEG, PNG, GIF, WebP, HEIC, BMP, TIFF | 2 |
+| Larger remote pictures with no preview inside, or asked for at the large size | A type icon. Fetching up to 20 MB on Wi-Fi is later work | 6 |
 | Remote video and documents | A type icon | |
 
 Thumbnails are cached on disk, keyed by location, path, size and version or modified time, in two sizes: 256 and 1,024 pixels. The cache is capped at 500 MB by default and drops the least recently used first. Requests are cancelled as rows scroll off screen. Thumbnails of vault files are kept in memory only.
+
+**A thumbnail never costs more than a bounded fetch.** For a file that is not on the device the core fetches at most 128 KB of a JPEG's head, or a whole picture of at most 4 MB, and nothing at all for any other file; what it fetched is handed to the app, which draws the thumbnail from it, and is discarded when the app answers. For a plain remote location it is handed over as a temporary file in the caches. For a file inside a vault it is handed over in memory and never written anywhere, and the thumbnail made from it is kept in memory only. A store that cannot be reached fails the request, which is not remembered: the row asks again when it is next on screen.
 
 The core decides when a thumbnail is made and keeps what was made; it does not make pictures in phase 2. Three are made at once. The highest priority goes first and, among equals, the request made last, because the rows asked for last are the ones on screen. A request nobody waits for any more leaves the queue, or is stopped if it had started. One thumbnail is kept for each file and size: a new version's replaces the old one's. A failure, and "this file has no thumbnail", are not cached. Vault thumbnails are held in at most 32 MB of memory and dropped when the vault locks. The time a thumbnail was last used is recorded to the hour.
 
@@ -1301,6 +1328,10 @@ Each has a symbol and a spoken label; **none relies on colour alone**.
 | In iCloud, uploading, upload failed | iCloud's own state |
 | Changed, new, conflicted | Git state, inside a repository |
 
+**Where the sync marks come from.** Every row of a folder that is a side of a sync, or is inside one, carries its mark when it is listed; the hub's rows as well as a target's. *Synced* and *waiting to upload* are read from what the last run recorded about the file (its size, time and version), so they cost no request to any store and are the same offline: a file as the last run left it is synced; one that has changed since, or that no run has seen, is waiting. In the target of a mirror a changed file is *waiting to download*, since the hub's copy will replace it, and a file only the target has gets no mark, since a mirror leaves it alone. A file the sync's filter leaves out is *skipped*. *Conflict*, the placeholders and *kept, not syncing* come from comparing the two sides (§6.16). What a mark cannot say without a run is that the other side changed. With several targets a hub's row shows the most urgent mark any of them gives.
+
+Whether a row is a favourite is likewise on the row, so its menu can say Remove from Favourites.
+
 ### 17.3 Placeholders in Browse
 
 Inside a sync's target folder, excluded items sit in their normal place in the list, dimmed and marked Not on This Device. A folder placeholder opens into the source location at the same path. The path bar then shows the source's name with a marker, and going back returns to where the user was. A file placeholder opens from the source. **The user is never told to go and find the file somewhere else.**
@@ -1738,6 +1769,16 @@ These are proposed targets, to be confirmed or adjusted after the first measurem
 | Parallel transfers in a run | 4 on Wi-Fi, 2 on mobile data |
 | Interface thread blocked by a core call | Never; every call is asynchronous |
 
+**Measured: memory.** 2026-12-23, a Mac with an M4 Pro, release build, 100,000 files a side, the database on disk and both sides real folders (`make core-bench`, the third measure), so the figures are the engine's own and not those of stores held in memory:
+
+| | Memory the engine holds |
+|---|---|
+| Between runs | 0.3 MB, the same after six previews and three runs: nothing grows |
+| Peak in a preview, or a run with nothing to do | 121 MB |
+| Peak in the first run, which copies and records every file | 140 MB |
+
+That is inside the target with little to spare: about 1.2 KB a file at the peak, so a sync of much more than 100,000 files a side goes over it. The known waste is the planner keeping a second copy of every path as its key. The process as the system counts it is larger and is not the engine's to answer for alone: 171 to 243 MB resident at the peak and 219 to 327 MB of footprint across two runs of the measure, because the allocator keeps pages it was given back and SQLite's cache is counted too. An earlier figure of 413 MB, rising toward 500 MB over repeated previews, was taken with both stores held in memory and was those stores and the allocator, not a leak. Not yet measured on a device.
+
 ---
 
 ## 24. Versioning and the public surface
@@ -1807,6 +1848,9 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry location add\|list\|show\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection |
 | `ferry vault create\|add\|list\|info\|detect\|unlock\|lock\|set\|remove\|notices` | Cryptomator vaults: create one in a location, add one that exists, and manage them |
 | `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included |
+| `ferry import` | Files and folders from this machine into a folder, as one job of the transfer queue (§9.1); `--clash skip\|replace\|keep-both` |
+| `ferry save` | Standard input saved as a file of any size, with nothing written to this machine's disk (§9.3). With `--since`, `--size` or `--tag` it is refused (7) if the file has changed since it was read, or with `--keep-both` saved beside it |
+| `ferry errors` | The stable error codes with words for each, or the words for one (ARCHITECTURE §5.1.1) |
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
 | `ferry sync add\|list\|show\|set\|plan\|run\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
@@ -1841,6 +1885,8 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 22 | Waiting | A store out of reach, or a condition not met. Not a failure: the next run carries on |
 | 23 | Failed | The run could not be carried out |
 
+- **A side of a sync may be a folder inside a location**: `ferry sync add Photos --hub Phone:Photos/2024 --to NAS:Backups/Phone`, and likewise `--add-target` and `--remove-target` (§6.21). A hub's folder must exist; a target's is made. `ferry location list` leaves such folders out; `--all` lists them.
+- **`ferry sync show` says why a run is waiting for approval**, each guard on a line, and when the next scheduled run is. `ferry sync history <sync> --run <id> --targets` shows how that run ended for each target.
 - **A sync that touches a vault unlocks it for the run**, with the kept password or by asking, as every other command does. With no password to be had the command stops at 11 before a run is started.
 - **A guard's approval is remembered across commands**: the run that stopped and the plan it stopped on are kept beside the database, so `ferry sync approve` in a later process approves that plan and no other.
 
@@ -1889,6 +1935,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-23 | The engine does not leak, and the 413 MB "whole process" figure was not the engine's. With the database on disk and both sides real folders, what the engine holds between runs is 0.3 MB and does not move over six previews and three runs of 100,000 files a side; its peak is 121 MB in a preview and 140 MB in a first run. The process's resident size is 171 to 243 MB at the same moment and differs by 70 MB between two identical runs: the allocator keeps freed pages, so resident size measured after a peak says little about what is held. A counting allocator in the test binary is what told the two apart (§23) | `engine_memory_on_disk` in `core/crates/ferry-engine/tests/bench.rs`, with the `cap` crate as the global allocator, run twice; `vmmap` on the earlier in-memory measure |
+| 2026-12-23 | Cargo builds one set of features for a whole workspace build, so `clippy --workspace` with the API crate's defaults (every backend) never compiles the code that stands in for a backend that was not built, nor a backend without its neighbours. Linting the store and the API with no backend and with each alone found test code in the shared HTTP mock that a Drive-only build never reads: a `-D warnings` failure nobody had seen | `make core-lint-features`, the first time it ran |
+| 2026-12-23 | Adding the second migration made every *new* database start life with a backup: the rule "copy the file aside before each migration after the first" also held for a file that had just been created and held nothing. A new installation got `ferry.db.before-v2`, a copy of an empty schema-1 file. A file that held no schema is now never copied (ARCHITECTURE §8) | Adding migration 2 to `ferry-db` and looking at what a new data folder then held |
 | 2026-12-22 | `xcodebuild -exportArchive` packs the `.ipa` with `/usr/bin/rsync`, which starts its other half as plain `rsync` from `PATH`. With Homebrew's rsync installed that is a different program, which rejects Apple's `--extended-attributes`, and the export ends with only "Copy failed". `scripts/ios/release.sh` puts the system directories first in `PATH` for that command | `make ios-export` failed after signing had succeeded; `IDEDistributionPipeline.log` in the `.xcdistributionlogs` bundle named rsync 3.4.3 |
 | 2026-12-22 | Automatic signing authorised by an App Store Connect API key works with Xcode 27.3: archive and export with `-allowProvisioningUpdates -authenticationKeyPath/-authenticationKeyID/-authenticationKeyIssuerID` registered the iCloud capability on the App ID, created the profiles, signed the export with Apple's cloud-held distribution certificate, and `altool --validate-app` accepted the package. It also worked with an empty home folder (`CFFIXED_USER_HOME`), so with no Xcode account and no cached profile, though the Mac's keychain already held a development certificate. A runner with an empty keychain is not yet tried | `make ios-archive ios-export ios-validate` on the development Mac. Nothing was uploaded |
 | 2026-12-22 | A new API key was refused by `xcodebuild` ("Authentication failed: Make sure a bearer token was provided, it is properly configured and signed, and it has not expired") forty minutes after it was made, while the App Store Connect API accepted a token from the same key. Ten minutes later `xcodebuild` took it. The cause was not established; a delay before a new key reaches the signing service is the likeliest. `IOS_SIGNING=account` signs with the account in Xcode meanwhile | Two failed archives, then a successful one with nothing changed |
