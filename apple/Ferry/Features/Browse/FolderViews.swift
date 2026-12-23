@@ -392,6 +392,8 @@ struct EmptyFolderState: View {
         } description: {
             if model.hiddenCount > 0 {
                 Text("This folder holds only hidden files. Show them from the menu.")
+            } else if !model.holdsEmptyFolders {
+                Text("This folder is empty. On this kind of storage a folder exists once something is in it.")
             } else {
                 Text("This folder is empty. Files you add or copy here will be listed.")
             }

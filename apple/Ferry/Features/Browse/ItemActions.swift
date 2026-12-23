@@ -77,7 +77,7 @@ struct ItemActions {
                     if destination == model.ref.place {
                         await model.importFiles(urls)
                     } else {
-                        for url in urls { _ = try? await core.importFile(localURL: url, to: destination) }
+                        _ = try? await core.importFiles(urls, to: destination)
                     }
                 }
             }
@@ -173,7 +173,10 @@ struct ItemMenu: View {
             Button {
                 Task { await actions.model.toggleFavourite(item) }
             } label: {
-                Label("Add to Favourites", systemImage: "star")
+                // The row says whether it is one already (`is_favourite`).
+                Label(
+                    item.isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                    systemImage: item.isFavourite ? "star.slash" : "star")
             }
         }
         // Keep on This Device, Keep in Sync, Don't Sync This (SPEC §17.1):

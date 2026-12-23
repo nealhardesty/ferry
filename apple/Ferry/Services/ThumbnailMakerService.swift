@@ -1,5 +1,6 @@
 import FerryCore
 import Foundation
+import ImageIO
 import QuickLookThumbnailing
 import Synchronization
 import UIKit
@@ -8,8 +9,11 @@ import UIKit
 /// (SPEC §9.6; ARCHITECTURE §9.2). The core decides when one is made,
 /// keeps it, and evicts it; this only draws.
 ///
-/// Device files only: a remote file has no local path, and its thumbnail
-/// is later work (SPEC §9.6, phase 6), so the row shows a type icon.
+/// Three kinds of request (docs/handoff/core-gaps.md): a file on the
+/// device, drawn by the system's service; a remote picture, for which the
+/// core has fetched a temporary copy and gives its path the same way; and
+/// a picture inside a vault, which arrives as bytes and is drawn in
+/// memory, so nothing of it is ever written down (SPEC §10.5).
 final class ThumbnailMakerService: ThumbnailMaker {
     static let shared = ThumbnailMakerService()
 
@@ -27,6 +31,10 @@ final class ThumbnailMakerService: ThumbnailMaker {
     }
 
     func make(request: ThumbnailRequest) async throws -> ThumbnailImage? {
+        if let source = request.sourceBytes {
+            return Self.drawn(from: source, pixels: Int(request.pixels))
+        }
+        // Neither bytes nor a path: the core fetched nothing for this file.
         guard let localPath = request.localPath else { return nil }
         let side = CGFloat(request.pixels)
         let wanted = QLThumbnailGenerator.Request(
@@ -53,5 +61,23 @@ final class ThumbnailMakerService: ThumbnailMaker {
         }
         // The core moves the file into its cache.
         return ThumbnailImage(bytes: nil, file: scratch.path(percentEncoded: false), extension: ext)
+    }
+
+    /// A picture drawn small from its bytes, answered as bytes. Nothing
+    /// touches the disk: the bytes are a vault's.
+    static func drawn(from source: Data, pixels: Int) -> ThumbnailImage? {
+        let options: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let image = CGImageSourceCreateWithData(source as CFData, options as CFDictionary) else { return nil }
+        let wanted: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(pixels, 16),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let small = CGImageSourceCreateThumbnailAtIndex(image, 0, wanted as CFDictionary) else { return nil }
+        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(small.alphaInfo)
+        let picture = UIImage(cgImage: small)
+        guard let data = opaque ? picture.jpegData(compressionQuality: 0.82) : picture.pngData() else { return nil }
+        return ThumbnailImage(bytes: data, file: nil, extension: opaque ? "jpg" : "png")
     }
 }

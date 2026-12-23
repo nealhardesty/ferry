@@ -151,7 +151,7 @@ final class BrowseServices {
             await reloadDefinitions()
         case .settingChanged(let key)
         where key == "appearance.embellishments" || key == PlaceVisibility.showAllKey
-            || key == PlaceVisibility.syncFoldersKey || key == SetupSession.vaultStorageKey:
+            || key == SetupSession.vaultStorageKey:
             await reloadDefinitions()
         default:
             break
@@ -202,7 +202,7 @@ final class BrowseServices {
     }
 
     func locationName(_ id: Int64) -> String {
-        location(id)?.name ?? ""
+        location(id).map { PlaceVisibility.name(of: $0, among: locations) } ?? ""
     }
 
     func isVault(_ id: Int64) -> Bool {

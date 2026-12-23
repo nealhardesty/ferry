@@ -292,6 +292,7 @@ private struct FolderBody: View {
 
 /// Presents whatever the folder is asking.
 private struct FolderPromptsPresenter: ViewModifier {
+    @Environment(BrowsePane.self) private var pane
     @Environment(BrowseServices.self) private var services
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
@@ -359,7 +360,15 @@ private struct FolderPromptsPresenter: ViewModifier {
         case .rename(let item):
             return await model.rename(item, to: name)
         case .newFolder:
-            return await model.newFolder(named: name)
+            guard await model.newFolder(named: name) else { return false }
+            if !model.holdsEmptyFolders {
+                // Nothing was made, and nothing will be listed: on this
+                // store a folder exists once something is in it. So the
+                // new folder is opened, ready to be put into.
+                let made = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                pane.push(.folder(model.ref.child(made)))
+            }
+            return true
         case .newFile:
             guard let made = await model.newFile(named: name) else { return false }
             services.open(made, among: [made], editing: true)

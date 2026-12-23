@@ -257,21 +257,26 @@
             return LiveBrowse.item(try files.write(place, content: content, replace: false), locationId: locationId)
         }
 
-        func importFile(localURL: URL, to folder: ItemPlace) async throws -> String {
-            let scoped = localURL.startAccessingSecurityScopedResource()
-            defer { if scoped { localURL.stopAccessingSecurityScopedResource() } }
-            let data = (try? Data(contentsOf: localURL)) ?? Data()
-            var attempt = 1
-            while true {
-                let path = FileNames.join(folder.path, FileNames.numbered(localURL.lastPathComponent, attempt))
-                do {
-                    _ = try files.write(
-                        ItemPlace(locationId: folder.locationId, path: path), content: data, replace: false)
-                    return path
-                } catch let error as FerryError where error.kind() == .conflict && attempt < 200 {
-                    attempt += 1
+        func importFiles(_ urls: [URL], to folder: ItemPlace) async throws -> TransferRecord {
+            var bytes: UInt64 = 0
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let data = (try? Data(contentsOf: url)) ?? Data()
+                bytes += UInt64(data.count)
+                var attempt = 1
+                while true {
+                    let path = FileNames.join(folder.path, FileNames.numbered(url.lastPathComponent, attempt))
+                    do {
+                        _ = try files.write(
+                            ItemPlace(locationId: folder.locationId, path: path), content: data, replace: false)
+                        break
+                    } catch let error as FerryError where error.kind() == .conflict && attempt < 200 {
+                        attempt += 1
+                    }
                 }
             }
+            return files.imported(urls.map { $0.path(percentEncoded: false) }, bytes: bytes, to: folder)
         }
 
         func listArchive(archive: ItemPlace, inner: String) async throws -> ArchiveListing {

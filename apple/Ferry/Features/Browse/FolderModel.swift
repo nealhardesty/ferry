@@ -46,6 +46,9 @@ final class FolderModel {
     /// Why the rows are the cached ones: the store could not be reached.
     private(set) var staleBecause: FerryError?
     private(set) var isFavourite = false
+    /// Whether the store can hold a folder with nothing in it. S3 cannot:
+    /// a folder there exists while something is below it (SPEC §8).
+    private(set) var holdsEmptyFolders = true
     /// False when the location takes no writes: what would change it is
     /// then not offered.
     private(set) var canWrite = true
@@ -87,6 +90,9 @@ final class FolderModel {
         }
         await readFavourite()
         canWrite = await core.isWritable(locationId: ref.locationId)
+        if let abilities = try? await core.locations().first(where: { $0.id == ref.locationId })?.abilities {
+            holdsEmptyFolders = abilities.abilities.contains(.emptyFolders)
+        }
     }
 
     /// Asks the store again, whatever the cache holds: pull to refresh.
@@ -368,12 +374,11 @@ final class FolderModel {
     /// Brings files from outside Ferry into this folder: the document
     /// picker, the Photos picker, a drop from another app.
     func importFiles(_ urls: [URL]) async {
-        for url in urls {
-            await attempt("Could not add “\(url.lastPathComponent)”") {
-                _ = try await self.core.importFile(localURL: url, to: self.ref.place)
-            }
+        guard !urls.isEmpty else { return }
+        await attempt("Could not add the files") {
+            // Queued: the folder hears of it when the job has written here.
+            _ = try await self.core.importFiles(urls, to: self.ref.place)
         }
-        await load(.refresh)
     }
 
     // MARK: Favourites
@@ -389,6 +394,8 @@ final class FolderModel {
             }
         }
         await readFavourite()
+        // The rows carry the answer too: read again, from what is cached.
+        if item != nil { await load(.cacheOnly) }
     }
 
     private func readFavourite() async {

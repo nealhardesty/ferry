@@ -576,7 +576,7 @@
                     return failed(
                         target, lines,
                         PreviewSetup.error(
-                            .permission, "store.permission",
+                            .permission, "store.tls.untrusted",
                             message: "the server's certificate is not trusted (UnknownIssuer)"),
                         "the server's certificate is not trusted")
                 }

@@ -400,17 +400,18 @@
             let prefix = folder.path.isEmpty ? "" : folder.path + "/"
             return (state.files[folder.locationId] ?? [:]).compactMap { path, node in
                 guard path.hasPrefix(prefix), !path.dropFirst(prefix.count).contains("/") else { return nil }
-                return item(folder.locationId, path, node)
+                let favourite = state.favourites.contains { $0.locationId == folder.locationId && $0.path == path }
+                return item(folder.locationId, path, node, favourite: favourite)
             }
         }
 
-        static func item(_ location: Int64, _ path: String, _ node: Node) -> BrowseItem {
+        static func item(_ location: Int64, _ path: String, _ node: Node, favourite: Bool = false) -> BrowseItem {
             let name = FileNames.name(of: path)
             return BrowseItem(
                 locationId: location, path: path, name: name, kind: node.kind, size: node.size,
                 modifiedMs: node.modifiedMs, version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."),
                 readOnly: false, extension: node.kind == .folder ? "" : FileNames.extension(of: name), mark: nil,
-                source: nil)
+                source: nil, isFavourite: favourite)
         }
 
         static func entry(_ path: String, _ node: Node) -> FileEntry {

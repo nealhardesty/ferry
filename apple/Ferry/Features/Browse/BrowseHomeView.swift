@@ -255,7 +255,7 @@ struct BrowseHomeView: View {
                         _ = try? await core.queueCopy(from: location, paths: paths, to: destination, clash: .ask)
                     }
                 case .importing(let urls):
-                    for url in urls { _ = try? await core.importFile(localURL: url, to: destination) }
+                    _ = try? await core.importFiles(urls, to: destination)
                 }
             }
         }

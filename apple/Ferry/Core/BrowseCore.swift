@@ -130,10 +130,10 @@ protocol BrowseCore: Sendable {
     /// Refused with `Conflict` when the name is taken (SPEC §9.1).
     func createFile(locationId: Int64, folder: String, name: String, content: Data) async throws -> BrowseItem
 
-    /// Copies a file from outside any location into a folder, under a
-    /// numbered name if its own is taken. Returns the path it was given.
-    /// A seam: the core has no queued import yet, so this uploads at once.
-    func importFile(localURL: URL, to folder: ItemPlace) async throws -> String
+    /// Brings files from outside any location into a folder, as a job in
+    /// the queue: progress in Transfers, pause, and the question when a
+    /// name is taken (SPEC §9.3). Folders come with everything below them.
+    func importFiles(_ urls: [URL], to folder: ItemPlace) async throws -> TransferRecord
 
     // MARK: Inside a zip (SPEC §9.1, "Open a zip")
 

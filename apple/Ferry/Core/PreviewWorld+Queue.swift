@@ -17,6 +17,30 @@
             case extract
         }
 
+        /// An import as the queue records it once it has ended: the
+        /// stand-in writes the files at once, and the job is there to be
+        /// seen in Transfers.
+        func imported(_ paths: [String], bytes: UInt64, to folder: ItemPlace) -> TransferRecord {
+            let record = state.withLock { state -> TransferRecord in
+                state.nextID += 1
+                let now = Self.tick(&state)
+                var draft = Draft(
+                    id: state.nextID, kind: .upload, sourceLocationId: nil, sourcePaths: paths,
+                    destLocationId: folder.locationId, destPath: folder.path, createdMs: now)
+                draft.state = .done
+                draft.bytesDone = bytes
+                draft.bytesTotal = bytes
+                draft.filesDone = UInt64(paths.count)
+                draft.filesTotal = UInt64(paths.count)
+                draft.startedMs = now
+                draft.finishedMs = now
+                state.jobs[draft.id] = Job(record: draft, rule: .ask)
+                return draft.frozen
+            }
+            send(.transferChanged(transfer: record))
+            return record
+        }
+
         func enqueue(_ work: Work, location: Int64, paths: [String], clash: ClashPolicy) throws -> TransferRecord {
             let record = try state.withLock { state -> TransferRecord in
                 try Self.checkLocked(location, in: state)

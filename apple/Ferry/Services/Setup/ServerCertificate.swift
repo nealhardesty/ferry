@@ -51,6 +51,8 @@ extension FerryError {
     /// Whether a connection failed because nobody vouches for the server's
     /// certificate: the one failure the pinning sheet answers (SPEC §8.7).
     var isUntrustedCertificate: Bool {
-        kind() == .permission && (detail().message ?? "").contains("certificate is not trusted")
+        // The core's own code for it, from every backend that speaks TLS
+        // (ARCHITECTURE §5.1.1). Never the message's text.
+        detail().code == "store.tls.untrusted"
     }
 }

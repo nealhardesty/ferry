@@ -4,9 +4,9 @@ import Foundation
 /// Browse, Operations and the loopback player on the real core: each call
 /// forwards to the generated `Core` (ARCHITECTURE §9.7).
 ///
-/// Two seams remain, each saying which export would replace it: imports
-/// (`importFile`) and saving more than 1 MB without a working copy
-/// (`saveThroughUpload`).
+/// Nothing here does the core's work for it any more: a save too large
+/// for one piece of bytes is the core's save stream, and files from
+/// outside are the core's queued import.
 extension LiveCore {
     // MARK: How a folder is shown
 
@@ -239,15 +239,18 @@ extension LiveCore {
             // the core's.
             try content.write(to: url, options: .atomic)
             result = try await core.saveWorkingCopy(id: id, mode: mode)
-        } else if content.count <= LiveBrowse.smallLimit {
-            result = try await core.saveSmall(
-                locationId: file.item.locationId, path: file.item.path, bytes: content,
-                opened: FileVersion(size: file.seen.size, modifiedMs: file.seen.modifiedMs, version: file.seen.version),
-                mode: mode)
         } else {
-            // A device file opened in place, or a vault's file held in
-            // memory, too large to cross as bytes: see `saveThroughUpload`.
-            return try await saveThroughUpload(file, content: content, rule: rule, core: core)
+            let opened = FileVersion(
+                size: file.seen.size, modifiedMs: file.seen.modifiedMs, version: file.seen.version)
+            if content.count <= LiveBrowse.smallLimit, !(await isInsideVault(file.item.locationId, core: core)) {
+                result = try await core.saveSmall(
+                    locationId: file.item.locationId, path: file.item.path, bytes: content, opened: opened, mode: mode)
+            } else {
+                // More than crosses as one piece of bytes, or a vault's
+                // file of any size: streamed, so that what is being saved
+                // is never a file on this device (`saveStreamed`).
+                result = try await saveStreamed(file, content: content, opened: opened, mode: mode, core: core)
+            }
         }
         guard result.saved, let item = result.item else {
             throw FerryError.Conflict(
@@ -305,74 +308,76 @@ extension LiveCore {
         URL(fileURLWithPath: try await running().openArchiveEntry(archive: archive, entry: entry))
     }
 
-    // MARK: Seam: imports
-    //
-    // Until the core has a queued import of files handed over by the
-    // system's pickers and by drops: each is uploaded at once, under a
-    // numbered name if its own is taken.
+    // MARK: Imports
 
-    func importFile(localURL: URL, to folder: ItemPlace) async throws -> String {
+    func importFiles(_ urls: [URL], to folder: ItemPlace) async throws -> TransferRecord {
         let core = try running()
-        let scoped = localURL.startAccessingSecurityScopedResource()
-        defer { if scoped { localURL.stopAccessingSecurityScopedResource() } }
-        let name = localURL.lastPathComponent
-        var attempt = 1
-        while true {
-            let candidate = FileNames.numbered(name, attempt)
-            let path = FileNames.join(folder.path, candidate)
-            let job = try core.upload(
-                localPath: localURL.path(percentEncoded: false), locationId: folder.locationId, path: path,
-                overwrite: false)
-            do {
-                _ = try await LiveBrowse.waiting(for: job)
-                return path
-            } catch let error as FerryError where error.kind() == .conflict && attempt < 200 {
-                attempt += 1
+        // A picker's leave to read a file ends with the call that gave
+        // it, so each file is copied into Ferry's own storage first, and
+        // the queue copies from there (docs/handoff/core-gaps.md).
+        let staging = try ImportStaging.make()
+        var paths: [String] = []
+        do {
+            for url in urls {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let copy = ImportStaging.free(url.lastPathComponent, in: staging)
+                try FileManager.default.copyItem(at: url, to: copy)
+                paths.append(copy.path(percentEncoded: false))
             }
+            let job = try core.queueImport(
+                localPaths: paths, destLocationId: folder.locationId, destFolder: folder.path, clash: .ask)
+            ImportStaging.removeWhenFinished(staging, job: job.id, core: core)
+            return job
+        } catch {
+            try? FileManager.default.removeItem(at: staging)
+            throw error
         }
     }
 
     // MARK: How these work
 
-    /// Saves more than 1 MB to a file that has no working copy: a device
-    /// file opened in place, or a vault's file held in memory. The core's
-    /// `save_small` stops at 1 MB and `save_working_copy` needs a working
-    /// copy, so this checks the file itself and uploads through a
-    /// protected scratch file, which is removed at once. Seam: a
-    /// `save_bytes` without the limit, or a stream, would replace it.
-    private func saveThroughUpload(
-        _ file: OpenedFile, content: Data, rule: SaveRule, core: Core
-    ) async throws -> OpenedFile {
-        var item = file.item
-        if rule != .overwrite {
-            let current = try? await core.stat(locationId: item.locationId, path: item.path)
-            let changed = current.map { !file.seen.matches(FileStamp($0)) } ?? false
-            if changed {
-                switch rule {
-                case .ifUnchanged:
-                    throw FerryError.Conflict(
-                        detail: ErrorDetail(
-                            code: BrowseCode.saveChanged, retryable: false, path: item.path, message: nil))
-                case .keepBoth:
-                    item = try await conflictCopy(of: item, core: core)
-                case .overwrite:
-                    break
-                }
-            }
+    /// Saves through the core's save stream (`begin_save`): the content
+    /// goes over in pieces straight into the store's own write, which for
+    /// a vault is the encrypting writer. Nothing is written to this
+    /// device on the way, and the file there is the old one until the
+    /// new one is whole (ARCHITECTURE §9.1). The check against what was
+    /// opened, and the name of a conflict copy, are the core's.
+    private func saveStreamed(
+        _ file: OpenedFile, content: Data, opened: FileVersion, mode: SaveMode, core: Core
+    ) async throws -> SaveResult {
+        let stream = try await core.beginSave(
+            locationId: file.item.locationId, path: file.item.path, opened: opened, mode: mode,
+            size: UInt64(content.count))
+        if mode == .ifUnchanged, stream.changed() {
+            // Changed since it was opened: nothing is sent, and the
+            // editor makes its three offers (SPEC §22.2).
+            stream.abort()
+            throw FerryError.Conflict(
+                detail: ErrorDetail(
+                    code: BrowseCode.saveChanged, retryable: false, path: file.item.path, message: nil))
         }
-        let scratch = FileManager.default.temporaryDirectory.appending(path: "save-\(UUID().uuidString)")
-        try content.write(to: scratch, options: [.atomic, .completeFileProtection])
-        defer { try? FileManager.default.removeItem(at: scratch) }
-        let job = try core.upload(
-            localPath: scratch.path(percentEncoded: false), locationId: item.locationId, path: item.path,
-            overwrite: true)
-        _ = try await LiveBrowse.waiting(for: job)
-        let entry = try await core.stat(locationId: item.locationId, path: item.path)
-        var saved = file
-        saved.item = LiveBrowse.item(entry, locationId: item.locationId)
-        saved.seen = FileStamp(entry)
-        if case .memory = file.content { saved.content = .memory(content) }
-        return saved
+        do {
+            let limit = max(1, Int(stream.pieceLimit()))
+            var offset = content.startIndex
+            while offset < content.endIndex {
+                try Task.checkCancellation()
+                let end = min(offset + limit, content.endIndex)
+                try await stream.write(bytes: content.subdata(in: offset..<end))
+                offset = end
+            }
+            return try await stream.commit()
+        } catch {
+            // Given up: the file that was there stays.
+            stream.abort()
+            throw error
+        }
+    }
+
+    /// Whether a location is the inside of a vault.
+    private func isInsideVault(_ locationId: Int64, core: Core) async -> Bool {
+        guard let all = try? await core.locations() else { return false }
+        return all.first { $0.id == locationId }?.vaultId != nil
     }
 
     private func readWhole(
@@ -393,19 +398,6 @@ extension LiveCore {
         }
         progress(1)
         return data
-    }
-
-    /// The name of §6.7 for a copy saved beside a file that changed:
-    /// `notes (conflict, iPhone, 2026-12-22 14.32).md`, the time in UTC.
-    private func conflictCopy(of item: BrowseItem, core: Core) async throws -> BrowseItem {
-        let device = (try? await core.settingText(key: "general.device_name")) ?? nil
-        let side = device.flatMap { $0.isEmpty ? nil : $0 } ?? "this device"
-        let name = FileNames.conflictCopy(of: item.name, side: side, at: Date())
-        let path = FileNames.join(FileNames.parent(of: item.path), name)
-        return BrowseItem(
-            locationId: item.locationId, path: path, name: name, kind: item.kind, size: item.size,
-            modifiedMs: item.modifiedMs, version: nil, storeId: nil, hidden: item.hidden, readOnly: false,
-            extension: item.extension, mark: nil, source: nil)
     }
 }
 
@@ -445,5 +437,67 @@ enum LiveBrowse {
             modifiedMs: entry.modifiedMs, version: entry.version, storeId: entry.storeId, hidden: entry.hidden,
             readOnly: entry.readOnly, extension: kind == .folder ? "" : FileNames.extension(of: entry.name),
             mark: nil, source: nil)
+    }
+}
+
+/// Where files from outside wait for the queue: a folder of Ferry's own
+/// for each import, protected like the rest of its storage, removed when
+/// the job has ended however it ended.
+enum ImportStaging {
+    static var root: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appending(path: "Imports", directoryHint: .isDirectory)
+    }
+
+    static func make() throws -> URL {
+        let folder = root.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true,
+            attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication])
+        // Not the user's data a second time in a backup: it is on its way somewhere.
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var marked = root
+        try? marked.setResourceValues(values)
+        return folder
+    }
+
+    /// A name in the folder nothing has yet: two picked files may share one.
+    static func free(_ name: String, in folder: URL) -> URL {
+        var attempt = 1
+        while true {
+            let candidate = folder.appending(path: FileNames.numbered(name, attempt))
+            if !FileManager.default.fileExists(atPath: candidate.path(percentEncoded: false)) { return candidate }
+            attempt += 1
+        }
+    }
+
+    /// Removes an import's files once its job is done or cancelled. A
+    /// paused or failed job keeps them: it may be resumed or tried again.
+    static func removeWhenFinished(_ folder: URL, job: Int64, core: Core) {
+        Task.detached(priority: .utility) {
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard let all = try? await core.transfers(after: nil, limit: 500).transfers else { continue }
+                guard let record = all.first(where: { $0.id == job }) else { break }
+                if record.state == .done || record.state == .cancelled { break }
+                // Failed: the files stay for Try Again, until the next launch.
+                if record.state == .failed { return }
+            }
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    /// Removes what an earlier session left: folders no unfinished job
+    /// still reads from.
+    static func sweep(core: Core) async {
+        guard let folders = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil),
+            !folders.isEmpty, let all = try? await core.transfers(after: nil, limit: 500).transfers
+        else { return }
+        let wanted = all.filter { ![.done, .failed, .cancelled].contains($0.state) }.flatMap(\.sourcePaths)
+        for folder in folders {
+            let prefix = folder.path(percentEncoded: false)
+            if !wanted.contains(where: { $0.hasPrefix(prefix) }) { try? FileManager.default.removeItem(at: folder) }
+        }
     }
 }

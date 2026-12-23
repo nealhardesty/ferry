@@ -153,7 +153,9 @@ final class SetupSession {
             async let connections = core.connections()
             async let vaults = core.vaults()
             async let backends = core.backends()
-            self.locations = try await locations
+            // Without the folders that stand in as a sync's side: the core
+            // makes and removes those, and they are not places (SPEC §16.5).
+            self.locations = try await locations.filter { !$0.hidden }
             self.connections = try await connections
             self.vaults = try await vaults
             self.backends = try await backends

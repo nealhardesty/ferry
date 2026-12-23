@@ -28,6 +28,8 @@ actor LiveCore: CoreClient {
         // Subscribe before anything can happen, so nothing is missed.
         subscription = try core.subscribe(listener: hub)
         self.core = core
+        // Files an earlier session copied in for an import that has ended.
+        Task.detached(priority: .utility) { await ImportStaging.sweep(core: core) }
         monitor = await EnvironmentMonitor.start(reportingTo: core)
     }
 
