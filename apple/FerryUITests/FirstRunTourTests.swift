@@ -69,7 +69,7 @@ final class FirstRunTourTests: FlowTestCase {
         waitGone(element(app, "viewer.screen"), "the editor")
 
         // The next run carries it across, with no question this time.
-        go(app, to: "Syncs")
+        goToSyncsHome(app)
         let run = wait(app, "syncs.run.Everyday", "Run, on the sync's row")
         attach(app, "tour-12-syncs")
         run.tap()
@@ -89,9 +89,12 @@ final class FirstRunTourTests: FlowTestCase {
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
 
-        // Transfers: nothing was queued by hand, and it says so.
-        tap(app, "browse.transfers", "the transfers indicator")
-        wait(app, "transfers.list", "Transfers")
+        // Transfers: nothing was queued by hand, and it says so. With
+        // nothing running the toolbar has no ring; the folder's menu
+        // leads there.
+        tap(app, "folder.menu", "the folder's menu")
+        menuItem(app, "Transfers").tap()
+        wait(app, "transfers.empty", "Transfers, with nothing in it")
         attach(app, "tour-15-transfers")
         tap(app, "transfers.done", "Done")
 
@@ -101,7 +104,7 @@ final class FirstRunTourTests: FlowTestCase {
         attach(app, "tour-16-recents")
 
         // Settings, screen by screen.
-        go(app, to: "Browse")
+        goToBrowseHome(app)
         tap(app, "root.settings", "Settings")
         wait(app, "settings.places", "Settings")
         attach(app, "tour-17-settings")
@@ -121,14 +124,34 @@ final class FirstRunTourTests: FlowTestCase {
         // is missing instead of switching on a lock nothing could open.
         reach(app, "settings.security", "Security").tap()
         let lock = wait(app, "settings.security.app-lock", "the app lock's switch")
-        flip(lock)
         let notice = element(app, "settings.security.notice")
-        if notice.waitForExistence(timeout: 10) {
-            XCTAssertEqual(lock.value as? String, "0", "the app lock went on with nothing to unlock it")
-        } else {
-            // A device or simulator with a passcode: the lock goes on.
-            waitFor(lock, "value == '1'", "the app lock neither went on nor said why not")
+        let answered = NSPredicate { _, _ in notice.exists || (lock.value as? String) == "1" }
+        // A tap that lands while the form is still settling is taken by
+        // the form: tapped again until the app has answered either way.
+        for _ in 0..<4 {
+            lock.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            let heard = XCTNSPredicateExpectation(predicate: answered, object: nil)
+            if XCTWaiter().wait(for: [heard], timeout: 5) == .completed { break }
+        }
+        if notice.exists {
+            waitFor(lock, "value == '0'", "the app lock went on with nothing to unlock it")
+        } else if (lock.value as? String) == "1" {
+            // A device that knew its owner without asking: off again.
             flip(lock)
+        } else {
+            // The system is asking for the device's passcode, in a sheet
+            // of its own that the test cannot answer. Closed unanswered,
+            // the lock stays off.
+            attach(app, "tour-19-security-asked")
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let close = system.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
+            if close.waitForExistence(timeout: 5) {
+                close.tap()
+            } else {
+                system.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.108)).tap()
+            }
+            waitHittable(lock, "the app lock's switch, after the system's question was closed")
+            waitFor(lock, "value == '0'", "the app lock went on though nobody proved who they were")
         }
         attach(app, "tour-19-security")
     }

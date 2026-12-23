@@ -87,7 +87,12 @@ struct PlanPreviewView: View {
                 }
             }
 
-            let stops = model.stops.filter { $0.guard.code != "first_run" }
+            // The first-run note above says why a new sync shows its plan;
+            // "the sync changed since it last ran" beside it would be
+            // untrue of one that never ran.
+            let stops = model.stops.filter { stop in
+                stop.guard.code != "first_run" && !(model.firstRun && stop.guard.code == "needs_preview")
+            }
             if !stops.isEmpty {
                 Section {
                     ForEach(Array(stops.enumerated()), id: \.offset) { _, stop in

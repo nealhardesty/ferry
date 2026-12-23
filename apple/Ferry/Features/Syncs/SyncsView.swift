@@ -68,6 +68,9 @@ struct SyncsView: View {
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("syncs.empty.new")
         }
+        // A container's identifier replaces its children's unless it is
+        // said to contain them (SPEC §27).
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("syncs.empty")
     }
 

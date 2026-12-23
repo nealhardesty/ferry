@@ -437,6 +437,16 @@ private struct FolderMenu: View {
             }
             .disabled(!model.canWrite)
             Section {
+                // The ring in the toolbar shows only while something runs
+                // or has failed; what has finished is reached from here.
+                Button {
+                    services.showsTransfers = true
+                } label: {
+                    Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
+                }
+                .accessibilityIdentifier("folder.menu.transfers")
+            }
+            Section {
                 Picker("View", selection: viewBinding) {
                     Label("List", systemImage: "list.bullet").tag(ViewKind.list)
                     Label("Icons", systemImage: "square.grid.2x2").tag(ViewKind.icons)

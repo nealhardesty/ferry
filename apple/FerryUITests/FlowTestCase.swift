@@ -80,6 +80,33 @@ class FlowTestCase: XCTestCase {
             print(app.debugDescription)
             XCTFail("no button says \(label)", file: file, line: line)
         }
+        return broughtUp(app, found, "the button that says \(label)", file: file, line: line)
+    }
+
+    /// A menu's item by what it says, when something else on the screen
+    /// says the same and cannot be tapped: the one that can be is meant.
+    /// (An identifier given to a button inside a `Menu` does not reach
+    /// the menu the system draws.)
+    func menuItem(
+        _ app: XCUIApplication, _ label: String, file: StaticString = #filePath, line: UInt = #line
+    ) -> XCUIElement {
+        let all = app.buttons.matching(NSPredicate(format: "label == %@", label))
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(Int(FlowTestCase.patience))
+        while clock.now < end {
+            for index in 0..<all.count {
+                let candidate = all.element(boundBy: index)
+                if candidate.exists, candidate.isHittable { return candidate }
+            }
+            _ = XCTWaiter().wait(for: [XCTestExpectation()], timeout: 0.3)
+        }
+        XCTFail("nothing that says \(label) can be tapped", file: file, line: line)
+        return all.firstMatch
+    }
+
+    private func broughtUp(
+        _ app: XCUIApplication, _ found: XCUIElement, _ what: String, file: StaticString, line: UInt
+    ) -> XCUIElement {
         // A long menu scrolls: what is below its edge is there, and cannot
         // be tapped until it is brought up.
         let ready = NSPredicate(format: "isHittable == true")
@@ -90,11 +117,15 @@ class FlowTestCase: XCTestCase {
             {
                 return found
             }
-            let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.8))
-            let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            // Dragged inside the menu, wherever it hangs: under the
+            // button's own column. Beside the menu a drag dismisses it.
+            let width = max(window.frame.width, 1)
+            let column = found.frame.width > 0 ? min(max(found.frame.midX / width, 0.1), 0.9) : 0.3
+            let from = window.coordinate(withNormalizedOffset: CGVector(dx: column, dy: 0.8))
+            let to = window.coordinate(withNormalizedOffset: CGVector(dx: column, dy: 0.5))
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
         }
-        waitHittable(found, "the button that says \(label)", file: file, line: line)
+        waitHittable(found, what, file: file, line: line)
         return found
     }
 
@@ -212,6 +243,19 @@ class FlowTestCase: XCTestCase {
     }
 
     /// One of the three places: a tab on iPhone, a sidebar row on iPad.
+    /// The list of syncs, from wherever the Syncs tab was left.
+    func goToSyncsHome(_ app: XCUIApplication) {
+        go(app, to: "Syncs")
+        let home = element(app, "syncs.new")
+        for _ in 0..<6 where !home.exists {
+            let back = app.navigationBars.buttons.firstMatch
+            guard back.exists, back.isHittable else { break }
+            back.tap()
+            _ = home.waitForExistence(timeout: 3)
+        }
+        XCTAssertTrue(home.waitForExistence(timeout: FlowTestCase.patience), "the list of syncs is missing")
+    }
+
     func go(_ app: XCUIApplication, to place: String) {
         let tab = app.tabBars.buttons[place].firstMatch
         if tab.waitForExistence(timeout: 5) {
@@ -222,6 +266,20 @@ class FlowTestCase: XCTestCase {
     }
 
     /// Browse's list of places, from wherever Browse is: back up its stack.
+    /// Waits until the screen has stopped moving: two pictures alike, one
+    /// after the other. A sheet still sliding up is audited as clipped
+    /// text, and a row pressed while its list is still sliding back is
+    /// opened as well as given its menu. A blinking caret never lets it
+    /// finish; then it gives up quietly.
+    func settle() {
+        var last = XCUIScreen.main.screenshot().pngRepresentation
+        for _ in 0..<12 {
+            let now = XCUIScreen.main.screenshot().pngRepresentation
+            if now == last { return }
+            last = now
+        }
+    }
+
     func goToBrowseHome(_ app: XCUIApplication) {
         go(app, to: "Browse")
         let home = element(app, "browse.home")
@@ -232,6 +290,7 @@ class FlowTestCase: XCTestCase {
             _ = home.waitForExistence(timeout: 3)
         }
         XCTAssertTrue(home.waitForExistence(timeout: FlowTestCase.patience), "Browse's list of places is missing")
+        settle()
     }
 
     static let vaultPassword = "tide-pool-lantern-42"
