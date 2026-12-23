@@ -113,6 +113,11 @@ ios-upload: ## Uploads the package to TestFlight
 	$(need_mac)
 	@$(IOS)/release.sh upload
 
+.PHONY: ios-status
+ios-status: ## Lists the latest builds App Store Connect holds and how far Apple has processed each
+	$(need_mac)
+	@$(IOS)/release.sh status
+
 .PHONY: ios-release
 ios-release: ## ios-archive, ios-export, ios-upload
 	@$(MAKE) ios-archive

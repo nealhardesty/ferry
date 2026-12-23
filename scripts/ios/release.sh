@@ -256,7 +256,12 @@ upload)
     echo "Uploaded. The build appears in TestFlight once Apple has processed it."
     ;;
 
+status)
+    require_key
+    APP_STORE_CONNECT_API_KEY_PATH="$KEY_FILE" python3 "$ROOT/scripts/ios/asc.py" builds "$FERRY_BUNDLE_ID"
+    ;;
+
 *)
-    die "usage: release.sh archive|export|validate|upload"
+    die "usage: release.sh archive|export|validate|upload|status"
     ;;
 esac

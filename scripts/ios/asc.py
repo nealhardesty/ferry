@@ -92,6 +92,26 @@ def bundle(identifier):
     return exact[0]["attributes"], capabilities
 
 
+def builds(identifier):
+    apps = get("apps", **{"filter[bundleId]": identifier, "fields[apps]": "bundleId"})
+    exact = [item for item in apps.get("data", []) if item["attributes"]["bundleId"] == identifier]
+    if not exact:
+        fail("no app with the bundle ID '%s' is on this key's team." % identifier)
+    found = get("builds", **{"filter[app]": exact[0]["id"], "sort": "-uploadedDate", "limit": 10,
+                             "include": "preReleaseVersion",
+                             "fields[builds]": "version,uploadedDate,processingState,expired,preReleaseVersion",
+                             "fields[preReleaseVersions]": "version"})
+    names = {item["id"]: item["attributes"]["version"] for item in found.get("included", [])}
+    rows = []
+    for item in found.get("data", []):
+        about = item["attributes"]
+        link = (item.get("relationships", {}).get("preReleaseVersion", {}).get("data") or {})
+        rows.append("%s (%s)  %s  %s%s" % (names.get(link.get("id"), "?"), about["version"],
+                                           about["uploadedDate"], about["processingState"],
+                                           "  expired" if about.get("expired") else ""))
+    return rows
+
+
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command == "check":
@@ -101,8 +121,10 @@ def main():
         print(bundle(sys.argv[2])[0]["seedId"])
     elif command == "capabilities" and len(sys.argv) == 3:
         print("\n".join(bundle(sys.argv[2])[1]))
+    elif command == "builds" and len(sys.argv) == 3:
+        print("\n".join(builds(sys.argv[2])) or "No build has been uploaded.")
     else:
-        fail("usage: asc.py check | team-id <bundle id> | capabilities <bundle id>")
+        fail("usage: asc.py check | team-id <bundle id> | capabilities <bundle id> | builds <bundle id>")
 
 
 if __name__ == "__main__":
