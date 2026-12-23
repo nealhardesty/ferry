@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use ferry_db::{
-    Db, Location, LocationId, NewRunItem, PairId, Run, RunId, RunItemId, RunResult, RunTrigger,
-    Side, Sync as SyncRow, SyncId, SyncPair, keys,
+    Db, Location, LocationId, NewRunItem, PairId, Run, RunId, RunItemId, RunPair, RunResult,
+    RunTrigger, Side, Sync as SyncRow, SyncId, SyncPair, keys,
 };
 use ferry_store::{CancelToken, ErrorKind, Store};
 use tokio::sync::{Notify, Semaphore, broadcast};
@@ -24,7 +24,7 @@ use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::names::date_stamp;
 use crate::plan::{Guard, Plan, PlanIssue, PlanSummary};
-use crate::trigger::{Conditions, Environment, Happening, Moment, Triggers, due};
+use crate::trigger::{Conditions, Environment, Happening, Moment, Triggers, due, next_scheduled};
 
 use apply::{Applied, Applier, PairStores, Stop};
 pub use ops::{
@@ -280,7 +280,59 @@ pub struct PairReport {
     pub changed_hub: bool,
 }
 
+/// How one target fared in a run that is over, as the history keeps it
+/// (SPEC §6.11). [`Engine::pair_outcomes`] reads these back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PairOutcome {
+    /// The pair.
+    pub pair: PairId,
+    /// How it ended.
+    pub result: RunResult,
+    /// The unmet condition, or the guards, as codes.
+    pub detail: Option<String>,
+    /// The guards that stopped it.
+    pub guards: Vec<Guard>,
+    /// The numbers of its plan. `None` when it ended before it was
+    /// planned (waiting, or failed to open).
+    pub summary: Option<PlanSummary>,
+    /// Items done.
+    pub done: u64,
+    /// Items that failed.
+    pub failed: u64,
+    /// Items skipped.
+    pub skipped: u64,
+    /// Conflicts raised or met again.
+    pub conflicts: u64,
+    /// Conflicts left open for the user.
+    pub open_conflicts: u64,
+    /// Files the sync cannot handle (SPEC §6.5).
+    pub issues: u64,
+}
+
 impl PairReport {
+    /// The row the history keeps for this pair of `run`.
+    fn row(&self, run: RunId, position: usize) -> RunPair {
+        RunPair {
+            run_id: run,
+            pair_id: self.pair,
+            position: i64::try_from(position).unwrap_or(i64::MAX),
+            result: self.result,
+            detail: self.detail.clone(),
+            guards: serde_json::to_value(&self.guards).unwrap_or_else(|_| serde_json::json!([])),
+            // A pair that was never planned has no numbers, which is not
+            // the same as a plan of nothing.
+            summary: (self.passes > 0 || self.summary != PlanSummary::default())
+                .then(|| serde_json::to_value(self.summary).ok())
+                .flatten(),
+            done: self.done,
+            failed: self.failed,
+            skipped: self.skipped,
+            conflicts: self.conflicts,
+            open_conflicts: self.open_conflicts,
+            issues: self.issues,
+        }
+    }
+
     fn new(pair: PairId) -> Self {
         Self {
             pair,
@@ -512,6 +564,69 @@ impl Engine {
         Ok(out)
     }
 
+    /// When a sync's schedule next asks for a run, in Unix milliseconds,
+    /// or `None` when that cannot be known: the sync is switched off, or
+    /// none of its triggers is a schedule (SPEC §5.3). A time that is not
+    /// in the future means the run is owed now
+    /// ([`next_scheduled`](crate::trigger::next_scheduled)).
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read, or there is no such sync.
+    pub fn next_run(&self, sync: SyncId, utc_offset_minutes: i32) -> Result<Option<i64>> {
+        let sync = self.inner.db.sync(sync)?;
+        if !sync.enabled {
+            return Ok(None);
+        }
+        let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
+        let moment = Moment {
+            now: self.inner.clock.now(),
+            utc_offset_minutes,
+            last_run: self.inner.db.last_run(sync.id)?.map(|run| run.started_at),
+        };
+        Ok(next_scheduled(&triggers, moment))
+    }
+
+    /// How each target fared in a run, in the order of the sync's targets
+    /// (SPEC §6.11): what [`RunReport::pairs`] said when the run ended,
+    /// read back from the history. Empty for a run that never got as far
+    /// as its pairs, and for a run recorded before this was kept.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn pair_outcomes(&self, run: RunId) -> Result<Vec<PairOutcome>> {
+        Ok(self
+            .inner
+            .db
+            .run_pairs(run)?
+            .into_iter()
+            .map(|row| PairOutcome {
+                pair: row.pair_id,
+                result: row.result,
+                detail: row.detail,
+                // Guards this build does not know are left out: an older
+                // build reading a newer file shows the rest.
+                guards: match row.guards {
+                    serde_json::Value::Array(guards) => guards
+                        .into_iter()
+                        .filter_map(|guard| serde_json::from_value(guard).ok())
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                summary: row
+                    .summary
+                    .and_then(|summary| serde_json::from_value(summary).ok()),
+                done: row.done,
+                failed: row.failed,
+                skipped: row.skipped,
+                conflicts: row.conflicts,
+                open_conflicts: row.open_conflicts,
+                issues: row.issues,
+            })
+            .collect())
+    }
+
     /// Starts a run in the background and returns a handle that can
     /// cancel it.
     #[must_use]
@@ -636,7 +751,7 @@ impl Engine {
                 return Err(error);
             }
         };
-        for report in &reports {
+        for (position, report) in reports.iter().enumerate() {
             inner.db.record_pair_result(
                 report.pair,
                 run.id,
@@ -644,6 +759,9 @@ impl Engine {
                 report.detail.as_deref(),
                 now,
             )?;
+            // The same, kept with the run: the pair's own row holds only
+            // its latest result (SPEC §6.11).
+            inner.db.record_run_pair(&report.row(run.id, position))?;
             inner.emit(Event::PairFinished {
                 run: run.id,
                 pair: report.pair,

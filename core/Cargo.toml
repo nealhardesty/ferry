@@ -88,6 +88,10 @@ httpdate = "1.0.4"
 hyper = { version = "1.13", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
 # Tests only.
+# ferry-engine's benchmark (SPEC §23): an allocator that counts, so that the
+# memory of a run is read as bytes the engine holds and not as pages the
+# system has not taken back. Only the benchmark binary links it.
+cap = { version = "0.1.2", features = ["stats"] }
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 tempfile = "3.27"
 wiremock = "0.6.5"

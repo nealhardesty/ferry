@@ -440,6 +440,41 @@ pub fn next_fire(schedule: &Schedule, after: i64, utc_offset_minutes: i32) -> Op
     }
 }
 
+/// When a sync's schedule next asks for a run, in Unix milliseconds
+/// (SPEC §5.3). `None` when the sync has no scheduled trigger, or only a
+/// cron expression that cannot be read: its other triggers (opening the
+/// app, a change, a person) fire at times nobody can know in advance.
+///
+/// It is the earliest firing of any schedule that [`due`] would honour,
+/// so a time that is not after `moment.now` means the run is owed and
+/// starts the next time the platform asks what is due. Pure, like `due`.
+#[must_use]
+pub fn next_scheduled(triggers: &Triggers, moment: Moment) -> Option<i64> {
+    triggers
+        .0
+        .iter()
+        .filter_map(|trigger| match trigger {
+            Trigger::Scheduled(schedule) => next_of(schedule, moment),
+            _ => None,
+        })
+        .min()
+}
+
+/// The firing of one schedule that [`schedule_due`] is waiting for.
+fn next_of(schedule: &Schedule, moment: Moment) -> Option<i64> {
+    match (schedule, moment.last_run) {
+        (Schedule::Every { .. }, None) => Some(moment.now),
+        (_, None) => {
+            // A time of day that passed within the hour is still owed;
+            // otherwise the next one.
+            let recent = next_fire(schedule, moment.now - 86_400_000, moment.utc_offset_minutes)
+                .filter(|at| *at <= moment.now && moment.now - at < 3_600_000);
+            recent.or_else(|| next_fire(schedule, moment.now, moment.utc_offset_minutes))
+        }
+        (_, Some(last)) => next_fire(schedule, last, moment.utc_offset_minutes),
+    }
+}
+
 fn schedule_due(schedule: &Schedule, moment: Moment) -> bool {
     match (schedule, moment.last_run) {
         // Never run: an interval is due at once; a time of day waits for

@@ -30,8 +30,8 @@ pub mod trigger;
 
 pub use engine::{
     Approval, Clock, ConflictChoice, CreatedSync, Engine, EngineConfig, ExcludeReport, MergedEntry,
-    Overlap, PairPreview, PairReport, Presence, RunHandle, RunOptions, RunReport, Stores,
-    SystemClock,
+    Overlap, PairOutcome, PairPreview, PairReport, Presence, RunHandle, RunOptions, RunReport,
+    Stores, SystemClock,
 };
 pub use error::{Error, Result};
 pub use event::Event;

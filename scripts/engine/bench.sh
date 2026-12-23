@@ -2,7 +2,14 @@
 # The planner benchmarks (SPEC §23), each measure in its own process so
 # that its peak memory can be read. Called by `make core-bench`.
 #
-#   FERRY_BENCH_FILES   how many files a side (default 100000)
+# Two of the measures keep their stores and database in memory, so the
+# peak of their process counts the "files" too and says nothing about the
+# engine. The third, engine_memory_on_disk, is the one that answers §23's
+# memory target: a database in a file, two real folders, and an allocator
+# that counts what the engine holds.
+#
+#   FERRY_BENCH_FILES    how many files a side (default 100000)
+#   FERRY_BENCH_ROUNDS   how many times planning is repeated
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,7 +33,7 @@ if [ ! -x "$bin" ]; then
 fi
 
 status=0
-for name in planner_alone_no_changes engine_plans_and_runs_no_changes; do
+for name in planner_alone_no_changes engine_plans_and_runs_no_changes engine_memory_on_disk; do
     log="$(mktemp -t ferry-bench.XXXXXX)"
     if [ "$(uname)" = "Darwin" ]; then
         /usr/bin/time -l "$bin" --ignored --exact "$name" --nocapture >"$log" 2>&1 || status=1
@@ -40,8 +47,10 @@ for name in planner_alone_no_changes engine_plans_and_runs_no_changes; do
     fi
     grep '^bench:' "$log" || true
     grep -E 'panicked|assertion' "$log" || true
-    if [ -n "$peak" ]; then
-        echo "bench: $name: peak memory of the whole process ${peak} MB (target for a sync run: under 150 MB)"
+    if [ -n "$peak" ] && [ "$name" = engine_memory_on_disk ]; then
+        echo "bench: $name: peak resident memory of the whole process ${peak} MB (pages the system had not taken back included; the allocated figure above is what the engine held)"
+    elif [ -n "$peak" ]; then
+        echo "bench: $name: peak resident memory of the whole process ${peak} MB (its in-memory stores and database included: not the engine's own)"
     else
         echo "bench: $name: peak memory not measured (no /usr/bin/time that reports it)"
     fi
