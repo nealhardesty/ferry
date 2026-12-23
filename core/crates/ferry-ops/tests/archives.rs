@@ -304,6 +304,17 @@ async fn a_zip_is_browsed_like_a_folder_without_being_downloaded() {
         .unwrap();
     assert_eq!(std::fs::read_to_string(&local).unwrap(), "alpha");
     assert_eq!(local.file_name().unwrap(), "a.txt");
+    // It is cleaned away with the working copies, seven days on.
+    assert_eq!(w.ops.clean_working_copies().unwrap(), 0);
+    let later = ferry_ops::system_clock()() + 8 * ferry_db::DAY_MS;
+    let ops = ferry_ops::Ops::with_clock(
+        w.db.clone(),
+        w.stores.clone(),
+        ferry_ops::Config::new(w.dir.path()),
+        std::sync::Arc::new(move || later),
+    );
+    assert_eq!(ops.clean_working_copies().unwrap(), 1);
+    assert!(!local.exists());
 }
 
 #[tokio::test]

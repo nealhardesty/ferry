@@ -50,7 +50,7 @@ impl ItemRef {
 }
 
 /// The mark Browse draws on a row (SPEC §17.2). Supplied by the caller
-/// through an [`Overlay`]; this crate only carries it.
+/// through an [`Overlay`](crate::Overlay); this crate only carries it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum Mark {

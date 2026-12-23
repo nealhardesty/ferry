@@ -412,6 +412,22 @@ impl Ops {
         for dir in dirs.flatten() {
             let dir = dir.path();
             let Some(sidecar) = read_sidecar_blocking(&dir) else {
+                // A file unpacked from an archive for a viewer: a copy of
+                // something read-only, with nothing of the user's in it.
+                let unpacked = dir
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("zip-"));
+                let made_at = std::fs::metadata(&dir)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+                    .and_then(|since| i64::try_from(since.as_millis()).ok());
+                if unpacked
+                    && made_at.is_some_and(|at| at < limit)
+                    && std::fs::remove_dir_all(&dir).is_ok()
+                {
+                    removed += 1;
+                }
                 continue;
             };
             let local = dir.join(&sidecar.name);
