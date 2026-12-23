@@ -179,17 +179,21 @@ pub(crate) async fn open(
 
 // ------------------------------------------------------------------- SMB
 
-/// The SMB client's settings for these connection settings.
+/// Who an SMB connection signs in as.
+///
+/// `SmbCredentials::account_in` takes three strings, the domain first.
+/// They were once passed here user first, which sent the password as the
+/// user name; so the variant is built by its field names, where an order
+/// cannot be got wrong, and a test below holds each to its place.
 #[cfg(feature = "smb")]
-pub(crate) fn smb_config(
+pub(crate) fn smb_credentials(
     smb: &SmbSettings,
     secret: Option<Zeroizing<String>>,
-    root: &RelPath,
-) -> Result<ferry_store::backend::smb::SmbConfig, FerryError> {
+) -> Result<ferry_store::backend::smb::SmbCredentials, FerryError> {
     use crate::connections::SmbSignIn;
-    use ferry_store::backend::smb::{SmbAddress, SmbConfig, SmbCredentials};
+    use ferry_store::backend::smb::SmbCredentials;
 
-    let credentials = match smb.sign_in {
+    Ok(match smb.sign_in {
         SmbSignIn::Guest => SmbCredentials::Guest,
         SmbSignIn::Anonymous => SmbCredentials::Anonymous,
         SmbSignIn::Account => {
@@ -202,13 +206,25 @@ pub(crate) fn smb_config(
                         .with_message("an SMB account needs a user name")
                 })?;
             let password = secret.ok_or_else(|| secret_missing("SMB password"))?;
-            SmbCredentials::account_in(
+            SmbCredentials::Account {
                 user,
-                password.as_str(),
-                smb.domain.clone().unwrap_or_default(),
-            )
+                password: Zeroizing::new(password.as_str().to_owned()),
+                domain: smb.domain.clone().unwrap_or_default().trim().to_owned(),
+            }
         }
-    };
+    })
+}
+
+/// The SMB client's settings for these connection settings.
+#[cfg(feature = "smb")]
+pub(crate) fn smb_config(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+) -> Result<ferry_store::backend::smb::SmbConfig, FerryError> {
+    use ferry_store::backend::smb::{SmbAddress, SmbConfig};
+
+    let credentials = smb_credentials(smb, secret)?;
     let mut config = SmbConfig::new(smb.host.trim(), smb.share.trim())
         .with_port(smb.port)
         .with_root(root.clone())
@@ -403,10 +419,53 @@ mod tests {
             away_host: Some("nas.tailnet.ts.net".into()),
             port: 445,
             share: "media".into(),
-            user: Some("neal".into()),
+            user: Some("someone".into()),
             domain: None,
             sign_in: SmbSignIn::Account,
         }
+    }
+
+    /// The regression test for the password sent as the user name: each
+    /// of the three strings is in its own place.
+    #[cfg(feature = "smb")]
+    #[test]
+    fn an_smb_account_is_its_user_its_password_and_its_domain_each_in_its_place() {
+        use ferry_store::backend::smb::SmbCredentials;
+        let mut settings = smb();
+        settings.domain = Some("WORKGROUP".into());
+        let secret = Some(Zeroizing::new("synthetic-password".to_owned()));
+        match smb_credentials(&settings, secret.clone()).unwrap() {
+            SmbCredentials::Account {
+                user,
+                password,
+                domain,
+                ..
+            } => {
+                assert_eq!(user, "someone");
+                assert_eq!(password.as_str(), "synthetic-password");
+                assert_eq!(domain, "WORKGROUP");
+            }
+            _ => panic!("an account signs in as an account"),
+        }
+        settings.domain = None;
+        match smb_credentials(&settings, secret).unwrap() {
+            SmbCredentials::Account {
+                user,
+                password,
+                domain,
+                ..
+            } => {
+                assert_eq!(user, "someone");
+                assert_eq!(password.as_str(), "synthetic-password");
+                assert_eq!(domain, "");
+            }
+            _ => panic!("an account signs in as an account"),
+        }
+        // No password: refused here, and nothing is sent anywhere.
+        let none = smb_credentials(&settings, None).err().unwrap();
+        assert_eq!(none.detail().code, "connection.secret.missing");
+        settings.sign_in = SmbSignIn::Guest;
+        assert!(smb_credentials(&settings, None).unwrap().is_guest());
     }
 
     #[test]

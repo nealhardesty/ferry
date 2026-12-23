@@ -940,7 +940,7 @@ mod tests {
                     // Nothing listens here: refused at once.
                     port: 1,
                     share: "media".into(),
-                    user: Some("neal".into()),
+                    user: Some("someone".into()),
                     domain: None,
                     sign_in: SmbSignIn::Account,
                 },
@@ -1159,3 +1159,6 @@ mod tests {
         assert_eq!(core.backends().len(), 4);
     }
 }
+
+#[cfg(test)]
+mod live;
