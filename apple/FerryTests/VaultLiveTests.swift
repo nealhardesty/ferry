@@ -98,9 +98,7 @@ struct VaultLiveTests {
                 locationId: made.inside, folder: "", name: "Diary.txt", content: Data("x".utf8))
             #expect(try await core.lockVault(id: made.vault.vault.id))
             // As Browse meets it: the folder was written into before the
-            // vault locked, so it is asked for in full; and the first
-            // password is wrong.
-            StaleFolders.note(ItemPlace(locationId: made.inside, path: ""))
+            // vault locked, and the first password is wrong.
             let folder = screen(core, made.inside)
             await folder.appear()
             #expect(folder.phase == .locked, "\(folder.phase)")

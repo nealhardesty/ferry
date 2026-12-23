@@ -8,7 +8,7 @@
 #   app.sh screenshot   launches straight into a screen and saves a picture
 #
 # From the environment: DEVICE (a simulator's name, or "generic"),
-# CONFIG (debug|release), ONLY (one test target or Target/Class/test), SCREEN (settings|about|diagnostics), OUT (a path),
+# CONFIG (debug|release), ONLY (one test target or Target/Class/test), TIMES (run each test that many times), SCREEN (settings|about|diagnostics), OUT (a path),
 # VERBOSE=1 for xcodebuild's full output.
 #
 # The project and the core's package must exist: the make targets see to it.
@@ -85,9 +85,13 @@ test)
         mkdir -p "$SHOTS"
         export TEST_RUNNER_FERRY_SHOTS="$SHOTS"
     fi
-    # shellcheck disable=SC2086  # $only is empty or one word
+    # TIMES=<n>: every chosen test n times over, each of which must pass.
+    # For a test of something that used to fail now and then.
+    times=""
+    if [ -n "${TIMES:-}" ]; then times="-test-iterations $TIMES"; fi
+    # shellcheck disable=SC2086  # $only and $times are empty or whole words
     xcb -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
-        -resultBundlePath "$result" -parallel-testing-enabled NO $only test || {
+        -resultBundlePath "$result" -parallel-testing-enabled NO $only $times test || {
         "$ROOT/scripts/ios/test-failures.sh" "$result" || true
         die "tests failed. Open ${result#"$ROOT"/} in Xcode for the details."
     }

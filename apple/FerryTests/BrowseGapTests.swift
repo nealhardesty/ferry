@@ -9,17 +9,29 @@ import UniformTypeIdentifiers
 @Suite("Ferry's own files stay out of Browse")
 @MainActor
 struct OwnFilesTests {
-    @Test("The marker, the trash and the settings are Ferry's; the ignore file and everything else are the user's")
-    func names() {
-        #expect(OwnFiles.isOwn(name: ".ferry-id"))
-        #expect(OwnFiles.isOwn(name: ".ferry-trash"))
-        #expect(OwnFiles.isOwn(name: ".ferry-settings"))
-        #expect(OwnFiles.isOwn(name: ".ferry-probe-8f2a"))
-        #expect(!OwnFiles.isOwn(name: ".ferryignore"), "the ignore file is the user's to edit")
-        #expect(!OwnFiles.isOwn(name: ".ferry-notes"))
-        #expect(!OwnFiles.isOwn(name: "ferry-id"))
-        #expect(OwnFiles.isOwn(path: "Photos/.ferry-trash/2026-12-21/Fog.png"), "and everything inside the trash")
-        #expect(!OwnFiles.isOwn(path: "Photos/Fog.png"))
+    @Test("The rows the core marks as Ferry's own are left out; the ignore file and everything else are the user's")
+    func marked() async throws {
+        let core = BrowseFixture.core()
+        let marker = try await BrowseFixture.item(core, 1, "Music/.ferry-id")
+        #expect(marker.isFerryInternal)
+        _ = try? core.world.write(BrowseFixture.place(1, "Music/.ferryignore"), content: Data(), replace: false)
+        let ignore = try await BrowseFixture.item(core, 1, "Music/.ferryignore")
+        let song = try await BrowseFixture.item(core, 1, "Music/Harbour bell.wav")
+        #expect(!ignore.isFerryInternal, "the ignore file is the user's to edit")
+        let shown = OwnFiles.visible([marker, ignore, song])
+        #expect(shown.items.map(\.name) == [".ferryignore", "Harbour bell.wav"])
+        #expect(shown.left == 1)
+    }
+
+    @Test("The two refusals about Ferry's own things have words of their own")
+    func words() {
+        func error(_ code: String) -> FerryError {
+            .Conflict(detail: ErrorDetail(code: code, retryable: false, path: nil, message: nil))
+        }
+        let plain = String(localized: error("something.else").headline)
+        #expect(String(localized: error("files.ferry-own").headline) != plain)
+        #expect(String(localized: error("location.hidden").headline) != plain)
+        #expect(String(localized: error("files.ferry-own").advice) != String(localized: error("something.else").advice))
     }
 
     @Test("A folder never lists them, hidden files shown or not, and does not count them as hidden")

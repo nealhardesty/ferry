@@ -56,7 +56,7 @@ simulator.
   tap away.
 - **iCloud** (`Services/ICloud/`): §3.
 - **Browse**: placeholders open their source (`BrowseServices.openSource`, `FolderRef.viaPlaceholder`);
-  Ferry's own files hidden (`Shared/Files/OwnFiles.swift`); several rows dragged out give every
+  Ferry's own files hidden by the core's mark, `BrowseItem.isFerryInternal` (`Shared/Files/OwnFiles.swift`; no names on the app's side any more); several rows dragged out give every
   file (`draggedRows(of:)`); paste (`Clipboard.swift`); free space in the folder's footer;
   Command R (run this folder's syncs), Command V, Command Shift T, Space; haptics when a
   transfer, a sync run or a save ends; the place and folder the app was left in
@@ -120,7 +120,7 @@ It built first time under Xcode 27.3 with Swift 6 and warnings as errors; nothin
 | The full `PlatformStore` of ARCHITECTURE §6.1 and §7.2: list, stat, read, write, move, delete, with true sizes for files not downloaded, a "download" and an "evict", and change notices | iCloud as a real backend: coordination, the engine's view of placeholders, conflict versions |
 | `*.icloud` in the engine's built-in ignore list until then, or a refusal to use an iCloud path as a sync side | So a sync cannot copy stand-ins or pull a whole library down |
 | A thumbnail call for stores that have their own (`thumbnailLink` on Drive) | Drive's own thumbnails |
-| Rows for Ferry's own files left out of `browse`, `search` and `hiddenCount` by the core | The app filters by name today and corrects the hidden count with a second cached listing, right for the first 200 rows of a folder |
+| Search hits marked `isFerryInternal`, and `hiddenCount` not counting such rows | A folder's rows are marked by the core now and the app hides them by that mark alone. Search hits are not marked (`ops.rs` sets `false`), so with hidden files included a search can still find `.ferry-id`; and the app corrects the hidden count with a second cached listing, right for the first 200 rows of a folder |
 | A row's `source` set for what Don't Sync This left out, proven by a core test | The app side is done and tested only against the stand-in |
 
 ## 6. How to run
@@ -152,3 +152,17 @@ binaries, and the shared simulator container.
   ID; Info.plist no longer declares a mode. Those sections were not mine to edit.
 - A signed archive must be proved again: the Info.plist changed (background modes out, quick
   actions in) and two packages were added. Only the unsigned release build was checked here.
+
+## 9. The core fix, adopted (docs/handoff/core-fix.md)
+
+- The `Turns` gate in `LiveCore.browse` is gone; a vault's listings go straight to the core.
+- `StaleFolders` is gone. A folder screen lists again, `cacheThenRefresh`, on `folderChanged`
+  for exactly its (location, folder), and on `missed`. It no longer lists again on every
+  `syncRunFinished`.
+- Rows are hidden by `isFerryInternal`, whatever the hidden-files switch says. `.ferryignore`
+  is never marked. The stand-in core marks `.ferry-id` and `.ferry-trash`.
+- `files.ferry-own` and `location.hidden` have words (`FerryError+Words.swift`).
+- Found on the way: `setSort` twice in a row could act on the old setting when a refresh was
+  under way (the new `folderChanged` from the at-once file calls made it happen every time in
+  `BrowseLiveTests`). A changed setting is now read back at once.
+- `make ios-test TIMES=<n>` runs each chosen test n times.

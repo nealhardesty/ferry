@@ -84,8 +84,8 @@ final class FolderSearchModel {
                     hits.removeAll { gone.contains($0.path) }
                 }
                 let known = Set(hits.map(\.path))
-                // Ferry's own files, and what is inside them, are not found (OwnFiles).
-                hits += batch.hits.map(\.item).filter { !known.contains($0.path) && !OwnFiles.isOwn(path: $0.path) }
+                // Ferry's own files are not found (OwnFiles).
+                hits += batch.hits.map(\.item).filter { !known.contains($0.path) && !$0.isFerryInternal }
                 if let error = batch.error { failure = error }
                 if batch.done { break }
             }

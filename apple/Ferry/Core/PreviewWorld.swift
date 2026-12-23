@@ -412,7 +412,7 @@
                     locationId: row.locationId, path: row.path, name: row.name, kind: row.kind, size: row.size,
                     modifiedMs: row.modifiedMs, version: row.version, storeId: row.storeId, hidden: row.hidden,
                     readOnly: row.readOnly, extension: row.extension, mark: stands.mark, source: stands.source,
-                    isFavourite: row.isFavourite)
+                    isFavourite: row.isFavourite, isFerryInternal: row.isFerryInternal)
             }
         }
 
@@ -434,7 +434,9 @@
                 locationId: location, path: path, name: name, kind: node.kind, size: node.size,
                 modifiedMs: node.modifiedMs, version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."),
                 readOnly: false, extension: node.kind == .folder ? "" : FileNames.extension(of: name), mark: nil,
-                source: nil, isFavourite: favourite)
+                source: nil, isFavourite: favourite,
+                // As the core marks them in a folder a sync uses (SPEC §17.5).
+                isFerryInternal: name == ".ferry-id" || name == ".ferry-trash")
         }
 
         static func entry(_ path: String, _ node: Node) -> FileEntry {

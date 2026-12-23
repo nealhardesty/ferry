@@ -23,6 +23,7 @@ OUT ?=
 ONLY ?=
 # For ios-test: a folder the interface tests also save their pictures in
 SHOTS ?=
+TIMES ?=
 
 # The slice of the core a target links: the simulator's, unless it builds
 # for a device.
@@ -54,8 +55,8 @@ ios-run: ios-prepare ## Boots a simulator, installs and launches the app (DEVICE
 	@CONFIG=$(CONFIG) DEVICE="$(DEVICE)" VERBOSE=$(VERBOSE) $(IOS)/app.sh run
 
 .PHONY: ios-test
-ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test>; SHOTS=<folder> keeps the pictures)
-	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
+ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test>; TIMES=<n> runs each n times; SHOTS=<folder> keeps the pictures)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" TIMES="$(TIMES)" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
 
 .PHONY: ios-screenshot
 ios-screenshot: ios-build ## Saves a picture of a screen from the simulator (SCREEN=about|settings|diagnostics OUT=<path>)

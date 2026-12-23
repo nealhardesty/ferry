@@ -104,9 +104,7 @@ final class FolderModel {
             cloud = ICloudFiles(drive: cloudDrive, root: location.path)
         }
         if NewFolders.holds(ref.place) { holdsEmptyFolders = false }
-        // A folder something was written into since it was last asked for
-        // is asked for again, not taken from memory (StaleFolders).
-        await load(StaleFolders.take(ref.place) ? .refresh : .cacheThenRefresh)
+        await load(.cacheThenRefresh)
         if phase == .loaded {
             try? await core.noteRecent(locationId: ref.locationId, path: ref.path, isFolder: true)
         }
@@ -187,7 +185,7 @@ final class FolderModel {
             request: BrowseRequest(
                 locationId: ref.locationId, path: ref.path, sort: nil, showHidden: true, mode: .cacheOnly, offset: 0,
                 limit: pageSize))
-        return all?.items.filter { $0.hidden && OwnFiles.isOwn(name: $0.name) }.count ?? 0
+        return all?.items.filter { $0.hidden && $0.isFerryInternal }.count ?? 0
     }
 
     private func request(_ mode: BrowseMode, offset: UInt32) -> BrowseRequest {
@@ -275,24 +273,17 @@ final class FolderModel {
                     } else {
                         self.fail(error)
                     }
-                case .folderChanged(let id, let folder):
-                    guard id == location, folder == path else {
-                        StaleFolders.note(ItemPlace(locationId: id, path: folder))
-                        continue
-                    }
-                    // Asked for again in full: a listing kept from before
-                    // the change is not always dropped (StaleFolders).
-                    await self.load(.refresh)
-                    _ = StaleFolders.take(ItemPlace(locationId: id, path: folder))
+                case .folderChanged(let id, let folder) where id == location && folder == path:
+                    // Exactly this folder, under the ID this screen shows
+                    // it by: a transfer, a sync's run and the file calls
+                    // each name the folders they write (SPEC §9.7). The
+                    // core has dropped what it held before saying so.
+                    await self.load(.cacheThenRefresh)
                 case .transferChanged(let record)
                 where (record.state == .failed || record.state == .cancelled) && record.touches(location):
                     // Listing is where a file stranded by a cut-off replace
                     // gets its name back (SPEC §9.7).
                     await self.load(.refresh)
-                case .syncRunFinished:
-                    // A run may have written here and names no folder.
-                    await self.load(.refresh)
-                    _ = StaleFolders.take(ItemPlace(locationId: location, path: path))
                 case .vaultLocked, .vaultUnlocked, .missed:
                     await self.load(.cacheThenRefresh)
                 default:
@@ -412,6 +403,10 @@ final class FolderModel {
         await attempt("Could not change the view") {
             try await self.core.setFolderView(locationId: self.ref.locationId, path: self.ref.path, settings: settings)
         }
+        // The setting as the core now holds it, at once: the listing below
+        // may be made to wait by a refresh already under way, and whoever
+        // changes a setting twice must meet the first change.
+        if let page = try? await core.browse(request: request(.cacheOnly, offset: 0)) { view = page.view }
         await load(.cacheOnly)
     }
 
@@ -577,45 +572,6 @@ enum NewFolders {
     }
 
     static func holds(_ place: ItemPlace) -> Bool { named.contains(place) }
-}
-
-/// Folders written into while no screen was showing them.
-///
-/// The core says a folder changed (`folderChanged`) and forgets its cached
-/// listing, but a vault's folder listed again straight afterwards still
-/// came back as it was before a queued copy, stamped as new, until it was
-/// asked for with `refresh` (found 2026-12-23; VaultLiveTests, SPEC §27).
-/// So a changed folder is asked for in full the next time it is shown:
-/// one listing, which the forgotten cache would have cost anyway.
-@MainActor
-enum StaleFolders {
-    private static var changed: Set<ItemPlace> = []
-    /// After `noteAll`: every folder is taken as changed until it has been
-    /// asked for once, and these are the ones that have been.
-    private static var everything = false
-    private static var askedSince: Set<ItemPlace> = []
-
-    static func note(_ place: ItemPlace) {
-        // Bounded: a long session does not grow it for ever, and nothing
-        // noted is forgotten by the bound.
-        if changed.count > 2_000 { noteAll() }
-        changed.insert(place)
-    }
-
-    /// Something wrote to folders without naming them: a sync's run.
-    static func noteAll() {
-        everything = true
-        changed.removeAll()
-        askedSince.removeAll()
-    }
-
-    /// Whether the folder changed since it was last asked for; asking clears it.
-    static func take(_ place: ItemPlace) -> Bool {
-        let noted = changed.remove(place) != nil
-        guard everything else { return noted }
-        if askedSince.count > 2_000 { askedSince.removeAll() }
-        return askedSince.insert(place).inserted || noted
-    }
 }
 
 extension TransferRecord {
