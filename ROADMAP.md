@@ -14,19 +14,20 @@ No dates are attached. This is a personal project and the order matters more tha
 
 ## 1. Where things stand
 
-**Phase 0, scaffolding, is done. Phase 1 has not started.** No feature of Ferry exists yet.
+**Phase 0 is done. Phases 1 and 2 are being built together on the `phase-1` branch** (status of 2026-12-23). The core's stores, database, vault layer, file operations, loopback player, API and command-line tool exist and are tested on a Mac; the sync engine and the app's screens are in progress. Nothing has run on a physical phone, and no backend has met a real service: each crate's handoff in `docs/handoff/` says exactly what was and was not proven.
 
 | Exists | State |
 |---|---|
 | The four documents, CONTRIBUTING.md and AGENTS.md | Written from the design proposal of 2026-12-22 |
 | The Makefile and every target named in ARCHITECTURE §11.3 | Real where the tree allows; the rest fail, naming their phase |
 | `make setup`, `make doctor` | Working on macOS. Written for Linux, not yet run there outside CI |
-| The Rust workspace: nine crates with the dependency graph of ARCHITECTURE §4 | Compiles; the graph is enforced by a test; no behaviour |
-| `ferry --version` | Prints version, build number and commit |
+| The Rust workspace: nine crates with the dependency graph of ARCHITECTURE §4 | `ferry-store` (device folders, SMB, S3, WebDAV, Google Drive, the simulated store), `ferry-db`, `ferry-vault`, `ferry-ops`, `ferry-serve` (loopback player), `ferry-ffi` and `ferry-cli` are built and tested. `ferry-engine` is in progress; `ferry-git` is empty |
+| The `ferry` command (SPEC §24.6) | Connections, locations, vaults (create, unlock, write), file commands, `play-url`. `ferry sync` answers "not built" until the engine is wired |
 | Versioning: `VERSION`, `bump-*`, `version-sync`, `changelog`, `release` | Working. No release has been tagged |
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
-| Local test stores (`make stores-up`) | Written and validated as configuration. **Not yet started**: Docker was not running on the scaffolding machine |
-| `apple/`, `android/` | Configuration stubs and a README each. No Xcode or Gradle project |
+| Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
+| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. A key-signed archive exported and was validated by App Store Connect; nothing has been uploaded |
+| `android/` | Configuration stubs and a README. No Gradle project |
 
 ```mermaid
 flowchart LR
@@ -56,27 +57,27 @@ Phase 1 builds no app, on purpose. The engine, the SMB client and vault reading 
 
 **It opens with two short spikes on a real iPhone**, because their answers could change the design:
 
-- [ ] **Spike: the Rust core called from Swift.** A UniFFI async function over Tokio, inside a minimal iOS app. Measure memory. Brings `make bindings-swift` to life. Settles V-02.
-- [ ] **Spike: each SMB client talking to the home NAS**, locally and over Tailscale, from the phone. `smb2` first, then `smb`. Try guest sign-in. Read stable IDs. Settles V-01 and V-17.
+- [x] **Spike: the Rust core called from Swift.** A UniFFI async function over Tokio, inside a minimal iOS app. Measure memory. Brings `make bindings-swift` to life. Settles V-02. *Done in the simulator, 2026-12-22: 25 MB footprint with the core running. Not measured on a device.*
+- [x] **Spike: each SMB client talking to the home NAS**, locally and over Tailscale, from the phone. `smb2` first, then `smb`. Try guest sign-in. Read stable IDs. Settles V-01 and V-17. *Done against Samba in a container, 2026-12-22: `smb2` chosen, `smb` ruled out (ARCHITECTURE §7.3). The NAS, the phone and Tailscale are still to do: `make test-smb`.*
 
 Then, roughly in this order:
 
-- [ ] `ferry-store`: the interface, the `Entry` record, abilities, and the **simulated store** with switchable abilities and failure injection (ARCHITECTURE §7.7)
-- [ ] The four layers: name rules, concurrency limit, retry, timeout (ARCHITECTURE §6.4)
-- [ ] `ferry-db`: the schema for syncs, pairs, snapshots, runs, conflicts, trash and exclusions, with migrations
+- [x] `ferry-store`: the interface, the `Entry` record, abilities, and the **simulated store** with switchable abilities and failure injection (ARCHITECTURE §7.7)
+- [x] The four layers: name rules, concurrency limit, retry, timeout (ARCHITECTURE §6.4)
+- [x] `ferry-db`: the schema for syncs, pairs, snapshots, runs, conflicts, trash and exclusions, with migrations
 - [ ] **The planner**, as a pure function, with property tests asserting P1 to P9 (SPEC §7). `make test-scenarios` and `make core-bench` come to life
 - [ ] Applying a plan: temporary names, verification, the journal, resumption (SPEC §6.6)
 - [ ] Conflicts with keep-both and the standing rules; per-sync trash with 30-day retention
 - [ ] Guards, preview, first-run behaviour, identity markers, the space check
 - [ ] Filters (`.gitignore` syntax, `.ferryignore`) and exclusions, engine side
 - [ ] Several targets per sync: hub and spokes, with the one extra pass
-- [ ] Backend: device folders
-- [ ] Backend: S3 through OpenDAL. Settles V-04
-- [ ] Backend: SMB, on whichever client the spike chose
-- [ ] Backend: Google Drive, written against Drive's API, listing in full. Needs a Google client ID first (D-10). Settles V-03. `make test-drive` comes to life
-- [ ] `ferry-vault`: unlock, list, read, read a range, write, rename, delete and create, both ciphers, long names. Fixture vaults from the official command-line tool in `core/fixtures/`; fixtures from the official apps need a person
+- [x] Backend: device folders
+- [x] Backend: S3 through OpenDAL. Settles V-04
+- [x] Backend: SMB, on whichever client the spike chose
+- [x] Backend: Google Drive, written against Drive's API, listing in full. Needs a Google client ID first (D-10). Settles V-03. `make test-drive` comes to life *Built and tested against a fake Drive only; `make test-drive` has never met Google, so V-03 stays open.*
+- [x] `ferry-vault`: unlock, list, read, read a range, write, rename, delete and create, both ciphers, long names. Fixture vaults from the official command-line tool in `core/fixtures/`; fixtures from the official apps need a person
 - [ ] `ferry-cli`: `sync plan`, `sync run`, `ls`, `connection`, `vault create`, `vault unlock` and every file command through an unlocked vault; secrets from the desktop keyring or environment variables
-- [ ] `make test-stores` against the containers; `make stores-up` proven on a running Docker
+- [x] `make test-stores` against the containers; `make stores-up` proven on a running Docker
 
 **Each backend must also be proven against a real service**, not only a container:
 
@@ -101,8 +102,8 @@ The first TestFlight build. The app is useful to its owner at the end of this ph
 - [ ] Add Connection, with servers found by Bonjour offered first
 - [ ] Viewers through the registry: Quick Look, rendered Markdown, sandboxed HTML, highlighted source
 - [ ] The editor (Runestone): text, Markdown, HTML and code
-- [ ] `ferry-ops`: the transfer queue, copy, move, delete, zip browse, extract and compress, name search
-- [ ] The loopback player in `ferry-serve`, so remote video and audio seek without downloading
+- [x] `ferry-ops`: the transfer queue, copy, move, delete, zip browse, extract and compress, name search
+- [x] The loopback player in `ferry-serve`, so remote video and audio seek without downloading *No real player has used it yet.*
 - [ ] Favourites and recents; settings; the configurable interface (theme, accent, default view)
 - [ ] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download
 - [ ] Syncs screen, New Sync with its three questions, sync detail, plan preview, run detail
@@ -132,7 +133,7 @@ This is the phase the product exists for.
 - [ ] The Conflicts inbox with side-by-side versions and a line comparison; the Trash screen; Issues
 - [ ] Drive's change feed, so a no-change run is nearly free
 - [x] ~~Vault writing and creating~~ moved forward to phases 1 and 2 at the owner's request (2026-12-22). What stays here is the round trip with the official apps (V-10)
-- [ ] WebDAV as a remote
+- [x] ~~WebDAV as a remote~~ built early, in phase 1, as a direct client (ARCHITECTURE §7.6)
 - [ ] Tailscale awareness: detection, the mark in Browse, home and away addresses, "Tailscale is off"
 - [ ] App lock: biometrics, passcode fallback, the Ferry PIN
 - [ ] The share extension, through the inbox in the app group container
@@ -230,9 +231,9 @@ The design was checked against documentation. These points can only be settled b
 | | Question | Why it matters | Phase | Settled |
 |---|---|---|---|---|
 | **V-01** | Does `smb2` build and run on iOS and Android, against the home server, on the local network and over Tailscale? Does guest sign-in work? | Neither SMB library reports phone use. This is the first spike | 1 | **Partly**, 2026-12-22. Yes: it builds for iOS and the simulator and checks for Android; against Samba in a container it passes the conformance suite and guest sign-in works. Not yet: running on a phone, the home server, Tailscale, an Android build with the NDK. Checklist in `docs/handoff/smb.md` |
-| **V-02** | Does a UniFFI async core with Tokio behave inside an iOS app, and how much memory does it use? | Extensions have small limits; Apple engineers cite 20 MB for a File Provider extension | 1 | |
+| **V-02** | Does a UniFFI async core with Tokio behave inside an iOS app, and how much memory does it use? | Extensions have small limits; Apple engineers cite 20 MB for a File Provider extension | 1 | **Partly**, 2026-12-22. It runs in the simulator at 25 MB with the core started. Not measured on a device or inside an extension |
 | **V-03** | Does Google sign-in work with a user-supplied iOS-type client and a callback scheme set at run time? With an Android-type client and the custom scheme enabled? | One open-source app's guide and Google's own post disagree about the Android step | 1 | |
-| **V-04** | What key does rclone use for modified time in S3 metadata? | Ferry should write the same one | 1 | |
+| **V-04** | What key does rclone use for modified time in S3 metadata? | Ferry should write the same one | 1 | 2026-12-22. `mtime`, as decimal seconds; proven both ways against rclone (SPEC §8.4) |
 | **V-05** | Do bookmarks for picked folders, external drives and the iCloud Drive root survive restarts and background runs? | Decides which folders can sync unattended | 2 | |
 | **V-06** | Can an individual developer account add other people as internal testers? Does upload with only an API key work? | Affects who can receive TestFlight builds, and CI | 2 | |
 | **V-07** | How often does iOS actually grant the background processing task? | Sets honest expectations for nightly sync | 3 | |
@@ -247,6 +248,9 @@ The design was checked against documentation. These points can only be settled b
 | **V-16** | Can the preview image be pulled from JPEG and HEIC files with a short ranged read, using the chosen library? | Remote thumbnails | 6 | |
 | **V-17** | Is an SMB file's index number plus the volume serial number a stable ID on the servers Ferry meets? | Rename detection and exclusions that follow a rename on SMB | 1 | **Partly**, 2026-12-22. On Samba, yes: it holds across rename, move, overwrite, reconnection and a second client, and IDs are reused after a delete (SPEC §27). Not yet read from the home server or any other |
 | **V-18** | Are dotfiles listed inside picked folders owned by other apps on iOS? | Show Hidden Files outside Ferry's own storage | 2 | |
+| **V-19** | Does the loopback player recover after iOS suspends its socket, and does AVPlayer seek through it against a slow store? | Remote video on the phone (SPEC §9.5) | 2 | |
+| **V-20** | Does the "already copied" rule of the transfer queue hold against a real S3 bucket's clock, and is browsing a zip in place over SMB or S3 fast enough to offer? | Resuming a copy to S3; remote zips (SPEC §9.7) | 2 | |
+| **V-21** | Does key-driven automatic signing work on a CI runner with an empty keychain, and do GitHub's runners carry Xcode 27? | Releases from CI rather than from the owner's Mac (ARCHITECTURE §12) | 2 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -363,11 +367,8 @@ Small things that are nobody's phase and would otherwise be forgotten.
 | Item | Needed by |
 |---|---|
 | **The name.** Store and trademark availability of "Ferry" is unchecked (D-12) | Before any public listing |
-| **A Google client ID** for the owner's own testing (D-10). `docs/guides/google-client-id.md` has the steps | The first Drive test, phase 1 |
-| **Start Docker and run `make stores-up`** once. The compose file passed `docker compose config` and has never been started | Phase 1 |
-| **The `release` environment** in the repository's GitHub settings, restricted to tags, holding the signing secrets (ARCHITECTURE §12.4) | The first signed build, phase 2 |
-| **Apple Developer Program** membership, and the app ID with its capabilities (ARCHITECTURE §12.2) | Phase 2 |
-| **Xcode with the iOS 27 SDK.** The scaffolding machine has Xcode 26.5 (SPEC §27) | Phase 2 |
+| **A Desktop-type Google client** beside the iOS-type one that now exists: Google allows the command line's loopback sign-in only for that type (`docs/guides/google-client-id.md`). The consent screen is in Testing, so tokens last seven days | `make test-drive` |
+| **A person with the official Cryptomator apps** to open a vault Ferry wrote (V-10), **the home NAS** for `make test-smb` (V-01), and **an iPhone on a cable** for the device measurements (V-02, V-19) | Before 0.2.0 is called done |
 | **A JDK and the Android NDK** on the build machine | Phase 4 |
 | **The Android release key**: generate once, store offline. Losing it is unrecoverable (SPEC §20.4) | Phase 4 |
 | **A GitHub OAuth app** for the device flow's public client ID | Phase 5 |
