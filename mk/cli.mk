@@ -1,5 +1,6 @@
 # The ferry command-line tool: its tests, and the check of what it writes
-# into a vault against the official Cryptomator tool (SPEC §8.1, SPEC §10.6).
+# into a vault against the official Cryptomator tool (SPEC §24.6, SPEC §10.6).
+# `make cli` builds it and `make cli-install` installs it (mk/core.mk).
 
 ##@ Command-line tool
 
@@ -13,12 +14,6 @@ cli-official: ## The official tool reads what `ferry vault` and `ferry put` wrot
 	@test -n "$(CRYPTOMATOR_CLI)" || { echo "cli-official: set CRYPTOMATOR_CLI to the official cryptomator-cli executable (see mk/vault.mk)"; exit 1; }
 	$(call say,Checking a vault written by the ferry command with the official Cryptomator tool)
 	@CRYPTOMATOR_CLI="$(CRYPTOMATOR_CLI)" $(CARGO) test $(CARGO_MANIFEST) -p ferry-cli --locked --test official -- --nocapture
-
-.PHONY: cli-install
-cli-install: ## Builds ferry in release mode and says where it is
-	$(call say,Building the ferry command-line tool)
-	@$(CARGO) build $(CARGO_MANIFEST) -p ferry-cli --locked --release
-	@echo "built: $(CORE)/target/release/ferry"
 
 .PHONY: cli-lint
 cli-lint: ## Clippy on the API and the tool with every backend built, and with none

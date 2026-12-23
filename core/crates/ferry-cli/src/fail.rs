@@ -1,6 +1,6 @@
 //! How a command fails: the exit status and what is said about it.
 //!
-//! The exit statuses are part of Ferry's public surface (SPEC §24.3):
+//! The exit statuses are part of Ferry's public surface (SPEC §24.6):
 //! scripts branch on them.
 
 use std::path::Path;
@@ -110,7 +110,7 @@ impl Failure {
     }
 }
 
-/// The exit status for each kind of error (SPEC §8).
+/// The exit status for each kind of error (SPEC §24.6).
 pub(crate) const fn exit_for(kind: ErrorKind) -> u8 {
     match kind {
         ErrorKind::Internal => 1,
