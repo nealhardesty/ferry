@@ -200,6 +200,26 @@ cargo test --manifest-path core/Cargo.toml -p ferry-ffi
 cargo test --manifest-path core/Cargo.toml -p ferry-cli --test cli
 ```
 
+What ran on 2026-12-23, on a Mac, and how it ended:
+
+| Check | Result |
+|---|---|
+| `make core-test` | 1,183 passed, 0 failed, 50 ignored (the ignored are the store tests that need containers, the benches, and doc examples) |
+| of which `ferry-ffi` | 152 unit + 2 |
+| of which `ferry-cli` | 25 unit + 24 end to end (6 new) + 1 that skips without the official Cryptomator tool |
+| of which `ferry-ops` | 13 unit + 119 in 11 files (`save` 8, `import` 7) |
+| of which `ferry-engine` | 35 unit + 41 + 2 + 76 + 2 |
+| of which `ferry-db` | 98 + 1 |
+| `make test-stores` (containers up) | S3 9, SMB 23, WebDAV 8: all passed |
+| `make core-lint` (with the feature matrix), `make cli-lint`, `make core-deny`, `make core-audit`, `make secrets-check` | pass |
+| `cargo build -p ferry-ffi --target aarch64-apple-ios` | builds |
+| `make bindings-swift` | generates; the new calls and the defaults on the new fields are in the Swift |
+| `make core-bench` | all three measures inside their targets (a third run of the memory measure: 139.6 MB peak, 239 MB resident) |
+| `make docs-lint` | every citation from `core/` and the three documents resolves; it fails on one line that is not this work's, `apple/FerryTests/PlaceVisibilityTests.swift:7`, which cites a section 16.5 of the SPEC that does not exist yet |
+
+Not run: anything on a device or simulator; `make test-drive` (needs a Google account);
+`make cli-official` (needs the official tool); the Keychain test (`FERRY_TEST_KEYCHAIN=1`).
+
 ## 4. Memory (gap 14)
 
 Release, Apple M4 Pro, 100,000 files a side, database on disk, two `DeviceStore`s over temp trees,
@@ -238,6 +258,13 @@ the heap figure. Nothing was measured on a device.
 - **The planner's memory** per file was measured, not reduced.
 
 ## 6. What surprised me
+
+- **A cancelled write to a device folder could leave its temporary file behind for good.** Not new
+  with this work: any cancelled copy could do it. The device store makes the file on a blocking
+  thread, the cancelled call was dropped, the caller's clean-up ran first and found nothing, and
+  the thread then made the file. Found because one save test failed once under `make core-test`;
+  reproduced with a test that gives up 300 saves; fixed in
+  `ferry-store/src/backend/device/mod.rs` (`Unwanted`). SPEC §27 has the note.
 
 - Adding migration 2 made every new database get a `before-v2` backup of nothing. Fixed in
   `migrate.rs`.

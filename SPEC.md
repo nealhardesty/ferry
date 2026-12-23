@@ -1286,6 +1286,21 @@ Every sync also carries a small label, "Syncs in background" or "Syncs when open
 | Locked vault | An Unlock button |
 | Error | What failed, on which item, and what to do next. The error code is under Details |
 
+### 16.5 Places left out of Browse
+
+A location is a folder on a store, and some locations exist only because something else needed one. Listing them beside the places a person added makes the list longer and says the same thing twice, so Browse, the destination picker and the sync folder picker leave two kinds out:
+
+| Left out | When | Why |
+|---|---|---|
+| The location holding a vault's encrypted files | It was made by New Vault, and the vault still exists | Its contents are ciphertext. The vault itself is the place to open (§10.5). The folder is still reachable through the location it is inside, where it looks like what it is: a folder of encrypted files |
+| A location a sync made for one of its folders | Its folder is inside a location that is itself listed, on the same connection | The folder is already reachable there, one or two taps down. Syncs names it and opens it |
+
+A location a sync made is **listed** when nothing else reaches its folder: Private in Ferry, or a folder chosen on a server no listed location covers. Removing the location that covered it lists it again.
+
+**Show storage locations**, in Settings › Files, lists everything. It is off by default.
+
+Nothing is deleted or hidden in the core: this is a rule about lists in the app. The app remembers which locations it made (`app.vault_storage_locations`, `app.sync_folder_locations`) and never guesses from a name or a path. Locations and Syncs in Settings always show every location.
+
 ---
 
 ## 17. File actions, marks and views
@@ -1367,6 +1382,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Appearance | Folders first | On |
 | Appearance | Show hidden files | On |
 | Appearance | Embellishments | On |
+| Appearance | Show storage locations (§16.5) | Off |
 | Sync defaults | Mode for a new sync | Two-way |
 | Sync defaults | Triggers for a new sync | Manual and on open |
 | Sync defaults | Conditions | Wi-Fi only |
@@ -1508,6 +1524,21 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 - The basis: only standard, published algorithms, and no distribution on the App Store in France.
 - **This must be revisited before any App Store release.**
 - This reading comes from Apple's published guidance and is not legal advice.
+
+### 19.8 What a release build is checked for
+
+`make ios-release-check` builds the Release configuration for a device, unsigned, with warnings as errors, and then reads the built app. It fails unless all of this holds:
+
+| Check | Why |
+|---|---|
+| The version is `VERSION` and the build number is the commit count | §24; a build number may never repeat |
+| The Face ID and local-network descriptions are present, and `_smb._tcp` is among the Bonjour types | Without them the first use ends the app or finds nothing |
+| `ITSAppUsesNonExemptEncryption` is present and `NO` | §19.7 |
+| A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
+| The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
+| No launch argument of the test builds, no sample data and no test seed is in the binary | The stand-in core and everything that feeds it are compiled only into Debug |
+
+It does not sign, archive or upload. Signing and upload are `make ios-release` (ARCHITECTURE §12.2).
 
 ---
 
@@ -1935,6 +1966,13 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-23 | After a queued copy into a vault, `browse` of the vault's folder with `cache_then_refresh` keeps answering with the listing from before the copy, stamped with a new time and `from_cache: false`, although the core has announced `folder_changed` for it and the file is there (`read_head` reads it). `browse` with `refresh` shows it, and from then on so does everything. The iOS app therefore asks with `refresh` for any folder the core said had changed, the next time it is shown (`StaleFolders`). A plain folder was not seen to do this | `VaultLiveTests` in the iOS unit tests, written after the interface test of a vault could not find a file it had just copied in |
+| 2026-12-23 | A transfer in or out of a vault carries no source paths (they are sealed, §10.5), so a title built from their count read "Copied 0 items". Such a job is now told by its kind: "Copied files" | The Transfers sheet of the real app after copying one file into a vault |
+| 2026-12-23 | An interface test's tap on a switch does nothing when it lands while the form is still coasting from the drag that brought the switch into view: the form takes the tap as "stop". This was the whole cause of `testAVaultIsCreatedLockedAndUnlocked` failing ("vault.created.title did not appear"): the acknowledgement never went on, so Create Vault never became available. The drag now ends with a hold (`press(forDuration:thenDragTo:withVelocity:thenHoldForDuration:)`), and a flip is checked by the switch's value | The test's own screen recording: the switch off, the keyboard up, forty seconds of nothing |
+| 2026-12-23 | A context menu taller than the screen scrolls, and its lower items exist for an interface test but cannot be tapped until scrolled to. Adding the sync actions to the file menu pushed Delete below the edge on an iPhone 18 Pro. Tapping the status bar does not close a context menu; tapping the dimmed area beside it does | `VaultFlowTests` and `IntegrationFlowTests`, after `SyncEntryMenuItems` joined the menu |
+| 2026-12-23 | Selecting the name in a rename sheet a fixed moment after it appears races the keyboard: on a slow machine the selection can land after the first typed letters and replace them. The name is now selected when the field reports that editing began (`UITextField.textDidBeginEditingNotification`), which is before any key can arrive | Reading `NameSheet` for why CI's rename test failed on a slower runner. The race was not reproduced on this Mac |
+| 2026-12-23 | Under `set -o pipefail`, `printf '%s' "$text" \| grep -q pattern` fails now and then although the pattern is there: `grep -q` leaves at the first match, `printf` is killed by the closed pipe, and the pipeline reports the kill. A here-string or a file has no first half to kill | `scripts/ios/release-check.sh` skipping a check at random; shellcheck names it SC2337 |
+| 2026-12-23 | Dropping an asynchronous call does not stop the thread it started. The device store creates a file on a blocking thread; a write that was cancelled (a save given up, a transfer cancelled) was dropped, its caller removed the temporary file, found none, and the thread then created it: a `.name.ferry-tmp-…` file left for good, about once in a few hundred cancellations and more often on a busy machine. The thread that makes the file now learns that its call was dropped and removes what it made (`Unwanted` in `ferry-store/src/backend/device/mod.rs`). Any store that does its work on another thread owes the same care | A save test that passed alone and failed once under `make core-test`; then `a_save_given_up_at_any_moment_leaves_no_temporary_file_on_a_real_disk`, which gives up 300 saves and failed on the first run |
 | 2026-12-23 | The engine does not leak, and the 413 MB "whole process" figure was not the engine's. With the database on disk and both sides real folders, what the engine holds between runs is 0.3 MB and does not move over six previews and three runs of 100,000 files a side; its peak is 121 MB in a preview and 140 MB in a first run. The process's resident size is 171 to 243 MB at the same moment and differs by 70 MB between two identical runs: the allocator keeps freed pages, so resident size measured after a peak says little about what is held. A counting allocator in the test binary is what told the two apart (§23) | `engine_memory_on_disk` in `core/crates/ferry-engine/tests/bench.rs`, with the `cap` crate as the global allocator, run twice; `vmmap` on the earlier in-memory measure |
 | 2026-12-23 | Cargo builds one set of features for a whole workspace build, so `clippy --workspace` with the API crate's defaults (every backend) never compiles the code that stands in for a backend that was not built, nor a backend without its neighbours. Linting the store and the API with no backend and with each alone found test code in the shared HTTP mock that a Drive-only build never reads: a `-D warnings` failure nobody had seen | `make core-lint-features`, the first time it ran |
 | 2026-12-23 | Adding the second migration made every *new* database start life with a backup: the rule "copy the file aside before each migration after the first" also held for a file that had just been created and held nothing. A new installation got `ferry.db.before-v2`, a copy of an empty schema-1 file. A file that held no schema is now never copied (ARCHITECTURE §8) | Adding migration 2 to `ferry-db` and looking at what a new data folder then held |
