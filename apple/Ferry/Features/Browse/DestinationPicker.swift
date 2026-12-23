@@ -37,7 +37,9 @@ struct DestinationPicker: View {
                 if !folders.isEmpty {
                     Section("Favourites") {
                         ForEach(folders, id: \.id) { favourite in
-                            NavigationLink(value: services.ref(ItemPlace(locationId: favourite.locationId, path: favourite.path))) {
+                            NavigationLink(
+                                value: services.ref(ItemPlace(locationId: favourite.locationId, path: favourite.path))
+                            ) {
                                 Label {
                                     VStack(alignment: .leading) {
                                         Text(verbatim: favourite.name)
@@ -54,11 +56,14 @@ struct DestinationPicker: View {
                 }
                 Section("Locations") {
                     ForEach(services.locations, id: \.id) { location in
-                        NavigationLink(value: FolderRef(locationId: location.id, path: "", locationName: location.name)) {
+                        NavigationLink(value: FolderRef(locationId: location.id, path: "", locationName: location.name))
+                        {
                             Label {
                                 Text(verbatim: location.name)
                             } icon: {
-                                Image(systemName: PlaceSymbol.name(for: location, vault: services.vault(inside: location.id)))
+                                Image(
+                                    systemName: PlaceSymbol.name(
+                                        for: location, vault: services.vault(inside: location.id)))
                             }
                         }
                         .accessibilityIdentifier("destination.location.\(location.name)")

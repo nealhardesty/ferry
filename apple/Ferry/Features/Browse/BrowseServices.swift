@@ -44,6 +44,9 @@ struct ViewerRequest: Identifiable, Equatable {
     var index: Int
     /// Open text straight into editing.
     var editing = false
+    /// Set when the items are entries of a zip: each is unpacked to be
+    /// shown, and is read-only (SPEC §9.1).
+    var archive: ItemPlace?
 }
 
 /// Where one pane of Browse is: its root place and the folders above it.
@@ -213,6 +216,23 @@ final class BrowseServices {
             viewer = ViewerRequest(items: [item], index: 0, editing: editing)
         }
         Task { try? await core.noteRecent(locationId: item.locationId, path: item.path, isFolder: false) }
+    }
+
+    /// Shows files inside a zip, without extracting the zip.
+    func open(entry: ArchiveEntry, among entries: [ArchiveEntry], in archive: ItemPlace) {
+        func item(_ entry: ArchiveEntry) -> BrowseItem {
+            BrowseItem(
+                locationId: archive.locationId, path: entry.path, name: entry.name, kind: .file, size: entry.size,
+                modifiedMs: entry.modifiedMs, version: nil, storeId: nil, hidden: false, readOnly: true,
+                extension: FileNames.extension(of: entry.name), mark: nil, source: nil)
+        }
+        let files = entries.filter { !$0.isFolder }.map(item)
+        let paged = files.filter { ViewerRegistry.pages($0) }
+        if let index = paged.firstIndex(where: { $0.path == entry.path }) {
+            viewer = ViewerRequest(items: paged, index: index, archive: archive)
+        } else {
+            viewer = ViewerRequest(items: [item(entry)], index: 0, archive: archive)
+        }
     }
 }
 

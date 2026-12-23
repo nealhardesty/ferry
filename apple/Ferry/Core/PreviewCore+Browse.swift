@@ -245,8 +245,13 @@ extension PreviewCore {
         try files.content(ItemPlace(locationId: locationId, path: path)).prefix(Int(length))
     }
 
-    func createFile(locationId: Int64, path: String, content: Data) async throws -> FileEntry {
-        try files.write(ItemPlace(locationId: locationId, path: path), content: content, replace: false)
+    func isWritable(locationId: Int64) async -> Bool {
+        !world.state.withLock { $0.readOnly.contains(locationId) }
+    }
+
+    func createFile(locationId: Int64, folder: String, name: String, content: Data) async throws -> BrowseItem {
+        let place = ItemPlace(locationId: locationId, path: FileNames.join(folder, name))
+        return LiveBrowse.item(try files.write(place, content: content, replace: false), locationId: locationId)
     }
 
     func importFile(localURL: URL, to folder: ItemPlace) async throws -> String {
@@ -265,9 +270,19 @@ extension PreviewCore {
         }
     }
 
-    func listArchive(archive: ItemPlace, inner: String) async throws -> [ArchiveEntry] {
+    func listArchive(archive: ItemPlace, inner: String) async throws -> ArchiveListing {
         _ = try files.stat(archive)
-        return PreviewSeed.archiveEntries.filter { FileNames.parent(of: $0.path) == inner }
+        return ArchiveListing(
+            entries: PreviewSeed.archiveEntries.filter { FileNames.parent(of: $0.path) == inner }, refused: 1)
+    }
+
+    func openArchiveEntry(archive: ItemPlace, entry: String) async throws -> URL {
+        _ = try files.stat(archive)
+        guard let found = PreviewSeed.archiveEntries.first(where: { $0.path == entry && !$0.isFolder }) else {
+            throw FerryError.previewNotFound(entry)
+        }
+        let data = PreviewContent.data(named: found.name)
+        return try PreviewFiles.write(data, named: found.name, location: archive.locationId)
     }
 }
 

@@ -98,7 +98,8 @@ struct BrowseHomeView: View {
                         } label: {
                             PlaceRow(
                                 title: favourite.name, subtitle: services.locationName(favourite.locationId),
-                                symbol: favourite.isFolder ? "star.fill" : FileKind(extension: FileNames.extension(of: favourite.name)).symbol,
+                                symbol: favourite.isFolder
+                                    ? "star.fill" : FileKind(extension: FileNames.extension(of: favourite.name)).symbol,
                                 tint: .yellow)
                         }
                         .buttonStyle(.plain)
@@ -130,7 +131,8 @@ struct BrowseHomeView: View {
                             title: location.name, subtitle: subtitle(location, vault, model),
                             symbol: PlaceSymbol.name(for: location, vault: vault),
                             tint: location.kind == .vault ? .indigo : .accentColor,
-                            warning: model.isUnreachable(location), current: marksCurrent && pane.root?.locationId == location.id)
+                            warning: model.isUnreachable(location),
+                            current: marksCurrent && pane.root?.locationId == location.id)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("home.location.\(location.name)")
@@ -161,8 +163,10 @@ struct BrowseHomeView: View {
                             pane.show(services.ref(ItemPlace(locationId: recent.locationId, path: recent.path)))
                         } label: {
                             PlaceRow(
-                                title: recent.path.isEmpty ? services.locationName(recent.locationId) : FileNames.name(of: recent.path),
-                                subtitle: services.describe(locationId: recent.locationId, path: FileNames.parent(of: recent.path)),
+                                title: recent.path.isEmpty
+                                    ? services.locationName(recent.locationId) : FileNames.name(of: recent.path),
+                                subtitle: services.describe(
+                                    locationId: recent.locationId, path: FileNames.parent(of: recent.path)),
                                 symbol: "clock", tint: .secondary)
                         }
                         .buttonStyle(.plain)
@@ -209,7 +213,9 @@ struct BrowseHomeView: View {
             pane.show(services.ref(place))
         } else {
             Task {
-                guard let entry = try? await services.core.stat(locationId: place.locationId, path: place.path) else { return }
+                guard let entry = try? await services.core.stat(locationId: place.locationId, path: place.path) else {
+                    return
+                }
                 let item = LiveBrowse.item(entry, locationId: place.locationId)
                 services.open(item, among: [item])
             }

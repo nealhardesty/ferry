@@ -94,6 +94,8 @@ struct ItemMenu: View {
     var inFolder: Bool
 
     private var kind: FileKind { FileKind(item) }
+    /// Nothing that changes a read-only location or item is offered.
+    private var canWrite: Bool { actions.model.canWrite && !item.readOnly }
 
     var body: some View {
         Section {
@@ -130,34 +132,38 @@ struct ItemMenu: View {
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
             }
-            Button {
-                actions.pick([item], move: true)
-            } label: {
-                Label("Move", systemImage: "folder")
-            }
-            Button {
-                actions.rename(item)
-            } label: {
-                Label("Rename", systemImage: "pencil")
-            }
-            Button {
-                Task { await actions.model.duplicate(item) }
-            } label: {
-                Label("Duplicate", systemImage: "plus.square.on.square")
+            if canWrite {
+                Button {
+                    actions.pick([item], move: true)
+                } label: {
+                    Label("Move", systemImage: "folder")
+                }
+                Button {
+                    actions.rename(item)
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+                Button {
+                    Task { await actions.model.duplicate(item) }
+                } label: {
+                    Label("Duplicate", systemImage: "plus.square.on.square")
+                }
             }
         }
         Section {
-            if kind == .archive, item.extension == "zip" {
-                Button {
-                    Task { await actions.model.extract(item) }
-                } label: {
-                    Label("Extract", systemImage: "shippingbox")
+            if canWrite {
+                if kind == .archive, item.extension == "zip" {
+                    Button {
+                        Task { await actions.model.extract(item) }
+                    } label: {
+                        Label("Extract", systemImage: "shippingbox")
+                    }
                 }
-            }
-            Button {
-                Task { await actions.model.compress([item]) }
-            } label: {
-                Label("Compress", systemImage: "doc.zipper")
+                Button {
+                    Task { await actions.model.compress([item]) }
+                } label: {
+                    Label("Compress", systemImage: "doc.zipper")
+                }
             }
             Button {
                 actions.info(item)
@@ -177,10 +183,12 @@ struct ItemMenu: View {
             } label: {
                 Label("Select", systemImage: "checkmark.circle")
             }
-            Button(role: .destructive) {
-                actions.confirmDelete([item])
-            } label: {
-                Label("Delete", systemImage: "trash")
+            if canWrite {
+                Button(role: .destructive) {
+                    actions.confirmDelete([item])
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
             }
         }
     }

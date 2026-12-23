@@ -13,25 +13,29 @@ struct FolderList: View {
                     ItemRow(item: item, selecting: model.isSelecting) { actions.open(item, among: model.items) }
                         .modifier(ItemInteractions(item: item, model: model, actions: actions))
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                actions.confirmDelete([item])
-                            } label: {
-                                Label("Delete", systemImage: "trash")
+                            if model.canWrite {
+                                Button(role: .destructive) {
+                                    actions.confirmDelete([item])
+                                } label: {
+                                    Label("Delete", systemImage: "trash")
+                                }
+                                Button {
+                                    actions.pick([item], move: true)
+                                } label: {
+                                    Label("Move", systemImage: "folder")
+                                }
+                                .tint(.indigo)
                             }
-                            Button {
-                                actions.pick([item], move: true)
-                            } label: {
-                                Label("Move", systemImage: "folder")
-                            }
-                            .tint(.indigo)
                         }
                         .swipeActions(edge: .leading) {
-                            Button {
-                                actions.rename(item)
-                            } label: {
-                                Label("Rename", systemImage: "pencil")
+                            if model.canWrite {
+                                Button {
+                                    actions.rename(item)
+                                } label: {
+                                    Label("Rename", systemImage: "pencil")
+                                }
+                                .tint(.orange)
                             }
-                            .tint(.orange)
                         }
                         .onAppear {
                             if model.hasMore { Task { await model.loadMoreIfNeeded(after: item) } }
@@ -267,6 +271,9 @@ struct FolderFooter: View {
             Text(model.total == 1 ? "1 item" : "\(model.total) items")
             if model.hiddenCount > 0 {
                 Text("\(model.hiddenCount) hidden")
+            }
+            if !model.canWrite {
+                Label("Read-only", systemImage: "lock")
             }
         }
         .font(.footnote)

@@ -48,8 +48,11 @@ enum ViewerRegistry {
         Viewer(id: "quicklook", kinds: Set(FileKind.allCases), pages: true) { AnyView(QuickLookViewer(context: $0)) },
     ]
 
-    static func viewer(for item: BrowseItem) -> Viewer {
-        table.first { $0.takes(item) } ?? table[table.count - 1]
+    /// The viewer for a file. `onDisk`: the file is already a file on the
+    /// device (an entry unpacked from a zip), so a viewer that plays from
+    /// an address does not apply and the next one that takes it does.
+    static func viewer(for item: BrowseItem, onDisk: Bool = false) -> Viewer {
+        table.first { $0.takes(item) && !(onDisk && $0.streams) } ?? table[table.count - 1]
     }
 
     /// Whether a file joins the swipe through its folder.

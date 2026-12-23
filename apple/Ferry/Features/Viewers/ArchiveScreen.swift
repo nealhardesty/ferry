@@ -2,14 +2,15 @@ import FerryCore
 import SwiftUI
 
 /// A zip opened as a read-only folder (SPEC §9.1, §22.1): its entries are
-/// listed from the index at the end of the file, and nothing is unpacked
-/// until Extract is asked for.
+/// listed from the index at the end of the file. A file inside is unpacked
+/// alone when it is opened; the rest waits for Extract.
 struct ArchiveScreen: View {
     @Environment(BrowseServices.self) private var services
     @Environment(BrowsePane.self) private var pane
     let ref: ArchiveRef
 
     @State private var entries: [ArchiveEntry]?
+    @State private var refused = 0
     @State private var failure: FerryError?
     @State private var extracting = false
 
@@ -21,17 +22,30 @@ struct ArchiveScreen: View {
                         ForEach(entries) { entry in
                             if entry.isFolder {
                                 Button {
-                                    pane.push(.archive(ArchiveRef(archive: ref.archive, inner: entry.path, title: entry.name)))
+                                    pane.push(
+                                        .archive(ArchiveRef(archive: ref.archive, inner: entry.path, title: entry.name))
+                                    )
                                 } label: {
                                     row(entry)
                                 }
                                 .buttonStyle(.plain)
                             } else {
-                                row(entry)
+                                Button {
+                                    services.open(entry: entry, among: entries, in: ref.archive)
+                                } label: {
+                                    row(entry)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     } footer: {
-                        Text("A zip is read-only. Extract it to open or change what is inside.")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("A zip is read-only. Extract it to change what is inside.")
+                            if refused > 0 {
+                                Text("^[\(refused) entry](inflect: true) left out as unsafe.")
+                                    .accessibilityIdentifier("archive.refused")
+                            }
+                        }
                     }
                 }
                 .listStyle(.plain)
@@ -39,20 +53,8 @@ struct ArchiveScreen: View {
                     if entries.isEmpty { ContentUnavailableView("Empty Archive", systemImage: "doc.zipper") }
                 }
             } else if let failure {
-                if failure.isNotBuilt {
-                    ContentUnavailableView {
-                        Label("Looking inside a zip is not built yet", systemImage: "doc.zipper")
-                    } description: {
-                        Text("Extract it to see what it holds.")
-                        ErrorDetails(error: failure)
-                    } actions: {
-                        Button("Extract") { extract() }
-                            .buttonStyle(.borderedProminent)
-                    }
-                } else {
-                    ErrorState(title: "Could not open “\(ref.title)”", error: failure) {
-                        Task { await load() }
-                    }
+                ErrorState(title: "Could not open “\(ref.title)”", error: failure) {
+                    Task { await load() }
                 }
             } else {
                 LoadingState()
@@ -77,8 +79,10 @@ struct ArchiveScreen: View {
 
     private func row(_ entry: ArchiveEntry) -> some View {
         HStack(spacing: 12) {
-            KindIcon(kind: entry.isFolder ? .folder : FileKind(extension: FileNames.extension(of: entry.name)), side: 36)
-                .accessibilityHidden(true)
+            KindIcon(
+                kind: entry.isFolder ? .folder : FileKind(extension: FileNames.extension(of: entry.name)), side: 36
+            )
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: entry.name)
                 if !entry.isFolder {
@@ -101,8 +105,11 @@ struct ArchiveScreen: View {
 
     private func load() async {
         do {
-            entries = try await services.core.listArchive(archive: ref.archive, inner: ref.inner)
-                .sorted { ($0.isFolder ? 0 : 1, $0.name.lowercased()) < ($1.isFolder ? 0 : 1, $1.name.lowercased()) }
+            let listing = try await services.core.listArchive(archive: ref.archive, inner: ref.inner)
+            entries = listing.entries.sorted {
+                ($0.isFolder ? 0 : 1, $0.name.lowercased()) < ($1.isFolder ? 0 : 1, $1.name.lowercased())
+            }
+            refused = listing.refused
             failure = nil
         } catch let error as FerryError {
             failure = error

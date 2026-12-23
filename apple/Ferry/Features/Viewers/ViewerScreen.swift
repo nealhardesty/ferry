@@ -28,14 +28,14 @@ struct ViewerScreen: View {
                 if request.items.count > 1 {
                     TabView(selection: $index) {
                         ForEach(Array(request.items.enumerated()), id: \.offset) { offset, item in
-                            ViewerPage(item: item, editing: false)
+                            ViewerPage(item: item, editing: false, archive: request.archive)
                                 .tag(offset)
                         }
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                     .ignoresSafeArea(edges: .bottom)
                 } else {
-                    ViewerPage(item: item, editing: request.editing)
+                    ViewerPage(item: item, editing: request.editing, archive: request.archive)
                 }
             }
             .navigationTitle(Text(verbatim: item.name))
@@ -47,7 +47,7 @@ struct ViewerScreen: View {
                         if chrome.holdsClose { chrome.closeRequested = true } else { dismiss() }
                     }
                     .keyboardShortcut(.cancelAction)
-                        .accessibilityIdentifier("viewer.done")
+                    .accessibilityIdentifier("viewer.done")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if request.items.count > 1, FileKind(item) == .image {
@@ -58,21 +58,25 @@ struct ViewerScreen: View {
                         }
                         .accessibilityIdentifier("viewer.slideshow")
                     }
-                    Menu {
-                        Button {
-                            sharing = ShareRequest(items: [item])
+                    // An entry of a zip has no place of its own to share or
+                    // describe until it is extracted.
+                    if request.archive == nil {
+                        Menu {
+                            Button {
+                                sharing = ShareRequest(items: [item])
+                            } label: {
+                                Label("Share…", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                info = item
+                            } label: {
+                                Label("Get Info", systemImage: "info.circle")
+                            }
                         } label: {
-                            Label("Share…", systemImage: "square.and.arrow.up")
+                            Label("More", systemImage: "ellipsis.circle")
                         }
-                        Button {
-                            info = item
-                        } label: {
-                            Label("Get Info", systemImage: "info.circle")
-                        }
-                    } label: {
-                        Label("More", systemImage: "ellipsis.circle")
+                        .accessibilityIdentifier("viewer.more")
                     }
-                    .accessibilityIdentifier("viewer.more")
                 }
             }
             .safeAreaInset(edge: .bottom) {
@@ -111,6 +115,8 @@ struct ViewerPage: View {
     @Environment(BrowseServices.self) private var services
     let item: BrowseItem
     let editing: Bool
+    /// The zip the item is an entry of, if it is one.
+    var archive: ItemPlace?
 
     @State private var file: OpenedFile?
     @State private var fraction = 0.0
@@ -118,7 +124,7 @@ struct ViewerPage: View {
     @State private var attempt = 0
 
     var body: some View {
-        let viewer = ViewerRegistry.viewer(for: item)
+        let viewer = ViewerRegistry.viewer(for: item, onDisk: archive != nil)
         Group {
             if viewer.streams {
                 viewer.make(ViewerContext(item: item, file: nil, editing: editing))
@@ -146,8 +152,13 @@ struct ViewerPage: View {
         .task(id: attempt) {
             guard !viewer.streams, file == nil else { return }
             do {
-                file = try await services.core.openFile(item: item) { part in
-                    Task { @MainActor in fraction = part }
+                if let archive {
+                    let url = try await services.core.openArchiveEntry(archive: archive, entry: item.path)
+                    file = OpenedFile(item: item, content: .file(url), inPlace: false, seen: FileStamp(item))
+                } else {
+                    file = try await services.core.openFile(item: item) { part in
+                        Task { @MainActor in fraction = part }
+                    }
                 }
             } catch let error as FerryError {
                 failure = error
@@ -157,7 +168,7 @@ struct ViewerPage: View {
             }
         }
         .onDisappear {
-            if let file {
+            if let file, archive == nil {
                 let core = services.core
                 Task { await core.closeFile(file) }
             }

@@ -72,17 +72,21 @@ struct RecentsView: View {
                     } label: {
                         HStack(spacing: 12) {
                             KindIcon(
-                                kind: place.isFolder ? .folder : FileKind(extension: FileNames.extension(of: place.path)),
+                                kind: place.isFolder
+                                    ? .folder : FileKind(extension: FileNames.extension(of: place.path)),
                                 side: 36
                             )
                             .accessibilityHidden(true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(verbatim: name(place))
                                     .foregroundStyle(.primary)
-                                Text(verbatim: "\(services.describe(locationId: place.locationId, path: FileNames.parent(of: place.path))) · \(when(place))")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                Text(
+                                    verbatim:
+                                        "\(services.describe(locationId: place.locationId, path: FileNames.parent(of: place.path))) · \(when(place))"
+                                )
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                             }
                         }
                         .contentShape(.rect)

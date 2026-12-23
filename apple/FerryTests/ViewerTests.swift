@@ -50,6 +50,35 @@ struct ViewerTests {
         #expect(try pdf.data().starts(with: Data("%PDF".utf8)))
     }
 
+    @Test("A zip lists a folder at a time, and one file of it opens without extracting the rest")
+    func insideAZip() async throws {
+        let core = BrowseFixture.core()
+        let zip = BrowseFixture.place(1, "Charts.zip")
+        let top = try await core.listArchive(archive: zip, inner: "")
+        #expect(top.entries.map(\.name).sorted() == ["Charts", "Manifest.txt", "Readme.md"])
+        #expect(top.refused == 1)
+        let inner = try await core.listArchive(archive: zip, inner: "Charts")
+        #expect(inner.entries.map(\.path).sorted() == ["Charts/Harbour.png", "Charts/Tides.csv"])
+
+        let url = try await core.openArchiveEntry(archive: zip, entry: "Charts/Harbour.png")
+        #expect(UIImage(data: try Data(contentsOf: url)) != nil)
+        #expect(core.world.names(in: BrowseFixture.place(1, "")).contains("Charts.zip"))
+        #expect(!core.world.names(in: BrowseFixture.place(1, "")).contains("Charts"), "nothing was extracted")
+        await #expect(throws: FerryError.self) {
+            _ = try await core.openArchiveEntry(archive: zip, entry: "Charts")
+        }
+    }
+
+    @Test("A film inside a zip is shown from the unpacked file, not played from an address")
+    func zipEntryViewers() async throws {
+        let core = BrowseFixture.core()
+        let film = try await BrowseFixture.item(core, 2, "Films/Trailer.mov")
+        #expect(ViewerRegistry.viewer(for: film).id == "media")
+        #expect(ViewerRegistry.viewer(for: film, onDisk: true).id == "quicklook")
+        let text = try await BrowseFixture.item(core, 1, "Shopping.txt")
+        #expect(ViewerRegistry.viewer(for: text, onDisk: true).id == "text")
+    }
+
     @Test("A player registers once, renews, and gives its address back on close")
     func playback() async throws {
         let core = BrowseFixture.core()

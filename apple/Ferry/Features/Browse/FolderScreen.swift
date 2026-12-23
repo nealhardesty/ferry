@@ -94,17 +94,22 @@ private struct FolderBody: View {
                 }
             }
             .modifier(FolderPromptsPresenter(model: model, prompts: $prompts))
-            .fileImporter(isPresented: $prompts.importingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) {
+            .fileImporter(
+                isPresented: $prompts.importingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true
+            ) {
                 if case .success(let urls) = $0 { Task { await model.importFiles(urls) } }
             }
-            .photosPicker(isPresented: $prompts.pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos]))
+            .photosPicker(
+                isPresented: $prompts.pickingPhotos, selection: $photos, matching: .any(of: [.images, .videos])
+            )
             .onChange(of: photos) { _, picked in
                 guard !picked.isEmpty else { return }
                 photos = []
                 Task { await model.importFiles(await PhotoImport.files(from: picked)) }
             }
-            .background { FolderShortcuts(model: model, prompts: $prompts, search: search) }
-            .accessibilityIdentifier("folder.screen")
+            // Keyboard shortcuts only: the same actions are in the menus, where
+            // VoiceOver and the interface tests find them.
+            .background { FolderShortcuts(model: model, prompts: $prompts, search: search).accessibilityHidden(true) }
     }
 
     // MARK: The states of SPEC §16.4
@@ -214,7 +219,8 @@ private struct FolderPromptsPresenter: ViewModifier {
                 ShareSheet(request: request)
             }
             .confirmationDialog(
-                deleteTitle, isPresented: Binding(get: { prompts.deleting != nil }, set: { if !$0 { prompts.deleting = nil } }),
+                deleteTitle,
+                isPresented: Binding(get: { prompts.deleting != nil }, set: { if !$0 { prompts.deleting = nil } }),
                 titleVisibility: .visible, presenting: prompts.deleting
             ) { request in
                 Button(deleteButton(request), role: .destructive) {
@@ -284,6 +290,7 @@ private struct FolderMenu: View {
                 } label: {
                     Label("New Folder", systemImage: "folder.badge.plus")
                 }
+                .disabled(!model.canWrite)
                 .accessibilityIdentifier("folder.menu.new-folder")
                 Menu {
                     ForEach(NewFileKind.allCases) { kind in
@@ -297,6 +304,7 @@ private struct FolderMenu: View {
                 } label: {
                     Label("New File", systemImage: "doc.badge.plus")
                 }
+                .disabled(!model.canWrite)
                 .accessibilityIdentifier("folder.menu.new-file")
             }
             Section {
@@ -311,6 +319,7 @@ private struct FolderMenu: View {
                     Label("Add from Photos…", systemImage: "photo.on.rectangle")
                 }
             }
+            .disabled(!model.canWrite)
             Section {
                 Picker("View", selection: viewBinding) {
                     Label("List", systemImage: "list.bullet").tag(ViewKind.list)
@@ -429,7 +438,7 @@ private struct SelectionBar: View {
         } label: {
             Label("Move", systemImage: "folder")
         }
-        .disabled(chosen.isEmpty)
+        .disabled(chosen.isEmpty || !model.canWrite)
         .accessibilityIdentifier("folder.selection.move")
         Spacer()
         Text(chosen.isEmpty ? "Select Items" : "\(chosen.count) Selected")
@@ -441,7 +450,7 @@ private struct SelectionBar: View {
         } label: {
             Label("Delete", systemImage: "trash")
         }
-        .disabled(chosen.isEmpty)
+        .disabled(chosen.isEmpty || !model.canWrite)
         .accessibilityIdentifier("folder.selection.delete")
         Spacer()
         Menu {
@@ -450,6 +459,7 @@ private struct SelectionBar: View {
             } label: {
                 Label("Compress", systemImage: "doc.zipper")
             }
+            .disabled(!model.canWrite)
             Button {
                 actions.share(chosen)
             } label: {

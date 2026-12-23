@@ -147,11 +147,19 @@ struct NameSheet: View {
             }
             .onAppear {
                 name = request.firstFree(among: taken)
-                // Select the name without its extension, as renaming usually
-                // keeps the extension.
-                let stem = FileNames.split(name).stem
-                selection = TextSelection(range: name.startIndex..<(name.index(name.startIndex, offsetBy: stem.count)))
                 focused = true
+            }
+            .onChange(of: focused) { _, isFocused in
+                guard isFocused else { return }
+                // Select the name without its extension, as renaming usually
+                // keeps the extension. The field takes a selection only once
+                // it is editing, so this waits a turn for the focus to land.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    let stem = FileNames.split(name).stem
+                    let end = name.index(name.startIndex, offsetBy: min(stem.count, name.count))
+                    selection = TextSelection(range: name.startIndex..<end)
+                }
             }
         }
         .presentationDetents([.height(220)])

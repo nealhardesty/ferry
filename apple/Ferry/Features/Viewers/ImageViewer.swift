@@ -91,7 +91,9 @@ private struct ZoomableImage: UIViewRepresentable {
                 let point = recognizer.location(in: imageView)
                 let size = CGSize(width: scroll.bounds.width / 3, height: scroll.bounds.height / 3)
                 scroll.zoom(
-                    to: CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height),
+                    to: CGRect(
+                        x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width,
+                        height: size.height),
                     animated: true)
             }
         }

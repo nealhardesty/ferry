@@ -33,8 +33,10 @@ enum PreviewContent {
             let hue = unit(8)
             let sky = [
                 UIColor(hue: hue, saturation: 0.35, brightness: 0.98, alpha: 1).cgColor,
-                UIColor(hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 0.8, alpha: 1)
-                    .cgColor,
+                UIColor(
+                    hue: (hue + 0.08).truncatingRemainder(dividingBy: 1), saturation: 0.55, brightness: 0.8, alpha: 1
+                )
+                .cgColor,
             ]
             let space = CGColorSpaceCreateDeviceRGB()
             if let gradient = CGGradient(colorsSpace: space, colors: sky as CFArray, locations: [0, 1]) {
@@ -45,13 +47,15 @@ enum PreviewContent {
             UIColor(white: 1, alpha: 0.85).setFill()
             let sun = side * (0.08 + unit(24) * 0.08)
             context.cgContext.fillEllipse(
-                in: CGRect(x: size.width * (0.2 + unit(32) * 0.6), y: horizon - sun * 2.2, width: sun * 2, height: sun * 2))
+                in: CGRect(
+                    x: size.width * (0.2 + unit(32) * 0.6), y: horizon - sun * 2.2, width: sun * 2, height: sun * 2))
             UIColor(hue: 0.58, saturation: 0.7, brightness: 0.35 + unit(48) * 0.2, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: horizon, width: size.width, height: size.height - horizon))
             UIColor(white: 1, alpha: 0.18).setFill()
             for band in 0..<6 {
                 let y = horizon + CGFloat(band * band) * size.height * 0.012 + 8
-                context.fill(CGRect(x: size.width * unit(UInt64(band * 4)) * 0.5, y: y, width: size.width * 0.4, height: 3))
+                context.fill(
+                    CGRect(x: size.width * unit(UInt64(band * 4)) * 0.5, y: y, width: size.width * 0.4, height: 3))
             }
         }
     }

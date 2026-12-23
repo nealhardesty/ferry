@@ -9,7 +9,11 @@ final class CodeTextController {
 
     func find(replacing: Bool) {
         guard let interaction = view?.findInteraction else { return }
-        if replacing { interaction.presentFindNavigator(showingReplace: true) } else { interaction.presentFindNavigator(showingReplace: false) }
+        if replacing {
+            interaction.presentFindNavigator(showingReplace: true)
+        } else {
+            interaction.presentFindNavigator(showingReplace: false)
+        }
     }
 
     func select(_ range: NSRange) {
@@ -228,7 +232,8 @@ private final class LineGutter: UIView {
             let text = String(line) as NSString
             let size = text.size(withAttributes: attributes)
             text.draw(
-                at: CGPoint(x: bounds.width - size.width - 6, y: y + (height - size.height) / 2), withAttributes: attributes)
+                at: CGPoint(x: bounds.width - size.width - 6, y: y + (height - size.height) / 2),
+                withAttributes: attributes)
         }
         manager.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
             let character = manager.characterIndexForGlyph(at: range.location)
@@ -254,7 +259,8 @@ private final class KeyRow: UIToolbar {
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
         var items: [UIBarButtonItem] = []
         let tab = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.right.to.line"), primaryAction: UIAction { [weak self] _ in self?.insert("\t") })
+            image: UIImage(systemName: "arrow.right.to.line"),
+            primaryAction: UIAction { [weak self] _ in self?.insert("\t") })
         tab.accessibilityLabel = String(localized: "Tab")
         items.append(tab)
         for key in ["{", "}", "[", "]", "(", ")", "\"", "=", "/", "<", ">"] {

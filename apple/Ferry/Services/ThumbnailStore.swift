@@ -36,7 +36,8 @@ final class ThumbnailStore {
         guard let found = try? await core.thumbnail(item: item, large: large, priority: priority) else { return nil }
         let image = await Self.decode(found)
         guard let image, !Task.isCancelled else { return image }
-        cache.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
+        cache.setObject(
+            image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
         return image
     }
 

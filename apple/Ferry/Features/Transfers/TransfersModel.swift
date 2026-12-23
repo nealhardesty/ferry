@@ -42,8 +42,16 @@ final class TransfersModel {
     /// Jobs waiting on a name clash, oldest first: the one to ask about now
     /// is the first.
     var questions: [ClashQuestion] {
-        records.reversed().compactMap { $0.phase == .asking ? $0.question : nil }
+        records.reversed().compactMap { record in
+            guard !Self.isFinished(record.state) else { return nil }
+            if record.phase == .asking, let question = record.question { return question }
+            return asked[record.id]
+        }
     }
+
+    /// Questions as the core announced them (`TransferNeedsAnswer`), until
+    /// each is answered: the job's own record may not say it is asking.
+    private var asked: [Int64: ClashQuestion] = [:]
 
     var failedCount: Int { records.filter { $0.state == .failed }.count }
 
@@ -149,8 +157,14 @@ final class TransfersModel {
             } else {
                 records.insert(record, at: records.firstIndex { $0.id < record.id } ?? records.endIndex)
             }
-            if Self.isFinished(record.state) { progress[record.id] = nil }
+            if Self.isFinished(record.state) {
+                progress[record.id] = nil
+                asked[record.id] = nil
+            }
             if record.state == .done, before?.state != .done, before != nil { justFinished = record }
+        case .transferNeedsAnswer(let question):
+            asked[question.transferId] = question
+            if !records.contains(where: { $0.id == question.transferId }) { await reload() }
         case .transferProgress(let now):
             progress[now.transferId] = now
         case .transferItemFailed(let id, let failure):
@@ -211,9 +225,14 @@ final class TransfersModel {
     }
 
     func answer(_ question: ClashQuestion, _ choice: ClashChoice, applyToRest: Bool) async {
+        // Forgotten before the answer goes, not after: the job's next
+        // question can arrive while the answer is still on its way.
+        let held = asked[question.transferId]
+        if held?.incoming.path == question.incoming.path { asked[question.transferId] = nil }
         await attempt {
             try await self.core.answerClash(id: question.transferId, choice: choice, applyToRest: applyToRest)
         }
+        if problem != nil, asked[question.transferId] == nil { asked[question.transferId] = held }
     }
 
     private func attempt(_ work: () async throws -> Void) async {

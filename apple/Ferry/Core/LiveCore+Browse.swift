@@ -1,12 +1,12 @@
-import CryptoKit
 import FerryCore
 import Foundation
 
 /// Browse, Operations and the loopback player on the real core: each call
 /// forwards to the generated `Core` (ARCHITECTURE §9.7).
 ///
-/// The seams at the end are built from the calls at once, and say which
-/// export would replace them.
+/// Two seams remain, each saying which export would replace it: imports
+/// (`importFile`) and saving more than 1 MB without a working copy
+/// (`saveThroughUpload`).
 extension LiveCore {
     // MARK: How a folder is shown
 
@@ -186,88 +186,93 @@ extension LiveCore {
         try await running().playRecover()
     }
 
-    // MARK: Seam: opening and saving
-    //
-    // Until `open_file` and `save_working_copy` are exported: a device
-    // file is opened where it is, a remote one is fetched with `download`
-    // into a working folder in Application Support, and a vault's file is
-    // read into memory with `read_range`, so nothing of it is written to
-    // the device (SPEC §10.5).
+    // MARK: Opening and saving (SPEC §9.3)
 
     func openFile(item: BrowseItem, progress: @escaping @Sendable (Double) -> Void) async throws
         -> OpenedFile
     {
         let core = try running()
+        // A vault's file that fits is read into memory, so that looking at
+        // it writes nothing decrypted to the device. A larger one goes the
+        // core's way: to a working copy the core deletes when the vault
+        // locks (SPEC §10.5).
         let location = try await core.location(id: item.locationId)
-        let entry = try await core.stat(locationId: item.locationId, path: item.path)
-        let seen = FileStamp(entry)
-        switch location.kind {
-        case .device:
-            let url = URL(fileURLWithPath: location.path, isDirectory: true).appending(path: item.path)
-            progress(1)
-            return OpenedFile(item: item, content: .file(url), inPlace: true, seen: seen)
-        case .vault:
+        if location.kind == .vault, let size = item.size, size <= LiveBrowse.memoryLimit {
+            let entry = try await core.stat(locationId: item.locationId, path: item.path)
             let data = try await readWhole(core: core, item: item, size: entry.size, progress: progress)
-            return OpenedFile(item: item, content: .memory(data), inPlace: false, seen: seen)
-        case .remote, .iCloud:
-            let url = try await fetchWorkingCopy(core: core, item: item, seen: seen, progress: progress)
-            return OpenedFile(item: item, content: .file(url), inPlace: false, seen: seen)
+            return OpenedFile(item: item, content: .memory(data), inPlace: false, seen: FileStamp(entry))
         }
+        let job = try core.openFile(locationId: item.locationId, path: item.path)
+        let id = job.id()
+        let events = events()
+        let follow = Task {
+            for await event in events {
+                if case .openProgress(let run, let done, let total) = event, run == id, let total, total > 0 {
+                    progress(Double(done) / Double(total))
+                }
+            }
+        }
+        defer { follow.cancel() }
+        let copy = try await withTaskCancellationHandler {
+            try await job.wait()
+        } onCancel: {
+            job.cancel()
+        }
+        progress(1)
+        return OpenedFile(
+            item: item, content: .file(URL(fileURLWithPath: copy.localPath)), inPlace: copy.inPlace,
+            seen: FileStamp(copy.opened), workingCopy: copy.inPlace ? nil : copy.id)
     }
 
     func saveFile(_ file: OpenedFile, content: Data, rule: SaveRule) async throws -> OpenedFile {
         let core = try running()
-        var item = file.item
-        if rule != .overwrite {
-            let current = try? await core.stat(locationId: item.locationId, path: item.path)
-            let changed = current.map { !file.seen.matches(FileStamp($0)) } ?? false
-            if changed {
-                switch rule {
-                case .ifUnchanged:
-                    throw FerryError.Conflict(
-                        detail: ErrorDetail(
-                            code: BrowseCode.saveChanged, retryable: false, path: item.path, message: nil))
-                case .keepBoth:
-                    item = try await conflictCopy(of: item, core: core)
-                case .overwrite:
-                    break
-                }
+        let mode: SaveMode =
+            switch rule {
+            case .ifUnchanged: .ifUnchanged
+            case .keepBoth: .conflictCopy
+            case .overwrite: .overwrite
             }
-        }
-        if content.count <= LiveBrowse.smallLimit {
-            _ = try await core.writeSmall(
-                locationId: item.locationId, path: item.path, content: content, overwrite: true)
+        let result: SaveResult
+        if let id = file.workingCopy, let url = file.url {
+            // The core saves the working copy itself: the new file appears
+            // only when complete, and the check against what was opened is
+            // the core's.
+            try content.write(to: url, options: .atomic)
+            result = try await core.saveWorkingCopy(id: id, mode: mode)
+        } else if content.count <= LiveBrowse.smallLimit {
+            result = try await core.saveSmall(
+                locationId: file.item.locationId, path: file.item.path, bytes: content,
+                opened: FileVersion(size: file.seen.size, modifiedMs: file.seen.modifiedMs, version: file.seen.version),
+                mode: mode)
         } else {
-            // Larger than the boundary carries as bytes: through a file.
-            let scratch = FileManager.default.temporaryDirectory.appending(path: "save-\(UUID().uuidString)")
-            try content.write(to: scratch, options: [.atomic, .completeFileProtection])
-            defer { try? FileManager.default.removeItem(at: scratch) }
-            let job = try core.upload(
-                localPath: scratch.path(percentEncoded: false), locationId: item.locationId, path: item.path,
-                overwrite: true)
-            _ = try await LiveBrowse.waiting(for: job)
+            // A device file opened in place, or a vault's file held in
+            // memory, too large to cross as bytes: see `saveThroughUpload`.
+            return try await saveThroughUpload(file, content: content, rule: rule, core: core)
         }
-        let entry = try await core.stat(locationId: item.locationId, path: item.path)
+        guard result.saved, let item = result.item else {
+            throw FerryError.Conflict(
+                detail: ErrorDetail(
+                    code: BrowseCode.saveChanged, retryable: false, path: file.item.path, message: nil))
+        }
         var saved = file
-        saved.item = LiveBrowse.item(entry, locationId: item.locationId)
-        saved.seen = FileStamp(entry)
-        switch file.content {
-        case .memory:
+        saved.item = item
+        saved.seen = result.version.map(FileStamp.init) ?? FileStamp(item)
+        if case .memory = file.content { saved.content = .memory(content) }
+        if result.asCopy, let id = file.workingCopy {
+            // What was saved is a new file beside the original. The working
+            // copy belongs to the original, which was not changed: it goes,
+            // and the editor carries on with the copy from memory.
+            try? await core.discardWorkingCopy(id: id)
+            saved.workingCopy = nil
             saved.content = .memory(content)
-        case .file(let url):
-            if !file.inPlace, item.path == file.item.path {
-                // Keep the working copy in step, so the next open is instant.
-                try? content.write(to: url, options: .atomic)
-                LiveBrowse.writeStamp(saved.seen, beside: url)
-            }
         }
         return saved
     }
 
     func closeFile(_ file: OpenedFile) async {
-        // A working copy stays for the next open (SPEC §9.7) and is swept
-        // after seven days; a device file and bytes in memory leave nothing.
-        LiveBrowse.sweepWorkingCopies()
+        // A working copy stays for the next open and the core removes it
+        // after seven days (SPEC §9.3 step 5); a device file and bytes in
+        // memory leave nothing behind.
     }
 
     func readHead(locationId: Int64, path: String, length: UInt64) async throws -> Data {
@@ -275,11 +280,36 @@ extension LiveCore {
             locationId: locationId, path: path, offset: 0, length: min(length, UInt64(LiveBrowse.smallLimit)))
     }
 
-    // MARK: Seam: new files and imports
+    // MARK: New files, and inside a zip
 
-    func createFile(locationId: Int64, path: String, content: Data) async throws -> FileEntry {
-        try await running().writeSmall(locationId: locationId, path: path, content: content, overwrite: false)
+    func isWritable(locationId: Int64) async -> Bool {
+        (try? await running().isWritable(locationId: locationId)) ?? true
     }
+
+    func createFile(locationId: Int64, folder: String, name: String, content: Data) async throws -> BrowseItem {
+        try await running().newFile(locationId: locationId, folder: folder, name: name, contents: content)
+    }
+
+    func listArchive(archive: ItemPlace, inner: String) async throws -> ArchiveListing {
+        let page = try await running().listArchive(archive: archive, innerPath: inner, sort: nil)
+        return ArchiveListing(
+            entries: page.items.map {
+                ArchiveEntry(
+                    path: $0.path, name: $0.name, isFolder: $0.kind == .folder, size: $0.size,
+                    modifiedMs: $0.modifiedMs)
+            },
+            refused: Int(page.refused))
+    }
+
+    func openArchiveEntry(archive: ItemPlace, entry: String) async throws -> URL {
+        URL(fileURLWithPath: try await running().openArchiveEntry(archive: archive, entry: entry))
+    }
+
+    // MARK: Seam: imports
+    //
+    // Until the core has a queued import of files handed over by the
+    // system's pickers and by drops: each is uploaded at once, under a
+    // numbered name if its own is taken.
 
     func importFile(localURL: URL, to folder: ItemPlace) async throws -> String {
         let core = try running()
@@ -302,22 +332,53 @@ extension LiveCore {
         }
     }
 
-    // MARK: Seam: inside a zip
+    // MARK: How these work
 
-    func listArchive(archive: ItemPlace, inner: String) async throws -> [ArchiveEntry] {
-        throw NotBuilt.error("archive-listing")
+    /// Saves more than 1 MB to a file that has no working copy: a device
+    /// file opened in place, or a vault's file held in memory. The core's
+    /// `save_small` stops at 1 MB and `save_working_copy` needs a working
+    /// copy, so this checks the file itself and uploads through a
+    /// protected scratch file, which is removed at once. Seam: a
+    /// `save_bytes` without the limit, or a stream, would replace it.
+    private func saveThroughUpload(
+        _ file: OpenedFile, content: Data, rule: SaveRule, core: Core
+    ) async throws -> OpenedFile {
+        var item = file.item
+        if rule != .overwrite {
+            let current = try? await core.stat(locationId: item.locationId, path: item.path)
+            let changed = current.map { !file.seen.matches(FileStamp($0)) } ?? false
+            if changed {
+                switch rule {
+                case .ifUnchanged:
+                    throw FerryError.Conflict(
+                        detail: ErrorDetail(
+                            code: BrowseCode.saveChanged, retryable: false, path: item.path, message: nil))
+                case .keepBoth:
+                    item = try await conflictCopy(of: item, core: core)
+                case .overwrite:
+                    break
+                }
+            }
+        }
+        let scratch = FileManager.default.temporaryDirectory.appending(path: "save-\(UUID().uuidString)")
+        try content.write(to: scratch, options: [.atomic, .completeFileProtection])
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let job = try core.upload(
+            localPath: scratch.path(percentEncoded: false), locationId: item.locationId, path: item.path,
+            overwrite: true)
+        _ = try await LiveBrowse.waiting(for: job)
+        let entry = try await core.stat(locationId: item.locationId, path: item.path)
+        var saved = file
+        saved.item = LiveBrowse.item(entry, locationId: item.locationId)
+        saved.seen = FileStamp(entry)
+        if case .memory = file.content { saved.content = .memory(content) }
+        return saved
     }
-
-    // MARK: How the seams work
 
     private func readWhole(
         core: Core, item: BrowseItem, size: UInt64?, progress: @escaping @Sendable (Double) -> Void
     ) async throws -> Data {
         let total = size ?? 0
-        guard total <= LiveBrowse.memoryLimit else {
-            throw FerryError.Unsupported(
-                detail: ErrorDetail(code: BrowseCode.tooLarge, retryable: false, path: item.path, message: nil))
-        }
         var data = Data(capacity: Int(total))
         var offset: UInt64 = 0
         let step = UInt64(LiveBrowse.smallLimit)
@@ -334,37 +395,6 @@ extension LiveCore {
         return data
     }
 
-    private func fetchWorkingCopy(
-        core: Core, item: BrowseItem, seen: FileStamp, progress: @escaping @Sendable (Double) -> Void
-    ) async throws -> URL {
-        let folder = try LiveBrowse.workingFolder(for: item)
-        let url = folder.appending(path: item.name)
-        if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)),
-            LiveBrowse.readStamp(beside: url) == seen
-        {
-            // Opened again unchanged: not fetched again (SPEC §9.7).
-            progress(1)
-            return url
-        }
-        let job = try core.download(
-            locationId: item.locationId, path: item.path, localPath: url.path(percentEncoded: false),
-            overwrite: true)
-        let id = job.id()
-        let events = events()
-        let follow = Task {
-            for await event in events {
-                if case .fileProgress(let run, let moved) = event, run == id, let total = moved.bytesTotal, total > 0 {
-                    progress(Double(moved.bytesDone) / Double(total))
-                }
-            }
-        }
-        defer { follow.cancel() }
-        _ = try await LiveBrowse.waiting(for: job)
-        LiveBrowse.writeStamp(seen, beside: url)
-        progress(1)
-        return url
-    }
-
     /// The name of §6.7 for a copy saved beside a file that changed:
     /// `notes (conflict, iPhone, 2026-12-22 14.32).md`, the time in UTC.
     private func conflictCopy(of item: BrowseItem, core: Core) async throws -> BrowseItem {
@@ -376,6 +406,12 @@ extension LiveCore {
             locationId: item.locationId, path: path, name: name, kind: item.kind, size: item.size,
             modifiedMs: item.modifiedMs, version: nil, storeId: nil, hidden: item.hidden, readOnly: false,
             extension: item.extension, mark: nil, source: nil)
+    }
+}
+
+extension FileStamp {
+    init(_ version: FileVersion) {
+        self.init(size: version.size, modifiedMs: version.modifiedMs, version: version.version)
     }
 }
 
@@ -409,65 +445,5 @@ enum LiveBrowse {
             modifiedMs: entry.modifiedMs, version: entry.version, storeId: entry.storeId, hidden: entry.hidden,
             readOnly: entry.readOnly, extension: kind == .folder ? "" : FileNames.extension(of: entry.name),
             mark: nil, source: nil)
-    }
-
-    // MARK: Working copies (SPEC §9.3)
-
-    /// Application Support is not purged by the system (ARCHITECTURE §10.1).
-    static func workingRoot() throws -> URL {
-        try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        )
-        .appending(path: "Opened", directoryHint: .isDirectory)
-    }
-
-    /// `Opened/<location>/<hash of the path>/`, so a viewer sees the file
-    /// under its real name and two files of one name do not meet.
-    static func workingFolder(for item: BrowseItem) throws -> URL {
-        let digest = SHA256.hash(data: Data(item.path.utf8)).prefix(12).map { String(format: "%02x", $0) }.joined()
-        let folder = try workingRoot().appending(path: "\(item.locationId)/\(digest)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder
-    }
-
-    private static func stampURL(beside url: URL) -> URL {
-        url.deletingLastPathComponent().appending(path: ".ferry-stamp")
-    }
-
-    static func writeStamp(_ stamp: FileStamp, beside url: URL) {
-        let text = [stamp.size.map(String.init), stamp.modifiedMs.map(String.init), stamp.version]
-            .map { $0 ?? "" }.joined(separator: "\n")
-        try? Data(text.utf8).write(to: stampURL(beside: url), options: .atomic)
-    }
-
-    static func readStamp(beside url: URL) -> FileStamp? {
-        guard let text = try? String(contentsOf: stampURL(beside: url), encoding: .utf8) else { return nil }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        guard lines.count == 3 else { return nil }
-        return FileStamp(
-            size: UInt64(lines[0]), modifiedMs: Int64(lines[1]), version: lines[2].isEmpty ? nil : lines[2])
-    }
-
-    /// Removes working copies not opened for seven days (SPEC §9.3 step 5).
-    /// Nothing here holds unsaved changes: the editor keeps its text in
-    /// memory until a save succeeds.
-    static func sweepWorkingCopies(now: Date = Date()) {
-        let manager = FileManager.default
-        guard let root = try? workingRoot(),
-            let locations = try? manager.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
-        else { return }
-        let limit = now.addingTimeInterval(-7 * 24 * 3600)
-        for location in locations {
-            let folders =
-                (try? manager.contentsOfDirectory(
-                    at: location, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-            for folder in folders {
-                let touched = (try? folder.resourceValues(forKeys: [.contentModificationDateKey]))?
-                    .contentModificationDate
-                if let touched, touched < limit {
-                    try? manager.removeItem(at: folder)
-                }
-            }
-        }
     }
 }

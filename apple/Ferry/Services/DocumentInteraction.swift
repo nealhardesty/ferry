@@ -31,9 +31,12 @@ struct ShareSheet: View {
                 VStack(spacing: 16) {
                     ProgressView(value: fraction)
                         .frame(maxWidth: 220)
-                    Text(request.items.count == 1 ? "Getting the file ready" : "Getting \(request.items.count) files ready")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                    Text(
+                        request.items.count == 1
+                            ? "Getting the file ready" : "Getting \(request.items.count) files ready"
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                     Button("Cancel", role: .cancel) { dismiss() }
                 }
                 .padding(32)

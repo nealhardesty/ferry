@@ -45,7 +45,9 @@ struct InfoSheet: View {
                         }
                         if let measured {
                             LabeledContent("Contains") {
-                                Text("\(Int(measured.files)) files, \(Int(measured.folders > 0 ? measured.folders - 1 : 0)) folders")
+                                Text(
+                                    "\(Int(measured.files)) files, \(Int(measured.folders > 0 ? measured.folders - 1 : 0)) folders"
+                                )
                             }
                         }
                     } else {

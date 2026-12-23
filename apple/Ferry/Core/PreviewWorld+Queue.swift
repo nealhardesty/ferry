@@ -430,14 +430,16 @@ extension PreviewWorld {
                     var attempt = 2
                     let folder = FileNames.parent(of: to.path)
                     let name = FileNames.name(of: to.path)
-                    while state.files[to.locationId]?[FileNames.join(folder, FileNames.numbered(name, attempt))] != nil {
+                    while state.files[to.locationId]?[FileNames.join(folder, FileNames.numbered(name, attempt))] != nil
+                    {
                         attempt += 1
                     }
                     to = ItemPlace(
                         locationId: to.locationId, path: FileNames.join(folder, FileNames.numbered(name, attempt)))
                 }
             }
-            ensureFolders(ItemPlace(locationId: to.locationId, path: FileNames.parent(of: to.path)), now: now, in: &state)
+            ensureFolders(
+                ItemPlace(locationId: to.locationId, path: FileNames.parent(of: to.path)), now: now, in: &state)
             node.version = 1
             state.files[to.locationId, default: [:]][to.path] = node
         case .remove:
@@ -447,7 +449,8 @@ extension PreviewWorld {
             if !hasChildren { state.files[from.locationId]?[from.path] = nil }
         case .write(let content):
             guard let to = step.to else { return }
-            ensureFolders(ItemPlace(locationId: to.locationId, path: FileNames.parent(of: to.path)), now: now, in: &state)
+            ensureFolders(
+                ItemPlace(locationId: to.locationId, path: FileNames.parent(of: to.path)), now: now, in: &state)
             state.files[to.locationId, default: [:]][to.path] = Node(
                 kind: .file, size: content.map { UInt64($0.count) } ?? step.bytes, modifiedMs: now, content: content)
         }

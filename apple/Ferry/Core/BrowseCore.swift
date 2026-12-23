@@ -96,13 +96,12 @@ protocol BrowseCore: Sendable {
     func playRelease(registration: UInt64) async -> Bool
     func playRecover() async throws -> Bool
 
-    // MARK: Seam: opening and saving (SPEC §9.3)
-    //
-    // Stands in for `open_file`, `save_working_copy` and `OpenProgress`,
-    // which `ferry-ops` has and `ferry-ffi` does not export.
+    // MARK: Opening and saving (SPEC §9.3)
 
     /// Makes a file readable by a viewer: in place for a device file, as a
-    /// working copy for a remote one, in memory for one inside a vault.
+    /// working copy for a remote one, in memory for one inside a vault
+    /// (a vault's file too large for that becomes a working copy the core
+    /// deletes when the vault locks).
     /// `progress` is called with a fraction from 0 to 1 while it arrives.
     func openFile(item: BrowseItem, progress: @escaping @Sendable (Double) -> Void) async throws
         -> OpenedFile
@@ -113,31 +112,47 @@ protocol BrowseCore: Sendable {
     /// saves again with `.overwrite` or `.keepBoth`.
     func saveFile(_ file: OpenedFile, content: Data, rule: SaveRule) async throws -> OpenedFile
 
-    /// Forgets an opened file: a working copy made for it is removed.
+    /// Called when a viewer lets go of a file. A working copy stays for
+    /// the next open; the core removes it after seven days.
     func closeFile(_ file: OpenedFile) async
 
     /// The first bytes of a file, at most 1 MB (ARCHITECTURE §9.1).
     func readHead(locationId: Int64, path: String, length: UInt64) async throws -> Data
 
-    // MARK: Seam: new files and imports
-    //
-    // Stands in for `new_file`, and for a queued import of files handed
-    // over by the system's pickers and by drops.
+    /// Whether a location can be written to at all, so that the app hides
+    /// what cannot work there. A location that cannot be asked counts as
+    /// writable: the operation itself then says why it failed.
+    func isWritable(locationId: Int64) async -> Bool
 
-    /// A new file with this content. Refused with `Conflict` when the name
-    /// is taken (SPEC §9.1).
-    func createFile(locationId: Int64, path: String, content: Data) async throws -> FileEntry
+    // MARK: New files and imports
+
+    /// A new file with this content: text, Markdown or HTML (SPEC §17.1).
+    /// Refused with `Conflict` when the name is taken (SPEC §9.1).
+    func createFile(locationId: Int64, folder: String, name: String, content: Data) async throws -> BrowseItem
 
     /// Copies a file from outside any location into a folder, under a
     /// numbered name if its own is taken. Returns the path it was given.
+    /// A seam: the core has no queued import yet, so this uploads at once.
     func importFile(localURL: URL, to folder: ItemPlace) async throws -> String
 
-    // MARK: Seam: inside a zip (SPEC §9.1, "Open a zip")
-    //
-    // Stands in for the archive listing of `ferry-ops`.
+    // MARK: Inside a zip (SPEC §9.1, "Open a zip")
 
-    /// The entries directly under `inner` in a zip. Empty `inner`: its top.
-    func listArchive(archive: ItemPlace, inner: String) async throws -> [ArchiveEntry]
+    /// The entries directly under `inner` in a zip, from its index alone:
+    /// nothing is unpacked. Empty `inner`: its top.
+    func listArchive(archive: ItemPlace, inner: String) async throws -> ArchiveListing
+
+    /// Unpacks one file of a zip to where a viewer can open it.
+    func openArchiveEntry(archive: ItemPlace, entry: String) async throws -> URL
+}
+
+extension BrowseCore {
+    /// A new file by its whole path, for callers that have one.
+    @discardableResult
+    func createFile(locationId: Int64, path: String, content: Data) async throws -> BrowseItem {
+        try await createFile(
+            locationId: locationId, folder: FileNames.parent(of: path), name: FileNames.name(of: path),
+            content: content)
+    }
 }
 
 /// A file that a viewer or the editor has open.
@@ -159,6 +174,8 @@ struct OpenedFile: Sendable, Equatable {
     var inPlace: Bool
     /// What the file looked like when it was opened: the guard for saving.
     var seen: FileStamp
+    /// The core's name for the working copy, when the file is one.
+    var workingCopy: String?
 
     /// The bytes, wherever they are.
     func data() throws -> Data {
@@ -223,6 +240,14 @@ struct ArchiveEntry: Sendable, Equatable, Identifiable {
     var modifiedMs: Int64?
 
     var id: String { path }
+}
+
+/// One folder of a zip.
+struct ArchiveListing: Sendable, Equatable {
+    var entries: [ArchiveEntry]
+    /// Entries left out as unsafe: a name that climbs out of the archive,
+    /// a link, an encrypted entry.
+    var refused = 0
 }
 
 /// The codes this layer makes itself. Stable, like the core's.

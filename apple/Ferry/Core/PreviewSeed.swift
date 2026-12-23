@@ -117,14 +117,17 @@ enum PreviewSeed {
         // Papers: the inside of a vault.
         add(3, "Passport.pdf", 1_482_113)
         add(3, "Taxes/2025 return.pdf", 610_400)
-        add(3, "Taxes/2026 estimate.txt", content: "Estimate for 2026\n\nIncome ........ 48,200\nOwed .......... 6,110\n")
+        add(
+            3, "Taxes/2026 estimate.txt",
+            content: "Estimate for 2026\n\nIncome ........ 48,200\nOwed .......... 6,110\n")
         add(3, "Deed.pdf", 2_310_400)
         add(3, "Recovery codes.txt", content: "A1B2-C3D4\nE5F6-G7H8\n")
 
         state.favourites = [
             FavouritePlace(id: 1, locationId: 1, path: "Photos", isFolder: true, name: "Photos"),
             FavouritePlace(id: 2, locationId: 2, path: "Documents", isFolder: true, name: "Documents"),
-            FavouritePlace(id: 3, locationId: 1, path: "Timetable 2026.pdf", isFolder: false, name: "Timetable 2026.pdf"),
+            FavouritePlace(
+                id: 3, locationId: 1, path: "Timetable 2026.pdf", isFolder: false, name: "Timetable 2026.pdf"),
         ]
         state.recents = [
             RecentPlace(locationId: 1, path: "Crossing log.md", isFolder: false, openedMs: PreviewData.now - 600_000),

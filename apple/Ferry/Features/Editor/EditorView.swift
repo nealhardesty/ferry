@@ -60,7 +60,9 @@ struct EditorView<Preview: View>: View {
             }
         }
         .onDisappear { chrome.holdsClose = false }
-        .confirmationDialog("Save changes to “\(model.item.name)”?", isPresented: $askingClose, titleVisibility: .visible) {
+        .confirmationDialog(
+            "Save changes to “\(model.item.name)”?", isPresented: $askingClose, titleVisibility: .visible
+        ) {
             Button("Save") {
                 Task { if await model.save() { chrome.close() } }
             }
@@ -73,7 +75,8 @@ struct EditorView<Preview: View>: View {
             Button("Keep Editing", role: .cancel) {}
         }
         .confirmationDialog(
-            "“\(model.item.name)” changed while you were editing", isPresented: changedBinding, titleVisibility: .visible
+            "“\(model.item.name)” changed while you were editing", isPresented: changedBinding,
+            titleVisibility: .visible
         ) {
             Button("Keep Both") { Task { await model.save(rule: .keepBoth) } }
                 .accessibilityIdentifier("editor.conflict.keep-both")

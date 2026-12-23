@@ -54,7 +54,8 @@ struct TransfersView: View {
                 }
             }
             .alert(
-                "That did not work", isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }),
+                "That did not work",
+                isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }),
                 presenting: model.problem
             ) { _ in
                 Button("OK", role: .cancel) {}
@@ -253,7 +254,9 @@ struct TransferDetailView: View {
                 LabeledContent("Status") { Text(TransferWords.state(record)) }
                 if let source = record.sourceLocationId {
                     LabeledContent("From") {
-                        Text(services.describe(locationId: source, path: FileNames.parent(of: record.sourcePaths.first ?? "")))
+                        Text(
+                            services.describe(
+                                locationId: source, path: FileNames.parent(of: record.sourcePaths.first ?? "")))
                     }
                 }
                 if let destination = record.destLocationId {
@@ -277,7 +280,9 @@ struct TransferDetailView: View {
                     Button {
                         Task { await model.resume(record) }
                     } label: {
-                        Label(record.state == .failed ? "Try the Failed Items Again" : "Resume", systemImage: "arrow.clockwise")
+                        Label(
+                            record.state == .failed ? "Try the Failed Items Again" : "Resume",
+                            systemImage: "arrow.clockwise")
                     }
                     .accessibilityIdentifier("transfer.retry")
                 } footer: {
@@ -286,7 +291,7 @@ struct TransferDetailView: View {
             }
             if !failures.isEmpty {
                 Section {
-                    ForEach(Array(failures.enumerated()), id: \.offset) { _, failure in
+                    ForEach(Array(failures.enumerated()), id: \.offset) { index, failure in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(verbatim: FileNames.name(of: failure.path))
                                 .font(.body.weight(.medium))
@@ -298,6 +303,7 @@ struct TransferDetailView: View {
                             ErrorDetails(error: failure.error)
                         }
                         .padding(.vertical, 2)
+                        .accessibilityIdentifier("transfer.failure.\(index)")
                     }
                 } header: {
                     Text("Could Not Be Done")
@@ -306,7 +312,6 @@ struct TransferDetailView: View {
                         Text("And \(Int(failureCount) - failures.count) more.")
                     }
                 }
-                .accessibilityIdentifier("transfer.failures")
             } else if record.state == .failed, let code = record.errorCode {
                 Section("Could Not Be Done") {
                     VStack(alignment: .leading, spacing: 4) {
@@ -348,10 +353,12 @@ struct ClashSheet: View {
                     side(title: "Arriving", item: question.incoming)
                     side(title: "Already There", item: question.existing)
                 } header: {
-                    Text("“\(question.existing.name)” is already in \(services.describe(locationId: question.existing.locationId, path: FileNames.parent(of: question.existing.path))).")
-                        .textCase(nil)
-                        .font(.subheadline)
-                        .foregroundStyle(.primary)
+                    Text(
+                        "“\(question.existing.name)” is already in \(services.describe(locationId: question.existing.locationId, path: FileNames.parent(of: question.existing.path)))."
+                    )
+                    .textCase(nil)
+                    .font(.subheadline)
+                    .foregroundStyle(.primary)
                 }
                 Section {
                     Toggle("Apply to the rest of this job", isOn: $applyToRest)

@@ -60,6 +60,8 @@ final class PreviewWorld: Sendable {
         var reports: [Int64: TransferReport] = [:]
         var faults: [ItemPlace: FerryError] = [:]
         var offline: Set<Int64> = []
+        /// Locations that take no writes: Archive, a bucket kept as it is.
+        var readOnly: Set<Int64> = [4]
         var vaults: Set<Int64> = [3, 7]
         var locked: Set<Int64> = [3]
         var nextID: Int64 = 100

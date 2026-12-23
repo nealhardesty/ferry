@@ -268,6 +268,19 @@ struct BrowseFolderTests {
         model.disappear()
     }
 
+    @Test("A location that takes no writes says so, so the screen offers nothing that would change it")
+    func readOnly() async {
+        let core = BrowseFixture.core()
+        let archive = FolderModel(ref: BrowseFixture.ref(4), core: core)
+        await archive.appear()
+        #expect(!archive.canWrite)
+        archive.disappear()
+        let phone = FolderModel(ref: BrowseFixture.ref(1), core: core)
+        await phone.appear()
+        #expect(phone.canWrite)
+        phone.disappear()
+    }
+
     @Test("Select All selects what is listed; toggling a row takes it out")
     func selection() async throws {
         let core = BrowseFixture.core()

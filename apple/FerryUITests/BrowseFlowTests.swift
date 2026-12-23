@@ -26,7 +26,11 @@ final class BrowseFlowTests: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
         let found = element(app, identifier)
-        XCTAssertTrue(found.waitForExistence(timeout: timeout), "\(what) (\(identifier)) is missing", file: file, line: line)
+        if !found.waitForExistence(timeout: timeout) {
+            // What was on screen instead goes to the log.
+            print(app.debugDescription)
+            XCTFail("\(what) (\(identifier)) is missing", file: file, line: line)
+        }
         return found
     }
 
@@ -35,6 +39,21 @@ final class BrowseFlowTests: XCTestCase {
         line: UInt = #line
     ) {
         XCTAssertTrue(element.waitForNonExistence(timeout: timeout), "\(what) is still there", file: file, line: line)
+    }
+
+    /// A button found by what it says: a menu's or a dialog's buttons do
+    /// not carry identifiers.
+    @discardableResult
+    private func button(
+        _ app: XCUIApplication, _ label: String, timeout: TimeInterval = 10, file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        let found = app.buttons[label].firstMatch
+        if !found.waitForExistence(timeout: timeout) {
+            print(app.debugDescription)
+            XCTFail("no button says \(label)", file: file, line: line)
+        }
+        return found
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {
@@ -47,7 +66,6 @@ final class BrowseFlowTests: XCTestCase {
     func testBrowsingIntoFoldersAndBack() throws {
         let app = launch()
         wait(app, "home.location.On My iPhone", "the device's location").tap()
-        wait(app, "folder.list", "the folder")
         wait(app, "item.Photos", "the Photos folder")
         // Hidden files are shown unless switched off (SPEC §17.4).
         XCTAssertTrue(element(app, "item..ferry-settings").exists, "the hidden file is not listed")
@@ -66,9 +84,7 @@ final class BrowseFlowTests: XCTestCase {
         let app = launch(["-FerryBrowse", "1:"])
         let row = wait(app, "item.Shopping.txt", "the file")
         row.press(forDuration: 1.0)
-        let rename = app.buttons["Rename"].firstMatch
-        XCTAssertTrue(rename.waitForExistence(timeout: 10), "the context menu has no Rename")
-        rename.tap()
+        button(app, "Rename").tap()
 
         // The sheet opens with the name selected up to its extension, so
         // typing replaces the name and keeps ".txt".
@@ -85,12 +101,25 @@ final class BrowseFlowTests: XCTestCase {
         let app = launch(["-FerryBrowse", "1:Notes"])
         let row = wait(app, "item.Ideas.txt", "the file")
         row.swipeLeft()
-        let delete = app.buttons["Delete"].firstMatch
-        XCTAssertTrue(delete.waitForExistence(timeout: 10), "the swipe has no Delete")
-        delete.tap()
-        // Nothing is deleted until the confirmation.
-        let confirm = wait(app, "folder.delete.confirm", "the confirmation")
+        // The row's own Delete: the folder's keyboard shortcuts are buttons
+        // too, outside the list.
+        let swiped = app.collectionViews.buttons["Delete"].firstMatch
+        if !swiped.waitForExistence(timeout: 10) {
+            print(app.debugDescription)
+            XCTFail("the swipe has no Delete")
+        }
+        swiped.tap()
+        // Nothing is deleted until the confirmation, which names the file.
+        let question = app.staticTexts["Delete “Ideas.txt”?"].firstMatch
+        if !question.waitForExistence(timeout: 10) {
+            print(app.debugDescription)
+            XCTFail("nothing asked before deleting")
+        }
         XCTAssertTrue(row.exists)
+        // The dialog's Delete is the newest button of that name.
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Delete"))
+        let confirm = buttons.element(boundBy: buttons.count - 1)
+        XCTAssertTrue(confirm.isHittable, "the confirmation's Delete cannot be tapped: \(app.debugDescription)")
         confirm.tap()
         waitGone(row, "the deleted file")
         XCTAssertTrue(element(app, "item.Packing list.md").exists, "another file went too")
@@ -100,7 +129,7 @@ final class BrowseFlowTests: XCTestCase {
         let app = launch(["-FerryBrowse", "1:Photos"])
         wait(app, "item.Fog.png", "the photos")
         wait(app, "folder.menu", "the folder's menu").tap()
-        wait(app, "folder.menu.select", "Select").tap()
+        button(app, "Select").tap()
         element(app, "item.Fog.png").tap()
         element(app, "item.Gulls.png").tap()
         wait(app, "folder.selection.copy", "Copy in the selection bar").tap()
@@ -133,7 +162,8 @@ final class BrowseFlowTests: XCTestCase {
         let app = launch(["-FerryBrowse", "1:"])
         wait(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
-        let text = wait(app, "editor.text", "the text")
+        let text = app.textViews.firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 15), "the text is missing: \(app.debugDescription)")
         XCTAssertTrue((text.value as? String)?.contains("Brass polish") == true, "the file's text is not shown")
 
         wait(app, "editor.edit", "Edit").tap()
@@ -158,6 +188,10 @@ final class BrowseFlowTests: XCTestCase {
         let failed = wait(app, "transfers.finished.12", "the job that failed")
         attach(app, "Transfers")
         failed.tap()
-        wait(app, "transfer.failures", "the files that failed")
+        // The sheet opens at half height; the failures are further down.
+        XCTAssertTrue(app.staticTexts["Status, Finished with problems"].waitForExistence(timeout: 10))
+        app.swipeUp()
+        wait(app, "transfer.failure.0", "the first file that failed")
+        wait(app, "transfer.failure.1", "the second file that failed")
     }
 }

@@ -46,6 +46,9 @@ final class FolderModel {
     /// Why the rows are the cached ones: the store could not be reached.
     private(set) var staleBecause: FerryError?
     private(set) var isFavourite = false
+    /// False when the location takes no writes: what would change it is
+    /// then not offered.
+    private(set) var canWrite = true
 
     /// The paths of the selected rows.
     var selection = Set<String>()
@@ -81,6 +84,7 @@ final class FolderModel {
             try? await core.noteRecent(locationId: ref.locationId, path: ref.path, isFolder: true)
         }
         await readFavourite()
+        canWrite = await core.isWritable(locationId: ref.locationId)
     }
 
     /// Asks the store again, whatever the cache holds: pull to refresh.
@@ -279,9 +283,8 @@ final class FolderModel {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var made: BrowseItem?
         await attempt("Could not make “\(name)”") {
-            let entry = try await self.core.createFile(
-                locationId: self.ref.locationId, path: FileNames.join(self.ref.path, name), content: content)
-            made = LiveBrowse.item(entry, locationId: self.ref.locationId)
+            made = try await self.core.createFile(
+                locationId: self.ref.locationId, folder: self.ref.path, name: name, content: content)
             await self.load(.refresh)
         }
         return made
