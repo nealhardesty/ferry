@@ -24,7 +24,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CATALOG = os.path.join(ROOT, "apple", "Ferry", "Resources", "Localizable.xcstrings")
-DERIVED = os.path.join(ROOT, "apple", "build", "DerivedData")
+DERIVED = os.path.join(os.environ.get("IOS_BUILD_DIR") or os.path.join(ROOT, "apple", "build"), "DerivedData")
 
 
 def fail(message):

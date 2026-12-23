@@ -6,7 +6,10 @@
 APPLE="$ROOT/apple"
 PROJECT="$APPLE/Ferry.xcodeproj"
 SCHEME="Ferry"
-BUILD_DIR="$APPLE/build"
+# IOS_BUILD_DIR moves derived data and test results somewhere else, so two
+# people (or two agents) building this checkout at once do not undo each
+# other's work. The generated project stays where it is.
+BUILD_DIR="${IOS_BUILD_DIR:-$APPLE/build}"
 DERIVED="$BUILD_DIR/DerivedData"
 export APPLE PROJECT SCHEME BUILD_DIR DERIVED
 
