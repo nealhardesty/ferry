@@ -146,6 +146,8 @@ pub(crate) struct Shared {
     /// The loopback player (SPEC §9.5). Listens only while something is
     /// registered.
     pub(crate) player: ferry_serve::LoopbackPlayer,
+    /// The transfer queue and what Browse needs (`ferry-ops`).
+    pub(crate) ops: ferry_ops::Ops,
     pub(crate) start: StartReport,
     /// Cancelled when the core stops; every job's token is its child.
     pub(crate) root: CancellationToken,
@@ -210,7 +212,15 @@ impl Core {
             })
             .await;
             let (db, start) = joined(opened)?;
-            let shared = Arc::new(Shared {
+            // The queue's own files: working copies and thumbnails. They
+            // can be made again, so they live with the caches.
+            let ops_config = ferry_ops::Config::new(Path::new(&config.caches_dir).join("ops"));
+            let shared = Arc::new_cyclic(|weak| Shared {
+                ops: ferry_ops::Ops::new(
+                    db.clone(),
+                    Arc::new(crate::ops::CoreStores(weak.clone())),
+                    ops_config,
+                ),
                 config,
                 services,
                 bus: Bus::new(),
@@ -225,6 +235,7 @@ impl Core {
                 app_locked: AtomicBool::new(false),
             });
             vaults::spawn_idle_watch(&shared, tuning.vault_idle_check)?;
+            crate::ops::start(&shared)?;
             Ok(Arc::new(Self { shared }))
         })
         .await
@@ -315,6 +326,9 @@ impl Core {
             }
             shared.listings.clear();
             shared.player.stop().await;
+            // Jobs stop at their next piece and are left interrupted, to
+            // be resumed (SPEC §9.2).
+            shared.ops.shutdown().await;
             shared.bus.close();
             shared.tasks.close();
             shared.tasks.wait().await;
@@ -375,6 +389,14 @@ impl Core {
             }
         };
         if changed {
+            // Fewer files at once on a network that is paid for by the
+            // byte or shared with a call (SPEC §9.2).
+            self.shared
+                .ops
+                .set_files_at_once(match environment.network {
+                    NetworkKind::Cellular => 2,
+                    _ => 4,
+                });
             self.shared
                 .bus
                 .emit(Event::EnvironmentChanged { environment });

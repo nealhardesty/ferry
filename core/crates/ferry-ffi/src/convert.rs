@@ -25,7 +25,7 @@ pub(crate) fn now_ms() -> i64 {
 /// A storage kind as a boundary kind. The two lists are the same list
 /// (ARCHITECTURE §5.1); a kind added below and not yet here is a bug, and
 /// is reported as one.
-fn kind_of(kind: ferry_store::ErrorKind) -> ErrorKind {
+pub(crate) fn kind_of(kind: ferry_store::ErrorKind) -> ErrorKind {
     use ferry_store::ErrorKind as Store;
     match kind {
         Store::Auth => ErrorKind::Auth,

@@ -62,11 +62,13 @@ pub mod events;
 mod files;
 pub mod job;
 mod locations;
+mod ops;
 mod play;
 mod registry;
 pub mod runtime;
 pub mod services;
 mod settings;
+mod thumbs;
 mod vaults;
 
 pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
@@ -93,9 +95,18 @@ pub use crate::locations::{
     LocationDraft, LocationKind, LocationRecord, LocationUse, ProbeFinding, ProbeLine, ProbeRun,
     ProbeSummary, StorageUsage,
 };
+pub use crate::ops::{
+    BrowseItem, BrowseMode, BrowsePage, BrowseRequest, BrowseSort, BrowseSortKey, ClashChoice,
+    ClashPolicy, ClashQuestion, DifferenceKind, FavouritePlace, FolderViewResolved,
+    FolderViewSettings, IconSize, ItemKind, ItemMark, ItemPlace, QueueSummary, RecentPlace,
+    SearchBatch, SearchHit, SearchRun, SelectionSize, TransferDifference, TransferFailure,
+    TransferKind, TransferPage, TransferPhase, TransferProgress, TransferRecord, TransferReport,
+    TransferState, ViewKind,
+};
 pub use crate::play::PlayableFile;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
+pub use crate::thumbs::{ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest};
 pub use crate::vaults::{
     LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,
     VaultNotice, VaultRecord, VaultSettings, VaultStatus, vault_notices,
@@ -105,6 +116,5 @@ pub use crate::vaults::{
 // so the dependency graph in ARCHITECTURE §4 stays real.
 use ferry_engine as _;
 use ferry_git as _;
-use ferry_ops as _;
 
 uniffi::setup_scaffolding!();

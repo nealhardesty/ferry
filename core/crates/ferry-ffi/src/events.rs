@@ -50,6 +50,9 @@ const BACKLOG: usize = 512;
 /// item failed, conflict raised, transfer progress, connection state
 /// changed, vault locked or unlocked, server request served, settings
 /// changed. Each is added here by the work that brings it.
+// A record cannot be boxed across the boundary, and an event lives only
+// until it is delivered.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum Event {
     /// The app reported a new environment (network, power, free space).
@@ -104,6 +107,58 @@ pub enum Event {
         vault_id: i64,
         /// Why.
         reason: LockReason,
+    },
+    /// A job in the queue changed: queued, started, paused, finished.
+    TransferChanged {
+        /// The job as it is now.
+        transfer: crate::ops::TransferRecord,
+    },
+    /// A running job got further. At most ten a second for each job.
+    TransferProgress {
+        /// How far.
+        progress: crate::ops::TransferProgress,
+    },
+    /// A job could not do one item and went on.
+    TransferItemFailed {
+        /// The job.
+        transfer_id: i64,
+        /// The item and why.
+        failure: crate::ops::TransferFailure,
+    },
+    /// A job is waiting for [`crate::Core::answer_clash`].
+    TransferNeedsAnswer {
+        /// What it asks.
+        question: crate::ops::ClashQuestion,
+    },
+    /// The queue as a whole got further.
+    QueueProgress {
+        /// The queue in one line.
+        summary: crate::ops::QueueSummary,
+    },
+    /// A job changed what is in a folder: list it again.
+    FolderChanged {
+        /// The location.
+        location_id: i64,
+        /// The folder.
+        path: String,
+    },
+    /// The store answered about a folder that was shown from the cache.
+    ListingRefreshed {
+        /// The location.
+        location_id: i64,
+        /// The folder.
+        path: String,
+        /// Whether what is there differs from what was shown.
+        changed: bool,
+    },
+    /// The store could not be asked about a folder shown from the cache.
+    ListingRefreshFailed {
+        /// The location.
+        location_id: i64,
+        /// The folder.
+        path: String,
+        /// Why.
+        error: crate::FerryError,
     },
     /// A file job moved on: a download, an upload, a delete.
     FileProgress {

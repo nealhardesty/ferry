@@ -83,7 +83,14 @@ impl Shared {
     pub(crate) fn after_vault_locked(&self, vault_id: i64) {
         self.listings.clear();
         match self.inside_of(vault_id) {
-            Ok(Some(inside)) => self.stop_playing(inside),
+            Ok(Some(inside)) => {
+                self.stop_playing(inside);
+                // Thumbnails of a vault's files are kept in memory only;
+                // they go with the keys (SPEC §10.5).
+                self.ops
+                    .forget_memory_thumbnails(ferry_db::LocationId(inside));
+                self.forget_transfers_of(inside);
+            }
             Ok(None) => {}
             // The database cannot say which location it was: take every
             // address away sooner than leave one.

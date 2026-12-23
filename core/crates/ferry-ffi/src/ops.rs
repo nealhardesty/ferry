@@ -1,0 +1,1749 @@
+//! The manual half of the core, from `ferry-ops`: the transfer queue and
+//! what Browse needs (ARCHITECTURE §9.2, "Browse" and "Operations";
+//! SPEC §9, SPEC §17).
+//!
+//! `ferry-ops` does the work. This file is the seam: the way it opens a
+//! location's store (through the core's registry, so a vault is a
+//! location here too), its events on the core's one event stream, and
+//! each call as plain records.
+//!
+//! Two sets of file calls exist, on purpose. The ones in `files.rs` act at
+//! once on a path and are what the command-line tool uses. The ones here
+//! go through the queue, which remembers jobs across a restart, runs two
+//! at a time, pauses, resumes and asks about name clashes: they are what
+//! the apps' Browse screens and Transfers sheet use.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Weak};
+
+use ferry_db::{LocationId, TransferId};
+use ferry_ops::{ItemRef, OpsError, OpsEvent, Stores};
+use ferry_store::{CancelToken, RelPath, Store};
+use serde::Serialize;
+use tokio::sync::Mutex;
+
+use crate::core::{Core, Shared};
+use crate::error::{ErrorKind, FerryError};
+use crate::events::Event;
+use crate::runtime;
+
+/// Writes an enum that mirrors one of another crate, variant for variant,
+/// with the conversions both ways.
+macro_rules! mirror {
+    ($(#[$meta:meta])* $name:ident = $from:path { $($(#[$vmeta:meta])* $variant:ident),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
+        #[serde(rename_all = "snake_case")]
+        pub enum $name { $($(#[$vmeta])* $variant),* }
+
+        impl From<$from> for $name {
+            fn from(value: $from) -> Self {
+                use $from as Theirs;
+                match value { $(Theirs::$variant => Self::$variant),* }
+            }
+        }
+
+        impl From<$name> for $from {
+            fn from(value: $name) -> Self {
+                match value { $($name::$variant => Self::$variant),* }
+            }
+        }
+    };
+}
+
+mirror!(
+    /// What a job does.
+    TransferKind = ferry_db::TransferKind {
+        /// Copies a selection.
+        Copy,
+        /// Moves a selection: each file is deleted only after its copy is
+        /// verified (SPEC §9.2).
+        Move,
+        /// Deletes a selection. There is no trash here.
+        Delete,
+        /// Makes a zip of a selection.
+        Compress,
+        /// Extracts a zip, or part of one.
+        Extract,
+        /// Compares two files or folders by content.
+        Verify,
+        /// A download handed to the system (ARCHITECTURE §9.4). Not used
+        /// by the queue yet.
+        Download,
+        /// An upload handed to the system. Not used by the queue yet.
+        Upload,
+    }
+);
+
+mirror!(
+    /// Where a job is in its life.
+    TransferState = ferry_db::TransferState {
+        /// Waiting for its turn.
+        Queued,
+        /// Working.
+        Running,
+        /// Paused by the user.
+        Paused,
+        /// The app ended while it ran. Resume it to carry on.
+        Interrupted,
+        /// Finished.
+        Done,
+        /// Stopped by a failure. `error_code` says which.
+        Failed,
+        /// Cancelled by the user.
+        Cancelled,
+    }
+);
+
+mirror!(
+    /// What a job does when a name is already taken (SPEC §9.1).
+    ClashPolicy = ferry_db::ClashPolicy {
+        /// Stop and ask, with [`Event::TransferNeedsAnswer`].
+        Ask,
+        /// Replace what is there. The old file is gone only once the new
+        /// one is in place.
+        Replace,
+        /// Keep both, the new one under a numbered name.
+        KeepBoth,
+        /// Leave what is there and skip the new one.
+        Skip,
+    }
+);
+
+mirror!(
+    /// An answer to one name clash.
+    ClashChoice = ferry_ops::ClashChoice {
+        /// Replace what is there.
+        Replace,
+        /// Keep both.
+        KeepBoth,
+        /// Skip this one.
+        Skip,
+    }
+);
+
+mirror!(
+    /// What a running job is doing.
+    TransferPhase = ferry_ops::JobPhase {
+        /// Not running.
+        Idle,
+        /// Walking the selection to learn what there is to do.
+        Preparing,
+        /// Copying, deleting or comparing.
+        Working,
+        /// Waiting for an answer to a name clash.
+        Asking,
+    }
+);
+
+mirror!(
+    /// What a folder is sorted by.
+    BrowseSortKey = ferry_db::SortKey {
+        /// By name, numbers in their natural order.
+        Name,
+        /// By modified time.
+        Date,
+        /// By size.
+        Size,
+        /// By kind (the extension), then name.
+        Kind,
+    }
+);
+
+mirror!(
+    /// How a folder is shown (SPEC §17.4).
+    ViewKind = ferry_db::ViewKind {
+        /// Rows.
+        List,
+        /// A grid of icons or thumbnails.
+        Icons,
+        /// An outline that opens in place.
+        Tree,
+        /// One picture at a time.
+        Slideshow,
+    }
+);
+
+mirror!(
+    /// How large the icons are.
+    IconSize = ferry_db::IconSize {
+        /// Small.
+        Small,
+        /// Medium.
+        Medium,
+        /// Large.
+        Large,
+    }
+);
+
+mirror!(
+    /// What an item is.
+    ItemKind = ferry_ops::ItemKind {
+        /// A file.
+        File,
+        /// A folder.
+        Folder,
+        /// A symbolic link. Shown, never followed.
+        Link,
+        /// Anything else.
+        Other,
+    }
+);
+
+mirror!(
+    /// How two things differ, in a verify's report.
+    DifferenceKind = ferry_ops::DifferenceKind {
+        /// Only the first has it.
+        OnlyInFirst,
+        /// Only the second has it.
+        OnlyInSecond,
+        /// A file in one, a folder in the other.
+        KindDiffers,
+        /// The sizes differ.
+        SizeDiffers,
+        /// The same size, different content.
+        ContentDiffers,
+        /// One of the two could not be read, so nothing is known.
+        Unreadable,
+    }
+);
+
+/// The badge on a row inside a sync target (SPEC §17.2). Filled in once
+/// the engine supplies a folder's overlay; `None` everywhere until then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemMark {
+    /// The same on both sides.
+    Synced,
+    /// Changed here, not yet sent.
+    WaitingToUpload,
+    /// Changed there, not yet fetched.
+    WaitingToDownload,
+    /// In conflict.
+    Conflict,
+    /// A placeholder: in the hub, not on this device.
+    NotOnThisDevice,
+    /// Kept on this device and left out of the sync.
+    KeptNotSyncing,
+    /// Skipped by a filter or a rule.
+    Skipped,
+    /// A mark this build does not know.
+    Other,
+}
+
+impl From<ferry_ops::Mark> for ItemMark {
+    fn from(mark: ferry_ops::Mark) -> Self {
+        use ferry_ops::Mark;
+        match mark {
+            Mark::Synced => Self::Synced,
+            Mark::WaitingToUpload => Self::WaitingToUpload,
+            Mark::WaitingToDownload => Self::WaitingToDownload,
+            Mark::Conflict => Self::Conflict,
+            Mark::NotOnThisDevice => Self::NotOnThisDevice,
+            Mark::KeptNotSyncing => Self::KeptNotSyncing,
+            Mark::Skipped => Self::Skipped,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// A file or folder, by where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, uniffi::Record)]
+pub struct ItemPlace {
+    /// The location.
+    pub location_id: i64,
+    /// The path inside it.
+    pub path: String,
+}
+
+impl From<ItemRef> for ItemPlace {
+    fn from(place: ItemRef) -> Self {
+        Self {
+            location_id: place.location.0,
+            path: place.path,
+        }
+    }
+}
+
+impl From<ItemPlace> for ItemRef {
+    fn from(place: ItemPlace) -> Self {
+        Self::new(LocationId(place.location_id), place.path)
+    }
+}
+
+/// One row of a folder as Browse shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct BrowseItem {
+    /// The location.
+    pub location_id: i64,
+    /// The path inside it.
+    pub path: String,
+    /// The name.
+    pub name: String,
+    /// What it is.
+    pub kind: ItemKind,
+    /// The size in bytes. `None` for folders.
+    pub size: Option<u64>,
+    /// Modified, in Unix milliseconds.
+    pub modified_ms: Option<i64>,
+    /// A tag that changes when the content does.
+    pub version: Option<String>,
+    /// An identity that survives renames.
+    pub store_id: Option<String>,
+    /// Hidden: marked so by the store, or a dot-file.
+    pub hidden: bool,
+    /// Read-only.
+    pub read_only: bool,
+    /// The extension, lower case, without the dot. Empty for folders.
+    pub extension: String,
+    /// The sync badge, inside a sync target.
+    pub mark: Option<ItemMark>,
+    /// For a placeholder: where opening it reads from.
+    pub source: Option<ItemPlace>,
+}
+
+impl From<ferry_ops::Item> for BrowseItem {
+    fn from(item: ferry_ops::Item) -> Self {
+        Self {
+            location_id: item.location.0,
+            path: item.path,
+            name: item.name,
+            kind: item.kind.into(),
+            size: item.size,
+            modified_ms: item.modified,
+            version: item.version,
+            store_id: item.store_id,
+            hidden: item.hidden,
+            read_only: item.read_only,
+            extension: item.extension,
+            mark: item.mark.map(Into::into),
+            source: item.source.map(Into::into),
+        }
+    }
+}
+
+/// An order for a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct BrowseSort {
+    /// What to sort by.
+    pub key: BrowseSortKey,
+    /// Largest, newest or last first.
+    pub descending: bool,
+    /// Folders before files.
+    pub folders_first: bool,
+}
+
+impl From<ferry_ops::SortSpec> for BrowseSort {
+    fn from(sort: ferry_ops::SortSpec) -> Self {
+        Self {
+            key: sort.key.into(),
+            descending: sort.descending,
+            folders_first: sort.folders_first,
+        }
+    }
+}
+
+impl From<BrowseSort> for ferry_ops::SortSpec {
+    fn from(sort: BrowseSort) -> Self {
+        Self {
+            key: sort.key.into(),
+            descending: sort.descending,
+            folders_first: sort.folders_first,
+        }
+    }
+}
+
+/// Where a listing may come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowseMode {
+    /// From the cache at once when the folder is cached, and checked
+    /// against the store in the background:
+    /// [`Event::ListingRefreshed`] says when to ask again.
+    #[default]
+    CacheThenRefresh,
+    /// From the store, now. Pull-to-refresh.
+    Refresh,
+    /// From the cache or not at all. For a store that cannot be reached.
+    CacheOnly,
+}
+
+/// How to list a folder for Browse.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseRequest {
+    /// The location.
+    pub location_id: i64,
+    /// The folder. Empty for the root.
+    pub path: String,
+    /// An order for this request. `None`: the one the folder remembers.
+    #[uniffi(default = None)]
+    pub sort: Option<BrowseSort>,
+    /// Hidden files in or out. `None`: as the location remembers.
+    #[uniffi(default = None)]
+    pub show_hidden: Option<bool>,
+    /// Cache or store.
+    pub mode: BrowseMode,
+    /// The first row wanted.
+    #[uniffi(default = 0)]
+    pub offset: u32,
+    /// The most rows wanted.
+    #[uniffi(default = 200)]
+    pub limit: u32,
+}
+
+/// The view a folder resolves to: its own settings over the defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct FolderViewResolved {
+    /// List, icons, tree or slideshow.
+    pub view: ViewKind,
+    /// The order.
+    pub sort: BrowseSort,
+    /// The icon size.
+    pub icon_size: IconSize,
+    /// Whether hidden files show.
+    pub show_hidden: bool,
+}
+
+impl From<ferry_ops::ResolvedView> for FolderViewResolved {
+    fn from(view: ferry_ops::ResolvedView) -> Self {
+        Self {
+            view: view.view.into(),
+            sort: view.sort.into(),
+            icon_size: view.icon_size.into(),
+            show_hidden: view.show_hidden,
+        }
+    }
+}
+
+/// What one folder remembers about how it is shown. `None` in a field
+/// means "as the default says" (SPEC §17.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, uniffi::Record)]
+pub struct FolderViewSettings {
+    /// List, icons, tree or slideshow.
+    pub view: Option<ViewKind>,
+    /// What to sort by.
+    pub sort_key: Option<BrowseSortKey>,
+    /// Largest, newest or last first.
+    pub sort_descending: Option<bool>,
+    /// Folders before files.
+    pub folders_first: Option<bool>,
+    /// The icon size.
+    pub icon_size: Option<IconSize>,
+    /// Whether hidden files show.
+    pub show_hidden: Option<bool>,
+}
+
+/// One page of a folder, for Browse.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct BrowsePage {
+    /// The location.
+    pub location_id: i64,
+    /// The folder.
+    pub path: String,
+    /// The rows of this page.
+    pub items: Vec<BrowseItem>,
+    /// How many rows the folder has, hidden ones left out if they are.
+    pub total: u32,
+    /// The first row of this page.
+    pub offset: u32,
+    /// The `offset` of the next page. `None` on the last.
+    pub next_offset: Option<u32>,
+    /// How many rows are hidden and were left out.
+    pub hidden_count: u32,
+    /// When the folder was listed from the store, in Unix milliseconds.
+    pub listed_ms: i64,
+    /// This came from the cache.
+    pub from_cache: bool,
+    /// The store is being asked now; [`Event::ListingRefreshed`] follows.
+    pub refreshing: bool,
+    /// Why the last check against the store failed, when it did. The rows
+    /// are still the cached ones.
+    pub refresh_error: Option<FerryError>,
+    /// How the folder is shown.
+    pub view: FolderViewResolved,
+}
+
+/// A place opened lately.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct RecentPlace {
+    /// The location.
+    pub location_id: i64,
+    /// The path.
+    pub path: String,
+    /// Whether it is a folder.
+    pub is_folder: bool,
+    /// When it was opened, in Unix milliseconds.
+    pub opened_ms: i64,
+}
+
+/// A favourite, in the sidebar's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct FavouritePlace {
+    /// Names it to `remove` and `reorder`.
+    pub id: i64,
+    /// The location.
+    pub location_id: i64,
+    /// The path.
+    pub path: String,
+    /// Whether it is a folder.
+    pub is_folder: bool,
+    /// Its name as shown.
+    pub name: String,
+}
+
+/// What is below a selection: the count a delete confirmation states.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct SelectionSize {
+    /// Files.
+    pub files: u64,
+    /// Folders.
+    pub folders: u64,
+    /// Bytes.
+    pub bytes: u64,
+}
+
+/// A question a job is waiting on: this name is taken.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ClashQuestion {
+    /// The job that asks.
+    pub transfer_id: i64,
+    /// What is arriving.
+    pub incoming: BrowseItem,
+    /// What is already there.
+    pub existing: BrowseItem,
+}
+
+impl From<ferry_ops::ClashQuestion> for ClashQuestion {
+    fn from(question: ferry_ops::ClashQuestion) -> Self {
+        Self {
+            transfer_id: question.job.0,
+            incoming: question.incoming.into(),
+            existing: question.existing.into(),
+        }
+    }
+}
+
+/// One job in the queue (SPEC §9.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct TransferRecord {
+    /// Its number.
+    pub id: i64,
+    /// What it does.
+    pub kind: TransferKind,
+    /// Where it is in its life.
+    pub state: TransferState,
+    /// What it is doing, while running.
+    pub phase: TransferPhase,
+    /// Where it reads from.
+    pub source_location_id: Option<i64>,
+    /// What was selected.
+    pub source_paths: Vec<String>,
+    /// Where it writes to.
+    pub dest_location_id: Option<i64>,
+    /// The folder, or the file, it writes to.
+    pub dest_path: Option<String>,
+    /// What it does when a name is taken.
+    pub clash: ClashPolicy,
+    /// Bytes moved.
+    pub bytes_done: u64,
+    /// Bytes to move, once known.
+    pub bytes_total: Option<u64>,
+    /// Files finished.
+    pub files_done: u64,
+    /// Files to do, once known.
+    pub files_total: Option<u64>,
+    /// The file being worked on.
+    pub current: Option<String>,
+    /// The clash it is waiting on, in the `Asking` phase.
+    pub question: Option<ClashQuestion>,
+    /// Why it failed: a stable code.
+    pub error_code: Option<String>,
+    /// The path it failed at.
+    pub error_path: Option<String>,
+    /// When it was queued, in Unix milliseconds.
+    pub created_ms: i64,
+    /// When it first ran.
+    pub started_ms: Option<i64>,
+    /// When it finished.
+    pub finished_ms: Option<i64>,
+    /// Whether [`Core::resume_transfer`] would carry it on.
+    pub can_resume: bool,
+}
+
+impl From<ferry_ops::Job> for TransferRecord {
+    fn from(job: ferry_ops::Job) -> Self {
+        Self {
+            can_resume: job.can_resume(),
+            id: job.id.0,
+            kind: job.kind.into(),
+            state: job.state.into(),
+            phase: job.phase.into(),
+            source_location_id: job.source.map(|id| id.0),
+            source_paths: job.source_paths,
+            dest_location_id: job.dest.map(|id| id.0),
+            dest_path: job.dest_path,
+            clash: job.clash.into(),
+            bytes_done: job.bytes_done,
+            bytes_total: job.bytes_total,
+            files_done: job.files_done,
+            files_total: job.files_total,
+            current: job.current,
+            question: job.question.map(Into::into),
+            error_code: job.error_code,
+            error_path: job.error_path,
+            created_ms: job.created_at,
+            started_ms: job.started_at,
+            finished_ms: job.finished_at,
+        }
+    }
+}
+
+/// How far one job has got. Carried by [`Event::TransferProgress`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct TransferProgress {
+    /// The job.
+    pub transfer_id: i64,
+    /// What it is doing.
+    pub phase: TransferPhase,
+    /// Bytes moved.
+    pub bytes_done: u64,
+    /// Bytes to move, once known.
+    pub bytes_total: Option<u64>,
+    /// Files finished.
+    pub files_done: u64,
+    /// Files to do, once known.
+    pub files_total: Option<u64>,
+    /// The file being worked on.
+    pub current: Option<String>,
+}
+
+/// The whole queue in one line, for the Transfers button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct QueueSummary {
+    /// Jobs running.
+    pub running: u32,
+    /// Jobs waiting for their turn.
+    pub queued: u32,
+    /// Jobs paused, interrupted or waiting for an answer.
+    pub held: u32,
+    /// Bytes moved by the jobs that are not finished.
+    pub bytes_done: u64,
+    /// Bytes they will move, when every one knows.
+    pub bytes_total: Option<u64>,
+    /// Files finished.
+    pub files_done: u64,
+    /// Files to do, when every one knows.
+    pub files_total: Option<u64>,
+}
+
+impl From<ferry_ops::QueueSummary> for QueueSummary {
+    fn from(summary: ferry_ops::QueueSummary) -> Self {
+        Self {
+            running: summary.running,
+            queued: summary.queued,
+            held: summary.held,
+            bytes_done: summary.bytes_done,
+            bytes_total: summary.bytes_total,
+            files_done: summary.files_done,
+            files_total: summary.files_total,
+        }
+    }
+}
+
+/// One item a job could not do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct TransferFailure {
+    /// The item.
+    pub path: String,
+    /// Why.
+    pub error: FerryError,
+}
+
+/// One difference a verify found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct TransferDifference {
+    /// The path, relative to the two things compared.
+    pub path: String,
+    /// How they differ.
+    pub kind: DifferenceKind,
+}
+
+/// What a job did, item by item. Kept in memory for the last fifty jobs:
+/// after a restart a job still shows its first error and its counts, not
+/// this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct TransferReport {
+    /// Items done.
+    pub handled: u64,
+    /// Items skipped.
+    pub skipped: u64,
+    /// How many failed. The list below holds the first of them.
+    pub failure_count: u64,
+    /// The failures.
+    pub failures: Vec<TransferFailure>,
+    /// How many differences a verify found.
+    pub difference_count: u64,
+    /// The differences.
+    pub differences: Vec<TransferDifference>,
+    /// How many items a verify found the same.
+    pub same: u64,
+    /// What the job made: the zip, the extracted folder, the duplicate.
+    pub created: Option<ItemPlace>,
+}
+
+/// One page of the queue, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct TransferPage {
+    /// The jobs.
+    pub transfers: Vec<TransferRecord>,
+    /// Pass as `after` for the next page. `None` on the last.
+    pub next: Option<i64>,
+}
+
+/// A hit of a search.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct SearchHit {
+    /// What was found.
+    pub item: BrowseItem,
+    /// Found in the cache, not yet confirmed against the store. A hit
+    /// that turns out stale is named in a later batch's `retracted`.
+    pub from_cache: bool,
+}
+
+/// What a search found since the last batch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct SearchBatch {
+    /// New hits.
+    pub hits: Vec<SearchHit>,
+    /// Paths of earlier hits that are no longer there: take them out.
+    pub retracted: Vec<String>,
+    /// The search has finished.
+    pub done: bool,
+    /// A folder that could not be searched, when there was one.
+    pub error: Option<FerryError>,
+}
+
+/// A search in progress (SPEC §17.3). Ask for batches until one says
+/// `done`; cancel it, or drop it, to stop.
+#[derive(uniffi::Object)]
+pub struct SearchRun {
+    /// `None` once the search was cancelled: dropping the stream is what
+    /// stops the walk.
+    stream: Mutex<Option<ferry_ops::SearchStream>>,
+    cancelled: tokio_util::sync::CancellationToken,
+}
+
+impl std::fmt::Debug for SearchRun {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SearchRun")
+    }
+}
+
+#[uniffi::export]
+impl SearchRun {
+    /// The next batch of hits, as soon as there is one. `None` once the
+    /// search is over.
+    pub async fn next_batch(self: Arc<Self>) -> Option<SearchBatch> {
+        let run = Arc::clone(&self);
+        let batch = runtime::run(async move {
+            let mut stream = run.stream.lock().await;
+            let next = match stream.as_mut() {
+                None => None,
+                Some(search) => tokio::select! {
+                    () = run.cancelled.cancelled() => None,
+                    batch = search.next_batch() => batch,
+                },
+            };
+            if next.is_none() {
+                *stream = None;
+            }
+            Ok(next)
+        })
+        .await
+        .ok()
+        .flatten()?;
+        Some(SearchBatch {
+            hits: batch
+                .hits
+                .into_iter()
+                .map(|hit| SearchHit {
+                    item: hit.item.into(),
+                    from_cache: hit.from_cache,
+                })
+                .collect(),
+            retracted: batch.retracted,
+            done: batch.done,
+            error: batch.error.map(Into::into),
+        })
+    }
+
+    /// Stops the search. The batch being waited for ends it.
+    pub fn cancel(&self) {
+        self.cancelled.cancel();
+    }
+}
+
+impl From<OpsError> for FerryError {
+    /// The codes are the store's (`store.conflict.already_exists`): most
+    /// of these errors are a store's, passed through, and the ones the
+    /// queue makes itself use the same form.
+    fn from(error: OpsError) -> Self {
+        let kind = crate::convert::kind_of(error.kind);
+        let mut out = FerryError::new(kind, &format!("store.{}", error.code))
+            .with_retryable(error.retryable)
+            .with_message(error.message);
+        if let Some(path) = error.path {
+            out = out.with_path(path);
+        }
+        out
+    }
+}
+
+/// How `ferry-ops` opens a location: through the core's registry, with
+/// its layers, its cached connection and, for a vault, its keys.
+pub(crate) struct CoreStores(pub(crate) Weak<Shared>);
+
+#[ferry_store::async_trait]
+impl Stores for CoreStores {
+    async fn store(&self, location: LocationId) -> ferry_store::Result<Arc<dyn Store>> {
+        let Some(shared) = self.0.upgrade() else {
+            return Err(ferry_store::Error::new(
+                ferry_store::ErrorKind::Cancelled,
+                "the core has stopped",
+            ));
+        };
+        shared.store(location.0).await.map_err(|error| {
+            // The queue speaks the store's errors. The kind survives; a
+            // locked vault stays `Locked`, which the queue treats as
+            // waiting, not failed.
+            let detail = error.detail();
+            ferry_store::Error::new(
+                store_kind(error.kind()),
+                detail.message.unwrap_or(detail.code),
+            )
+        })
+    }
+
+    /// A device folder's files are real files: they open in place.
+    fn local_path(&self, location: LocationId, path: &RelPath) -> Option<PathBuf> {
+        let shared = self.0.upgrade()?;
+        let found = shared.db.location(location).ok()?;
+        (found.kind == ferry_db::LocationKind::Device)
+            .then(|| PathBuf::from(&found.root_path).join(path.as_str()))
+    }
+}
+
+pub(crate) const fn store_kind(kind: ErrorKind) -> ferry_store::ErrorKind {
+    use ferry_store::ErrorKind as Store;
+    match kind {
+        ErrorKind::Auth => Store::Auth,
+        ErrorKind::Unreachable => Store::Unreachable,
+        ErrorKind::NotFound => Store::NotFound,
+        ErrorKind::Permission => Store::Permission,
+        ErrorKind::Conflict => Store::Conflict,
+        ErrorKind::Unsupported => Store::Unsupported,
+        ErrorKind::Corrupt => Store::Corrupt,
+        ErrorKind::Quota => Store::Quota,
+        ErrorKind::Locked => Store::Locked,
+        ErrorKind::Cancelled => Store::Cancelled,
+        ErrorKind::Internal => Store::Internal,
+    }
+}
+
+/// Starts the queue and puts its events on the core's stream.
+pub(crate) fn start(shared: &Arc<Shared>) -> Result<(), FerryError> {
+    let mut events = shared.ops.subscribe();
+    shared.ops.start()?;
+    let core = Arc::downgrade(shared);
+    let stop = shared.root.clone();
+    shared.tasks.spawn(async move {
+        loop {
+            let event = tokio::select! {
+                () = stop.cancelled() => return,
+                event = events.next() => event,
+            };
+            let (Some(event), Some(core)) = (event, core.upgrade()) else {
+                return;
+            };
+            if let Some(event) = translate(event) {
+                core.bus.emit(event);
+            }
+        }
+    });
+    Ok(())
+}
+
+fn translate(event: OpsEvent) -> Option<Event> {
+    Some(match event {
+        OpsEvent::JobChanged(job) => Event::TransferChanged {
+            transfer: job.into(),
+        },
+        OpsEvent::JobProgress(progress) => Event::TransferProgress {
+            progress: TransferProgress {
+                transfer_id: progress.job.0,
+                phase: progress.phase.into(),
+                bytes_done: progress.bytes_done,
+                bytes_total: progress.bytes_total,
+                files_done: progress.files_done,
+                files_total: progress.files_total,
+                current: progress.current,
+            },
+        },
+        OpsEvent::JobItemFailed { job, failure } => Event::TransferItemFailed {
+            transfer_id: job.0,
+            failure: TransferFailure {
+                path: failure.path,
+                error: failure.error.into(),
+            },
+        },
+        OpsEvent::JobNeedsAnswer(question) => Event::TransferNeedsAnswer {
+            question: question.into(),
+        },
+        OpsEvent::QueueProgress(summary) => Event::QueueProgress {
+            summary: summary.into(),
+        },
+        OpsEvent::FolderChanged { location, path } => Event::FolderChanged {
+            location_id: location.0,
+            path,
+        },
+        OpsEvent::ListingRefreshed {
+            location,
+            path,
+            changed,
+        } => Event::ListingRefreshed {
+            location_id: location.0,
+            path,
+            changed,
+        },
+        OpsEvent::ListingRefreshFailed {
+            location,
+            path,
+            error,
+        } => Event::ListingRefreshFailed {
+            location_id: location.0,
+            path,
+            error: error.into(),
+        },
+        OpsEvent::Lagged { missed } => Event::Missed { count: missed },
+        // Opening to a working copy is not exported yet.
+        _ => return None,
+    })
+}
+
+impl Shared {
+    /// Whether a location is the inside of a vault. Nothing that names
+    /// what is in one may be written down (SPEC §10.5), and `ferry-ops`
+    /// keeps listings in the database, so Browse goes round it there.
+    fn is_inside_vault(&self, location_id: i64) -> Result<bool, FerryError> {
+        Ok(self.db.location(LocationId(location_id))?.kind == ferry_db::LocationKind::Vault)
+    }
+
+    /// A page of a folder inside a vault, from memory and the store only.
+    async fn browse_vault(&self, request: BrowseRequest) -> Result<BrowsePage, FerryError> {
+        let location = LocationId(request.location_id);
+        let fresh = request.mode == BrowseMode::Refresh && request.offset == 0;
+        let entries = self
+            .entries_in_memory(request.location_id, &request.path, fresh)
+            .await?;
+        // One view for the whole vault: a folder's own would put its
+        // name in the database.
+        let mut view = self.ops.view(location, "")?;
+        if let Some(sort) = request.sort {
+            view.sort = sort.into();
+        }
+        if let Some(show) = request.show_hidden {
+            view.show_hidden = show;
+        }
+        let mut hidden_count = 0_u32;
+        let mut items: Vec<BrowseItem> = Vec::with_capacity(entries.len());
+        for entry in entries.iter() {
+            if ferry_ops::names::is_temporary(&entry.name) {
+                continue;
+            }
+            if entry.hidden && !view.show_hidden {
+                hidden_count += 1;
+                continue;
+            }
+            let folder = entry.kind == crate::files::EntryKind::Folder;
+            items.push(BrowseItem {
+                location_id: request.location_id,
+                path: entry.path.clone(),
+                name: entry.name.clone(),
+                kind: match entry.kind {
+                    crate::files::EntryKind::File => ItemKind::File,
+                    crate::files::EntryKind::Folder => ItemKind::Folder,
+                    crate::files::EntryKind::Link => ItemKind::Link,
+                    crate::files::EntryKind::Other => ItemKind::Other,
+                },
+                size: entry.size,
+                modified_ms: entry.modified_ms,
+                version: entry.version.clone(),
+                store_id: entry.store_id.clone(),
+                hidden: entry.hidden,
+                read_only: entry.read_only,
+                extension: if folder {
+                    String::new()
+                } else {
+                    ferry_ops::names::extension(&entry.name)
+                },
+                mark: None,
+                source: None,
+            });
+        }
+        sort_rows(&mut items, view.sort);
+        let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
+        let offset = request.offset.min(total);
+        let page: Vec<BrowseItem> = items
+            .into_iter()
+            .skip(offset as usize)
+            .take(clamp(request.limit) as usize)
+            .collect();
+        let end = offset + u32::try_from(page.len()).unwrap_or(0);
+        Ok(BrowsePage {
+            location_id: request.location_id,
+            path: request.path,
+            items: page,
+            total,
+            offset,
+            next_offset: (end < total).then_some(end),
+            hidden_count,
+            listed_ms: crate::convert::now_ms(),
+            from_cache: false,
+            refreshing: false,
+            refresh_error: None,
+            view: view.into(),
+        })
+    }
+
+    /// Takes the finished jobs that touched a location off the list: the
+    /// queue's rows name the files they moved, and a vault's names are
+    /// not to outlive its unlocking more than they must.
+    pub(crate) fn forget_transfers_of(&self, location_id: i64) {
+        let mut after = None;
+        loop {
+            let Ok(page) = self.ops.jobs(ferry_db::PageRequest { after, limit: 200 }) else {
+                return;
+            };
+            for job in &page.items {
+                let touches = job.source.is_some_and(|id| id.0 == location_id)
+                    || job.dest.is_some_and(|id| id.0 == location_id);
+                if touches && job.state.is_finished() {
+                    let _ = self.ops.remove_job(job.id);
+                }
+            }
+            match page.next {
+                Some(next) => after = Some(next),
+                None => return,
+            }
+        }
+    }
+}
+
+/// The order Browse shows a folder in: `ferry-ops`'s, for the rows that
+/// never go through it.
+fn sort_rows(items: &mut [BrowseItem], sort: ferry_ops::SortSpec) {
+    use std::cmp::Ordering;
+    fn known_first<T: Ord>(a: Option<T>, b: Option<T>, descending: bool) -> Ordering {
+        match (a, b) {
+            (Some(a), Some(b)) if descending => b.cmp(&a),
+            (Some(a), Some(b)) => a.cmp(&b),
+            // What is not known stays last in both directions.
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => Ordering::Equal,
+        }
+    }
+    items.sort_by_cached_key(|item| crate::files::natural_key(&item.name));
+    // Stable: equal rows keep the order by name from above.
+    items.sort_by(|a, b| {
+        let folders = if sort.folders_first {
+            (b.kind == ItemKind::Folder).cmp(&(a.kind == ItemKind::Folder))
+        } else {
+            Ordering::Equal
+        };
+        folders.then_with(|| match sort.key {
+            ferry_db::SortKey::Name if sort.descending => {
+                crate::files::natural_key(&b.name).cmp(&crate::files::natural_key(&a.name))
+            }
+            ferry_db::SortKey::Name => Ordering::Equal,
+            ferry_db::SortKey::Date => known_first(a.modified_ms, b.modified_ms, sort.descending),
+            ferry_db::SortKey::Size => known_first(a.size, b.size, sort.descending),
+            ferry_db::SortKey::Kind if sort.descending => b.extension.cmp(&a.extension),
+            ferry_db::SortKey::Kind => a.extension.cmp(&b.extension),
+        })
+    });
+}
+
+/// `Unsupported`: a thing that would write a vault's names down.
+fn not_in_a_vault(what: &str) -> FerryError {
+    FerryError::new(ErrorKind::Unsupported, "browse.vault.not-kept").with_message(format!(
+        "{what} would write the name of something inside a vault to this device, so it is not done"
+    ))
+}
+
+fn place(place: Option<ItemPlace>) -> Option<ItemRef> {
+    place.map(Into::into)
+}
+
+fn clamp(limit: u32) -> u32 {
+    limit.clamp(1, 1000)
+}
+
+#[uniffi::export]
+impl Core {
+    // ------------------------------------------------------------ Browse
+
+    /// One page of a folder for Browse: sorted the way the folder
+    /// remembers, from the cache when it is cached, and checked against
+    /// the store in the background (SPEC §17.4). Temporary files of
+    /// unfinished transfers are left out.
+    ///
+    /// Inside a vault nothing is cached on disk: the rows come from the
+    /// store, or from memory for a minute, and one view serves the whole
+    /// vault (SPEC §10.5).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Locked` inside a locked vault; the store's own.
+    pub async fn browse(&self, request: BrowseRequest) -> Result<BrowsePage, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            if shared.is_inside_vault(request.location_id)? {
+                return shared.browse_vault(request).await;
+            }
+            let mut ask =
+                ferry_ops::ListRequest::new(LocationId(request.location_id), request.path)
+                    .page(request.offset, clamp(request.limit))
+                    .mode(match request.mode {
+                        BrowseMode::CacheThenRefresh => ferry_ops::ListMode::CacheThenRefresh,
+                        BrowseMode::Refresh => ferry_ops::ListMode::Refresh,
+                        BrowseMode::CacheOnly => ferry_ops::ListMode::CacheOnly,
+                    });
+            if let Some(sort) = request.sort {
+                ask = ask.sorted(sort.into());
+            }
+            if let Some(show) = request.show_hidden {
+                ask = ask.hidden(show);
+            }
+            let listing = shared.ops.list(ask).await?;
+            Ok(BrowsePage {
+                location_id: listing.location.0,
+                path: listing.path,
+                items: listing.items.into_iter().map(Into::into).collect(),
+                total: listing.total,
+                offset: listing.offset,
+                next_offset: listing.next_offset,
+                hidden_count: listing.hidden_count,
+                listed_ms: listing.listed_at,
+                from_cache: listing.from_cache,
+                refreshing: listing.refreshing,
+                refresh_error: listing.refresh_error.map(Into::into),
+                view: listing.view.into(),
+            })
+        })
+        .await
+    }
+
+    /// What one folder remembers about how it is shown.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a location that is not there.
+    pub async fn folder_view(
+        &self,
+        location_id: i64,
+        path: String,
+    ) -> Result<FolderViewSettings, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let ops = &shared.ops;
+            // A vault has one view for all its folders.
+            let path = if shared.is_inside_vault(location_id)? {
+                String::new()
+            } else {
+                path
+            };
+            let view = ops.folder_view(LocationId(location_id), &path)?;
+            Ok(FolderViewSettings {
+                view: view.view.map(Into::into),
+                sort_key: view.sort_key.map(Into::into),
+                sort_descending: view.sort_descending,
+                folders_first: view.folders_first,
+                icon_size: view.icon_size.map(Into::into),
+                show_hidden: view.show_hidden,
+            })
+        })
+        .await
+    }
+
+    /// Changes what one folder remembers about how it is shown.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a location that is not there.
+    pub async fn set_folder_view(
+        &self,
+        location_id: i64,
+        path: String,
+        settings: FolderViewSettings,
+    ) -> Result<(), FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let ops = &shared.ops;
+            let path = if shared.is_inside_vault(location_id)? {
+                String::new()
+            } else {
+                path
+            };
+            let mut view = ops.folder_view(LocationId(location_id), &path)?;
+            view.view = settings.view.map(Into::into);
+            view.sort_key = settings.sort_key.map(Into::into);
+            view.sort_descending = settings.sort_descending;
+            view.folders_first = settings.folders_first;
+            view.icon_size = settings.icon_size.map(Into::into);
+            view.show_hidden = settings.show_hidden;
+            Ok(ops.set_folder_view(LocationId(location_id), &path, &view)?)
+        })
+        .await
+    }
+
+    /// Shows or hides hidden files in a whole location.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a location that is not there.
+    pub async fn set_show_hidden(&self, location_id: i64, show: bool) -> Result<(), FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.set_show_hidden(LocationId(location_id), show)?) }).await
+    }
+
+    /// Notes that a file or folder was opened, for Recents.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a location that is not there.
+    pub async fn note_recent(
+        &self,
+        location_id: i64,
+        path: String,
+        is_folder: bool,
+    ) -> Result<(), FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move {
+            ops.note_recent(LocationId(location_id), &path, is_folder)?;
+            Ok(())
+        })
+        .await
+    }
+
+    /// What was opened lately, newest first. `folders`: only folders,
+    /// only files, or `None` for both. Places inside a vault are never
+    /// recorded (SPEC §10.5).
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn recents(
+        &self,
+        folders: Option<bool>,
+        limit: u32,
+    ) -> Result<Vec<RecentPlace>, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move {
+            Ok(ops
+                .recents(folders, clamp(limit))?
+                .into_iter()
+                .map(|recent| RecentPlace {
+                    location_id: recent.location_id.0,
+                    path: recent.path,
+                    is_folder: recent.kind == ferry_db::EntryKind::Folder,
+                    opened_ms: recent.opened_at,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// Takes one place out of Recents.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub async fn remove_recent(&self, location_id: i64, path: String) -> Result<bool, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.remove_recent(LocationId(location_id), &path)?) }).await
+    }
+
+    /// Empties Recents.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub async fn clear_recents(&self) -> Result<(), FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.clear_recents()?) }).await
+    }
+
+    /// The favourites, in the sidebar's order.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn favourites(&self) -> Result<Vec<FavouritePlace>, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.favourites()?.into_iter().map(favourite).collect()) })
+            .await
+    }
+
+    /// Adds a file or folder to the favourites. Inside a vault only the
+    /// vault's root can be one: anything else would write a name from
+    /// inside it to the database (SPEC §10.5).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when it is not there; `Unsupported`, code
+    /// `browse.vault.not-kept`, inside a vault.
+    pub async fn add_favourite(
+        &self,
+        location_id: i64,
+        path: String,
+    ) -> Result<FavouritePlace, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            if !path.is_empty() && shared.is_inside_vault(location_id)? {
+                return Err(not_in_a_vault("A favourite"));
+            }
+            let ops = &shared.ops;
+            Ok(favourite(
+                ops.add_favourite(LocationId(location_id), &path).await?,
+            ))
+        })
+        .await
+    }
+
+    /// Takes a place out of the favourites. `false` when it was not one.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub async fn remove_favourite(
+        &self,
+        location_id: i64,
+        path: String,
+    ) -> Result<bool, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.remove_favourite(LocationId(location_id), &path)?) }).await
+    }
+
+    /// Puts the favourites in a new order: every favourite's `id`, in
+    /// the order wanted.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub async fn reorder_favourites(&self, order: Vec<i64>) -> Result<(), FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.reorder_favourites(&order)?) }).await
+    }
+
+    /// Searches a folder and everything below it by name (SPEC §17.3).
+    /// Cached folders answer first; the store is walked behind them.
+    ///
+    /// # Errors
+    ///
+    /// `Internal`, code `core.stopped`.
+    pub fn search(
+        &self,
+        location_id: i64,
+        path: String,
+        query: String,
+        include_hidden: bool,
+    ) -> Result<Arc<SearchRun>, FerryError> {
+        self.shared.ensure_running()?;
+        let mut request = ferry_ops::SearchRequest::new(LocationId(location_id), path, query);
+        request.include_hidden = include_hidden;
+        let _inside = runtime::handle()?.enter();
+        let stream = self.shared.ops.search(request);
+        Ok(Arc::new(SearchRun {
+            stream: Mutex::new(Some(stream)),
+            cancelled: self.shared.root.child_token(),
+        }))
+    }
+
+    /// Counts what is below a selection. A delete confirmation states
+    /// this (SPEC §9.1).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; the store's own.
+    pub async fn measure(
+        &self,
+        location_id: i64,
+        paths: Vec<String>,
+    ) -> Result<SelectionSize, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let token = CancelToken::new();
+            let measured = tokio::select! {
+                () = shared.root.cancelled() => return Err(FerryError::cancelled()),
+                measured = shared.ops.measure(LocationId(location_id), &paths, &token) => measured?,
+            };
+            Ok(SelectionSize {
+                files: measured.files,
+                folders: measured.folders,
+                bytes: measured.bytes,
+            })
+        })
+        .await
+    }
+
+    /// The SHA-256 of a file, in hexadecimal, for Get Info (SPEC §17.1).
+    /// The store's own hash when it has one; otherwise the file is read.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; the store's own.
+    pub async fn checksum(&self, location_id: i64, path: String) -> Result<String, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let token = CancelToken::new();
+            tokio::select! {
+                () = shared.root.cancelled() => Err(FerryError::cancelled()),
+                sum = shared.ops.checksum(LocationId(location_id), &path, &token) => Ok(sum?),
+            }
+        })
+        .await
+    }
+
+    // -------------------------------------------------------- Operations
+
+    /// Queues a copy of a selection into a folder, in this location or
+    /// another (SPEC §9.1). Returns at once; the job reports through
+    /// [`Event::TransferChanged`] and [`Event::TransferProgress`].
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a location that is not there; `Unsupported` for an
+    /// empty selection.
+    pub fn queue_copy(
+        &self,
+        source_location_id: i64,
+        paths: Vec<String>,
+        dest_location_id: i64,
+        dest_folder: String,
+        clash: ClashPolicy,
+    ) -> Result<TransferRecord, FerryError> {
+        self.shared.ensure_running()?;
+        let _inside = runtime::handle()?.enter();
+        Ok(self
+            .shared
+            .ops
+            .copy(
+                LocationId(source_location_id),
+                paths,
+                LocationId(dest_location_id),
+                &dest_folder,
+                clash.into(),
+            )?
+            .into())
+    }
+
+    /// Queues a move. Each source file is deleted only after its copy is
+    /// verified; inside one store that can rename, it is a rename.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::queue_copy`].
+    pub fn queue_move(
+        &self,
+        source_location_id: i64,
+        paths: Vec<String>,
+        dest_location_id: i64,
+        dest_folder: String,
+        clash: ClashPolicy,
+    ) -> Result<TransferRecord, FerryError> {
+        self.shared.ensure_running()?;
+        let _inside = runtime::handle()?.enter();
+        Ok(self
+            .shared
+            .ops
+            .move_items(
+                LocationId(source_location_id),
+                paths,
+                LocationId(dest_location_id),
+                &dest_folder,
+                clash.into(),
+            )?
+            .into())
+    }
+
+    /// Queues a delete. **Permanent**: confirm first, stating
+    /// [`Core::measure`]'s count.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::queue_copy`].
+    pub fn queue_delete(
+        &self,
+        location_id: i64,
+        paths: Vec<String>,
+    ) -> Result<TransferRecord, FerryError> {
+        self.shared.ensure_running()?;
+        let _inside = runtime::handle()?.enter();
+        Ok(self
+            .shared
+            .ops
+            .delete(LocationId(location_id), paths)?
+            .into())
+    }
+
+    /// Queues a copy of one item beside itself, under a numbered name.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::queue_copy`].
+    pub fn queue_duplicate(
+        &self,
+        location_id: i64,
+        path: String,
+    ) -> Result<TransferRecord, FerryError> {
+        self.shared.ensure_running()?;
+        let _inside = runtime::handle()?.enter();
+        Ok(self
+            .shared
+            .ops
+            .duplicate(LocationId(location_id), &path)?
+            .into())
+    }
+
+    /// Queues a comparison of two files or folders by content. The
+    /// differences are in [`Core::transfer_report`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::queue_copy`].
+    pub fn queue_verify(
+        &self,
+        first: ItemPlace,
+        second: ItemPlace,
+    ) -> Result<TransferRecord, FerryError> {
+        self.shared.ensure_running()?;
+        let _inside = runtime::handle()?.enter();
+        Ok(self
+            .shared
+            .ops
+            .verify(&first.into(), &second.into())?
+            .into())
+    }
+
+    /// Queues making a zip of a selection. `dest`: where the zip goes;
+    /// `None` puts it beside the selection under a name of its own.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::queue_copy`].
+    pub async fn queue_compress(
+        &self,
+        location_id: i64,
+        paths: Vec<String>,
+        dest: Option<ItemPlace>,
+    ) -> Result<TransferRecord, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            Ok(shared
+                .ops
+                .compress(LocationId(location_id), paths, place(dest))
+                .await?
+                .into())
+        })
+        .await
+    }
+
+    /// Queues extracting a zip: all of it, or the entries named. `dest`:
+    /// the folder to extract into; `None` makes one beside the zip. No
+    /// entry can be written outside that folder, whatever it is called.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::queue_copy`]; `Unsupported` for an archive that is not
+    /// a zip, or is encrypted.
+    pub async fn queue_extract(
+        &self,
+        archive: ItemPlace,
+        entries: Vec<String>,
+        dest: Option<ItemPlace>,
+        clash: ClashPolicy,
+    ) -> Result<TransferRecord, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            Ok(shared
+                .ops
+                .extract(&archive.into(), entries, place(dest), clash.into())
+                .await?
+                .into())
+        })
+        .await
+    }
+
+    /// The queue, newest first, a page at a time. `after`: the `next` of
+    /// the page before.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn transfers(
+        &self,
+        after: Option<i64>,
+        limit: u32,
+    ) -> Result<TransferPage, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move {
+            let page = ops.jobs(ferry_db::PageRequest {
+                after,
+                limit: clamp(limit),
+            })?;
+            Ok(TransferPage {
+                transfers: page.items.into_iter().map(Into::into).collect(),
+                next: page.next,
+            })
+        })
+        .await
+    }
+
+    /// One job.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`.
+    pub async fn transfer(&self, id: i64) -> Result<TransferRecord, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.job(TransferId(id))?.into()) }).await
+    }
+
+    /// What a job did, item by item. `None` when it is no longer kept
+    /// (the last fifty jobs of this launch are).
+    #[must_use]
+    pub fn transfer_report(&self, id: i64) -> Option<TransferReport> {
+        let report = self.shared.ops.job_report(TransferId(id))?;
+        Some(TransferReport {
+            handled: report.handled,
+            skipped: report.skipped,
+            failure_count: report.failure_count,
+            failures: report
+                .failures
+                .into_iter()
+                .map(|failure| TransferFailure {
+                    path: failure.path,
+                    error: failure.error.into(),
+                })
+                .collect(),
+            difference_count: report.difference_count,
+            differences: report
+                .differences
+                .into_iter()
+                .map(|difference| TransferDifference {
+                    path: difference.path,
+                    kind: difference.kind.into(),
+                })
+                .collect(),
+            same: report.same,
+            created: report.created.map(Into::into),
+        })
+    }
+
+    /// The whole queue in one line.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn queue_summary(&self) -> Result<QueueSummary, FerryError> {
+        let ops = self.shared.ops.clone();
+        runtime::run(async move { Ok(ops.queue_summary()?.into()) }).await
+    }
+
+    /// Pauses a job. It stops at its next piece and keeps its place.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Conflict` for a job that has finished.
+    pub fn pause_transfer(&self, id: i64) -> Result<TransferRecord, FerryError> {
+        let _inside = runtime::handle()?.enter();
+        Ok(self.shared.ops.pause(TransferId(id))?.into())
+    }
+
+    /// Carries on a paused or interrupted job. It looks again at what is
+    /// there and does what is left.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Conflict` for a job that cannot be resumed.
+    pub fn resume_transfer(&self, id: i64) -> Result<TransferRecord, FerryError> {
+        self.shared.ensure_running()?;
+        let _inside = runtime::handle()?.enter();
+        Ok(self.shared.ops.resume(TransferId(id))?.into())
+    }
+
+    /// Cancels a job. What it finished stays; the file it was on is not
+    /// left half-written under its real name.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`.
+    pub fn cancel_transfer(&self, id: i64) -> Result<TransferRecord, FerryError> {
+        let _inside = runtime::handle()?.enter();
+        Ok(self.shared.ops.cancel(TransferId(id))?.into())
+    }
+
+    /// Answers the name clash a job is waiting on. `apply_to_rest`: give
+    /// the same answer to every later clash of this job.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Conflict` when the job is not asking.
+    pub fn answer_clash(
+        &self,
+        id: i64,
+        choice: ClashChoice,
+        apply_to_rest: bool,
+    ) -> Result<(), FerryError> {
+        let _inside = runtime::handle()?.enter();
+        Ok(self
+            .shared
+            .ops
+            .answer_clash(TransferId(id), choice.into(), apply_to_rest)?)
+    }
+
+    /// Takes a finished job off the list.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Conflict` for a job that has not finished.
+    pub fn remove_transfer(&self, id: i64) -> Result<(), FerryError> {
+        Ok(self.shared.ops.remove_job(TransferId(id))?)
+    }
+
+    /// Takes every finished job off the list, and says how many.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub fn clear_finished_transfers(&self) -> Result<u64, FerryError> {
+        Ok(self.shared.ops.clear_finished_jobs()?)
+    }
+}
+
+fn favourite(favourite: ferry_db::Favourite) -> FavouritePlace {
+    FavouritePlace {
+        id: favourite.id,
+        location_id: favourite.location_id.0,
+        path: favourite.path,
+        is_folder: favourite.kind == ferry_db::EntryKind::Folder,
+        name: favourite.name,
+    }
+}
+
+#[cfg(test)]
+mod tests;

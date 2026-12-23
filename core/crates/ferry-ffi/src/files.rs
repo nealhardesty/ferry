@@ -284,7 +284,7 @@ impl Listings {
 
 /// A name as a key that sorts the way people expect: without case, and
 /// with runs of digits compared as numbers.
-fn natural_key(name: &str) -> Vec<(u8, u128, String)> {
+pub(crate) fn natural_key(name: &str) -> Vec<(u8, u128, String)> {
     let mut key = Vec::new();
     let mut chars = name.chars().peekable();
     while let Some(&c) = chars.peek() {
@@ -496,6 +496,32 @@ impl Shared {
             }
         };
         page_of(sorted(&entries, &request), &request)
+    }
+
+    /// A folder's entries for Browse inside a vault, never from disk:
+    /// from the store, or from what was kept in memory a moment ago.
+    pub(crate) async fn entries_in_memory(
+        &self,
+        location_id: i64,
+        path: &str,
+        fresh: bool,
+    ) -> Result<Arc<Vec<FileEntry>>, FerryError> {
+        // Through the store first, so a locked vault says so.
+        let store = self.store(location_id).await?;
+        let dir = rel_path(path)?;
+        if !fresh && let Some(kept) = self.listings.get(location_id, dir.as_str()) {
+            return Ok(kept);
+        }
+        let listed: Vec<FileEntry> = store
+            .list_all(&dir)
+            .await?
+            .iter()
+            .map(FileEntry::from)
+            .collect();
+        let listed = Arc::new(listed);
+        self.listings
+            .put(location_id, dir.as_str(), Arc::clone(&listed));
+        Ok(listed)
     }
 
     /// Brings one file down to a path on the device.
