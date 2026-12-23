@@ -139,6 +139,12 @@ fn a_selection_is_copied_moved_and_deleted_through_the_queue() {
         assert_eq!(finished(&core, deleted.id).await.state, TransferState::Done);
         assert!(!dir.path().join("to/album").exists());
 
+        // Suspending stops the queue without ending it.
+        core.prepare_for_suspend().await;
+        let after = core.queue_duplicate(source, "loose.txt".into())?;
+        assert_eq!(finished(&core, after.id).await.state, TransferState::Done);
+        assert!(core.remove_transfer(after.id).is_ok());
+
         let page = core.transfers(None, 2).await?;
         assert_eq!(page.transfers.len(), 2);
         assert!(page.next.is_some());

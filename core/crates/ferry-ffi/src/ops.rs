@@ -1418,6 +1418,19 @@ impl Core {
 
     // -------------------------------------------------------- Operations
 
+    /// Stops every running job and leaves it interrupted, to be resumed.
+    /// Call when the system says the app is about to be suspended: a job
+    /// cut off mid-write by suspension holds its connection and its
+    /// place for nothing. Returns when the jobs have stopped.
+    pub async fn prepare_for_suspend(&self) {
+        let ops = self.shared.ops.clone();
+        let _ = runtime::run(async move {
+            ops.shutdown().await;
+            Ok(())
+        })
+        .await;
+    }
+
     /// Queues a copy of a selection into a folder, in this location or
     /// another (SPEC §9.1). Returns at once; the job reports through
     /// [`Event::TransferChanged`] and [`Event::TransferProgress`].

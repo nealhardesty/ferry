@@ -19,3 +19,10 @@ cli-install: ## Builds ferry in release mode and says where it is
 	$(call say,Building the ferry command-line tool)
 	@$(CARGO) build $(CARGO_MANIFEST) -p ferry-cli --locked --release
 	@echo "built: $(CORE)/target/release/ferry"
+
+.PHONY: cli-lint
+cli-lint: ## Clippy on the API and the tool with every backend built, and with none
+	$(call say,Running Clippy on ferry-ffi and ferry-cli with every backend)
+	@$(CARGO) clippy $(CARGO_MANIFEST) -p ferry-ffi -p ferry-cli --all-targets --locked --features ferry-ffi/drive -- -D warnings
+	$(call say,Running Clippy on ferry-ffi with no backend)
+	@$(CARGO) clippy $(CARGO_MANIFEST) -p ferry-ffi --all-targets --locked --no-default-features -- -D warnings
