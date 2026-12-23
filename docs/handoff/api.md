@@ -56,6 +56,17 @@ ferry ls Papers:notes --json
 - **The command-line tool does not use the queue.** A command is one process; a queue that
   outlives it would have nobody to run it. `cp`, `put`, `get`, `rm` use the calls at once.
 
+## Needed from someone else
+
+- **`apple/Ferry/App/AppModel.swift` does not compile against the current `Event`** (not my
+  path): its `switch` in `apply(_:)` lists every case, and the core has gained fourteen. Replace
+  `case .appLockChanged, .selfTestProgress, .missed:` with `default:`. With that one line,
+  `make ios-build` and `make ios-test` pass (checked in a scratch worktree, 2026-12-22).
+- **`make lint` does not run `make cli-lint`**, so the `drive` feature of `ferry-ffi` is only
+  linted by hand. `core-lint` covers `smb`, `s3` and `webdav` because they are defaults now.
+- **SPEC §10.5** should say what ARCHITECTURE §9.7 says about a vault in Browse (one view, root
+  only as a favourite, jobs leave the list on lock). Not my section.
+
 ## Unfinished
 
 - **Syncs, runs, conflicts, trash, exclusions, background**: nothing exported; `ferry-engine`

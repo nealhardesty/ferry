@@ -39,6 +39,32 @@ actor LiveCore: CoreClient {
         try running().selfTest(options: options)
     }
 
+    nonisolated var vaultNotices: [VaultNotice] { FerryCore.vaultNotices() }
+
+    func locations() async throws -> [LocationRecord] {
+        try await running().locations()
+    }
+
+    func vaults() async throws -> [VaultStatus] {
+        try await running().vaults()
+    }
+
+    func createVault(request: VaultCreateRequest) async throws -> VaultStatus {
+        try await running().createVault(request: request)
+    }
+
+    func unlockVault(id: Int64, password: String?) async throws -> VaultStatus {
+        try await running().unlockVault(vaultId: id, password: password, skipUnreadable: false)
+    }
+
+    func lockVault(id: Int64) async throws -> Bool {
+        try running().lockVault(vaultId: id)
+    }
+
+    func browse(request: BrowseRequest) async throws -> BrowsePage {
+        try await running().browse(request: request)
+    }
+
     nonisolated func memoryFootprint() -> UInt64? {
         Memory.footprint()
     }
