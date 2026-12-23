@@ -18,6 +18,12 @@ struct ItemActions {
     /// its source: a folder as the source's folder at the same path, a file
     /// from the source's copy (SPEC §17.3).
     func open(_ item: BrowseItem, among siblings: [BrowseItem]) {
+        // A damaged file is never read (SPEC §10.4): tapping it says what
+        // it is, and from there it can be renamed or deleted.
+        guard !item.isDamaged else {
+            info(item)
+            return
+        }
         if let source = item.source {
             openSource(of: item, at: source)
             return
@@ -143,10 +149,48 @@ struct ItemMenu: View {
     private var canWrite: Bool { actions.model.canWrite && !item.readOnly }
 
     var body: some View {
-        if let source = item.source {
+        if item.isDamaged {
+            damagedMenu
+        } else if let source = item.source {
             placeholderMenu(source)
         } else {
             fullMenu
+        }
+    }
+
+    /// What is offered on a damaged file (SPEC §10.4): a file cut short,
+    /// which cannot be read. Nothing that reads it is offered: not Open,
+    /// Copy, Move, Share, Duplicate or Compress.
+    enum DamagedOffer: Hashable {
+        case info, rename, delete
+    }
+
+    static func damagedOffers(canWrite: Bool) -> [DamagedOffer] {
+        canWrite ? [.info, .rename, .delete] : [.info]
+    }
+
+    @ViewBuilder private var damagedMenu: some View {
+        ForEach(Self.damagedOffers(canWrite: canWrite), id: \.self) { offer in
+            switch offer {
+            case .info:
+                Button {
+                    actions.info(item)
+                } label: {
+                    Label("Get Info", systemImage: "info.circle")
+                }
+            case .rename:
+                Button {
+                    actions.rename(item)
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+            case .delete:
+                Button(role: .destructive) {
+                    actions.confirmDelete([item])
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
         }
     }
 

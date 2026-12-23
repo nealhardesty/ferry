@@ -340,4 +340,65 @@ struct VaultLiveTests {
         #expect(heard == ["Outside.txt"], "the open folder did not hear of the copy")
         #expect(afterwards == ["Outside.txt", "Later.txt"], "a folder opened afterwards shows the vault as it was")
     }
+
+    @Test(
+        "A vault file cut short is a damaged row: said so, not opened, not dragged, and deleted from the folder",
+        .timeLimit(.minutes(1)))
+    func damaged() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: "Whole.txt", content: Data("whole".utf8))
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: "Short.txt", content: Data(repeating: 7, count: 4_000))
+            // Cut the larger of the two encrypted files to less than a
+            // header, as a transfer interrupted outside Ferry leaves it.
+            var files: [(url: URL, size: Int)] = []
+            let walk = FileManager.default.enumerator(at: made.root, includingPropertiesForKeys: [.fileSizeKey])
+            while let url = walk?.nextObject() as? URL {
+                guard url.pathExtension == "c9r", !["dir.c9r", "dirid.c9r"].contains(url.lastPathComponent),
+                    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+                else { continue }
+                files.append((url, size))
+            }
+            let cut = try #require(files.max { $0.size < $1.size }, "no encrypted file was found under the vault")
+            #expect(cut.size > 4_000)
+            try Data(repeating: 1, count: 10).write(to: cut.url)
+
+            let folder = screen(core, made.inside)
+            await folder.appear()
+            await folder.refresh()
+            #expect(folder.phase == .loaded, "one damaged file does not take the folder: \(folder.phase)")
+            #expect(folder.names.count == 2, "\(folder.names)")
+            let short = try #require(folder.items.first { $0.isDamaged }, "no row is damaged: \(folder.items)")
+            let whole = try #require(folder.items.first { !$0.isDamaged })
+            #expect(whole.name == "Whole.txt")
+            #expect(ItemRow.detail(short) == String(localized: "Damaged"))
+            #expect(ItemRow.spoken(short).contains(String(localized: "Damaged")))
+            #expect(ItemRow.detail(whole) != String(localized: "Damaged"))
+            #expect(DraggedItems.each(of: folder.items.map(\.path), in: folder.items).map(\.name) == ["Whole.txt"])
+            #expect(ItemMenu.damagedOffers(canWrite: true) == [.info, .rename, .delete])
+            #expect(ItemMenu.damagedOffers(canWrite: false) == [.info])
+
+            // Reading it is refused by the core, were anything to ask.
+            await #expect(throws: FerryError.self) {
+                try await core.openFile(item: short) { _ in }
+            }
+
+            await folder.delete([short])
+            let clock = ContinuousClock()
+            let end = clock.now + .seconds(15)
+            while folder.items.contains(where: \.isDamaged), clock.now < end {
+                try await Task.sleep(for: .milliseconds(100))
+                await folder.refresh()
+            }
+            #expect(folder.names == ["Whole.txt"], "\(String(describing: folder.problem))")
+            folder.disappear()
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
 }

@@ -31,7 +31,8 @@ struct DraggedItems: Codable, Sendable, Transferable, Identifiable {
     /// the finger is part of it, that row alone when it is not.
     static func each(of ids: [String], in items: [BrowseItem]) -> [DraggedItems] {
         let wanted = Set(ids)
-        return items.filter { wanted.contains($0.path) }.map {
+        // A damaged file cannot be read, so it is not given to anyone.
+        return items.filter { wanted.contains($0.path) && !$0.isDamaged }.map {
             DraggedItems(locationId: $0.locationId, paths: [$0.path], name: $0.name)
         }
     }

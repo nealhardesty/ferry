@@ -57,6 +57,16 @@ struct InfoSheet: View {
                         LabeledContent("Modified") { Text(verbatim: FileFormat.when(item.modifiedMs)) }
                     }
                     LabeledContent("Location") { Text(verbatim: services.locationName(item.locationId)) }
+                    if item.isDamaged {
+                        LabeledContent("Condition") {
+                            Label("Damaged", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                        .accessibilityIdentifier("info.damaged")
+                        Text("This file was cut short and cannot be opened. It can be renamed or deleted.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                     if item.readOnly {
                         LabeledContent("Access") { Text("Read only") }
                     }

@@ -50,7 +50,13 @@ esac
 
 core="$ROOT/core"
 pkg="$ROOT/apple/FerryCore"
-stage="$core/target/ferry-apple/$CONFIG"
+# Where cargo puts what it builds: core/target, unless CARGO_TARGET_DIR says
+# otherwise. Reading core/target regardless once generated the bindings from
+# a library someone else had built there earlier (SPEC §27, 2026-12-23).
+target_dir="${CARGO_TARGET_DIR:-$core/target}"
+case "$target_dir" in /*) ;; *) target_dir="$PWD/$target_dir" ;; esac
+export CARGO_TARGET_DIR="$target_dir"
+stage="$target_dir/ferry-apple/$CONFIG"
 manifest="--manifest-path $core/Cargo.toml"
 module="FerryCore"
 ffi_module="FerryCoreFFI"
@@ -71,7 +77,7 @@ install_if_changed() {
 say "Building the binding generator (UniFFI $UNIFFI_VERSION)"
 # shellcheck disable=SC2086  # $manifest is two words on purpose
 cargo build $manifest -p ferry-ffi --features bindgen --bin uniffi-bindgen-swift --locked
-bindgen="$core/target/debug/uniffi-bindgen-swift"
+bindgen="$target_dir/debug/uniffi-bindgen-swift"
 [ -x "$bindgen" ] || die "the binding generator was not built: $bindgen"
 
 # ---- 2. The library ---------------------------------------------------------
@@ -88,7 +94,7 @@ build_lib() { # build_lib [TARGET]
 if [ "$mode" = "bindings" ]; then
     say "Building the core for this machine ($CONFIG), to read its interface"
     build_lib
-    source_lib="$core/target/$CONFIG/$lib_name"
+    source_lib="$target_dir/$CONFIG/$lib_name"
 else
     [ "$(uname -s)" = "Darwin" ] || die "the XCFramework can only be built on a Mac."
     have xcodebuild || die "xcodebuild is not installed. Install Xcode."
@@ -109,7 +115,7 @@ else
     for t in $targets; do
         say "Building the core for $t ($CONFIG)"
         build_lib "$t"
-        [ -n "$source_lib" ] || source_lib="$core/target/$t/$CONFIG/$lib_name"
+        [ -n "$source_lib" ] || source_lib="$target_dir/$t/$CONFIG/$lib_name"
     done
 fi
 [ -f "$source_lib" ] || die "the library was not built: $source_lib"
@@ -174,7 +180,7 @@ fi
 signature() {
     echo "config=$CONFIG slices=$slices"
     for t in $targets; do
-        echo "$t $(cksum <"$core/target/$t/$CONFIG/$lib_name")"
+        echo "$t $(cksum <"$target_dir/$t/$CONFIG/$lib_name")"
     done
     echo "header $(cksum <"$gen/headers/$ffi_module/$ffi_module.h")"
     echo "modulemap $(cksum <"$gen/headers/$ffi_module/module.modulemap")"
@@ -189,7 +195,7 @@ else
     rm -rf "$stage/$ffi_module.xcframework"
     args=""
     for t in $targets; do
-        args="$args -library $core/target/$t/$CONFIG/$lib_name -headers $gen/headers"
+        args="$args -library $target_dir/$t/$CONFIG/$lib_name -headers $gen/headers"
     done
     # shellcheck disable=SC2086  # deliberate word list; no path here has spaces
     xcodebuild -create-xcframework $args -output "$stage/$ffi_module.xcframework" >/dev/null
@@ -201,7 +207,7 @@ else
 fi
 
 for t in $targets; do
-    size="$(wc -c <"$core/target/$t/$CONFIG/$lib_name" | tr -d ' ')"
+    size="$(wc -c <"$target_dir/$t/$CONFIG/$lib_name" | tr -d ' ')"
     note "$t: $((size / 1024 / 1024)) MB static library"
 done
 if [ "$changed" = 1 ]; then echo "Wrote apple/FerryCore/"; fi

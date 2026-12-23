@@ -166,3 +166,17 @@ binaries, and the shared simulator container.
   under way (the new `folderChanged` from the at-once file calls made it happen every time in
   `BrowseLiveTests`). A changed setting is now read back at once.
 - `make ios-test TIMES=<n>` runs each chosen test n times.
+
+## 10. The engine fix, adopted (docs/handoff/engine-fix.md)
+
+- A damaged file (`BrowseItem.isDamaged`: a vault file cut short, SPEC §10.4) is drawn with a
+  warning glyph and "Damaged" where its size would be, in the list and the grid, and is read
+  out as damaged. Tapping it shows Get Info, which says what it is. Its menu offers Get Info,
+  Rename and Delete only; the Move swipe is not offered; it is left out of a drag.
+  `VaultLiveTests` "A vault file cut short is a damaged row" proves it against the real core
+  by cutting an encrypted file short on disk.
+- Not done for damaged rows: the selection toolbar still offers Copy, Move, Share and Compress
+  when a damaged row is among the selected; the core refuses and its words are shown.
+- `scripts/bindings/apple.sh` now reads its library and generator from `CARGO_TARGET_DIR` when
+  that is set, and from `core/target` otherwise. Before, it built where the variable said and
+  read `core/target`, so the bindings could come from an older library.

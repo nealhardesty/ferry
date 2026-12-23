@@ -21,12 +21,15 @@ struct FolderList: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
-                            Button {
-                                actions.pick([item], move: true)
-                            } label: {
-                                Label("Move", systemImage: "folder")
+                            // A damaged file cannot be read, so not moved.
+                            if !item.isDamaged {
+                                Button {
+                                    actions.pick([item], move: true)
+                                } label: {
+                                    Label("Move", systemImage: "folder")
+                                }
+                                .tint(.indigo)
                             }
-                            .tint(.indigo)
                         }
                     }
                     .swipeActions(edge: .leading) {
@@ -183,11 +186,14 @@ struct ItemRow: View {
                     .foregroundStyle(item.hidden ? .secondary : .primary)
                 Text(verbatim: subtitle ?? Self.detail(item))
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(item.isDamaged ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     // Size and date on one line; at the largest text sizes they wrap.
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
             }
             Spacer(minLength: 8)
+            if item.isDamaged {
+                DamagedGlyph()
+            }
             if let mark = item.mark {
                 ItemMarkView(mark: mark)
             }
@@ -214,6 +220,8 @@ struct ItemRow: View {
     }
 
     static func detail(_ item: BrowseItem) -> String {
+        // No size is known for a file cut short (SPEC §10.4).
+        if item.isDamaged { return String(localized: "Damaged") }
         let when = FileFormat.day(item.modifiedMs)
         if item.kind == .folder { return when }
         return [FileFormat.size(item.size), when].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -222,6 +230,10 @@ struct ItemRow: View {
     /// The row as VoiceOver says it: name, kind, size, date, and the mark
     /// in words.
     static func spoken(_ item: BrowseItem, cloud: ICloudItemState? = nil) -> String {
+        if item.isDamaged {
+            return [item.name, String(localized: "Damaged"), String(localized: "It cannot be opened")]
+                .joined(separator: ", ")
+        }
         var parts = [item.name, String(localized: FileKind(item).name)]
         if item.kind != .folder, item.size != nil { parts.append(FileFormat.size(item.size)) }
         if item.modifiedMs != nil { parts.append(FileFormat.day(item.modifiedMs)) }
@@ -230,6 +242,17 @@ struct ItemRow: View {
         if item.source != nil { parts.append(String(localized: "Opens from where it is kept")) }
         if let cloud, cloud != .current { parts.append(String(localized: cloud.label)) }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// The warning on a damaged file's row and cell.
+struct DamagedGlyph: View {
+    var body: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .symbolRenderingMode(.multicolor)
+            .foregroundStyle(.orange)
+            .accessibilityHidden(true)
+            .accessibilityIdentifier("item.damaged")
     }
 }
 
@@ -257,15 +280,21 @@ struct GridCell: View {
                                 .accessibilityHidden(true)
                         }
                     }
+                    .overlay(alignment: .topTrailing) {
+                        if item.isDamaged {
+                            DamagedGlyph()
+                                .padding(4)
+                        }
+                    }
                 Text(verbatim: item.name)
                     .font(.caption)
                     .multilineTextAlignment(.center)
                     .lineLimit(typeSize.isAccessibilitySize ? 4 : 2, reservesSpace: !typeSize.isAccessibilitySize)
                     .foregroundStyle(item.hidden ? .secondary : .primary)
                 if item.kind != .folder {
-                    Text(verbatim: FileFormat.size(item.size))
+                    Text(verbatim: item.isDamaged ? String(localized: "Damaged") : FileFormat.size(item.size))
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(item.isDamaged ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                 }
             }
             .frame(maxWidth: .infinity)
