@@ -245,6 +245,12 @@ final class SyncsSession {
     /// Wakes when the next schedule falls due while the app is open.
     private var timer: Task<Void, Never>?
     private var timedFor: Int64?
+    /// A schedule fell due while the app was behind its lock or in the
+    /// background: it is asked about when the app is forward again.
+    private var owed = false
+    /// The app is in front and unlocked, so a sync may start. `SyncsHost`
+    /// keeps it: **a sync never starts behind the lock screen.**
+    var isForward = true
     private var started = false
     private var wentBack = false
 
@@ -275,10 +281,13 @@ final class SyncsSession {
     /// after a spell in the background it runs the "on open" syncs again.
     func cameForward() async {
         guard started else { return await start() }
-        guard wentBack else { return }
+        guard wentBack || owed else { return }
+        // Only a spell in the background counts as opening the app again.
+        let opened = wentBack
         wentBack = false
+        owed = false
         await tellTimeZone()
-        await runDue()
+        await runDue(appOpened: opened)
         await refresh()
     }
 
@@ -522,6 +531,10 @@ final class SyncsSession {
             try? await Task.sleep(for: .milliseconds(soonest - now + 500))
             guard !Task.isCancelled, let self else { return }
             self.timedFor = nil
+            guard self.isForward else {
+                self.owed = true
+                return
+            }
             await self.runDue(appOpened: false)
             await self.refresh()
         }

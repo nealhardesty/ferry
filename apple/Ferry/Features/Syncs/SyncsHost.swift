@@ -87,6 +87,7 @@ struct SyncsHost: ViewModifier {
                         .environment(session)
                 }
                 .task(id: ready) {
+                    session.isForward = ready
                     guard ready else { return }
                     #if DEBUG
                         await SyncTestSeed.apply(core: model.core)
