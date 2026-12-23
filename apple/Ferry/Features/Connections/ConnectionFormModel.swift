@@ -59,7 +59,9 @@ final class ConnectionFormModel {
     private(set) var problem: Problem?
     /// A certificate no authority vouches for, waiting for the user's
     /// decision. The form shows it and asks.
-    var certificateToTrust: ServerCertificate?
+    var certificateToTrust: PresentedCertificate?
+    /// A Drive connection's folder, carried through an edit unchanged.
+    private var driveRoot: String?
     /// The form is about to save a password that will travel unencrypted,
     /// and is asking first.
     var asksAboutPlainHTTP = false
@@ -104,8 +106,8 @@ final class ConnectionFormModel {
             url = dav.url
             user = dav.user ?? ""
             pinnedCertificate = dav.pinnedCertificate
-        case .googleDrive:
-            break
+        case .googleDrive(let drive):
+            driveRoot = drive.rootFolderId
         }
     }
 
@@ -159,7 +161,7 @@ final class ConnectionFormModel {
                 return "Enter the password."
             }
         case .googleDrive:
-            return "Google Drive arrives in a later build."
+            return "Google Drive is added by signing in."
         }
         return nil
     }
@@ -224,54 +226,62 @@ final class ConnectionFormModel {
                     webdav: WebDavSettings(
                         url: trimmed(url), user: optional(user), pinnedCertificate: pinnedCertificate))
             case .googleDrive:
-                .googleDrive(drive: DriveSettings(rootFolderId: nil))
+                .googleDrive(drive: DriveSettings(rootFolderId: driveRoot))
             }
         let needsSecret = kind != .smb || signIn == .account
         // While editing, an empty field keeps the stored secret.
         let secret: String? = !needsSecret ? (isEditing ? "" : nil) : (self.secret.isEmpty ? nil : self.secret)
-        return ConnectionDraft(name: effectiveName, settings: settings, secret: secret, accountId: nil)
+        return ConnectionDraft(name: effectiveName, settings: settings, secret: secret, accountId: editing?.accountId)
     }
 
     // MARK: Testing
 
-    /// Tests the form as it stands. For a WebDAV server with a certificate
-    /// of its own, the certificate is shown first (SPEC §8.7).
+    /// Tests the form as it stands. When a WebDAV server's certificate is
+    /// one nobody vouches for, the core refuses it, and the certificate is
+    /// fetched and shown for the user to decide (SPEC §8.7).
     func runTest() async {
         guard canTest else { return }
         problem = nil
         test = .testing
-        if kind == .webDav, pinnedCertificate == nil, let address = URL(string: trimmed(url)),
-            let certificate = try? await session.services.certificates.certificate(for: address),
-            !certificate.trustedBySystem
-        {
-            test = .idle
-            certificateToTrust = certificate
-            return
-        }
         let draft = draft()
         do {
             let run: any ConnectionTestRunProtocol
-            if let editing, self.secret.isEmpty, editing.hasSecret {
-                // The stored secret never comes back to the app, so a saved
-                // connection is tested as saved: save, then test.
-                _ = try await core.updateConnection(id: editing.id, draft: draft)
-                run = try await core.testConnection(id: editing.id)
+            if let editing {
+                // The stored secret stands in when none is typed; nothing is
+                // saved by testing.
+                run = try await core.testConnectionEdit(id: editing.id, draft: draft)
             } else {
                 run = try await core.testConnectionDraft(draft: draft)
             }
             self.run = run
             let report = try await run.wait()
             self.run = nil
+            if kind == .webDav, pinnedCertificate == nil, report.failure?.isUntrustedCertificate == true,
+                let certificate = await presentedCertificate()
+            {
+                test = .idle
+                certificateToTrust = certificate
+                return
+            }
             testedDraft = draft
             test = .finished(report)
             shares = report.shares
-            if isEditing { await session.refresh() }
         } catch {
             run = nil
             test = .idle
             let error = FerryError.from(error)
             if error.kind() != .cancelled { problem = Problem(error) }
         }
+    }
+
+    /// The certificate the server presents, as the core sees it. Nothing
+    /// but the handshake goes to the server.
+    private func presentedCertificate() async -> PresentedCertificate? {
+        let address = trimmed(url)
+        guard let host = URL(string: address)?.host(),
+            let fetched = try? await core.fetchCertificate(url: address)
+        else { return nil }
+        return PresentedCertificate(host: host, fetched: fetched)
     }
 
     func cancelTest() {

@@ -60,7 +60,10 @@ struct AddConnectionView: View {
             }
             .navigationDestination(for: ConnectionKind.self) { kind in
                 if kind == .googleDrive {
-                    DriveSetupView()
+                    DriveSetupView(session: setup) { location in
+                        onAdded(location)
+                        dismiss()
+                    }
                 } else {
                     ConnectionFormView(model: ConnectionFormModel(session: setup, kind: kind)) { _, location in
                         if let location { onAdded(location) }

@@ -29,6 +29,10 @@ final class PreviewSetup: Sendable {
     static let offlineHost = "offline.example"
     /// A host whose certificate no authority signed (SPEC §8.7).
     static let selfSignedHost = "home.example"
+    /// The address the sample Google account signs in with.
+    static let googleLogin = "sam@example.com"
+    /// What the sample browser comes back with when the user declines.
+    static let declinedRedirect = "error=access_denied"
     static let selfSignedFingerprint =
         "5f2a9c04d1b87e63a0c4f19d27b6e8351c9a40fd6e2b7381d05c4a9fe1b3d726"
 
@@ -58,6 +62,10 @@ final class PreviewSetup: Sendable {
         var settings: [String: String] = [:]
         var appLocked = false
         var pin: String?
+        var accounts: [AccountRecord] = []
+        /// Sign-ins begun and not finished, by their ID.
+        var signIns: [UInt64: DriveSignInDraft] = [:]
+        var bookmarks: [Int64: Data] = [:]
     }
 
     let state: Mutex<State>
@@ -160,12 +168,12 @@ final class PreviewSetup: Sendable {
 
     static func connection(
         id: Int64, name: String, settings: ConnectionSettings, state: ConnectionState = .unknown,
-        code: String? = nil, lastSuccess: Int64? = nil, hasSecret: Bool = true
+        code: String? = nil, lastSuccess: Int64? = nil, hasSecret: Bool = true, accountId: Int64? = nil
     ) -> ConnectionRecord {
         ConnectionRecord(
             id: id, name: name, kind: settings.kind, settings: settings, hasSecret: hasSecret,
-            accountId: nil, state: state, stateCode: code, lastSuccessMs: lastSuccess,
-            backendBuilt: settings.kind != .googleDrive, createdMs: PreviewData.now,
+            accountId: accountId, state: state, stateCode: code, lastSuccessMs: lastSuccess,
+            backendBuilt: true, createdMs: PreviewData.now,
             updatedMs: PreviewData.now)
     }
 

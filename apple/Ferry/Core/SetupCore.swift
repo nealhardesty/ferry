@@ -33,6 +33,12 @@ protocol SetupCore: Sendable {
     /// Tests a connection that has not been saved. An SMB draft with no
     /// share lists the server's shares and stops there.
     func testConnectionDraft(draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol
+    /// Tests a saved connection as an edit would leave it, without saving:
+    /// the stored secret stands in when the draft gives none.
+    func testConnectionEdit(id: Int64, draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol
+    /// Sees an `https://` server's certificate and stops: nothing else is
+    /// sent (SPEC §8.7).
+    func fetchCertificate(url: String) async throws -> ServerCertificate
     func connectionShares(id: Int64) async throws -> [ShareInfo]
     func accounts() async throws -> [AccountRecord]
 
@@ -53,10 +59,35 @@ protocol SetupCore: Sendable {
     /// The folders the core was started with: where "On My iPhone" is.
     func folders() async throws -> CoreConfig
 
+    // MARK: Folder bookmarks (SPEC §19.6)
+
+    /// The platform's handle to a picked folder, as the app gave it.
+    func locationBookmark(id: Int64) async throws -> Data?
+    /// Replaces a location's bookmark, and its path when the folder is now
+    /// somewhere else. A `nil` bookmark clears it.
+    func updateLocationBookmark(id: Int64, bookmark: Data?, path: String?) async throws -> LocationRecord
+
+    // MARK: Google Drive (SPEC §8.5, D-10)
+
+    /// The scheme Google sends the browser back on for a client ID.
+    func driveCallbackScheme(clientId: String) async throws -> String
+    /// Begins a sign-in: the address to open. Nothing is recorded yet.
+    func beginDriveSignIn(draft: DriveSignInDraft) async throws -> DriveSignIn
+    /// Finishes it with the address the browser came back to.
+    func completeDriveSignIn(signInId: UInt64, redirectUrl: String) async throws -> AccountRecord
+    func cancelDriveSignIn(signInId: UInt64) async
+    func driveSignOut(accountId: Int64) async throws -> AccountRecord
+    func driveNeedsSignIn(accountId: Int64) async throws -> Bool
+    func driveAccountInfo(accountId: Int64) async throws -> DriveAccountInfo
+    func removeAccount(id: Int64) async throws
+
     // MARK: Settings (SPEC §18)
 
     /// Every declared setting with its value and default, as JSON text.
     func settings() async throws -> [SettingRecord]
+    /// One setting's value as JSON text. Also reads the apps' own values,
+    /// which are kept under `app.` and are not in `settings()`.
+    func settingJSON(key: String) async throws -> String
     func setSetting(key: String, json: String) async throws
     func resetSetting(key: String) async throws
 
@@ -75,9 +106,6 @@ protocol SetupCore: Sendable {
 
     // MARK: Seams: not exported by the core yet
 
-    /// Signs in to Google with the user's own client ID (D-10) and records
-    /// the account. Not built: ARCHITECTURE §9.7.
-    func signInToGoogle(clientId: String) async throws -> AccountRecord
     /// Writes the log to a file for the share sheet. Not built.
     func exportLog() async throws -> URL
     /// Writes the configuration export (SPEC §13). Not built.

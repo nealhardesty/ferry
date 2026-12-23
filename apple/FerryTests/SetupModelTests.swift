@@ -194,7 +194,7 @@ struct SetupConnectionTests {
         #expect(model.saved != nil)
     }
 
-    @Test("A self-signed WebDAV server shows its certificate before anything is sent")
+    @Test("A WebDAV server whose certificate nobody vouches for shows it, and is trusted only when accepted")
     func webDavCertificate() async {
         let session = await makeSession(.fresh)
         let model = ConnectionFormModel(session: session, kind: .webDav)
@@ -266,6 +266,194 @@ struct SetupConnectionTests {
         await model.save()
         #expect(session.connection(1)?.name == "Attic NAS")
         #expect(session.connection(1)?.hasSecret == true)
+    }
+
+    @Test("Testing an edit uses the stored secret and saves nothing")
+    func editTestSavesNothing() async throws {
+        let session = await makeSession()
+        let record = try #require(session.connection(1))
+        let model = ConnectionFormModel(session: session, editing: record)
+        await model.runTest()
+        #expect(model.report?.ok == true, "the stored password stood in for the empty field")
+
+        model.host = PreviewSetup.offlineHost
+        await model.runTest()
+        #expect(model.report?.ok == false)
+        #expect(session.connection(1) == record, "nothing was saved by testing")
+        let stored = try await session.core.connections().first { $0.id == 1 }
+        #expect(stored == record)
+    }
+}
+
+@Suite("Google Drive sign-in")
+@MainActor
+struct SetupDriveTests {
+    /// The shape of a client ID and nothing more: no such client exists.
+    static let sampleClient = "1234567890-abcdefghijklmnop.apps.googleusercontent.com"
+
+    @Test("Signing in makes the account, its connection and a location, and drops the app's copy of the client ID")
+    func signIn() async throws {
+        let session = await makeSession(.fresh)
+        let model = DriveSignInModel(session: session)
+        #expect(!model.canSignIn)
+        model.clientID = "hello"
+        #expect(!model.canSignIn)
+        model.clientID = "  \(Self.sampleClient)\n"
+        #expect(model.canSignIn)
+
+        await model.signIn()
+        #expect(model.problem == nil)
+        let location = try #require(model.location)
+        let connection = try #require(session.connections.first { $0.kind == .googleDrive })
+        #expect(location.connectionId == connection.id)
+        #expect(connection.name == "Google Drive")
+        let account = try #require(model.accounts.first)
+        #expect(connection.accountId == account.id)
+        #expect(account.state == .ok)
+        #expect(session.services.clientIDs.googleClientID() == nil, "the core keeps it with the account now")
+    }
+
+    @Test("Declining on Google's page says so and adds nothing; closing the sheet says nothing")
+    func declinedAndClosed() async {
+        for outcome in [PreviewWebSignIn.Outcome.declined, .closed] {
+            let session = await makeSession(.fresh, services: .preview(web: PreviewWebSignIn(outcome: outcome)))
+            let model = DriveSignInModel(session: session)
+            model.clientID = Self.sampleClient
+            await model.signIn()
+            #expect(model.location == nil)
+            #expect(session.connections.isEmpty)
+            #expect(model.accounts.isEmpty)
+            #expect((model.problem != nil) == (outcome == .declined))
+            #expect(!model.isWorking)
+            #expect(session.services.clientIDs.googleClientID() == Self.sampleClient, "kept for the next try")
+        }
+    }
+
+    @Test("Signing out leaves the connection needing sign-in, and signing in again mends it with nothing new made")
+    func signOutAndAgain() async throws {
+        let session = await makeSession(.fresh)
+        let model = DriveSignInModel(session: session)
+        model.clientID = Self.sampleClient
+        await model.signIn()
+        let account = try #require(model.accounts.first)
+        let connection = try #require(model.connection(for: account))
+
+        await model.signOut(account)
+        let out = try #require(model.accounts.first)
+        #expect(out.state == .needsSignIn)
+        #expect(session.connection(connection.id)?.state == .needsSignIn)
+        #expect(try await session.core.driveNeedsSignIn(accountId: account.id))
+
+        await model.signInAgain(out)
+        #expect(model.problem == nil)
+        #expect(model.renewed?.id == account.id)
+        #expect(model.accounts.count == 1)
+        #expect(model.accounts.first?.state == .ok)
+        #expect(session.connections.count == 1)
+        #expect(session.locations.count == 1)
+        #expect(session.connection(connection.id)?.state == .ok)
+    }
+
+    @Test("A second account's Drive is told apart by its address")
+    func secondAccount() async throws {
+        let session = await makeSession(.fresh)
+        let first = DriveSignInModel(session: session)
+        first.clientID = Self.sampleClient
+        await first.signIn()
+        let second = DriveSignInModel(session: session)
+        second.clientID = Self.sampleClient
+        await second.signIn()
+        let names = session.connections.filter { $0.kind == .googleDrive }.map(\.name).sorted()
+        #expect(names == ["Google Drive", "Google Drive (\(PreviewSetup.googleLogin))"])
+    }
+}
+
+@Suite("Picked folders and vault storage")
+@MainActor
+struct SetupFolderTests {
+    private func core() -> PreviewCore { PreviewCore(setup: PreviewSetup(scenario: .fresh, delay: .zero)) }
+
+    private func started(_ core: PreviewCore, folders: PreviewDeviceFolders) async -> SetupSession {
+        let session = SetupSession(core: core, services: .preview(folders: folders))
+        await session.start()
+        return session
+    }
+
+    @Test("A folder the system moved is followed at launch: the core gets the new path and a fresh bookmark")
+    func movedFolderIsFollowed() async throws {
+        let core = core()
+        let before = await started(core, folders: PreviewDeviceFolders())
+        let old = "/private/var/mobile/Containers/Shared/AppGroup/AAAA/File Provider Storage/Notes"
+        let new = "/private/var/mobile/Containers/Shared/AppGroup/BBBB/File Provider Storage/Notes"
+        let added = try await before.addPickedFolder(URL(filePath: old))
+        #expect(added.hasBookmark)
+        #expect(try await core.locationBookmark(id: added.id) == PreviewDeviceFolders.bookmark(for: old))
+
+        // The next launch: the same bookmark resolves somewhere else.
+        let after = await started(core, folders: PreviewDeviceFolders(moved: [old: new]))
+        #expect(after.lostFolders.isEmpty)
+        #expect(after.location(added.id)?.path == new)
+        #expect(try await core.locationBookmark(id: added.id) == PreviewDeviceFolders.bookmark(for: new))
+    }
+
+    @Test("A folder that cannot be opened is marked lost, and picking it again mends the same location")
+    func lostFolderIsPickedAgain() async throws {
+        let core = core()
+        let before = await started(core, folders: PreviewDeviceFolders())
+        let old = "/private/var/mobile/Library/Mobile Documents/Scans"
+        let added = try await before.addPickedFolder(URL(filePath: old))
+
+        let folders = PreviewDeviceFolders(lost: [old])
+        let after = await started(core, folders: folders)
+        #expect(after.lostFolders == [added.id])
+        #expect(after.location(added.id)?.path == old, "nothing is changed for a folder that is only lost")
+
+        let again = "/private/var/mobile/Library/Mobile Documents/Scans 2"
+        try await after.repickFolder(for: added.id, url: URL(filePath: again))
+        #expect(after.lostFolders.isEmpty)
+        #expect(after.location(added.id)?.path == again)
+        #expect(after.locations.count == before.locations.count, "no second location was made")
+
+        try await after.removeLocation(added.id)
+        #expect(folders.closedPaths == [again])
+    }
+
+    @Test("The location Create Vault makes for the encrypted files is hidden from places while its vault is there")
+    func vaultStorageIsHidden() async throws {
+        let session = await makeSession(.firstLocation)
+        let create = CreateVaultModel(session: session, locationId: 1)
+        await create.prepare()
+        create.name = "Papers"
+        create.password = "correct horse battery staple"
+        create.confirmation = create.password
+        create.acknowledged = true
+        await create.create()
+        guard case .done(let made) = create.stage else {
+            Issue.record("not created: \(String(describing: create.problem))")
+            return
+        }
+        let storage = made.vault.storageLocationId
+        #expect(session.hiddenStorageLocations == [storage])
+        #expect(await VaultStorage.hidden(core: session.core, vaults: session.vaults) == [storage])
+        #expect(made.isStored(in: storage))
+
+        // A second session, as after a restart, reads it from the core.
+        let later = SetupSession(core: session.core, services: .preview())
+        await later.start()
+        #expect(later.hiddenStorageLocations == [storage])
+
+        // Without its vault the location shows again, so the files can be found.
+        try await session.core.removeVault(id: made.vault.id)
+        await session.refresh()
+        #expect(session.hiddenStorageLocations.isEmpty)
+        #expect(session.location(storage) != nil)
+    }
+
+    @Test("A location the user added is never hidden, even with a vault at its top")
+    func ownLocationStaysVisible() async {
+        let session = await makeSession()
+        #expect(session.vaults.isEmpty == false)
+        #expect(session.hiddenStorageLocations.isEmpty)
     }
 }
 
@@ -372,8 +560,8 @@ struct SetupSessionTests {
 
     @Test("A Google client ID is recognised by its shape, and kept only in the store given")
     func clientID() {
-        #expect(DriveSetupView.looksLikeClientID("1234567890-abcdefghijklmnop.apps.googleusercontent.com"))
-        #expect(!DriveSetupView.looksLikeClientID("hello"))
+        #expect(DriveSignInModel.looksLikeClientID(SetupDriveTests.sampleClient))
+        #expect(!DriveSignInModel.looksLikeClientID("hello"))
         let store = PreviewClientIDStore()
         store.setGoogleClientID("x.apps.googleusercontent.com")
         #expect(store.googleClientID() == "x.apps.googleusercontent.com")

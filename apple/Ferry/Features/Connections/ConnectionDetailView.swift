@@ -85,14 +85,22 @@ struct ConnectionDetailView: View {
                     if dav.pinnedCertificate != nil {
                         LabeledContent("Certificate") { Text("Pinned") }
                     }
-                case .googleDrive:
-                    LabeledContent("Account") { Text("Not signed in") }
+                case .googleDrive(let drive):
+                    LabeledContent("Folder") {
+                        Text(drive.rootFolderId == nil ? "My Drive" : "A folder in the Drive")
+                    }
                 }
-                LabeledContent(record.kind == .s3 ? "Secret key" : "Password") {
-                    Text(record.hasSecret ? "In the Keychain" : "None")
+                if record.kind != .googleDrive {
+                    LabeledContent(record.kind == .s3 ? "Secret key" : "Password") {
+                        Text(record.hasSecret ? "In the Keychain" : "None")
+                    }
                 }
                 Button("Edit…") { edits = true }
                     .accessibilityIdentifier("connection.detail.edit")
+            }
+
+            if record.kind == .googleDrive {
+                DriveAccountSection(session: setup, accountId: record.accountId)
             }
 
             Section {

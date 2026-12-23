@@ -338,10 +338,6 @@ extension View {
     }
 }
 
-extension ServerCertificate: Identifiable {
-    var id: String { fingerprint }
-}
-
 /// The servers found on the network, as rows that fill the form.
 private struct DiscoveredServers: View {
     let discovery: any ServerDiscovering

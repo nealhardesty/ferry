@@ -12,7 +12,7 @@ extension PreviewCore {
             BackendInfo(kind: .smb, built: true),
             BackendInfo(kind: .s3, built: true),
             BackendInfo(kind: .webDav, built: true),
-            BackendInfo(kind: .googleDrive, built: false),
+            BackendInfo(kind: .googleDrive, built: true),
         ]
     }
 
@@ -26,7 +26,8 @@ extension PreviewCore {
             state.nextId += 1
             let record = PreviewSetup.connection(
                 id: state.nextId, name: draft.name, settings: draft.settings,
-                hasSecret: !(draft.secret ?? "").isEmpty)
+                state: draft.accountId == nil ? .unknown : .ok,
+                hasSecret: !(draft.secret ?? "").isEmpty, accountId: draft.accountId)
             state.connections.append(record)
             state.secrets[record.id] = draft.secret
             return record
@@ -103,7 +104,181 @@ extension PreviewCore {
         return Self.sampleShares
     }
 
-    func accounts() async throws -> [AccountRecord] { [] }
+    func testConnectionEdit(id: Int64, draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol {
+        let stored = try setup.read { state -> String? in
+            guard state.connections.contains(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "connection.not-found")
+            }
+            return state.secrets[id]
+        }
+        // The stored secret stands in when the draft gives none.
+        let whole = ConnectionDraft(
+            name: draft.name, settings: draft.settings, secret: draft.secret ?? stored, accountId: draft.accountId)
+        return PreviewConnectionTestRun(report: Self.examine(whole), delay: setup.delay)
+    }
+
+    func fetchCertificate(url: String) async throws -> ServerCertificate {
+        guard let address = URL(string: url), address.scheme?.lowercased() == "https", let host = address.host()
+        else { throw PreviewSetup.error(.unsupported, "store.tls.not-https") }
+        if host == PreviewSetup.offlineHost { throw PreviewSetup.error(.unreachable, "store.unreachable") }
+        let hex = PreviewSetup.selfSignedFingerprint
+        let pairs = stride(from: 0, to: hex.count, by: 2).map { offset -> String in
+            let start = hex.index(hex.startIndex, offsetBy: offset)
+            return hex[start..<hex.index(start, offsetBy: 2)].uppercased()
+        }
+        return ServerCertificate(fingerprint: hex, fingerprintShown: pairs.joined(separator: ":"), der: Data())
+    }
+
+    func accounts() async throws -> [AccountRecord] {
+        setup.read { $0.accounts }
+    }
+
+    // MARK: Google Drive
+
+    func driveCallbackScheme(clientId: String) async throws -> String {
+        let suffix = ".apps.googleusercontent.com"
+        let trimmed = clientId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.hasSuffix(suffix), trimmed.count > suffix.count else {
+            throw PreviewSetup.error(.auth, "drive.client.invalid")
+        }
+        return "com.googleusercontent.apps." + trimmed.dropLast(suffix.count)
+    }
+
+    func beginDriveSignIn(draft: DriveSignInDraft) async throws -> DriveSignIn {
+        let scheme: String
+        if draft.clientId.isEmpty {
+            guard let id = draft.accountId, setup.read({ state in state.accounts.contains { $0.id == id } }) else {
+                throw PreviewSetup.error(.auth, "drive.client.missing")
+            }
+            scheme = "com.googleusercontent.apps.preview"
+        } else {
+            scheme = try await driveCallbackScheme(clientId: draft.clientId)
+        }
+        let id = setup.change { state -> UInt64 in
+            state.nextId += 1
+            let id = UInt64(state.nextId)
+            state.signIns[id] = draft
+            return id
+        }
+        return DriveSignIn(
+            id: id, url: "https://accounts.google.com/o/oauth2/v2/auth?preview=1",
+            redirectUri: "\(scheme):/oauth2redirect", callbackScheme: scheme)
+    }
+
+    func completeDriveSignIn(signInId: UInt64, redirectUrl: String) async throws -> AccountRecord {
+        await setup.pause()
+        let account = try setup.change { state -> AccountRecord in
+            guard let draft = state.signIns.removeValue(forKey: signInId) else {
+                throw PreviewSetup.error(.notFound, "drive.sign-in.unknown")
+            }
+            if redirectUrl.contains(PreviewSetup.declinedRedirect) {
+                throw PreviewSetup.error(.cancelled, "drive.sign-in.declined")
+            }
+            guard redirectUrl.contains("code=") else {
+                throw PreviewSetup.error(.auth, "drive.sign-in.refused", message: "the redirect carries no code")
+            }
+            state.nextId += 1
+            let id = draft.accountId ?? state.nextId
+            let account = AccountRecord(
+                id: id, kind: .google, displayName: PreviewSetup.googleLogin, login: PreviewSetup.googleLogin,
+                scopes: ["https://www.googleapis.com/auth/drive"], state: .ok, hasToken: true,
+                createdMs: PreviewData.now, updatedMs: PreviewData.now)
+            state.accounts.removeAll { $0.id == id }
+            state.accounts.append(account)
+            state.connections = state.connections.map { $0.accountId == id ? Self.with($0, state: .ok) : $0 }
+            return account
+        }
+        send(.definitionsChanged(what: .connections))
+        return account
+    }
+
+    func cancelDriveSignIn(signInId: UInt64) async {
+        setup.change { $0.signIns[signInId] = nil }
+    }
+
+    func driveSignOut(accountId: Int64) async throws -> AccountRecord {
+        let account = try setup.change { state -> AccountRecord in
+            guard let old = state.accounts.first(where: { $0.id == accountId }) else {
+                throw PreviewSetup.error(.notFound, "account.not-found")
+            }
+            let account = AccountRecord(
+                id: old.id, kind: old.kind, displayName: old.displayName, login: old.login, scopes: old.scopes,
+                state: .needsSignIn, hasToken: false, createdMs: old.createdMs, updatedMs: PreviewData.now)
+            state.accounts = state.accounts.map { $0.id == accountId ? account : $0 }
+            state.connections = state.connections.map {
+                $0.accountId == accountId ? Self.with($0, state: .needsSignIn) : $0
+            }
+            return account
+        }
+        send(.definitionsChanged(what: .connections))
+        return account
+    }
+
+    func driveNeedsSignIn(accountId: Int64) async throws -> Bool {
+        try setup.read { state in
+            guard let account = state.accounts.first(where: { $0.id == accountId }) else {
+                throw PreviewSetup.error(.notFound, "account.not-found")
+            }
+            return account.state == .needsSignIn
+        }
+    }
+
+    func driveAccountInfo(accountId: Int64) async throws -> DriveAccountInfo {
+        guard try await !driveNeedsSignIn(accountId: accountId) else {
+            throw PreviewSetup.error(.auth, "drive.sign-in.needed")
+        }
+        return DriveAccountInfo(
+            email: PreviewSetup.googleLogin, displayName: "Sam Example", used: 41_300_000_000,
+            total: 107_374_182_400)
+    }
+
+    func removeAccount(id: Int64) async throws {
+        try setup.change { state in
+            if state.connections.contains(where: { $0.accountId == id }) {
+                throw PreviewSetup.error(.conflict, "account.in-use")
+            }
+            state.accounts.removeAll { $0.id == id }
+        }
+    }
+
+    private static func with(_ record: ConnectionRecord, state: ConnectionState) -> ConnectionRecord {
+        ConnectionRecord(
+            id: record.id, name: record.name, kind: record.kind, settings: record.settings,
+            hasSecret: record.hasSecret, accountId: record.accountId, state: state, stateCode: nil,
+            lastSuccessMs: record.lastSuccessMs, backendBuilt: record.backendBuilt, createdMs: record.createdMs,
+            updatedMs: PreviewData.now)
+    }
+
+    // MARK: Folder bookmarks
+
+    func locationBookmark(id: Int64) async throws -> Data? {
+        try setup.read { state in
+            guard state.locations.contains(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "location.not-found")
+            }
+            return state.bookmarks[id]
+        }
+    }
+
+    func updateLocationBookmark(id: Int64, bookmark: Data?, path: String?) async throws -> LocationRecord {
+        let record = try setup.change { state -> LocationRecord in
+            guard let old = state.locations.first(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "location.not-found")
+            }
+            if let path, path != old.path, old.kind != .device {
+                throw PreviewSetup.error(.unsupported, "location.path.not-device")
+            }
+            let record = LocationRecord(
+                id: old.id, name: old.name, kind: old.kind, connectionId: old.connectionId, path: path ?? old.path,
+                vaultId: old.vaultId, hasBookmark: bookmark != nil, abilities: old.abilities,
+                probedMs: old.probedMs, createdMs: old.createdMs, updatedMs: PreviewData.now)
+            state.locations = state.locations.map { $0.id == id ? record : $0 }
+            state.bookmarks[id] = bookmark
+            return record
+        }
+        send(.definitionsChanged(what: .locations))
+        return record
+    }
 
     // MARK: Locations
 
@@ -127,6 +302,7 @@ extension PreviewCore {
                 hasBookmark: draft.bookmark != nil, abilities: nil, probedMs: PreviewData.now,
                 createdMs: PreviewData.now, updatedMs: PreviewData.now)
             state.locations.append(record)
+            state.bookmarks[record.id] = draft.bookmark
             return record
         }
         send(.definitionsChanged(what: .locations))
@@ -220,6 +396,12 @@ extension PreviewCore {
         }
     }
 
+    func settingJSON(key: String) async throws -> String {
+        if let value = setup.read({ $0.settings[key] }) { return value }
+        if let standard = PreviewSetup.defaults.first(where: { $0.key == key }) { return standard.json }
+        throw PreviewSetup.error(.notFound, "settings.key.unknown")
+    }
+
     func setSetting(key: String, json: String) async throws {
         guard key.hasPrefix("app.") || PreviewSetup.defaults.contains(where: { $0.key == key }) else {
             throw PreviewSetup.error(.notFound, "settings.key.unknown")
@@ -275,10 +457,6 @@ extension PreviewCore {
     }
 
     // MARK: Seams. In a preview they work, so the screens can be seen.
-
-    func signInToGoogle(clientId: String) async throws -> AccountRecord {
-        throw NotBuilt.error("drive.sign-in")
-    }
 
     func exportLog() async throws -> URL {
         throw NotBuilt.error("log.export")
@@ -412,10 +590,10 @@ extension PreviewCore {
                 shares: [], failure: nil, millis: 344)
 
         case .googleDrive:
-            return failed(
-                "Google Drive", [line("Backend", "GoogleDrive")],
-                PreviewSetup.error(.unsupported, "store.backend.not-built"),
-                "this build cannot open Google Drive")
+            return ConnectionReport(
+                ok: true, state: .ok, summary: "Connected to Google Drive as \(PreviewSetup.googleLogin).",
+                lines: [line("Backend", "GoogleDrive"), line("Account", PreviewSetup.googleLogin)],
+                shares: [], failure: nil, millis: 402)
         }
     }
 }

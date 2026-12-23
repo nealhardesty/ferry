@@ -13,6 +13,9 @@ enum SetupStores {
     static let smbUp = listening(on: 11445)
     static let webDavUp = listening(on: 18080)
     static let s3Up = listening(on: 19000)
+    /// An `https://` server with a certificate it made for itself. No
+    /// container has one; `docs/handoff/ios-setup.md` says how to start one.
+    static let selfSignedUp = listening(on: 18443)
 
     static func listening(on port: UInt16) -> Bool {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
@@ -141,50 +144,49 @@ struct SetupLiveTests {
         .timeLimit(.minutes(3)))
     func smbAndAVault() async throws {
         let session = try await session()
-        // A fault in the core, found by this test on 2026-12-22 and not the
-        // app's to mend: `ferry-ffi/src/backends.rs` calls
-        // `SmbCredentials::account_in(user, password, domain)`, and the
-        // function takes `(domain, user, password)`. Every SMB sign-in with
-        // an account is refused, and the password travels as the user name.
-        // When the core is mended this test fails for having no fault: take
-        // the wrapper away then.
-        await withKnownIssue("ferry-ffi passes SMB credentials to account_in in the wrong order") {
-            let form = ConnectionFormModel(session: session, kind: .smb)
-            form.name = "ios-setup SMB \(UUID().uuidString.prefix(6))"
-            form.host = "127.0.0.1"
-            form.port = "11445"
-            form.user = "ferry"
+        let form = ConnectionFormModel(session: session, kind: .smb)
+        form.name = "ios-setup SMB \(UUID().uuidString.prefix(6))"
+        form.host = "127.0.0.1"
+        form.port = "11445"
+        form.user = "ferry"
 
-            form.secret = "not-the-password"
-            await form.runTest()
-            let refused = try #require(form.report)
-            #expect(!refused.ok)
-            #expect(refused.state == .needsSignIn, "\(refused.summary)")
-            #expect(!form.canSave)
+        form.secret = "not-the-password"
+        await form.runTest()
+        let refused = try #require(form.report)
+        #expect(!refused.ok)
+        #expect(refused.state == .needsSignIn, "\(refused.summary)")
+        #expect(!form.canSave)
 
-            form.secret = SetupStores.secret
-            await form.runTest()
-            let listed = try #require(form.report)
-            #expect(listed.ok, "\(listed.summary)")
-            #expect(form.shares.contains { $0.name == "ferry" }, "\(form.shares.map(\.name))")
+        form.secret = SetupStores.secret
+        await form.runTest()
+        let listed = try #require(form.report)
+        #expect(listed.ok, "\(listed.summary)")
+        #expect(form.shares.contains { $0.name == "ferry" }, "\(form.shares.map(\.name))")
 
-            let share = try #require(form.shares.first { $0.name == "ferry" })
-            await form.choose(share: share)
-            #expect(form.report?.ok == true)
-            #expect(form.canSave)
-            await form.save()
-            let connection = try #require(form.saved, "\(String(describing: form.problem))")
-            let top = try #require(form.location)
+        let share = try #require(form.shares.first { $0.name == "ferry" })
+        await form.choose(share: share)
+        #expect(form.report?.ok == true)
+        #expect(form.canSave)
+        await form.save()
+        let connection = try #require(form.saved, "\(String(describing: form.problem))")
+        let top = try #require(form.location)
 
-            #expect(session.connection(connection.id)?.hasSecret == true)
-            #expect(try await session.core.connectionShares(id: connection.id).contains { $0.name == "ferry" })
-            try await vaultRoundTrip(session, in: top)
-            await forget(session, connection: connection.id)
-            #expect(session.connection(connection.id) == nil)
-        }
-        for connection in session.connections where connection.name.hasPrefix("ios-setup SMB") {
-            await forget(session, connection: connection.id)
-        }
+        #expect(session.connection(connection.id)?.hasSecret == true)
+        #expect(try await session.core.connectionShares(id: connection.id).contains { $0.name == "ferry" })
+
+        // Test on an edit, with nothing typed: the stored password is used,
+        // and a changed port is tested without being saved.
+        let edit = ConnectionFormModel(session: session, editing: connection)
+        await edit.runTest()
+        #expect(edit.report?.ok == true, "\(edit.report?.summary ?? "no report")")
+        edit.port = "11399"  // nothing listens there
+        await edit.runTest()
+        #expect(edit.report?.ok == false)
+        #expect(session.connection(connection.id) == connection, "testing saved nothing")
+
+        try await vaultRoundTrip(session, in: top)
+        await forget(session, connection: connection.id)
+        #expect(session.connection(connection.id) == nil)
     }
 
     @Test(
@@ -219,6 +221,104 @@ struct SetupLiveTests {
         let top = try await session.addOwnFolder()
         try await vaultRoundTrip(session, in: top)
         if !had { try? await session.removeLocation(top.id) }
+    }
+
+    @Test("A picked folder the system moved is followed by the real core: the location opens at the new path")
+    func movedFolder() async throws {
+        let core = LiveCore()
+        try await core.start()
+        let root = FileManager.default.temporaryDirectory.appending(path: "ios-setup-\(UUID().uuidString.prefix(8))")
+        let old = root.appending(path: "Old/Notes")
+        let new = root.appending(path: "New/Notes")
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: old.appending(path: "note.txt"))
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let before = SetupSession(core: core, services: .preview())
+        await before.start()
+        let added = try await before.addPickedFolder(old)
+        #expect(try await core.stat(locationId: added.id, path: "note.txt").name == "note.txt")
+        #expect(try await core.locationBookmark(id: added.id) != nil)
+
+        // The system moves the folder; the bookmark resolves to where it is now.
+        try FileManager.default.createDirectory(at: new.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: old, to: new)
+        let oldPath = old.path(percentEncoded: false)
+        let newPath = new.path(percentEncoded: false)
+        let after = SetupSession(
+            core: core, services: .preview(folders: PreviewDeviceFolders(moved: [oldPath: newPath])))
+        await after.start()
+        #expect(after.lostFolders.isEmpty)
+        #expect(after.location(added.id)?.path == newPath)
+        #expect(try await core.stat(locationId: added.id, path: "note.txt").name == "note.txt")
+        #expect(try await core.locationBookmark(id: added.id) == PreviewDeviceFolders.bookmark(for: newPath))
+        try await after.removeLocation(added.id)
+    }
+
+    @Test("When iOS moves the app's container, On My iPhone moves with it: same location, new path, files there")
+    func movedContainer() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ios-setup-\(UUID().uuidString.prefix(8))")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func config(_ container: String) throws -> CoreConfig {
+            let base = root.appending(path: container)
+            func folder(_ name: String) throws -> String {
+                let url = base.appending(path: name)
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                return url.path(percentEncoded: false)
+            }
+            return CoreConfig(
+                documentsDir: try folder("Documents"), supportDir: try folder("Library/Application Support"),
+                cachesDir: try folder("Library/Caches"), tempDir: try folder("tmp"))
+        }
+        func services() -> Services { Services(secrets: KeychainSecretStore(), platformStores: []) }
+        func trimmed(_ path: String) -> String { path.hasSuffix("/") ? String(path.dropLast()) : path }
+
+        // Before the update: the container is at AAAA.
+        let before = try config("AAAA")
+        var core = try await Core.start(config: before, services: services())
+        let added = try await core.addLocation(
+            draft: LocationDraft(
+                name: SetupSession.ownFolderName, connectionId: nil, path: trimmed(before.documentsDir),
+                bookmark: nil, createFolder: true, probe: true))
+        try Data("hello".utf8).write(to: URL(filePath: before.documentsDir).appending(path: "note.txt"))
+        #expect(try await core.stat(locationId: added.id, path: "note.txt").name == "note.txt")
+        await core.stop()
+
+        // The update: iOS hands the app the same files at BBBB.
+        try FileManager.default.moveItem(at: root.appending(path: "AAAA"), to: root.appending(path: "BBBB"))
+        let after = try config("BBBB")
+        core = try await Core.start(config: after, services: services())
+        let location = try #require(try await core.locations().first { $0.id == added.id })
+        #expect(location.path == trimmed(after.documentsDir))
+        #expect(try await core.stat(locationId: added.id, path: "note.txt").name == "note.txt")
+        await core.stop()
+    }
+
+    @Test(
+        "A server with a certificate of its own: the test is refused, the certificate is shown, and pinning it gets past the handshake",
+        .enabled(
+            if: SetupStores.selfSignedUp,
+            "no self-signed https server on 127.0.0.1:18443: see docs/handoff/ios-setup.md"),
+        .timeLimit(.minutes(1)))
+    func selfSignedCertificate() async throws {
+        let session = try await session()
+        let form = ConnectionFormModel(session: session, kind: .webDav)
+        form.name = "ios-setup TLS \(UUID().uuidString.prefix(6))"
+        form.url = "https://127.0.0.1:18443/"
+        await form.runTest()
+        let shown = try #require(form.certificateToTrust, "\(form.report?.summary ?? "no report")")
+        #expect(shown.fingerprint.count == 64)
+        #expect(shown.fingerprintLines.count == 4)
+        #expect(shown.host == "127.0.0.1")
+        #expect(form.report == nil)
+
+        await form.trustCertificate()
+        #expect(form.pinnedCertificate == shown.fingerprint)
+        // Whatever the server then says (this one is no WebDAV server), it
+        // is no longer the certificate that is refused.
+        let report = try #require(form.report)
+        #expect(report.failure?.isUntrustedCertificate != true, "\(report.summary)")
+        #expect(form.certificateToTrust == nil)
     }
 
     @Test(

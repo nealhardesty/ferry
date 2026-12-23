@@ -66,6 +66,24 @@ final class SetupFlowTests: XCTestCase {
         add(shot)
     }
 
+    /// Google Drive from Add Location to a location. The stand-in browser
+    /// sheet approves at once;
+    /// the client ID has the shape of one and belongs to nobody.
+    func testSigningInToGoogleDrive() {
+        let app = launch([
+            "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "first-location", "-FerryWelcome", "skip",
+            "-FerrySheet", "add-connection",
+        ])
+        wait(app, "connection.kind.drive").tap()
+        let signIn = wait(app, "drive.sign-in")
+        XCTAssertFalse(signIn.isEnabled, "nothing to sign in with yet")
+        type(app, "drive.client-id", "1234567890-abcdefghijklmnop.apps.googleusercontent.com\n")
+        keep(app, "drive-setup")
+        reach(app, "drive.sign-in").tap()
+        XCTAssertTrue(signIn.waitForNonExistence(timeout: 15), "the sheet closes once Drive is a location")
+        keep(app, "drive-added")
+    }
+
     func testWelcomeLeadsToAFirstLocation() {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryPreviewScenario", "fresh"])
 

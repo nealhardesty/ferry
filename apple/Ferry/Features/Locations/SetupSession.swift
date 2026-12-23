@@ -63,6 +63,8 @@ final class SetupSession {
     private(set) var loadError: FerryError?
     /// Picked folders that could not be opened again at launch, by location.
     private(set) var lostFolders: Set<Int64> = []
+    /// Locations Create Vault made for a vault's encrypted files.
+    private(set) var madeForVaults: Set<Int64> = []
 
     /// The sheet that is up at the root of the app.
     var sheet: SetupSheet?
@@ -124,7 +126,8 @@ final class SetupSession {
         follow()
         await refresh()
         await settings.load()
-        reopenFolders()
+        await reopenFolders()
+        await loadVaultStorage()
         await appLock.start()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
             showsWelcome = true
@@ -186,26 +189,28 @@ final class SetupSession {
         }
     }
 
-    /// Opens every picked folder again and notes the ones that are gone
-    /// (SPEC §19.6).
-    private func reopenFolders() {
+    /// Resolves every picked folder's bookmark, opens the folder, and tells
+    /// the core what changed: a fresh bookmark for a stale one, a new path
+    /// for a folder the system moved. The ones that cannot be opened are
+    /// noted, to be picked again (SPEC §19.6).
+    func reopenFolders() async {
         var lost: Set<Int64> = []
-        for (id, check) in services.folders.reopenAll() {
-            guard let location = location(id) else {
-                // The location was removed while the bookmark stayed.
-                services.folders.forget(locationId: id)
-                continue
-            }
-            switch check {
-            case .open(let path) where path == location.path:
-                break
-            case .open, .lost:
-                // The core opens device folders by the path it was given and
-                // has no call to change it (docs/handoff/ios-setup.md).
-                lost.insert(id)
+        for location in locations where location.kind == .device && location.hasBookmark {
+            guard let bookmark = try? await core.locationBookmark(id: location.id) else { continue }
+            switch services.folders.open(bookmark: bookmark) {
+            case .lost:
+                lost.insert(location.id)
+            case .open(let path, let fresh):
+                let moved = path != Self.normalised(location.path)
+                guard moved || fresh != nil else { continue }
+                _ = try? await core.updateLocationBookmark(
+                    id: location.id, bookmark: fresh ?? bookmark, path: moved ? path : nil)
             }
         }
         lostFolders = lost
+        if !lost.isEmpty || locations.contains(where: { $0.kind == .device && $0.hasBookmark }) {
+            await refresh()
+        }
     }
 
     // MARK: Sheets and the vault gate
@@ -252,46 +257,62 @@ final class SetupSession {
             draft: LocationDraft(
                 name: name ?? folder.name, connectionId: nil, path: folder.path, bookmark: folder.bookmark,
                 createFolder: false, probe: true))
-        services.folders.remember(folder, as: record.id)
         await refresh()
         return record
     }
 
-    /// What choosing a lost folder again came to.
-    enum Repick: Equatable, Sendable {
-        /// The same folder: the location works again.
-        case restored
-        /// The system has the folder at another path now, and the core has
-        /// no call to move a location, so it was added as a new one.
-        case addedAsNew(LocationRecord)
-    }
-
     /// Takes the folder the user picked again for a location whose grant was
-    /// lost (SPEC §19.6).
-    func repickFolder(for id: Int64, url: URL) async throws -> Repick {
+    /// lost (SPEC §19.6): the location gets the new bookmark, and the new
+    /// path when the folder is somewhere else now.
+    func repickFolder(for id: Int64, url: URL) async throws {
         guard let location = location(id) else { throw CocoaError(.fileNoSuchFile) }
         let folder = try services.folders.adopt(url)
-        if folder.path == location.path {
-            services.folders.remember(folder, as: id)
-            lostFolders.remove(id)
-            return .restored
-        }
-        let record = try await core.addLocation(
-            draft: LocationDraft(
-                name: location.name, connectionId: nil, path: folder.path, bookmark: folder.bookmark,
-                createFolder: false, probe: true))
-        services.folders.remember(folder, as: record.id)
+        _ = try await core.updateLocationBookmark(
+            id: id, bookmark: folder.bookmark, path: folder.path == location.path ? nil : folder.path)
+        lostFolders.remove(id)
         await refresh()
-        return .addedAsNew(record)
     }
 
     /// Removes a location, and the folder grant that went with it. No file
     /// is touched.
     func removeLocation(_ id: Int64) async throws {
+        let path = location(id).flatMap { $0.kind == .device && $0.hasBookmark ? $0.path : nil }
         try await core.removeLocation(id: id)
-        services.folders.forget(locationId: id)
+        if let path { services.folders.close(path: path) }
         lostFolders.remove(id)
+        if madeForVaults.contains(id) { await setMadeForVaults(madeForVaults.subtracting([id])) }
         await refresh()
+    }
+
+    // MARK: The locations Create Vault makes
+
+    /// The setting that lists them, as a JSON array of location IDs. Under
+    /// `app.`, which the core keeps for the apps' own values.
+    static let vaultStorageKey = "app.vault_storage_locations"
+
+    /// Notes that a location was made by Create Vault to hold a vault's
+    /// encrypted files, and nothing else.
+    func noteMadeForVault(_ locationId: Int64) async {
+        await setMadeForVaults(madeForVaults.union([locationId]))
+    }
+
+    /// Locations to leave out of a list of places to browse: made for a
+    /// vault's encrypted files, and still holding that vault. Its files are
+    /// reached through the vault; the ciphertext is of no use to look at.
+    /// Once the vault is removed the location shows again, so the files can
+    /// be found.
+    var hiddenStorageLocations: Set<Int64> {
+        madeForVaults.intersection(vaults.map(\.vault.storageLocationId))
+    }
+
+    private func loadVaultStorage() async {
+        madeForVaults = await VaultStorage.madeForVaults(core: core)
+    }
+
+    private func setMadeForVaults(_ ids: Set<Int64>) async {
+        madeForVaults = ids
+        let json = "[" + ids.sorted().map(String.init).joined(separator: ",") + "]"
+        try? await core.setSetting(key: Self.vaultStorageKey, json: json)
     }
 
     private static func normalised(_ path: String) -> String {

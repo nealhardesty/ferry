@@ -57,9 +57,16 @@ Public services are checked against a list of trusted authorities built into Fer
 
 ## Google Drive
 
-> **Note:** Arrives in a later build. This part describes how it will work.
+Ferry asks for full access to your Drive, which Google only grants freely to an app's own owner. So you create your own Google client ID, once, and sign in with it. Nothing is shared with anyone else, and nothing expires weekly.
 
-Ferry asks for full access to your Drive, which Google only grants freely to an app's own owner. So you create your own Google client ID, once, and paste it into Settings. Nothing is shared with anyone else, and nothing expires weekly. The client ID is kept in the Keychain.
+1. In the Google Cloud console, make a project and switch on the **Google Drive API**.
+2. Set up the consent screen and publish it as **In production**. Left in testing, Google ends the sign-in every 7 days.
+3. Create an **OAuth client ID** of type **iOS**, for the bundle ID `com.roadwaffle.ferry`.
+4. In Ferry, choose **Add Location**, then **Google Drive**, paste the client ID and tap **Sign In to Google**.
+
+Google's own page opens for the sign-in, and warns that the app is unverified. That is expected: the app is yours. Ferry never sees your Google password, and the client ID is kept in the Keychain.
+
+If Google later stops accepting the sign-in, the connection says **Needs sign-in**. Open it in Settings and choose **Sign In Again**; its locations and syncs carry on where they were. **Sign Out** forgets the sign-in on this device and leaves your Drive untouched.
 
 ## Testing, editing and removing
 

@@ -4,7 +4,7 @@ import Foundation
 /// test can replace all of it at once.
 struct SetupServices: Sendable {
     var authenticator: any DeviceAuthenticator
-    var certificates: any CertificateInspecting
+    var web: any WebSignIn
     var discovery: any ServerDiscovering
     var folders: any DeviceFolders
     var clientIDs: any ClientIDStore
@@ -13,7 +13,7 @@ struct SetupServices: Sendable {
     /// The real ones.
     static func live() -> SetupServices {
         SetupServices(
-            authenticator: SystemAuthenticator(), certificates: SystemCertificateInspector(),
+            authenticator: SystemAuthenticator(), web: SystemWebSignIn(),
             discovery: BonjourDiscovery(), folders: SystemDeviceFolders(), clientIDs: KeychainClientIDStore(),
             defaults: .standard)
     }
@@ -21,10 +21,11 @@ struct SetupServices: Sendable {
     /// Stand-ins that touch nothing.
     static func preview(
         authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
-        folders: any DeviceFolders = PreviewDeviceFolders()
+        folders: any DeviceFolders = PreviewDeviceFolders(),
+        web: any WebSignIn = PreviewWebSignIn()
     ) -> SetupServices {
         SetupServices(
-            authenticator: authenticator, certificates: PreviewCertificateInspector(),
+            authenticator: authenticator, web: web,
             discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
             defaults: .volatile())
     }

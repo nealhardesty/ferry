@@ -135,6 +135,9 @@ final class CreateVaultModel {
             // The core has it; nothing here needs it any more.
             password = ""
             confirmation = ""
+            // The folder made for its encrypted files is not a place to
+            // browse: say so, for any list of places.
+            if let madeLocation { await session.noteMadeForVault(madeLocation) }
             await session.refresh()
             stage = .done(status)
         } catch {

@@ -143,13 +143,8 @@ struct LocationDetailView: View {
             guard case .success(let url) = result else { return }
             Task {
                 do {
-                    switch try await setup.repickFolder(for: record.id, url: url) {
-                    case .restored:
-                        notice = "The folder is open again."
-                    case .addedAsNew(let added):
-                        notice =
-                            "iOS now has that folder somewhere else, so it was added as a new location, \(added.name). This one can be removed once nothing uses it."
-                    }
+                    try await setup.repickFolder(for: record.id, url: url)
+                    notice = "The folder is open again."
                 } catch {
                     problem = Problem(FerryError.from(error))
                 }

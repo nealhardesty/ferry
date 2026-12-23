@@ -37,6 +37,54 @@ extension LiveCore {
         try await running().connectionShares(id: id)
     }
 
+    func testConnectionEdit(id: Int64, draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol {
+        try await running().testConnectionEdit(id: id, draft: draft)
+    }
+
+    func fetchCertificate(url: String) async throws -> ServerCertificate {
+        try await running().fetchCertificate(url: url)
+    }
+
+    func locationBookmark(id: Int64) async throws -> Data? {
+        try await running().locationBookmark(id: id)
+    }
+
+    func updateLocationBookmark(id: Int64, bookmark: Data?, path: String?) async throws -> LocationRecord {
+        try await running().updateLocationBookmark(id: id, bookmark: bookmark, path: path)
+    }
+
+    func driveCallbackScheme(clientId: String) async throws -> String {
+        try FerryCore.driveCallbackScheme(clientId: clientId)
+    }
+
+    func beginDriveSignIn(draft: DriveSignInDraft) async throws -> DriveSignIn {
+        try await running().beginDriveSignIn(draft: draft)
+    }
+
+    func completeDriveSignIn(signInId: UInt64, redirectUrl: String) async throws -> AccountRecord {
+        try await running().completeDriveSignIn(signInId: signInId, redirectUrl: redirectUrl)
+    }
+
+    func cancelDriveSignIn(signInId: UInt64) async {
+        (try? running())?.cancelDriveSignIn(signInId: signInId)
+    }
+
+    func driveSignOut(accountId: Int64) async throws -> AccountRecord {
+        try await running().driveSignOut(accountId: accountId)
+    }
+
+    func driveNeedsSignIn(accountId: Int64) async throws -> Bool {
+        try await running().driveNeedsSignIn(accountId: accountId)
+    }
+
+    func driveAccountInfo(accountId: Int64) async throws -> DriveAccountInfo {
+        try await running().driveAccountInfo(accountId: accountId)
+    }
+
+    func removeAccount(id: Int64) async throws {
+        try await running().removeAccount(id: id)
+    }
+
     func accounts() async throws -> [AccountRecord] {
         try await running().accounts()
     }
@@ -81,6 +129,10 @@ extension LiveCore {
         try await running().settings()
     }
 
+    func settingJSON(key: String) async throws -> String {
+        try await running().settingJson(key: key)
+    }
+
     func setSetting(key: String, json: String) async throws {
         try await running().setSettingJson(key: key, valueJson: json)
     }
@@ -106,10 +158,6 @@ extension LiveCore {
     }
 
     // MARK: Seams: not exported by the core yet (ARCHITECTURE §9.7)
-
-    func signInToGoogle(clientId: String) async throws -> AccountRecord {
-        throw NotBuilt.error("drive.sign-in")
-    }
 
     func exportLog() async throws -> URL {
         throw NotBuilt.error("log.export")

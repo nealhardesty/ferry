@@ -98,7 +98,8 @@ struct ConnectionReportView: View {
             return "Check the address, and that this device is on the same network or tailnet as the server."
         case .permission:
             if (failure.detail().message ?? "").contains("certificate") {
-                return "The server's certificate is not one Ferry trusts. Test again to see it and decide."
+                return
+                    "The server's certificate is not the one Ferry trusts for it. If the server's certificate was renewed, forget the pinned one and test again."
             }
             return "The server refused this account. Check what the account may reach."
         default: return failure.advice
@@ -109,7 +110,7 @@ struct ConnectionReportView: View {
 /// A server's own certificate, shown before it is trusted (SPEC §8.7): who
 /// it says it is, and the fingerprint to compare.
 struct CertificateSheet: View {
-    let certificate: ServerCertificate
+    let certificate: PresentedCertificate
     /// Called with `true` for Trust, `false` for Don't Trust.
     let decide: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -197,7 +198,9 @@ struct CertificateSheet: View {
 
 #Preview("Certificate") {
     CertificateSheet(
-        certificate: ServerCertificate(
-            host: "home.example", fingerprint: PreviewSetup.selfSignedFingerprint, subject: "home.example",
-            trustedBySystem: false), decide: { _ in })
+        certificate: PresentedCertificate(
+            host: "home.example", fingerprint: PreviewSetup.selfSignedFingerprint,
+            fingerprintShown:
+                "5F:2A:9C:04:D1:B8:7E:63:A0:C4:F1:9D:27:B6:E8:35:1C:9A:40:FD:6E:2B:73:81:D0:5C:4A:9F:E1:B3:D7:26",
+            subject: "home.example"), decide: { _ in })
 }
