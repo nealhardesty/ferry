@@ -14,7 +14,9 @@ final class PreviewCore: CoreClient {
     let report: SelfTestReport
     /// Connections, locations, vaults and settings (`PreviewCore+Setup.swift`).
     let setup: PreviewSetup
-    private let hub = EventHub()
+    /// The files, jobs and events behind Browse (PreviewWorld.swift).
+    let world = PreviewWorld()
+    private var hub: EventHub { world.hub }
 
     init(
         build: BuildInfo = BuildInfo(version: "0.2.0-beta.1", build: "412", commit: "a1b2c3d"),
@@ -72,19 +74,7 @@ final class PreviewCore: CoreClient {
     // MARK: Browse
 
     func browse(request: BrowseRequest) async throws -> BrowsePage {
-        let items = [
-            PreviewData.item(request, name: "Taxes", folder: true),
-            PreviewData.item(request, name: "Passport.pdf", size: 1_482_113),
-            PreviewData.item(request, name: "Lease 2026.pdf", size: 310_400),
-            PreviewData.item(request, name: "Garden.heic", size: 2_904_112),
-        ]
-        return BrowsePage(
-            locationId: request.locationId, path: request.path, items: items,
-            total: UInt32(items.count), offset: 0, nextOffset: nil, hiddenCount: 1,
-            listedMs: PreviewData.now, fromCache: false, refreshing: false, refreshError: nil,
-            view: FolderViewResolved(
-                view: .list, sort: BrowseSort(key: .name, descending: false, foldersFirst: true),
-                iconSize: .medium, showHidden: false))
+        try await files.browse(request)
     }
 }
 

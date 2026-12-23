@@ -14,7 +14,7 @@ import FerryCore
 ///
 /// Connections, locations, settings, diagnostics and the app lock are in
 /// `SetupCore`; vaults are in `VaultCore`.
-protocol CoreClient: SetupCore, VaultCore, Sendable {
+protocol CoreClient: SetupCore, VaultCore, BrowseCore, Sendable {
     /// The build the app linked. Needs no running core.
     var build: BuildInfo { get }
 

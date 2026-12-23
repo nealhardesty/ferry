@@ -1,0 +1,128 @@
+import AVFoundation
+import FerryCore
+import Observation
+
+/// One file being played from the core's loopback server (SPEC §9.5), and
+/// the life of its address, which follows ferry-serve's rules for apps:
+///
+/// 1. Register when the player opens, release when it closes. An address
+///    is never kept for later.
+/// 2. Renew while the player is on screen: playback renews by itself, a
+///    paused player does not. If renewing fails, register again and
+///    replace the player's item.
+/// 3. The address is a secret. It goes to the player and nowhere else: it
+///    is never logged, shown or copied. The registration number is what
+///    names it.
+/// 4. After the app returns to the screen, ask the core to check its
+///    listener; if every address is gone, register again.
+@MainActor
+@Observable
+final class PlaybackSession {
+    enum State: Equatable {
+        case preparing
+        case ready
+        case failed(FerryError)
+    }
+
+    let player = AVPlayer()
+    private(set) var state = State.preparing
+
+    private let core: any BrowseCore
+    private let item: BrowseItem
+    private var registration: UInt64?
+    private var renewer: Task<Void, Never>?
+    private var closed = false
+    /// How many times an address was registered. For tests.
+    private(set) var registrations = 0
+
+    init(item: BrowseItem, core: any BrowseCore) {
+        self.item = item
+        self.core = core
+    }
+
+    /// Registers the file and hands its address to the player.
+    func open() async {
+        guard registration == nil, !closed else { return }
+        await register(resumingAt: nil)
+    }
+
+    private func register(resumingAt time: CMTime?) async {
+        state = .preparing
+        do {
+            let playing = try await core.playAddress(locationId: item.locationId, path: item.path)
+            guard !closed else {
+                await core.playRelease(registration: playing.registration)
+                return
+            }
+            guard let url = URL(string: playing.url) else {
+                await core.playRelease(registration: playing.registration)
+                throw FerryError.Internal(
+                    detail: ErrorDetail(code: "play.address.unreadable", retryable: true, path: nil, message: nil))
+            }
+            registration = playing.registration
+            registrations += 1
+            player.replaceCurrentItem(with: AVPlayerItem(asset: AVURLAsset(url: url)))
+            if let time, time.isValid { await player.seek(to: time) }
+            state = .ready
+            keepAlive(every: max(10, playing.idleSeconds / 3))
+        } catch let error as FerryError {
+            state = .failed(error)
+        } catch {
+            state = .failed(.unexpected(error))
+        }
+    }
+
+    /// Renews at least three times as often as the address would expire.
+    private func keepAlive(every seconds: UInt64) {
+        renewer?.cancel()
+        renewer = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(Int(seconds)))
+                guard !Task.isCancelled, let self else { return }
+                await self.renew()
+            }
+        }
+    }
+
+    /// Keeps the address alive; if it has expired, takes a new one and
+    /// carries on from where the player was.
+    func renew() async {
+        guard let registration, !closed else { return }
+        do {
+            try await core.playRenew(registration: registration)
+        } catch {
+            await reopen()
+        }
+    }
+
+    /// Call when the scene becomes active again with the player still open:
+    /// iOS suspends listening sockets in the background (SPEC §12.7).
+    func returnedToForeground() async {
+        guard registration != nil, !closed else { return }
+        let alive = (try? await core.playRecover()) ?? false
+        if !alive { await reopen() }
+    }
+
+    private func reopen() async {
+        let time = player.currentTime()
+        let wasPlaying = player.rate > 0
+        if let old = registration { await core.playRelease(registration: old) }
+        registration = nil
+        await register(resumingAt: time)
+        if wasPlaying, state == .ready { player.play() }
+    }
+
+    /// Stops playing and gives the address back. Nothing of the file stays
+    /// in the core's memory after this.
+    func close() async {
+        closed = true
+        renewer?.cancel()
+        renewer = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        if let registration {
+            self.registration = nil
+            await core.playRelease(registration: registration)
+        }
+    }
+}

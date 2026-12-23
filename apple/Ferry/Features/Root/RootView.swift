@@ -14,10 +14,16 @@ struct RootView: View {
                 TabView(selection: $model.place) {
                     ForEach(Place.allCases) { place in
                         Tab(value: place) {
-                            NavigationStack {
-                                content(for: place)
-                                    .navigationTitle(Text(place.title))
-                                    .toolbar { SettingsButton() }
+                            if place == .browse {
+                                // Browse brings its own navigation: a stack on
+                                // iPhone, a sidebar and panes on iPad.
+                                BrowseRoot()
+                            } else {
+                                NavigationStack {
+                                    content(for: place)
+                                        .navigationTitle(Text(place.title))
+                                        .toolbar { SettingsButton() }
+                                }
                             }
                         } label: {
                             Label {
@@ -36,12 +42,15 @@ struct RootView: View {
         .sheet(isPresented: $model.showsSettings) {
             SettingsView()
         }
+        // Browse's services, and what it presents over the whole app: the
+        // viewer, Transfers, a name clash, the unlock sheet.
+        .modifier(BrowseHost())
     }
 
     @ViewBuilder
     private func content(for place: Place) -> some View {
         switch place {
-        case .browse: BrowseHomeView()
+        case .browse: BrowseRoot()
         case .syncs: SyncsView()
         case .recents: RecentsView()
         }

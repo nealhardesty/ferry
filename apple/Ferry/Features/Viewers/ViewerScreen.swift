@@ -1,0 +1,167 @@
+import FerryCore
+import SwiftUI
+
+/// The viewer (SPEC §16.2): one file, by type, over the whole screen.
+/// Swipe to the next file; a slideshow for pictures.
+struct ViewerScreen: View {
+    @Environment(BrowseServices.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let request: ViewerRequest
+
+    @State private var index: Int
+    @State private var info: BrowseItem?
+    @State private var sharing: ShareRequest?
+    @State private var slideshow = false
+    @State private var chrome = ViewerChrome()
+
+    init(request: ViewerRequest) {
+        self.request = request
+        _index = State(initialValue: request.index)
+    }
+
+    private var item: BrowseItem { request.items[min(index, request.items.count - 1)] }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if request.items.count > 1 {
+                    TabView(selection: $index) {
+                        ForEach(Array(request.items.enumerated()), id: \.offset) { offset, item in
+                            ViewerPage(item: item, editing: false)
+                                .tag(offset)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .ignoresSafeArea(edges: .bottom)
+                } else {
+                    ViewerPage(item: item, editing: request.editing)
+                }
+            }
+            .navigationTitle(Text(verbatim: item.name))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        // An editor with unsaved changes asks first.
+                        if chrome.holdsClose { chrome.closeRequested = true } else { dismiss() }
+                    }
+                    .keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("viewer.done")
+                }
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if request.items.count > 1, FileKind(item) == .image {
+                        Button {
+                            slideshow.toggle()
+                        } label: {
+                            Label(slideshow ? "Stop Slideshow" : "Slideshow", systemImage: slideshow ? "pause" : "play")
+                        }
+                        .accessibilityIdentifier("viewer.slideshow")
+                    }
+                    Menu {
+                        Button {
+                            sharing = ShareRequest(items: [item])
+                        } label: {
+                            Label("Share…", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            info = item
+                        } label: {
+                            Label("Get Info", systemImage: "info.circle")
+                        }
+                    } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("viewer.more")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if request.items.count > 1 {
+                    Text("\(index + 1) of \(request.items.count)")
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.thinMaterial, in: .capsule)
+                        .padding(.bottom, 6)
+                        .accessibilityIdentifier("viewer.position")
+                }
+            }
+        }
+        .environment(chrome)
+        .onAppear { chrome.close = { dismiss() } }
+        .sheet(item: $info) { InfoSheet(item: $0) }
+        .sheet(item: $sharing) { ShareSheet(request: $0) }
+        .task(id: slideshow) {
+            guard slideshow else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                guard !Task.isCancelled else { return }
+                let next = (index + 1) % request.items.count
+                if reduceMotion { index = next } else { withAnimation { index = next } }
+            }
+        }
+        .accessibilityIdentifier("viewer.screen")
+    }
+}
+
+/// One file in the viewer: fetched if its viewer needs it on hand, with
+/// how far that has got, then shown; or the reason it could not be.
+struct ViewerPage: View {
+    @Environment(BrowseServices.self) private var services
+    let item: BrowseItem
+    let editing: Bool
+
+    @State private var file: OpenedFile?
+    @State private var fraction = 0.0
+    @State private var failure: FerryError?
+    @State private var attempt = 0
+
+    var body: some View {
+        let viewer = ViewerRegistry.viewer(for: item)
+        Group {
+            if viewer.streams {
+                viewer.make(ViewerContext(item: item, file: nil, editing: editing))
+            } else if let file {
+                viewer.make(ViewerContext(item: item, file: file, editing: editing))
+            } else if let failure {
+                ErrorState(title: "Could not open “\(item.name)”", error: failure) {
+                    self.failure = nil
+                    attempt += 1
+                }
+            } else {
+                VStack(spacing: 14) {
+                    KindIcon(kind: FileKind(item), side: 64)
+                    ProgressView(value: fraction)
+                        .frame(maxWidth: 200)
+                        .accessibilityLabel(Text("Opening"))
+                    Text(verbatim: FileFormat.size(item.size))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("viewer.opening")
+            }
+        }
+        .task(id: attempt) {
+            guard !viewer.streams, file == nil else { return }
+            do {
+                file = try await services.core.openFile(item: item) { part in
+                    Task { @MainActor in fraction = part }
+                }
+            } catch let error as FerryError {
+                failure = error
+            } catch is CancellationError {
+            } catch {
+                failure = .unexpected(error)
+            }
+        }
+        .onDisappear {
+            if let file {
+                let core = services.core
+                Task { await core.closeFile(file) }
+            }
+        }
+        .accessibilityIdentifier("viewer.\(viewer.id)")
+    }
+}
