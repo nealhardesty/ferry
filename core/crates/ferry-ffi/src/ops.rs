@@ -865,6 +865,21 @@ pub(crate) fn start(shared: &Arc<Shared>) -> Result<(), FerryError> {
             let (Some(event), Some(core)) = (event, core.upgrade()) else {
                 return;
             };
+            if let OpsEvent::OpenProgress {
+                task,
+                bytes_done,
+                bytes_total,
+            } = &event
+            {
+                if let Some(job) = core.working.job_of(*task) {
+                    core.bus.emit(Event::OpenProgress {
+                        job,
+                        bytes_done: *bytes_done,
+                        bytes_total: *bytes_total,
+                    });
+                }
+                continue;
+            }
             if let Some(event) = translate(event) {
                 core.bus.emit(event);
             }
@@ -925,7 +940,7 @@ fn translate(event: OpsEvent) -> Option<Event> {
             error: error.into(),
         },
         OpsEvent::Lagged { missed } => Event::Missed { count: missed },
-        // Opening to a working copy is not exported yet.
+        // Handled by the caller, which knows the handle's number.
         _ => return None,
     })
 }
@@ -934,7 +949,7 @@ impl Shared {
     /// Whether a location is the inside of a vault. Nothing that names
     /// what is in one may be written down (SPEC §10.5), and `ferry-ops`
     /// keeps listings in the database, so Browse goes round it there.
-    fn is_inside_vault(&self, location_id: i64) -> Result<bool, FerryError> {
+    pub(crate) fn is_inside_vault(&self, location_id: i64) -> Result<bool, FerryError> {
         Ok(self.db.location(LocationId(location_id))?.kind == ferry_db::LocationKind::Vault)
     }
 

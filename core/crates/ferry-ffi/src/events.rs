@@ -160,6 +160,15 @@ pub enum Event {
         /// Why.
         error: crate::FerryError,
     },
+    /// A file being fetched for a viewer got further (SPEC §9.3).
+    OpenProgress {
+        /// The [`crate::OpenFileJob`]'s `id()`.
+        job: u64,
+        /// Bytes so far.
+        bytes_done: u64,
+        /// Bytes in all, when the store said.
+        bytes_total: Option<u64>,
+    },
     /// A file job moved on: a download, an upload, a delete.
     FileProgress {
         /// The job this belongs to: its handle's `id()`.

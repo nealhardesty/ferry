@@ -148,6 +148,8 @@ pub(crate) struct Shared {
     pub(crate) player: ferry_serve::LoopbackPlayer,
     /// The transfer queue and what Browse needs (`ferry-ops`).
     pub(crate) ops: ferry_ops::Ops,
+    /// Opens in progress and decrypted files to wipe (`working.rs`).
+    pub(crate) working: crate::working::Working,
     pub(crate) start: StartReport,
     /// Cancelled when the core stops; every job's token is its child.
     pub(crate) root: CancellationToken,
@@ -221,6 +223,7 @@ impl Core {
                     Arc::new(crate::ops::CoreStores(weak.clone())),
                     ops_config,
                 ),
+                working: crate::working::Working::default(),
                 config,
                 services,
                 bus: Bus::new(),

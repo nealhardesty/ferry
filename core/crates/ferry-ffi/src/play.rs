@@ -90,6 +90,7 @@ impl Shared {
                 self.ops
                     .forget_memory_thumbnails(ferry_db::LocationId(inside));
                 self.forget_transfers_of(inside);
+                self.wipe_working_files_of(inside);
             }
             Ok(None) => {}
             // The database cannot say which location it was: take every

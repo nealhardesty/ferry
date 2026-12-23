@@ -70,6 +70,7 @@ pub mod services;
 mod settings;
 mod thumbs;
 mod vaults;
+mod working;
 
 pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
 pub use crate::accounts::{AccountDraft, AccountKind, AccountRecord, AccountState};
@@ -110,6 +111,9 @@ pub use crate::thumbs::{ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailR
 pub use crate::vaults::{
     LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,
     VaultNotice, VaultRecord, VaultSettings, VaultStatus, vault_notices,
+};
+pub use crate::working::{
+    ArchivePage, FileVersion, OpenFileJob, SaveMode, SaveResult, SmallFile, WorkingCopy,
 };
 
 // The crates below are the core. Those not yet called from here are named
