@@ -2191,6 +2191,8 @@ impl Core {
             }
             store.rename(&from, &to).await?;
             shared.db.forget_trash(&[entry.id])?;
+            let folder = to.parent().unwrap_or_default();
+            shared.folder_written(location.0, folder.as_str(), false);
             Ok(())
         })
         .await
@@ -2256,6 +2258,21 @@ impl Core {
                     remove_copies,
                 )
                 .await?;
+            if report.removed > 0 {
+                // The copies went from the targets: the folder they were
+                // in is not what any list has kept.
+                let folder = path
+                    .trim_matches('/')
+                    .rsplit_once('/')
+                    .map_or("", |(folder, _)| folder);
+                let targets = match pair_id {
+                    Some(pair) => vec![shared.db.pair(PairId(pair))?],
+                    None => shared.db.pairs(SyncId(sync_id))?,
+                };
+                for target in targets {
+                    shared.folder_written(target.target_location_id.0, folder, true);
+                }
+            }
             shared.syncs_changed();
             Ok(ExcludeOutcome {
                 exclusions: report.exclusions.into_iter().map(Into::into).collect(),

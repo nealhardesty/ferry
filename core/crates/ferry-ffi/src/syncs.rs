@@ -517,12 +517,25 @@ impl Shared {
                     };
                     let Some(core) = core.upgrade() else { return };
                     match event {
+                        // The folders a run wrote into: their listings
+                        // go, and whoever shows one is told, before the
+                        // run is said to have finished (`folders.rs`).
+                        Ok(ferry_engine::Event::FoldersChanged {
+                            pair,
+                            side,
+                            folders,
+                            everything,
+                            ..
+                        }) => core.sync_wrote(pair, side, &folders, everything),
                         Ok(event) => {
                             if let Some(event) = crate::sync_runs::translate(event) {
                                 core.bus.emit(event);
                             }
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Lagged(count)) => {
+                            // Which folders were written into may be among
+                            // what was not heard.
+                            core.forget_sync_listings();
                             core.bus.emit(Event::Missed { count });
                         }
                         Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
@@ -780,11 +793,32 @@ impl Core {
     pub async fn remove_sync(&self, sync_id: i64, empty_trash: bool) -> Result<(), FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            // Read before it goes: where its sides were.
+            let mut sides: Vec<i64> = shared
+                .db
+                .sync(SyncId(sync_id))
+                .map(|sync| vec![sync.spec.hub_location_id.0])
+                .unwrap_or_default();
+            sides.extend(
+                shared
+                    .db
+                    .pairs(SyncId(sync_id))
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|pair| pair.target_location_id.0),
+            );
             shared
                 .engine()?
                 .delete_sync(SyncId(sync_id), empty_trash)
                 .await?;
             crate::sync_runs::forget_approval(&shared, sync_id);
+            // The marker and the trash at the top of each side are gone, or
+            // are files like any others now (SPEC §17.5): either way the
+            // top of each side is not what a list has kept. Said before the
+            // sweep, while a folder still knows what it is a folder of.
+            for side in sides {
+                shared.folder_written(side, "", false);
+            }
             // A folder that was only this sync's side is nobody's now.
             shared.sweep_sync_folders(false);
             shared.syncs_changed();

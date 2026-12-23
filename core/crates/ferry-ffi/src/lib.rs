@@ -62,6 +62,7 @@ mod drive;
 mod error;
 pub mod events;
 mod files;
+mod folders;
 pub mod job;
 mod locations;
 mod marks;
@@ -73,6 +74,8 @@ pub mod runtime;
 mod save;
 pub mod services;
 mod settings;
+#[cfg(test)]
+mod stress;
 mod sync_runs;
 mod syncs;
 mod thumb_source;

@@ -405,6 +405,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
+            shared.refuse_ferry_own(location_id, &path)?;
             Ok(shared
                 .ops
                 .write_small(
@@ -437,6 +438,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
+            shared.refuse_ferry_own_in(location_id, &folder, &name)?;
             Ok(shared
                 .ops
                 .new_file(LocationId(location_id), &folder, &name, contents)

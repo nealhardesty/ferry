@@ -220,6 +220,16 @@ pub(crate) const CODES: &[Code] = &[
         Family::Whole,
         "The server's certificate is not trusted. Look at it, and trust it if it is yours.",
     ),
+    row(
+        crate::folders::FERRY_OWN,
+        Family::Whole,
+        "This is one of Ferry's own files for a sync of this folder.",
+    ),
+    row(
+        crate::folders::LOCATION_HIDDEN,
+        Family::Whole,
+        "This folder belongs to a sync. Change or remove the sync instead.",
+    ),
 ];
 
 fn find(code: &str) -> Option<&'static Code> {

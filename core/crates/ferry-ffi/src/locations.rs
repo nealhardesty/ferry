@@ -308,6 +308,9 @@ impl Shared {
     async fn remove_location(&self, id: i64) -> Result<(), FerryError> {
         self.ensure_running()?;
         let location = self.db.location(LocationId(id))?;
+        // Before the vault's own refusal: a sync's folder inside a vault
+        // is this, and "remove the vault instead" would be wrong advice.
+        self.refuse_hidden_location(&location)?;
         if location.kind == ferry_db::LocationKind::Vault {
             return Err(FerryError::new(ErrorKind::Conflict, "location.is-vault")
                 .with_retryable(false)
@@ -612,7 +615,9 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// `NotFound`; `Unsupported`, code `location.name.empty`.
+    /// `NotFound`; `Unsupported`, code `location.name.empty`; `Conflict`,
+    /// code `location.hidden`, for a folder Ferry keeps for a sync's side
+    /// (SPEC §6.21), which has no name of its own to change.
     pub async fn rename_location(
         &self,
         id: i64,
@@ -629,6 +634,7 @@ impl Core {
                 );
             }
             let existing = shared.db.location(LocationId(id))?;
+            shared.refuse_hidden_location(&existing)?;
             let mut spec = existing.spec.clone();
             spec.name = name;
             let updated = shared.db.update_location(existing.id, &spec, now_ms())?;
@@ -676,7 +682,10 @@ impl Core {
     /// # Errors
     ///
     /// `Conflict`, code `location.in-use`, while a sync or a vault uses it;
-    /// `Conflict`, code `location.is-vault`, for the inside of a vault.
+    /// `Conflict`, code `location.is-vault`, for the inside of a vault;
+    /// `Conflict`, code `location.hidden`, for a folder Ferry keeps for a
+    /// sync's side (SPEC §6.21): it goes when the sync that uses it is
+    /// changed or removed, and by itself when none does.
     pub async fn remove_location(&self, id: i64) -> Result<(), FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move { shared.remove_location(id).await }).await

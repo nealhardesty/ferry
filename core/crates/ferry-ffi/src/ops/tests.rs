@@ -461,3 +461,116 @@ fn the_queue_works_into_a_vault_and_waits_when_it_is_locked() {
     })
     .unwrap();
 }
+
+/// Waits for the events to hold a `FolderChanged` of this folder.
+async fn told_of(recorder: &Recorder, location_id: i64, path: &str) {
+    for _ in 0..500 {
+        let told = recorder.events().iter().any(|event| {
+            matches!(event, Event::FolderChanged { location_id: at, path: folder }
+                if *at == location_id && folder == path)
+        });
+        if told {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nothing said that {path:?} of {location_id} changed");
+}
+
+#[test]
+fn a_folder_listed_from_the_cache_shows_what_a_job_just_did() {
+    // Found by the iOS integration pass (2026-12-23): a vault's folder
+    // listed with `cache_then_refresh` straight after a queued copy into
+    // it came back as it was before, until asked for with `refresh`.
+    let (core, dir) = started();
+    let recorder = Arc::new(Recorder::default());
+    let plain = dir.path().join("plain");
+    std::fs::create_dir_all(&plain).unwrap();
+    crate::runtime::block_on(async {
+        let _subscription = core.subscribe(recorder.clone())?;
+        let source = core
+            .add_location(device_draft("Plain", &plain, false))
+            .await?
+            .id;
+        let other = core
+            .add_location(device_draft("Other", &dir.path().join("other"), true))
+            .await?
+            .id;
+        let storage = core
+            .add_location(device_draft("Enc", &dir.path().join("enc"), true))
+            .await?
+            .id;
+        let vault = core
+            .create_vault_with_cost(
+                VaultCreateRequest {
+                    location_id: storage,
+                    name: "V".into(),
+                    password: "pw".into(),
+                    cipher: VaultCipher::AesGcm,
+                    keep_password: false,
+                    unattended: false,
+                    lock_after_secs: None,
+                },
+                16,
+            )
+            .await?;
+        let inside = vault.vault.location_id.unwrap();
+        let cached = |location_id: i64, path: &str| BrowseRequest {
+            mode: BrowseMode::CacheThenRefresh,
+            ..request(location_id, path)
+        };
+
+        // Every kind of place the queue writes into: a vault's top folder,
+        // a folder in a vault, and a device folder.
+        core.create_folder(inside, "Inbox".into()).await?;
+        core.create_folder(other, "Inbox".into()).await?;
+        for (round, (dest, folder)) in [
+            (inside, ""),
+            (inside, "Inbox"),
+            (other, ""),
+            (other, "Inbox"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let name = format!("copied-{round}.txt");
+            std::fs::write(plain.join(&name), b"o").unwrap();
+            // Listed, so it is cached, the way an open screen has it.
+            let before = core.browse(cached(dest, folder)).await?;
+            assert!(!names(&before).contains(&name.as_str()));
+            let job = core.queue_copy(
+                source,
+                vec![name.clone()],
+                dest,
+                folder.to_owned(),
+                ClashPolicy::Ask,
+            )?;
+            assert_eq!(finished(&core, job.id).await.state, TransferState::Done);
+            // At once, and from whatever the core keeps.
+            let after = core.browse(cached(dest, folder)).await?;
+            assert!(
+                names(&after).contains(&name.as_str()),
+                "round {round}: {:?} after the copy",
+                names(&after)
+            );
+            told_of(&recorder, dest, folder).await;
+
+            // And taken away again by the queue.
+            let path = if folder.is_empty() {
+                name.clone()
+            } else {
+                format!("{folder}/{name}")
+            };
+            let job = core.queue_delete(dest, vec![path])?;
+            assert_eq!(finished(&core, job.id).await.state, TransferState::Done);
+            let gone = core.browse(cached(dest, folder)).await?;
+            assert!(
+                !names(&gone).contains(&name.as_str()),
+                "round {round}: {:?} after the delete",
+                names(&gone)
+            );
+        }
+        Ok(())
+    })
+    .unwrap();
+}

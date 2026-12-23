@@ -233,6 +233,10 @@ struct Listed {
 #[derive(Default)]
 pub(crate) struct Listings {
     kept: Mutex<HashMap<(i64, String), Listed>>,
+    /// Goes up whenever a listing is dropped because its folder changed.
+    /// One that was being read from the store meanwhile may show the
+    /// folder as it was: it is handed to whoever asked, and not kept.
+    dropped: AtomicU64,
 }
 
 impl std::fmt::Debug for Listings {
@@ -253,8 +257,17 @@ impl Listings {
             .map(|listed| Arc::clone(&listed.entries))
     }
 
-    fn put(&self, location: i64, path: &str, entries: Arc<Vec<FileEntry>>) {
+    /// What [`put`](Self::put) is told, read before the store is asked.
+    fn mark(&self) -> u64 {
+        self.dropped.load(Ordering::Acquire)
+    }
+
+    /// Keeps a listing, unless one was dropped since `asked` was read.
+    fn put(&self, location: i64, path: &str, entries: Arc<Vec<FileEntry>>, asked: u64) {
         let mut kept = self.lock();
+        if self.mark() != asked {
+            return;
+        }
         kept.retain(|_, listed| listed.at.elapsed() < LISTING_TTL);
         if kept.len() >= LISTINGS_KEPT
             && let Some(oldest) = kept
@@ -274,11 +287,27 @@ impl Listings {
     }
 
     pub(crate) fn forget_location(&self, location: i64) {
-        self.lock().retain(|(kept, _), _| *kept != location);
+        let mut kept = self.lock();
+        self.dropped.fetch_add(1, Ordering::AcqRel);
+        kept.retain(|(kept, _), _| *kept != location);
+    }
+
+    /// Drops the listing of one folder, and of the folders below it when
+    /// `below` is set.
+    pub(crate) fn forget_folder(&self, location: i64, path: &str, below: bool) {
+        let mut kept = self.lock();
+        self.dropped.fetch_add(1, Ordering::AcqRel);
+        let prefix = format!("{path}/");
+        kept.retain(|(at, folder), _| {
+            *at != location
+                || !(folder == path || (below && (path.is_empty() || folder.starts_with(&prefix))))
+        });
     }
 
     pub(crate) fn clear(&self) {
-        self.lock().clear();
+        let mut kept = self.lock();
+        self.dropped.fetch_add(1, Ordering::AcqRel);
+        kept.clear();
     }
 }
 
@@ -466,6 +495,14 @@ fn device_file_stream(path: PathBuf) -> ByteStream {
 }
 
 impl Shared {
+    /// A file call changed what is at `path`: the folder it is in, and
+    /// whatever is kept about what lies below, is asked for again
+    /// (`folders.rs`).
+    pub(crate) fn file_call_changed(&self, location_id: i64, path: &RelPath) {
+        let folder = path.parent().unwrap_or_default();
+        self.folder_written(location_id, folder.as_str(), true);
+    }
+
     async fn list_folder(
         &self,
         location_id: i64,
@@ -483,6 +520,7 @@ impl Shared {
         let entries = match kept {
             Some(entries) => entries,
             None => {
+                let asked = self.listings.mark();
                 let listed: Vec<FileEntry> = store
                     .list_all(&dir)
                     .await?
@@ -491,7 +529,7 @@ impl Shared {
                     .collect();
                 let listed = Arc::new(listed);
                 self.listings
-                    .put(location_id, dir.as_str(), Arc::clone(&listed));
+                    .put(location_id, dir.as_str(), Arc::clone(&listed), asked);
                 listed
             }
         };
@@ -512,6 +550,7 @@ impl Shared {
         if !fresh && let Some(kept) = self.listings.get(location_id, dir.as_str()) {
             return Ok(kept);
         }
+        let asked = self.listings.mark();
         let listed: Vec<FileEntry> = store
             .list_all(&dir)
             .await?
@@ -520,7 +559,7 @@ impl Shared {
             .collect();
         let listed = Arc::new(listed);
         self.listings
-            .put(location_id, dir.as_str(), Arc::clone(&listed));
+            .put(location_id, dir.as_str(), Arc::clone(&listed), asked);
         Ok(listed)
     }
 
@@ -962,6 +1001,7 @@ impl Core {
                         .with_message("at most 1 MiB is written from memory at a time"),
                 );
             }
+            shared.refuse_ferry_own(location_id, &path)?;
             let store = shared.store(location_id).await?;
             let target = rel_path(&path)?;
             let mut options = WriteOptions::new().expect_size(content.len() as u64);
@@ -984,6 +1024,7 @@ impl Core {
                     }
                 })?;
             shared.listings.forget_location(location_id);
+            shared.file_call_changed(location_id, &target);
             Ok(FileEntry::from(&written))
         })
         .await
@@ -1003,10 +1044,12 @@ impl Core {
     ) -> Result<FileEntry, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.refuse_ferry_own(location_id, &path)?;
             let store = shared.store(location_id).await?;
             let target = rel_path(&path)?;
             store.create_dir(&target).await?;
             shared.listings.forget_location(location_id);
+            shared.file_call_changed(location_id, &target);
             // A store without empty folders has nothing to show yet
             // (ARCHITECTURE §6.1): answer with what was asked for.
             match store.try_stat(&target).await? {
@@ -1033,9 +1076,14 @@ impl Core {
     ) -> Result<FileEntry, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.refuse_ferry_own(location_id, &from)?;
+            shared.refuse_ferry_own(location_id, &to)?;
             let store = shared.store(location_id).await?;
-            let moved = store.rename(&rel_path(&from)?, &rel_path(&to)?).await?;
+            let (from, to) = (rel_path(&from)?, rel_path(&to)?);
+            let moved = store.rename(&from, &to).await?;
             shared.listings.forget_location(location_id);
+            shared.file_call_changed(location_id, &from);
+            shared.file_call_changed(location_id, &to);
             Ok(FileEntry::from(&moved))
         })
         .await
@@ -1110,6 +1158,7 @@ impl Core {
         overwrite: bool,
     ) -> Result<Arc<FileJob>, FerryError> {
         self.shared.ensure_running()?;
+        self.shared.refuse_ferry_own(location_id, &path)?;
         let core = Arc::clone(&self.shared);
         let job = Job::spawn(
             &self.shared.tasks,
@@ -1125,6 +1174,7 @@ impl Core {
                     .upload_file(&store, &source, &to, overwrite, &meter, &job)
                     .await?;
                 core.listings.forget_location(location_id);
+                core.file_call_changed(location_id, &to);
                 meter.files.store(1, Ordering::Relaxed);
                 meter.emit(&core.bus, to.as_str(), true);
                 Ok(FileReport {
@@ -1161,6 +1211,7 @@ impl Core {
         overwrite: bool,
     ) -> Result<Arc<FileJob>, FerryError> {
         self.shared.ensure_running()?;
+        self.shared.refuse_ferry_own(to_location_id, &to_path)?;
         let core = Arc::clone(&self.shared);
         let job = Job::spawn(
             &self.shared.tasks,
@@ -1168,8 +1219,19 @@ impl Core {
             move |job| async move {
                 let from = rel_path(&from_path)?;
                 let to = rel_path(&to_path)?;
-                core.copy_tree(from_location_id, from, to_location_id, to, overwrite, job)
-                    .await
+                let done = core
+                    .copy_tree(
+                        from_location_id,
+                        from,
+                        to_location_id,
+                        to.clone(),
+                        overwrite,
+                        job,
+                    )
+                    .await;
+                // Whatever came of it: a copy that stopped half-way wrote.
+                core.file_call_changed(to_location_id, &to);
+                done
             },
         )?;
         Ok(FileJob::new(job))
@@ -1193,13 +1255,18 @@ impl Core {
         recursive: bool,
     ) -> Result<Arc<FileJob>, FerryError> {
         self.shared.ensure_running()?;
+        self.shared.refuse_ferry_own(location_id, &path)?;
         let core = Arc::clone(&self.shared);
         let job = Job::spawn(
             &self.shared.tasks,
             &self.shared.root,
             move |job| async move {
                 let target = rel_path(&path)?;
-                core.delete_tree(location_id, target, recursive, job).await
+                let done = core
+                    .delete_tree(location_id, target.clone(), recursive, job)
+                    .await;
+                core.file_call_changed(location_id, &target);
+                done
             },
         )?;
         Ok(FileJob::new(job))

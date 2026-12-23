@@ -312,6 +312,7 @@ impl Shared {
     pub(crate) fn decorate(&self, location_id: i64, path: &str, items: &mut [BrowseItem]) {
         self.mark_from_snapshots(location_id, path, items);
         self.mark_favourites(items);
+        self.mark_ferry_own(location_id, path, items);
     }
 }
 

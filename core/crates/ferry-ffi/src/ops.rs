@@ -309,6 +309,16 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_favourite: bool,
+    /// It is one of Ferry's own files in a folder a sync uses: the
+    /// identity marker `.ferry-id` at the root of a side, that side's
+    /// `.ferry-trash`, or anything inside the trash (SPEC §17.5). An app
+    /// leaves such a row out of a folder's list whatever the hidden-files
+    /// switch says, and the file calls refuse to change it (code
+    /// `files.ferry-own`). Filled by [`Core::browse`]; `false` once the
+    /// sync is removed, when they are files like any others.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub is_ferry_internal: bool,
 }
 
 impl From<ferry_ops::Item> for BrowseItem {
@@ -328,6 +338,7 @@ impl From<ferry_ops::Item> for BrowseItem {
             mark: item.mark.map(Into::into),
             source: item.source.map(Into::into),
             is_favourite: false,
+            is_ferry_internal: false,
         }
     }
 }
@@ -852,6 +863,15 @@ impl Stores for CoreStores {
             .location(location)
             .map_or(true, |found| found.kind == ferry_db::LocationKind::Vault)
     }
+
+    /// A vault's listings are kept here, in memory, and not by
+    /// `ferry-ops`: they go the moment the queue says the folder changed,
+    /// so a list asked for as the job ends shows what the job did.
+    fn folder_changed(&self, location: LocationId, path: &str, below: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.listings.forget_folder(location.0, path, below);
+        }
+    }
 }
 
 /// One of the core's errors as a store's, for the crates that speak
@@ -1047,6 +1067,7 @@ impl Shared {
                 mark: None,
                 source: None,
                 is_favourite: false,
+                is_ferry_internal: false,
             });
         }
         // A vault that is a sync's target shows the engine's marks and
@@ -1083,6 +1104,7 @@ impl Shared {
                         mark: Some(entry.mark.into()),
                         source: Some(placeholder.source.into()),
                         is_favourite: false,
+                        is_ferry_internal: false,
                         name: entry.name,
                     });
                 }
@@ -1561,6 +1583,8 @@ impl Core {
         clash: ClashPolicy,
     ) -> Result<TransferRecord, FerryError> {
         self.shared.ensure_running()?;
+        self.shared
+            .refuse_into_ferry_own(dest_location_id, &dest_folder, &paths)?;
         let _inside = runtime::handle()?.enter();
         Ok(self
             .shared
@@ -1590,6 +1614,11 @@ impl Core {
         clash: ClashPolicy,
     ) -> Result<TransferRecord, FerryError> {
         self.shared.ensure_running()?;
+        self.shared
+            .refuse_into_ferry_own(dest_location_id, &dest_folder, &paths)?;
+        for path in &paths {
+            self.shared.refuse_ferry_own(source_location_id, path)?;
+        }
         let _inside = runtime::handle()?.enter();
         Ok(self
             .shared
@@ -1616,6 +1645,9 @@ impl Core {
         paths: Vec<String>,
     ) -> Result<TransferRecord, FerryError> {
         self.shared.ensure_running()?;
+        for path in &paths {
+            self.shared.refuse_ferry_own(location_id, path)?;
+        }
         let _inside = runtime::handle()?.enter();
         Ok(self
             .shared

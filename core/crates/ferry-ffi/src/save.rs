@@ -182,6 +182,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
+            shared.refuse_ferry_own(location_id, &path)?;
             let opened = opened.map(ferry_ops::FileStamp::from);
             let stream = shared
                 .ops
@@ -237,6 +238,8 @@ impl Core {
         clash: ClashPolicy,
     ) -> Result<TransferRecord, FerryError> {
         self.shared.ensure_running()?;
+        self.shared
+            .refuse_into_ferry_own(dest_location_id, &dest_folder, &local_paths)?;
         let _inside = runtime::handle()?.enter();
         Ok(self
             .shared
