@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::future::join_all;
-use futures_util::{StreamExt, stream};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use tokio::time::Instant;
 
 use super::*;
@@ -220,7 +220,8 @@ async fn limit_counts_an_open_stream_as_a_request() {
     let reading = store.read(&p("d/f"), None).await.unwrap();
     let listing = store.list(&p("d")).await.unwrap();
     assert_eq!(limit.available(), 0);
-    // A third request waits for a slot.
+    // A third request waits for a slot (for less than `STALL`: see
+    // `limit_gives_way_when_nothing_moves`).
     let waiting = tokio::time::timeout(SECOND, store.stat(&p("d/f"))).await;
     assert!(waiting.is_err(), "no slot, so no answer");
     assert_eq!(limit.available(), 0, "the abandoned wait took nothing");
@@ -238,6 +239,110 @@ async fn limit_counts_an_open_stream_as_a_request() {
     assert!(store.read(&p("missing"), None).await.is_err());
     assert!(store.list(&p("missing")).await.is_err());
     assert_eq!(limit.available(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn limit_gives_way_when_nothing_moves() {
+    // The fault this is for: a caller holds a stream open (and with it
+    // the slot) and asks the same connection for something else. With
+    // every slot held that way the callers wait for themselves, for ever.
+    let sim = SimStore::new();
+    sim.put(&p("d/f"), "content").unwrap();
+    let limit = ConcurrencyLimit::new(2);
+    let store = Limit::new(erased(&sim), limit.clone());
+    let first = store.list(&p("d")).await.unwrap();
+    let second = store.list(&p("d")).await.unwrap();
+    assert_eq!(limit.available(), 0);
+
+    let started = Instant::now();
+    let file = p("d/f");
+    let (a, b) = tokio::join!(store.stat(&file), store.stat(&file));
+    a.unwrap();
+    b.unwrap();
+    // One was let through after `STALL` with nothing moving. Its answer
+    // was movement, so the other waited a `STALL` more: one at a time.
+    assert_eq!(started.elapsed(), STALL * 2);
+    assert_eq!(limit.let_through(), 2);
+    assert_eq!(limit.available(), 0, "nothing was taken from the slots");
+    drop((first, second));
+    assert_eq!(limit.available(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn limit_keeps_waiters_waiting_while_the_connection_is_busy() {
+    // Calls that take far longer than `STALL` are movement all the same:
+    // nobody is let through over the limit while one is in flight.
+    let sim = SimStore::new();
+    sim.put(&p("f"), "x").unwrap();
+    sim.set_latency(STALL * 5);
+    let limit = ConcurrencyLimit::new(1);
+    let store = Limit::new(erased(&sim), limit.clone());
+    let path = p("f");
+    let started = Instant::now();
+    let results = join_all((0..3).map(|_| store.stat(&path))).await;
+    assert!(results.iter().all(Result::is_ok));
+    assert_eq!(started.elapsed(), STALL * 15);
+    assert_eq!(sim.max_in_flight(), 1);
+    assert_eq!(limit.let_through(), 0);
+
+    // A stream that is being read is movement too.
+    sim.set_latency(Duration::ZERO);
+    for i in 0..12 {
+        sim.put(&p(&format!("many/{i}")), "x").unwrap();
+    }
+    let mut reading = store.list(&p("many")).await.unwrap();
+    let reader = async {
+        // One entry every second, for ten seconds, then the stream is done with.
+        for _ in 0..10 {
+            tokio::time::sleep(SECOND).await;
+            let _ = reading.next().await;
+        }
+        drop(reading);
+    };
+    let started = Instant::now();
+    let (_, waited) = tokio::join!(reader, async {
+        store.stat(&path).await.unwrap();
+        started.elapsed()
+    });
+    assert_eq!(limit.let_through(), 0);
+    assert_eq!(
+        waited,
+        SECOND * 10,
+        "it waited for the listing to be done with"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_write_whose_body_reads_the_same_connection_takes_one_slot() {
+    // A copy between two folders of one server: the write opens its body,
+    // a read on the same connection, while it holds its slot. Counted as
+    // two requests, as many copies as there are slots wait for each other.
+    let sim = SimStore::new();
+    sim.put(&p("from/f"), "content").unwrap();
+    let config = LayerConfig::default().with_concurrency(1);
+    let (source, dest) = (stack(erased(&sim), &config), stack(erased(&sim), &config));
+    let started = Instant::now();
+    let copies = (0..3).map(|i| {
+        let (source, dest) = (Arc::clone(&source), Arc::clone(&dest));
+        async move {
+            let body = Body::restartable(move || {
+                let source = Arc::clone(&source);
+                Box::pin(
+                    stream::once(async move { source.read(&p("from/f"), None).await })
+                        .try_flatten(),
+                )
+            });
+            dest.write(&p(&format!("to/{i}")), body, WriteOptions::new())
+                .await
+        }
+    });
+    for written in join_all(copies).await {
+        written.unwrap();
+    }
+    assert!(started.elapsed() < STALL, "{:?}", started.elapsed());
+    assert_eq!(config.concurrency.let_through(), 0);
+    assert_eq!(config.concurrency.available(), 1);
+    assert_eq!(sim.get(&p("to/2")).unwrap(), "content");
 }
 
 #[tokio::test(start_paused = true)]
@@ -927,12 +1032,14 @@ async fn the_full_stack_conforms_even_one_request_at_a_time() {
     // the backend whole, under one slot, and inside it a write and a look
     // at that write overlap on purpose.
     assert_eq!(sim.max_in_flight(), 3);
-    // With one slot a write cannot be watched while it is open; the suite
-    // says so rather than hanging or guessing.
+    // With one slot a write that is held half-way keeps the only slot,
+    // and the look at it waits. Nothing moves, so after `STALL` the look
+    // is let through (the limit gives way sooner than a caller waits for
+    // itself), and the check is made and not skipped.
     assert!(
         report
             .skipped()
-            .any(|r| r.name == "write_is_atomic_where_declared"),
+            .all(|r| r.name != "write_is_atomic_where_declared"),
         "{report}"
     );
 }

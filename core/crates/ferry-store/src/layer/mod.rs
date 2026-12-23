@@ -53,7 +53,7 @@ use std::time::Duration;
 use crate::ability::NameRules;
 use crate::store::Store;
 
-pub use limit::{ConcurrencyLimit, Limit};
+pub use limit::{ConcurrencyLimit, Limit, STALL};
 pub use names::Names;
 pub use retry::{Retry, RetryPolicy};
 pub use subtree::Subtree;
