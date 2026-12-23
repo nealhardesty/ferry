@@ -202,20 +202,31 @@ fn met_the_lock(error: &FerryError) -> bool {
     )
 }
 
-/// Whether a listing's failure is the one it may meet while a file in
-/// the folder is being written: a device folder shows a file before it
-/// is whole (no `AtomicWrites`), a file shorter than a vault's header is
-/// `Corrupt`, and a vault fails a listing that holds one rather than
-/// leave it out (`Undecryptable::Fail`). It is an answer, which is what
-/// these tests are about, and it names the file; whether a listing
-/// should fail for it is another question, noted in the handoff.
-fn met_a_write(error: &FerryError) -> bool {
-    error.kind() == crate::ErrorKind::Corrupt
-        && error.detail().path.is_some_and(|path| {
-            path.rsplit('/')
-                .next()
-                .is_some_and(|name| name.starts_with('w'))
-        })
+/// Every file under a folder on disk, by path.
+fn on_disk(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// What a vault's writes leave beside its entries while they are under
+/// way (SPEC §10.4, "Write a file"), and must not leave afterwards.
+fn scratch(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    on_disk(root)
+        .into_iter()
+        .filter(|path| path.to_string_lossy().contains(".ferry-"))
+        .collect()
 }
 
 #[test]
@@ -250,11 +261,16 @@ fn listings_writes_and_the_lock_race_and_every_call_is_answered() {
                         _ => BrowseMode::CacheOnly,
                     };
                     let page = answered("a listing", core.browse(ask(inside, path, mode))).await;
-                    if let Err(error) = page {
-                        assert!(
-                            met_the_lock(&error) || met_a_write(&error),
-                            "a listing: {error:?}"
-                        );
+                    // A file being written in the folder, or one whose
+                    // write the lock cut short, is never the listing's
+                    // trouble: a vault's file is under its name only
+                    // when it is whole (SPEC §10.4).
+                    match page {
+                        Err(error) => assert!(met_the_lock(&error), "a listing: {error:?}"),
+                        Ok(page) => {
+                            let damaged = page.items.iter().find(|item| item.is_damaged);
+                            assert!(damaged.is_none(), "a listing: {damaged:?}");
+                        }
                     }
                     asked += 1;
                     tokio::task::yield_now().await;
@@ -340,20 +356,96 @@ fn listings_writes_and_the_lock_race_and_every_call_is_answered() {
                 .expect("a task panicked");
         }
         assert!(answers > rounds as u32, "only {answers} calls were made");
-        // And afterwards the vault answers, and what it says is true.
-        // (A write the lock cut short can have left a file shorter than a
-        // header, and a vault fails a listing that holds one, SPEC §10.4:
-        // an answer, and one that names the file.)
+        // And afterwards the vault answers, and what it says is true:
+        // every folder lists, with no file in it that a cut-short write
+        // left damaged, and nothing of those writes is left on disk.
         for page in six_screens(&core, made.inside).await {
-            if let Err(error) = page {
-                assert!(met_a_write(&error), "afterwards: {error:?}");
-            }
+            let page = page.unwrap_or_else(|error| panic!("afterwards: {error:?}"));
+            let damaged = page.items.iter().find(|item| item.is_damaged);
+            assert!(damaged.is_none(), "afterwards: {damaged:?}");
         }
+        let vault_root = outer_root.join("vault");
+        for _ in 0..200 {
+            if scratch(&vault_root).is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(scratch(&vault_root), Vec::<std::path::PathBuf>::new());
         let top = core
             .browse(ask(made.inside, "", BrowseMode::Refresh))
             .await?;
         assert!(top.items.iter().any(|item| item.name == "Diary.txt"));
         Ok(())
+    })
+    .unwrap();
+}
+
+/// SPEC §10.4, "A file that is not whole", through the calls the app
+/// makes. Something other than Ferry (a sync service, a copy that gave
+/// up) leaves an encrypted file too short to be one. Its folder still
+/// lists; the file is there, marked damaged; it cannot be read; and it
+/// can be deleted, after which the folder is as if it had never been.
+#[test]
+fn a_file_cut_short_in_a_vault_is_listed_as_damaged_and_can_be_deleted() {
+    let made = made();
+    let core = Arc::clone(&made.core);
+    let vault_root = made.dir.path().join("outer").join("vault");
+    runtime::block_on(async {
+        core.write_small(made.inside, "Inbox/good.txt".into(), vec![1; 500], false)
+            .await?;
+        let before = on_disk(&vault_root);
+        core.write_small(made.inside, "Inbox/cut.txt".into(), vec![2; 5000], false)
+            .await?;
+        let new: Vec<_> = on_disk(&vault_root)
+            .into_iter()
+            .filter(|path| !before.contains(path))
+            .collect();
+        assert_eq!(new.len(), 1, "{new:?}");
+        // Ten bytes: not even a header.
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&new[0])
+            .unwrap();
+        file.set_len(10).unwrap();
+        drop(file);
+
+        for mode in [BrowseMode::Refresh, BrowseMode::CacheThenRefresh] {
+            let page = core.browse(ask(made.inside, "Inbox", mode)).await?;
+            let names: Vec<_> = page.items.iter().map(|item| item.name.as_str()).collect();
+            assert_eq!(names, ["cut.txt", "good.txt"], "{mode:?}");
+            let cut = &page.items[0];
+            assert!(cut.is_damaged, "{cut:?}");
+            assert_eq!(cut.kind, crate::ops::ItemKind::Other);
+            assert_eq!(cut.size, None);
+            assert!(!page.items[1].is_damaged);
+        }
+        let stat = core.stat(made.inside, "Inbox/cut.txt".into()).await?;
+        assert!(stat.damaged, "{stat:?}");
+        let read = core
+            .read_range(made.inside, "Inbox/cut.txt".into(), 0, 10)
+            .await
+            .unwrap_err();
+        assert_eq!(read.kind(), crate::ErrorKind::Corrupt);
+        // The good file beside it is as it was.
+        let good = core
+            .read_range(made.inside, "Inbox/good.txt".into(), 0, 500)
+            .await?;
+        assert_eq!(good, vec![1; 500]);
+
+        core.delete(made.inside, "Inbox/cut.txt".into(), false)?
+            .wait()
+            .await?;
+        let page = core
+            .browse(ask(made.inside, "Inbox", BrowseMode::Refresh))
+            .await?;
+        assert_eq!(page.items.len(), 1);
+        assert!(!new[0].exists());
+        // And the folder it was in can go, too.
+        core.delete(made.inside, "Inbox".into(), true)?
+            .wait()
+            .await?;
+        Ok::<(), FerryError>(())
     })
     .unwrap();
 }

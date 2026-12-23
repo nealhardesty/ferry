@@ -458,7 +458,18 @@ impl<'a> Planner<'a> {
                     continue;
                 }
                 _ => {
-                    // SPEC §6.3: special files are skipped silently.
+                    // SPEC §6.3: special files are skipped silently. A
+                    // file its store cannot read (a vault's, cut short:
+                    // SPEC §10.4) is not synced either, and is said:
+                    // nothing is done at its name on either side, so it
+                    // is never taken for a file that was removed.
+                    if entry.damaged {
+                        self.plan.issues.push(PlanIssue {
+                            path: actual.to_owned(),
+                            code: "damaged".to_owned(),
+                            side: Some(side),
+                        });
+                    }
                     self.blocked.insert(key);
                     continue;
                 }

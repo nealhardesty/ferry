@@ -213,6 +213,11 @@ pub(crate) const CODES: &[Code] = &[
         Family::Item,
         "Two names here differ only by case or accents, which the other side cannot tell apart.",
     ),
+    row(
+        "damaged",
+        Family::Item,
+        "The file is damaged and cannot be read, so it was left as it is. Delete it, or put a good copy in its place.",
+    ),
     row("skipped", Family::Item, "It was skipped."),
     // Whole codes.
     row(

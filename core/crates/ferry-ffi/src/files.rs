@@ -87,6 +87,11 @@ pub struct FileEntry {
     pub hidden: bool,
     /// The store marks it read-only.
     pub read_only: bool,
+    /// Something is under this name that cannot be read: a vault's file
+    /// that was cut short (SPEC §10.4). Its kind is `Other`; it cannot be
+    /// opened or copied, and it can be deleted.
+    #[uniffi(default = false)]
+    pub damaged: bool,
 }
 
 impl From<&Entry> for FileEntry {
@@ -106,6 +111,7 @@ impl From<&Entry> for FileEntry {
             store_id: entry.store_id.as_ref().map(|id| id.as_str().to_owned()),
             hidden: entry.hidden,
             read_only: entry.read_only,
+            damaged: entry.damaged,
         }
     }
 }

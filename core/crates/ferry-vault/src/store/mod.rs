@@ -27,10 +27,19 @@
 //!   leave only after the whole chunk verified; a name is shown only if it
 //!   decrypts for the folder it is in.
 //! * **An entry that cannot be read is never reported as absent.** By
-//!   default a name that does not decrypt, or a file too short to be one,
-//!   fails the listing as `Corrupt`. A sync engine that was told "that
-//!   file is gone" would delete its other copy. [`Undecryptable::Skip`]
-//!   exists for browsing.
+//!   default a name that does not decrypt fails the listing as `Corrupt`.
+//!   A sync engine that was told "that file is gone" would delete its
+//!   other copy. [`Undecryptable::Skip`] exists for browsing.
+//! * **A file that cannot be a file is listed as damaged.** Its name
+//!   decrypts, so it has a place in the listing; its encrypted form is
+//!   too short to hold a header, or ends inside a chunk, so it has no
+//!   size and no content. It is an entry of kind `Other` marked
+//!   `damaged`: seen, deletable, never read, and never taken by a sync
+//!   for a file that was removed. One such file does not make its folder
+//!   unlistable.
+//! * **A file is under its name only when it is whole.** Where the store
+//!   underneath would show a partial file, the encrypted bytes are
+//!   written beside the name and renamed into place ([`staging`]).
 //! * **Half-made things are invisible.** A node folder with no `dir.c9r`,
 //!   `contents.c9r` or `symlink.c9r` in it is what an interrupted create,
 //!   rename or delete leaves behind. It is not listed, and a later write
@@ -46,6 +55,7 @@
 //!   answers `Locked`, and transfers in flight stop within one chunk.
 
 mod errors;
+mod staging;
 mod streams;
 
 #[cfg(test)]
@@ -59,9 +69,9 @@ use std::time::{Duration, Instant};
 
 use ferry_store::{
     Abilities, Ability, Body, ByteRange, ByteStream, Bytes, ChangeCursor, ChangePage, Entry,
-    EntryKind, EntryStream, Error, NameRules, ProbeReport, RelPath, Result, Store, StoreExt as _,
-    StoreId, Timestamp, Usage, WriteOptions, async_trait, collect_bytes, entries_stream,
-    walk_by_listing,
+    EntryKind, EntryStream, Error, NameRules, Precondition, ProbeReport, RelPath, Result, Store,
+    StoreExt as _, StoreId, Timestamp, Usage, WriteOptions, async_trait, collect_bytes,
+    entries_stream, walk_by_listing,
 };
 use futures_util::{StreamExt as _, stream};
 use zeroize::Zeroizing;
@@ -75,6 +85,7 @@ use errors::{
     already_exists, from_format, from_format_at, is_a_folder, is_a_link, is_already_exists, locked,
     name_too_long, not_a_folder, not_empty, not_found, readdress,
 };
+use staging::{Own, Scratch, restore, temp_path};
 use streams::{LockFlag, ReadPlan, decrypting, encrypting};
 
 /// The longest cleartext name Ferry creates in a vault, in UTF-8 bytes.
@@ -105,7 +116,8 @@ const DIR_CACHE_TTL: Duration = Duration::from_secs(15);
 
 /// What to do with an entry that is in a vault's folder and cannot be
 /// read: a name that does not decrypt, a long name without its
-/// `name.c9s`, a file too short to hold a header.
+/// `name.c9s`. (A file too short to be one is not among them: its name
+/// is known, and it is listed as damaged whatever this says.)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Undecryptable {
     /// Fail the listing with `Corrupt`. The default, and the only safe
@@ -543,10 +555,13 @@ impl VaultStore {
             .cryptor
             .encrypt_content(target.as_bytes())
             .map_err(|e| from_format_at(&e, path))?;
-        self.inner
-            .write_bytes(&node.child(SYMLINK_FILE)?, Bytes::from(encrypted))
-            .await
-            .map_err(|e| readdress(e, path))?;
+        self.write_content(
+            &node.child(SYMLINK_FILE)?,
+            path,
+            Body::from_bytes(encrypted),
+            WriteOptions::new(),
+        )
+        .await?;
         Ok(())
     }
 
@@ -716,6 +731,19 @@ impl VaultStore {
                 .iter()
                 .find(|entry| entry.name() == name && entry.is_file())
         };
+        // What an interrupted write of this entry left ([`staging`]): a
+        // replaced file whose replacement arrived, a temporary file a
+        // day old. Best effort, as in a folder's own listing.
+        for entry in inside.iter().filter(|entry| entry.is_file()) {
+            let spent = match Own::classify(entry.name()) {
+                Some(Own::Backup { original }) => file(original).is_some(),
+                Some(own) => own.is_stale(),
+                None => false,
+            };
+            if spent {
+                let _ = self.inner.delete(&entry.path).await;
+            }
+        }
         if file(DIR_FILE).is_some() {
             let dir_file = node.child(DIR_FILE)?;
             let bytes =
@@ -734,6 +762,24 @@ impl VaultStore {
                 target: inner.path.clone(),
                 inner: inner.clone(),
             }));
+        }
+        // A replacement of the content that was killed between its two
+        // renames: the old content is aside and is put back.
+        let aside = inside.iter().find(|entry| {
+            entry.is_file()
+                && Own::classify(entry.name())
+                    == Some(Own::Backup {
+                        original: CONTENTS_FILE,
+                    })
+        });
+        if let Some(aside) = aside {
+            let content = node.child(CONTENTS_FILE)?;
+            restore(self.inner.as_ref(), &aside.path, &content).await;
+            if let Some(inner) = self.inner.try_stat(&content).await?
+                && inner.is_file()
+            {
+                return Ok(Some(Found::File { content, inner }));
+            }
         }
         Ok(None)
     }
@@ -844,11 +890,18 @@ impl VaultStore {
         let encrypted = inner.size.ok_or_else(|| {
             Error::internal("the inner store reported a file without a size").with_path(path)
         })?;
-        let size = session
-            .cryptor
-            .combo()
-            .cleartext_size(encrypted)
-            .map_err(|e| from_format_at(&e, path))?;
+        let Ok(size) = session.cryptor.combo().cleartext_size(encrypted) else {
+            // No file of the format has this length: a write that was
+            // cut short by something other than Ferry, or a sync service
+            // that gave up half-way. The name is known and the content
+            // is not (SPEC §10.4, "A file that is not whole").
+            return Ok(Entry::new(path.clone(), EntryKind::Other)
+                .with_modified(inner.modified)
+                .with_store_id(inner.store_id.clone())
+                .with_hidden(path.name().starts_with('.'))
+                .with_read_only(inner.read_only)
+                .with_damaged(true));
+        };
         Ok(Entry::file(path.clone(), size)
             .with_modified(inner.modified)
             .with_version(inner.version.clone())
@@ -1001,9 +1054,139 @@ impl VaultStore {
         else {
             return Ok(None);
         };
-        // A file too short to be one is Corrupt here: unreadable, not
-        // absent.
+        // A file too short to be one is listed as damaged: not left
+        // out, which would read as deleted, and not an error, which
+        // would take the whole folder with it.
         self.entry(session, &path, &found).map(Some)
+    }
+
+    /// Deals with what an interrupted write left in a folder's storage
+    /// ([`staging`]), given the folder's inner listing, and returns the
+    /// listing as it then is.
+    ///
+    /// * A replaced file still aside, with nothing under its name: it is
+    ///   renamed back and listed. Leaving it would list the folder
+    ///   without a file that is there.
+    /// * A replaced file aside, with its replacement in place: removed.
+    /// * A temporary file more than a day old: removed.
+    ///
+    /// All of it is best effort; a listing is not failed because a
+    /// read-only store kept its litter.
+    async fn settle_own(&self, mut listed: Vec<Result<Entry>>) -> Vec<Result<Entry>> {
+        enum Step {
+            Remove(RelPath),
+            PutBack(RelPath, RelPath),
+        }
+        let mut steps = Vec::new();
+        for entry in listed.iter().flatten() {
+            if !entry.is_file() {
+                continue;
+            }
+            match Own::classify(entry.name()) {
+                Some(Own::Backup { original }) => {
+                    let taken = listed
+                        .iter()
+                        .flatten()
+                        .any(|other| other.name() == original);
+                    if taken {
+                        steps.push(Step::Remove(entry.path.clone()));
+                    } else if let Ok(content) =
+                        entry.path.parent().unwrap_or_default().join(original)
+                    {
+                        steps.push(Step::PutBack(entry.path.clone(), content));
+                    }
+                }
+                Some(own @ Own::Temp { .. }) if own.is_stale() => {
+                    steps.push(Step::Remove(entry.path.clone()));
+                }
+                _ => {}
+            }
+        }
+        for step in steps {
+            match step {
+                Step::Remove(path) => {
+                    let _ = self.inner.delete(&path).await;
+                }
+                Step::PutBack(backup, content) => {
+                    restore(self.inner.as_ref(), &backup, &content).await;
+                    // Whoever put it there, list what is under the name.
+                    if let Ok(Some(entry)) = self.inner.try_stat(&content).await
+                        && !listed
+                            .iter()
+                            .flatten()
+                            .any(|other| other.path == entry.path)
+                    {
+                        listed.push(Ok(entry));
+                    }
+                }
+            }
+        }
+        listed
+    }
+
+    /// Writes a file's encrypted bytes at `content`, by way of a name
+    /// beside it where the inner store would otherwise show the file
+    /// before it is whole ([`staging`]).
+    async fn write_content(
+        &self,
+        content: &RelPath,
+        clear: &RelPath,
+        encrypted: Body,
+        options: WriteOptions,
+    ) -> Result<Entry> {
+        let abilities = self.inner.abilities();
+        let staged = !abilities.has(Ability::AtomicWrites)
+            && abilities.has(Ability::Rename)
+            // A version to check is checked by the write itself, and a
+            // store that has versions has whole writes.
+            && !matches!(options.precondition, Precondition::Version(_));
+        if !staged {
+            return self
+                .inner
+                .write(content, encrypted, options)
+                .await
+                .map_err(|e| readdress(e, clear));
+        }
+        let replace = options.precondition == Precondition::None;
+        if !replace
+            && self
+                .inner
+                .exists(content)
+                .await
+                .map_err(|e| readdress(e, clear))?
+        {
+            return Err(already_exists(clear));
+        }
+        let temp = temp_path(content)?;
+        let mut scratch = Scratch::new(Arc::clone(&self.inner), temp.clone());
+        let mut temp_options = WriteOptions::new();
+        if let Some(modified) = options.modified {
+            temp_options = temp_options.modified(modified);
+        }
+        if let Some(size) = options.expected_size {
+            temp_options = temp_options.expect_size(size);
+        }
+        if let Err(error) = self.inner.write(&temp, encrypted, temp_options).await {
+            scratch.clean().await;
+            return Err(readdress(error, clear));
+        }
+        match scratch.place(content, replace).await {
+            Ok(Some(entry)) => Ok(entry),
+            Ok(None) => {
+                scratch.clean().await;
+                // In the way and not to be replaced: a file when the
+                // write was for a new name only, a folder otherwise.
+                Err(if replace {
+                    is_a_folder(clear)
+                } else {
+                    already_exists(clear)
+                })
+            }
+            Err(error) => {
+                scratch.clean().await;
+                Err(readdress(error, clear))
+            }
+        }
     }
 
     // ---- making things -------------------------------------------------
@@ -1034,13 +1217,15 @@ impl VaultStore {
         if let Some(full) = node.is_shortened().then_some(&node.name.full)
             && !has(NAME_FILE)
         {
-            self.inner
-                .write_bytes(
-                    &node.child(NAME_FILE)?,
-                    Bytes::from(full.clone().into_bytes()),
-                )
-                .await
-                .map_err(|e| readdress(e, clear))?;
+            // Whole or not there: half a name is an entry nobody can
+            // read, and its folder then cannot be listed.
+            self.write_content(
+                &node.child(NAME_FILE)?,
+                clear,
+                Body::from_bytes(full.clone().into_bytes()),
+                WriteOptions::new(),
+            )
+            .await?;
         }
         Ok(())
     }
@@ -1110,7 +1295,7 @@ impl VaultStore {
             WriteOptions::new()
         };
         let pointer = Body::from_bytes(id.as_bytes().to_vec());
-        match self.inner.write(&dir_file, pointer, options).await {
+        match self.write_content(&dir_file, clear, pointer, options).await {
             Ok(_) => Ok(id),
             Err(error) if is_already_exists(&error) => {
                 // Someone else created this folder first. Theirs stands;
@@ -1132,7 +1317,22 @@ impl VaultStore {
             ignore_not_found(self.inner.delete(&node.child(NAME_FILE)?).await)?;
         }
         if node.is_shortened() || payload != Payload::File {
-            ignore_not_found(self.inner.delete(&node.path).await)?;
+            let removed = self.inner.delete(&node.path).await;
+            if removed
+                .as_ref()
+                .is_err_and(|e| e.reason() == Some(ferry_store::Reason::FolderNotEmpty))
+            {
+                // What a write of this entry's content left half-made
+                // ([`staging`]) is the entry's, and goes with it.
+                let inside = self.inner.list_all(&node.path).await?;
+                for entry in inside {
+                    if entry.is_file() && Own::classify(entry.name()).is_some() {
+                        ignore_not_found(self.inner.delete(&entry.path).await)?;
+                    }
+                }
+                return ignore_not_found(self.inner.delete(&node.path).await);
+            }
+            ignore_not_found(removed)?;
         }
         Ok(())
     }
@@ -1288,6 +1488,7 @@ impl Store for VaultStore {
         // back, and a few listings at once then wait for each other for
         // ever (SPEC §27, 2026-12-23; `ferry_store::layer::Limit`).
         let listed: Vec<Result<Entry>> = listing.collect().await;
+        let listed = self.settle_own(listed).await;
         let this = self.clone();
         let dir = dir.clone();
         let entries = stream::iter(listed)
@@ -1455,10 +1656,8 @@ impl Store for VaultStore {
             encrypted = encrypted.with_size(size);
         }
         let written = self
-            .inner
-            .write(&content, encrypted, inner_options)
-            .await
-            .map_err(|e| readdress(e, path))?;
+            .write_content(&content, path, encrypted, inner_options)
+            .await?;
         self.file_entry(&session, path, &written)
     }
 
@@ -1503,11 +1702,21 @@ impl Store for VaultStore {
                 };
                 // Anything but the ID backup counts, including files that
                 // are not the vault's: deleting them is not ours to do.
+                // What a write of Ferry's own left half-made is Ferry's,
+                // holds nothing whole, and goes with the folder. (A
+                // replaced file still aside is a file: it counts.)
+                let debris = |entry: &Entry| {
+                    entry.is_file() && matches!(Own::classify(entry.name()), Some(Own::Temp { .. }))
+                };
                 if inside
                     .iter()
-                    .any(|entry| entry.name() != DIR_ID_BACKUP_FILE)
+                    .any(|entry| entry.name() != DIR_ID_BACKUP_FILE && !debris(entry))
                 {
                     return Err(not_empty(path));
+                }
+                for entry in inside.iter().filter(|entry| debris(entry)) {
+                    ignore_not_found(self.inner.delete(&entry.path).await)
+                        .map_err(|e| readdress(e, path))?;
                 }
                 // SPEC §10.4: the storage first, then the pointer. The
                 // inner store refuses to remove a storage folder that

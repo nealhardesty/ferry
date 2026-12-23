@@ -795,6 +795,39 @@ fn spec_6_3_a_link_is_never_mistaken_for_a_deletion() {
     assert_eq!(plan.summary.copy_to_hub, 0, "{plan:?}");
 }
 
+/// SPEC §10.4, "A file that is not whole": a vault lists a file it cannot
+/// read as a damaged entry. A sync does nothing at its name on either
+/// side, in any mode, and says so: the good copy on the other side is
+/// neither deleted (the file was not removed) nor copied over it.
+#[test]
+fn spec_6_3_a_damaged_file_is_reported_and_never_mistaken_for_a_deletion() {
+    let old = file("f.txt", "original", 0);
+    let damaged = || Entry::new(p("f.txt"), EntryKind::Other).with_damaged(true);
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror] {
+        for on_hub in [true, false] {
+            let case = Case::new(mode).row(synced(&old, &old));
+            let case = if on_hub {
+                case.hub(damaged()).target(old.clone())
+            } else {
+                case.hub(old.clone()).target(damaged())
+            };
+            let plan = case.plan();
+            assert!(
+                shape(&plan).is_empty(),
+                "{mode:?} {on_hub}: {:?}",
+                shape(&plan)
+            );
+            assert_eq!(plan.issues.len(), 1, "{mode:?} {on_hub}: {plan:?}");
+            assert_eq!(plan.issues[0].code, "damaged");
+            assert_eq!(plan.issues[0].path, "f.txt");
+        }
+        // Never synced, and damaged on one side: still nothing.
+        let plan = Case::new(mode).hub(damaged()).plan();
+        assert!(shape(&plan).is_empty(), "{mode:?}: {:?}", shape(&plan));
+        assert_eq!(plan.issues.len(), 1);
+    }
+}
+
 // =============================================================================
 // SPEC §6.4: renames and moves
 // =============================================================================

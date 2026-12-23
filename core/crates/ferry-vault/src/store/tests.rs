@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ferry_store::backend::sim::SimStore;
 use ferry_store::testing::conformance;
@@ -1472,26 +1473,16 @@ async fn a_damaged_file_is_corrupt_and_never_yields_an_unverified_byte() {
         assert_eq!(got[..], whole[..2 * CHUNK]);
         sim.put(&inner, good.clone()).unwrap();
 
-        // Too short to hold a header: `stat` and the listing both say
-        // Corrupt rather than leave the file out.
+        // Too short to hold a header: reading says Corrupt; `stat` and
+        // the listing show a damaged entry rather than leave the file
+        // out or fail (`a_file_too_short_to_be_one_is_listed_as_damaged`).
         edit(&sim, &inner, |b| b.truncate(header - 1));
-        assert_eq!(kind_of(vault.stat(&p("f")).await).await, ErrorKind::Corrupt);
+        assert!(vault.stat(&p("f")).await.unwrap().damaged);
         assert_eq!(
             kind_of(vault.read_all(&p("f")).await).await,
             ErrorKind::Corrupt
         );
-        assert_eq!(
-            kind_of(vault.list_all(&RelPath::root()).await).await,
-            ErrorKind::Corrupt
-        );
-        let lenient = reopen(
-            &sim,
-            VaultOptions {
-                undecryptable: Undecryptable::Skip,
-            },
-        )
-        .await;
-        assert!(lenient.list_all(&RelPath::root()).await.unwrap().is_empty());
+        assert_eq!(vault.list_all(&RelPath::root()).await.unwrap().len(), 1);
     }
 }
 
@@ -2603,5 +2594,438 @@ async fn the_vault_never_holds_one_request_open_while_asking_for_another() {
             "{combo:?}: a call held one request open and asked for another"
         );
         assert_eq!(config.concurrency.available(), 1);
+    }
+}
+
+// ---- a file is under its name only when it is whole (SPEC §10.4) ---------
+
+use ferry_store::backend::sim::{Fault, Op, When};
+
+/// A store that shows a file before it is whole and keeps what arrived of
+/// a write that failed: a device folder, an SMB share.
+fn partial_writes() -> SimStore {
+    SimStore::with_abilities(Abilities::all().without(Ability::AtomicWrites))
+}
+
+/// Every inner name that is neither a vault's nor a root file's: what a
+/// write may leave behind.
+fn litter(sim: &SimStore) -> Vec<String> {
+    sim.tree()
+        .into_keys()
+        .map(|path| path.as_str().to_owned())
+        .filter(|path| path.contains(".ferry-"))
+        .collect()
+}
+
+async fn names(vault: &VaultStore, dir: &str) -> Vec<String> {
+    let mut names: Vec<String> = vault
+        .list_all(&p(dir))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.name().to_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The fault the owner's phone met (SPEC §27, 2026-12-23): a write into a
+/// vault on a device folder was cut short, the encrypted file was left
+/// shorter than a header under its real name, and the folder could not be
+/// listed again. Cut at every interesting length, for a new file and for
+/// a replacement, under a short name and a long one: the folder lists,
+/// the old content is still there, and nothing is left behind.
+#[tokio::test]
+async fn a_write_cut_short_leaves_the_folder_as_it_was() {
+    for combo in COMBOS {
+        let header = combo.header_len() as u64;
+        for name in ["new.txt".to_owned(), long_name("new")] {
+            for cut in [0, 1, header - 1, header, header + 7, 40_000] {
+                let what = format!("{combo:?}, {} bytes, cut at {cut}", name.len());
+                let sim = partial_writes();
+                let vault = new_vault_over(&sim, combo).await;
+                vault
+                    .write_bytes(&p("dir/kept.txt"), "kept".into())
+                    .await
+                    .unwrap();
+                let target = p(&format!("dir/{name}"));
+
+                // A new file.
+                sim.inject(
+                    Fault::fail(Error::unreachable("gone"))
+                        .on(Op::Write)
+                        .when(When::Mid(cut))
+                        .once(),
+                );
+                let failed = vault.write_bytes(&target, pattern(70_000)).await;
+                assert_eq!(kind_of(failed).await, ErrorKind::Unreachable, "{what}");
+                sim.clear_faults();
+                assert_eq!(names(&vault, "dir").await, ["kept.txt"], "{what}");
+                assert_eq!(litter(&sim), Vec::<String>::new(), "{what}");
+
+                // A replacement: the old content stays until the new is whole.
+                vault.write_bytes(&target, "old".into()).await.unwrap();
+                sim.inject(
+                    Fault::fail(Error::unreachable("gone"))
+                        .on(Op::Write)
+                        .when(When::Mid(cut))
+                        .once(),
+                );
+                let failed = vault.write_bytes(&target, pattern(70_000)).await;
+                assert_eq!(kind_of(failed).await, ErrorKind::Unreachable, "{what}");
+                sim.clear_faults();
+                assert_eq!(names(&vault, "dir").await.len(), 2, "{what}");
+                assert_eq!(vault.read_all(&target).await.unwrap(), "old", "{what}");
+                assert_eq!(litter(&sim), Vec::<String>::new(), "{what}");
+
+                // And a write that is not cut short works as ever.
+                let entry = vault.write_bytes(&target, pattern(70_000)).await.unwrap();
+                assert_eq!(entry.size, Some(70_000), "{what}");
+                assert_eq!(vault.read_all(&target).await.unwrap(), pattern(70_000));
+                assert_eq!(litter(&sim), Vec::<String>::new(), "{what}");
+            }
+        }
+    }
+}
+
+/// A body that gives one piece and then waits to be told to go on, so a
+/// test can look at the store while a write is under way.
+fn held_body(first: Bytes, rest: Bytes, go: Arc<AtomicBool>) -> Body {
+    let pieces = stream::unfold(0_u8, move |step| {
+        let (first, rest, go) = (first.clone(), rest.clone(), Arc::clone(&go));
+        async move {
+            match step {
+                0 => Some((Ok(first), 1)),
+                1 => {
+                    while !go.load(Ordering::Acquire) {
+                        tokio::task::yield_now().await;
+                    }
+                    Some((Ok(rest), 2))
+                }
+                _ => None,
+            }
+        }
+    });
+    Body::from_stream(pieces)
+}
+
+/// "Also seen in passing, for the moment a file is being written: a
+/// listing of its folder made in that moment answers `Corrupt`" (SPEC
+/// §27, 2026-12-23). A listing made at any moment of a write is whole:
+/// without the file before it is finished, with the old one while it is
+/// being replaced, and it never fails.
+#[tokio::test]
+async fn a_listing_made_while_a_file_is_being_written_is_whole() {
+    for combo in COMBOS {
+        for name in ["w.txt".to_owned(), long_name("w")] {
+            let what = format!("{combo:?}, {} bytes", name.len());
+            let sim = partial_writes();
+            let vault = new_vault_over(&sim, combo).await;
+            vault
+                .write_bytes(&p("kept.txt"), "kept".into())
+                .await
+                .unwrap();
+            let target = p(&name);
+            for round in 0..2 {
+                let go = Arc::new(AtomicBool::new(false));
+                // One byte and then a pause: the encrypted file is, for
+                // now, shorter than a header.
+                let body = held_body(Bytes::from_static(b"n"), pattern(50_000), Arc::clone(&go));
+                let (writer, path) = (vault.clone(), target.clone());
+                let write =
+                    tokio::spawn(
+                        async move { writer.write(&path, body, WriteOptions::new()).await },
+                    );
+                // Until the writer is waiting on its body.
+                for _ in 0..200 {
+                    tokio::task::yield_now().await;
+                }
+                assert!(!write.is_finished(), "{what}");
+                for _ in 0..5 {
+                    let listed = vault.list_all(&RelPath::root()).await.unwrap();
+                    assert_eq!(listed.len(), 1 + round, "{what}: {listed:?}");
+                    assert!(listed.iter().all(|entry| !entry.damaged), "{what}");
+                    if round == 1 {
+                        assert_eq!(vault.read_all(&target).await.unwrap().len(), 50_001);
+                    }
+                    tokio::task::yield_now().await;
+                }
+                go.store(true, Ordering::Release);
+                let entry = write.await.unwrap().unwrap();
+                assert_eq!(entry.size, Some(50_001), "{what}");
+                assert_eq!(names(&vault, "").await.len(), 2, "{what}");
+                assert_eq!(litter(&sim), Vec::<String>::new(), "{what}");
+            }
+        }
+    }
+}
+
+/// A write is a future, and locking the vault or cancelling a job drops
+/// it where it stands. What it had written goes with it.
+#[tokio::test]
+async fn a_write_that_is_dropped_removes_what_it_had_written() {
+    let sim = partial_writes();
+    let vault = new_vault_over(&sim, CipherCombo::SivGcm).await;
+    vault.write_bytes(&p("f"), "old".into()).await.unwrap();
+    for target in ["f", "g"] {
+        let go = Arc::new(AtomicBool::new(false));
+        let body = held_body(pattern(40_000), pattern(10), Arc::clone(&go));
+        let (writer, path) = (vault.clone(), p(target));
+        let write =
+            tokio::spawn(async move { writer.write(&path, body, WriteOptions::new()).await });
+        for _ in 0..200 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(litter(&sim).len(), 1, "{target}: the write is under way");
+        write.abort();
+        assert!(write.await.unwrap_err().is_cancelled());
+        for _ in 0..50 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(litter(&sim), Vec::<String>::new(), "{target}");
+        assert_eq!(names(&vault, "").await, ["f"], "{target}");
+        assert_eq!(vault.read_all(&p("f")).await.unwrap(), "old");
+    }
+}
+
+/// Replacing a file is three renames' worth of steps on a store whose
+/// rename refuses a taken name. Whichever of them fails, the old file is
+/// the file, and nothing is left behind.
+#[tokio::test]
+async fn a_replacement_that_fails_at_any_rename_keeps_the_old_file() {
+    for name in ["f.txt".to_owned(), long_name("f")] {
+        for skip in 0..3 {
+            for when in [When::Before, When::After] {
+                let what = format!("{} bytes, rename {skip}, {when:?}", name.len());
+                let sim = partial_writes();
+                let vault = new_vault_over(&sim, CipherCombo::SivGcm).await;
+                let target = p(&name);
+                vault.write_bytes(&target, "old".into()).await.unwrap();
+                sim.inject(
+                    Fault::fail(Error::unreachable("gone"))
+                        .on(Op::Rename)
+                        .skip(skip)
+                        .when(when)
+                        .once(),
+                );
+                let result = vault.write_bytes(&target, "new".into()).await;
+                sim.clear_faults();
+                // A listing settles whatever a lost reply left unsure.
+                assert_eq!(names(&vault, "").await, [name.clone()], "{what}");
+                let now = vault.read_all(&target).await.unwrap();
+                match result {
+                    Ok(_) => assert_eq!(now, "new", "{what}"),
+                    // "It failed" after it took effect: either is true.
+                    Err(_) if when == When::After => {
+                        assert!(now == "old" || now == "new", "{what}: {now:?}");
+                    }
+                    Err(_) => assert_eq!(now, "old", "{what}"),
+                }
+                assert_eq!(litter(&sim), Vec::<String>::new(), "{what}");
+            }
+        }
+    }
+}
+
+/// What a process killed in mid-write leaves, and what the next listing
+/// makes of it: a replaced file still aside is put back under its name;
+/// one whose replacement arrived is removed; a temporary file is removed
+/// once it is a day old and not before.
+#[tokio::test]
+async fn a_listing_settles_what_a_killed_write_left() {
+    for name in ["f.txt".to_owned(), long_name("f")] {
+        let what = format!("{} bytes", name.len());
+        let sim = partial_writes();
+        let vault = new_vault_over(&sim, CipherCombo::SivGcm).await;
+        let target = p(&name);
+        vault.write_bytes(&target, "old".into()).await.unwrap();
+        vault
+            .write_bytes(&p("other"), "other".into())
+            .await
+            .unwrap();
+        let content = content_path(&vault, &name).await;
+        let beside = |suffix: &str| p(&format!("{content}{suffix}"));
+
+        // Killed between the two renames: the old file is aside, and a
+        // finished temporary file is beside it.
+        let bytes = sim.get(&content).unwrap();
+        sim.remove(&content);
+        sim.put(&beside(".ferry-old-0a0b0c"), bytes.clone())
+            .unwrap();
+        let fresh = format!(
+            ".ferry-tmp-{:x}-0a0b0c",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs()
+        );
+        sim.put(&beside(&fresh), "not a whole file").unwrap();
+        assert_eq!(
+            names(&vault, "").await,
+            [name.clone(), "other".to_owned()],
+            "{what}"
+        );
+        assert_eq!(vault.read_all(&target).await.unwrap(), "old", "{what}");
+        // The temporary file may be someone's write in progress.
+        assert_eq!(litter(&sim), [beside(&fresh).as_str().to_owned()], "{what}");
+
+        // Killed after the second rename: the replacement is in place
+        // and the old file was not yet removed.
+        sim.put(&beside(".ferry-old-111111"), "the version before")
+            .unwrap();
+        // And a temporary file from last week.
+        sim.put(&beside(".ferry-tmp-5f000000-222222"), "half")
+            .unwrap();
+        // A name of that shape that this code did not make is not ours.
+        sim.put(&beside(".ferry-tmp-notatime"), "someone's")
+            .unwrap();
+        assert_eq!(names(&vault, "").await.len(), 2, "{what}");
+        assert_eq!(vault.read_all(&target).await.unwrap(), "old", "{what}");
+        let mut left = litter(&sim);
+        left.sort();
+        let mut expected = vec![
+            beside(&fresh).as_str().to_owned(),
+            beside(".ferry-tmp-notatime").as_str().to_owned(),
+        ];
+        expected.sort();
+        assert_eq!(left, expected, "{what}");
+
+        // Deleting the file, or the folder it is in, is not stopped by
+        // a temporary file: it is Ferry's, and holds nothing whole.
+        vault.delete(&target).await.unwrap();
+        vault.delete(&p("other")).await.unwrap();
+        assert!(names(&vault, "").await.is_empty(), "{what}");
+    }
+    let sim = partial_writes();
+    let vault = new_vault_over(&sim, CipherCombo::SivGcm).await;
+    vault.write_bytes(&p("dir/f"), "f".into()).await.unwrap();
+    let content = content_path(&vault, "dir/f").await;
+    sim.put(&p(&format!("{content}.ferry-tmp-5f000000-222222")), "half")
+        .unwrap();
+    vault.delete(&p("dir/f")).await.unwrap();
+    vault.delete(&p("dir")).await.unwrap();
+    assert!(names(&vault, "").await.is_empty());
+    assert_eq!(litter(&sim), Vec::<String>::new());
+    // A replaced file still aside is a file, and does stop it.
+    vault.create_dir(&p("dir")).await.unwrap();
+    let storage = storage_path(&vault, "dir").await;
+    sim.put(&storage.join("abc.c9r.ferry-old-333333").unwrap(), "x")
+        .unwrap();
+    let error = vault.delete(&p("dir")).await.unwrap_err();
+    assert_eq!(error.reason(), Some(Reason::FolderNotEmpty));
+}
+
+/// SPEC §10.4, "A file that is not whole". An encrypted file too short
+/// to hold a header, or ending inside a chunk, is not a file of the
+/// format: something other than Ferry wrote part of one. Its name
+/// decrypts, so it is listed, as a damaged entry that is not content:
+/// the folder still lists, in both modes, the entry can be deleted, and
+/// reading it is `Corrupt`.
+#[tokio::test]
+async fn a_file_too_short_to_be_one_is_listed_as_damaged_and_can_be_deleted() {
+    for combo in COMBOS {
+        let header = combo.header_len();
+        for name in ["f.txt".to_owned(), long_name("f")] {
+            for keep in [0, 1, header - 1, header + 3] {
+                for undecryptable in [Undecryptable::Fail, Undecryptable::Skip] {
+                    let what = format!("{combo:?}, {} bytes, {keep} kept", name.len());
+                    let sim = SimStore::new();
+                    new_vault_over(&sim, combo).await;
+                    let vault = reopen(&sim, VaultOptions { undecryptable }).await;
+                    let target = p(&format!("dir/{name}"));
+                    vault.write_bytes(&target, pattern(5000)).await.unwrap();
+                    vault
+                        .write_bytes(&p("dir/good"), "good".into())
+                        .await
+                        .unwrap();
+                    let inner = content_path(&vault, target.as_str()).await;
+                    edit(&sim, &inner, |b| b.truncate(keep));
+
+                    let listed = vault.list_all(&p("dir")).await.unwrap();
+                    assert_eq!(listed.len(), 2, "{what}");
+                    let entry = listed.iter().find(|e| e.path == target).expect(&what);
+                    assert!(entry.damaged, "{what}");
+                    assert_eq!(entry.kind, EntryKind::Other, "{what}");
+                    assert_eq!(entry.size, None, "{what}");
+                    let good = listed.iter().find(|e| e.name() == "good").unwrap();
+                    assert!(!good.damaged && good.is_file(), "{what}");
+                    assert_eq!(&vault.stat(&target).await.unwrap(), entry, "{what}");
+                    // The whole tree walks, too.
+                    assert_eq!(tree(&vault).await.len(), 3, "{what}");
+
+                    let error = vault.read_all(&target).await.unwrap_err();
+                    assert_eq!(error.kind(), ErrorKind::Corrupt, "{what}");
+                    assert_eq!(error.path(), Some(&target), "{what}");
+
+                    // It can be renamed out of the way, and deleted.
+                    let moved = p("dir/moved");
+                    assert!(
+                        vault.rename(&target, &moved).await.unwrap().damaged,
+                        "{what}"
+                    );
+                    vault.delete(&moved).await.unwrap();
+                    assert_eq!(names(&vault, "dir").await, ["good"], "{what}");
+                    // And written again.
+                    vault.write_bytes(&target, "again".into()).await.unwrap();
+                    assert_eq!(vault.read_all(&target).await.unwrap(), "again", "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The whole contract of a store, and the times and preconditions a
+/// caller passes, hold when every write goes by way of a temporary name.
+#[tokio::test]
+async fn a_vault_over_a_store_without_whole_writes_conforms() {
+    for combo in COMBOS {
+        let sim = partial_writes();
+        let vault = new_vault_over(&sim, combo).await;
+        conformance::run(&vault).await.assert_passed();
+        assert_eq!(litter(&sim), Vec::<String>::new(), "{combo:?}");
+
+        let when = Timestamp::from_millis(1_700_000_000_000);
+        let written = vault
+            .write(
+                &p("f"),
+                Body::from_bytes("one"),
+                WriteOptions::new().modified(when).expect_size(3),
+            )
+            .await
+            .unwrap();
+        assert_eq!(written.modified, Some(when));
+        assert_eq!(written.size, Some(3));
+        assert_eq!(vault.stat(&p("f")).await.unwrap(), written);
+        // Only if absent: refused, and the file that is there is kept.
+        let refused = vault
+            .write(
+                &p("f"),
+                Body::from_bytes("two"),
+                WriteOptions::new().if_absent(),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(refused.reason(), Some(Reason::AlreadyExists));
+        assert_eq!(refused.path(), Some(&p("f")));
+        assert_eq!(vault.read_all(&p("f")).await.unwrap(), "one");
+        // A size that is not the body's: refused, and nothing is left.
+        let wrong = vault
+            .write(
+                &p("g"),
+                Body::from_bytes("three"),
+                WriteOptions::new().expect_size(4),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(wrong.kind(), ErrorKind::Corrupt);
+        assert_eq!(
+            names(&vault, "").await.iter().filter(|n| *n == "g").count(),
+            0
+        );
+        // A file cannot be written where a folder is.
+        vault.create_dir(&p("dir")).await.unwrap();
+        let folder = vault.write_bytes(&p("dir"), "x".into()).await.unwrap_err();
+        assert_eq!(folder.reason(), Some(Reason::IsAFolder));
+        assert_eq!(litter(&sim), Vec::<String>::new(), "{combo:?}");
     }
 }

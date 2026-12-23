@@ -319,6 +319,13 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_ferry_internal: bool,
+    /// Something is under this name that cannot be read: a vault's file
+    /// that was cut short by something other than Ferry (SPEC §10.4). Its
+    /// kind is `Other`. An app shows it as damaged and offers to delete
+    /// it; it cannot be opened, copied or moved out.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub is_damaged: bool,
 }
 
 impl From<ferry_ops::Item> for BrowseItem {
@@ -339,6 +346,7 @@ impl From<ferry_ops::Item> for BrowseItem {
             source: item.source.map(Into::into),
             is_favourite: false,
             is_ferry_internal: false,
+            is_damaged: item.damaged,
         }
     }
 }
@@ -1068,6 +1076,7 @@ impl Shared {
                 source: None,
                 is_favourite: false,
                 is_ferry_internal: false,
+                is_damaged: entry.damaged,
             });
         }
         // A vault that is a sync's target shows the engine's marks and
@@ -1105,6 +1114,7 @@ impl Shared {
                         source: Some(placeholder.source.into()),
                         is_favourite: false,
                         is_ferry_internal: false,
+                        is_damaged: false,
                         name: entry.name,
                     });
                 }
