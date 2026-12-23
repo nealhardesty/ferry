@@ -32,7 +32,9 @@ use crate::runtime;
 macro_rules! mirror {
     ($(#[$meta:meta])* $name:ident = $from:path { $($(#[$vmeta:meta])* $variant:ident),* $(,)? }) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, serde::Deserialize, uniffi::Enum,
+        )]
         #[serde(rename_all = "snake_case")]
         pub enum $name { $($(#[$vmeta])* $variant),* }
 
@@ -50,6 +52,7 @@ macro_rules! mirror {
         }
     };
 }
+pub(crate) use mirror;
 
 mirror!(
     /// What a job does.
@@ -812,16 +815,13 @@ impl Stores for CoreStores {
                 "the core has stopped",
             ));
         };
-        shared.store(location.0).await.map_err(|error| {
-            // The queue speaks the store's errors. The kind survives; a
-            // locked vault stays `Locked`, which the queue treats as
-            // waiting, not failed.
-            let detail = error.detail();
-            ferry_store::Error::new(
-                store_kind(error.kind()),
-                detail.message.unwrap_or(detail.code),
-            )
-        })
+        // The queue speaks the store's errors. The kind survives; a
+        // locked vault stays `Locked`, which the queue treats as waiting,
+        // not failed.
+        shared
+            .store(location.0)
+            .await
+            .map_err(|error| store_error(&error))
     }
 
     /// A device folder's files are real files: they open in place.
@@ -831,6 +831,16 @@ impl Stores for CoreStores {
         (found.kind == ferry_db::LocationKind::Device)
             .then(|| PathBuf::from(&found.root_path).join(path.as_str()))
     }
+}
+
+/// One of the core's errors as a store's, for the crates that speak
+/// those. The kind survives.
+pub(crate) fn store_error(error: &FerryError) -> ferry_store::Error {
+    let detail = error.detail();
+    ferry_store::Error::new(
+        store_kind(error.kind()),
+        detail.message.unwrap_or(detail.code),
+    )
 }
 
 pub(crate) const fn store_kind(kind: ErrorKind) -> ferry_store::ErrorKind {
@@ -954,7 +964,10 @@ impl Shared {
     }
 
     /// A page of a folder inside a vault, from memory and the store only.
-    async fn browse_vault(&self, request: BrowseRequest) -> Result<BrowsePage, FerryError> {
+    async fn browse_vault(
+        self: &Arc<Self>,
+        request: BrowseRequest,
+    ) -> Result<BrowsePage, FerryError> {
         let location = LocationId(request.location_id);
         let fresh = request.mode == BrowseMode::Refresh && request.offset == 0;
         let entries = self
@@ -1004,6 +1017,44 @@ impl Shared {
                 mark: None,
                 source: None,
             });
+        }
+        // A vault that is a sync's target shows the engine's marks and
+        // placeholders like any other target.
+        if request.mode != BrowseMode::CacheOnly
+            && let Some(overlay) = self
+                .overlay_for(request.location_id, &request.path, fresh)
+                .await
+        {
+            for entry in overlay.entries {
+                if let Some(item) = items.iter_mut().find(|item| item.name == entry.name) {
+                    item.mark = Some(entry.mark.into());
+                } else if let Some(placeholder) = entry.placeholder {
+                    let folder = placeholder.kind == ferry_ops::ItemKind::Folder;
+                    items.push(BrowseItem {
+                        location_id: request.location_id,
+                        path: if request.path.is_empty() {
+                            entry.name.clone()
+                        } else {
+                            format!("{}/{}", request.path, entry.name)
+                        },
+                        kind: placeholder.kind.into(),
+                        size: placeholder.size,
+                        modified_ms: placeholder.modified,
+                        version: None,
+                        store_id: None,
+                        hidden: entry.name.starts_with('.'),
+                        read_only: true,
+                        extension: if folder {
+                            String::new()
+                        } else {
+                            ferry_ops::names::extension(&entry.name)
+                        },
+                        mark: Some(entry.mark.into()),
+                        source: Some(placeholder.source.into()),
+                        name: entry.name,
+                    });
+                }
+            }
         }
         sort_rows(&mut items, view.sort);
         let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
@@ -1140,6 +1191,16 @@ impl Core {
             }
             if let Some(show) = request.show_hidden {
                 ask = ask.hidden(show);
+            }
+            // Inside a sync's target: the engine's marks, and what is
+            // elsewhere shown in its place (SPEC §6.16).
+            let fresh = request.mode == BrowseMode::Refresh && request.offset == 0;
+            if request.mode != BrowseMode::CacheOnly
+                && let Some(overlay) = shared
+                    .overlay_for(request.location_id, &ask.path, fresh)
+                    .await
+            {
+                ask = ask.overlay(overlay);
             }
             let listing = shared.ops.list(ask).await?;
             Ok(BrowsePage {

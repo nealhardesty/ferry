@@ -150,12 +150,14 @@ pub(crate) struct Shared {
     pub(crate) ops: ferry_ops::Ops,
     /// Opens in progress and decrypted files to wipe (`working.rs`).
     pub(crate) working: crate::working::Working,
+    /// The sync engine and what is kept beside it (`syncs.rs`).
+    pub(crate) syncs: crate::syncs::Syncs,
     pub(crate) start: StartReport,
     /// Cancelled when the core stops; every job's token is its child.
     pub(crate) root: CancellationToken,
     /// Every task the core starts, so stopping can wait for them.
     pub(crate) tasks: TaskTracker,
-    environment: Mutex<DeviceEnvironment>,
+    pub(crate) environment: Mutex<DeviceEnvironment>,
     pub(crate) app_locked: AtomicBool,
 }
 
@@ -224,6 +226,7 @@ impl Core {
                     ops_config,
                 ),
                 working: crate::working::Working::default(),
+                syncs: crate::syncs::Syncs::default(),
                 config,
                 services,
                 bus: Bus::new(),

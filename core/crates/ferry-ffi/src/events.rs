@@ -160,6 +160,115 @@ pub enum Event {
         /// Why.
         error: crate::FerryError,
     },
+    /// A sync was made, changed or deleted, a conflict was settled, or an
+    /// exclusion changed: read the syncs again.
+    SyncsChanged,
+    /// A run began.
+    SyncRunStarted {
+        /// The run.
+        run_id: i64,
+        /// Its sync.
+        sync_id: i64,
+        /// What started it.
+        trigger: crate::sync_runs::RunTrigger,
+    },
+    /// A target's two sides are being listed.
+    SyncPairScanning {
+        /// The run.
+        run_id: i64,
+        /// The pair.
+        pair_id: i64,
+    },
+    /// A target's plan is ready.
+    SyncPairPlanned {
+        /// The run.
+        run_id: i64,
+        /// The pair.
+        pair_id: i64,
+        /// The plan's numbers.
+        summary: crate::sync_runs::PlanSummary,
+        /// The guards that tripped.
+        guards: Vec<crate::sync_runs::SyncGuard>,
+    },
+    /// An item that touches a store began.
+    SyncItemStarted {
+        /// The run.
+        run_id: i64,
+        /// The pair.
+        pair_id: i64,
+        /// The item.
+        item_id: i64,
+        /// The path.
+        path: String,
+        /// What it does.
+        action: crate::sync_runs::SyncAction,
+        /// The side it writes to.
+        side: Option<crate::syncs::SyncSide>,
+        /// The bytes it will transfer.
+        bytes: u64,
+    },
+    /// A transfer of a run moved on.
+    SyncItemProgress {
+        /// The run.
+        run_id: i64,
+        /// The item.
+        item_id: i64,
+        /// Bytes so far.
+        bytes_done: u64,
+        /// Bytes in all.
+        bytes_total: u64,
+    },
+    /// An item ended.
+    SyncItemFinished {
+        /// The run.
+        run_id: i64,
+        /// The pair.
+        pair_id: i64,
+        /// The item.
+        item_id: i64,
+        /// The path.
+        path: String,
+        /// Done, failed or skipped.
+        state: crate::sync_runs::SyncItemState,
+        /// Why it failed or was skipped, as a code.
+        code: Option<String>,
+    },
+    /// A conflict was raised.
+    SyncConflictRaised {
+        /// The run.
+        run_id: i64,
+        /// The pair.
+        pair_id: i64,
+        /// The path.
+        path: String,
+        /// Which kind.
+        kind: crate::sync_runs::ConflictKind,
+        /// How the sync's rule settled it; `None` when it waits in the
+        /// inbox.
+        resolution: Option<crate::sync_runs::ConflictResolution>,
+    },
+    /// A target is finished for this run.
+    SyncPairFinished {
+        /// The run.
+        run_id: i64,
+        /// The pair.
+        pair_id: i64,
+        /// How it went.
+        result: crate::sync_runs::RunResult,
+        /// The unmet condition or the guard, as a code.
+        detail: Option<String>,
+    },
+    /// A run ended.
+    SyncRunFinished {
+        /// The run.
+        run_id: i64,
+        /// Its sync.
+        sync_id: i64,
+        /// How.
+        result: crate::sync_runs::RunResult,
+        /// The numbers of its history line.
+        counts: crate::sync_runs::RunCounts,
+    },
     /// A file being fetched for a viewer got further (SPEC §9.3).
     OpenProgress {
         /// The [`crate::OpenFileJob`]'s `id()`.

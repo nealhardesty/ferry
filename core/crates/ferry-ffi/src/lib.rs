@@ -68,6 +68,8 @@ mod registry;
 pub mod runtime;
 pub mod services;
 mod settings;
+mod sync_runs;
+mod syncs;
 mod thumbs;
 mod vaults;
 mod working;
@@ -107,6 +109,18 @@ pub use crate::ops::{
 pub use crate::play::PlayableFile;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
+pub use crate::sync_runs::{
+    ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
+    ConflictVersion, DueSync, ExcludeOutcome, ExclusionRecord, IssuePage, MergedListing, MergedRow,
+    PairOutcome, PairPlan, PlanItemRecord, PlanPage, PlanSummary, RunCounts, RunItemPage,
+    RunItemRecord, RunOutcome, RunPage, RunProgress, RunRecord, RunResult, RunTrigger, SyncAction,
+    SyncGuard, SyncIssue, SyncItemState, SyncPresence, SyncPreview, SyncRun, TrashPage,
+    TrashRecord, TrashSummary,
+};
+pub use crate::syncs::{
+    ConflictRule, SyncConditions, SyncCreated, SyncDraft, SyncMode, SyncOverview, SyncRecord,
+    SyncSide, SyncTarget, SyncTrigger, SyncWarning, new_sync_draft,
+};
 pub use crate::thumbs::{ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest};
 pub use crate::vaults::{
     LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,
@@ -118,7 +132,6 @@ pub use crate::working::{
 
 // The crates below are the core. Those not yet called from here are named
 // so the dependency graph in ARCHITECTURE §4 stays real.
-use ferry_engine as _;
 use ferry_git as _;
 
 uniffi::setup_scaffolding!();
