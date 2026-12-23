@@ -42,7 +42,7 @@ pub(crate) const COMMAND: Command = Command {
             ADD,
             add
         ),
-        action!("list", "", "list the locations", &[], list),
+        action!("list", "", "list the locations", LIST, list),
         action!(
             "show",
             "<location>",
@@ -80,6 +80,12 @@ pub(crate) const COMMAND: Command = Command {
         ),
     ],
 };
+
+const LIST: &[Flag] = &[Flag::switch(
+    "all",
+    "also the folders inside locations that syncs have as sides",
+)
+.short('a')];
 
 fn kind(location: &LocationRecord) -> &'static str {
     match location.kind {
@@ -120,6 +126,11 @@ fn describe(location: &LocationRecord) -> String {
     }
     if let Some(vault) = location.vault_id {
         text.push_str(&format!("vault     #{vault}\n"));
+    }
+    if let (Some(parent), Some(path)) = (location.parent_location_id, &location.parent_path) {
+        text.push_str(&format!(
+            "folder of location #{parent}, at {path}: a sync's side, not a place of its own\n"
+        ));
     }
     match &location.abilities {
         Some(abilities) => {
@@ -189,7 +200,12 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
 async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let core = app.core().await?;
-    let locations = core.locations().await?;
+    let mut locations = core.locations().await?;
+    // A folder that is a sync's side is not a place the user added
+    // (SPEC §6.21): it is listed only when asked for.
+    if !args.has("all") {
+        locations.retain(|location| !location.hidden);
+    }
     app.out.result(&locations, |locations| {
         if locations.is_empty() {
             return "no locations yet: 'ferry location add NAME FOLDER'".to_owned();

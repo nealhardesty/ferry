@@ -1543,3 +1543,383 @@ fn a_sync_into_a_vault_ferry_created_reads_back_decrypted_and_waits_when_locked(
         b"written into the vault"
     );
 }
+
+// ------------------------------------------------- what the apps asked for
+
+#[test]
+fn a_sync_between_folders_inside_locations_adds_no_place_and_says_why_it_stopped() {
+    let bench = two_folders();
+    bench.write("a/Photos/2024/x.jpg", b"x");
+    bench.write("a/Photos/2024/trip/y.jpg", b"y");
+    bench.write("a/Notes/private.txt", b"not in the sync");
+    bench.write("a/Photos/file.txt", b"a file");
+
+    // A hub must be a folder that is there; a file is not one. Nothing is
+    // made by a refusal.
+    let missing = bench
+        .run(&["sync", "add", "P", "--hub", "A:Nope", "--to", "B", "--json"])
+        .fails(5);
+    assert_eq!(missing.error()["kind"], "not_found", "{}", missing.err);
+    let a_file = bench
+        .run(&[
+            "sync",
+            "add",
+            "P",
+            "--hub",
+            "A:Photos/file.txt",
+            "--to",
+            "B",
+            "--json",
+        ])
+        .fails(7);
+    assert_eq!(a_file.error()["code"], "location.path.not-a-folder");
+    assert_eq!(
+        bench
+            .run(&["location", "list", "--all", "--json"])
+            .ok()
+            .json()
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+
+    let made = bench
+        .run(&[
+            "sync",
+            "add",
+            "P",
+            "--hub",
+            "A:Photos/2024",
+            "--to",
+            "B:Backups/Phone photos",
+            "--on",
+            "every:30",
+            "--json",
+        ])
+        .ok()
+        .json();
+    assert_eq!(made["hub"], "A:Photos/2024");
+    assert_eq!(made["targets_named"][0], "B:Backups/Phone photos");
+    // The target's folder was made; the places are still two.
+    assert!(bench.path("b/Backups/Phone photos").is_dir());
+    let places = bench.run(&["location", "list", "--json"]).ok().json();
+    let named: Vec<&str> = places
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|place| place["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(named, ["A", "B"]);
+    let all = bench
+        .run(&["location", "list", "--all", "--json"])
+        .ok()
+        .json();
+    let hidden: Vec<&Value> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|place| place["hidden"] == true)
+        .collect();
+    assert_eq!(hidden.len(), 2, "{all}");
+    assert_eq!(hidden[0]["parent_path"], "Photos/2024");
+
+    // The first run stops; the sync then says which guard stopped it, in
+    // another process, without planning again.
+    bench.run(&["sync", "run", "P"]).fails(21);
+    let shown = bench.run(&["sync", "show", "P", "--json"]).ok().json();
+    assert_eq!(
+        shown["stopped_by"][0]["guard"]["code"], "first_run",
+        "{shown}"
+    );
+    assert!(shown["stopped_by"][0]["pair_id"].is_i64());
+    assert!(shown["next_run_ms"].is_i64(), "a schedule: {shown}");
+    let words = bench.run(&["sync", "show", "P"]).ok().out;
+    assert!(
+        words.contains("  ! ") && words.contains("next run"),
+        "{words}"
+    );
+
+    let done = bench.run(&["sync", "approve", "P", "--json"]).ok().json();
+    assert_eq!(done["run"]["result"], "done");
+    assert_eq!(
+        std::fs::read(bench.path("b/Backups/Phone photos/trip/y.jpg")).unwrap(),
+        b"y"
+    );
+    assert!(!bench.path("b/Notes").exists() && !bench.path("b/Photos").exists());
+    assert!(!bench.path("b/Backups/Phone photos/Notes").exists());
+
+    // How the run ended for each target is kept with the run.
+    let run = done["run"]["id"].to_string();
+    let targets = bench
+        .run(&["sync", "history", "P", "--run", &run, "--targets", "--json"])
+        .ok()
+        .json();
+    assert_eq!(targets.as_array().unwrap().len(), 1);
+    assert_eq!(targets[0]["result"], "done");
+    assert_eq!(targets[0]["done"], 3, "two files and a folder: {targets}");
+    let table = bench
+        .run(&["sync", "history", "P", "--run", &run, "--targets"])
+        .ok()
+        .out;
+    assert!(table.contains("B:Backups/Phone photos"), "{table}");
+    bench.run(&["sync", "history", "P", "--targets"]).fails(2);
+
+    // A second target that is a folder too, named the way it is shown.
+    bench
+        .run(&["sync", "set", "P", "--add-target", "B:Second"])
+        .ok();
+    bench.run(&["sync", "run", "P", "--yes"]).ok();
+    assert!(bench.path("b/Second/x.jpg").exists());
+    bench
+        .run(&["sync", "set", "P", "--remove-target", "B:Second"])
+        .ok();
+    bench
+        .run(&["sync", "set", "P", "--remove-target", "B:Nowhere", "--json"])
+        .fails(5);
+
+    // The place cannot be taken away from under the sync.
+    let held = bench.run(&["location", "remove", "A", "--json"]).fails(7);
+    assert_eq!(held.error()["code"], "location.in-use");
+    // The sync gone, its folders are nobody's, and go by themselves; the
+    // files stay.
+    bench.run(&["sync", "remove", "P"]).ok();
+    let left = bench
+        .run(&["location", "list", "--all", "--json"])
+        .ok()
+        .json();
+    assert_eq!(left.as_array().unwrap().len(), 2, "{left}");
+    assert!(bench.path("b/Backups/Phone photos/x.jpg").exists());
+    bench.run(&["location", "remove", "A"]).ok();
+}
+
+#[test]
+fn a_folder_inside_a_vault_is_a_side_of_a_sync() {
+    let bench = Bench::with_vault(&["--keep"]);
+    bench
+        .run(&["location", "add", "Plain", &bench.text("plain"), "--create"])
+        .ok();
+    bench.write("plain/a.txt", b"into a folder of the vault");
+    bench
+        .run(&[
+            "sync",
+            "add",
+            "Safe",
+            "--hub",
+            "Plain",
+            "--to",
+            "Papers:Backups/Plain",
+            "--mode",
+            "mirror",
+        ])
+        .ok();
+    bench.run(&["sync", "run", "Safe", "--yes"]).ok();
+    let read = bench.run(&["cat", "Papers:Backups/Plain/a.txt"]).ok();
+    assert_eq!(read.raw, b"into a folder of the vault");
+    // Not at the vault's root, and not in the clear where it is stored.
+    bench.run(&["stat", "Papers:a.txt"]).fails(5);
+    for (name, bytes) in files_under(&bench.path("disk")) {
+        assert!(
+            !name.contains("Backups") && !contains(&bytes, b"into a folder"),
+            "{name}"
+        );
+    }
+    let vaults = bench.run(&["vault", "list", "--json"]).ok().json();
+    assert_eq!(vaults.as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn standard_input_is_saved_as_a_file_of_any_size_and_never_over_a_change() {
+    let bench = two_folders();
+    bench
+        .with_stdin("first words", &["save", "A:note.txt"])
+        .ok();
+    assert_eq!(
+        std::fs::read(bench.path("a/note.txt")).unwrap(),
+        b"first words"
+    );
+    bench.with_stdin("x", &["save", "A"]).fails(2);
+    bench
+        .with_stdin("x", &["save", "A:note.txt", "--keep-both"])
+        .fails(2);
+
+    // Saved again, checked against what was read: it has not changed.
+    let read = bench.run(&["stat", "A:note.txt", "--json"]).ok().json();
+    let since = read["modified_ms"].to_string();
+    let saved = bench
+        .with_stdin(
+            "second words",
+            &[
+                "save",
+                "A:note.txt",
+                "--since",
+                &since,
+                "--size",
+                "11",
+                "--json",
+            ],
+        )
+        .ok()
+        .json();
+    assert_eq!(
+        (&saved["saved"], &saved["as_copy"]),
+        (&Value::Bool(true), &Value::Bool(false))
+    );
+    assert_eq!(
+        std::fs::read(bench.path("a/note.txt")).unwrap(),
+        b"second words"
+    );
+
+    // Someone else changes it. The old version is now refused: status 7,
+    // and their change is whole.
+    bench.write("a/note.txt", b"someone else's, and longer");
+    let refused = bench
+        .with_stdin(
+            "mine",
+            &[
+                "save",
+                "A:note.txt",
+                "--since",
+                &since,
+                "--size",
+                "11",
+                "--json",
+            ],
+        )
+        .fails(7);
+    assert_eq!(refused.error()["code"], "files.changed");
+    assert_eq!(
+        std::fs::read(bench.path("a/note.txt")).unwrap(),
+        b"someone else's, and longer"
+    );
+    // Or kept beside it.
+    let copy = bench
+        .with_stdin(
+            "mine",
+            &[
+                "save",
+                "A:note.txt",
+                "--since",
+                &since,
+                "--size",
+                "11",
+                "--keep-both",
+                "--json",
+            ],
+        )
+        .ok()
+        .json();
+    assert_eq!(copy["as_copy"], true);
+    let files = files_under(&bench.path("a"));
+    assert_eq!(files.len(), 2, "{:?}", files.keys());
+    assert_eq!(files["note.txt"], b"someone else's, and longer");
+    assert!(files.values().any(|bytes| bytes == b"mine"));
+}
+
+#[test]
+fn a_large_save_into_a_vault_leaves_nothing_decrypted_on_disk() {
+    let bench = Bench::with_vault(&["--keep"]);
+    // Three megabytes: more than one piece, and far past `save_small`.
+    let line = "the quick brown fox keeps a diary nobody else may read\n";
+    let text = line.repeat(3 * 1024 * 1024 / line.len());
+    let saved = bench
+        .with_stdin(&text, &["save", "Papers:diary.txt", "--json"])
+        .ok()
+        .json();
+    assert_eq!(saved["item"]["size"], text.len());
+    let read = bench.run(&["cat", "Papers:diary.txt"]).ok();
+    assert_eq!(read.raw.len(), text.len());
+    assert!(read.raw == text.as_bytes());
+    // Everything ferry has on this machine: its data, and the vault.
+    for (name, bytes) in files_under(bench.dir.path()) {
+        assert!(!contains(&bytes, b"quick brown fox"), "{name}");
+    }
+    // A locked vault takes nothing.
+    bench.run(&["vault", "lock", "Papers"]).ok();
+    let locked = bench.with_stdin("x", &["save", "Papers:diary.txt"]);
+    assert!(
+        matches!(locked.status, 3 | 11),
+        "{} {}",
+        locked.status,
+        locked.err
+    );
+}
+
+#[test]
+fn files_and_folders_are_imported_through_the_queue() {
+    let bench = two_folders();
+    let folder = bench.write("src/album/one.jpg", b"one");
+    bench.write("src/album/deep/two.jpg", b"two");
+    let single = bench.write("src/single.txt", b"single");
+    let album = Path::new(&folder)
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+
+    bench.run(&["import", &album]).fails(2);
+    bench
+        .run(&["import", &album, "B:", "--clash", "sometimes"])
+        .fails(2);
+    let absent = bench
+        .run(&["import", &bench.text("src/nothing"), "B:", "--json"])
+        .fails(5);
+    assert_eq!(absent.error()["code"], "cli.import.source");
+    assert!(files_under(&bench.path("b")).is_empty());
+
+    let imported = bench
+        .run(&["import", &album, &single, "B:", "--json"])
+        .ok()
+        .json();
+    assert_eq!(imported["transfer"]["kind"], "upload");
+    assert_eq!(imported["transfer"]["state"], "done");
+    let there = files_under(&bench.path("b"));
+    assert_eq!(
+        there.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["album/deep/two.jpg", "album/one.jpg", "single.txt"]
+    );
+    // The sources are as they were.
+    assert_eq!(std::fs::read(&single).unwrap(), b"single");
+
+    // A name that is taken is left alone unless told otherwise.
+    bench.write("src/single.txt", b"changed since");
+    bench.run(&["import", &single, "B:"]).ok();
+    assert_eq!(
+        std::fs::read(bench.path("b/single.txt")).unwrap(),
+        b"single"
+    );
+    bench
+        .run(&["import", &single, "B:", "--clash", "replace"])
+        .ok();
+    assert_eq!(
+        std::fs::read(bench.path("b/single.txt")).unwrap(),
+        b"changed since"
+    );
+    bench
+        .run(&["import", &single, "B:", "--clash", "keep-both"])
+        .ok();
+    assert_eq!(files_under(&bench.path("b")).len(), 4);
+}
+
+#[test]
+fn error_codes_are_listed_with_words() {
+    let bench = Bench::new();
+    let all = bench.run(&["errors", "--json"]).ok().json();
+    let codes: Vec<&str> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|code| code["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"store.tls.untrusted"), "{codes:?}");
+    assert!(
+        all.as_array()
+            .unwrap()
+            .iter()
+            .all(|code| !code["words"].as_str().unwrap().is_empty())
+    );
+    let one = bench.run(&["errors", "store.tls.untrusted"]).ok().out;
+    assert!(one.to_lowercase().contains("certificate"), "{one}");
+    let unknown = bench.run(&["errors", "no.such.code", "--json"]).fails(5);
+    assert_eq!(unknown.error()["code"], "cli.errors.unknown");
+}

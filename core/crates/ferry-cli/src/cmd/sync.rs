@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use ferry_ffi::{
     ConflictChoice, ConflictRecord, ConflictRule, Core, ErrorKind, Event, EventListener,
-    LocationKind, PairPlan, PlanItemRecord, RunOutcome, RunRecord, RunResult, RunTrigger,
-    SyncAction, SyncCreated, SyncDraft, SyncMode, SyncOverview, SyncRun, SyncSide, SyncTrigger,
-    new_sync_draft,
+    LocationKind, LocationRecord, PairOutcome, PairPlan, PendingGuard, PlanItemRecord, RunOutcome,
+    RunRecord, RunResult, RunTrigger, SyncAction, SyncCreated, SyncDraft, SyncMode, SyncOverview,
+    SyncRun, SyncSide, SyncTrigger, new_sync_draft,
 };
 use serde::Serialize;
 
@@ -58,8 +58,16 @@ const FILTER_FILE: Flag = Flag::value(
 const NAME: Flag = Flag::value("name", "NAME", "a new name");
 
 const ADD: &[Flag] = &[
-    Flag::value("hub", "LOCATION", "the hub: the source, or the centre"),
-    Flag::value("to", "LOCATIONS", "the targets, comma-separated"),
+    Flag::value(
+        "hub",
+        "LOCATION[:FOLDER]",
+        "the hub: the source, or the centre",
+    ),
+    Flag::value(
+        "to",
+        "LOCATIONS",
+        "the targets, comma-separated, each LOCATION or LOCATION:FOLDER",
+    ),
     MODE,
     CONFLICTS,
     ON,
@@ -80,7 +88,11 @@ const SET: &[Flag] = &[
     FILTER_FILE,
     Flag::switch("enable", "let it run"),
     Flag::switch("disable", "never run it"),
-    Flag::value("add-target", "LOCATION", "add a target"),
+    Flag::value(
+        "add-target",
+        "LOCATION[:FOLDER]",
+        "add a target: a location, or a folder inside one",
+    ),
     Flag::value(
         "remove-target",
         "LOCATION",
@@ -102,6 +114,10 @@ const RUN: &[Flag] = &[Flag::switch(
 const HISTORY: &[Flag] = &[
     Flag::value("limit", "N", "at most this many runs (20)"),
     Flag::value("run", "ID", "show one run's items instead"),
+    Flag::switch(
+        "targets",
+        "with --run: how the run ended for each target, instead of its items",
+    ),
 ];
 const LIST_CONFLICTS: &[Flag] = &[Flag::switch("all", "the settled ones too")];
 const RESOLVE: &[Flag] = &[Flag::value("keep", "WHICH", "hub, target or both")];
@@ -145,7 +161,7 @@ pub(crate) const COMMAND: Command = Command {
     actions: &[
         action!(
             "add",
-            "<name> --hub <location> --to <location>[,…]",
+            "<name> --hub <location>[:<folder>] --to <location>[:<folder>][,…]",
             "create a sync",
             ADD,
             add
@@ -426,14 +442,65 @@ struct Shown {
     targets_named: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     waiting_for_approval: Option<RunRecord>,
+    /// Why that run stopped: each guard with its numbers (SPEC §6.9).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stopped_by: Vec<PendingGuard>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     warnings: Vec<String>,
 }
 
+/// A side's name: a location's, or for a folder inside one (SPEC §6.21)
+/// the location's and the folder's path, as the side was given.
 async fn name_of(core: &Core, location_id: i64) -> String {
-    core.location(location_id)
-        .await
-        .map_or_else(|_| format!("#{location_id}"), |location| location.name)
+    let Ok(location) = core.location(location_id).await else {
+        return format!("#{location_id}");
+    };
+    if let (Some(parent), Some(path)) = (location.parent_location_id, &location.parent_path)
+        && let Ok(parent) = core.location(parent).await
+    {
+        return format!("{}:{path}", parent.name);
+    }
+    location.name
+}
+
+/// A side a sync already has, as it is shown: a location's name or
+/// number, or `<location>:<folder>`.
+async fn existing_side(app: &App, text: &str) -> Result<LocationRecord, Failure> {
+    if let Ok(location) = app.location(text).await {
+        return Ok(location);
+    }
+    let target = app.address(text).await?;
+    let core = app.core().await?;
+    core.sync_folders(target.location.id)
+        .await?
+        .into_iter()
+        .find(|folder| folder.parent_path.as_deref() == Some(target.path.as_str()))
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorKind::NotFound,
+                "cli.sync.no-such-side",
+                format!("no sync has {text} as a side"),
+            )
+        })
+}
+
+/// One side of a sync from the command line: a location, or
+/// `<location>:<folder>` for a folder inside one, a vault's inside
+/// included. `create`: make the folder when it is not there, as a target's
+/// may be; a hub's must exist.
+async fn side(app: &App, text: &str, create: bool) -> Result<i64, Failure> {
+    // A whole location needs nothing opened; a folder inside a vault is
+    // looked for, so the vault is unlocked first.
+    let whole = app.address(text).await?;
+    if whole.path.is_empty() {
+        return Ok(whole.location.id);
+    }
+    let target = app.target(text).await?;
+    let core = app.core().await?;
+    Ok(core
+        .add_sync_folder(target.location.id, target.path.clone(), create)
+        .await?
+        .id)
 }
 
 async fn shown(core: &Core, overview: SyncOverview) -> Result<Shown, Failure> {
@@ -442,12 +509,17 @@ async fn shown(core: &Core, overview: SyncOverview) -> Result<Shown, Failure> {
     for target in &overview.targets {
         targets_named.push(name_of(core, target.location_id).await);
     }
-    let waiting_for_approval = core.pending_approval(overview.sync.id).await?;
+    let stopped = core.pending_approval_detail(overview.sync.id).await?;
+    let (waiting_for_approval, stopped_by) = match stopped {
+        Some(stopped) => (Some(stopped.run), stopped.guards),
+        None => (None, Vec::new()),
+    };
     Ok(Shown {
         overview,
         hub,
         targets_named,
         waiting_for_approval,
+        stopped_by,
         warnings: Vec::new(),
     })
 }
@@ -514,6 +586,12 @@ fn describe(shown: &Shown) -> String {
             "waiting   run #{} stopped to ask: ferry sync approve {}\n",
             run.id, settings.name
         ));
+        for stopped in &shown.stopped_by {
+            text.push_str(&format!("          ! {}\n", stopped.guard.message));
+        }
+    }
+    if let Some(next) = shown.overview.next_run_ms {
+        text.push_str(&format!("next run  {} UTC\n", out::time(next)));
     }
     for warning in &shown.warnings {
         text.push_str(&format!("note      {warning}\n"));
@@ -525,17 +603,17 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let name = args.next("<name>")?;
     args.done()?;
     let core = app.core().await?;
-    let hub = app.location(args.required("hub")?).await?;
+    let hub = side(&app, args.required("hub")?, false).await?;
     let mut targets = Vec::new();
     for target in args.required("to")?.split(',').map(str::trim) {
         if !target.is_empty() {
-            targets.push(app.location(target).await?.id);
+            targets.push(side(&app, target, true).await?);
         }
     }
     if targets.is_empty() {
         return Err(Failure::usage("--to needs at least one location"));
     }
-    let mut draft = new_sync_draft(name, hub.id, targets, SyncMode::TwoWay);
+    let mut draft = new_sync_draft(name, hub, targets, SyncMode::TwoWay);
     draft.include_git = args.has("include-git");
     apply(&mut draft, &args)?;
     let SyncCreated { sync, warnings } = core.add_sync(draft).await?;
@@ -628,11 +706,11 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         core.update_sync(id, draft).await?;
     }
     if let Some(target) = args.value("add-target") {
-        let location = app.location(target).await?;
-        core.add_sync_target(id, location.id).await?;
+        let location = side(&app, target, true).await?;
+        core.add_sync_target(id, location).await?;
     }
     if let Some(target) = args.value("remove-target") {
-        let location = app.location(target).await?;
+        let location = existing_side(&app, target).await?;
         let pair = sync
             .targets
             .iter()
@@ -985,6 +1063,54 @@ async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let sync = app.sync(&args.next("<sync>")?).await?;
     args.done()?;
     let core = app.core().await?;
+    if args.has("targets") {
+        let Some(run) = args.number::<i64>("run")? else {
+            return Err(Failure::usage("--targets needs a run: --run ID"));
+        };
+        // Kept with the run (SPEC §6.11): one line a target, in order.
+        let pairs = core.sync_run_pairs(run).await?;
+        let mut names = Vec::new();
+        for pair in &pairs {
+            let location = sync
+                .targets
+                .iter()
+                .find(|target| target.pair_id == pair.pair_id)
+                .map(|target| target.location_id);
+            names.push(match location {
+                Some(location) => name_of(&core, location).await,
+                None => format!("pair #{}", pair.pair_id),
+            });
+        }
+        app.out.result(&pairs, |pairs: &Vec<PairOutcome>| {
+            if pairs.is_empty() {
+                return "Nothing was kept for that run's targets.".to_owned();
+            }
+            let rows: Vec<Vec<String>> = pairs
+                .iter()
+                .zip(&names)
+                .map(|(pair, name)| {
+                    vec![
+                        name.clone(),
+                        result_word(Some(pair.result)).to_owned(),
+                        pair.done.to_string(),
+                        pair.failed.to_string(),
+                        pair.conflicts.to_string(),
+                        pair.guards
+                            .iter()
+                            .map(|guard| guard.message.clone())
+                            .chain(pair.detail.clone())
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    ]
+                })
+                .collect();
+            out::table(
+                &["TARGET", "RESULT", "DONE>", "FAILED>", "CONFLICTS>", "WHY"],
+                &rows,
+            )
+        });
+        return Ok(());
+    }
     if let Some(run) = args.number::<i64>("run")? {
         let mut items = Vec::new();
         let mut after = None;
@@ -1005,7 +1131,10 @@ async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                         side_word(item.side).to_owned(),
                         item.path.clone(),
                         words(&format!("{:?}", item.state)),
-                        item.error_code.clone().unwrap_or_default(),
+                        item.error_message
+                            .clone()
+                            .or_else(|| item.error_code.clone())
+                            .unwrap_or_default(),
                     ]
                 })
                 .collect();
@@ -1200,7 +1329,7 @@ async fn exclude(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let pair = match args.value("target") {
         None => None,
         Some(target) => {
-            let location = app.location(target).await?;
+            let location = existing_side(&app, target).await?;
             Some(
                 sync.targets
                     .iter()

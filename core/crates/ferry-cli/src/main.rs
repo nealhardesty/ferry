@@ -96,6 +96,8 @@ pub(crate) const COMMANDS: &[&Command] = &[
     &cmd::stat::COMMAND,
     &cmd::cat::COMMAND,
     &cmd::put::COMMAND,
+    &cmd::import::COMMAND,
+    &cmd::save::COMMAND,
     &cmd::get::COMMAND,
     &cmd::cp::COMMAND,
     &cmd::mkdir::COMMAND,
@@ -104,6 +106,7 @@ pub(crate) const COMMANDS: &[&Command] = &[
     &cmd::sync::COMMAND,
     &cmd::play_url::COMMAND,
     &cmd::settings::COMMAND,
+    &cmd::errors::COMMAND,
     &cmd::completions::COMMAND,
 ];
 
