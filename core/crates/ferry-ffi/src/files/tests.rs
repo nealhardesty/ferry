@@ -417,7 +417,10 @@ fn a_cancelled_download_stops_and_leaves_nothing_behind() {
     )
     .unwrap();
     sim.set_chunk_size(1024);
-    sim.set_latency(Duration::from_millis(20));
+    // Latency is per call, not per chunk: a short one let a fast machine
+    // finish the whole download before the cancel (seen on the Linux runner,
+    // 148 ms). A long one keeps the job inside its first calls when it lands.
+    sim.set_latency(Duration::from_secs(1));
     let target = dir.path().join("out/big.bin");
     let error = runtime::block_on(async {
         let job = core.download(
@@ -426,7 +429,7 @@ fn a_cancelled_download_stops_and_leaves_nothing_behind() {
             target.to_string_lossy().into_owned(),
             false,
         )?;
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
         job.cancel();
         assert!(job.is_cancelled());
         Ok(job.wait().await.unwrap_err())
