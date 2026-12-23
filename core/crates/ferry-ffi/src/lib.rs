@@ -62,6 +62,7 @@ pub mod events;
 mod files;
 pub mod job;
 mod locations;
+mod play;
 mod registry;
 pub mod runtime;
 pub mod services;
@@ -92,6 +93,7 @@ pub use crate::locations::{
     LocationDraft, LocationKind, LocationRecord, LocationUse, ProbeFinding, ProbeLine, ProbeRun,
     ProbeSummary, StorageUsage,
 };
+pub use crate::play::PlayableFile;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
 pub use crate::vaults::{
@@ -104,6 +106,5 @@ pub use crate::vaults::{
 use ferry_engine as _;
 use ferry_git as _;
 use ferry_ops as _;
-use ferry_serve as _;
 
 uniffi::setup_scaffolding!();

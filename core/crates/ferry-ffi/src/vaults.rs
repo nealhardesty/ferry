@@ -378,7 +378,7 @@ impl Shared {
             let after = self.lock_after(&vault);
             if after > 0 && handle.idle_for() >= Duration::from_secs(u64::from(after)) {
                 handle.lock();
-                self.listings.clear();
+                self.after_vault_locked(id);
                 self.bus.emit(Event::VaultLocked {
                     vault_id: id,
                     reason: LockReason::Idle,
@@ -390,7 +390,7 @@ impl Shared {
     }
 
     /// The location that is a vault's inside, if it has one.
-    fn inside_of(&self, vault_id: i64) -> Result<Option<i64>, FerryError> {
+    pub(crate) fn inside_of(&self, vault_id: i64) -> Result<Option<i64>, FerryError> {
         Ok(self
             .db
             .locations()?
@@ -611,7 +611,7 @@ impl Shared {
             return Ok(false);
         }
         handle.lock();
-        self.listings.clear();
+        self.after_vault_locked(vault_id);
         self.bus.emit(Event::VaultLocked { vault_id, reason });
         Ok(true)
     }
@@ -682,6 +682,7 @@ impl Shared {
             self.db.delete_location(LocationId(inside))?;
             self.registry.forget_location(inside);
             self.listings.forget_location(inside);
+            self.stop_playing(inside);
         }
         self.db.delete_vault(vault.id)?;
         if self
@@ -883,6 +884,9 @@ impl Core {
     pub fn lock_all_vaults(&self) -> u32 {
         let locked = self.shared.registry.lock_all();
         self.shared.listings.clear();
+        for vault_id in &locked {
+            self.shared.after_vault_locked(*vault_id);
+        }
         for vault_id in &locked {
             self.shared.bus.emit(Event::VaultLocked {
                 vault_id: *vault_id,

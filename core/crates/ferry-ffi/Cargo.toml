@@ -74,7 +74,7 @@ async-trait.workspace = true
 futures-util.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "fs", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros", "fs", "io-util", "net"] }
 tokio-util = { workspace = true, features = ["rt"] }
 uniffi.workspace = true
 zeroize.workspace = true

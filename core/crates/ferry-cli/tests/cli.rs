@@ -1073,11 +1073,63 @@ fn settings_and_accounts_are_read_and_changed() {
 }
 
 #[test]
+fn a_file_in_a_vault_is_served_on_loopback_while_the_command_runs() {
+    use std::io::{BufRead, BufReader, Read};
+    let bench = Bench::with_vault(&["--keep"]);
+    let song: Vec<u8> = (0..90_000_u32).map(|n| (n % 251) as u8).collect();
+    bench
+        .run(&["put", &bench.write("plain/song.mp3", &song), "Papers:"])
+        .ok();
+    bench.run(&["play-url", "Papers:"]).fails(8);
+    bench.run(&["play-url", "Papers:missing.mp3"]).fails(5);
+
+    let mut child = bench
+        .command(&["play-url", "Papers:song.mp3", "--for", "20"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line.trim().to_owned();
+    assert!(
+        url.starts_with("http://127.0.0.1:") && url.ends_with("/song.mp3"),
+        "{url}"
+    );
+
+    let rest = url.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_once('/').unwrap();
+    let mut stream = std::net::TcpStream::connect(host).unwrap();
+    write!(
+        stream,
+        "GET /{path} HTTP/1.1\r\nHost: {host}\r\nRange: bytes=40000-40099\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut answer = Vec::new();
+    stream.read_to_end(&mut answer).unwrap();
+    let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    assert!(String::from_utf8_lossy(&answer[..split]).starts_with("HTTP/1.1 206"));
+    assert_eq!(
+        &answer[split + 4..],
+        &song[40_000..40_100],
+        "decrypted, and the right bytes"
+    );
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(
+        std::net::TcpStream::connect(host).is_err(),
+        "the address dies with the command"
+    );
+}
+
+#[test]
 fn what_is_not_built_says_so_and_completions_cover_every_command() {
     let bench = Bench::new();
     let sync = bench.run(&["sync", "run", "x", "--json"]).fails(8);
     assert_eq!(sync.error()["code"], "cli.sync.not-built");
-    bench.run(&["play-url", "x:y"]).fails(8);
     for shell in ["bash", "zsh", "fish"] {
         let script = bench.run(&["completions", shell]).ok().out;
         for word in ["vault", "unlock", "password-stdin", "connection", "cipher"] {

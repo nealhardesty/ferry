@@ -303,6 +303,7 @@ impl Shared {
         self.db.delete_location(location.id)?;
         self.registry.forget_location(id);
         self.listings.forget_location(id);
+        self.stop_playing(id);
         self.bus.emit(Event::DefinitionsChanged {
             what: Definition::Locations,
         });
