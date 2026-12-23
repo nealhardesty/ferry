@@ -66,6 +66,9 @@ struct ConnectionFormView: View {
         }
         .navigationTitle(model.isEditing ? Text("Edit Connection") : Text(model.kind.shortTitle))
         .navigationBarTitleDisplayMode(.inline)
+        // The server search lives as long as the form does (FoundServers).
+        .onAppear { if model.kind == .smb, !model.isEditing { finder.appear() } }
+        .onDisappear { finderHolder.finder?.stop() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(model.isEditing ? "Save" : "Add") {

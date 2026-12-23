@@ -106,7 +106,9 @@ struct AddConnectionView: View {
                 if finder == nil {
                     finder = ServerFinderModel(discovery: setup.services.discovery, defaults: setup.services.defaults)
                 }
+                finder?.appear()
             }
+            .onDisappear { finder?.stop() }
             .navigationDestination(item: $found) { server in
                 ConnectionFormView(model: formModel(for: server)) { _, location in
                     if let location { onAdded(location) }

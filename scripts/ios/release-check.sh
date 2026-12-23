@@ -156,7 +156,7 @@ fi
 # The tests' launch arguments, the stand-in core and its sample files.
 leftovers=0
 for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerrySheet \
-    FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryRestore PreviewICloudDrive \
+    FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryRestore FerryDrafts PreviewICloudDrive \
     PreviewWorld PreviewSetup PreviewSyncs 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
         bad "the release binary holds '$word', which belongs to debug builds only"

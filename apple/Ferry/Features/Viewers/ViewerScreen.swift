@@ -173,6 +173,9 @@ struct ViewerPage: View {
                 Task { await core.closeFile(file) }
             }
         }
+        // A container with the viewer's name. Without `.contain` the name
+        // would be given to every element inside, over their own.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("viewer.\(viewer.id)")
     }
 }

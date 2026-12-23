@@ -13,6 +13,38 @@ enum LaunchArguments {
         #endif
     }
 
+    /// What one launch leaves for the next.
+    enum Carried {
+        /// The place and folder the app was in (`-FerryRestore YES`).
+        case place
+        /// Unsaved text in the editor (`-FerryDrafts YES`).
+        case drafts
+    }
+
+    /// Whether what one launch leaves for the next (the place the app was
+    /// in, unsaved text) is carried over. Always, in a release build. In a
+    /// debug build not when the app was launched with any of the tests'
+    /// and screenshots' arguments, which say where to start themselves and
+    /// must not meet what an earlier test left; its own argument turns it back
+    /// on for the test of the thing itself. Nor in the host of the unit
+    /// tests.
+    static func keepsAcrossLaunches(_ what: Carried) -> Bool {
+        #if DEBUG
+            // Named here and not in the case, so that a release build
+            // holds neither argument's name.
+            let key =
+                switch what {
+                case .place: "FerryRestore"
+                case .drafts: "FerryDrafts"
+                }
+            if UserDefaults.standard.bool(forKey: key) { return true }
+            let given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+            if given.keys.contains(where: { $0.hasPrefix("Ferry") }) { return false }
+            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
+        #endif
+        return true
+    }
+
     static func bool(_ key: String) -> Bool {
         #if DEBUG
             UserDefaults.standard.bool(forKey: key)

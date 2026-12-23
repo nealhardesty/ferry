@@ -83,6 +83,10 @@ final class ServerFinderModel {
 /// The rows of a form or list that offer what was found. `prefix` names
 /// the identifiers: `connection.add` gives `connection.add.discover` and
 /// `connection.add.found.<name>`.
+///
+/// The screen that owns the model calls `appear()` and `stop()`. Not
+/// these rows: a modifier on them is applied to each, and the button
+/// leaving as the search begins would stop the search it had just begun.
 struct FoundServers: View {
     let model: ServerFinderModel
     let prefix: String
@@ -139,8 +143,6 @@ struct FoundServers: View {
                 }
             }
         }
-        .task { model.appear() }
-        .onDisappear { model.stop() }
     }
 }
 

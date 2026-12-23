@@ -19,18 +19,9 @@ enum Restoration {
     private static let key = "FerryLastPlace"
 
     /// Off when the app was launched with any of the tests' and
-    /// screenshots' arguments, which say where to start themselves.
+    /// screenshots' arguments (`LaunchArguments.keepsAcrossLaunches`).
     /// `-FerryRestore YES` turns it on regardless, for the test of this.
-    static let isOn: Bool = {
-        #if DEBUG
-            if UserDefaults.standard.bool(forKey: "FerryRestore") { return true }
-            let given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-            if given.keys.contains(where: { $0.hasPrefix("Ferry") }) { return false }
-            // The host of the unit tests starts nowhere in particular.
-            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
-        #endif
-        return true
-    }()
+    static let isOn = LaunchArguments.keepsAcrossLaunches(.place)
 
     static func load(from defaults: UserDefaults = .standard) -> LastPlace? {
         guard let data = defaults.data(forKey: key) else { return nil }

@@ -186,6 +186,48 @@ class FlowTestCase: XCTestCase {
     /// Gives the keyboard time to come up before keys are sent to it. Not
     /// a failure when none does: with a hardware keyboard attached to the
     /// simulator there is none to show, and typing works all the same.
+    /// Types into the editor, key by key on the keyboard on screen.
+    ///
+    /// Not `typeText`: the editor's page is not one of the system's text
+    /// views, XCUITest cannot see that it holds the keyboard, and refuses
+    /// to type "into nothing" (SPEC §27). Tapping the keys is what a
+    /// person does, and needs no such knowledge. Letters, spaces, and what
+    /// is on the keyboard's second plane.
+    func typeInEditor(_ app: XCUIApplication, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let page = element(app, "editor.text")
+        XCTAssertTrue(
+            page.waitForExistence(timeout: FlowTestCase.patience), "the editor has no page", file: file, line: line)
+        page.tap()
+        waitForKeyboard(app)
+        let keyboard = app.keyboards.firstMatch
+        func key(_ name: String) -> XCUIElement {
+            let key = keyboard.keys[name]
+            return key.exists ? key : keyboard.buttons[name]
+        }
+        for character in text {
+            let name = String(character)
+            if character == " " {
+                key("space").tap()
+            } else if character.isLetter {
+                if character.isUppercase { key("shift").tap() }
+                key(name).tap()
+            } else {
+                // Digits and punctuation: the second plane, and back.
+                key("more").tap()
+                key(name).tap()
+                if !keyboard.keys["q"].exists { key("more").tap() }
+            }
+        }
+        // What was typed is in the text, give or take where a line was
+        // broken: compared by its longest word.
+        let words: [Substring] = text.split { !$0.isLetter }
+        let word = words.max { $0.count < $1.count }.map(String.init) ?? text
+        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", word), object: page)
+        if XCTWaiter().wait(for: [typed], timeout: FlowTestCase.patience) != .completed {
+            XCTFail("the typing did not reach the text", file: file, line: line)
+        }
+    }
+
     func waitForKeyboard(_ app: XCUIApplication) {
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
     }
@@ -339,11 +381,7 @@ class FlowTestCase: XCTestCase {
         tap(app, "name.confirm", "the button that makes the file")
         // The new file opens in the editor, ready for typing.
         wait(app, "viewer.screen", "the editor")
-        let page = element(app, "editor.text")
-        XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the editor has no page")
-        page.tap()
-        waitForKeyboard(app)
-        page.typeText(text)
+        typeInEditor(app, text)
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "typing did not make the file saveable")
         save.tap()

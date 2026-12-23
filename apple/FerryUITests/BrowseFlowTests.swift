@@ -116,9 +116,7 @@ final class BrowseFlowTests: FlowTestCase {
         waitFor(text, "value CONTAINS 'Brass polish'", "the file's text is not shown")
 
         tap(app, "editor.edit", "Edit")
-        text.tap()
-        waitForKeyboard(app)
-        text.typeText("Lamp oil")
+        typeInEditor(app, "Lamp oil")
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "typing did not make the file saveable")
         save.tap()

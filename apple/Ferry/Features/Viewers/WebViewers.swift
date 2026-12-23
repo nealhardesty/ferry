@@ -27,6 +27,9 @@ struct HTMLViewer: View {
         EditorHost(context: context) { model in
             EditorView(model: model, hasPreview: true) { text in
                 WebPreview(html: text, scripts: scripts, remote: remote)
+                    // Named here, before the switches join it: an identifier
+                    // after them would be given to them too.
+                    .accessibilityIdentifier("viewer.html.preview")
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 6) {
                             Toggle("Allow scripts in this file", isOn: $scripts)
@@ -39,7 +42,6 @@ struct HTMLViewer: View {
                         .padding(.vertical, 8)
                         .background(.bar)
                     }
-                    .accessibilityIdentifier("viewer.html.preview")
             }
         }
     }

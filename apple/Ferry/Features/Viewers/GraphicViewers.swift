@@ -39,7 +39,6 @@ struct AnimatedImageViewer: View {
             }
         }
         .background(Color(.systemBackground))
-        .accessibilityIdentifier("viewer.gif")
         .task {
             playing = !reduceMotion
             guard let file = context.file else { return }

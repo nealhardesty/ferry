@@ -64,7 +64,6 @@ struct CodeTextView: UIViewRepresentable {
             // back, a reload. The parse is kept; the text is replaced.
             coordinator.synced = text
             view.text = text
-            view.noteTextChanged()
         }
         if view.isEditable != isEditable {
             view.isEditable = isEditable
@@ -103,7 +102,6 @@ struct CodeTextView: UIViewRepresentable {
             let now = textView.text
             synced = now
             parent.text = now
-            (textView as? EditorTextView)?.noteTextChanged()
         }
 
         func textViewDidChangeSelection(_ textView: TextView) {
@@ -145,7 +143,6 @@ final class EditorTextView: TextView {
         isAccessibilityElement = true
         accessibilityIdentifier = "editor.text"
         accessibilityLabel = String(localized: "Text")
-        noteTextChanged()
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: EditorTextView, _) in
             // The text follows the system's text size (SPEC §22.7).
             view.theme = EditorTheme()
@@ -158,14 +155,29 @@ final class EditorTextView: TextView {
     }
 
     /// What VoiceOver reads and the tests compare. Capped: a five-megabyte
-    /// value handed over on every keystroke would stall both.
-    func noteTextChanged() {
-        let whole = text
-        accessibilityValue = whole.count > 20_000 ? String(whole.prefix(20_000)) : whole
+    /// value handed over on every question would stall both.
+    override var accessibilityValue: String? {
+        get {
+            let whole = text
+            return whole.count > 20_000 ? String(whole.prefix(20_000)) : whole
+        }
+        set { _ = newValue }
     }
 
+    /// The two traits by which the system knows a text view it did not
+    /// make: "takes text", and "is being typed in". UIKit gives them to its
+    /// own text views and has no public name for either; they are bits, not
+    /// calls. With them the system takes this for the text field it is
+    /// (an interface test sees a `TextField`), and VoiceOver has the
+    /// `UITextInput` this view already is to move through the text by.
+    private static let takesText = UIAccessibilityTraits(rawValue: 0x0004_0000)
+    private static let isBeingEdited = UIAccessibilityTraits(rawValue: 0x0020_0000)
+
     override var accessibilityTraits: UIAccessibilityTraits {
-        get { isEditable ? [] : .staticText }
+        get {
+            guard isEditable else { return .staticText }
+            return isFirstResponder ? [Self.takesText, Self.isBeingEdited] : Self.takesText
+        }
         set { _ = newValue }
     }
 

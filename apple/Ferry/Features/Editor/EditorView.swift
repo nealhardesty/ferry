@@ -304,9 +304,16 @@ struct EditorHost<Content: View>: View {
     private func make(_ file: OpenedFile) -> EditorModel {
         // A read-only file (an entry of a zip) is never edited, so it has
         // no draft. A vault's file has one in memory only (EditorDrafts).
+        // In a scripted launch drafts stay in memory, so that one test's
+        // unsaved typing is not offered to the next.
         let drafts: (any DraftKeeping)? =
-            file.item.readOnly
-            ? nil : EditorDrafts.keeper(locationId: file.item.locationId, among: services.locations)
+            if file.item.readOnly {
+                nil
+            } else if LaunchArguments.keepsAcrossLaunches(.drafts) {
+                EditorDrafts.keeper(locationId: file.item.locationId, among: services.locations)
+            } else {
+                EditorDrafts.memory
+            }
         let model = EditorModel(file: file, core: services.core, drafts: drafts)
         model.isEditing = context.editing
         holder.model = model

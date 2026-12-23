@@ -145,7 +145,6 @@ final class BrowseServices {
             await self?.applyLaunchArguments()
             self?.restoreLastFolder()
             self?.restored = true
-            self?.offerKeptDraft()
             for await event in events {
                 await self?.apply(event)
             }
@@ -403,14 +402,26 @@ struct BrowseHost: ViewModifier {
     }
 
     private struct Presenter<Content: View>: View {
+        @Environment(SetupSession.self) private var setup: SetupSession?
+        @Environment(\.scenePhase) private var scenePhase
         @Bindable var services: BrowseServices
         let running: Bool
         @ViewBuilder var content: Content
+
+        /// The app is in front of its user and unlocked: only then is
+        /// unsaved text from last time spoken of, since saying so names
+        /// the file (SPEC §14.3).
+        private var settled: Bool {
+            running && services.restored && scenePhase == .active && setup?.appLock.isLocked != true
+        }
 
         var body: some View {
             content
                 .task(id: running) {
                     if running { services.start() }
+                }
+                .task(id: settled) {
+                    if settled, LaunchArguments.keepsAcrossLaunches(.drafts) { services.offerKeptDraft() }
                 }
                 .fullScreenCover(item: $services.viewer) { request in
                     ViewerScreen(request: request)
