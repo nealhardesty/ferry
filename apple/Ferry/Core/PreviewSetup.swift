@@ -84,7 +84,7 @@ final class PreviewSetup: Sendable {
             break
         case .firstLocation:
             state.locations = [PreviewData.location(id: 1, name: "On My iPhone", kind: .device, path: documents)]
-            state.settings["general.device_name"] = "\"Neal's iPhone\""
+            state.settings["general.device_name"] = "\"My iPhone\""
         case .populated:
             Self.populate(&state, documents: documents)
         }
@@ -113,7 +113,7 @@ final class PreviewSetup: Sendable {
                 settings: .smb(
                     smb: SmbSettings(
                         host: "nas.local", awayHost: "nas.tail1a2b3.ts.net", port: 445, share: "home",
-                        user: "neal", domain: nil, signIn: .account)),
+                        user: "sam", domain: nil, signIn: .account)),
                 state: .ok, lastSuccess: now - 90_000),
             connection(
                 id: 2, name: "Backblaze",
@@ -127,7 +127,7 @@ final class PreviewSetup: Sendable {
                 id: 3, name: "Nextcloud",
                 settings: .webDav(
                     webdav: WebDavSettings(
-                        url: "https://cloud.example/remote.php/dav/files/neal", user: "neal",
+                        url: "https://cloud.example/remote.php/dav/files/sam", user: "sam",
                         pinnedCertificate: nil)),
                 state: .unreachable, code: "store.unreachable", lastSuccess: now - 86_400_000),
         ]
@@ -155,7 +155,7 @@ final class PreviewSetup: Sendable {
         ]
         // A vault somebody made with Cryptomator on a Mac, waiting to be added.
         state.unclaimedVaults = [6: .cryptomator]
-        state.settings["general.device_name"] = "\"Neal's iPhone\""
+        state.settings["general.device_name"] = "\"My iPhone\""
     }
 
     static func connection(

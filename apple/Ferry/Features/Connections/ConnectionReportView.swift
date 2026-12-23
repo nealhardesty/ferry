@@ -182,7 +182,7 @@ struct CertificateSheet: View {
                     name: "NAS",
                     settings: .smb(
                         smb: SmbSettings(
-                            host: "nas.local", awayHost: nil, port: 445, share: "home", user: "neal", domain: nil,
+                            host: "nas.local", awayHost: nil, port: 445, share: "home", user: "sam", domain: nil,
                             signIn: .account)), secret: "x", accountId: nil)))
         ConnectionReportView(
             report: PreviewCore.examine(
@@ -190,7 +190,7 @@ struct CertificateSheet: View {
                     name: "NAS",
                     settings: .smb(
                         smb: SmbSettings(
-                            host: "nas.local", awayHost: nil, port: 445, share: "home", user: "neal", domain: nil,
+                            host: "nas.local", awayHost: nil, port: 445, share: "home", user: "sam", domain: nil,
                             signIn: .account)), secret: PreviewSetup.refusedPassword, accountId: nil)))
     }
 }

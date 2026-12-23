@@ -135,7 +135,7 @@ struct SetupConnectionTests {
         let model = ConnectionFormModel(session: session, kind: .smb)
         #expect(model.missing != nil)
         model.host = "nas.local"
-        model.user = "neal"
+        model.user = "sam"
         model.secret = PreviewSetup.refusedPassword
         #expect(model.missing == nil)
         #expect(!model.canSave, "nothing is saved before a test passes")
@@ -171,7 +171,7 @@ struct SetupConnectionTests {
         let model = ConnectionFormModel(session: session, kind: .smb)
         model.host = "nas.local"
         model.share = "home"
-        model.user = "neal"
+        model.user = "sam"
         model.secret = "right"
         await model.runTest()
         #expect(model.canSave)
@@ -199,7 +199,7 @@ struct SetupConnectionTests {
         let session = await makeSession(.fresh)
         let model = ConnectionFormModel(session: session, kind: .webDav)
         model.url = "https://\(PreviewSetup.selfSignedHost)/dav"
-        model.user = "neal"
+        model.user = "sam"
         model.secret = "right"
         await model.runTest()
         #expect(model.certificateToTrust?.fingerprint == PreviewSetup.selfSignedFingerprint)
@@ -224,7 +224,7 @@ struct SetupConnectionTests {
         let session = await makeSession(.fresh)
         let model = ConnectionFormModel(session: session, kind: .webDav)
         model.url = "http://files.example/dav"
-        model.user = "neal"
+        model.user = "sam"
         model.secret = "right"
         #expect(model.sendsPasswordInTheClear)
         await model.runTest()
@@ -248,7 +248,7 @@ struct SetupConnectionTests {
         #expect(s3.missing != nil)
 
         let dav = ConnectionFormModel(session: session, kind: .webDav)
-        dav.url = "https://neal:pw@files.example/dav"
+        dav.url = "https://sam:pw@files.example/dav"
         #expect(dav.missing != nil, "a password in the address is refused")
         dav.url = "https://files.example/dav"
         #expect(dav.missing == nil)

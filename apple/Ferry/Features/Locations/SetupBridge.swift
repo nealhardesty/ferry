@@ -33,3 +33,24 @@ private struct VaultGateUnlock: View {
         }
     }
 }
+
+/// Carries "open this location" from the setup screens to Browse: Welcome's
+/// "Open It", a new vault's "Open Vault", a vault's "Open in Browse".
+/// Applied inside `BrowseHost`, where Browse's services are.
+struct SetupOpenRequests: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Environment(SetupSession.self) private var setup
+    @Environment(BrowseServices.self) private var browse
+
+    func body(content: Content) -> some View {
+        content.onChange(of: setup.openRequest) { _, wanted in
+            guard let wanted else { return }
+            setup.openRequest = nil
+            guard let location = setup.location(wanted) else { return }
+            setup.sheet = nil
+            model.showsSettings = false
+            model.place = .browse
+            browse.pane.show(FolderRef(locationId: location.id, path: "", locationName: location.name))
+        }
+    }
+}

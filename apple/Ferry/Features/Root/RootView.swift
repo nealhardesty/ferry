@@ -42,6 +42,8 @@ struct RootView: View {
         .sheet(isPresented: $model.showsSettings) {
             SettingsView()
         }
+        // Opens the location a setup screen asks for, in Browse.
+        .modifier(SetupOpenRequests())
         // Browse's services, and what it presents over the whole app: the
         // viewer, Transfers, a name clash, the unlock sheet.
         .modifier(BrowseHost())
