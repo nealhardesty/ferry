@@ -41,9 +41,15 @@ Launch arguments (debug builds only; a person never sets them):
 
 - `-FerryPreviewCore YES`: the app over `PreviewCore` and its sample files. The app also does
   this by itself when it is only the host of the unit tests.
-- `-FerryBrowse 1:Photos`: open a folder (`<location>:<path>`). `-FerryPanes YES` with it: two
-  panes. `-FerryView 1:Photos/Fog.png`: open a file; `-FerryEdit YES` with it: in the editor.
-  `-FerryTransfers YES`: the Transfers sheet.
+- `-FerryBrowse 1:Photos`: open a folder (`<location>:<path>`). `-FerryIcons YES` with it: as
+  icons; `-FerryPanes YES`: two panes. `-FerryView 1:Photos/Fog.png`: open a file;
+  `-FerryEdit YES` with it: in the editor. `-FerryTransfers YES`: the Transfers sheet.
+  `-FerryPlace recents`: start in another place.
+
+Last run, 2026-12-22, in a private copy of the tree (HEAD plus Browse's files) on a simulator of
+my own (iPhone 18 Pro Max, iOS 27.3): `FerryTests`, 160 tests in 23 suites, all passed (every
+agent's unit tests, Browse's among them); `FerryUITests/BrowseFlowTests`, 7 of 7 passed; a build
+with warnings as errors passed. The interface tests ran on the iPhone simulator only.
 
 `IOS_BUILD_DIR=<dir>` moves derived data, so two builds of one checkout do not collide.
 
@@ -94,6 +100,16 @@ renders a common subset itself in `MarkdownHTML.swift`), sync overlay marks on r
 draws `mark` when the core sends one), thumbnails for remote files (only device files get one),
 whether an item is a favourite (the menu always says "Add to Favourites").
 
+## The iPad layout
+
+A pane on iPad is **not** a `NavigationStack`. The split view's detail column adopts a stack as
+its own: once it had pushed a folder, a second pane asked for from that folder never appeared,
+and two stacks side by side poured both their toolbars into one bar. So the column's bar is
+hidden, a pane shows the newest of `BrowsePane.path`, and `FolderScreen` and `ArchiveScreen` draw
+a bar of their own when `\.paneChrome.inline` is set (back, title, search, the folder menu,
+close). The price: no edge swipe to go back on iPad, and search there is a plain field without
+the scope picker. iPhone keeps the ordinary stack.
+
 ## What is not done
 
 - **The editor is not Runestone** (SPEC §22.2 names it). It is a `UITextView` with
@@ -127,5 +143,10 @@ whether an item is a favourite (the menu always says "Add to Favourites").
   establishing connection"). Each agent needs a simulator of its own: `xcrun simctl create`.
 - **The unit tests' host app and a test's own `LiveCore` share one database.** With more work
   at launch the test's core met "database is locked". The host now runs over the stand-in.
+- **A fresh simulator's keyboard swallows the first keys typed** while it shows its swipe-typing
+  introduction; a rename test typed "Cha.txt". `defaults write com.apple.keyboard.preferences
+  DidShowContinuousPathIntroduction -bool true` inside the simulator stops it.
+- **`print` from the app shows only with `simctl launch --console-pty`**; with `--console` it
+  sits in a buffer.
 - **zsh does not split `$FILES`.** `swift-format … $FILES` from a zsh prompt formats nothing and
   says nothing. Use `make ios-fmt`, or bash.
