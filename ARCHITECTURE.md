@@ -631,7 +631,7 @@ A second way of moving files, built only for the cases where it pays. It arrives
 
 `ferry-cli` uses the same interface as the apps. Its commands mirror the groups in §9.2: `ferry sync run`, `ferry sync plan`, `ferry ls`, `ferry vault unlock`, `ferry serve`, `ferry config export`. Its commands and flags are part of the public surface (SPEC §24.3).
 
-Each command lives in its own file, `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in one table, so several people can add commands without editing the same lines.
+Each command lives in its own file, `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in one table, so several people can add commands without editing the same lines. The table drives the parser, the help and the completion scripts. The crate depends on `ferry-ffi` and on nothing else of the core. SPEC §24.6 lists the commands as built.
 
 It exists for three reasons: it is the test harness for the engine, it is a desktop tool from the first release, and it keeps the boundary honest, since anything the apps need the tool needs too.
 
@@ -654,6 +654,36 @@ Names are chosen with both languages in mind. Two are not the obvious ones: `Dev
 **For Swift**, `make xcframework` builds the crate as a static library for each slice (`cargo rustc --crate-type staticlib`, so an ordinary build of the workspace does not pay for it), runs the binding generator built from the same UniFFI against that library, and assembles `apple/FerryCore/`: the generated `FerryCore.swift`, compiled in Swift 6 mode, over `FerryCoreFFI.xcframework`, which holds the library, the C header and its module map. The app depends on that package and on nothing else of the core. `core/crates/ferry-ffi/uniffi.toml` fixes the module names.
 
 **The proof that it works** is the app's test target: `apple/FerryTests/BoundaryTests.swift` starts the real core and has it call a secret store and a whole store written in Swift, throws typed and untyped errors from Swift through Rust and back, follows events, and cancels a run.
+
+### 9.7 The boundary as built
+
+What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method of the one object, `Core`, unless it says otherwise. IDs cross as 64-bit integers; times as Unix milliseconds; records are plain values that also serialise to JSON, which is what `ferry --json` prints.
+
+| Group | Calls | From |
+|---|---|---|
+| Lifecycle | `Core.start`, `stop`, `is_stopped`, `config`, `start_report`, `subscribe`, `report_environment`, `environment`, `report_app_lock`, `is_app_locked`, `prepare_for_suspend`; the free function `build_info` | `ferry-ffi` |
+| Connections | `backends`, `connections`, `connection`, `add_connection`, `update_connection`, `remove_connection`, `test_connection`, `test_connection_draft`, `connection_shares`; `accounts`, `add_account`, `remove_account` | `ferry-store`, `ferry-db` |
+| Locations | `locations`, `location`, `add_location`, `rename_location`, `location_use`, `remove_location`, `probe_location`, `location_usage` | `ferry-store`, `ferry-db` |
+| Vaults | `vault_notices` (free), `detect_vault`, `create_vault`, `add_vault`, `vaults`, `vault`, `unlock_vault`, `lock_vault`, `lock_all_vaults`, `update_vault`, `remove_vault` | `ferry-vault` |
+| Files, at once | `list`, `stat`, `read_range`, `write_small`, `create_folder`, `rename`, `download`, `upload`, `copy`, `delete` | `ferry-store` |
+| Browse | `browse`, `folder_view`, `set_folder_view`, `set_show_hidden`, `note_recent`, `recents`, `remove_recent`, `clear_recents`, `favourites`, `add_favourite`, `remove_favourite`, `reorder_favourites`, `search` (a `SearchRun`: `next_batch`, `cancel`), `measure`, `checksum`, `set_thumbnail_maker`, `thumbnail`, `thumbnail_cache_bytes`, `clear_thumbnails` | `ferry-ops` |
+| Operations | `queue_copy`, `queue_move`, `queue_delete`, `queue_duplicate`, `queue_verify`, `queue_compress`, `queue_extract`, `transfers`, `transfer`, `transfer_report`, `queue_summary`, `pause_transfer`, `resume_transfer`, `cancel_transfer`, `answer_clash`, `remove_transfer`, `clear_finished_transfers` | `ferry-ops` |
+| Server | `play_address`, `play_renew`, `play_release`, `play_recover` | `ferry-serve` |
+| Settings | `settings`, `setting_json`, `set_setting_json`, `setting_bool`, `setting_int`, `setting_text` and their `set_` forms, `reset_setting` | `ferry-db` |
+| Diagnostics | `self_test` (a `SelfTestRun`), `database_report` | `ferry-ffi` |
+
+**Not exported yet:** Syncs and Background (the engine is not wired: `ferry sync` fails with exit status 8 and says so), Git and GitHub, the built-in server and its shares, configuration export, the log export, the Google Drive sign-in (a Drive connection can be stored and listed, and opening one answers `Unsupported`, code `store.backend.not-built`), and from `ferry-ops`: opening a file to a working copy and saving it back, listing inside an archive, the merged list of a sync target (`browse` returns no marks until the engine supplies an overlay), and `new_file`.
+
+What the screens should know:
+
+- **A vault is a location.** Creating or adding a vault makes a second location, the vault's inside (`VaultInfo.location_id`), and every call that takes a location takes that one: `browse`, `queue_copy`, `play_address`, and in time a sync's target. Locked, it answers `Locked` with code `vault.locked`. `create_vault` and every `VaultInfo` carry the notices to show, the unaudited one first (SPEC §10.6); `vault_notices` returns them without a vault.
+- **Two sets of file calls.** The ones named "at once" act on a path and return when done, or return a `FileJob` to cancel and wait for; the command-line tool uses them. The `queue_` calls return a `TransferRecord` at once and report through events; the queue survives a restart, runs two jobs at a time, and asks about name clashes with `TransferNeedsAnswer`. Screens use the queue.
+- **Nothing that names a file inside a vault is written to the device** (SPEC §10.5). `ferry-ops` caches listings in the database, so `browse` does not go through it for a vault: rows come from the store, or from memory for a minute. One view serves all of a vault's folders; only a vault's root can be a favourite (`browse.vault.not-kept` otherwise); places in a vault are never recents; its thumbnails cross as bytes; and when it locks, its finished jobs leave the queue's list. One gap remains: while a job into or out of a vault is queued, running or interrupted, its row in the database names the files selected.
+- **Every list is paged**: `ListRequest.cursor` and `EntryPage.next` for the calls at once, `offset` and `next_offset` for `browse`, `after` and `next` for `transfers`.
+- **Events** (`Event`): `EnvironmentChanged`, `AppLockChanged`, `SelfTestProgress`, `DefinitionsChanged`, `ConnectionStateChanged`, `SettingChanged`, `VaultUnlocked`, `VaultLocked`, `FileProgress`, `TransferChanged`, `TransferProgress`, `TransferItemFailed`, `TransferNeedsAnswer`, `QueueProgress`, `FolderChanged`, `ListingRefreshed`, `ListingRefreshFailed`, `Missed`, `Stopped`. After `FolderChanged`, and after a job fails or is cancelled, list the folder again.
+- **Secrets** are kept by the app's secret store under names the core chooses: `connection.<id>.secret`, `vault.<id>.password`, `account.<id>.token`. The database holds none, and a test reads every column to prove it.
+- **The app lock** (`report_app_lock(true)`) locks every vault, forgets every listing held in memory, and ends every loopback address.
+- **Backends are Cargo features** of `ferry-ffi`: `smb`, `s3` and `webdav` are on by default and are what the apps link; `drive` compiles but nothing opens it yet. `backends` says at run time which were built.
 
 ---
 

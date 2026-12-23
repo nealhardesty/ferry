@@ -1733,6 +1733,44 @@ Before 1.0, minor versions may break things, as semantic versioning allows. The 
 
 Commits follow the Conventional Commits form, such as `feat(engine): follow renames by file ID`. `make changelog` turns them into `CHANGELOG.md`, grouped as added, changed and fixed. The same text becomes the GitHub Release notes and the TestFlight What to Test note. CONTRIBUTING.md has the form.
 
+### 24.6 The command-line tool
+
+`ferry` is the core's API with a terminal in front of it (ARCHITECTURE §9.5). `make cli` builds it. What is below is what exists; `ferry help` and `ferry help <command>` are generated from the same table and are the authority on flags.
+
+| Command | What it does |
+|---|---|
+| `ferry doctor` | Checks the installation: the core's self-test, the database, which backends were built |
+| `ferry connection add\|list\|show\|test\|shares\|remove` | Connections to SMB, S3 and WebDAV servers |
+| `ferry account list\|add\|remove` | Signed-in accounts |
+| `ferry location add\|list\|show\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection |
+| `ferry vault create\|add\|list\|info\|detect\|unlock\|lock\|set\|remove\|notices` | Cryptomator vaults: create one in a location, add one that exists, and manage them |
+| `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included |
+| `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
+| `ferry settings list\|get\|set\|reset` | Settings |
+| `ferry sync …` | Not built: every action fails with exit status 8, code `cli.sync.not-built` |
+| `ferry completions bash\|zsh\|fish` | A completion script |
+
+- **A place is `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
+- **A password is never an argument**, because arguments are visible to every user of the machine. It is asked for on the terminal without echo, or read from `FERRY_VAULT_PASSWORD`, or from standard input with `--password-stdin`. A connection's secret likewise, from `FERRY_CONNECTION_SECRET`.
+- **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands, because nothing stays running. `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
+- **Creating or adding a vault prints the unaudited notice** (§10.6), and `ferry vault notices` prints all of them. With `--json` the notices are in the result.
+- **Where secrets are kept is never a silent fallback**: `--secrets keychain` (the login keychain, through `/usr/bin/security`; the default on macOS), `--secrets file` (`secrets.json` in the data folder, mode 0600, refused if anyone else can read it), or `--secrets memory` (forgotten when the command ends). `FERRY_SECRETS` sets it. Where there is no keychain nothing is the default: a command that needs a secret fails with `cli.secrets.unchosen` and says how to choose.
+- **The data folder** is `--data-dir` or `FERRY_DATA_DIR`; otherwise `~/Library/Application Support/ferry-cli` on macOS and `$XDG_DATA_HOME/ferry-cli` elsewhere. It is created with mode 0700.
+- **`--json`** makes every command print one JSON value on standard output. A failure prints `{"error":{"kind","code","retryable","waiting","path","message"},"exit":N}` on standard error.
+- **Exit statuses** are part of the public surface (§24.3):
+
+| Status | Meaning | Status | Meaning |
+|---|---|---|---|
+| 0 | Done | 7 | Conflict: something is in the way |
+| 1 | Internal error | 8 | Unsupported, or not built |
+| 2 | The command line was wrong | 9 | Corrupt data |
+| 3 | Sign-in or password refused | 10 | Out of space or quota |
+| 4 | The store could not be reached | 11 | Locked: a vault needs its password |
+| 5 | Not found | 130 | Cancelled |
+| 6 | Permission refused | | |
+
+The tool's own vault files are checked against the official Cryptomator command-line tool in both directions by `make cli-official` (V-10 covers the official apps, which are not yet checked).
+
 ---
 
 ## 25. What never goes in the repository
@@ -1845,3 +1883,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | The `zip` crate (9.10) keeps one entry for each name: of two entries with the same name in an archive, one is in its index. An archive therefore cannot make Ferry write one name twice, even under "replace" | A hand-written archive with two `a.txt`: one write reached the store |
 | 2026-12-22 | 10,000 entries in one folder cost `ferry-ops` 7 ms to list, cache, sort and page in a release build (61 ms unoptimised); a re-sort is 4 ms; the first rows of a streamed listing arrive in 2 ms; the same folder from the database cache after a restart takes 5 ms. 10,000 real files on an internal SSD: 41 ms cold. The store was in memory or local: the network's share of the one second in §23 is not in these numbers | `cargo test --release -p ferry-ops --test timing -- --nocapture`, Apple M4 Pro, other builds running |
 | 2026-12-22 | The time a thumbnail was last used is rewritten at most once an hour (`ferry-db`), so which of two thumbnails used within the same hour is evicted first is not defined | An eviction test that used the real clock and failed |
+| 2026-12-22 | A Tokio runtime built with `enable_time()` alone panics ("IO is disabled") at the first socket any task opens. The core's runtime had no I/O driver until a backend first dialled out from it; it is built with `enable_all()` | The first SMB connection test through `ferry-ffi` |
+| 2026-12-22 | `security -i` (macOS), fed commands on standard input, exits 0 whatever a command did; the only way to learn that `add-generic-password` worked is to read the item back. Feeding it on standard input is still the only way to store a secret without it appearing in `ps` | `ferry-cli`'s Keychain store, whose test (`FERRY_TEST_KEYCHAIN=1`) reads back what it wrote |
+| 2026-12-22 | `ferry-ops` keeps folder listings in the database, and a folder's view and a favourite are rows keyed by path, so any of them used on the inside of a vault writes decrypted names to disk. `ferry-ffi` keeps the inside of a vault away from all three; the queue's own rows still name a vault's files while a job is unfinished | A test that browsed a locked vault and was handed the cached rows |
+| 2026-12-22 | `basic-toml` (RUSTSEC-2026-0374, unmaintained) is in `Cargo.lock` only through `askama_derive`, a procedural macro of `uniffi_bindgen`, which is behind `ferry-ffi`'s `bindgen` feature. It runs while the binding generator is compiled and is in nothing shipped. The exception is `core/.cargo/audit.toml` | `cargo tree -i basic-toml --all-features` |
