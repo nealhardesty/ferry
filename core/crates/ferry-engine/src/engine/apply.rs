@@ -18,10 +18,12 @@
 //! * **Nothing appears under its real name until it is complete and
 //!   verified**, on stores where a partial file would otherwise be seen.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use ferry_db::{
     ConflictId, ConflictResolution, EntryKind as RowKind, ItemOutcome, ItemState, NewConflict,
@@ -37,7 +39,7 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 use super::Inner;
-use crate::event::Event;
+use crate::event::{Event, FOLDERS_PER_EVENT};
 use crate::filter::TRASH_DIR;
 use crate::names::{join, split_parent, temp_name, trash_path};
 use crate::plan::{Action, Moved, Plan, PlanItem, db_hash, side_state};
@@ -201,8 +203,37 @@ pub(crate) struct Applier<'a> {
     state: State,
 }
 
+/// The folders an applier has changed and not yet said so
+/// ([`Event::FoldersChanged`]).
+struct Touched {
+    hub: BTreeSet<String>,
+    target: BTreeSet<String>,
+    /// Too many to name: everything on that side.
+    hub_everything: bool,
+    target_everything: bool,
+    said: Instant,
+}
+
+impl Default for Touched {
+    fn default() -> Self {
+        Self {
+            hub: BTreeSet::new(),
+            target: BTreeSet::new(),
+            hub_everything: false,
+            target_everything: false,
+            said: Instant::now(),
+        }
+    }
+}
+
+/// How long changed folders are gathered before they are announced while
+/// a run is still at work. An open folder then fills as the run goes,
+/// and a run of many small files does not send an event for each.
+const SAY_FOLDERS_EVERY: Duration = Duration::from_secs(2);
+
 #[derive(Default)]
 struct State {
+    touched: Mutex<Touched>,
     stop: Mutex<Option<Stop>>,
     streak: AtomicU32,
     replan: AtomicBool,
@@ -299,6 +330,7 @@ impl<'a> Applier<'a> {
             }
             index = end;
         }
+        self.say_folders(true);
         let state = &self.state;
         Applied {
             stop: state
@@ -376,9 +408,91 @@ impl<'a> Applier<'a> {
                 other => break other,
             }
         };
+        // Whatever came of it: an item that failed half-way may have
+        // written too, and a list asked again for nothing costs little.
+        self.touch(item);
         let closed = self.close(id, item, result);
         if let Err(error) = closed {
             self.stop(Stop::Fatal(error.to_string()));
+        }
+        self.say_folders(false);
+    }
+
+    /// Notes the folders an item's action changes, on the side it changes.
+    fn touch(&self, item: &PlanItem) {
+        let parent = |path: &RelPath| split_parent(path.as_str()).0.to_owned();
+        let (side, folders): (Side, [Option<String>; 2]) = match &item.action {
+            Action::Copy { to, dest, .. } => (*to, [Some(parent(dest)), None]),
+            // The trash folder itself appears at the top of the side.
+            Action::Trash { side, entry } => {
+                (*side, [Some(parent(&entry.path)), Some(String::new())])
+            }
+            Action::Rename { side, from, to, .. } => {
+                (*side, [Some(parent(&from.path)), Some(parent(to))])
+            }
+            Action::CreateDir { side, path } => (*side, [Some(parent(path)), None]),
+            // Its own listing is of a folder that is not there any more.
+            Action::RemoveDir { side, path } => {
+                (*side, [Some(parent(path)), Some(path.as_str().to_owned())])
+            }
+            // These touch the database only.
+            _ => return,
+        };
+        let mut touched = self
+            .state
+            .touched
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let touched = &mut *touched;
+        let (set, everything) = match side {
+            Side::Hub => (&mut touched.hub, &mut touched.hub_everything),
+            Side::Target => (&mut touched.target, &mut touched.target_everything),
+        };
+        if *everything {
+            return;
+        }
+        set.extend(folders.into_iter().flatten());
+        if set.len() > FOLDERS_PER_EVENT {
+            set.clear();
+            *everything = true;
+        }
+    }
+
+    /// Announces the folders changed since the last announcement: now if
+    /// `now`, otherwise only when it is time ([`SAY_FOLDERS_EVERY`]).
+    fn say_folders(&self, now: bool) {
+        let (hub, target) = {
+            let mut touched = self
+                .state
+                .touched
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if !now && touched.said.elapsed() < SAY_FOLDERS_EVERY {
+                return;
+            }
+            touched.said = Instant::now();
+            (
+                (
+                    std::mem::take(&mut touched.hub),
+                    std::mem::take(&mut touched.hub_everything),
+                ),
+                (
+                    std::mem::take(&mut touched.target),
+                    std::mem::take(&mut touched.target_everything),
+                ),
+            )
+        };
+        for (side, (folders, everything)) in [(Side::Hub, hub), (Side::Target, target)] {
+            if folders.is_empty() && !everything {
+                continue;
+            }
+            self.engine.emit(Event::FoldersChanged {
+                run: self.run,
+                pair: self.pair,
+                side,
+                folders: folders.into_iter().collect(),
+                everything,
+            });
         }
     }
 

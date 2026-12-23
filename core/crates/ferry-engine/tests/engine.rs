@@ -1181,6 +1181,7 @@ async fn events_tell_the_story_of_a_run_in_order() {
             Event::ItemProgress { .. } => "progress",
             Event::ItemFinished { .. } => "item_finished",
             Event::ConflictRaised { .. } => "conflict",
+            Event::FoldersChanged { .. } => "folders_changed",
             Event::PairFinished { .. } => "pair_finished",
             Event::RunFinished { .. } => "run_finished",
             _ => "other",
@@ -1195,6 +1196,12 @@ async fn events_tell_the_story_of_a_run_in_order() {
             "item_started",
             "progress",
             "item_finished",
+            // The folder the file went into, when the plan was applied;
+            // then, this being the first run, the top of each side, where
+            // its identity marker was written.
+            "folders_changed",
+            "folders_changed",
+            "folders_changed",
             "pair_finished",
             "run_finished"
         ]
@@ -1337,4 +1344,121 @@ async fn spec_5_3_the_next_run_of_a_sync_is_known_only_for_a_schedule() {
     assert_eq!(w.engine.next_run(w.sync, 0).unwrap(), None);
     // No such sync.
     assert!(w.engine.next_run(ferry_db::SyncId(999), 0).is_err());
+}
+
+/// What one approved run said about folders: the folders named for the
+/// hub and for the target, event by event; how many events said
+/// "everything"; and how many items finished.
+async fn folders_said(w: &World) -> (Vec<Vec<String>>, Vec<Vec<String>>, usize, usize) {
+    // Read as it is sent: a run says more than a receiver keeps.
+    let mut events = w.engine.subscribe();
+    let reader = tokio::spawn(async move {
+        let (mut hub, mut target) = (Vec::new(), Vec::new());
+        let (mut everything, mut items) = (0, 0);
+        loop {
+            match events.recv().await {
+                Ok(Event::FoldersChanged {
+                    side,
+                    folders,
+                    everything: all,
+                    ..
+                }) => {
+                    everything += usize::from(all);
+                    match side {
+                        Side::Hub => hub.push(folders),
+                        Side::Target => target.push(folders),
+                    }
+                }
+                Ok(Event::ItemFinished { .. }) => items += 1,
+                Ok(Event::RunFinished { .. })
+                | Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                // Fell behind: the oldest are gone, the rest are read.
+                Ok(_) | Err(_) => {}
+            }
+        }
+        (hub, target, everything, items)
+    });
+    let report = w.run_yes().await;
+    assert!(
+        matches!(
+            report.run.result,
+            Some(RunResult::Done | RunResult::DoneWithIssues)
+        ),
+        "{report:?}"
+    );
+    reader.await.unwrap()
+}
+
+fn each_once(events: &[Vec<String>]) -> Vec<String> {
+    for folders in events {
+        let mut sorted = folders.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(&sorted, folders, "sorted, and each folder once");
+    }
+    let mut all: Vec<String> = events.iter().flatten().cloned().collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+#[tokio::test]
+async fn a_run_says_which_folders_it_wrote_into_once_each_and_not_per_file() {
+    let w = World::new(SyncMode::TwoWay);
+    // Three hundred files in three folders, and one at the top.
+    for folder in ["a", "a/deep", "b"] {
+        for index in 0..100 {
+            put(&w.hub, &format!("{folder}/f{index:03}.txt"), "x");
+        }
+    }
+    put(&w.hub, "top.txt", "t");
+    let (hub, target, everything, items) = folders_said(&w).await;
+    assert!(items >= 301, "{items} items were applied");
+    // On the hub only its identity marker was written, at its top.
+    assert_eq!(each_once(&hub), [""], "{hub:?}");
+    assert_eq!(everything, 0);
+    // A handful of events for the whole run, the parents of the folders
+    // that were made among them.
+    assert!(target.len() <= 5, "{} events", target.len());
+    assert_eq!(each_once(&target), ["", "a", "a/deep", "b"]);
+
+    // The other way, and every kind of change: a new file, a changed one
+    // and a deleted one, all made on the target.
+    w.clock.advance(60_000);
+    put(w.target(), "b/new.txt", "n");
+    put(w.target(), "a/f000.txt", "changed");
+    assert!(w.target().remove(&p("a/deep/f001.txt")));
+    let (hub, target, _, _) = folders_said(&w).await;
+    // The top too: that is where the trash the deleted file went to is.
+    assert_eq!(
+        each_once(&hub),
+        ["", "a", "a/deep", "b"],
+        "the hub's folders"
+    );
+    assert!(target.is_empty(), "the target was only read: {target:?}");
+
+    // A run with nothing to do says nothing.
+    let (hub, target, _, _) = folders_said(&w).await;
+    assert!(hub.is_empty() && target.is_empty());
+}
+
+#[tokio::test]
+async fn a_run_that_writes_into_more_folders_than_an_event_names_says_everything() {
+    let w = World::new(SyncMode::Mirror);
+    let folders = ferry_engine::FOLDERS_PER_EVENT + 40;
+    for index in 0..folders {
+        put(&w.hub, &format!("d{index:04}/f.txt"), "x");
+    }
+    let (_, target, everything, _) = folders_said(&w).await;
+    assert!(
+        everything >= 1,
+        "{} events, none said everything",
+        target.len()
+    );
+    assert!(
+        target
+            .iter()
+            .all(|folders| folders.len() <= ferry_engine::FOLDERS_PER_EVENT),
+        "an event named more folders than it may"
+    );
 }

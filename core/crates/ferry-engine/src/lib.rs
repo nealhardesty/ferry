@@ -34,7 +34,7 @@ pub use engine::{
     Stores, SystemClock,
 };
 pub use error::{Error, Result};
-pub use event::Event;
+pub use event::{Event, FOLDERS_PER_EVENT};
 
 use bytes as _;
 use serde as _;

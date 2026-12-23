@@ -567,8 +567,15 @@ impl Engine {
     /// where a side has none (SPEC §6.10, §6.19).
     pub(crate) async fn establish(&self, ctx: &RunCtx<'_>, prepared: &Prepared) -> Result<()> {
         let now = self.inner.clock.now();
+        let (mut wrote_hub, mut wrote_target) = (false, false);
         let hub = self
-            .ensure_marker(ctx.hub_location, &ctx.hub, prepared.hub_marker.clone(), now)
+            .ensure_marker(
+                ctx.hub_location,
+                &ctx.hub,
+                prepared.hub_marker.clone(),
+                now,
+                &mut wrote_hub,
+            )
             .await?;
         let target = self
             .ensure_marker(
@@ -576,8 +583,23 @@ impl Engine {
                 &prepared.target,
                 prepared.target_marker.clone(),
                 now,
+                &mut wrote_target,
             )
             .await?;
+        // A marker written is a file written at the top of that side.
+        if let Some(run) = ctx.run {
+            for (side, wrote) in [(Side::Hub, wrote_hub), (Side::Target, wrote_target)] {
+                if wrote {
+                    self.inner.emit(Event::FoldersChanged {
+                        run,
+                        pair: prepared.pair.id,
+                        side,
+                        folders: vec![String::new()],
+                        everything: false,
+                    });
+                }
+            }
+        }
         self.inner.db.establish_snapshot(
             prepared.pair.id,
             hub.as_deref(),
@@ -593,6 +615,7 @@ impl Engine {
         store: &Arc<dyn Store>,
         found: Option<String>,
         now: i64,
+        wrote: &mut bool,
     ) -> Result<Option<String>> {
         let db = &self.inner.db;
         // The marker may have been written since the scan, by an earlier
@@ -623,6 +646,7 @@ impl Engine {
             if let Ok(path) = RelPath::new(MARKER_FILE)
                 && store.write_bytes(&path, id.clone().into()).await.is_ok()
             {
+                *wrote = true;
                 db.set_location_marker(
                     location.id,
                     Some(&LocationMarker {
