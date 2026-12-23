@@ -728,6 +728,49 @@ fn spec_6_3_a_type_change_against_an_edit_is_a_conflict_that_keeps_both() {
     assert!(!shape.iter().any(|l| l.starts_with("trash")), "{shape:?}");
 }
 
+/// SPEC §6.20, 10, and P4. A target put a file where a synced folder was.
+/// The run trashes the folder's files on the hub, removes the folder and
+/// copies the file. Killed after a file reached trash and before its item
+/// was closed, it leaves the folder empty and the file's row in the
+/// snapshot: the folder still makes way, with no conflict (scenario seed
+/// 1798045758).
+#[test]
+fn spec_6_20_an_emptied_folder_makes_way_though_its_files_rows_remain() {
+    let inner = file("thing/inner.txt", "synced", 0);
+    for hub_folders in [true, false] {
+        let mut case = Case::new(SyncMode::TwoWay)
+            .row(synced(&inner, &inner))
+            .hub(folder("thing"))
+            .target(file("thing", "now a file", 50));
+        if hub_folders {
+            case = case.row(dir_row("thing"));
+        }
+        let shape = case.shape();
+        assert!(
+            !shape.iter().any(|l| l.contains("conflict")),
+            "{hub_folders}: {shape:?}"
+        );
+        assert!(
+            shape.contains(&"copy thing to hub".to_owned())
+                && shape.contains(&"rmdir thing on hub".to_owned())
+                && shape.contains(&"forget thing/inner.txt".to_owned()),
+            "{hub_folders}: {shape:?}"
+        );
+    }
+    // Not so while the folder holds anything the sync does not know.
+    let case = Case::new(SyncMode::TwoWay)
+        .row(synced(&inner, &inner))
+        .hub(folder("thing"))
+        .hub(file("thing/other.txt", "the user's", 60))
+        .target(file("thing", "now a file", 50));
+    let shape = case.shape();
+    assert!(
+        shape.contains(&"conflict thing TypeChanged KeepBoth".to_owned()),
+        "{shape:?}"
+    );
+    assert!(!shape.iter().any(|l| l.starts_with("rmdir")), "{shape:?}");
+}
+
 #[test]
 fn spec_6_3_links_are_skipped_and_reported_and_special_files_silently() {
     let case = Case::new(SyncMode::TwoWay)

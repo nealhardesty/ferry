@@ -15,6 +15,8 @@
 //! | `FERRY_SCENARIO_COUNT` | How many seeds (default 60) |
 //! | `FERRY_SCENARIO_BASE` | The first seed (default 1; `make test-scenarios SEED=n`) |
 //! | `FERRY_SCENARIO_SECONDS` | Keep going for this long instead of a count |
+//! | `FERRY_SCENARIO_CUT` | With a seed: play one cut, not all (`crash:57:after`, `crash:57:before`, `outage:1:12`) |
+//! | `FERRY_SCENARIO_ITEMS` | With a seed: print every item of every run, not only those that did not finish |
 
 #![allow(
     clippy::unwrap_used,
@@ -274,6 +276,9 @@ struct Stats {
     /// Cut runs whose end state was not compared (several targets in
     /// conflict with each other; see `check_p4`).
     p4_order: u64,
+    /// Cut runs with several targets whose end state was compared
+    /// everywhere but below a name that had lost a name collision.
+    p4_collisions: u64,
 }
 
 impl Stats {
@@ -288,6 +293,7 @@ impl Stats {
         self.conflicts += other.conflicts;
         self.items += other.items;
         self.p4_order += other.p4_order;
+        self.p4_collisions += other.p4_collisions;
     }
 }
 
@@ -845,6 +851,20 @@ impl Driver {
         }
     }
 
+    /// The names that have lost a name collision (SPEC §6.5), in any
+    /// pair, as the sync's Issues list has them now: keys folded for case.
+    fn collisions(&self) -> BTreeSet<String> {
+        self.w
+            .db
+            .issues(self.w.sync, ferry_db::PageRequest::first(1000))
+            .unwrap()
+            .items
+            .into_iter()
+            .filter(|issue| issue.code == "case_collision" || issue.code == "unicode_collision")
+            .map(|issue| key_of(&p(&issue.path), false))
+            .collect()
+    }
+
     /// Prints a run and what it did, when a seed is being replayed.
     fn trace_report(&self, report: &RunReport) {
         if self.trace {
@@ -917,6 +937,11 @@ impl Driver {
             println!("round {round}: first={:?} cut={cut:?}", self.first);
             for (i, v) in self.views().iter().enumerate() {
                 println!("  side {i}: {:?}", v.user.keys().collect::<Vec<_>>());
+                if std::env::var("FERRY_SCENARIO_ITEMS").is_ok() {
+                    for (path, content) in &v.user {
+                        println!("    {path}: {:?}", String::from_utf8_lossy(content));
+                    }
+                }
             }
         }
 
@@ -1049,6 +1074,14 @@ impl Driver {
                     self.check_p8(round, "cut and resumed", &before_cut, &after, &first_cut);
                 }
                 self.settle(round, report, true).await;
+            }
+        }
+        if self.trace {
+            for (i, v) in self.views().iter().enumerate() {
+                println!("  round {round} ends, side {i}:");
+                for (path, content) in &v.user {
+                    println!("    {path}: {:?}", String::from_utf8_lossy(content));
+                }
             }
         }
         self.views().into_iter().map(|v| v.user).collect()
@@ -1195,23 +1228,41 @@ impl Driver {
 }
 
 /// Plays a whole history. With an interruption, stops after that round.
-async fn play(
-    shape: &Shape,
-    interrupt: Option<Interrupt>,
-) -> (Vec<Vec<BTreeMap<String, Bytes>>>, Stats, i64) {
+async fn play(shape: &Shape, interrupt: Option<Interrupt>) -> Played {
     let mut driver = Driver::new(shape);
     let mut states = Vec::new();
-    let mut calls_in_round = 0;
     for round in 0..shape.rounds {
         let cut = interrupt.filter(|i| i.round == round).map(|i| i.cut);
-        let before = driver.w.gate.calls();
         states.push(driver.round(round, cut).await);
         if interrupt.is_some_and(|i| i.round == round) {
-            calls_in_round = driver.w.gate.calls() - before;
             break;
         }
     }
-    (states, driver.stats, calls_in_round)
+    Played {
+        states,
+        stats: driver.stats,
+        collisions: driver.collisions(),
+    }
+}
+
+/// What a history came to.
+struct Played {
+    /// The user's files on every side, after each round played.
+    states: Vec<Vec<BTreeMap<String, Bytes>>>,
+    stats: Stats,
+    /// The names that had lost a name collision (SPEC §6.5) when the last
+    /// round played ended, as keys folded for case.
+    collisions: BTreeSet<String>,
+}
+
+/// Whether `key` is one of `roots` or below one.
+fn under(roots: &BTreeSet<String>, key: &str) -> bool {
+    roots.iter().any(|root| {
+        key == root
+            || key
+                .strip_prefix(root.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
 }
 
 /// How many store calls the first run of a round makes, uninterrupted.
@@ -1239,13 +1290,10 @@ async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
 
 /// P4: stopping after any action and running again reaches the same end
 /// state as never having stopped.
-async fn check_p4(
-    shape: &Shape,
-    clean: &[Vec<BTreeMap<String, Bytes>>],
-    whole_conflicts: u64,
-    interrupt: Interrupt,
-) -> Stats {
-    let (cut_states, mut stats, _) = play(shape, Some(interrupt)).await;
+async fn check_p4(shape: &Shape, whole: &Played, interrupt: Interrupt) -> Stats {
+    let cut = play(shape, Some(interrupt)).await;
+    let (cut_states, mut stats) = (cut.states, cut.stats);
+    let (clean, whole_conflicts) = (&whole.states, whole.stats.round_conflicts);
     let round = interrupt.round;
     // With several targets, the pairs meet the hub one after another, and
     // where two targets disagree about a file the outcome depends on the
@@ -1266,6 +1314,24 @@ async fn check_p4(
         return stats;
     }
     let (expected, got) = (&clean[round], &cut_states[round]);
+    // The order matters in one more way with several targets, and no
+    // conflict is raised by it. A store that ignores case follows one of
+    // two names that differ only by case, the first in sort order, and
+    // leaves the other as it is, reported (SPEC §6.5). When the second
+    // name reaches the hub from another target, what the store holds
+    // under the name it stops following is whatever it had when the two
+    // first met there: the new version, if its pair saw that before the
+    // other name arrived, the old one if both arrived together. Killing
+    // a run changes which (seed 2689; SPEC §6.20, 22, and the test
+    // `spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_order`
+    // in `engine.rs`, which plays both orders by hand). So below a name
+    // that lost a collision, in either history, the end states are not
+    // compared. With one target there is one order, and everything is.
+    let unordered: BTreeSet<String> = if shape.targets.len() > 1 {
+        whole.collisions.union(&cut.collisions).cloned().collect()
+    } else {
+        BTreeSet::new()
+    };
     // Where a side ignores case, which spelling a new folder gets depends
     // on what was there when it was made (SPEC §6.20, 4): `Docs` or
     // `docs` is one folder to such a pair, and is compared as one.
@@ -1274,9 +1340,13 @@ async fn check_p4(
     let fold = |files: &BTreeMap<String, Bytes>| -> BTreeMap<String, Bytes> {
         files
             .iter()
+            .filter(|(path, _)| !under(&unordered, &key_of(&p(path), false)))
             .map(|(path, content)| (key_of(&p(path), cased), content.clone()))
             .collect()
     };
+    if !unordered.is_empty() {
+        stats.p4_collisions += 1;
+    }
     for (i, (a, b)) in expected.iter().zip(got).enumerate() {
         let (a, b) = (&fold(a), &fold(b));
         if a != b {
@@ -1309,8 +1379,14 @@ async fn check_p4(
 /// One seed: the history uninterrupted, then again cut short at a point
 /// the seed chooses, by an outage and by a kill.
 async fn scenario(seed: u64, exhaustive: bool) -> Stats {
+    scenario_cut(seed, exhaustive, &[]).await
+}
+
+/// As [`scenario`], and with `pinned` not empty and `exhaustive` false,
+/// cut at exactly those points.
+async fn scenario_cut(seed: u64, exhaustive: bool, pinned: &[Cut]) -> Stats {
     let shape = Shape::of(seed);
-    let (_, mut stats, _) = play(&shape, None).await;
+    let mut stats = play(&shape, None).await.stats;
     let mut rng = Rng::new(seed ^ 0xC0FFEE);
     let round = rng.below(shape.rounds);
     let calls = calls_of_round(&shape, round).await;
@@ -1321,10 +1397,13 @@ async fn scenario(seed: u64, exhaustive: bool) -> Stats {
         round,
         cut: Cut::Never,
     };
-    let (whole, more, _) = play(&shape, Some(never)).await;
-    let whole_conflicts = more.round_conflicts;
-    stats.add(&more);
-    let cuts: Vec<Cut> = if exhaustive {
+    let whole = play(&shape, Some(never)).await;
+    stats.add(&whole.stats);
+    let cuts: Vec<Cut> = if let Some(cut) = one_cut() {
+        vec![cut]
+    } else if !exhaustive && !pinned.is_empty() {
+        pinned.to_vec()
+    } else if exhaustive {
         // Every possible number of operations, both ways of dying.
         (0..=calls)
             .flat_map(|n| {
@@ -1363,9 +1442,28 @@ async fn scenario(seed: u64, exhaustive: bool) -> Stats {
     };
     for cut in cuts {
         let cut = Interrupt { round, cut };
-        stats.add(&check_p4(&shape, &whole, whole_conflicts, cut).await);
+        stats.add(&check_p4(&shape, &whole, cut).await);
     }
     stats
+}
+
+/// `FERRY_SCENARIO_CUT`: the one cut to play when a seed is replayed, as
+/// `crash:<calls>:before`, `crash:<calls>:after` or
+/// `outage:<side>:<calls>`, in place of every cut there is.
+fn one_cut() -> Option<Cut> {
+    let text = std::env::var("FERRY_SCENARIO_CUT").ok()?;
+    let parts: Vec<&str> = text.split(':').collect();
+    match parts.as_slice() {
+        ["crash", calls, when] => Some(Cut::Crash {
+            calls: calls.parse().ok()?,
+            after: *when == "after",
+        }),
+        ["outage", side, calls] => Some(Cut::Outage {
+            side: side.parse().ok()?,
+            calls: calls.parse().ok()?,
+        }),
+        _ => None,
+    }
 }
 
 fn env_u64(name: &str) -> Option<u64> {
@@ -1384,7 +1482,9 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
     println!(
         "{what}: {seeds} seeds, {} runs ({} cut short, {} stopped by a guard), {} items applied, \
          {} conflicts; checked P2 {} times, P3 {}, P4 {} (and {} cut runs with several targets \
-         in conflict, where only the promises were checked, not the end state), P9 bound {}; {:.1}s",
+         in conflict, where only the promises were checked, not the end state; {} of the P4 \
+         checks left out what lies below a name collision between several targets), \
+         P9 bound {}; {:.1}s",
         stats.runs,
         stats.interrupted,
         stats.stopped,
@@ -1394,6 +1494,7 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
         stats.p3_checked,
         stats.p4_checked,
         stats.p4_order,
+        stats.p4_collisions,
         stats.p9_bounded,
         started.elapsed().as_secs_f64()
     );
@@ -1432,6 +1533,55 @@ fn the_promises_hold_over_generated_histories() {
         base + seeds
     );
     assert!(total.p2_checked > 0 && total.p3_checked > 0 && total.p4_checked > 0);
+}
+
+/// Histories that once broke a promise, with the cut that did it. Every
+/// `cargo test` plays each at that cut; `make test-scenarios` plays each
+/// cut at every store call.
+const ONCE_FAILED: &[(u64, Cut, &str)] = &[
+    (
+        2689,
+        Cut::Crash {
+            calls: 57,
+            after: true,
+        },
+        "three targets, one of which ignores case: `Docs/` reaches the hub from the third \
+         while `docs/s.txt` changes on the second. Which version the first holds under the \
+         name it stops following depends on the order the pairs met the hub; the end states \
+         were compared there, and are no longer (SPEC §6.20, 22)",
+    ),
+    (
+        1_798_045_758,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "a file put where a synced folder was; the run was killed after the folder's file \
+         reached trash and before its row was dropped, and the next run took the emptied \
+         folder for one that still held something and kept both (SPEC §6.20, 10)",
+    ),
+];
+
+/// The seeds in [`ONCE_FAILED`] still hold.
+#[test]
+fn histories_that_once_failed_still_hold() {
+    if env_u64("FERRY_SCENARIO_SEED").is_some() {
+        return;
+    }
+    let started = Instant::now();
+    let rt = runtime();
+    let everywhere = env_u64("FERRY_SCENARIO_EXHAUSTIVE").is_some();
+    let mut total = Stats::default();
+    for (seed, cut, _why) in ONCE_FAILED {
+        total.add(&rt.block_on(scenario_cut(*seed, everywhere, &[*cut])));
+    }
+    report(
+        "histories that once failed",
+        ONCE_FAILED.len() as u64,
+        &total,
+        started,
+    );
+    assert!(total.p4_checked >= ONCE_FAILED.len() as u64);
 }
 
 /// P4, exhaustively: a run cut after every possible number of store

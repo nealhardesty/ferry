@@ -1462,3 +1462,197 @@ async fn a_run_that_writes_into_more_folders_than_an_event_names_says_everything
         "an event named more folders than it may"
     );
 }
+
+// ---- SPEC §6.20, 22: the order of several targets, and a name collision -------
+
+/// Two targets, the first of which ignores case. The second brings a
+/// newer `docs/s.txt` and a new `Docs/r.txt` to the hub. To the first
+/// target `Docs` and `docs` are one name: it follows `Docs`, the first in
+/// sort order, and leaves `docs` as it is, reported (SPEC §6.5).
+///
+/// What it holds as `docs/s.txt` from then on is whatever it had when the
+/// two names first met on the hub, and that depends on the order its pair
+/// met the hub in. This plays both orders, each of them a history a
+/// person can make: one run after both edits, and a run after each. A run
+/// killed part-way and started again turns the first order into the
+/// second, which is why the generated histories do not compare the end
+/// states below a collision when there are several targets (scenario seed
+/// 2689). In both orders every rule holds: nothing is lost, the hub and
+/// the target that tells the names apart agree, the collision is in the
+/// Issues list, and the next run has nothing to do.
+#[tokio::test]
+async fn spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_order() {
+    let build = || async {
+        let mut setup = Setup::new(SyncMode::TwoWay);
+        setup.targets = vec![
+            Abilities::all().without(Ability::CaseSensitive),
+            Abilities::all(),
+        ];
+        let w = setup.build();
+        put(&w.hub, "docs/s.txt", "old");
+        w.first_run().await;
+        for store in &w.targets {
+            assert_eq!(text(store, "docs/s.txt").as_deref(), Some("old"));
+            store.advance_clock(600_000);
+        }
+        w
+    };
+    let settled = |w: &World, what: &str| {
+        // The hub and the target that tells the two names apart agree.
+        assert_eq!(user_files(&w.hub), user_files(&w.targets[1]), "{what}");
+        assert_eq!(text(&w.hub, "docs/s.txt").as_deref(), Some("newer"));
+        assert_eq!(text(&w.hub, "Docs/r.txt").as_deref(), Some("new"));
+        // The target that cannot has the new file, in the folder it had.
+        assert_eq!(
+            text(&w.targets[0], "docs/r.txt").as_deref(),
+            Some("new"),
+            "{what}"
+        );
+        // And the collision is in the Issues list, once, for that pair.
+        let issues =
+            w.db.issues(w.sync, ferry_db::PageRequest::first(100))
+                .unwrap()
+                .items;
+        assert_eq!(
+            issues
+                .iter()
+                .map(|i| (i.pair_id, i.path.as_str(), i.code.as_str()))
+                .collect::<Vec<_>>(),
+            [(w.pairs[0], "docs", "case_collision")],
+            "{what}"
+        );
+    };
+
+    // One run after both edits: the first target's pair meets the two
+    // names together, in the extra pass of SPEC §6.11.
+    let together = build().await;
+    put(&together.targets[1], "docs/s.txt", "newer");
+    put(&together.targets[1], "Docs/r.txt", "new");
+    let report = together.run().await;
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    assert_eq!(report.pairs[0].passes, 2, "{report:?}");
+    // The run says how many issues the pair has, though its first pass
+    // met none.
+    assert_eq!(report.pairs[0].issues, 1, "{report:?}");
+    settled(&together, "together");
+    assert_eq!(
+        text(&together.targets[0], "docs/s.txt").as_deref(),
+        Some("old")
+    );
+
+    // A run after each edit: the pair carries the newer file across
+    // before the other name arrives.
+    let apart = build().await;
+    put(&apart.targets[1], "docs/s.txt", "newer");
+    assert!(done(&apart.run().await));
+    put(&apart.targets[1], "Docs/r.txt", "new");
+    let report = apart.run().await;
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    settled(&apart, "apart");
+    assert_eq!(
+        text(&apart.targets[0], "docs/s.txt").as_deref(),
+        Some("newer")
+    );
+
+    // Either way the sync has settled, and the only thing in any trash
+    // is the version that was replaced.
+    for w in [&together, &apart] {
+        let again = w.run().await;
+        assert!(
+            again.pairs.iter().all(|p| p.summary.changes == 0),
+            "{again:?}"
+        );
+        for store in std::iter::once(&w.hub).chain(&w.targets) {
+            assert!(
+                trash_files(store).values().all(|b| b.as_ref() == b"old"),
+                "{:?}",
+                trash_files(store)
+            );
+        }
+    }
+}
+
+// ---- SPEC §6.20, 10: a folder that makes way, and a run killed on the way ------
+
+/// A target puts a file where a synced folder was. Uninterrupted, the hub
+/// trashes the folder's files, removes the folder and takes the file.
+/// Killed at any store call, before it or after, and run again, it ends
+/// the same way: the file under its own name on both sides, and never a
+/// conflict copy of it (P4; scenario seed 1798045758).
+#[tokio::test]
+async fn spec_6_20_a_folder_making_way_for_a_file_survives_a_kill_at_every_call() {
+    // The hub of the seed that found it has no rename, so its trash is a
+    // copy and a delete; a plain hub renames. Both are cut everywhere.
+    for hub in [
+        Abilities::all(),
+        Abilities::all()
+            .without(Ability::Rename)
+            .without(Ability::StableIds),
+        Abilities::all()
+            .without(Ability::Rename)
+            .without(Ability::Copy)
+            .without(Ability::AtomicWrites),
+    ] {
+        let build = || async {
+            let w = Setup::new(SyncMode::TwoWay).hub(hub).build();
+            put(&w.hub, "thing/inner.txt", "inside");
+            put(&w.hub, "thing/deep/more.txt", "further inside");
+            put(&w.hub, "other.txt", "beside");
+            w.first_run().await;
+            w.target().advance_clock(600_000);
+            w.target().remove(&p("thing"));
+            put(w.target(), "thing", "now a file");
+            w
+        };
+        let (calls, expected) = {
+            let w = build().await;
+            let before = w.gate.calls();
+            let report = w.run_yes().await;
+            assert!(done(&report), "{report:?}");
+            assert!(w.open_conflicts().is_empty());
+            assert_eq!(text(&w.hub, "thing").as_deref(), Some("now a file"));
+            (w.gate.calls() - before, user_files(&w.hub))
+        };
+        assert!(calls > 8, "{calls}");
+        for cut in 0..=calls {
+            for after in [false, true] {
+                let mut w = build().await;
+                w.gate.arm(cut, after);
+                {
+                    let run = w
+                        .engine
+                        .run(w.sync, RunOptions::manual().approve_everything());
+                    tokio::pin!(run);
+                    tokio::select! {
+                        biased;
+                        _ = &mut run => {}
+                        () = w.gate.tripped() => {}
+                    }
+                }
+                w.restart();
+                let what = format!("hub {hub:?}, killed at call {cut}, after it: {after}");
+                let mut quiet = false;
+                for _ in 0..4 {
+                    let report = w.run_yes().await;
+                    assert!(done(&report), "{what}: {report:?}");
+                    if report.pairs[0].summary.changes == 0 {
+                        quiet = true;
+                        break;
+                    }
+                }
+                assert!(quiet, "{what}: the sync never settled");
+                assert_eq!(user_files(&w.hub), expected, "{what}");
+                assert_eq!(user_files(w.target()), expected, "{what}");
+                assert!(w.open_conflicts().is_empty(), "{what}");
+                // What the folder held is in the hub's trash, all of it.
+                let trashed: Vec<String> = trash_files(&w.hub)
+                    .values()
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
+                    .collect();
+                for content in ["inside", "further inside"] {
+                    assert!(trashed.iter().any(|t| t == content), "{what}: {trashed:?}");
+                }
+            }
+        }
+    }
+}

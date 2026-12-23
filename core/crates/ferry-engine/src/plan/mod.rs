@@ -946,7 +946,14 @@ impl<'a> Planner<'a> {
                 return false;
             }
             match map.nodes.get(*key) {
-                None => return false,
+                // On neither side: a row of the snapshot and nothing
+                // else. That is a file a run moved to trash and was
+                // killed before it could say so (the row goes with the
+                // item, SPEC §6.6 step 7). Nothing is there to lose, and
+                // counting it as something would keep both where the
+                // run, left alone, would have let the folder make way
+                // (P4). The row itself is forgotten by its own key.
+                None => {}
                 Some(Node::Folder { actual }) => {
                     nodes += 1;
                     raw += map.raw_children.get(actual).copied().unwrap_or(0);

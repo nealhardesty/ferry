@@ -1281,6 +1281,13 @@ fn merge(first: &mut PairReport, extra: PairReport) {
     first.conflicts += extra.conflicts;
     first.open_conflicts += extra.open_conflicts;
     first.changed_hub |= extra.changed_hub;
+    // The Issues list is of the plan applied last (SPEC §6.5): a name
+    // that collides only since a later target brought it to the hub is
+    // first met in the extra pass. A pass that ended before it applied
+    // anything reported no issues and changes no count.
+    if extra.passes > 0 {
+        first.issues = extra.issues;
+    }
     if extra.result != RunResult::Done {
         first.result = extra.result;
         first.detail = extra.detail;
