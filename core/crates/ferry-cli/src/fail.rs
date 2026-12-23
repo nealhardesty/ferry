@@ -9,6 +9,15 @@ use ferry_ffi::{ErrorKind, FerryError};
 
 /// The command was not understood: a missing argument, an unknown flag.
 pub(crate) const EXIT_USAGE: u8 = 2;
+/// A sync run finished, and something needs a look: a conflict, a
+/// skipped or failed file.
+pub(crate) const EXIT_SYNC_ISSUES: u8 = 20;
+/// A guard stopped a sync run before it changed anything.
+pub(crate) const EXIT_SYNC_STOPPED: u8 = 21;
+/// A sync run could not start now and will when it can.
+pub(crate) const EXIT_SYNC_WAITING: u8 = 22;
+/// A sync run could not be carried out.
+pub(crate) const EXIT_SYNC_FAILED: u8 = 23;
 
 /// Why a command stopped.
 #[derive(Debug)]
@@ -154,6 +163,19 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
     ),
     (10, "out of space or over quota"),
     (11, "locked: a vault that needs its password"),
+    (
+        EXIT_SYNC_ISSUES,
+        "a sync ran, and left something to look at: a conflict, a skipped or failed file",
+    ),
+    (
+        EXIT_SYNC_STOPPED,
+        "a sync stopped to ask before changing anything: 'ferry sync approve'",
+    ),
+    (
+        EXIT_SYNC_WAITING,
+        "a sync is waiting: a store out of reach, or a condition unmet",
+    ),
+    (EXIT_SYNC_FAILED, "a sync run failed"),
     (130, "cancelled"),
 ];
 
@@ -199,7 +221,7 @@ mod tests {
             assert!(seen.insert(status), "{kind:?} shares {status}");
             assert!(EXIT_TABLE.iter().any(|(listed, _)| *listed == status));
         }
-        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2);
+        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 4);
     }
 
     #[test]

@@ -1128,8 +1128,8 @@ fn a_file_in_a_vault_is_served_on_loopback_while_the_command_runs() {
 #[test]
 fn what_is_not_built_says_so_and_completions_cover_every_command() {
     let bench = Bench::new();
-    let sync = bench.run(&["sync", "run", "x", "--json"]).fails(8);
-    assert_eq!(sync.error()["code"], "cli.sync.not-built");
+    let sync = bench.run(&["sync", "run", "x", "--json"]).fails(5);
+    assert_eq!(sync.error()["code"], "cli.sync.not-found");
     for shell in ["bash", "zsh", "fish"] {
         let script = bench.run(&["completions", shell]).ok().out;
         for word in ["vault", "unlock", "password-stdin", "connection", "cipher"] {
@@ -1145,5 +1145,390 @@ fn what_is_not_built_says_so_and_completions_cover_every_command() {
         check.status.success(),
         "{}",
         String::from_utf8_lossy(&check.stderr)
+    );
+}
+
+/// Two device locations, `A` and `B`, in folders `a` and `b`.
+fn two_folders() -> Bench {
+    let bench = Bench::new();
+    for (name, folder) in [("A", "a"), ("B", "b")] {
+        bench
+            .run(&["location", "add", name, &bench.text(folder), "--create"])
+            .ok();
+    }
+    bench
+}
+
+#[test]
+fn a_two_way_sync_plans_stops_on_its_first_run_is_approved_and_converges() {
+    let bench = two_folders();
+    bench.write("a/docs/one.txt", b"one");
+    bench.write("a/two.txt", b"two");
+    bench.write("b/three.txt", b"three");
+
+    // The same folder on both sides is refused, and nothing is made.
+    let same = bench
+        .run(&["sync", "add", "Bad", "--hub", "A", "--to", "A", "--json"])
+        .fails(7);
+    assert_eq!(same.error()["code"], "sync.overlap");
+    bench.run(&["sync", "add", "Bad", "--hub", "A"]).fails(2);
+
+    let made = bench
+        .run(&["sync", "add", "Pair", "--hub", "A", "--to", "B", "--json"])
+        .ok()
+        .json();
+    assert_eq!(made["sync"]["settings"]["mode"], "two_way");
+    assert_eq!(made["hub"], "A");
+    assert_eq!(made["targets"][0]["first_run"], true);
+
+    // The plan says what and why, and changes nothing.
+    let plan = bench.run(&["sync", "plan", "Pair", "--json"]).ok().json();
+    let target = &plan["targets"][0];
+    assert_eq!(target["summary"]["copy_to_target"], 2);
+    assert_eq!(target["summary"]["copy_to_hub"], 1);
+    assert_eq!(target["guards"][0]["code"], "first_run");
+    assert!(
+        target["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| !item["reason"].as_str().unwrap().is_empty())
+    );
+    assert!(!bench.path("b/two.txt").exists());
+    let words = bench.run(&["sync", "plan", "Pair"]).ok().out;
+    assert!(
+        words.contains("two.txt") && words.contains("WHY"),
+        "{words}"
+    );
+
+    // The first run stops to ask (21) and has changed nothing.
+    let stopped = bench.run(&["sync", "run", "Pair", "--json"]).fails(21);
+    let stopped = stopped.json();
+    assert_eq!(stopped["run"]["result"], "stopped_by_guard");
+    assert_eq!(stopped["needs_approval"], true);
+    assert_eq!(stopped["exit"], 21);
+    assert!(!bench.path("b/two.txt").exists());
+    let listed = bench.run(&["sync", "list"]).ok().out;
+    assert!(listed.contains("waiting for approval"), "{listed}");
+
+    // Approved, in another process, it does the plan.
+    let done = bench
+        .run(&["sync", "approve", "Pair", "--json"])
+        .ok()
+        .json();
+    assert_eq!(done["run"]["result"], "done");
+    assert_eq!(std::fs::read(bench.path("b/docs/one.txt")).unwrap(), b"one");
+    assert_eq!(std::fs::read(bench.path("a/three.txt")).unwrap(), b"three");
+    let again = bench.run(&["sync", "approve", "Pair", "--json"]).fails(7);
+    assert_eq!(again.error()["code"], "sync.not_stopped");
+
+    // A delete on one side goes to trash on the other, and comes back.
+    std::fs::remove_file(bench.path("a/two.txt")).unwrap();
+    bench.run(&["sync", "run", "Pair"]).ok();
+    assert!(!bench.path("b/two.txt").exists());
+    let trash = bench.run(&["sync", "trash", "Pair", "--json"]).ok().json();
+    assert_eq!(trash[0]["original_path"], "two.txt");
+    let id = trash[0]["id"].to_string();
+    bench.run(&["sync", "trash", "Pair", "--restore", &id]).ok();
+    assert_eq!(std::fs::read(bench.path("b/two.txt")).unwrap(), b"two");
+
+    let history = bench
+        .run(&["sync", "history", "Pair", "--json"])
+        .ok()
+        .json();
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    let run = history[0]["id"].to_string();
+    let items = bench
+        .run(&["sync", "history", "Pair", "--run", &run, "--json"])
+        .ok()
+        .json();
+    assert!(
+        items
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["action"] == "trash" && item["path"] == "two.txt")
+    );
+    let status = bench.run(&["sync", "status", "--json"]).ok().json();
+    assert_eq!(status[0]["last_run"]["result"], "done");
+
+    // Reset: the next run is a first run again. Removed: no file goes.
+    bench.run(&["sync", "reset", "Pair"]).ok();
+    bench.run(&["sync", "run", "Pair"]).fails(21);
+    bench.run(&["sync", "run", "Pair", "--yes"]).ok();
+    bench.run(&["sync", "remove", "Pair"]).ok();
+    assert!(bench.path("a/three.txt").exists() && bench.path("b/three.txt").exists());
+    assert_eq!(
+        bench.run(&["sync", "list", "--json"]).ok().json(),
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn a_mirror_deletes_nothing_on_its_first_run_asks_about_a_stray_file_and_stops_before_deleting_a_lot()
+ {
+    let bench = two_folders();
+    for n in 0..12 {
+        bench.write(&format!("a/keep/{n}.txt"), b"x");
+    }
+    bench.write("b/only-on-the-target.txt", b"mine");
+    bench
+        .run(&[
+            "sync", "add", "M", "--hub", "A", "--to", "B", "--mode", "mirror",
+        ])
+        .ok();
+    // A mirror would remove what only the target has. Not the first time.
+    // It is left where it is and put to the user instead (20).
+    bench.run(&["sync", "run", "M"]).fails(21);
+    let first = bench
+        .run(&["sync", "approve", "M", "--json"])
+        .fails(20)
+        .json();
+    assert_eq!(first["run"]["result"], "done_with_issues");
+    assert_eq!(first["run"]["counts"]["trashed"], 0);
+    assert_eq!(
+        std::fs::read(bench.path("b/only-on-the-target.txt")).unwrap(),
+        b"mine"
+    );
+    assert!(bench.path("b/keep/11.txt").exists());
+    let open = bench.run(&["sync", "conflicts", "M", "--json"]).ok().json();
+    assert_eq!(open.as_array().unwrap().len(), 1);
+    assert_eq!(open[0]["path"], "only-on-the-target.txt");
+    assert_eq!(open[0]["kind"], "unknown_in_mirror");
+    assert_eq!(open[0]["open"], true);
+    let listed = bench.run(&["sync", "conflicts"]).ok().out;
+    assert!(listed.contains("unknown in mirror"), "{listed}");
+    // Settled for the hub, which has no such file: it goes to trash.
+    let id = open[0]["id"].to_string();
+    bench.run(&["sync", "resolve", &id]).fails(2);
+    bench
+        .run(&["sync", "resolve", &id, "--keep", "neither"])
+        .fails(2);
+    let settled = bench
+        .run(&["sync", "resolve", &id, "--keep", "hub", "--json"])
+        .ok()
+        .json();
+    assert_eq!(settled["open"], false);
+    assert!(!bench.path("b/only-on-the-target.txt").exists());
+    let kept = files_under(&bench.path("b/.ferry-trash"));
+    assert!(
+        kept.values().any(|bytes| bytes == b"mine"),
+        "it is in trash"
+    );
+    let twice = bench
+        .run(&["sync", "resolve", &id, "--keep", "hub", "--json"])
+        .fails(7);
+    assert_eq!(twice.error()["code"], "sync.conflict_resolved");
+    assert_eq!(
+        bench.run(&["sync", "conflicts", "--json"]).ok().json(),
+        serde_json::json!([])
+    );
+
+    // Most of the hub goes: the run stops, and says how much.
+    std::fs::remove_dir_all(bench.path("a/keep")).unwrap();
+    let stopped = bench.run(&["sync", "run", "M", "--json"]).fails(21).json();
+    let guards = stopped["pairs"][0]["guards"].as_array().unwrap();
+    assert!(
+        guards
+            .iter()
+            .any(|guard| guard["code"] == "too_many_deletes"
+                && guard["removes"].as_u64() >= Some(12)),
+        "{guards:?}"
+    );
+    assert!(bench.path("b/keep/3.txt").exists());
+    let words = bench.run(&["sync", "run", "M"]).fails(21);
+    assert!(words.out.contains("Nothing was changed"), "{}", words.out);
+    bench.run(&["sync", "approve", "M"]).ok();
+    assert!(!bench.path("b/keep/3.txt").exists());
+
+    // Left out, a folder stays on the hub and stops going to the target.
+    bench.write("a/films/long.mkv", &[1_u8; 4000]);
+    bench.run(&["sync", "run", "M"]).ok();
+    assert!(bench.path("b/films/long.mkv").exists());
+    let out = bench
+        .run(&[
+            "sync",
+            "exclude",
+            "M",
+            "films/",
+            "--remove-copies",
+            "--json",
+        ])
+        .ok()
+        .json();
+    assert_eq!(out["removed"], 1);
+    assert!(!bench.path("b/films/long.mkv").exists());
+    assert!(bench.path("a/films/long.mkv").exists());
+    bench.run(&["sync", "run", "M"]).ok();
+    assert!(!bench.path("b/films/long.mkv").exists());
+    bench.run(&["sync", "include", "M", "nothing"]).fails(5);
+    bench.run(&["sync", "include", "M", "films"]).ok();
+    bench.run(&["sync", "run", "M"]).ok();
+    assert!(bench.path("b/films/long.mkv").exists());
+}
+
+#[test]
+fn an_add_only_sync_never_removes_and_never_writes_to_its_hub() {
+    let bench = two_folders();
+    bench.write("a/one.txt", b"one");
+    bench.write("a/stays.txt", b"stays");
+    bench.write("b/extra.txt", b"extra");
+    bench
+        .run(&[
+            "sync",
+            "add",
+            "Add",
+            "--hub",
+            "A",
+            "--to",
+            "B",
+            "--mode",
+            "add-only",
+            "--on",
+            "manual,daily:03:30",
+        ])
+        .ok();
+    let shown = bench.run(&["sync", "show", "Add"]).ok().out;
+    assert!(
+        shown.contains("add-only") && shown.contains("daily:03:30"),
+        "{shown}"
+    );
+    bench.run(&["sync", "run", "Add", "--yes"]).ok();
+    assert!(bench.path("b/one.txt").exists());
+    assert!(!bench.path("a/extra.txt").exists());
+    std::fs::remove_file(bench.path("a/one.txt")).unwrap();
+    bench.run(&["sync", "run", "Add"]).ok();
+    assert!(bench.path("b/one.txt").exists(), "add-only never removes");
+    bench
+        .run(&["sync", "set", "Add", "--on", "every:5"])
+        .fails(8);
+    let off = bench
+        .run(&["sync", "set", "Add", "--disable", "--name", "Off", "--json"])
+        .ok()
+        .json();
+    assert_eq!(off["sync"]["settings"]["enabled"], false);
+    let refused = bench.run(&["sync", "run", "Off", "--json"]).fails(8);
+    assert_eq!(refused.error()["code"], "sync.sync_disabled");
+}
+
+#[test]
+fn a_file_changed_on_both_sides_is_kept_twice_and_the_run_says_to_look() {
+    let bench = two_folders();
+    bench.write("a/note.txt", b"first");
+    bench
+        .run(&["sync", "add", "Pair", "--hub", "A", "--to", "B"])
+        .ok();
+    bench.run(&["sync", "run", "Pair", "--yes"]).ok();
+    bench.write("a/note.txt", b"changed at the hub");
+    bench.write("b/note.txt", b"changed at the target, differently");
+
+    // Done, with something to look at: 20.
+    let ran = bench
+        .run(&["sync", "run", "Pair", "--json"])
+        .fails(20)
+        .json();
+    assert_eq!(ran["run"]["result"], "done_with_issues");
+    assert_eq!(ran["run"]["counts"]["conflicts"], 1);
+    // Nothing was lost: both versions are still somewhere.
+    let all: Vec<Vec<u8>> = files_under(&bench.path("a"))
+        .into_values()
+        .chain(files_under(&bench.path("b")).into_values())
+        .collect();
+    assert!(all.iter().any(|bytes| bytes == b"changed at the hub"));
+    assert!(
+        all.iter()
+            .any(|bytes| bytes == b"changed at the target, differently")
+    );
+
+    // "Keep both" settled it by itself: nothing waits, and it is on record.
+    assert_eq!(
+        bench
+            .run(&["sync", "conflicts", "Pair", "--json"])
+            .ok()
+            .json(),
+        serde_json::json!([])
+    );
+    let all = bench
+        .run(&["sync", "conflicts", "Pair", "--all", "--json"])
+        .ok()
+        .json();
+    assert_eq!(all[0]["path"], "note.txt");
+    assert_eq!(all[0]["kind"], "both_changed");
+    assert_eq!(all[0]["resolution"], "keep_both");
+    assert!(all[0]["kept_copy"].as_str().unwrap().contains("conflict"));
+    // The next run has nothing left to do, and both sides hold both.
+    bench.run(&["sync", "run", "Pair"]).ok();
+    assert_eq!(
+        files_under(&bench.path("a")).len(),
+        files_under(&bench.path("b")).len()
+    );
+}
+
+#[test]
+fn a_sync_into_a_vault_ferry_created_reads_back_decrypted_and_waits_when_locked() {
+    let bench = Bench::with_vault(&[]);
+    bench
+        .run(&["location", "add", "Plain", &bench.text("plain"), "--create"])
+        .ok();
+    bench.write("plain/letters/a.txt", b"a letter, clear at the hub");
+    bench.write("plain/big.bin", &vec![9_u8; 80_000]);
+    bench
+        .run(&["sync", "add", "Safe", "--hub", "Plain", "--to", "Papers"])
+        .ok();
+
+    // With no password to be had, the run does not start: locked (11).
+    let locked = bench.run(&["sync", "run", "Safe", "--json"]);
+    assert_ne!(locked.status, 0);
+    assert!(
+        matches!(locked.status, 3 | 11),
+        "{} {}",
+        locked.status,
+        locked.err
+    );
+
+    bench
+        .with_password(PASSWORD, &["sync", "run", "Safe"])
+        .fails(21);
+    let done = bench
+        .with_password(PASSWORD, &["sync", "approve", "Safe", "--json"])
+        .ok()
+        .json();
+    assert_eq!(done["run"]["result"], "done");
+    assert_eq!(done["run"]["counts"]["files_to_target"], 2);
+
+    // Read back through the vault, in a new process: decrypted.
+    let read = bench
+        .with_password(PASSWORD, &["cat", "Papers:letters/a.txt"])
+        .ok();
+    assert_eq!(read.raw, b"a letter, clear at the hub");
+    let big = bench
+        .with_password(PASSWORD, &["cat", "Papers:big.bin"])
+        .ok();
+    assert_eq!(big.raw, vec![9_u8; 80_000]);
+    // And where the vault is stored, neither the names nor the words.
+    for (name, bytes) in files_under(&bench.path("disk")) {
+        assert!(
+            !name.contains("letters") && !name.contains("a.txt"),
+            "{name}"
+        );
+        assert!(!contains(&bytes, b"a letter"), "{name}");
+    }
+
+    // What was written through the vault compares equal: nothing to do.
+    let idle = bench
+        .with_password(PASSWORD, &["sync", "plan", "Safe", "--json"])
+        .ok()
+        .json();
+    assert_eq!(idle["nothing_to_do"], true, "{idle}");
+
+    // And back: a file put into the vault reaches the hub.
+    let reply = bench.write("reply.txt", b"written into the vault");
+    bench
+        .with_password(PASSWORD, &["put", &reply, "Papers:letters/"])
+        .ok();
+    bench.with_password(PASSWORD, &["sync", "run", "Safe"]).ok();
+    assert_eq!(
+        std::fs::read(bench.path("plain/letters/reply.txt")).unwrap(),
+        b"written into the vault"
     );
 }

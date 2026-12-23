@@ -61,6 +61,28 @@ fn default_data_dir() -> Result<PathBuf, Failure> {
     }
 }
 
+/// This machine's distance from UTC now, in minutes east, as `date`
+/// says it: conflict copies and trash folders are named by local time.
+fn utc_offset_minutes() -> Option<i32> {
+    let output = std::process::Command::new("date")
+        .arg("+%z")
+        .output()
+        .ok()?;
+    let text = String::from_utf8(output.stdout).ok()?;
+    let text = text.trim();
+    let (sign, digits) = match text.split_at_checked(1)? {
+        ("+", digits) => (1, digits),
+        ("-", digits) => (-1, digits),
+        _ => return None,
+    };
+    if digits.len() != 4 {
+        return None;
+    }
+    let hours: i32 = digits.get(..2)?.parse().ok()?;
+    let minutes: i32 = digits.get(2..)?.parse().ok()?;
+    Some(sign * (hours * 60 + minutes))
+}
+
 impl App {
     /// Reads the global flags and the environment.
     pub(crate) fn new(args: &Args) -> Result<Self, Failure> {
@@ -105,6 +127,9 @@ impl App {
             platform_stores: Vec::new(),
         };
         let core = Core::start(config, services).await?;
+        if let Some(minutes) = utc_offset_minutes() {
+            core.set_utc_offset_minutes(minutes);
+        }
         Ok(Arc::clone(self.core.get_or_init(|| core)))
     }
 
@@ -126,6 +151,14 @@ impl App {
     pub(crate) async fn connection(&self, text: &str) -> Result<ConnectionRecord, Failure> {
         let all = self.core().await?.connections().await?;
         pick("connection", text, all, |c| (c.id, c.name.as_str()))
+    }
+
+    /// The sync called `text`: its name, or its number.
+    pub(crate) async fn sync(&self, text: &str) -> Result<ferry_ffi::SyncOverview, Failure> {
+        let all = self.core().await?.syncs().await?;
+        pick("sync", text, all, |s| {
+            (s.sync.id, s.sync.settings.name.as_str())
+        })
     }
 
     /// The vault called `text`: its name, or its number.
