@@ -401,7 +401,7 @@ extension RunRecord {
         if counts.filesToHub > 0 { parts.append(String(localized: "\(counts.filesToHub) to \(names.hub)")) }
         if counts.trashed > 0 { parts.append(String(localized: "\(counts.trashed) to trash")) }
         if counts.renamed > 0 { parts.append(String(localized: "\(counts.renamed) renamed")) }
-        if counts.conflicts > 0 { parts.append(String(localized: "^[\(counts.conflicts) conflict](inflect: true)")) }
+        if counts.conflicts > 0 { parts.append(SyncFormat.inflected("^[\(counts.conflicts) conflict](inflect: true)")) }
         if counts.failed > 0 { parts.append(String(localized: "\(counts.failed) failed")) }
         if counts.skipped > 0 { parts.append(String(localized: "\(counts.skipped) skipped")) }
         if parts.isEmpty {
@@ -421,6 +421,13 @@ extension RunRecord {
 
 /// Numbers as the sync screens write them.
 enum SyncFormat {
+    /// A sentence with a counted word in it ("^[3 file](inflect: true)"),
+    /// with the word made to agree. `String(localized:)` leaves the markup
+    /// in; only an attributed string works it out.
+    static func inflected(_ text: LocalizedStringResource) -> String {
+        String(AttributedString(localized: text).characters)
+    }
+
     static func bytes(_ count: UInt64) -> String {
         Int64(clamping: count).formatted(.byteCount(style: .file))
     }

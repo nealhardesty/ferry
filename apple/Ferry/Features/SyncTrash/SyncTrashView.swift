@@ -81,7 +81,7 @@ final class SyncTrashModel {
         defer { working = false }
         do {
             let removed = try await core.emptySyncTrash(syncId: syncId)
-            notice = String(localized: "^[\(removed) item](inflect: true) removed for good.")
+            notice = SyncFormat.inflected("^[\(removed) item](inflect: true) removed for good.")
         } catch {
             problem = Problem(FerryError.from(error))
         }
@@ -149,7 +149,6 @@ struct SyncTrashView: View {
         }
         .problemAlert($bound.problem)
         .task { await model.load() }
-        .accessibilityIdentifier("trash")
     }
 
     private func make() -> SyncTrashModel {
@@ -188,6 +187,7 @@ struct SyncTrashView: View {
                 }
             }
         }
+        .accessibilityIdentifier("trash")
     }
 
     /// The side whose trash holds an entry, by name.

@@ -167,7 +167,11 @@ struct SyncRowButton: View {
                 .accessibilityLabel(Text("Cancel the run of \(name)"))
                 .accessibilityIdentifier("syncs.cancel.\(name)")
             case .needsApproval, .notRunYet:
-                NavigationLink(value: SyncRoute.preview(id)) {
+                // A button, not a link: a link inside a row that is itself a
+                // link opens the row's destination.
+                Button {
+                    syncs.launchRoute = .preview(id)
+                } label: {
                     Label("Review", systemImage: "list.bullet.rectangle")
                 }
                 .accessibilityLabel(Text("Review the plan of \(name)"))

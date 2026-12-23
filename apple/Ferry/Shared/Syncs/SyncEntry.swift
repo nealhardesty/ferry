@@ -221,9 +221,8 @@ struct DontSyncThisSheet: View {
 
     private func summary(_ outcome: ExcludeOutcome) -> String {
         if outcome.removed == 0 { return String(localized: "Left out. The copies were kept.") }
-        return String(
-            localized:
-                "Left out. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
+        return SyncFormat.inflected(
+            "Left out. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
         )
     }
 

@@ -134,16 +134,16 @@ struct RunDetailView: View {
             if live == nil, run.result != .waiting, run.result != .stoppedByGuard {
                 Section("What it did") {
                     count(run.counts.filesToTarget, bytes: run.counts.bytesToTarget) {
-                        String(localized: "^[\($0) file](inflect: true) copied to \(names.target)")
+                        SyncFormat.inflected("^[\($0) file](inflect: true) copied to \(names.target)")
                     }
                     count(run.counts.filesToHub, bytes: run.counts.bytesToHub) {
-                        String(localized: "^[\($0) file](inflect: true) copied to \(names.hub)")
+                        SyncFormat.inflected("^[\($0) file](inflect: true) copied to \(names.hub)")
                     }
-                    count(run.counts.trashed) { String(localized: "^[\($0) file](inflect: true) moved to trash") }
-                    count(run.counts.renamed) { String(localized: "^[\($0) file](inflect: true) renamed") }
-                    count(run.counts.conflicts) { String(localized: "^[\($0) conflict](inflect: true)") }
-                    count(run.counts.failed) { String(localized: "^[\($0) file](inflect: true) failed") }
-                    count(run.counts.skipped) { String(localized: "^[\($0) item](inflect: true) skipped") }
+                    count(run.counts.trashed) { SyncFormat.inflected("^[\($0) file](inflect: true) moved to trash") }
+                    count(run.counts.renamed) { SyncFormat.inflected("^[\($0) file](inflect: true) renamed") }
+                    count(run.counts.conflicts) { SyncFormat.inflected("^[\($0) conflict](inflect: true)") }
+                    count(run.counts.failed) { SyncFormat.inflected("^[\($0) file](inflect: true) failed") }
+                    count(run.counts.skipped) { SyncFormat.inflected("^[\($0) item](inflect: true) skipped") }
                     if run.counts == emptyCounts {
                         Text("Nothing needed doing. Both sides already agreed.")
                             .foregroundStyle(.secondary)
@@ -335,7 +335,7 @@ struct LivePairRow: View {
     private var words: String {
         switch pair.phase {
         case .scanning: String(localized: "Looking at both sides")
-        case .planned: String(localized: "^[\(pair.itemsTotal) change](inflect: true) planned")
+        case .planned: SyncFormat.inflected("^[\(pair.itemsTotal) change](inflect: true) planned")
         case .applying: String(localized: "\(pair.itemsDone) of \(pair.itemsTotal)")
         case .finished(.waiting): String(localized: SyncWaiting.words(pair.detail))
         case .finished(.stoppedByGuard): String(localized: "Stopped to ask")

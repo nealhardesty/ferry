@@ -38,7 +38,6 @@ struct PlanPreviewView: View {
         .navigationTitle("Plan")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.phase == .loading { await model.load() } }
-        .accessibilityIdentifier("plan")
     }
 
     private func make() -> PlanPreviewModel {
@@ -174,9 +173,9 @@ struct PlanPreviewView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .disabled(model.approving)
+                .accessibilityIdentifier("plan.approve")
                 .padding()
                 .background(.bar)
-                .accessibilityIdentifier("plan.approve")
             } else if live != nil, syncs.canCancel(syncId) {
                 Button(role: .cancel) {
                     syncs.cancel(syncId)
@@ -185,9 +184,9 @@ struct PlanPreviewView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
+                .accessibilityIdentifier("plan.cancel")
                 .padding()
                 .background(.bar)
-                .accessibilityIdentifier("plan.cancel")
             }
         }
         .refreshable { await model.load() }
@@ -279,25 +278,24 @@ struct PairSummary: View {
                 .foregroundStyle(.secondary)
         } else {
             line(summary.copyToTarget, "arrow.right.circle", bytes: summary.bytesToTarget) {
-                String(localized: "^[\($0) file](inflect: true) to copy to \(names.target)")
+                SyncFormat.inflected("^[\($0) file](inflect: true) to copy to \(names.target)")
             }
             line(summary.copyToHub, "arrow.left.circle", bytes: summary.bytesToHub) {
-                String(localized: "^[\($0) file](inflect: true) to copy to \(names.hub)")
+                SyncFormat.inflected("^[\($0) file](inflect: true) to copy to \(names.hub)")
             }
             line(summary.removesOnTarget, "trash") {
-                String(localized: "^[\($0) file](inflect: true) to move to trash in \(names.target)")
+                SyncFormat.inflected("^[\($0) file](inflect: true) to move to trash in \(names.target)")
             }
             line(summary.removesOnHub, "trash") {
-                String(localized: "^[\($0) file](inflect: true) to move to trash in \(names.hub)")
+                SyncFormat.inflected("^[\($0) file](inflect: true) to move to trash in \(names.hub)")
             }
-            line(summary.renames, "pencil") { String(localized: "^[\($0) file](inflect: true) to rename") }
+            line(summary.renames, "pencil") { SyncFormat.inflected("^[\($0) file](inflect: true) to rename") }
             line(summary.conflicts, "arrow.triangle.branch") {
-                String(
-                    localized:
-                        "^[\($0) conflict](inflect: true): nothing is lost, both versions are kept or you are asked")
+                SyncFormat.inflected(
+                    "^[\($0) conflict](inflect: true): nothing is lost, both versions are kept or you are asked")
             }
             line(summary.skips, "forward") {
-                String(localized: "^[\($0) item](inflect: true) skipped, with the reason listed")
+                SyncFormat.inflected("^[\($0) item](inflect: true) skipped, with the reason listed")
             }
         }
         if pair.issues > 0 {

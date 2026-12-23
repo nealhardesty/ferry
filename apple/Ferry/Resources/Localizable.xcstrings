@@ -12,8 +12,62 @@
         }
       }
     },
+    "%@ %@ %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$@ %3$@"
+          }
+        }
+      }
+    },
+    "%@ (%@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "%@ (Private in Ferry)" : {},
     "%@ (encrypted files)" : {},
+    "%@ does not carry the marker this sync left in it. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing." : {},
+    "%@ holds a file Ferry never put there. It is kept" : {},
+    "%@ is a mirror of %@, and it holds this file, which Ferry never copied there. A mirror would remove it, so Ferry kept it and is asking." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ is a mirror of %2$@, and it holds this file, which Ferry never copied there. A mirror would remove it, so Ferry kept it and is asking."
+          }
+        }
+      }
+    },
+    "%@ is empty, and it held files last time. It may be unmounted, or not the folder it was. Going on would treat every file as deleted." : {},
     "%@ is ready" : {},
+    "%@ needs %@ for this run and has %@ free." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ needs %2$@ for this run and has %3$@ free."
+          }
+        }
+      }
+    },
+    "%@ of %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
     "%@ used" : {},
     "%@ used of %@" : {
       "localizations" : {
@@ -26,6 +80,7 @@
       }
     },
     "%@ was added as a location. Ferry can also open the vault inside it." : {},
+    "%@ wins" : {},
     "%@ · %@" : {
       "localizations" : {
         "en" : {
@@ -37,6 +92,16 @@
       }
     },
     "%@ · Not answering" : {},
+    "%@, from %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, from %2$@"
+          }
+        }
+      }
+    },
     "%lld Selected" : {},
     "%lld files, %lld folders" : {
       "localizations" : {
@@ -72,7 +137,9 @@
         }
       }
     },
+    "%lld places" : {},
     "%lld results" : {},
+    "%lld s" : {},
     "%lld, %lld unlocked" : {
       "localizations" : {
         "en" : {
@@ -85,6 +152,7 @@
     },
     "%lld, all locked" : {},
     "%llu" : {},
+    "%llu failed" : {},
     "%llu of %llu" : {
       "localizations" : {
         "en" : {
@@ -95,6 +163,20 @@
         }
       }
     },
+    "%llu open" : {},
+    "%llu renamed" : {},
+    "%llu skipped" : {},
+    "%llu to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$llu to %2$@"
+          }
+        }
+      }
+    },
+    "%llu to trash" : {},
     "1 item" : {},
     "1 result" : {},
     "1 to %lld" : {},
@@ -107,27 +189,49 @@
     "A Server or Cloud Storage" : {},
     "A connection is a server or an account. Each location above is a folder on one." : {},
     "A connection is added once its test passes." : {},
+    "A file Ferry did not put there" : {},
+    "A file on one side, a folder on the other" : {},
+    "A file was replaced by a folder of the same name" : {},
+    "A first run deletes nothing" : {},
+    "A folder" : {},
+    "A folder in iCloud Drive or in another app. Ferry asks the system for it once." : {},
+    "A folder in iCloud Drive or inside another app, which you pick once. iOS can take that permission back, and gives no promise that it lasts, so Ferry checks it each time it opens and asks again if it is gone." : {},
     "A folder in the Drive" : {},
+    "A folder is involved, so both have to be kept." : {},
+    "A folder is involved, so only Keep Both is offered: one is renamed beside the other and nothing is removed." : {},
+    "A folder is unexpectedly empty" : {},
     "A folder on a connection" : {},
+    "A folder only Ferry can see. Use it for files from a vault, or anything other apps should not find." : {},
     "A folder picked on this device" : {},
+    "A folder was replaced by a file of the same name" : {},
+    "A folder you picked. Syncs while Ferry is open." : {},
     "A good password. Make sure you can remember it: there is no way to reset it." : {},
     "A job needs an answer" : {},
     "A key that can only reach this one bucket is safest." : {},
+    "A link: not followed and not copied" : {},
     "A location is anywhere your files live. You can add more at any time." : {},
     "A location is anywhere your files live: a folder on this device, a server, a bucket." : {},
     "A location is still on this connection." : {},
+    "A mirror kept in Ferry goes when Ferry is deleted. The first folder still has everything." : {},
     "A name cannot contain a slash." : {},
     "A name is needed." : {},
     "A named account" : {},
     "A new folder" : {},
+    "A removed location" : {},
+    "A run stopped before changing anything, because its plan needs a look." : {},
+    "A run that would remove or replace more than this share of a side, and more than 10 files, stops and shows its plan. What a run removes or replaces goes to that side's trash first." : {},
     "A strong password. Make sure you can remember it: there is no way to reset it." : {},
-    "A sync keeps a folder here and a folder somewhere else the same. Yours will be listed here." : {},
+    "A sync cannot join a folder to itself, or to a folder inside it. Choose another folder." : {},
+    "A sync keeps a folder here and a folder somewhere else the same. You see what each run will do before it does it." : {},
     "A sync still uses this vault." : {},
     "A vault also locks when Ferry's app lock applies and when you lock it. Locking drops its keys at once. A kept password stays in this device's Keychain and is given up only to %@." : {},
     "A vault is an encrypted folder, kept anywhere Ferry can reach. Cryptomator on a computer can open it too." : {},
     "A vault is an encrypted folder. Cryptomator on a Mac or PC can open it too." : {},
     "A vault's folder holds vault.cryptomator and masterkey.cryptomator. Check the folder, or create a new vault there." : {},
     "A zip is read-only. Extract it to open or change what is inside." : {},
+    "A vault, locked" : {},
+    "A vault, unlocked" : {},
+    "A zip is read-only. Extract it to change what is inside." : {},
     "AES-CTR with HMAC" : {},
     "AES-GCM" : {},
     "About Ferry" : {},
@@ -138,6 +242,7 @@
     "Access was not given on Google's page." : {},
     "Account" : {},
     "Add" : {},
+    "Add Another Place…" : {},
     "Add Connection" : {},
     "Add Existing Vault" : {},
     "Add Files" : {},
@@ -148,19 +253,42 @@
     "Add from Files…" : {},
     "Add from Photos…" : {},
     "Add it as an existing vault, or choose another folder for the new one." : {},
+    "Add only" : {},
     "Add the Vault" : {},
     "Add the folder or server that holds the vault first, as a location." : {},
     "Add to Favourites" : {},
     "Add your first location" : {},
     "Address" : {},
+    "Adds from %@ to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Adds from %1$@ to %2$@"
+          }
+        }
+      }
+    },
+    "Advanced" : {},
+    "After a change to how it syncs, the next run shows its plan before it does anything." : {},
+    "All" : {},
     "Allow scripts in this file" : {},
     "Already There" : {},
+    "Already a side of this sync." : {},
+    "Already the same" : {},
+    "Already the same on both sides" : {},
     "Always" : {},
     "Amazon S3" : {},
     "Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO." : {},
+    "An empty file would replace one with content. Nothing is replaced" : {},
+    "An empty file would replace this" : {},
     "And %lld more." : {},
     "Another Folder on This Device" : {},
+    "Another Folder…" : {},
     "Another app may be able to open it." : {},
+    "Another file differs from this one only by capital letters" : {},
+    "Another folder" : {},
+    "Another sync" : {},
     "Answer…" : {},
     "Any folder in Files, such as another app's." : {},
     "Any folder in Files: another app's, iCloud Drive, a USB drive." : {},
@@ -169,9 +297,11 @@
     "App lock on" : {},
     "Appearance" : {},
     "Apply to the rest of this job" : {},
+    "Approve and Run" : {},
     "Archive" : {},
     "Arrives in a later build" : {},
     "Arriving" : {},
+    "Ask Before Removing %lld%% of a Side" : {},
     "Ask before large transfers on mobile data" : {},
     "Ask for %@ to open Ferry" : {},
     "Audio" : {},
@@ -179,6 +309,19 @@
     "Back" : {},
     "Before you rely on it" : {},
     "Blue" : {},
+    "Both %@ and %@ changed this file since they last agreed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Both %1$@ and %2$@ changed this file since they last agreed."
+          }
+        }
+      }
+    },
+    "Both versions are safe. Choose which to keep." : {},
+    "Both versions stay, one under a name that says it is a conflict copy. Nothing is lost." : {},
+    "Both ways" : {},
     "Brown" : {},
     "Browse" : {},
     "Browse everything" : {},
@@ -187,10 +330,34 @@
     "Cache size" : {},
     "Calculate" : {},
     "Cancel" : {},
+    "Cancel Run" : {},
+    "Cancel the run of %@" : {},
     "Cancelled" : {},
     "Cancelled." : {},
     "Caution" : {},
     "Certificate" : {},
+    "Change" : {},
+    "Changed %@" : {},
+    "Changed in %@" : {},
+    "Changed in %@; a mirror restores the version from %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Changed in %1$@; a mirror restores the version from %2$@"
+          }
+        }
+      }
+    },
+    "Changed on both sides" : {},
+    "Changed on both sides to the same content" : {},
+    "Changed on both sides, differently" : {},
+    "Changed on both sides; in a mirror the version from %@ wins" : {},
+    "Changed on both sides; this sync's rule keeps the newer one" : {},
+    "Changed on both sides; this sync's rule keeps the version from %@" : {},
+    "Changed on one side and deleted on the other: the change wins" : {},
+    "Changes Only" : {},
+    "Changes on either side reach the other." : {},
     "Check that the client is of type iOS, for the bundle ID com.roadwaffle.ferry, and that the Drive API is switched on." : {},
     "Check the Certificate" : {},
     "Check the Database" : {},
@@ -203,6 +370,8 @@
     "Checking for changes" : {},
     "Checksum" : {},
     "Choose" : {},
+    "Choose Keep Both. Then tidy the two by hand in Browse." : {},
+    "Choose a Folder…" : {},
     "Choose a different location for this." : {},
     "Choose a password" : {},
     "Choose a password." : {},
@@ -227,15 +396,19 @@
     "Compressed “%@”" : {},
     "Compressing %lld items" : {},
     "Compressing “%@”" : {},
+    "Conditions" : {},
+    "Conditions decide when a sync starts by itself. Without its own, it follows the default: Wi-Fi only. Run Now needs only a network. A run that has to wait says what it is waiting for." : {},
     "Confirm it is you to switch off the app lock" : {},
     "Confirm it is you to switch on the app lock" : {},
     "Conflict" : {},
+    "Conflicts" : {},
     "Connected" : {},
     "Connections" : {},
     "Contains" : {},
     "Continue" : {},
     "Copied %lld items" : {},
     "Copied “%@”" : {},
+    "Copies" : {},
     "Copies, moves and other long jobs show here while they run, and after." : {},
     "Copy" : {},
     "Copy Here" : {},
@@ -243,6 +416,7 @@
     "Copy To" : {},
     "Copy it again from the Google Cloud console. It ends in .apps.googleusercontent.com." : {},
     "Copy the client ID, paste it below, and sign in." : {},
+    "Copy to %@" : {},
     "Copying %lld items" : {},
     "Copying “%@”" : {},
     "Core" : {},
@@ -262,9 +436,16 @@
     "Could not open “%@”" : {},
     "Could not play “%@”" : {},
     "Could not read Recents" : {},
+    "Could not read the conflicts" : {},
+    "Could not read the history" : {},
     "Could not read the transfer queue" : {},
+    "Could not read the trash" : {},
+    "Could not read this run" : {},
+    "Could not read your syncs" : {},
     "Could not read “%@”" : {},
     "Could not rename “%@”" : {},
+    "Could not run" : {},
+    "Could not work out the plan" : {},
     "Counting" : {},
     "Create" : {},
     "Create Vault" : {},
@@ -280,11 +461,43 @@
     "Delete" : {},
     "Delete %lld Items" : {},
     "Delete %lld items?" : {},
+    "Delete Sync" : {},
+    "Delete Sync and Empty Its Trash" : {},
+    "Delete Sync…" : {},
+    "Delete ^[%llu Item](inflect: true) for Good" : {},
+    "Delete a file in the first folder and its copy goes to trash. Delete the copy and it comes back." : {},
+    "Delete a file on either side and nothing happens to the other." : {},
+    "Delete a file on one side and it goes to trash on the other." : {},
+    "Delete from %@" : {},
+    "Delete this sync?" : {},
     "Delete “%@”?" : {},
     "Deleted %lld items" : {},
+    "Deleted in %@, unchanged in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deleted in %1$@, unchanged in %2$@"
+          }
+        }
+      }
+    },
+    "Deleted in %@; the copy in %@ stays and is no longer tracked" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deleted in %1$@; the copy in %2$@ stays and is no longer tracked"
+          }
+        }
+      }
+    },
+    "Deleted in %@; this sync puts it back" : {},
     "Deleted “%@”" : {},
     "Deleting %lld items" : {},
+    "Deleting Ferry deletes the folders that are in Ferry, mirrors included. A two-way sync is safe either way: the other side still has everything." : {},
     "Deleting “%@”" : {},
+    "Deletions" : {},
     "Detailed" : {},
     "Details" : {},
     "Device name" : {},
@@ -294,18 +507,27 @@
     "Discard My Changes" : {},
     "Document" : {},
     "Domain" : {},
+    "Don't Sync This" : {},
     "Don't Trust" : {},
     "Done" : {},
+    "Done with issues" : {},
     "Downloaded “%@”" : {},
     "Downloading “%@”" : {},
     "Duplicate" : {},
+    "Each copy is checked against the original first. These are deleted, not moved to trash: the point is the space." : {},
+    "Each is deleted for good on the date beside it. Putting one back returns it to where it was; the next run treats it as a new file there." : {},
+    "Each run of this sync leaves one line here, with the detail a tap deeper." : {},
     "Edit" : {},
     "Edit Connection" : {},
+    "Edit Sync" : {},
     "Editor Actions" : {},
     "Edit…" : {},
     "Embellishments" : {},
+    "Empty (0 bytes)" : {},
     "Empty Archive" : {},
     "Empty Folder" : {},
+    "Empty this sync's trash?" : {},
+    "Empty…" : {},
     "Encrypted files" : {},
     "Endpoint" : {},
     "Enter the access key ID." : {},
@@ -317,6 +539,8 @@
     "Enter the user name, or choose Guest." : {},
     "Enter the vault's password." : {},
     "Enter your Google client ID first." : {},
+    "Everything" : {},
+    "Everything syncs" : {},
     "Export the Configuration…" : {},
     "Export the Log…" : {},
     "Exports arrive in a later build." : {},
@@ -327,6 +551,7 @@
     "Extracting “%@”" : {},
     "Face ID" : {},
     "Failed" : {},
+    "Failed: %@" : {},
     "Fair" : {},
     "Favourites" : {},
     "Ferry asks to use the local network, to find file servers that announce themselves." : {},
@@ -339,29 +564,50 @@
     "Ferry could not start" : {},
     "Ferry does not read that format yet." : {},
     "Ferry forgets this location, its favourites and its recent items. No file is touched." : {},
+    "Ferry forgets what it knows about these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and shows its plan first." : {},
     "Ferry has forgotten the sign-in. To be sure, remove Ferry's access in your Google account." : {},
     "Ferry has no Google client of its own, so nobody else's mistake can cut you off. Google shows an “unverified app” warning for a client of your own. That is expected: the app is yours." : {},
     "Ferry is locked" : {},
     "Ferry is not allowed to do that here." : {},
+    "Ferry never renames a file to make it fit. These stay where they are and are left out, until the name or the file changes." : {},
     "Ferry reads Cryptomator vaults of format 8. An older vault is brought up to date by opening it once in Cryptomator. Vaults managed by Cryptomator Hub, and the newer UVF format, are not supported yet." : {},
+    "Ferry stopped before changing anything, because the plan needs a look first." : {},
+    "Ferry stopped to ask" : {},
     "Ferry will not guess at a damaged vault. Restore masterkey.cryptomator and vault.cryptomator from a backup, or check the vault in Cryptomator." : {},
     "Ferry will try again when it can be reached." : {},
     "Ferry's Cryptomator support is written from the published format and has not been audited. Keep a second copy of anything you cannot afford to lose." : {},
     "Ferry's folders" : {},
     "Ferry's own folder, shown in Files" : {},
     "Ferry's own folder. It also appears in the Files app." : {},
+    "Ferry's own folder. You see it in the Files app under On My iPhone, and other apps can open what is in it. Ferry can always read and write it." : {},
     "Ferry's record of locations, settings and what has been transferred. Your files are not in it." : {},
     "Ferry's vault code is unaudited. Keep a second copy of what you put in a vault." : {},
     "File" : {},
+    "File by file" : {},
     "Files" : {},
     "Files already copied in full are skipped." : {},
     "Files and Transfers" : {},
+    "Files that are already the same on both sides are matched. The rest are copied. Nothing is removed or replaced on either side." : {},
     "Files that make the crossing on their own." : {},
+    "Files this sync cannot carry across are listed here, with the reason." : {},
     "Files you open and folders you visit will be listed here." : {},
+    "Filters" : {},
     "Find" : {},
     "Find and Replace" : {},
     "Finished" : {},
     "Finished with problems" : {},
+    "First folder wins" : {},
+    "First run" : {},
+    "First seen %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "First seen %1$@ · %2$@"
+          }
+        }
+      }
+    },
     "Folder" : {},
     "Folder Actions" : {},
     "Folders" : {},
@@ -369,10 +615,12 @@
     "Folders first" : {},
     "Follow the system" : {},
     "Forget This Certificate" : {},
+    "Forgotten" : {},
     "Format" : {},
     "Four or more unrelated words make a password that is strong and easy to type." : {},
     "Free some space, or wait a while and try again." : {},
     "From" : {},
+    "From here" : {},
     "Get Info" : {},
     "Get Started" : {},
     "Getting %lld files ready" : {},
@@ -382,6 +630,7 @@
     "Go" : {},
     "Go to Line" : {},
     "Go to Line…" : {},
+    "Gone from both sides" : {},
     "Good" : {},
     "Google Drive" : {},
     "Google Drive is added by signing in." : {},
@@ -395,9 +644,13 @@
     "HTML" : {},
     "Handbook" : {},
     "Hidden" : {},
+    "Hidden from the Files app and from other apps." : {},
     "Hide" : {},
     "Hide Keyboard" : {},
+    "History" : {},
     "Holds a vault" : {},
+    "Holds a vault's encrypted files." : {},
+    "How" : {},
     "How long a vault stays unlocked without use. A vault can have a time of its own." : {},
     "I will keep a second copy of what I put in this vault" : {},
     "Icon Size" : {},
@@ -405,24 +658,43 @@
     "Icons" : {},
     "Identifier" : {},
     "If %@ fails" : {},
+    "If Both Sides Change a File" : {},
     "Image" : {},
     "Immediately" : {},
+    "In %@ · first seen %@ · %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "In %1$@ · first seen %2$@ · %3$@"
+          }
+        }
+      }
+    },
     "In Ferry" : {},
+    "In Ferry. Visible in the Files app." : {},
     "In Progress" : {},
     "In the Google Cloud console, make a project and switch on the Google Drive API." : {},
     "In the Keychain" : {},
     "In use by ^[%lld location](inflect: true). Remove those first; nothing on the server is touched by any of this." : {},
     "In use, so it cannot be removed yet:" : {},
+    "Include .git Folders" : {},
+    "Include Again" : {},
+    "Include in Runs" : {},
     "Indigo" : {},
     "Info" : {},
     "Integrity" : {},
     "Interrupted" : {},
     "Interrupted work found" : {},
     "Issued to" : {},
+    "Issues" : {},
     "It arrives in a later build." : {},
     "It did not work" : {},
+    "It has not run yet. Its first run shows its plan and deletes nothing." : {},
     "It is added locked. Nothing is read but the two files at its top." : {},
     "It is unlocked now. It locks by itself after %@ without use, and whenever you lock it." : {},
+    "It runs when that changes, or when you start it by hand. Nothing is wrong." : {},
+    "It runs when the other side can be reached. Nothing is wrong." : {},
     "It works" : {},
     "Its encrypted files are in %@. Cryptomator can open them there." : {},
     "Its files are on %@. Check the connection, then try again." : {},
@@ -436,23 +708,52 @@
     "Keep Both gives the arriving file a numbered name." : {},
     "Keep Both saves your version beside theirs as a conflict copy. Nothing is lost." : {},
     "Keep Editing" : {},
+    "Keep Trash for ^[%lld Day](inflect: true)" : {},
     "Keep a second copy of what you put in it, until Ferry's vault code has been audited." : {},
+    "Keep both" : {},
+    "Keep in Sync" : {},
+    "Keep on This Device" : {},
     "Keep recents" : {},
     "Keep some of it private" : {},
+    "Keep the Copies" : {},
+    "Keep the One in %@" : {},
     "Keep the Password" : {},
     "Keeps the password in this device's Keychain, behind %@." : {},
+    "Kept both" : {},
     "Kept in %@" : {},
+    "Kept the version from %@" : {},
+    "Kept, because it holds changes not yet synced: %@" : {},
     "Kept, not syncing" : {},
     "Key" : {},
     "Keychain" : {},
     "Kind" : {},
     "Large" : {},
+    "Larger than %lld MB" : {},
     "Last answered" : {},
+    "Last run" : {},
     "Last start" : {},
     "Later" : {},
     "Learn more in the handbook" : {},
+    "Leave Out Of" : {},
+    "Leave Out of Runs" : {},
     "Leave it empty and test: Ferry lists the shares the server offers." : {},
     "Leave the endpoint empty for Amazon. For Backblaze B2, Cloudflare R2, Wasabi or MinIO, enter the address the service gives you. Most services want the bucket in the path, which is the default." : {},
+    "Left Out" : {},
+    "Left out everywhere" : {},
+    "Left out of %@" : {},
+    "Left out of runs" : {},
+    "Left out of this sync; its copy is being removed" : {},
+    "Left out. The copies were kept." : {},
+    "Left out. ^[%llu copy](inflect: true) removed, %@ freed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Left out. ^[%1$llu copy](inflect: true) removed, %2$@ freed."
+          }
+        }
+      }
+    },
     "Light" : {},
     "Line" : {},
     "Line Numbers" : {},
@@ -469,25 +770,43 @@
     "Lock after" : {},
     "Lock vaults after" : {},
     "Locked" : {},
+    "Locked. Tap to unlock it, then choose it." : {},
     "Locking" : {},
     "Locks after %@ without use." : {},
     "Log and configuration" : {},
     "Log detail" : {},
     "Look for Servers on This Network" : {},
+    "Looking at both sides" : {},
+    "Looking at both sides…" : {},
     "Looking for a vault…" : {},
     "Looking for servers…" : {},
     "Looking inside a zip is not built yet" : {},
+    "Many files would be removed" : {},
     "Markdown" : {},
     "Marked" : {},
     "Medium" : {},
     "Memory in use" : {},
     "Mint" : {},
+    "Mirror" : {},
+    "Mirror of %@ in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Mirror of %1$@ in %2$@"
+          }
+        }
+      }
+    },
     "Mobile data" : {},
     "Modified" : {},
     "More" : {},
     "Move" : {},
     "Move Here" : {},
+    "Move Removed Files to Trash" : {},
     "Move To" : {},
+    "Move to trash" : {},
+    "Move to trash in %@" : {},
     "Moved %lld items" : {},
     "Moved “%@”" : {},
     "Moving %lld items" : {},
@@ -497,6 +816,7 @@
     "Name Already Taken" : {},
     "Name this device" : {},
     "Needs an answer" : {},
+    "Needs approval" : {},
     "Needs sign-in" : {},
     "Needs to be chosen again" : {},
     "Network" : {},
@@ -504,42 +824,80 @@
     "Never ask" : {},
     "New File" : {},
     "New Folder" : {},
+    "New Sync" : {},
     "New Vault" : {},
     "New Vault Here…" : {},
+    "New and changed files are copied across. Nothing is ever deleted." : {},
+    "New folder" : {},
+    "New folder in %@" : {},
+    "New folders" : {},
+    "New in %@" : {},
+    "New on this device" : {},
+    "Newest wins" : {},
     "Next Page" : {},
     "Nextcloud, ownCloud, or any WebDAV server." : {},
     "No account, no analytics. Passwords stay in this device's Keychain." : {},
     "No certificate authority has signed the certificate of %@. That is normal for a server at home. It is also what an impostor on the network would look like." : {},
+    "No changes. Both sides already agree here." : {},
     "No crossings scheduled" : {},
     "No crossings under way" : {},
+    "No file here" : {},
     "No file is deleted. The encrypted files stay where they are, and the vault can be added again." : {},
+    "No issues" : {},
     "No location is on this connection." : {},
     "No locations yet" : {},
     "No preview for this kind of file" : {},
+    "No reason was recorded" : {},
+    "No runs yet" : {},
     "No vaults yet" : {},
     "Nobody (anonymous)" : {},
     "None" : {},
+    "None." : {},
     "Normal" : {},
     "Not Now" : {},
     "Not answering" : {},
+    "Not done: %@" : {},
+    "Not enough room" : {},
+    "Not in Low Power Mode" : {},
     "Not on this device" : {},
     "Not run" : {},
+    "Not run yet" : {},
+    "Not run yet: its first run shows its plan" : {},
     "Not running" : {},
     "Not saved. Your changes are still here." : {},
     "Not signed in" : {},
+    "Not synced yet" : {},
+    "Not synced yet: its first run deletes nothing" : {},
     "Not tested yet" : {},
     "Note" : {},
     "Nothing aboard yet" : {},
+    "Nothing ever happens to these on the first folder. Including one again brings it back on the next run, as on a first run: what is there is matched, the rest is copied, nothing is deleted." : {},
+    "Nothing has been changed. If this is what you meant, approve it. If not, go back: the run stays stopped." : {},
+    "Nothing has been changed. This is what a run would do now." : {},
+    "Nothing here." : {},
     "Nothing in your Drive is touched. Syncs that use it wait until you sign in again." : {},
     "Nothing inside a vault is ever kept in Recents." : {},
+    "Nothing is copied yet. Next you see exactly what the first run will do. A first run never deletes anything." : {},
     "Nothing leaves without you" : {},
+    "Nothing needed doing. Both sides already agreed." : {},
     "Nothing recent" : {},
+    "Nothing to change" : {},
+    "Nothing to copy" : {},
+    "Nothing to decide" : {},
+    "Nothing to do" : {},
+    "Nothing to do here" : {},
+    "Nothing to do. Both sides agree." : {},
+    "Nothing waits for a decision" : {},
     "Nothing was added. Sign in again to allow it." : {},
     "Nothing was changed." : {},
+    "Nothing was done. The next run looks at them again, and asks again if it still has to." : {},
+    "Nothing was done. This is the new plan: look again, then approve." : {},
     "Nothing was sent to it. Compare the fingerprint with the one the server shows, then test again." : {},
     "Nothing was written." : {},
     "Now" : {},
     "OK" : {},
+    "Off" : {},
+    "Off, it never runs, by hand or otherwise. Nothing else changes." : {},
     "Offline" : {},
     "On" : {},
     "On My iPad" : {},
@@ -548,6 +906,10 @@
     "On Wi-Fi only" : {},
     "On mobile data" : {},
     "On this device" : {},
+    "One side now holds an empty file where the other has content. That usually means a write failed somewhere, so Ferry replaced nothing." : {},
+    "Only While Charging" : {},
+    "Only With Tailscale Connected" : {},
+    "Only on Wi-Fi" : {},
     "Only the password opens it. Write it down somewhere safe: it cannot be reset." : {},
     "Open" : {},
     "Open Ferry and Switch Off the App Lock" : {},
@@ -556,10 +918,12 @@
     "Open in Browse" : {},
     "Open it once in Cryptomator, which brings it up to date, then add it here." : {},
     "Open it to look around. Add more locations, or a vault, from Browse." : {},
+    "Open the version in %@" : {},
     "Opened" : {},
     "Opening" : {},
     "Optic ID" : {},
     "Options" : {},
+    "Options for %@" : {},
     "Orange" : {},
     "Other" : {},
     "PDF document" : {},
@@ -572,20 +936,29 @@
     "Password, again" : {},
     "Passwords and keys are kept in this device's Keychain and nowhere else." : {},
     "Path" : {},
+    "Patterns work as in a .gitignore file, such as *.tmp or Drafts/. A file that matches is left alone on both sides. It is never deleted." : {},
+    "Patterns, one per line" : {},
     "Pause" : {},
     "Paused" : {},
     "Pick a location or a favourite from the sidebar." : {},
     "Pink" : {},
     "Pinned" : {},
+    "Place" : {},
+    "Places" : {},
+    "Plan" : {},
     "Port" : {},
     "Prefix" : {},
     "Presentation" : {},
     "Preview" : {},
     "Previous Page" : {},
+    "Private in Ferry" : {},
     "Progress" : {},
     "Purple" : {},
+    "Put Back" : {},
+    "Put back %@" : {},
     "Read only" : {},
     "Read the notice and switch on the acknowledgement." : {},
+    "Read-only" : {},
     "Read-only: Ferry cannot write here." : {},
     "Recent Folders" : {},
     "Recents" : {},
@@ -596,10 +969,12 @@
     "Region" : {},
     "Remote thumbnails" : {},
     "Remove" : {},
+    "Remove %@" : {},
     "Remove %@ from Ferry?" : {},
     "Remove %@?" : {},
     "Remove Connection" : {},
     "Remove Connection…" : {},
+    "Remove From Sync" : {},
     "Remove Location" : {},
     "Remove Location…" : {},
     "Remove from Favourites" : {},
@@ -609,23 +984,43 @@
     "Remove from Recents" : {},
     "Remove it from the sync first." : {},
     "Remove its locations first." : {},
+    "Remove the Copies" : {},
+    "Remove the Copies and Free %@" : {},
+    "Remove the empty folder" : {},
+    "Remove the empty folder in %@" : {},
     "Remove the vault or sync that uses it first." : {},
+    "Removed folders" : {},
     "Removing a connection deletes its password from the Keychain. Nothing on the server is touched." : {},
     "Removing a location only makes Ferry forget it. No file is touched." : {},
     "Removing a vault only makes Ferry forget it. Its encrypted files stay exactly where they are, and it can be added again." : {},
     "Removing it also removes ^[%llu favourite](inflect: true) in it. No file is touched." : {},
     "Rename" : {},
+    "Rename in %@" : {},
+    "Rename or move the file that is there now, then put this one back." : {},
+    "Renamed or moved in %@" : {},
+    "Renames" : {},
     "Replace" : {},
     "Replace Their Version" : {},
+    "Reset" : {},
+    "Reset this sync?" : {},
+    "Reset…" : {},
     "Resume" : {},
     "Revert to Saved" : {},
+    "Review" : {},
+    "Review the Plan" : {},
+    "Review the plan of %@" : {},
+    "Run" : {},
+    "Run %@ now" : {},
+    "Run Now" : {},
     "Run Self-Test" : {},
     "Running" : {},
+    "Runs when you start it" : {},
     "S3" : {},
     "S3 Bucket" : {},
     "SHA-256 fingerprint" : {},
     "SMB" : {},
     "SQLite" : {},
+    "Safety" : {},
     "Save" : {},
     "Save Anyway" : {},
     "Save It Anyway, for Later" : {},
@@ -635,21 +1030,26 @@
     "Search in “%@”" : {},
     "Search the handbook" : {},
     "Searching…" : {},
+    "Second folder wins" : {},
     "Secret access key" : {},
     "Secret access key (unchanged)" : {},
     "Secret key" : {},
     "Security" : {},
+    "See What a Run Would Do" : {},
     "Select" : {},
     "Select All" : {},
     "Select Items" : {},
     "Select None" : {},
     "Self-Test" : {},
     "Server" : {},
+    "Servers and cloud" : {},
     "Servers and cloud storage" : {},
     "Servers, cloud drives and folders on this device will be listed here." : {},
     "Service" : {},
     "Set up the consent screen and publish it as In production. Left in testing, the sign-in expires every 7 days." : {},
     "Settings" : {},
+    "Settled" : {},
+    "Settled conflicts are listed for 30 days." : {},
     "Share" : {},
     "Share or Open In…" : {},
     "Shares on the server" : {},
@@ -657,6 +1057,8 @@
     "Short pages, kept on this device. They read the same with no network." : {},
     "Show" : {},
     "Show Hidden Files" : {},
+    "Show More" : {},
+    "Show Older Runs" : {},
     "Show One Pane" : {},
     "Show Two Panes" : {},
     "Show hidden files" : {},
@@ -676,10 +1078,12 @@
     "Signs in as" : {},
     "Size" : {},
     "Skip" : {},
+    "Skip Large Files" : {},
     "Skip for Now" : {},
     "Skipped" : {},
     "Slideshow" : {},
     "Small" : {},
+    "Something is already where this was." : {},
     "Something still uses this location." : {},
     "Something went wrong inside Ferry." : {},
     "Something went wrong." : {},
@@ -690,6 +1094,11 @@
     "Space" : {},
     "Spreadsheet" : {},
     "Start Using Ferry" : {},
+    "Started by a change" : {},
+    "Started by an automation" : {},
+    "Started by hand" : {},
+    "Started on schedule" : {},
+    "Started when Ferry opened" : {},
     "Starting" : {},
     "Status" : {},
     "Stays unlocked until you lock it or the app lock applies." : {},
@@ -706,25 +1115,38 @@
     "Stop" : {},
     "Stop Editing" : {},
     "Stop Slideshow" : {},
+    "Stop tracking" : {},
+    "Stopped to ask" : {},
+    "Stopped to ask; nothing changed" : {},
     "Storage" : {},
     "Strong" : {},
     "Sync" : {},
+    "Sync What?" : {},
+    "Sync When Ferry Opens" : {},
+    "Sync Where To?" : {},
     "Synced" : {},
+    "Synced %@" : {},
+    "Syncing" : {},
     "Syncs" : {},
+    "Syncs marked “Syncs when open” run each time you open Ferry. This build does not run syncs while Ferry is closed." : {},
+    "Syncs when open" : {},
     "Tab" : {},
     "Take the name and password out of the address and type them below." : {},
+    "Take this place out of the sync?" : {},
     "Teal" : {},
     "Test Connection" : {},
     "Testing…" : {},
     "Text" : {},
     "That did not work" : {},
     "That file or folder is no longer there." : {},
+    "That is allowed. A change one sync makes in “%@” is a change the other will carry on." : {},
     "That is no longer there" : {},
     "That is not a Google client ID." : {},
     "That name is already taken here." : {},
     "That name is reserved." : {},
     "That password did not open the vault." : {},
     "That password does not open this vault." : {},
+    "That side's version stays. The other goes to trash." : {},
     "That vault is already in Ferry." : {},
     "That was not accepted, so nothing was changed." : {},
     "That was not accepted. Try again." : {},
@@ -732,28 +1154,55 @@
     "The address starts with http://, so anyone on the network between here and the server can read the name and password. Use https:// if the server offers it." : {},
     "The app lock guards what is on screen. When it applies, every vault locks and Ferry's picture in the app switcher is blanked. A PIN of Ferry's own, in place of the device passcode, arrives in a later build." : {},
     "The away address is tried when the first does not answer: a Tailscale name works from anywhere. Ferry speaks SMB 2 and 3." : {},
+    "The copies already made" : {},
     "The data did not arrive intact." : {},
     "The endpoint is an address that starts with https://." : {},
     "The file changed while Ferry was working on it." : {},
+    "The file changed while it was being copied" : {},
+    "The file-by-file detail of this run is no longer kept. Ferry keeps it for the last 50 runs of each sync." : {},
+    "The files are gone" : {},
+    "The files changed while you were deciding." : {},
+    "The files in “%@” stay exactly as they are. The sync stops going there." : {},
+    "The files on every side stay where they are. Only the sync, its history and what it knows are removed." : {},
+    "The files on every side stay where they are. Only the sync, its history and what it knows are removed. Its trash holds ^[%llu item](inflect: true), %@: emptying it removes those for good." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The files on every side stay where they are. Only the sync, its history and what it knows are removed. Its trash holds ^[%1$llu item](inflect: true), %2$@: emptying it removes those for good."
+          }
+        }
+      }
+    },
     "The folder is open again." : {},
     "The folder is where this location starts. Leave it empty for everything." : {},
+    "The folder was deleted on the other side and is empty here" : {},
     "The handbook, in Settings, explains each part of Ferry in plain words." : {},
     "The inside of a vault" : {},
     "The kept password could not be read from the Keychain." : {},
     "The kept password no longer opens this vault." : {},
+    "The last run could not finish here" : {},
     "The last three are properties of the vault format itself, the same in every app that reads it." : {},
     "The list of failed items is not kept after Ferry restarts." : {},
     "The log never holds a password, a key or what is in a file." : {},
+    "The other side cannot be written to" : {},
+    "The other side cannot hold a file with this name" : {},
+    "The other version is “%@”." : {},
     "The password has been refused %lld times. Ferry cannot recover or reset a vault's password; nobody can." : {},
     "The password is too short." : {},
+    "The path is longer than the other side allows" : {},
     "The place this vault is stored is not answering." : {},
     "The place this vault is stored needs you to sign in again." : {},
+    "The plan changed while you were reading it" : {},
     "The port is a number from 1 to 65535." : {},
+    "The run was cancelled before this file" : {},
+    "The second folder becomes a copy of the first. Nothing flows back." : {},
     "The server is not answering" : {},
     "The server is not answering." : {},
     "The server is not answering. Showing what was here last time." : {},
     "The server offers none to this account." : {},
     "The server refused this account. Check what the account may reach." : {},
+    "The server stopped answering" : {},
     "The server's certificate is not the one Ferry trusts for it. If the server's certificate was renewed, forget the pinned one and test again." : {},
     "The server's certificate was not accepted." : {},
     "The setting (%@)" : {},
@@ -762,18 +1211,43 @@
     "The sign-in was not accepted. Showing what was here last time." : {},
     "The small boat, and other touches that carry no information. Motion always follows Reduce Motion." : {},
     "The standard for new vaults, in Cryptomator and in Ferry." : {},
+    "The sync changed" : {},
+    "The sync was changed since it last ran, so it shows its plan before it goes on." : {},
     "The system's" : {},
     "The top" : {},
     "The top of the location" : {},
+    "The trash is empty" : {},
     "The two passwords are different." : {},
+    "The vault was locked" : {},
+    "The version changed last stays. The other goes to trash." : {},
+    "The version from %@ of a file in conflict" : {},
+    "The version from %@, kept beside the other as a conflict copy" : {},
+    "The version you do not keep goes to trash, where it stays for 30 days. Keep Both renames one beside the other." : {},
+    "The version you do not keep goes to trash. This sync never changes %@, so keeping the one in %@ leaves this file out of the sync, as it is." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The version you do not keep goes to trash. This sync never changes %1$@, so keeping the one in %2$@ leaves this file out of the sync, as it is."
+          }
+        }
+      }
+    },
     "Theme" : {},
     "There is already a vault in that folder." : {},
     "There is no recovery key and no way to reset this password. If it is forgotten, nobody can open the vault: not you, not Ferry, not Cryptomator." : {},
     "There is no room left, or the service asked Ferry to slow down." : {},
     "There is no vault in that folder." : {},
+    "There was no room left" : {},
+    "These folders overlap." : {},
+    "They stay where they are and stop updating." : {},
     "This Folder" : {},
+    "This Sync Has Its Own Conditions" : {},
+    "This Sync Is On" : {},
     "This address is not encrypted: the password would be readable on the network." : {},
+    "This build does not sync while Ferry is closed." : {},
     "This build of Ferry cannot open this kind of connection yet." : {},
+    "This build syncs while Ferry is open. Syncing while it is closed arrives in a later build, and only folders in Ferry will be able to do it." : {},
     "This cannot be undone." : {},
     "This connection is no longer in Ferry" : {},
     "This could be guessed. Make it longer: a few unrelated words work well." : {},
@@ -782,20 +1256,39 @@
     "This device has no passcode. Set one in the Settings app first: the app lock needs something to ask for." : {},
     "This device no longer has a passcode, so there is nothing for the app lock to ask for. Set a passcode in the Settings app, then switch the app lock on again." : {},
     "This device, a NAS, a bucket, a WebDAV server: one place to open, move and edit files." : {},
+    "This file could not be handled" : {},
     "This folder holds a Cryptomator vault" : {},
     "This folder holds only hidden files. Show them from the menu." : {},
+    "This folder is empty." : {},
     "This folder is empty. Files you add or copy here will be listed." : {},
     "This is a test build." : {},
     "This is locked." : {},
     "This is locked. Showing nothing new." : {},
     "This is not a vault" : {},
     "This is not in this build of Ferry yet." : {},
+    "This is the first run. It deletes nothing on either side: files are matched and copied, never removed." : {},
     "This is the inside of a vault. Remove the vault instead." : {},
     "This kind of connection arrives in a later build." : {},
     "This location cannot do that." : {},
     "This location is no longer in Ferry" : {},
+    "This may not be the same folder" : {},
+    "This name is a file on one side and a folder on the other, and both changed." : {},
     "This password would travel unencrypted" : {},
+    "This run would move %llu of the %llu files in %@ to trash. That is more than the %lld%% this sync may remove without asking." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This run would move %1$llu of the %2$llu files in %3$@ to trash. That is more than the %4$lld%% this sync may remove without asking."
+          }
+        }
+      }
+    },
     "This server vouches for itself" : {},
+    "This sync also has a schedule, set outside the app. This build does not run schedules; it is kept as it is." : {},
+    "This sync is no longer there" : {},
+    "This sync is off." : {},
+    "This sync is waiting. There is no plan until it can look at both sides." : {},
     "This vault is in an older format." : {},
     "This vault is in the newer UVF format." : {},
     "This vault is no longer in Ferry" : {},
@@ -804,6 +1297,8 @@
     "Thumbnails" : {},
     "Thumbnails of files in a vault are kept in memory only, never on disk." : {},
     "To" : {},
+    "To leave a folder or a file out of this sync, use Don't Sync This on it in Browse." : {},
+    "To trash" : {},
     "Too large to edit · Page %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -819,6 +1314,7 @@
     "Touch ID" : {},
     "Transfers" : {},
     "Transfers at once" : {},
+    "Trash" : {},
     "Tree" : {},
     "Trust This Certificate" : {},
     "Trusted certificate" : {},
@@ -829,7 +1325,20 @@
     "Try again. If it keeps happening, check the file at its source." : {},
     "Try again. If it keeps happening, export the log from Diagnostics." : {},
     "Try the Failed Items Again" : {},
+    "Turn Off" : {},
+    "Turn On" : {},
     "Two jobs run at once; the rest wait their turn." : {},
+    "Two-way" : {},
+    "Two-way between %@ and %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Two-way between %1$@ and %2$@"
+          }
+        }
+      }
+    },
     "Type the Password Instead" : {},
     "Type the password again." : {},
     "Type the password instead." : {},
@@ -840,6 +1349,7 @@
     "Unlock Ferry" : {},
     "Unlock Vault" : {},
     "Unlock it, then try again." : {},
+    "Unlock the vault and it runs. Nothing is wrong." : {},
     "Unlock the vault to see what is in it." : {},
     "Unlock with %@" : {},
     "Unlock with %@ from now on" : {},
@@ -849,6 +1359,7 @@
     "Unlocking…" : {},
     "Unlock…" : {},
     "Untitled" : {},
+    "Up to date" : {},
     "Upgraded from %u to %u" : {
       "localizations" : {
         "en" : {
@@ -861,7 +1372,9 @@
     },
     "Uploaded “%@”" : {},
     "Uploading “%@”" : {},
+    "Use All of “%@”" : {},
     "Use at least 8 characters. Longer is better than complicated." : {},
+    "Use “%@”" : {},
     "Used to name conflict copies, so you can tell which device a file came from." : {},
     "User name" : {},
     "Vault" : {},
@@ -873,41 +1386,139 @@
     "Version, build number and commit. Quote all three when reporting a problem." : {},
     "Video" : {},
     "View" : {},
+    "Waiting" : {},
+    "Waiting for Low Power Mode to end" : {},
+    "Waiting for Tailscale" : {},
+    "Waiting for Wi-Fi" : {},
+    "Waiting for a network" : {},
+    "Waiting for a vault to be unlocked" : {},
     "Waiting for its turn" : {},
+    "Waiting for one of its Wi-Fi networks" : {},
+    "Waiting for power" : {},
+    "Waiting for the server to answer" : {},
+    "Waiting for “%@” to be unlocked" : {},
     "Waiting to download" : {},
     "Waiting to upload" : {},
+    "Waiting until it can run" : {},
     "Weak" : {},
     "Web page" : {},
     "WebDAV" : {},
     "WebDAV or Nextcloud" : {},
     "Welcome to Ferry" : {},
     "What a folder starts with. Each folder remembers the view you choose for it." : {},
+    "What it did" : {},
     "What to know" : {},
+    "What to sync" : {},
     "What vaults made before 2021 use. Choose it only if an old app must read this vault." : {},
+    "What was already copied is kept and will not be copied again. Run it again when the cause is dealt with." : {},
+    "When a file changes on both sides, Ferry keeps both versions by itself. Only what it cannot settle waits here: a file in a mirror that Ferry did not put there, a file against a folder, or an empty file that would replace a full one." : {},
+    "When a run removes or replaces a file, the old one is kept here first, for 30 days unless the sync says otherwise." : {},
     "When two devices change the same file, Ferry keeps both and uses this name to say whose copy is whose." : {},
+    "Where a Sync Can Put Files" : {},
     "Where it is" : {},
     "Where its files go" : {},
     "Where the vault is" : {},
+    "Where to" : {},
+    "Why Ferry stopped to ask" : {},
+    "Why these choices?" : {},
     "Wi-Fi" : {},
     "Will be made in" : {},
     "Windows or NAS Share (SMB)" : {},
     "Wired" : {},
     "With Nextcloud, use an app password made under Settings, Security." : {},
+    "Without trash, a file a run removes or replaces is gone for good. Leave it on unless the other side keeps old versions itself." : {},
     "Working" : {},
     "Yellow" : {},
     "You are signed in, but Drive could not be added as a location." : {},
+    "You can always run it yourself. This build does not sync while Ferry is closed." : {},
+    "You stopped this run. What it had already copied is kept; the next run carries on from there." : {},
     "You're set" : {},
     "Your Google Drive, signed in with your own client ID." : {},
     "Your files, wherever they live, kept in step." : {},
     "Your own client ID" : {},
     "Your vaults were locked too." : {},
+    "^[%lld entry](inflect: true) left out as unsafe." : {},
+    "^[%lld folder](inflect: true), ^[%lld file](inflect: true) here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$lld folder](inflect: true), ^[%2$lld file](inflect: true) here."
+          }
+        }
+      }
+    },
+    "^[%llu change](inflect: true) planned" : {},
+    "^[%llu conflict](inflect: true)" : {},
+    "^[%llu conflict](inflect: true) to decide" : {},
+    "^[%llu conflict](inflect: true): nothing is lost, both versions are kept or you are asked" : {},
+    "^[%llu file](inflect: true) copied to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu file](inflect: true) copied to %2$@"
+          }
+        }
+      }
+    },
+    "^[%llu file](inflect: true) failed" : {},
+    "^[%llu file](inflect: true) moved to trash" : {},
+    "^[%llu file](inflect: true) renamed" : {},
+    "^[%llu file](inflect: true) to copy to %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu file](inflect: true) to copy to %2$@"
+          }
+        }
+      }
+    },
+    "^[%llu file](inflect: true) to move to trash in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu file](inflect: true) to move to trash in %2$@"
+          }
+        }
+      }
+    },
+    "^[%llu file](inflect: true) to rename" : {},
+    "^[%llu issue](inflect: true)" : {},
+    "^[%llu item](inflect: true)" : {},
+    "^[%llu item](inflect: true) removed for good." : {},
+    "^[%llu item](inflect: true) skipped" : {},
+    "^[%llu item](inflect: true) skipped, with the reason listed" : {},
+    "^[%llu item](inflect: true), %@, will be removed for good from every place this sync touches. This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu item](inflect: true), %2$@, will be removed for good from every place this sync touches. This cannot be undone."
+          }
+        }
+      }
+    },
     "^[%llu sync](inflect: true) uses it." : {},
     "^[%llu vault](inflect: true) keeps its files here." : {},
+    "^[%u file](inflect: true) this sync cannot handle" : {},
+    "^[%u item](inflect: true), each with its reason" : {},
     "^[%u vault](inflect: true) locked." : {},
+    "copies kept, no longer updated" : {},
+    "copies removed" : {},
+    "deleted for good on %@" : {},
     "iCloud Drive" : {},
     "iCloud Drive arrives in a later build." : {},
     "iOS forgot the permission, or the folder moved. Choose it again to carry on. Nothing in it was changed." : {},
+    "just now" : {},
+    "nowhere yet" : {},
+    "removed %@" : {},
+    "the first folder" : {},
+    "the other place" : {},
     "to %@" : {},
+    "was in %@" : {},
     "“%@” changed while you were editing" : {},
     "“%@” is already in %@." : {
       "localizations" : {
@@ -919,7 +1530,19 @@
         }
       }
     },
-    "“%@” is locked" : {}
+    "“%@” is back where it was." : {},
+    "“%@” is locked" : {},
+    "“%@” uses a folder nested with these." : {},
+    "“%@” will stop carrying this. Nothing happens to it in %@, now or later." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "“%1$@” will stop carrying this. Nothing happens to it in %2$@, now or later."
+          }
+        }
+      }
+    }
   },
   "version" : "1.0"
 }

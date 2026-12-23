@@ -7,9 +7,10 @@
     /// app's container, so a debug build does it for the test, at launch:
     ///
     ///     -FerrySyncSeed fresh   removes what an earlier test left, then makes
-    ///                            Documents/ferry-ui-sync/{From,To} with six files in
+    ///                            Documents/ferry-ui-sync/{From,To} with fifteen files in
     ///                            From, and a location for each
-    ///     -FerrySyncSeed thin    deletes all but one of From's files, so the
+    ///     -FerrySyncSeed thin    deletes all but one of From's files (more than 25% and
+    ///                            more than 10, SPEC §6.9), so the
     ///                            next run trips the mass-change guard
     ///
     /// Nothing here is in a release build, and a person never sets it.
@@ -39,7 +40,7 @@
                     try? files.removeItem(at: root)
                     try files.createDirectory(
                         at: root.appendingPathComponent("From/Letters"), withIntermediateDirectories: true)
-                    for index in 1...5 {
+                    for index in 1...14 {
                         try Data("Letter \(index), written for a test.\n".utf8)
                             .write(to: root.appendingPathComponent("From/Letters/Letter \(index).txt"))
                     }
@@ -53,7 +54,7 @@
                                 probe: true))
                     }
                 case "thin":
-                    for index in 1...5 {
+                    for index in 1...14 {
                         try? files.removeItem(at: root.appendingPathComponent("From/Letters/Letter \(index).txt"))
                     }
                 default:

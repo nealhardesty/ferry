@@ -309,7 +309,7 @@ private struct PickerFolderView: View {
 
     private var summary: String {
         if folders.isEmpty && files == 0 { return String(localized: "This folder is empty.") }
-        return String(localized: "^[\(folders.count) folder](inflect: true), ^[\(files) file](inflect: true) here.")
+        return SyncFormat.inflected("^[\(folders.count) folder](inflect: true), ^[\(files) file](inflect: true) here.")
     }
 
     private func load() async {
