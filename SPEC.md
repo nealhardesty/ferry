@@ -875,6 +875,20 @@ A vault inherits the abilities of the location under it, with these changes. It 
 
 Ferry itself leaves nothing decrypted on disk. Thumbnails of vault files are kept in memory only. Working copies of vault files are saved back and wiped when the vault locks. Files the user syncs out of a vault into a device folder are ordinary files, by the user's choice, and default to private storage (§19.6).
 
+**Nothing that names a file inside a vault is written to the device in the clear.** A name says a good deal by itself, so the rule covers names as well as content, and it shapes how a vault behaves in Browse:
+
+| In an ordinary location | Inside a vault |
+|---|---|
+| A folder's listing is kept in the database, so it opens at once and when offline (§9.3) | Listings are held in memory for a minute and never stored. A locked vault shows nothing, not a remembered list |
+| Each folder remembers its own sort and view | One sort and view serves the whole vault: a folder's own would put its path in the database |
+| Any file or folder can be a favourite | Only the vault's top can be. Anything deeper is refused, and says why |
+| Opened files appear under Recents | They do not |
+| Thumbnails are cached on disk | In memory only, and dropped when the vault locks |
+| A copy, move or delete is recorded with its paths, and a later launch can pick it up where it stopped (§9.2) | The job's paths are kept in memory: its record holds its kind, its two locations and its counts, and no path, on either side. This launch shows and runs it as any other. After a restart it is listed as failed, "the file names were not kept", and is started again by hand; what it had already copied is skipped as usual |
+| A sync records every path it tracks, so the next run can tell what changed | **The same: a sync into or out of a vault records the paths it tracks, in the clear, in the app's private database.** A sync cannot work otherwise: this is the one exception to the rule, and it is the user's choice to make |
+
+When a vault locks, its listings, thumbnails and loopback addresses go at once, its working copies are wiped (an edit not yet saved back is lost), and its finished jobs leave the Transfers list.
+
 ### 10.6 In the app
 
 - A vault appears in Locations with a lock. Unlocking asks for the password once; it can then be kept in the Keychain behind Face ID.
@@ -1787,14 +1801,15 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | Command | What it does |
 |---|---|
 | `ferry doctor` | Checks the installation: the core's self-test, the database, which backends were built |
-| `ferry connection add\|list\|show\|test\|shares\|remove` | Connections to SMB, S3 and WebDAV servers |
+| `ferry connection add\|list\|show\|test\|shares\|remove` | Connections to SMB, S3 and WebDAV servers, and to Google Drive through a signed-in account |
+| `ferry drive login\|logout\|status` | Signs in to Google Drive in the browser, with a Desktop-type client of your own from `FERRY_GOOGLE_CLIENT_ID` and `FERRY_GOOGLE_CLIENT_SECRET`; the client and the sign-in are kept in the secret store. Without a client it fails with `cli.drive.client-id.missing` and does nothing |
 | `ferry account list\|add\|remove` | Signed-in accounts |
 | `ferry location add\|list\|show\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection |
 | `ferry vault create\|add\|list\|info\|detect\|unlock\|lock\|set\|remove\|notices` | Cryptomator vaults: create one in a location, add one that exists, and manage them |
 | `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included |
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
-| `ferry sync …` | Not built: every action fails with exit status 8, code `cli.sync.not-built` |
+| `ferry sync add\|list\|show\|set\|plan\|run\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
 | `ferry completions bash\|zsh\|fish` | A completion script |
 
 - **A place is `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
@@ -1815,6 +1830,19 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 4 | The store could not be reached | 11 | Locked: a vault needs its password |
 | 5 | Not found | 130 | Cancelled |
 | 6 | Permission refused | | |
+
+`ferry sync run`, `approve` and `due --run` say how the run ended, so that a script can tell "nothing to look at" from "look at this" without reading the output:
+
+| Status | The run | |
+|---|---|---|
+| 0 | Done | Everything planned was carried out |
+| 20 | Done with issues | It finished, and left something to look at: a conflict, a file skipped or failed. `ferry sync resolve` answers 20 too when the conflict changed while it waited and is still open |
+| 21 | Stopped by a guard | Nothing was changed. `ferry sync plan` shows why; `ferry sync approve` goes ahead. `ferry sync run --yes` approves unseen |
+| 22 | Waiting | A store out of reach, or a condition not met. Not a failure: the next run carries on |
+| 23 | Failed | The run could not be carried out |
+
+- **A sync that touches a vault unlocks it for the run**, with the kept password or by asking, as every other command does. With no password to be had the command stops at 11 before a run is started.
+- **A guard's approval is remembered across commands**: the run that stopped and the plan it stopped on are kept beside the database, so `ferry sync approve` in a later process approves that plan and no other.
 
 The tool's own vault files are checked against the official Cryptomator command-line tool in both directions by `make cli-official` (V-10 covers the official apps, which are not yet checked).
 
@@ -1939,3 +1967,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | Matching by size and modified time (§6.10) is not proof of the same bytes: two different files of one length written within two seconds of each other match. Harmless where a wrong match only postpones a copy; not where the next step deletes without trash, as removing an exclusion's copies did (§6.20, 23) | Generated history, seed 94 |
 | 2026-12-22 | A plan that was checked against the guards is not the plan that is applied, once an earlier target has changed the hub: the pair is planned again, and the new plan can delete more than the one that was approved (§6.20, 20) | Generated history, seed 5432: 16 of 30 files removed from the third target of a run nobody approved |
 | 2026-12-22 | With several targets, "the same end state after an interruption" is not a property of the whole sync when two targets disagree about a file: which wins depends on the order the pairs meet the hub, and any interruption changes that order (§6.20, 22) | Generated histories, seeds 1001, 5711 and 11259 |
+| 2026-12-22 | Three strings in a row are a bug waiting. `ferry-ffi` passed (user, password, domain) to `SmbCredentials::account_in(domain, user, password)`: it compiled, every SMB sign-in with an account failed, the password went to the server as the user name, and the refusal, which names the user, repeated it. No test had signed in with an account through the API; the backend's own tests built the credentials themselves. The call now names its fields, and a test signs in to the Samba container through `ferry-ffi` | Found by the iOS setup work; confirmed by reading the signature; `connections::live` passes against Samba after the fix |
+| 2026-12-22 | The engine's verify-after-write holds through a vault: a sync into an unlocked vault, then a second run, plans nothing, and a file written inside the vault syncs back out. Locked, the pair's result is `waiting` with detail `locked:target`, not `failed` | `sync_runs::tests` in `ferry-ffi`, and `ferry sync` end to end with a vault the tool created |
+| 2026-12-22 | With the conflict rule "keep both" a file changed on both sides never waits in the inbox: the run renames one, copies both, records the conflict as already resolved, and ends "done with issues". What does wait is what the rule cannot settle: a file only the target has in a mirror (`unknown_in_mirror`, which is also how a first mirror run deletes nothing), a file against a folder, an empty replacement | Writing the command-line tool's tests against the built binary: the first version expected an open conflict and found none |
+| 2026-12-22 | A transfer row is a place a vault's file names can leak: `ferry-ops` stored a queued job's source paths, destination and failing path, and for a copy into a vault those are the vault's names, on disk in the clear, for as long as the row lives. Sealing only the vault side is not enough, since the other side's names are the same names (§10.5) | Reading the database file's bytes for a file name after an interrupted job; `ferry-ops/tests/private_names.rs` |

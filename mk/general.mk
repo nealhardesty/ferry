@@ -51,7 +51,7 @@ else
 endif
 
 .PHONY: lint
-lint: version-check core-lint scripts-lint docs-lint ## Runs every formatter check and linter
+lint: version-check core-lint cli-lint scripts-lint docs-lint ## Runs every formatter check and linter
 ifneq ($(HAVE_IOS),)
 	@$(MAKE) ios-lint
 else
