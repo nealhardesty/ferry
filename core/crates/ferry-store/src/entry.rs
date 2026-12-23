@@ -250,6 +250,12 @@ pub struct Entry {
     pub hidden: bool,
     /// The store marks the entry read-only.
     pub read_only: bool,
+    /// Something is at this name and the store cannot say what it holds:
+    /// a vault's file whose encrypted form is too short to be one
+    /// (SPEC §10.4). Its kind is [`EntryKind::Other`], so nothing reads it
+    /// as content; it is listed so that it can be seen and deleted, and
+    /// so that a sync never takes it for a file that was removed.
+    pub damaged: bool,
 }
 
 impl Entry {
@@ -266,6 +272,7 @@ impl Entry {
             hash: None,
             hidden: false,
             read_only: false,
+            damaged: false,
         }
     }
 
@@ -348,6 +355,13 @@ impl Entry {
     #[must_use]
     pub fn with_read_only(mut self, read_only: bool) -> Self {
         self.read_only = read_only;
+        self
+    }
+
+    /// Sets the damaged flag.
+    #[must_use]
+    pub fn with_damaged(mut self, damaged: bool) -> Self {
+        self.damaged = damaged;
         self
     }
 
