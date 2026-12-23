@@ -102,6 +102,10 @@ pub struct Item {
     /// Set when the row is a placeholder (SPEC §6.16): nothing is here, and
     /// opening it goes to this place instead.
     pub source: Option<ItemRef>,
+    /// Something is under this name that cannot be read: a vault's file
+    /// that was cut short (SPEC §10.4). Its kind is [`ItemKind::Other`];
+    /// it cannot be opened or copied, and it can be deleted.
+    pub damaged: bool,
 }
 
 impl Item {
@@ -127,6 +131,7 @@ impl Item {
             read_only: entry.read_only,
             mark: None,
             source: None,
+            damaged: entry.damaged,
         }
     }
 

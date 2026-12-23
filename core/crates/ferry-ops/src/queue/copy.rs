@@ -28,8 +28,8 @@ use crate::error::{DbResultExt, rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
 use crate::transfer::{
-    Meter, check_written, delete_quietly, is_late_clash, move_into_place, restore_backup,
-    sha256_of, sibling, source_body, write_safely,
+    Litter, Meter, check_written, delete_quietly, hashes_agree, is_late_clash, move_into_place,
+    restore_backup, same_bytes, sha256_of, sibling, source_body, sweep_folder, write_safely_noting,
 };
 use crate::types::FileStamp;
 
@@ -52,6 +52,8 @@ pub(super) struct Carrier<'a> {
     pub(super) moving: bool,
     pub(super) resumed: bool,
     pub(super) started_at: i64,
+    /// Hidden files this run could not clear away as it went.
+    pub(super) litter: Litter,
 }
 
 impl Ops {
@@ -86,7 +88,11 @@ impl Ops {
             moving,
             resumed,
             started_at: row.started_at.unwrap_or_else(|| self.now()),
+            litter: Litter::default(),
         };
+        // What an earlier run of this job left at the top of the
+        // destination, when it was cut off and could not clear away.
+        carrier.sweep(&dest_dir).await;
 
         // Look at what there is to do, and count it.
         let mut trees = Vec::new();
@@ -163,6 +169,11 @@ impl Ops {
             }
         }
 
+        // Nothing of the job's own stays under a hidden name once it has
+        // ended, however it ended, if the store will still answer
+        // (SPEC §9.7). This is not stopped by a pause or a cancel.
+        carrier.litter.clear(&*carrier.dst).await;
+
         // Whatever happened, lists showing these folders are out of date.
         self.folder_changed(dst_location, dest_dir.as_str());
         if moving {
@@ -182,6 +193,21 @@ impl Ops {
 impl Carrier<'_> {
     fn same_store(&self) -> bool {
         self.src_location == self.dst_location
+    }
+
+    /// A resumed job looks once into each folder it is about to write
+    /// into for what its earlier run left there under a hidden name: a
+    /// backup gets its name back or is removed, a temporary file is
+    /// removed (SPEC §9.7). One listing a folder, and only when resumed.
+    /// A store that will not answer says so at the job's next step.
+    pub(super) async fn sweep(&self, folder: &RelPath) {
+        if !self.resumed {
+            return;
+        }
+        let token = &self.control.token;
+        let _ = token
+            .run(sweep_folder(&*self.dst, folder, &self.scratch()))
+            .await;
     }
 
     /// A move inside one location to a free name is one rename, however
@@ -284,6 +310,7 @@ impl Carrier<'_> {
         if let Err(error) = token.run(self.dst.create_dir(&target_root)).await {
             return skip_all(Some(error));
         }
+        self.sweep(&target_root).await;
 
         // Folders first, in the order the walk gave them: parents before
         // children. A folder that cannot be made takes what is below it
@@ -314,6 +341,7 @@ impl Carrier<'_> {
             }
             let target = place(&moved, folder)?;
             let Err(error) = token.run(self.dst.create_dir(&target)).await else {
+                self.sweep(&target).await;
                 continue;
             };
             // A file with the folder's name is a clash like any other, and
@@ -484,7 +512,10 @@ impl Carrier<'_> {
                         Settled::Renamed(path) => target = path,
                         Settled::AlreadyThere(_) => return Ok(Outcome::AlreadyThere),
                     }
-                } else if self.resumed && self.already_copied(&source, &existing) {
+                } else if self.resumed
+                    && self.already_copied(&source, &existing)
+                    && self.is_the_copy(&source, &existing).await?
+                {
                     self.finish_move(&source, &existing.path).await?;
                     return Ok(Outcome::AlreadyThere);
                 } else {
@@ -509,7 +540,19 @@ impl Carrier<'_> {
                             Settled::Renamed(path) => target = path,
                             Settled::AlreadyThere(path) => {
                                 // The copy landed before the interruption;
-                                // a move still owes the delete.
+                                // a move still owes the delete, once the
+                                // file there is shown to be that copy.
+                                if self.moving {
+                                    let there = token.run(self.dst.stat(&path)).await?;
+                                    if !self.is_the_copy(&source, &there).await? {
+                                        return Err(Error::conflict(
+                                            "a file with the copy's name, size and time is \
+                                             there and is not the copy; the original was kept",
+                                        )
+                                        .with_reason(Reason::AlreadyExists)
+                                        .with_path(&path));
+                                    }
+                                }
                                 self.finish_move(&source, &path).await?;
                                 return Ok(Outcome::AlreadyThere);
                             }
@@ -532,6 +575,7 @@ impl Carrier<'_> {
                         replacing.is_some(),
                         false,
                         &self.scratch(),
+                        Some(&self.litter),
                     )
                     .await;
                     match moved {
@@ -613,10 +657,13 @@ impl Carrier<'_> {
                 Some(_) if abilities.has(Ability::Rename) => {
                     let tmp = sibling(target, &crate::names::temp_name(target.name(), &id))?;
                     if let Err(error) = token.run(self.dst.copy(&source.path, &tmp)).await {
-                        let _ = delete_quietly(&*self.dst, &tmp).await;
+                        if delete_quietly(&*self.dst, &tmp).await.is_err() {
+                            self.litter.note(&tmp);
+                        }
                         return Err(error);
                     }
-                    Some(move_into_place(&self.dst, &tmp, target, true, true, &id).await?)
+                    let litter = Some(&self.litter);
+                    Some(move_into_place(&self.dst, &tmp, target, true, true, &id, litter).await?)
                 }
                 // No rename to swap with: stream it, which replaces whole.
                 Some(_) => None,
@@ -642,7 +689,17 @@ impl Carrier<'_> {
         if let Some(modified) = source.modified {
             options = options.modified(modified);
         }
-        let written = write_safely(&self.dst, target, body, options, replacing, token, &id).await;
+        let written = write_safely_noting(
+            &self.dst,
+            target,
+            body,
+            options,
+            replacing,
+            token,
+            &id,
+            Some(&self.litter),
+        )
+        .await;
         let digests = meter.digests();
         meter.settle();
         let written = written?;
@@ -694,6 +751,31 @@ impl Carrier<'_> {
                 self.resumed && self.already_copied(source, found)
             })
             .await
+    }
+
+    /// Whether a file that [`already_copied`](Self::already_copied) takes
+    /// for this job's earlier copy really holds the source's content.
+    ///
+    /// Size and time are a guess: two files made in the same second with
+    /// the same length pass it, whatever they hold. For a copy the guess
+    /// stands, as SPEC §9.7 says, unless both stores name the content and
+    /// the names differ: a wrong guess leaves a file uncopied, and
+    /// checking every file would read the whole job twice. A move is
+    /// about to delete its source on the strength of it, so a move reads
+    /// both files and compares them, byte for byte, where the stores'
+    /// hashes cannot settle it. That is rare: only a file that was copied
+    /// and not yet deleted when the job was cut off gets this far.
+    async fn is_the_copy(&self, source: &Entry, existing: &Entry) -> Result<bool> {
+        if let Some(same) = hashes_agree(source.hash.as_ref(), existing.hash.as_ref()) {
+            return Ok(same);
+        }
+        if !self.moving {
+            return Ok(true);
+        }
+        let token = &self.control.token;
+        let ours = token.guard_bytes(token.run(self.src.read(&source.path, None)).await?);
+        let theirs = token.guard_bytes(token.run(self.dst.read(&existing.path, None)).await?);
+        same_bytes(ours, theirs, None).await
     }
 
     /// SPEC §9.2: "Files already copied in full are skipped by comparing

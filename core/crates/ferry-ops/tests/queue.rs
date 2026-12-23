@@ -632,7 +632,20 @@ async fn a_job_survives_a_restart_as_interrupted_and_resumes() {
         .copy(w.a, strings(&["d"]), w.b, "later", ClashPolicy::Ask)
         .unwrap();
     w.ops.pause(waiting.id).unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Wait for what the store holds, not for a length of time: two files
+    // across, three still to go. This test's runtime has one thread, so
+    // the job moves only while the test waits, and between the look that
+    // sees two files and the lines below it cannot have moved at all.
+    let mut looks = 0;
+    while files(&w.sb).len() < 2 {
+        looks += 1;
+        assert!(
+            looks < 20_000,
+            "the job never moved: {:?}",
+            w.ops.job(job.id)
+        );
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
     // The app is killed: nothing gets to write a final state. What the
     // database holds is a job still marked running.
     assert_eq!(w.db.transfer(job.id).unwrap().state, TransferState::Running);
@@ -654,7 +667,7 @@ async fn a_job_survives_a_restart_as_interrupted_and_resumes() {
         "an interrupted job waits to be resumed"
     );
     let moved_before = files(&w.sb).len();
-    assert!((1..5).contains(&moved_before), "{moved_before}");
+    assert!((2..5).contains(&moved_before), "{moved_before}");
     w.sb.take_log();
     relaunched.resume(job.id).unwrap();
     done(&relaunched, job.id).await;
@@ -921,4 +934,264 @@ async fn a_job_that_ends_early_still_says_which_folders_it_changed() {
     assert!(changed.iter().any(|(_, path)| path == "to"), "{changed:?}");
     assert!(changed.contains(&(w.a, "from".into())), "{changed:?}");
     assert_eq!(w.ops.cached_at(w.a, "from").unwrap(), None);
+}
+
+// ---- nothing hidden is left behind (SPEC §9.7) ---------------------------------
+
+fn hidden(store: &SimStore) -> Vec<String> {
+    files(store)
+        .into_keys()
+        .filter(|path| path.contains(".ferry-"))
+        .collect()
+}
+
+/// The input the property test `an_interrupted_move_resumes_to_the_same_end`
+/// once failed on, by hand. A move that replaces `c` loses its destination
+/// as the replace finishes: the new `c` is in place, the old one is still
+/// beside it under its hidden name, and the source has not been deleted.
+/// Resumed, the job must replace `c` again, and the hidden name it wants
+/// for the old file is taken by the one it left. It used to give up there:
+/// `c` stayed at the source and `.c.ferry-old-job1` at the destination,
+/// for good.
+#[tokio::test]
+async fn a_resumed_replace_is_not_stopped_by_the_backup_its_first_run_left() {
+    let plain = Abilities::all()
+        .without(Ability::AtomicWrites)
+        .without(Ability::WriteIfAbsent)
+        .without(Ability::WriteIfVersion)
+        .without(Ability::ContentHash)
+        .without(Ability::Copy)
+        .without(Ability::SetModified);
+    let w = World::with(
+        SimStore::with_abilities(plain),
+        SimStore::with_abilities(plain),
+        |_| {},
+    );
+    for path in ["a", "b/a/a", "b/d.txt", "c"] {
+        put(&w.sa, path, "");
+    }
+    put(&w.sb, "a/a/a", "");
+    put(&w.sb, "c", "");
+    // The destination answers sixteen calls and then no more.
+    w.sb.inject(Fault::transient().skip(16));
+    let job = w
+        .ops
+        .move_items(
+            w.a,
+            strings(&["a", "b", "c"]),
+            w.b,
+            "",
+            ClashPolicy::Replace,
+        )
+        .unwrap();
+    let first = settled(&w.ops, job.id).await;
+    assert_eq!(first.state, TransferState::Failed, "{first:?}");
+    // The moment this is about: the replace of `c` finished, its backup
+    // could not be cleared away, and the source is still there.
+    assert_eq!(hidden(&w.sb), [".c.ferry-old-job1"]);
+    assert!(files(&w.sa).contains_key("c") && files(&w.sb).contains_key("c"));
+
+    w.sb.clear_faults();
+    w.ops.resume(job.id).unwrap();
+    let job = settled(&w.ops, job.id).await;
+    // `a` is a file where the destination has a folder: refused under
+    // "replace", reported, and the only thing left at the source.
+    assert_eq!(job.state, TransferState::Failed, "{job:?}");
+    assert_eq!(
+        files(&w.sa).into_keys().collect::<Vec<_>>(),
+        ["a"],
+        "{:?}",
+        w.ops.job_report(job.id)
+    );
+    assert_eq!(
+        files(&w.sb).into_keys().collect::<Vec<_>>(),
+        ["a/a/a", "b/a/a", "b/d.txt", "c"]
+    );
+    assert!(hidden(&w.sa).is_empty() && hidden(&w.sb).is_empty());
+}
+
+/// A resumed job looks into each folder it writes into for what its
+/// earlier run left under a hidden name, without waiting for anyone to
+/// list the folder: a backup whose name is free gets its name back (that
+/// replace did not happen), a backup whose name is taken is removed (it
+/// did), a temporary file is removed. Another job's are not its to touch.
+#[tokio::test]
+async fn a_resumed_job_sweeps_what_its_earlier_run_left_under_hidden_names() {
+    let plain = Abilities::all()
+        .without(Ability::AtomicWrites)
+        .without(Ability::WriteIfAbsent)
+        .without(Ability::WriteIfVersion);
+    let w = World::with(SimStore::new(), SimStore::with_abilities(plain), |_| {});
+    put(&w.sa, "d/one.txt", "one");
+    put(&w.sa, "d/sub/two.txt", "two");
+    put(&w.sa, "top.txt", "top");
+    put(&w.sb, "in/d/sub/kept.txt", "kept");
+    // The first run finds the destination gone.
+    w.sb.inject(Fault::transient());
+    let job = w
+        .ops
+        .copy(
+            w.a,
+            strings(&["d", "top.txt"]),
+            w.b,
+            "in",
+            ClashPolicy::Replace,
+        )
+        .unwrap();
+    let first = settled(&w.ops, job.id).await;
+    assert!(first.can_resume(), "{first:?}");
+    w.sb.clear_faults();
+    // What a run cut off at the worst moments would have left, at the top
+    // of the destination and two folders down.
+    let id = format!("job{}", job.id);
+    let mine = [
+        // A replace that did not happen: the old file is only here.
+        (format!("in/.old.txt.ferry-old-{id}"), "the old one"),
+        (format!("in/d/sub/.deep.txt.ferry-old-{id}"), "deep and old"),
+        // A replace that did: the name is taken.
+        (
+            format!("in/d/sub/.kept.txt.ferry-old-{id}"),
+            "replaced before",
+        ),
+        // Writes that never finished.
+        (format!("in/.top.txt.ferry-tmp-{id}"), "to"),
+        (format!("in/d/.one.txt.ferry-tmp-{id}"), "o"),
+    ];
+    let theirs = [
+        ("in/.other.txt.ferry-old-job999".to_owned(), "another job's"),
+        (
+            "in/d/.other.txt.ferry-tmp-job999".to_owned(),
+            "another job's",
+        ),
+        // Longer than this job's own name, and so not this job's.
+        (format!("in/.long.txt.ferry-tmp-{id}7"), "job seventeen's"),
+    ];
+    for (path, content) in mine.iter().chain(&theirs) {
+        put(&w.sb, path, content);
+    }
+    w.sb.take_log();
+
+    // The app was closed in between: nothing is remembered but the row.
+    let relaunched = w.relaunch();
+    relaunched.start().unwrap();
+    relaunched.resume(job.id).unwrap();
+    done(&relaunched, job.id).await;
+
+    let there = files(&w.sb);
+    let text = |path: &str| {
+        there
+            .get(path)
+            .map(|b| String::from_utf8_lossy(b).into_owned())
+    };
+    assert_eq!(text("in/old.txt").as_deref(), Some("the old one"));
+    assert_eq!(text("in/d/sub/deep.txt").as_deref(), Some("deep and old"));
+    assert_eq!(text("in/d/sub/kept.txt").as_deref(), Some("kept"));
+    assert_eq!(text("in/top.txt").as_deref(), Some("top"));
+    assert_eq!(text("in/d/one.txt").as_deref(), Some("one"));
+    assert_eq!(text("in/d/sub/two.txt").as_deref(), Some("two"));
+    let mut left = hidden(&w.sb);
+    left.sort();
+    let mut expected: Vec<String> = theirs.iter().map(|(path, _)| path.clone()).collect();
+    expected.sort();
+    assert_eq!(left, expected, "only what is not this job's stays");
+    // One listing for each folder written into, and no more.
+    assert_eq!(w.sb.count(Op::List), 3, "{:?}", w.sb.log());
+}
+
+/// A job that was never cut off does not look: the sweep costs a job that
+/// runs once nothing.
+#[tokio::test]
+async fn a_job_that_runs_once_lists_nothing_to_sweep() {
+    let w = World::new();
+    put(&w.sa, "d/one.txt", "one");
+    put(&w.sa, "d/sub/two.txt", "two");
+    let job = w
+        .ops
+        .copy(w.a, strings(&["d"]), w.b, "", ClashPolicy::Replace)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(w.sb.count(Op::List), 0, "{:?}", w.sb.log());
+}
+
+/// SPEC §9.7: a resumed job takes a file at the destination with the
+/// source's size and modified time for the copy it made before it was cut
+/// off. That is a guess, and a move deletes its source on the strength of
+/// it. Here the guess is wrong: the file there is the one the move was
+/// asked to replace, the same length and made in the same second. The
+/// move must compare the two before it deletes anything, or the content
+/// being moved is in neither place (the second input the property test
+/// `an_interrupted_move_resumes_to_the_same_end` failed on).
+#[tokio::test]
+async fn a_resumed_move_checks_the_content_before_it_trusts_size_and_time() {
+    let at = ferry_store::Timestamp::from_millis(1_700_000_123_000);
+    let no_hash = Abilities::all()
+        .without(Ability::ContentHash)
+        .without(Ability::AtomicWrites)
+        .without(Ability::Copy);
+    for (name, abilities) in [("no hashes", no_hash), ("hashes", Abilities::all())] {
+        for policy in [ClashPolicy::Replace, ClashPolicy::KeepBoth] {
+            let what = format!("{name}, {policy:?}");
+            let w = World::with(
+                SimStore::with_abilities(abilities),
+                SimStore::with_abilities(abilities),
+                |_| {},
+            );
+            w.sa.put_at(&p("a.txt"), "moved", at).unwrap();
+            w.sb.put_at(&p("a.txt"), "other", at).unwrap();
+            if policy == ClashPolicy::KeepBoth {
+                // The name the copy would take is taken by a file that
+                // looks like the copy and is not.
+                w.sb.put_at(&p("a 2.txt"), "third", at).unwrap();
+            }
+            // The first run finds the destination gone, at its first call.
+            w.sb.inject(Fault::transient());
+            let job = w
+                .ops
+                .move_items(w.a, strings(&["a.txt"]), w.b, "", policy)
+                .unwrap();
+            let first = settled(&w.ops, job.id).await;
+            assert!(first.can_resume(), "{what}: {first:?}");
+            assert_eq!(text(&w.sa, "a.txt").as_deref(), Some("moved"), "{what}");
+            w.sb.clear_faults();
+            w.ops.resume(job.id).unwrap();
+            let job = settled(&w.ops, job.id).await;
+            // Whatever the job made of it, what was being moved is
+            // somewhere, whole.
+            let held: Vec<String> = files(&w.sa)
+                .into_values()
+                .chain(files(&w.sb).into_values())
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+                .collect();
+            assert!(
+                held.iter().any(|c| c == "moved"),
+                "{what}: {held:?} {job:?}"
+            );
+            match policy {
+                ClashPolicy::Replace => {
+                    assert_eq!(job.state, TransferState::Done, "{what}: {job:?}");
+                    assert_eq!(text(&w.sb, "a.txt").as_deref(), Some("moved"), "{what}");
+                    assert!(files(&w.sa).is_empty(), "{what}");
+                }
+                _ => {
+                    // The file that only looks like the copy is kept, and
+                    // so is the other; the original is not deleted for
+                    // either. Where the stores name their content the job
+                    // can tell at once and numbers on; where they do not,
+                    // it says so and keeps the original.
+                    assert_eq!(text(&w.sb, "a.txt").as_deref(), Some("other"), "{what}");
+                    assert_eq!(text(&w.sb, "a 2.txt").as_deref(), Some("third"), "{what}");
+                    let moved = text(&w.sb, "a 3.txt").as_deref() == Some("moved")
+                        && files(&w.sa).is_empty()
+                        && job.state == TransferState::Done;
+                    let kept = text(&w.sa, "a.txt").as_deref() == Some("moved")
+                        && job.state == TransferState::Failed;
+                    assert!(moved || kept, "{what}: {job:?} {:?}", files(&w.sb).keys());
+                }
+            }
+            assert!(
+                hidden(&w.sa).is_empty() && hidden(&w.sb).is_empty(),
+                "{what}"
+            );
+        }
+    }
 }

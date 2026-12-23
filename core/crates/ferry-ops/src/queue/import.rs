@@ -23,6 +23,7 @@ use super::{DEVICE_FILES, Job, JobControl, JobPhase, Tree, uncarriable};
 use crate::error::{OpsError, OpsResult, rel};
 use crate::names::is_temporary;
 use crate::ops::Ops;
+use crate::transfer::Litter;
 
 /// A path on the device as the folder it is in and its name there.
 fn split(path: &str) -> Result<(PathBuf, RelPath)> {
@@ -115,6 +116,7 @@ impl Ops {
                             moving: false,
                             resumed,
                             started_at,
+                            litter: Litter::default(),
                         },
                         Vec::new(),
                     ));
@@ -162,6 +164,11 @@ impl Ops {
         control.set_phase(JobPhase::Working);
         self.progress(control, true);
 
+        // What an earlier run of this job left at the top of the
+        // destination, when it was cut off and could not clear away.
+        if let Some((carrier, _)) = loads.first() {
+            carrier.sweep(&dest_dir).await;
+        }
         let mut outcome = Ok(());
         'loads: for (carrier, trees) in &loads {
             for tree in trees {
@@ -170,6 +177,10 @@ impl Ops {
                     break 'loads;
                 }
             }
+        }
+        // Nothing of the job's own stays under a hidden name (SPEC §9.7).
+        for (carrier, _) in &loads {
+            carrier.litter.clear(&*carrier.dst).await;
         }
         // Whatever happened, a list showing the folder is out of date.
         self.folder_changed(dst_location, dest_dir.as_str());

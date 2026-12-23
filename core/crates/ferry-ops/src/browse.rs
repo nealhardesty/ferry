@@ -507,6 +507,7 @@ pub(crate) fn merge_overlay(
             },
             mark: Some(entry.mark),
             source: Some(placeholder.source.clone()),
+            damaged: false,
         });
     }
     items
@@ -960,7 +961,7 @@ impl Ops {
     async fn fetch(&self, location: LocationId, dir: &RelPath) -> Result<(Held, bool)> {
         let asked = self.inner.listings.dropped.load(Atomic::Acquire);
         let store = self.store(location).await?;
-        let (mut entries, stranded) = list_folder(&*store, dir).await?;
+        let (mut entries, stranded, unfinished) = list_folder(&*store, dir).await?;
         // A replace that was cut off between moving the old file aside and
         // putting the new one in leaves the old file under a hidden name
         // and nothing under its own. Whenever a folder is looked at and no
@@ -982,6 +983,20 @@ impl Ops {
             }
             if restored {
                 entries = list_folder(&*store, dir).await?.0;
+            }
+        }
+        // A temporary file a job was writing when it was cut off for
+        // good (the app killed, the store gone, the job never resumed)
+        // has nobody left to remove it, and no list shows it. Once it is
+        // a day old it is removed here: the age SPEC §6.6 gives a sync's.
+        // A day, because the job may be another device's, still at work
+        // on a large file: a file being written is not a day old.
+        if !unfinished.is_empty() && !self.is_working() {
+            let now = self.now();
+            for (path, modified) in unfinished {
+                if modified.is_some_and(|at| now.saturating_sub(at.as_millis()) > TEMP_MAX_AGE_MS) {
+                    let _ = store.delete(&path).await;
+                }
             }
         }
         self.remember(location, dir, entries, Some(asked)).await
@@ -1214,23 +1229,34 @@ impl Ops {
     }
 }
 
+/// How old a job's temporary file must be before a listing removes it
+/// (SPEC §9.7): a day, as for a sync's (SPEC §6.6).
+const TEMP_MAX_AGE_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// What [`list_folder`] finds: the entries to show; the backups a cut-off
+/// replace left behind, each with its own name when that name is free and
+/// `None` when it is taken; and the temporary files of jobs, each with
+/// its modified time.
+type Listed = (
+    Vec<Entry>,
+    Vec<(RelPath, Option<RelPath>)>,
+    Vec<(RelPath, Option<Timestamp>)>,
+);
+
 /// Lists one folder, leaving out Ferry's own temporary files.
-///
-/// Also returns the backups a cut-off replace left behind: each with its
-/// own name when that name is free, and `None` when it is taken.
-pub(crate) async fn list_folder(
-    store: &dyn Store,
-    dir: &RelPath,
-) -> Result<(Vec<Entry>, Vec<(RelPath, Option<RelPath>)>)> {
+pub(crate) async fn list_folder(store: &dyn Store, dir: &RelPath) -> Result<Listed> {
     let mut stream = store.list(dir).await?;
     let mut entries = Vec::new();
     let mut backups = Vec::new();
+    let mut unfinished = Vec::new();
     while let Some(entry) = stream.next().await {
         let entry = entry?;
         if is_listable(&entry) {
             entries.push(entry);
         } else if entry.is_file() && crate::names::backed_up_name(entry.name()).is_some() {
             backups.push(entry.path);
+        } else if entry.is_file() && crate::names::is_job_temp(entry.name()) {
+            unfinished.push((entry.path, entry.modified));
         }
     }
     let mut stranded = Vec::new();
@@ -1245,7 +1271,7 @@ pub(crate) async fn list_folder(
         let original = if taken { None } else { dir.join(original).ok() };
         stranded.push((backup, original));
     }
-    Ok((entries, stranded))
+    Ok((entries, stranded, unfinished))
 }
 
 /// A folder arriving in batches ([`Ops::open_listing`]).

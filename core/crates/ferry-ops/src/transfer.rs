@@ -18,7 +18,7 @@ use futures_util::{StreamExt, TryStreamExt, stream};
 use md5::Md5;
 use sha2::{Digest, Sha256};
 
-use crate::names::{backup_name, temp_name};
+use crate::names::{backed_up_name, backup_name, temp_name};
 use crate::ops::CHUNK;
 
 /// Told as bytes move, and told to take them back when a transfer starts
@@ -187,6 +187,84 @@ pub(crate) async fn delete_quietly(store: &dyn Store, path: &RelPath) -> Result<
     }
 }
 
+/// The hidden files a job could not clear away as it went: a temporary
+/// file or a backup whose removal failed, or a backup left on purpose
+/// because the store would not say what had become of a replace. The job
+/// tries each once more before it ends ([`Litter::clear`]), so that
+/// nothing of its own is left under a hidden name when it reaches its end
+/// (SPEC §9.7).
+#[derive(Debug, Default)]
+pub(crate) struct Litter(Mutex<Vec<RelPath>>);
+
+impl Litter {
+    pub(crate) fn note(&self, path: &RelPath) {
+        let mut paths = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !paths.contains(path) {
+            paths.push(path.clone());
+        }
+    }
+
+    /// Puts right everything noted: see [`settle_hidden`]. What still
+    /// cannot be is left for a resumed job or the next listing.
+    pub(crate) async fn clear(&self, dst: &dyn Store) {
+        let paths = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+        for path in paths {
+            let _ = settle_hidden(dst, &path).await;
+        }
+    }
+}
+
+/// Removes a hidden file of ours, and remembers it if it would not go.
+async fn clear_away(dst: &dyn Store, path: &RelPath, litter: Option<&Litter>) {
+    if delete_quietly(dst, path).await.is_err()
+        && let Some(litter) = litter
+    {
+        litter.note(path);
+    }
+}
+
+/// Puts right one hidden file a cut-off write left (SPEC §9.7). A backup
+/// whose own name is free gets its name back: the replace did not happen.
+/// A backup whose name is taken is what a finished replace failed to
+/// clear away, and is removed. A temporary file is removed.
+pub(crate) async fn settle_hidden(dst: &dyn Store, hidden: &RelPath) -> Result<()> {
+    let Some(original) = backed_up_name(hidden.name()) else {
+        return delete_quietly(dst, hidden).await;
+    };
+    let original = sibling(hidden, original)?;
+    if dst.try_stat(&original).await?.is_some() {
+        return delete_quietly(dst, hidden).await;
+    }
+    match dst.rename(hidden, &original).await {
+        Err(error) if !error.is_not_found() => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Puts right, in one folder, every hidden file that carries `id`: what
+/// the job of that name left there when it was cut off. Returns how many
+/// it found.
+pub(crate) async fn sweep_folder(dst: &dyn Store, dir: &RelPath, id: &str) -> Result<usize> {
+    let (tmp, old) = (format!(".ferry-tmp-{id}"), format!(".ferry-old-{id}"));
+    let mut stream = dst.list(dir).await?;
+    let mut hidden = Vec::new();
+    while let Some(entry) = stream.next().await {
+        let entry = entry?;
+        let name = entry.name();
+        if entry.is_file()
+            && name.starts_with('.')
+            && (name.ends_with(&tmp) || name.ends_with(&old))
+        {
+            hidden.push(entry.path);
+        }
+    }
+    drop(stream);
+    for path in &hidden {
+        settle_hidden(dst, path).await?;
+    }
+    Ok(hidden.len())
+}
+
 /// Writes a whole file so that it appears under its name only when it is
 /// complete (SPEC §6.6).
 ///
@@ -208,10 +286,26 @@ pub(crate) async fn write_safely(
     dst: &Arc<dyn Store>,
     target: &RelPath,
     body: Body,
+    options: WriteOptions,
+    replacing: Option<&Entry>,
+    token: &CancelToken,
+    id: &str,
+) -> Result<Entry> {
+    write_safely_noting(dst, target, body, options, replacing, token, id, None).await
+}
+
+/// [`write_safely`] for a job: a hidden file that could not be cleared
+/// away is noted in `litter`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn write_safely_noting(
+    dst: &Arc<dyn Store>,
+    target: &RelPath,
+    body: Body,
     mut options: WriteOptions,
     replacing: Option<&Entry>,
     token: &CancelToken,
     id: &str,
+    litter: Option<&Litter>,
 ) -> Result<Entry> {
     let abilities = dst.abilities();
     if !abilities.has(Ability::SetModified) {
@@ -240,10 +334,10 @@ pub(crate) async fn write_safely(
 
     let tmp = sibling(target, &temp_name(target.name(), id))?;
     if let Err(error) = token.run(dst.write(&tmp, body, options)).await {
-        let _ = delete_quietly(&**dst, &tmp).await;
+        clear_away(&**dst, &tmp, litter).await;
         return Err(error);
     }
-    move_into_place(dst, &tmp, target, replacing.is_some(), true, id).await
+    move_into_place(dst, &tmp, target, replacing.is_some(), true, id, litter).await
 }
 
 /// Gives a finished file its real name. With `replace`, the file already
@@ -264,10 +358,11 @@ pub(crate) async fn move_into_place(
     replace: bool,
     discard: bool,
     id: &str,
+    litter: Option<&Litter>,
 ) -> Result<Entry> {
     let give_up = |error: Error| async move {
         if discard {
-            let _ = delete_quietly(&**dst, finished).await;
+            clear_away(&**dst, finished, litter).await;
         }
         Err(error)
     };
@@ -281,7 +376,22 @@ pub(crate) async fn move_into_place(
     // way back), so after a failure the store is asked what is there
     // before anything is undone.
     let backup = sibling(target, &backup_name(target.name(), id))?;
-    match dst.rename(target, &backup).await {
+    let mut aside = dst.rename(target, &backup).await;
+    if aside.as_ref().is_err_and(is_late_clash) {
+        // The backup's name is taken while the target has its own: a
+        // backup this very job made when it replaced this file before,
+        // and could not clear away (the store went as the replace
+        // finished). It holds what was replaced then, which the file now
+        // there replaced; the listing would remove it by the same rule
+        // (SPEC §9.7). Left alone it would refuse every replace of this
+        // file by this job, for good.
+        if matches!(dst.try_stat(target).await, Ok(Some(_)))
+            && delete_quietly(&**dst, &backup).await.is_ok()
+        {
+            aside = dst.rename(target, &backup).await;
+        }
+    }
+    match aside {
         Ok(_) => {}
         // Gone since we looked: nothing to keep.
         Err(error) if error.is_not_found() => {
@@ -305,19 +415,29 @@ pub(crate) async fn move_into_place(
             (Ok(None), Ok(Some(entry))) => Ok(entry),
             // It did not: put the old file back.
             (_, Ok(None)) => {
-                let _ = dst.rename(&backup, target).await;
+                if dst.rename(&backup, target).await.is_err()
+                    && let Some(litter) = litter
+                {
+                    litter.note(&backup);
+                }
                 Err(error)
             }
             // The store will not say. The old file stays under its hidden
-            // name, whole; a resume or the next listing gives it its name
-            // back. Moving it now could land it on top of the new one.
-            _ => Err(error),
+            // name, whole; the end of the job, a resume or the next
+            // listing gives it its name back. Moving it now could land it
+            // on top of the new one.
+            _ => {
+                if let Some(litter) = litter {
+                    litter.note(&backup);
+                }
+                Err(error)
+            }
         },
     };
     match placed {
         Ok(entry) => {
             // The old file is now only a copy of what was replaced.
-            let _ = delete_quietly(&**dst, &backup).await;
+            clear_away(&**dst, &backup, litter).await;
             Ok(entry)
         }
         Err(error) => give_up(error).await,

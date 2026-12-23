@@ -229,6 +229,15 @@ async fn every_step(name: &str, start: Start, replaces: &[&str]) -> usize {
                     w.sa.clear_faults();
                     w.sb.clear_faults();
                     finish(&w.ops, &first, &what).await;
+                    // A job that is done has left nothing of its own under
+                    // a hidden name, and needs no listing to put it right
+                    // (SPEC §9.7).
+                    assert!(
+                        leftovers(&w.sa).is_empty() && leftovers(&w.sb).is_empty(),
+                        "{what}: the finished job left {:?} {:?}",
+                        leftovers(&w.sa),
+                        leftovers(&w.sb)
+                    );
                     look_everywhere(&w).await;
                     let got = (files(&w.sa), files(&w.sb));
                     assert_eq!(

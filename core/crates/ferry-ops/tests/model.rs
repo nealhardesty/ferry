@@ -314,8 +314,10 @@ proptest! {
                 w.ops.resume(job.id).unwrap();
                 job = settled(&w.ops, job.id).await;
             }
-            let there: Model = files(&w.sb).into_iter().filter(|(path, _)| !path.contains(".ferry-old-")).collect();
-            prop_assert_eq!(there, expected);
+            // Nothing of the job's own is left under a hidden name, on
+            // either side, once it has ended with both stores answering:
+            // no backup, no temporary file (SPEC §9.7).
+            prop_assert_eq!(files(&w.sb), expected);
             for (path, content) in files(&w.sa) {
                 prop_assert!(refused.contains(&path), "{} stayed behind", path);
                 prop_assert_eq!(src.get(&path), Some(&content));

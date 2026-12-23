@@ -366,6 +366,42 @@ async fn a_file_stranded_by_a_cut_off_replace_gets_its_name_back_when_listed() {
     assert_eq!(files(&w.sa).len(), 2);
 }
 
+/// SPEC §9.7: a job's temporary file that nobody is left to remove (the
+/// app was killed mid-write and the job never resumed) goes when its
+/// folder is listed, once it is a day old. A younger one may be another
+/// device's job at work, and stays; so does a temporary file that is not
+/// a job's (a sync's run removes its own, SPEC §6.6).
+#[tokio::test]
+async fn a_jobs_orphaned_temporary_file_is_removed_by_a_listing_after_a_day() {
+    let w = World::new();
+    let now = ferry_store::Timestamp::now().as_millis();
+    let hours_ago = |h: i64| ferry_store::Timestamp::from_millis(now - h * 3_600_000);
+    put(&w.sa, "d/kept.txt", "a real file");
+    for (path, age) in [
+        ("d/.movie.mkv.ferry-tmp-job4", 25),
+        ("d/.fresh.mkv.ferry-tmp-job5", 1),
+        ("d/.synced.txt.ferry-tmp-1a-2b", 25),
+        ("d/.saved.txt.ferry-tmp-18f0c-3", 25),
+    ] {
+        w.sa.put_at(&p(path), "part of it", hours_ago(age)).unwrap();
+    }
+    let listing = w
+        .ops
+        .list(ListRequest::new(w.a, "d").hidden(true))
+        .await
+        .unwrap();
+    assert_eq!(names(&listing), ["kept.txt"], "none of them is ever shown");
+    assert_eq!(
+        files(&w.sa).into_keys().collect::<Vec<_>>(),
+        [
+            "d/.fresh.mkv.ferry-tmp-job5",
+            "d/.saved.txt.ferry-tmp-18f0c-3",
+            "d/.synced.txt.ferry-tmp-1a-2b",
+            "d/kept.txt"
+        ]
+    );
+}
+
 #[tokio::test]
 async fn a_large_folder_streams_and_is_cached_when_it_ends() {
     let w = World::new();

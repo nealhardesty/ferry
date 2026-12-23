@@ -688,6 +688,7 @@ impl Ops {
                 },
                 mark: None,
                 source: None,
+                damaged: false,
             });
             if direct {
                 row.modified = entry.modified;

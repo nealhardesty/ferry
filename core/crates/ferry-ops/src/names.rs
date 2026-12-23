@@ -130,6 +130,18 @@ pub fn backed_up_name(name: &str) -> Option<&str> {
     (!original.is_empty()).then_some(original)
 }
 
+/// Whether a name is the temporary file of a queued job
+/// (`.<name>.ferry-tmp-job<n>`), and not of a save, an archive or a sync,
+/// whose names end otherwise.
+#[must_use]
+pub fn is_job_temp(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.rsplit_once(".ferry-tmp-job"))
+        .is_some_and(|(original, n)| {
+            !original.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
 /// Whether a name is one of this crate's temporary names. Browse hides
 /// them, and search never reports them.
 #[must_use]
