@@ -138,6 +138,17 @@ pub struct Location {
     pub created_at: UnixMillis,
     /// When it last changed.
     pub updated_at: UnixMillis,
+    /// Made by Ferry for a sync, not added by the user: a folder inside
+    /// another location that is one side of a sync (SPEC §6.21). The apps
+    /// leave it out of their lists of places.
+    #[serde(default)]
+    pub hidden: bool,
+    /// The location this one is a folder of, when it is.
+    #[serde(default)]
+    pub parent_location_id: Option<LocationId>,
+    /// Its path inside that location.
+    #[serde(default)]
+    pub parent_path: Option<String>,
 }
 
 impl std::ops::Deref for Location {
@@ -148,7 +159,7 @@ impl std::ops::Deref for Location {
 }
 
 const LOCATION_COLS: &str = "id, kind, name, connection_id, root_path, bookmark, vault_id, abilities, probed_at, \
-     marker_kind, marker, created_at, updated_at";
+     marker_kind, marker, created_at, updated_at, hidden, parent_location_id, parent_path";
 
 fn location_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Location> {
     let mut c = Cols::new(row);
@@ -172,6 +183,9 @@ fn location_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Location> {
         },
         created_at: c.get()?,
         updated_at: c.get()?,
+        hidden: c.get()?,
+        parent_location_id: c.get()?,
+        parent_path: c.get()?,
     })
 }
 
@@ -311,6 +325,99 @@ impl Db {
             )
             .map_err(|e| Error::from(e).on("location"))?;
             get_location(tx, LocationId(tx.last_insert_rowid()))
+        })
+    }
+
+    /// Adds a folder inside a location as a location of its own, hidden
+    /// from the lists of places: one side of a sync (SPEC §6.21). `spec`
+    /// is the whole location, its root already the folder's; `path` is the
+    /// folder's path inside `parent`, kept so that the two can be told to
+    /// be the same place.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InUse`] if the parent, connection or vault does not exist.
+    pub fn create_sub_location(
+        &self,
+        parent: LocationId,
+        path: &str,
+        spec: &LocationSpec,
+        now: UnixMillis,
+    ) -> Result<Location> {
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO location (kind, name, connection_id, root_path, bookmark, vault_id, created_at, \
+                 updated_at, hidden, parent_location_id, parent_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7, 1, ?8, ?9)",
+                params![
+                    spec.kind,
+                    spec.name,
+                    spec.connection_id,
+                    spec.root_path,
+                    spec.bookmark,
+                    spec.vault_id,
+                    now,
+                    parent,
+                    path
+                ],
+            )
+            .map_err(|e| Error::from(e).on("location"))?;
+            get_location(tx, LocationId(tx.last_insert_rowid()))
+        })
+    }
+
+    /// The folders inside a location that are locations of their own, by
+    /// path.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn sub_locations(&self, parent: LocationId) -> Result<Vec<Location>> {
+        self.read(|c| {
+            let rows = c
+                .prepare_cached(&format!(
+                    "SELECT {LOCATION_COLS} FROM location WHERE parent_location_id = ?1 ORDER BY parent_path, id"
+                ))?
+                .query_map([parent], location_row)?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// Shows or hides a location in the lists of places. Nothing else
+    /// about it changes.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    pub fn set_location_hidden(&self, id: LocationId, hidden: bool, now: UnixMillis) -> Result<()> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE location SET hidden = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, hidden, now],
+            )?;
+            changed_one(n, "location", id)
+        })
+    }
+
+    /// Moves the root of a location: the folder it names is somewhere
+    /// else now (the app's container moved, a picked folder was moved).
+    /// Its hidden folders are for the caller to move too.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    pub fn set_location_root(
+        &self,
+        id: LocationId,
+        root_path: &str,
+        now: UnixMillis,
+    ) -> Result<()> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE location SET root_path = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, root_path, now],
+            )?;
+            changed_one(n, "location", id)
         })
     }
 
@@ -610,6 +717,88 @@ impl Db {
 mod tests {
     use super::*;
     use crate::accounts::{ConnectionKind, ConnectionSpec};
+
+    #[test]
+    fn a_folder_inside_a_location_is_a_hidden_location_of_its_own() {
+        let db = Db::open_in_memory().unwrap();
+        let parent = db
+            .create_location(&LocationSpec::device("On My iPhone", "/Documents"), 1)
+            .unwrap();
+        assert!(!parent.hidden);
+        assert_eq!(
+            (parent.parent_location_id, parent.parent_path.clone()),
+            (None, None)
+        );
+
+        let notes = db
+            .create_sub_location(
+                parent.id,
+                "Work/Notes",
+                &LocationSpec::device("Notes", "/Documents/Work/Notes"),
+                2,
+            )
+            .unwrap();
+        assert!(notes.hidden);
+        assert_eq!(notes.parent_location_id, Some(parent.id));
+        assert_eq!(notes.parent_path.as_deref(), Some("Work/Notes"));
+        assert_eq!(notes.root_path, "/Documents/Work/Notes");
+        let album = db
+            .create_sub_location(
+                parent.id,
+                "Album",
+                &LocationSpec::device("Album", "/Documents/Album"),
+                3,
+            )
+            .unwrap();
+        let found: Vec<LocationId> = db
+            .sub_locations(parent.id)
+            .unwrap()
+            .iter()
+            .map(|l| l.id)
+            .collect();
+        assert_eq!(found, [album.id, notes.id], "by path");
+        // Both are still locations like any other.
+        assert_eq!(db.locations().unwrap().len(), 3);
+
+        db.set_location_hidden(album.id, false, 4).unwrap();
+        assert!(!db.location(album.id).unwrap().hidden);
+        db.set_location_root(notes.id, "/Moved/Work/Notes", 5)
+            .unwrap();
+        assert_eq!(
+            db.location(notes.id).unwrap().root_path,
+            "/Moved/Work/Notes"
+        );
+        assert!(matches!(
+            db.set_location_hidden(LocationId(99), true, 6),
+            Err(Error::NotFound { .. })
+        ));
+        // A parent that is not there is refused.
+        assert!(matches!(
+            db.create_sub_location(LocationId(99), "x", &LocationSpec::device("x", "/x"), 7),
+            Err(Error::InUse("location"))
+        ));
+
+        // While a sync uses a folder, its parent cannot be removed; after,
+        // the folders go with the parent.
+        let target = db
+            .create_location(&LocationSpec::device("T", "/t"), 8)
+            .unwrap();
+        let (sync, _) = db
+            .create_sync(
+                &crate::SyncSpec::new("S", notes.id, crate::SyncMode::Mirror),
+                &[target.id],
+                9,
+            )
+            .unwrap();
+        assert!(matches!(
+            db.delete_location(parent.id),
+            Err(Error::InUse("location"))
+        ));
+        assert_eq!(db.sub_locations(parent.id).unwrap().len(), 2);
+        db.delete_sync(sync.id).unwrap();
+        db.delete_location(parent.id).unwrap();
+        assert!(db.location(notes.id).is_err() && db.location(album.id).is_err());
+    }
 
     #[test]
     fn locations_round_trip() {

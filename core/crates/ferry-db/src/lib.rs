@@ -167,7 +167,7 @@ pub use repos::{AutoSync, Repo, RepoSpec, RepoState};
 pub use retention::{PruneReport, RetentionPolicy};
 pub use runs::{
     INTERRUPTED, ItemAction, ItemFilter, ItemOutcome, ItemState, NewRunItem, Run, RunCounts,
-    RunItem, RunProgress, RunResult, RunTrigger,
+    RunItem, RunPair, RunProgress, RunResult, RunTrigger,
 };
 pub use settings::{Setting, keys};
 pub use shares::{

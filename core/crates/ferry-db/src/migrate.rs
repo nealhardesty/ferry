@@ -30,12 +30,20 @@ pub(crate) struct Migration {
 }
 
 /// Every migration, oldest first.
-pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "initial",
-    sql: include_str!("migrations/0001_initial.sql"),
-    rebuilds_tables: false,
-}];
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "initial",
+        sql: include_str!("migrations/0001_initial.sql"),
+        rebuilds_tables: false,
+    },
+    Migration {
+        version: 2,
+        name: "sub_locations_and_run_pairs",
+        sql: include_str!("migrations/0002_sub_locations_and_run_pairs.sql"),
+        rebuilds_tables: false,
+    },
+];
 
 /// The schema number this build creates and understands.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
@@ -98,7 +106,10 @@ pub(crate) fn run(
     };
 
     for m in migrations.iter().filter(|m| m.version > before) {
-        if m.version > 1
+        // A file that held no schema has nothing to save, however many
+        // migrations it takes to bring it up to date.
+        if before > 0
+            && m.version > 1
             && let Some(path) = db_path
         {
             let copy = backup_path(path, m.version);

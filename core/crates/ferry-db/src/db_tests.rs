@@ -29,6 +29,7 @@ const TABLES: &[&str] = &[
     "repo",
     "run",
     "run_item",
+    "run_pair",
     "server_log",
     "setting",
     "share",
@@ -248,7 +249,7 @@ fn migrations_run_forward_one_by_one_with_a_copy_before_each() {
             .unwrap()
             .to_str()
             .unwrap()
-            .ends_with(".db.before-v2")
+            .ends_with(&format!(".db.before-v{}", SCHEMA_VERSION + 1))
     );
 
     // The data came through both migrations, foreign keys are back on, and
@@ -726,4 +727,114 @@ fn sqlite_numbers_foreign_key_refusals_as_error_rs_expects() {
         787,
         "missing parent: SQLITE_CONSTRAINT_FOREIGNKEY"
     );
+}
+
+/// A file as schema 1 left it: made with the first migration alone, and
+/// holding one of everything migration 2 touches.
+fn a_schema_1_file(path: &Path) -> (crate::SyncId, crate::PairId, crate::RunId) {
+    let db = Db::open_migrating(path, OpenOptions::default(), &MIGRATIONS[..1]).unwrap();
+    assert_eq!(db.open_report().schema_now, 1);
+    // The typed queries of this build read columns schema 1 lacks, so the
+    // rows are written as schema 1's own build wrote them: in SQL.
+    db.write(|tx| {
+        tx.execute_batch(
+            "INSERT INTO location (id, kind, name, root_path, created_at, updated_at) VALUES \
+               (1, 'device', 'Hub', '/hub', 1, 1), (2, 'device', 'Target', '/target', 1, 1); \
+             INSERT INTO sync (id, name, hub_location_id, mode, conflict_rule, created_at, updated_at) \
+               VALUES (1, 'Photos', 1, 'two_way', 'keep_both', 1, 1); \
+             INSERT INTO sync_pair (id, sync_id, target_location_id, created_at) VALUES (1, 1, 2, 1); \
+             INSERT INTO run (id, sync_id, trigger, started_at, ended_at, result) \
+               VALUES (1, 1, 'manual', 5, 6, 'done'); \
+             INSERT INTO snapshot_entry (pair_id, path, kind, synced_at) VALUES (1, 'kept.txt', 'file', 4);",
+        )?;
+        Ok(())
+    })
+    .unwrap();
+    (crate::SyncId(1), crate::PairId(1), crate::RunId(1))
+}
+
+#[test]
+fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
+    let dir = TempDir::new("schema-1");
+    let path = dir.path().join("ferry.db");
+    let (sync, pair, run) = a_schema_1_file(&path);
+    assert!(!columns(&path, "location").contains("hidden"));
+
+    let db = Db::open(&path).unwrap();
+    let report = db.open_report().clone();
+    assert_eq!(
+        (report.schema_before, report.schema_now),
+        (1, SCHEMA_VERSION)
+    );
+    assert_eq!(report.backups, [migrate::backup_path(&path, 2)]);
+    assert!(db.integrity_check().unwrap().is_ok());
+
+    // What was there reads as it did, and the new facts have their
+    // defaults: nothing is hidden, nothing has a parent.
+    let locations = db.locations().unwrap();
+    assert_eq!(locations.len(), 2);
+    assert!(
+        locations
+            .iter()
+            .all(|l| !l.hidden && l.parent_location_id.is_none() && l.parent_path.is_none())
+    );
+    assert_eq!(db.sync(sync).unwrap().name, "Photos");
+    assert_eq!(db.load_snapshot(pair).unwrap().len(), 1);
+    // A run from before has no per-target rows, and says so by being empty.
+    assert_eq!(db.run(run).unwrap().result, Some(crate::RunResult::Done));
+    assert!(db.run_pairs(run).unwrap().is_empty());
+
+    // And the new schema works on the old rows.
+    let hub = locations.iter().find(|l| l.name == "Hub").unwrap();
+    let sub = db
+        .create_sub_location(
+            hub.id,
+            "Notes",
+            &crate::LocationSpec::device("Notes", "/hub/Notes"),
+            9,
+        )
+        .unwrap();
+    assert!(sub.hidden);
+    db.record_run_pair(&crate::RunPair {
+        run_id: run,
+        pair_id: pair,
+        position: 0,
+        result: crate::RunResult::Done,
+        detail: None,
+        guards: serde_json::json!([]),
+        summary: None,
+        done: 1,
+        failed: 0,
+        skipped: 0,
+        conflicts: 0,
+        open_conflicts: 0,
+        issues: 0,
+    })
+    .unwrap();
+    assert_eq!(db.run_pairs(run).unwrap().len(), 1);
+    drop(db);
+
+    // The copy taken before the migration is still schema 1, whole.
+    let copy = Connection::open(migrate::backup_path(&path, 2)).unwrap();
+    assert_eq!(
+        copy.query_row("PRAGMA user_version", [], |r| r.get::<_, u32>(0))
+            .unwrap(),
+        1
+    );
+    assert!(!columns(&migrate::backup_path(&path, 2), "location").contains("hidden"));
+}
+
+#[test]
+fn a_file_newer_than_schema_2_is_refused_untouched() {
+    let dir = TempDir::new("schema-3");
+    let path = dir.path().join("ferry.db");
+    drop(Db::open(&path).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+        .unwrap();
+    assert!(matches!(
+        Db::open(&path),
+        Err(Error::SchemaTooNew { found, supported }) if found == SCHEMA_VERSION + 1 && supported == SCHEMA_VERSION
+    ));
 }

@@ -51,8 +51,8 @@ use crate::error::{Error, Result};
 use crate::snapshot::{SnapshotChange, SnapshotEntry};
 use crate::trash::NewTrashEntry;
 use crate::types::{
-    Cols, ConflictId, Page, PageRequest, PairId, RunId, RunItemId, Side, SyncId, UnixMillis, int,
-    text_enum,
+    AsJson, Cols, ConflictId, Page, PageRequest, PairId, RunId, RunItemId, Side, SyncId,
+    UnixMillis, int, text_enum,
 };
 
 /// The error code of a run, or an item, that was cut short by the app
@@ -1059,6 +1059,119 @@ impl Db {
 
 /// A switch that makes [`Db::complete_item`] stop between marking the item
 /// done and writing the snapshot, to prove the two cannot come apart.
+/// How a run went for one target (SPEC §6.11): the run's result is one
+/// word for all of them, and this is each one's own.
+///
+/// `guards` and `summary` are JSON the engine owns: the guards that
+/// stopped the pair, with their numbers, and the numbers of its plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunPair {
+    /// The run.
+    pub run_id: RunId,
+    /// The pair.
+    pub pair_id: PairId,
+    /// Its place among the sync's targets in that run.
+    pub position: i64,
+    /// How it ended for this pair.
+    pub result: RunResult,
+    /// The unmet condition, or the guards, as codes.
+    pub detail: Option<String>,
+    /// The guards that stopped it: a JSON array in the engine's form.
+    /// Empty when none did.
+    pub guards: serde_json::Value,
+    /// The numbers of its plan, in the engine's form. `None` when the
+    /// pair never got as far as a plan.
+    pub summary: Option<serde_json::Value>,
+    /// Items done.
+    pub done: u64,
+    /// Items that failed.
+    pub failed: u64,
+    /// Items skipped.
+    pub skipped: u64,
+    /// Conflicts raised or met again.
+    pub conflicts: u64,
+    /// Conflicts left open for the user.
+    pub open_conflicts: u64,
+    /// Files the sync cannot handle (SPEC §6.5).
+    pub issues: u64,
+}
+
+const RUN_PAIR_COLS: &str = "run_id, pair_id, position, result, detail, guards, summary, done, failed, skipped, \
+     conflicts, open_conflicts, issues";
+
+fn run_pair_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunPair> {
+    let mut c = Cols::new(row);
+    Ok(RunPair {
+        run_id: c.get()?,
+        pair_id: c.get()?,
+        position: c.get()?,
+        result: c.get()?,
+        detail: c.get()?,
+        guards: c.json()?,
+        summary: c.opt_json()?,
+        done: c.get()?,
+        failed: c.get()?,
+        skipped: c.get()?,
+        conflicts: c.get()?,
+        open_conflicts: c.get()?,
+        issues: c.get()?,
+    })
+}
+
+/// A run, target by target.
+impl Db {
+    /// Records how a run went for one pair. Recording the same pair of
+    /// the same run again replaces what was recorded.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InUse`] if there is no such run or pair.
+    pub fn record_run_pair(&self, outcome: &RunPair) -> Result<()> {
+        self.write(|tx| {
+            tx.prepare_cached(&format!(
+                "INSERT OR REPLACE INTO run_pair ({RUN_PAIR_COLS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, \
+                 ?11, ?12, ?13)"
+            ))?
+            .execute(params![
+                outcome.run_id,
+                outcome.pair_id,
+                outcome.position,
+                outcome.result,
+                outcome.detail,
+                AsJson(&outcome.guards),
+                outcome.summary.as_ref().map(AsJson),
+                outcome.done,
+                outcome.failed,
+                outcome.skipped,
+                outcome.conflicts,
+                outcome.open_conflicts,
+                outcome.issues,
+            ])
+            .map_err(|e| Error::from(e).on("run_pair"))?;
+            Ok(())
+        })
+    }
+
+    /// How a run went for each of its targets, in the order they ran.
+    /// Empty for a run made before this was recorded (schema 1), and for
+    /// one still open.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn run_pairs(&self, run: RunId) -> Result<Vec<RunPair>> {
+        self.read(|c| {
+            let rows = c
+                .prepare_cached(&format!(
+                    "SELECT {RUN_PAIR_COLS} FROM run_pair WHERE run_id = ?1 ORDER BY position, pair_id"
+                ))?
+                .query_map([run], run_pair_row)?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(rows)
+        })
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod failpoint {
     use std::cell::Cell;
@@ -1097,6 +1210,78 @@ pub(crate) mod tests {
     use crate::exclusions::{NewExclusion, NewIssue};
     use crate::syncs::tests::{entry, fixture};
     use crate::types::{EntryKind, SideState};
+
+    #[test]
+    fn a_run_is_remembered_target_by_target() {
+        let db = Db::open_in_memory().unwrap();
+        let (sync, first) = fixture(&db);
+        let other = db
+            .create_location(
+                &crate::locations::LocationSpec::device("Other", "/other"),
+                1,
+            )
+            .unwrap();
+        let second = db.add_pair(sync.id, other.id, 2).unwrap();
+        let run = db.start_run(sync.id, RunTrigger::Manual, 10).unwrap();
+        assert!(db.run_pairs(run.id).unwrap().is_empty());
+
+        let mut waited = RunPair {
+            run_id: run.id,
+            pair_id: second.id,
+            position: 1,
+            result: RunResult::Waiting,
+            detail: Some("locked".into()),
+            guards: serde_json::json!([]),
+            summary: None,
+            done: 0,
+            failed: 0,
+            skipped: 0,
+            conflicts: 0,
+            open_conflicts: 0,
+            issues: 0,
+        };
+        let stopped = RunPair {
+            pair_id: first.id,
+            position: 0,
+            result: RunResult::StoppedByGuard,
+            detail: Some("too_many_deletes".into()),
+            guards: serde_json::json!([{ "too_many_deletes": { "side": "target", "removes": 40, "files": 50, "percent": 25 } }]),
+            summary: Some(serde_json::json!({ "removes_on_target": 40 })),
+            issues: 2,
+            ..waited.clone()
+        };
+        db.record_run_pair(&waited).unwrap();
+        db.record_run_pair(&stopped).unwrap();
+        assert_eq!(
+            db.run_pairs(run.id).unwrap(),
+            [stopped.clone(), waited.clone()]
+        );
+
+        // Recording the same pair again replaces its row.
+        waited.result = RunResult::Done;
+        waited.detail = None;
+        waited.done = 7;
+        db.record_run_pair(&waited).unwrap();
+        assert_eq!(db.run_pairs(run.id).unwrap(), [stopped, waited.clone()]);
+
+        // A run or a pair that does not exist is refused, not invented.
+        let stray = RunPair {
+            run_id: RunId(999),
+            ..waited.clone()
+        };
+        assert!(matches!(
+            db.record_run_pair(&stray),
+            Err(Error::InUse("run_pair"))
+        ));
+
+        // The rows go with the pair, and with the run.
+        db.remove_pair(second.id, 15).unwrap();
+        assert_eq!(db.run_pairs(run.id).unwrap().len(), 1);
+        db.finish_run(run.id, RunResult::StoppedByGuard, None, None, 20)
+            .unwrap();
+        db.clear_history(sync.id, 30).unwrap();
+        assert!(db.run_pairs(run.id).unwrap().is_empty());
+    }
 
     /// Gives a sync one of everything it can own, through the public API.
     pub(crate) fn populate(db: &Db, sync: SyncId, pair: PairId) {
