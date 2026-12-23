@@ -1,0 +1,121 @@
+import FerryCore
+import Foundation
+
+/// The setup calls, forwarded to the generated `Core`.
+extension LiveCore {
+    // MARK: Connections
+
+    func backends() async throws -> [BackendInfo] {
+        try running().backends()
+    }
+
+    func connections() async throws -> [ConnectionRecord] {
+        try await running().connections()
+    }
+
+    func addConnection(draft: ConnectionDraft) async throws -> ConnectionRecord {
+        try await running().addConnection(draft: draft)
+    }
+
+    func updateConnection(id: Int64, draft: ConnectionDraft) async throws -> ConnectionRecord {
+        try await running().updateConnection(id: id, draft: draft)
+    }
+
+    func removeConnection(id: Int64) async throws {
+        try await running().removeConnection(id: id)
+    }
+
+    func testConnection(id: Int64) async throws -> any ConnectionTestRunProtocol {
+        try await running().testConnection(id: id)
+    }
+
+    func testConnectionDraft(draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol {
+        try running().testConnectionDraft(draft: draft)
+    }
+
+    func connectionShares(id: Int64) async throws -> [ShareInfo] {
+        try await running().connectionShares(id: id)
+    }
+
+    func accounts() async throws -> [AccountRecord] {
+        try await running().accounts()
+    }
+
+    // MARK: Locations
+
+    func locations() async throws -> [LocationRecord] {
+        try await running().locations()
+    }
+
+    func addLocation(draft: LocationDraft) async throws -> LocationRecord {
+        try await running().addLocation(draft: draft)
+    }
+
+    func renameLocation(id: Int64, name: String) async throws -> LocationRecord {
+        try await running().renameLocation(id: id, name: name)
+    }
+
+    func locationUse(id: Int64) async throws -> LocationUse {
+        try await running().locationUse(id: id)
+    }
+
+    func removeLocation(id: Int64) async throws {
+        try await running().removeLocation(id: id)
+    }
+
+    func locationUsage(id: Int64) async throws -> StorageUsage {
+        try await running().locationUsage(id: id)
+    }
+
+    func folders() async throws -> CoreConfig {
+        try running().config()
+    }
+
+    // MARK: Settings
+
+    func settings() async throws -> [SettingRecord] {
+        try await running().settings()
+    }
+
+    func setSetting(key: String, json: String) async throws {
+        try await running().setSettingJson(key: key, valueJson: json)
+    }
+
+    func resetSetting(key: String) async throws {
+        try await running().resetSetting(key: key)
+    }
+
+    // MARK: App lock
+
+    func reportAppLock(locked: Bool) async throws {
+        try running().reportAppLock(locked: locked)
+    }
+
+    // MARK: Diagnostics
+
+    func databaseReport(fullCheck: Bool) async throws -> DatabaseReport {
+        try await running().databaseReport(fullCheck: fullCheck)
+    }
+
+    func startReport() async throws -> StartReport {
+        try running().startReport()
+    }
+
+    // MARK: Seams: not exported by the core yet (ARCHITECTURE §9.7)
+
+    func signInToGoogle(clientId: String) async throws -> AccountRecord {
+        throw NotBuilt.error("drive.sign-in")
+    }
+
+    func exportLog() async throws -> URL {
+        throw NotBuilt.error("log.export")
+    }
+
+    func exportConfiguration(passphrase: String?) async throws -> URL {
+        throw NotBuilt.error("configuration.export")
+    }
+
+    func setAppPin(_ pin: String?) async throws {
+        throw NotBuilt.error("app-lock.pin")
+    }
+}

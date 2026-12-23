@@ -12,14 +12,18 @@ final class PreviewCore: CoreClient {
     let build: BuildInfo
     let startError: FerryError?
     let report: SelfTestReport
+    /// Connections, locations, vaults and settings (`PreviewCore+Setup.swift`).
+    let setup: PreviewSetup
     private let hub = EventHub()
 
     init(
         build: BuildInfo = BuildInfo(version: "0.2.0-beta.1", build: "412", commit: "a1b2c3d"),
         startError: FerryError? = nil,
-        report: SelfTestReport? = nil
+        report: SelfTestReport? = nil,
+        setup: PreviewSetup = PreviewSetup()
     ) {
         self.build = build
+        self.setup = setup
         self.startError = startError
         self.report =
             report
@@ -64,43 +68,6 @@ final class PreviewCore: CoreClient {
     func memoryFootprint() -> UInt64? {
         24 * 1024 * 1024
     }
-
-    // MARK: Locations and vaults
-
-    let vaultNotices: [VaultNotice] = [
-        VaultNotice(
-            code: "vault.unaudited", level: .caution, title: "Unaudited: keep a second copy",
-            text: "Ferry's vault code has not been independently audited. Keep a second copy "
-                + "of anything in a vault that Ferry creates or writes to."),
-        VaultNotice(
-            code: "vault.format.shape-visible", level: .information,
-            title: "Sizes and structure are visible",
-            text: "File sizes and the shape of the folder tree can be read from the encrypted "
-                + "vault. Names and contents cannot."),
-    ]
-
-    func locations() async throws -> [LocationRecord] {
-        [
-            PreviewData.location(id: 1, name: "On My iPhone", kind: .device, path: "/Documents"),
-            PreviewData.location(id: 2, name: "NAS", kind: .remote, path: "home/files", connection: 1),
-            PreviewData.location(id: 3, name: "Papers", kind: .vault, path: "", vault: 1),
-        ]
-    }
-
-    func vaults() async throws -> [VaultStatus] {
-        [PreviewData.vault(id: 1, name: "Papers", storage: 2, inside: 3, unlocked: false)]
-    }
-
-    func createVault(request: VaultCreateRequest) async throws -> VaultStatus {
-        PreviewData.vault(
-            id: 2, name: request.name, storage: request.locationId, inside: 4, unlocked: true)
-    }
-
-    func unlockVault(id: Int64, password: String?) async throws -> VaultStatus {
-        PreviewData.vault(id: id, name: "Papers", storage: 2, inside: 3, unlocked: true)
-    }
-
-    func lockVault(id: Int64) async throws -> Bool { true }
 
     // MARK: Browse
 

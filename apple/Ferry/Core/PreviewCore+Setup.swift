@@ -1,0 +1,415 @@
+import FerryCore
+import Foundation
+
+/// The setup calls, answered from `PreviewSetup`. Each change is announced
+/// with the event the core would send, so a screen that follows events
+/// behaves in a preview as it does in the app.
+extension PreviewCore {
+    // MARK: Connections
+
+    func backends() async throws -> [BackendInfo] {
+        [
+            BackendInfo(kind: .smb, built: true),
+            BackendInfo(kind: .s3, built: true),
+            BackendInfo(kind: .webDav, built: true),
+            BackendInfo(kind: .googleDrive, built: false),
+        ]
+    }
+
+    func connections() async throws -> [ConnectionRecord] {
+        setup.read { $0.connections.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    }
+
+    func addConnection(draft: ConnectionDraft) async throws -> ConnectionRecord {
+        try Self.check(draft)
+        let record = setup.change { state -> ConnectionRecord in
+            state.nextId += 1
+            let record = PreviewSetup.connection(
+                id: state.nextId, name: draft.name, settings: draft.settings,
+                hasSecret: !(draft.secret ?? "").isEmpty)
+            state.connections.append(record)
+            state.secrets[record.id] = draft.secret
+            return record
+        }
+        send(.definitionsChanged(what: .connections))
+        return record
+    }
+
+    func updateConnection(id: Int64, draft: ConnectionDraft) async throws -> ConnectionRecord {
+        try Self.check(draft)
+        let record = try setup.change { state -> ConnectionRecord in
+            guard let index = state.connections.firstIndex(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "connection.not-found")
+            }
+            let old = state.connections[index]
+            guard old.kind == draft.settings.kind else {
+                throw PreviewSetup.error(.unsupported, "connection.kind.fixed")
+            }
+            if let secret = draft.secret { state.secrets[id] = secret.isEmpty ? nil : secret }
+            let record = PreviewSetup.connection(
+                id: id, name: draft.name, settings: draft.settings,
+                hasSecret: state.secrets[id] != nil)
+            state.connections[index] = record
+            return record
+        }
+        send(.definitionsChanged(what: .connections))
+        return record
+    }
+
+    func removeConnection(id: Int64) async throws {
+        try setup.change { state in
+            guard !state.locations.contains(where: { $0.connectionId == id }) else {
+                throw PreviewSetup.error(
+                    .conflict, "connection.in-use", message: "a location is still on this connection")
+            }
+            state.connections.removeAll { $0.id == id }
+            state.secrets[id] = nil
+        }
+        send(.definitionsChanged(what: .connections))
+    }
+
+    func testConnection(id: Int64) async throws -> any ConnectionTestRunProtocol {
+        let (record, secret) = try setup.read { state -> (ConnectionRecord, String?) in
+            guard let record = state.connections.first(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "connection.not-found")
+            }
+            return (record, state.secrets[id])
+        }
+        let report = Self.examine(
+            ConnectionDraft(name: record.name, settings: record.settings, secret: secret, accountId: nil))
+        setup.change { state in
+            guard let index = state.connections.firstIndex(where: { $0.id == id }) else { return }
+            state.connections[index] = PreviewSetup.connection(
+                id: id, name: record.name, settings: record.settings, state: report.state,
+                code: report.failure?.detail().code,
+                lastSuccess: report.ok ? PreviewData.now : record.lastSuccessMs, hasSecret: record.hasSecret)
+        }
+        if report.state != record.state {
+            send(.connectionStateChanged(connectionId: id, state: report.state))
+        }
+        return PreviewConnectionTestRun(report: report, delay: setup.delay)
+    }
+
+    func testConnectionDraft(draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol {
+        PreviewConnectionTestRun(report: Self.examine(draft), delay: setup.delay)
+    }
+
+    func connectionShares(id: Int64) async throws -> [ShareInfo] {
+        let kind = setup.read { state in state.connections.first { $0.id == id }?.kind }
+        guard kind == .smb else {
+            throw PreviewSetup.error(.unsupported, "connection.shares.unsupported")
+        }
+        await setup.pause()
+        return Self.sampleShares
+    }
+
+    func accounts() async throws -> [AccountRecord] { [] }
+
+    // MARK: Locations
+
+    func locations() async throws -> [LocationRecord] {
+        setup.read { $0.locations.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } }
+    }
+
+    func addLocation(draft: LocationDraft) async throws -> LocationRecord {
+        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw PreviewSetup.error(.unsupported, "location.name.empty") }
+        let record = try setup.change { state -> LocationRecord in
+            if let connection = draft.connectionId,
+                !state.connections.contains(where: { $0.id == connection })
+            {
+                throw PreviewSetup.error(.notFound, "connection.not-found")
+            }
+            state.nextId += 1
+            let record = LocationRecord(
+                id: state.nextId, name: name, kind: draft.connectionId == nil ? .device : .remote,
+                connectionId: draft.connectionId, path: draft.path, vaultId: nil,
+                hasBookmark: draft.bookmark != nil, abilities: nil, probedMs: PreviewData.now,
+                createdMs: PreviewData.now, updatedMs: PreviewData.now)
+            state.locations.append(record)
+            return record
+        }
+        send(.definitionsChanged(what: .locations))
+        return record
+    }
+
+    func renameLocation(id: Int64, name: String) async throws -> LocationRecord {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw PreviewSetup.error(.unsupported, "location.name.empty") }
+        let record = try setup.change { state -> LocationRecord in
+            guard let index = state.locations.firstIndex(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "location.not-found")
+            }
+            let old = state.locations[index]
+            let record = LocationRecord(
+                id: old.id, name: name, kind: old.kind, connectionId: old.connectionId, path: old.path,
+                vaultId: old.vaultId, hasBookmark: old.hasBookmark, abilities: old.abilities,
+                probedMs: old.probedMs, createdMs: old.createdMs, updatedMs: PreviewData.now)
+            state.locations[index] = record
+            return record
+        }
+        send(.definitionsChanged(what: .locations))
+        return record
+    }
+
+    func locationUse(id: Int64) async throws -> LocationUse {
+        try setup.read { state in
+            guard state.locations.contains(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "location.not-found")
+            }
+            let vaults = UInt64(state.vaults.filter { $0.record.storageLocationId == id }.count)
+            return LocationUse(
+                syncsAsHub: 0, syncTargets: 0, vaults: vaults, shares: 0, repos: 0,
+                favourites: id == 2 ? 2 : 0, removable: vaults == 0)
+        }
+    }
+
+    func removeLocation(id: Int64) async throws {
+        try setup.change { state in
+            guard let location = state.locations.first(where: { $0.id == id }) else {
+                throw PreviewSetup.error(.notFound, "location.not-found")
+            }
+            if location.kind == .vault {
+                throw PreviewSetup.error(.conflict, "location.is-vault")
+            }
+            if state.vaults.contains(where: { $0.record.storageLocationId == id }) {
+                throw PreviewSetup.error(.conflict, "location.in-use")
+            }
+            state.locations.removeAll { $0.id == id }
+        }
+        send(.definitionsChanged(what: .locations))
+    }
+
+    func locationUsage(id: Int64) async throws -> StorageUsage {
+        let kind = setup.read { state in state.locations.first { $0.id == id }?.kind }
+        switch kind {
+        case .device:
+            return StorageUsage(used: 41_200_000_000, available: 86_800_000_000, total: 128_000_000_000)
+        case .remote where id == 2 || id == 6:
+            return StorageUsage(used: 2_910_000_000_000, available: 1_090_000_000_000, total: 4_000_000_000_000)
+        case nil:
+            throw PreviewSetup.error(.notFound, "location.not-found")
+        default:
+            throw PreviewSetup.error(.unsupported, "store.unsupported.missing_ability")
+        }
+    }
+
+    func folders() async throws -> CoreConfig {
+        let home = (setup.documents as NSString).deletingLastPathComponent
+        return CoreConfig(
+            documentsDir: setup.documents, supportDir: home + "/Library/Application Support",
+            cachesDir: home + "/Library/Caches", tempDir: home + "/tmp")
+    }
+
+    // MARK: Settings
+
+    func settings() async throws -> [SettingRecord] {
+        setup.read { state in
+            PreviewSetup.defaults.map { entry in
+                let value = state.settings[entry.key]
+                return SettingRecord(
+                    key: entry.key, valueJson: value ?? entry.json, defaultJson: entry.json,
+                    changed: value != nil)
+            }
+        }
+    }
+
+    func setSetting(key: String, json: String) async throws {
+        guard key.hasPrefix("app.") || PreviewSetup.defaults.contains(where: { $0.key == key }) else {
+            throw PreviewSetup.error(.notFound, "settings.key.unknown")
+        }
+        guard (try? JSONSerialization.jsonObject(with: Data(json.utf8), options: .fragmentsAllowed)) != nil
+        else { throw PreviewSetup.error(.unsupported, "settings.value.json") }
+        setup.change { $0.settings[key] = json }
+        send(.settingChanged(key: key))
+    }
+
+    func resetSetting(key: String) async throws {
+        setup.change { $0.settings[key] = nil }
+        send(.settingChanged(key: key))
+    }
+
+    // MARK: App lock
+
+    func reportAppLock(locked: Bool) async throws {
+        let lockedVaults = setup.change { state -> [Int64] in
+            state.appLocked = locked
+            guard locked else { return [] }
+            var ids: [Int64] = []
+            for index in state.vaults.indices where state.vaults[index].unlocked {
+                state.vaults[index].unlocked = false
+                ids.append(state.vaults[index].record.id)
+            }
+            return ids
+        }
+        send(.appLockChanged(locked: locked))
+        for id in lockedVaults { send(.vaultLocked(vaultId: id, reason: .appLock)) }
+    }
+
+    // MARK: Diagnostics
+
+    func databaseReport(fullCheck: Bool) async throws -> DatabaseReport {
+        await setup.pause()
+        return DatabaseReport(
+            path: "/var/mobile/…/Application Support/ferry.sqlite", schemaVersion: 7,
+            sqliteVersion: "3.50.2", journalMode: "wal", fileBytes: 1_650_688, walBytes: 82_432,
+            reclaimableBytes: 12_288,
+            tables: [
+                TableRows(name: "connection", rows: 3), TableRows(name: "listing_cache", rows: 4_211),
+                TableRows(name: "location", rows: 7), TableRows(name: "setting", rows: 4),
+                TableRows(name: "transfer", rows: 18), TableRows(name: "vault", rows: 2),
+            ],
+            problems: [], sound: true, fullCheck: fullCheck)
+    }
+
+    func startReport() async throws -> StartReport {
+        StartReport(
+            databaseCreated: false, schemaBefore: 7, schemaNow: 7, migrationBackups: [],
+            interruptedRuns: 0, interruptedTransfers: 1, prunedRows: 36)
+    }
+
+    // MARK: Seams. In a preview they work, so the screens can be seen.
+
+    func signInToGoogle(clientId: String) async throws -> AccountRecord {
+        throw NotBuilt.error("drive.sign-in")
+    }
+
+    func exportLog() async throws -> URL {
+        throw NotBuilt.error("log.export")
+    }
+
+    func exportConfiguration(passphrase: String?) async throws -> URL {
+        throw NotBuilt.error("configuration.export")
+    }
+
+    func setAppPin(_ pin: String?) async throws {
+        throw NotBuilt.error("app-lock.pin")
+    }
+
+    // MARK: What a test finds
+
+    static let sampleShares = [
+        ShareInfo(name: "home", comment: "Home folders"),
+        ShareInfo(name: "media", comment: "Films and music"),
+        ShareInfo(name: "backups", comment: ""),
+    ]
+
+    private static func check(_ draft: ConnectionDraft) throws {
+        if draft.name.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw PreviewSetup.error(.unsupported, "connection.name.empty")
+        }
+        switch draft.settings {
+        case .smb(let smb) where smb.host.isEmpty:
+            throw PreviewSetup.error(.unsupported, "connection.smb.host.empty")
+        case .s3(let s3) where s3.bucket.isEmpty:
+            throw PreviewSetup.error(.unsupported, "connection.s3.bucket.empty")
+        case .webDav(let dav) where dav.url.isEmpty:
+            throw PreviewSetup.error(.unsupported, "connection.webdav.url.empty")
+        default:
+            break
+        }
+    }
+
+    /// The report the sample servers give: reachable unless the host is
+    /// `PreviewSetup.offlineHost`, signed in unless the password is
+    /// `PreviewSetup.refusedPassword`.
+    static func examine(_ draft: ConnectionDraft) -> ConnectionReport {
+        func line(_ label: String, _ value: String, _ ok: Bool = true) -> ReportLine {
+            ReportLine(label: label, value: value, ok: ok)
+        }
+        func failed(_ target: String, _ lines: [ReportLine], _ error: FerryError, _ words: String)
+            -> ConnectionReport
+        {
+            ConnectionReport(
+                ok: false, state: error.kind() == .auth ? .needsSignIn : .unreachable,
+                summary: "Could not use \(target): \(words).",
+                lines: lines + [line("Result", words, false)], shares: [], failure: error, millis: 412)
+        }
+        let refused = draft.secret == PreviewSetup.refusedPassword
+
+        switch draft.settings {
+        case .smb(let smb):
+            let target = smb.host
+            var lines = [line("Backend", "Smb")]
+            if smb.host == PreviewSetup.offlineHost {
+                return failed(
+                    target, lines,
+                    PreviewSetup.error(.unreachable, "store.unreachable", message: "connection timed out"),
+                    "the server did not answer")
+            }
+            lines.append(line("Address", "\(smb.host):\(smb.port), the home address"))
+            if smb.signIn == .account, refused || (draft.secret ?? "").isEmpty {
+                return failed(
+                    target, lines,
+                    PreviewSetup.error(.auth, "store.auth", message: "STATUS_LOGON_FAILURE"),
+                    "the server refused the name or the password")
+            }
+            let who = smb.signIn == .account ? (smb.user ?? "") : "guest"
+            lines.append(line("Sign-in", "as \(who), signed and encrypted, SMB 3.1.1"))
+            if smb.share.isEmpty {
+                lines.append(line("Shares", "\(sampleShares.count) offered"))
+                return ConnectionReport(
+                    ok: true, state: .ok,
+                    summary: "Connected to \(target): \(sampleShares.count) shares. Choose one to finish.",
+                    lines: lines, shares: sampleShares, failure: nil, millis: 238)
+            }
+            lines.append(line("Listing", "12 entries at the top"))
+            return ConnectionReport(
+                ok: true, state: .ok, summary: "Connected to \(target): 12 entries at the top.",
+                lines: lines, shares: [], failure: nil, millis: 301)
+
+        case .s3(let s3):
+            let target = s3.bucket
+            let lines = [line("Backend", "S3"), line("Endpoint", s3.endpoint ?? "Amazon S3")]
+            if (s3.endpoint ?? "").contains(PreviewSetup.offlineHost) {
+                return failed(
+                    target, lines, PreviewSetup.error(.unreachable, "store.unreachable"),
+                    "the server did not answer")
+            }
+            if refused || (draft.secret ?? "").isEmpty {
+                return failed(
+                    target, lines,
+                    PreviewSetup.error(.auth, "store.auth", message: "SignatureDoesNotMatch"),
+                    "the service refused the key")
+            }
+            return ConnectionReport(
+                ok: true, state: .ok, summary: "Connected to \(target): 3 entries at the top.",
+                lines: lines + [line("Sign-in", "key accepted"), line("Listing", "3 entries at the top")],
+                shares: [], failure: nil, millis: 520)
+
+        case .webDav(let dav):
+            let target = URL(string: dav.url)?.host() ?? dav.url
+            let lines = [line("Backend", "WebDav")]
+            if target == PreviewSetup.offlineHost {
+                return failed(
+                    target, lines, PreviewSetup.error(.unreachable, "store.unreachable"),
+                    "the server did not answer")
+            }
+            if target == PreviewSetup.selfSignedHost,
+                dav.pinnedCertificate?.lowercased() != PreviewSetup.selfSignedFingerprint
+            {
+                return failed(
+                    target, lines,
+                    PreviewSetup.error(
+                        .permission, "store.permission",
+                        message: "the server's certificate is not trusted (UnknownIssuer)"),
+                    "the server's certificate is not trusted")
+            }
+            if dav.user != nil, refused {
+                return failed(
+                    target, lines, PreviewSetup.error(.auth, "store.auth", message: "401 Unauthorized"),
+                    "the server refused the name or the password")
+            }
+            return ConnectionReport(
+                ok: true, state: .ok, summary: "Connected to \(target): 8 entries at the top.",
+                lines: lines + [line("Sign-in", "Digest"), line("Listing", "8 entries at the top")],
+                shares: [], failure: nil, millis: 344)
+
+        case .googleDrive:
+            return failed(
+                "Google Drive", [line("Backend", "GoogleDrive")],
+                PreviewSetup.error(.unsupported, "store.backend.not-built"),
+                "this build cannot open Google Drive")
+        }
+    }
+}

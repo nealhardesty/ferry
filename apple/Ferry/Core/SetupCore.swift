@@ -1,0 +1,108 @@
+import FerryCore
+import Foundation
+
+/// What Connections, Locations, Settings, Diagnostics and the app lock ask
+/// of the core (ARCHITECTURE §9.2: "Connections", "Locations", "Settings",
+/// "Diagnostics", and the app-lock half of "Lifecycle").
+///
+/// Its own protocol, composed into `CoreClient`, so that the two halves of
+/// the app each add calls without editing the same lines.
+/// `LiveCore+Setup.swift` forwards to the generated `Core`;
+/// `PreviewCore+Setup.swift` answers from `PreviewSetup`, a small world of
+/// connections, locations, vaults and settings held in memory.
+///
+/// The group at the end are **seams**: the core does not export them yet
+/// (ARCHITECTURE §9.7, "Not exported yet"). `LiveCore` answers each with
+/// `Unsupported` and a code under `app.not-built.`, which the screens show
+/// in words ("Google Drive arrives in a later build").
+protocol SetupCore: Sendable {
+    // MARK: Connections (SPEC §8)
+
+    /// Every kind of connection, and whether this build has its backend.
+    func backends() async throws -> [BackendInfo]
+    func connections() async throws -> [ConnectionRecord]
+    /// Saves a connection. Nothing is contacted: test the draft first.
+    func addConnection(draft: ConnectionDraft) async throws -> ConnectionRecord
+    /// A draft without a secret keeps the stored one.
+    func updateConnection(id: Int64, draft: ConnectionDraft) async throws -> ConnectionRecord
+    /// Refused with `connection.in-use` while a location is on it.
+    func removeConnection(id: Int64) async throws
+    /// Tests a saved connection. A server that cannot be reached is not an
+    /// error: it is the report.
+    func testConnection(id: Int64) async throws -> any ConnectionTestRunProtocol
+    /// Tests a connection that has not been saved. An SMB draft with no
+    /// share lists the server's shares and stops there.
+    func testConnectionDraft(draft: ConnectionDraft) async throws -> any ConnectionTestRunProtocol
+    func connectionShares(id: Int64) async throws -> [ShareInfo]
+    func accounts() async throws -> [AccountRecord]
+
+    // MARK: Locations (SPEC §2)
+
+    /// Every location, the insides of vaults included.
+    func locations() async throws -> [LocationRecord]
+    func addLocation(draft: LocationDraft) async throws -> LocationRecord
+    func renameLocation(id: Int64, name: String) async throws -> LocationRecord
+    /// What still depends on a location: the "in use by" guard.
+    func locationUse(id: Int64) async throws -> LocationUse
+    /// Removes a location. No file is touched.
+    func removeLocation(id: Int64) async throws
+    func locationUsage(id: Int64) async throws -> StorageUsage
+    /// The folders the core was started with: where "On My iPhone" is.
+    func folders() async throws -> CoreConfig
+
+    // MARK: Settings (SPEC §18)
+
+    /// Every declared setting with its value and default, as JSON text.
+    func settings() async throws -> [SettingRecord]
+    func setSetting(key: String, json: String) async throws
+    func resetSetting(key: String) async throws
+
+    // MARK: App lock (SPEC §14.3)
+
+    /// Tells the core the app lock was applied or lifted. Applying it locks
+    /// every vault at once (SPEC §10.5).
+    func reportAppLock(locked: Bool) async throws
+
+    // MARK: Diagnostics
+
+    func databaseReport(fullCheck: Bool) async throws -> DatabaseReport
+    /// What starting found: the database made or migrated, and what the
+    /// last process left unfinished.
+    func startReport() async throws -> StartReport
+
+    // MARK: Seams: not exported by the core yet
+
+    /// Signs in to Google with the user's own client ID (D-10) and records
+    /// the account. Not built: ARCHITECTURE §9.7.
+    func signInToGoogle(clientId: String) async throws -> AccountRecord
+    /// Writes the log to a file for the share sheet. Not built.
+    func exportLog() async throws -> URL
+    /// Writes the configuration export (SPEC §13). Not built.
+    func exportConfiguration(passphrase: String?) async throws -> URL
+    /// Sets or clears Ferry's own PIN (SPEC §14.3). Not built: the core is
+    /// to keep the salted hash, and has no call for it yet.
+    func setAppPin(_ pin: String?) async throws
+}
+
+/// A feature the core does not export yet, as the typed error the screens
+/// already know how to show (SPEC §22.4).
+enum NotBuilt {
+    /// The prefix of every such code.
+    static let prefix = "app.not-built."
+
+    static func error(_ feature: String) -> FerryError {
+        .Unsupported(
+            detail: ErrorDetail(
+                code: prefix + feature, retryable: false, path: nil,
+                message: "this build of the core does not export it"))
+    }
+}
+
+extension FerryError {
+    /// Whether this is "the feature is not in this build", as opposed to
+    /// something that went wrong.
+    var isNotBuilt: Bool {
+        let code = detail().code
+        return code.hasPrefix(NotBuilt.prefix) || code == "store.backend.not-built"
+    }
+}
