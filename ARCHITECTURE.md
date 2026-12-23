@@ -992,7 +992,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 
 ### 13.1 The promises as tests
 
-The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is one to three targets around a hub, each store with its own randomly chosen abilities, a sync's settings, and several rounds of edits on every side, all generated from a seed. A failure prints its seed; `make test-scenarios ONLY=<n>` replays that one history, printing every run. The nightly workflow runs `make test-scenarios SEED=<n>` with a fresh seed and opens an issue carrying it when it fails; the same `SEED` and `COUNT` play the same histories.
+The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is one to three targets around a hub, each store with its own randomly chosen abilities, a sync's settings, and several rounds of edits on every side, all generated from a seed. A failure prints its seed; `make test-scenarios ONLY=<n>` replays that one history, printing every run. The nightly workflow runs `make test-scenarios SEED=<n>` with a fresh seed and opens an issue carrying it when it fails; the same `SEED` and `COUNT` play the same histories. A history that once failed is kept, with the cut that broke it, in `ONCE_FAILED` in `scenarios.rs`: every `cargo test` replays each at that cut, and `make test-scenarios` at every cut.
 
 Because planning is pure (§1), most of this runs without touching a disk. The simulated store covers the rest. All of it lives in `core/crates/ferry-engine/tests`:
 
