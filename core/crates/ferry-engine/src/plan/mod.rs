@@ -26,6 +26,7 @@
 mod types;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use ferry_db::{
     ConflictKind, ConflictResolution, ConflictRule, EntryKind as RowKind, Side, SideState,
@@ -134,7 +135,11 @@ enum Node<'a> {
 
 #[derive(Debug, Default)]
 struct SideMap<'a> {
-    nodes: HashMap<String, Node<'a>>,
+    /// Keyed by a shared string: the planner walks every key of both
+    /// sides while it changes itself, and a shared key is a count to
+    /// raise where an owned one was the whole path to copy, for every
+    /// file of both sides (SPEC §23).
+    nodes: HashMap<Arc<str>, Node<'a>>,
     /// How many entries of any kind each folder holds, by the folder's
     /// path as found. Counts what the sync does not cover too, because a
     /// folder holding such a thing is not empty.
@@ -304,11 +309,11 @@ impl<'a> Planner<'a> {
         );
         let mut seen: HashSet<&str> = HashSet::new();
         // The keys borrow from maps that are not touched again.
-        let hub_keys: Vec<String> = self.hub.nodes.keys().cloned().collect();
-        let target_keys: Vec<String> = self.target.nodes.keys().cloned().collect();
+        let hub_keys: Vec<Arc<str>> = self.hub.nodes.keys().cloned().collect();
+        let target_keys: Vec<Arc<str>> = self.target.nodes.keys().cloned().collect();
         for key in hub_keys.iter().chain(target_keys.iter()) {
-            if seen.insert(key.as_str()) {
-                keys.push(key.as_str());
+            if seen.insert(&**key) {
+                keys.push(&**key);
             }
         }
         let snap_keys: Vec<&'a str> = self.snap.keys().copied().collect();
@@ -463,18 +468,18 @@ impl<'a> Planner<'a> {
                 lost.push(key);
                 continue;
             }
-            match map.nodes.get(&key) {
+            match map.nodes.get(key.as_str()) {
                 None => {
                     if is_dir {
                         map.nodes.insert(
-                            key,
+                            Arc::from(key),
                             Node::Folder {
                                 actual: actual.to_owned(),
                             },
                         );
                     } else {
                         map.files += 1;
-                        map.nodes.insert(key, Node::File(entry));
+                        map.nodes.insert(Arc::from(key), Node::File(entry));
                     }
                 }
                 Some(Node::Folder { actual: have }) if is_dir && have == actual => {}
@@ -488,7 +493,7 @@ impl<'a> Planner<'a> {
                         side: Some(side),
                     });
                     if newer {
-                        map.nodes.insert(key, Node::File(entry));
+                        map.nodes.insert(Arc::from(key), Node::File(entry));
                     }
                 }
                 Some(_) => {
@@ -513,7 +518,7 @@ impl<'a> Planner<'a> {
         // A path below the loser of a collision is blocked, unless the
         // winner holds something under the same key.
         for key in lost {
-            if !map.nodes.contains_key(&key) {
+            if !map.nodes.contains_key(key.as_str()) {
                 self.blocked.insert(key);
             }
         }
@@ -537,7 +542,7 @@ impl<'a> Planner<'a> {
             return false;
         }
         map.nodes.insert(
-            parent_key.to_owned(),
+            Arc::from(parent_key),
             Node::Folder {
                 actual: actual_parent.to_owned(),
             },
@@ -583,7 +588,7 @@ impl<'a> Planner<'a> {
         let nodes = &self.side(to).nodes;
         for keep in (1..key_segments.len()).rev() {
             let prefix = key_segments[..keep].join("/");
-            if let Some(Node::Folder { actual }) = nodes.get(&prefix) {
+            if let Some(Node::Folder { actual }) = nodes.get(prefix.as_str()) {
                 let rest = source_segments[keep..].join("/");
                 return RelPath::new(join(actual, &rest)).unwrap_or_else(|_| source.clone());
             }
@@ -735,10 +740,10 @@ impl<'a> Planner<'a> {
             Side::Target => &row.target,
         };
         // New files on X, by identity.
-        let mut new_by_id: HashMap<&str, Vec<(&String, &'a Entry)>> = HashMap::new();
+        let mut new_by_id: HashMap<&str, Vec<(&Arc<str>, &'a Entry)>> = HashMap::new();
         for (key, node) in &self.side(x).nodes {
             if let Node::File(entry) = node {
-                if self.snap.contains_key(key.as_str()) {
+                if self.snap.contains_key(&**key) {
                     continue;
                 }
                 if let Some(id) = &entry.store_id {
@@ -752,7 +757,7 @@ impl<'a> Planner<'a> {
         let mut gone_ids: HashMap<&str, u32> = HashMap::new();
         for row in self.input.snapshot {
             if row.kind == RowKind::File
-                && !self.side(x).nodes.contains_key(&row.path)
+                && !self.side(x).nodes.contains_key(row.path.as_str())
                 && let Some(id) = &record(row, x).store_id
             {
                 *gone_ids.entry(id.as_str()).or_insert(0) += 1;
@@ -780,6 +785,7 @@ impl<'a> Planner<'a> {
             let Some([(new_key, new_entry)]) = new_by_id.get(id).map(Vec::as_slice) else {
                 continue;
             };
+            let new_key: &str = new_key;
             // SPEC §6.4: the same ID, size and modified time.
             let was = record(row, x);
             if new_entry.size != was.size
@@ -795,9 +801,9 @@ impl<'a> Planner<'a> {
             if !unchanged(theirs, record(row, y), row.hash.as_ref()) {
                 continue;
             }
-            if self.side(y).nodes.contains_key(new_key.as_str())
-                || self.handled.contains(new_key.as_str())
-                || taken.contains(new_key.as_str())
+            if self.side(y).nodes.contains_key(new_key)
+                || self.handled.contains(new_key)
+                || taken.contains(new_key)
                 || covered(&self.blocked, new_key, true)
                 || self.file_above(y, new_key)
             {
@@ -812,12 +818,12 @@ impl<'a> Planner<'a> {
             }
             found.push((
                 old_key.to_owned(),
-                (*new_key).clone(),
+                new_key.to_owned(),
                 (*theirs).clone(),
                 (*new_entry).clone(),
                 to,
             ));
-            taken.insert(new_key.as_str());
+            taken.insert(new_key);
         }
         drop(taken);
         drop(new_by_id);
@@ -1094,8 +1100,8 @@ impl<'a> Planner<'a> {
                 return None;
             };
             let copy_key = key_of(&copy_path, self.case_sensitive);
-            if self.hub.nodes.contains_key(&copy_key)
-                || self.target.nodes.contains_key(&copy_key)
+            if self.hub.nodes.contains_key(copy_key.as_str())
+                || self.target.nodes.contains_key(copy_key.as_str())
                 || self.snap.contains_key(copy_key.as_str())
                 || self.claimed.contains(&copy_key)
                 || covered(&self.blocked, &copy_key, true)
