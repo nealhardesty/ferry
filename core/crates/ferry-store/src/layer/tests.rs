@@ -979,3 +979,135 @@ async fn the_full_stack_rides_out_a_flaky_store() {
         "the faults did strike"
     );
 }
+
+// ---------------------------------------------------------------------------
+// A folder of a store as a store (SPEC §6.21).
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+async fn a_subtree_sees_and_touches_only_its_folder() {
+    let sim = SimStore::new();
+    sim.put(&p("outside.txt"), "not yours").unwrap();
+    sim.put(&p("Work/Notes/a.txt"), "alpha").unwrap();
+    sim.put(&p("Work/Notes/deep/b.txt"), "beta").unwrap();
+    sim.put(&p("Work/Notes-other/c.txt"), "a sibling with a longer name")
+        .unwrap();
+    let store = Subtree::new(erased(&sim), p("Work/Notes"));
+    assert_eq!(store.root().as_str(), "Work/Notes");
+
+    // Paths come back as paths inside the folder.
+    let top: Vec<String> = store
+        .list_all(&RelPath::root())
+        .await
+        .unwrap()
+        .iter()
+        .map(|entry| entry.path.as_str().to_owned())
+        .collect();
+    assert_eq!(top, ["a.txt", "deep"]);
+    let all: Vec<String> = store
+        .walk_all(&RelPath::root())
+        .await
+        .unwrap()
+        .iter()
+        .map(|entry| entry.path.as_str().to_owned())
+        .collect();
+    assert_eq!(all, ["a.txt", "deep", "deep/b.txt"]);
+    assert_eq!(
+        store.stat(&p("deep/b.txt")).await.unwrap().path,
+        p("deep/b.txt")
+    );
+    assert!(store.stat(&RelPath::root()).await.unwrap().path.is_root());
+    assert_eq!(store.read_all(&p("a.txt")).await.unwrap(), "alpha");
+
+    // Every change lands inside it.
+    let written = store.write_bytes(&p("new.txt"), "n".into()).await.unwrap();
+    assert_eq!(written.path, p("new.txt"));
+    store.create_dir(&p("made")).await.unwrap();
+    assert_eq!(
+        store
+            .rename(&p("new.txt"), &p("made/new.txt"))
+            .await
+            .unwrap()
+            .path,
+        p("made/new.txt")
+    );
+    assert_eq!(
+        store.copy(&p("a.txt"), &p("a2.txt")).await.unwrap().path,
+        p("a2.txt")
+    );
+    store.delete(&p("deep/b.txt")).await.unwrap();
+    let files: Vec<String> = sim.files().into_keys().collect();
+    assert_eq!(
+        files,
+        [
+            "Work/Notes-other/c.txt",
+            "Work/Notes/a.txt",
+            "Work/Notes/a2.txt",
+            "Work/Notes/made/new.txt",
+            "outside.txt",
+        ]
+    );
+
+    // A failure names the path as the caller knows it, and the folder
+    // itself is not this store's to delete.
+    let missing = store.stat(&p("deep/gone.txt")).await.unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+    assert_eq!(missing.path(), Some(&p("deep/gone.txt")));
+    let refused = store.delete(&RelPath::root()).await.unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::Unsupported);
+    assert!(sim.files().contains_key("Work/Notes/a.txt"));
+
+    // A probe writes nothing anywhere.
+    let before = sim.files();
+    let report = store.probe().await.unwrap();
+    assert_eq!(report.abilities, sim.abilities());
+    assert_eq!(sim.files(), before);
+}
+
+#[tokio::test]
+async fn a_subtree_of_a_folder_that_is_not_there_is_not_found() {
+    let sim = SimStore::new();
+    let store = Subtree::new(erased(&sim), p("never/made"));
+    let error = store.list(&RelPath::root()).await.err().unwrap();
+    assert_eq!(error.kind(), ErrorKind::NotFound);
+    assert!(sim.files().is_empty(), "looking made nothing");
+}
+
+#[tokio::test]
+async fn a_subtree_hears_only_the_changes_inside_it() {
+    let sim = SimStore::new();
+    sim.mkdir(&p("in")).unwrap();
+    let store = Subtree::new(erased(&sim), p("in"));
+    let start = store.changes(None).await.unwrap().cursor;
+    sim.put(&p("in/kept.txt"), "x").unwrap();
+    sim.put(&p("elsewhere.txt"), "y").unwrap();
+    sim.put(&p("in/gone.txt"), "z").unwrap();
+    store.delete(&p("gone.txt")).await.unwrap();
+    let page = store.changes(Some(&start)).await.unwrap();
+    let paths: Vec<&str> = page.changes.iter().map(|c| c.path().as_str()).collect();
+    assert!(paths.contains(&"kept.txt"), "{paths:?}");
+    assert!(paths.contains(&"gone.txt"), "{paths:?}");
+    assert!(
+        paths
+            .iter()
+            .all(|path| !path.contains("elsewhere") && !path.starts_with("in")),
+        "{paths:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_subtree_of_a_stacked_store_conforms() {
+    let sim = SimStore::new();
+    sim.put(&p("beside/untouched.txt"), "x").unwrap();
+    sim.mkdir(&p("side")).unwrap();
+    let inner = stack(erased(&sim), &LayerConfig::default());
+    let store = Subtree::new(inner, p("side"));
+    let report = conformance::run(&store).await;
+    assert!(report.is_ok(), "{report}");
+    let files: Vec<String> = sim.files().into_keys().collect();
+    assert_eq!(
+        files,
+        ["beside/untouched.txt"],
+        "nothing leaked out of the folder"
+    );
+}

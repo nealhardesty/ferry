@@ -93,6 +93,28 @@ async fn transport_failures_are_unreachable_and_say_so() {
 }
 
 #[test]
+fn a_certificate_nobody_trusts_has_a_reason_of_its_own() {
+    // SPEC §8.7: the app offers the fingerprint when it sees this, and
+    // must not have to read the message to know it.
+    let refused = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
+    let wrapped = std::io::Error::other(refused);
+    let read = from_transport(&wrapped);
+    assert_eq!(read.kind(), ErrorKind::Permission);
+    assert_eq!(read.reason(), Some(Reason::UntrustedCertificate));
+    assert_eq!(
+        read.reason().map(Reason::code),
+        Some("untrusted_certificate")
+    );
+    assert!(!read.is_retryable(), "waiting does not make it trusted");
+
+    // Any other TLS failure is still a failure to reach the server.
+    let other = std::io::Error::other(rustls::Error::HandshakeNotComplete);
+    let read = from_transport(&other);
+    assert_eq!(read.kind(), ErrorKind::Unreachable);
+    assert_ne!(read.reason(), Some(Reason::UntrustedCertificate));
+}
+
+#[test]
 fn an_error_of_ferrys_own_inside_a_transport_failure_is_passed_on() {
     // What a failed upload looks like when the body, not the network, was
     // at fault: the body's error wrapped by the HTTP client.

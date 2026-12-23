@@ -34,10 +34,14 @@
 //! let documents = layer::stack(backend, &config);
 //! # let _ = (photos, documents);
 //! ```
+//!
+//! [`Subtree`] is not one of the four: it presents one folder of a store
+//! as a store, and goes outside the stack (SPEC §6.21).
 
 mod limit;
 mod names;
 mod retry;
+mod subtree;
 mod timeout;
 
 #[cfg(test)]
@@ -52,6 +56,7 @@ use crate::store::Store;
 pub use limit::{ConcurrencyLimit, Limit};
 pub use names::Names;
 pub use retry::{Retry, RetryPolicy};
+pub use subtree::Subtree;
 pub use timeout::Timeout;
 
 /// How the four layers are set for one connection (ARCHITECTURE §6.4).

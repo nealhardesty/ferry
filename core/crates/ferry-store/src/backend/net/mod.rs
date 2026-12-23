@@ -471,6 +471,7 @@ pub(crate) fn from_transport(error: &(dyn std::error::Error + 'static)) -> Error
         && let rustls::Error::InvalidCertificate(why) = tls
     {
         return Error::permission(format!("the server's certificate is not trusted ({why:?})"))
+            .with_reason(Reason::UntrustedCertificate)
             .with_retryable(false);
     }
     let timed_out = find_cause::<reqwest::Error>(error).is_some_and(reqwest::Error::is_timeout)

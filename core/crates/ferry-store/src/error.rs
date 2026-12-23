@@ -142,6 +142,11 @@ pub enum Reason {
     NotRestartable,
     /// Raised on purpose by the simulated store's failure injection.
     Injected,
+    /// `Permission`: the server's certificate is not one this device
+    /// trusts and is not the one pinned for the connection (SPEC §8.7).
+    /// Waiting will not fix it; the user looks at the fingerprint and
+    /// accepts it, or does not.
+    UntrustedCertificate,
 }
 
 impl Reason {
@@ -163,6 +168,7 @@ impl Reason {
             Self::Timeout => "timeout",
             Self::NotRestartable => "not_restartable",
             Self::Injected => "injected",
+            Self::UntrustedCertificate => "untrusted_certificate",
         }
     }
 }
@@ -641,6 +647,7 @@ mod tests {
             Reason::Timeout,
             Reason::NotRestartable,
             Reason::Injected,
+            Reason::UntrustedCertificate,
             Reason::Name(NameViolation::ForbiddenCharacter),
             Reason::Name(NameViolation::ControlCharacter),
             Reason::Name(NameViolation::TrailingDot),
