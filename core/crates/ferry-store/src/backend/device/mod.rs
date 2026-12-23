@@ -46,6 +46,7 @@ use std::fs::{self, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use bytes::BytesMut;
@@ -465,6 +466,17 @@ fn already_exists(path: &RelPath) -> Error {
         .with_path(path)
 }
 
+/// Set when the call that holds it is dropped: how a thread working for
+/// a call learns that nobody is waiting for what it makes.
+#[derive(Default)]
+struct Unwanted(Arc<AtomicBool>);
+
+impl Drop for Unwanted {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 #[async_trait]
 impl Store for DeviceStore {
     fn abilities(&self) -> Abilities {
@@ -619,10 +631,18 @@ impl Store for DeviceStore {
             }
         };
 
+        // The file is made on another thread, which goes on when this
+        // call is dropped (a cancelled transfer, a save given up). The
+        // caller then removes what was left, and must not have the file
+        // appear after it looked: a file this call made and nobody is
+        // waiting for is removed by the thread that made it.
+        let unwanted = Unwanted::default();
+        let dropped = Arc::clone(&unwanted.0);
         let target = path.clone();
         let file = self
             .blocking(move |inner| {
                 let at = inner.locate(&target, Purpose::Make)?;
+                let mut was_there = true;
                 match fs::symlink_metadata(&at) {
                     Ok(meta) if meta.is_dir() => {
                         return Err(Error::conflict("a folder is in the way")
@@ -637,6 +657,7 @@ impl Store for DeviceStore {
                     }
                     Ok(_) => {}
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                        was_there = false;
                         inner.make_parents(&at, &target)?;
                     }
                     Err(error) => return Err(creation_error(error, &target)),
@@ -648,14 +669,23 @@ impl Store for DeviceStore {
                 } else {
                     open.create(true).truncate(true);
                 }
-                no_follow(&mut open)
+                let file = no_follow(&mut open)
                     .open(&at)
                     .map_err(|error| match error.kind() {
                         io::ErrorKind::AlreadyExists => already_exists(&target),
                         _ => creation_error(error, &target),
-                    })
+                    })?;
+                if !was_there && dropped.load(Ordering::SeqCst) {
+                    drop(file);
+                    let _ = fs::remove_file(&at);
+                    return Err(Error::cancelled());
+                }
+                Ok(file)
             })
             .await?;
+        // Past this point the file exists and whoever drops the call
+        // finds it there.
+        drop(unwanted);
 
         // From here a failure leaves a partial file, as this backend
         // declares: no AtomicWrites.

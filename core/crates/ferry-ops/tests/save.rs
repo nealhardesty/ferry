@@ -398,3 +398,57 @@ async fn nothing_is_written_to_app_storage_while_a_save_streams() {
     assert_eq!(std::fs::read(root.join("long.txt")).unwrap(), content);
     assert_eq!(all(&root), ["long.txt"]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_save_given_up_at_any_moment_leaves_no_temporary_file_on_a_real_disk() {
+    // The device store creates its file on another thread. A save given
+    // up while that is still on its way must not have the file appear
+    // afterwards, when nobody is left to remove it.
+    let dir = tempfile::tempdir().unwrap();
+    let (root, app) = (dir.path().join("location"), dir.path().join("app"));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("keep.txt"), "old").unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let location = db
+        .create_location(&LocationSpec::device("A", "a"), 1)
+        .unwrap()
+        .id;
+    let stores = Arc::new(StoreMap::new());
+    let store = Arc::new(DeviceStore::new(&root)) as Arc<dyn Store>;
+    stores.insert(location, Arc::clone(&store));
+    let ops = Ops::new(db, stores, Config::new(&app));
+
+    for round in 0..300_u32 {
+        let mut save = ops
+            .begin_save(location, "keep.txt", None, SaveMode::Overwrite, None)
+            .await
+            .unwrap();
+        // Given up at once, after a yield, or after a piece: three
+        // different moments in the life of the write underneath.
+        match round % 3 {
+            0 => {}
+            1 => tokio::task::yield_now().await,
+            _ => save.write(b"new".to_vec()).await.unwrap(),
+        }
+        if round % 2 == 0 {
+            save.abort();
+        } else {
+            drop(save);
+        }
+    }
+    // Whatever was still on its way has landed by the time the store
+    // answers every call queued behind it.
+    let mut left = all(&root);
+    for _ in 0..400 {
+        if left == ["keep.txt"] {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        left = all(&root);
+    }
+    assert_eq!(left, ["keep.txt"]);
+    assert_eq!(
+        std::fs::read_to_string(root.join("keep.txt")).unwrap(),
+        "old"
+    );
+}
