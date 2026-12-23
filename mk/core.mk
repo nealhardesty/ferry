@@ -18,6 +18,26 @@ core-lint: ## Format check and Clippy with warnings as errors
 	@$(CARGO) fmt $(CARGO_MANIFEST) --all -- --check
 	$(call say,Running Clippy)
 	@$(CARGO) clippy $(CARGO_MANIFEST) --workspace --all-targets --locked -- -D warnings
+	@$(MAKE) --no-print-directory core-lint-features
+
+# The workspace build above has every backend on, because the API crate's
+# defaults are every backend and Cargo builds one set of features for all
+# members. So the code that stands in for a backend that was not built, and
+# a backend built without its neighbours, is checked here: the store and
+# the API with no backend, then with each alone (ARCHITECTURE §7.8).
+# BACKEND_FEATURES="s3 drive" checks some.
+BACKEND_FEATURES ?= smb s3 webdav drive
+
+.PHONY: core-lint-features
+core-lint-features: ## Clippy on the store and the API with no backend, then with each alone
+	$(call say,Running Clippy with no backend built)
+	@$(CARGO) clippy $(CARGO_MANIFEST) -p ferry-store -p ferry-ffi --all-targets --locked \
+		--no-default-features -- -D warnings
+	@for feature in $(BACKEND_FEATURES); do \
+		printf '%s\n' "==> Running Clippy with only the $$feature backend"; \
+		$(CARGO) clippy $(CARGO_MANIFEST) -p ferry-store -p ferry-ffi --all-targets --locked \
+			--no-default-features --features "ferry-ffi/$$feature" -- -D warnings || exit 1; \
+	done
 
 .PHONY: core-fmt
 core-fmt:

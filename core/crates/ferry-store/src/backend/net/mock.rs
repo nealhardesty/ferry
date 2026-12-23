@@ -7,6 +7,10 @@
 //! a real server live in `tests/` and skip loudly without one.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+// The recorded requests are read by the S3 and WebDAV tests. A build with
+// neither (Drive alone turns the shared client on too) still compiles the
+// server, for the client's own tests, and has no reader for them.
+#![cfg_attr(not(any(feature = "s3", feature = "webdav")), allow(dead_code))]
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
