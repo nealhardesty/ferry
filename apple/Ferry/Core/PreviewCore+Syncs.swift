@@ -15,6 +15,12 @@
             return [run]
         }
 
+        func runningSyncs() async -> [any SyncRunProtocol] {
+            syncWorld.state.withLock { state in
+                state.active.values.filter { !$0.isFinished() }.sorted { $0.number < $1.number }
+            }
+        }
+
         // MARK: Syncs
 
         func syncs() async throws -> [SyncOverview] {
@@ -114,7 +120,8 @@
             _ = try syncWorld.check(
                 context, hub: current.sync.settings.hubLocationId,
                 targets: current.targets.map(\.locationId) + [locationId], except: syncId)
-            let files = world.state.withLock { $0.files }
+            let hubFiles = PreviewSyncs.files(current.sync.settings.hubLocationId, context)
+            let targetFiles = PreviewSyncs.files(locationId, context)
             let target = try syncWorld.change(context) { state -> SyncTarget in
                 let index = try PreviewSyncs.index(of: syncId, in: state)
                 state.nextId += 1
@@ -125,7 +132,7 @@
                 let settings = record.settings.with(targets: state.syncs[index].targets.map(\.locationId))
                 state.syncs[index].record = record.with(settings: settings)
                 state.plans[target.pairId] = PreviewSyncs.firstRunPlan(
-                    hub: files[settings.hubLocationId] ?? [:], target: files[locationId] ?? [:], mode: settings.mode)
+                    hub: hubFiles, target: targetFiles, mode: settings.mode)
                 return target
             }
             send(.syncsChanged)
@@ -159,6 +166,61 @@
             send(.syncsChanged)
         }
 
+        /// A folder of a location as a side (SPEC §6.21), as the core makes
+        /// one: hidden, of its parent's kind, found again when asked twice,
+        /// and a folder of a folder is a folder of the place both are in.
+        func addSyncFolder(locationId: Int64, path: String, createFolder: Bool) async throws -> LocationRecord {
+            var parent = try setup.read { state -> LocationRecord in
+                guard let found = state.locations.first(where: { $0.id == locationId }) else {
+                    throw PreviewSetup.error(.notFound, "location.not-found")
+                }
+                return found
+            }
+            var folder = path.split(separator: "/").joined(separator: "/")
+            if parent.hidden, let above = parent.parentLocationId,
+                let place = setup.read({ state in state.locations.first { $0.id == above } })
+            {
+                folder = FileNames.join(SyncPlaces.folder(of: parent), folder)
+                parent = place
+            }
+            if folder.isEmpty { return parent }
+            let place = parent
+            let inside = folder
+            if let existing = setup.read({ state in
+                state.locations.first { $0.hidden && $0.parentLocationId == place.id && $0.parentPath == inside }
+            }) {
+                return existing
+            }
+            // The folder is there, or is made, before anything is written.
+            try world.state.withLock { state in
+                switch state.files[place.id]?[inside]?.kind {
+                case .folder: break
+                case nil where createFolder:
+                    for crumb in FileNames.crumbs(of: inside) where state.files[place.id]?[crumb.path] == nil {
+                        state.files[place.id, default: [:]][crumb.path] = PreviewWorld.Node(
+                            kind: .folder, size: nil, modifiedMs: PreviewData.now)
+                    }
+                case nil: throw FerryError.previewNotFound(inside)
+                default: throw PreviewSyncs.error(.conflict, "location.path.not-a-folder", path: inside)
+                }
+            }
+            let record = setup.change { state -> LocationRecord in
+                state.nextId += 1
+                let base = place.path.hasSuffix("/") ? String(place.path.dropLast()) : place.path
+                let record = LocationRecord(
+                    id: state.nextId, name: place.name + "/" + inside, kind: place.kind,
+                    connectionId: place.connectionId,
+                    path: place.kind == .vault ? inside : (base.isEmpty ? inside : base + "/" + inside),
+                    vaultId: place.vaultId, hasBookmark: false, abilities: place.abilities, probedMs: PreviewData.now,
+                    createdMs: PreviewData.now, updatedMs: PreviewData.now, hidden: true,
+                    parentLocationId: place.id, parentPath: inside)
+                state.locations.append(record)
+                return record
+            }
+            send(.definitionsChanged(what: .locations))
+            return record
+        }
+
         // MARK: Runs
 
         func previewSync(id: Int64) async throws -> any SyncPreviewProtocol {
@@ -185,6 +247,33 @@
             try syncWorld.read(context) { state in
                 guard let run = state.pending[syncId] else { return nil }
                 return state.runs.first { $0.id == run }
+            }
+        }
+
+        func pendingApprovalDetail(syncId: Int64) async throws -> PendingApproval? {
+            try syncWorld.read(context) { state in
+                guard let runId = state.pending[syncId], let run = state.runs.first(where: { $0.id == runId }) else {
+                    return nil
+                }
+                let pairs = state.pairs[runId] ?? []
+                let targets = state.syncs.first { $0.record.id == syncId }?.targets ?? []
+                let guards = pairs.flatMap { pair in
+                    pair.guards.map { stop in
+                        PendingGuard(
+                            pairId: pair.pairId, locationId: targets.first { $0.pairId == pair.pairId }?.locationId,
+                            guard: stop)
+                    }
+                }
+                return PendingApproval(run: run, pairs: pairs, guards: guards)
+            }
+        }
+
+        func syncRunPairs(runId: Int64) async throws -> [PairOutcome] {
+            try syncWorld.read(context) { state in
+                guard state.runs.contains(where: { $0.id == runId }) else {
+                    throw PreviewSyncs.error(.notFound, "sync.run.not-found")
+                }
+                return state.pairs[runId] ?? []
             }
         }
 
@@ -437,6 +526,12 @@
                 id: 201, sync: 2, trigger: .onOpen, started: now - day, took: 164_000, result: .done,
                 counts: counts(toTarget: 44, trashed: 3, bytesToTarget: 96_400_000))
             state.runs += [lastPhotos, run(id: 2001, sync: 2, trigger: .onOpen, started: now - 20_000)]
+            // Its last run, target by target: one place took everything,
+            // the other could not be reached and waited.
+            state.pairs[201] = [
+                outcome(21, .done, plan: Plan(summary: summary(toTarget: 44, removesOnTarget: 3)), done: 47),
+                outcome(22, .waiting, detail: "unreachable"),
+            ]
             add(
                 2, draft("Photos to NAS", hub: 1, [2, 4], .mirror),
                 targets: [
@@ -501,6 +596,10 @@
                     targetFiles: 52),
                 guards: [guardRecord("too_many_deletes", side: .target, removes: 38, files: 52, percent: 25)],
                 items: documentItems)
+            // What the stopped run recorded: the guard, with its numbers.
+            state.pairs[401] = [
+                outcome(41, .stoppedByGuard, detail: "too_many_deletes", plan: state.plans[41] ?? Plan())
+            ]
 
             // 5. Travel plans: done with issues, conflicts waiting.
             let travel = run(
@@ -603,7 +702,9 @@
             RunItemRecord(
                 id: id, pairId: pair, path: path, fromPath: nil, action: action, side: side, state: state, bytes: bytes,
                 bytesDone: state == .done ? bytes : bytes / 3, attempts: state == .failed ? 3 : 1, errorCode: error,
-                detail: detail, startedMs: PreviewSyncs.now, finishedMs: PreviewSyncs.now)
+                detail: detail, startedMs: PreviewSyncs.now, finishedMs: PreviewSyncs.now,
+                // As the core does: its own words for the code, when it has any.
+                errorMessage: error.flatMap { errorWords(code: $0) })
         }
 
         static func trash(_ id: Int64, pair: Int64, _ side: SyncSide, _ path: String, _ size: UInt64, age: Int64)

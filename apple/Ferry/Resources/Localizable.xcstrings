@@ -22,16 +22,6 @@
         }
       }
     },
-    "%@ (%@)" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ (%2$@)"
-          }
-        }
-      }
-    },
     "%@ (Private in Ferry)" : {},
     "%@ (encrypted files)" : {},
     "%@ does not carry the marker this sync left in it. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing." : {},
@@ -152,6 +142,7 @@
     },
     "%lld, all locked" : {},
     "%llu" : {},
+    "%llu done" : {},
     "%llu failed" : {},
     "%llu of %llu" : {
       "localizations" : {
@@ -217,6 +208,7 @@
     "A name is needed." : {},
     "A named account" : {},
     "A new folder" : {},
+    "A place no longer in this sync" : {},
     "A removed location" : {},
     "A run stopped before changing anything, because its plan needs a look." : {},
     "A run that would remove or replace more than this share of a side, and more than 10 files, stops and shows its plan. What a run removes or replaces goes to that side's trash first." : {},
@@ -230,6 +222,7 @@
     "A vault's folder holds vault.cryptomator and masterkey.cryptomator. Check the folder, or create a new vault there." : {},
     "A vault, locked" : {},
     "A vault, unlocked" : {},
+    "A vault. Files are encrypted as they arrive." : {},
     "A zip is read-only. Extract it to change what is inside." : {},
     "AES-CTR with HMAC" : {},
     "AES-GCM" : {},
@@ -435,6 +428,7 @@
     "Could not delete" : {},
     "Could not duplicate “%@”" : {},
     "Could not extract “%@”" : {},
+    "Could not finish here" : {},
     "Could not get the file ready" : {},
     "Could not make “%@”" : {},
     "Could not move" : {},
@@ -847,6 +841,18 @@
     "New on this device" : {},
     "Newest wins" : {},
     "Next Page" : {},
+    "Next run %@ at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Next run %1$@ at %2$@"
+          }
+        }
+      }
+    },
+    "Next run at %@" : {},
+    "Next run is due" : {},
     "Nextcloud, ownCloud, or any WebDAV server." : {},
     "No account, no analytics. Passwords stay in this device's Keychain." : {},
     "No certificate authority has signed the certificate of %@. That is normal for a server at home. It is also what an impostor on the network would look like." : {},
@@ -891,6 +897,7 @@
     "Nothing inside a vault is ever kept in Recents." : {},
     "Nothing is copied yet. Next you see exactly what the first run will do. A first run never deletes anything." : {},
     "Nothing leaves without you" : {},
+    "Nothing needed doing" : {},
     "Nothing needed doing. Both sides already agreed." : {},
     "Nothing recent" : {},
     "Nothing to change" : {},
@@ -956,6 +963,7 @@
     "Pink" : {},
     "Pinned" : {},
     "Place" : {},
+    "Place by place" : {},
     "Places" : {},
     "Plan" : {},
     "Port" : {},
@@ -1026,6 +1034,7 @@
     "Run Now" : {},
     "Run Self-Test" : {},
     "Running" : {},
+    "Runs on a schedule" : {},
     "Runs when you start it" : {},
     "S3" : {},
     "S3 Bucket" : {},
@@ -1172,7 +1181,6 @@
     "The data did not arrive intact." : {},
     "The endpoint is an address that starts with https://." : {},
     "The file changed while Ferry was working on it." : {},
-    "The file changed while it was being copied" : {},
     "The file-by-file detail of this run is no longer kept. Ferry keeps it for the last 50 runs of each sync." : {},
     "The files are gone" : {},
     "The files changed while you were deciding." : {},
@@ -1216,7 +1224,6 @@
     "The server is not answering. Showing what was here last time." : {},
     "The server offers none to this account." : {},
     "The server refused this account. Check what the account may reach." : {},
-    "The server stopped answering" : {},
     "The server's certificate is not the one Ferry trusts for it. If the server's certificate was renewed, forget the pinned one and test again." : {},
     "The server's certificate was not accepted." : {},
     "The setting (%@)" : {},
@@ -1232,7 +1239,6 @@
     "The top of the location" : {},
     "The trash is empty" : {},
     "The two passwords are different." : {},
-    "The vault was locked" : {},
     "The version changed last stays. The other goes to trash." : {},
     "The version from %@ of a file in conflict" : {},
     "The version from %@, kept beside the other as a conflict copy" : {},
@@ -1252,7 +1258,6 @@
     "There is no recovery key and no way to reset this password. If it is forgotten, nobody can open the vault: not you, not Ferry, not Cryptomator." : {},
     "There is no room left, or the service asked Ferry to slow down." : {},
     "There is no vault in that folder." : {},
-    "There was no room left" : {},
     "These folders overlap." : {},
     "They stay where they are and stop updating." : {},
     "This Folder" : {},
@@ -1299,7 +1304,7 @@
       }
     },
     "This server vouches for itself" : {},
-    "This sync also has a schedule, set outside the app. This build does not run schedules; it is kept as it is." : {},
+    "This sync also has a schedule, set outside the app. It is kept as it is, and runs when it falls due while Ferry is open." : {},
     "This sync is no longer there" : {},
     "This sync is off." : {},
     "This sync is waiting. There is no plan until it can look at both sides." : {},
@@ -1480,6 +1485,7 @@
     },
     "^[%llu file](inflect: true) failed" : {},
     "^[%llu file](inflect: true) moved to trash" : {},
+    "^[%llu file](inflect: true) it cannot handle" : {},
     "^[%llu file](inflect: true) renamed" : {},
     "^[%llu file](inflect: true) to copy to %@" : {
       "localizations" : {

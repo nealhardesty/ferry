@@ -9,8 +9,9 @@ enum SyncSideRole: Hashable, Sendable {
     case target
 }
 
-/// The folder picker of New Sync: every location, unlocked vaults
-/// included, then down through folders to the one to use.
+/// The folder picker of New Sync: every place, unlocked vaults included,
+/// then down through folders to the one to use. A folder below a place's
+/// top, a vault's too, becomes the side through `SyncPlaces.location`.
 ///
 /// For a target it leads with the three plain choices of SPEC §19.6, each
 /// with its consequence in one line. Only what is true in this build is
@@ -134,7 +135,6 @@ struct SyncFolderPicker: View {
     @ViewBuilder
     private func row(_ location: LocationRecord) -> some View {
         let vault = syncs.vault(inside: location.id)
-        let used = taken.contains(location.id)
         if let vault, !vault.unlocked {
             Button {
                 unlocking = Unlocking(location: location)
@@ -143,18 +143,11 @@ struct SyncFolderPicker: View {
             }
             .accessibilityIdentifier("syncpicker.locked.\(location.name)")
         } else if vault != nil {
-            // A vault is joined whole: its inside is one location.
-            Button {
-                choose(location)
-                dismiss()
-            } label: {
-                label(
-                    location,
-                    detail: used
-                        ? "Already a side of this sync." : "The whole vault. Files are encrypted as they arrive.",
-                    symbol: "lock.open.fill")
+            // The whole vault, or a folder inside it: one level down, as
+            // for any other place.
+            NavigationLink(value: PickerFolder(location: location, path: "")) {
+                label(location, detail: vaultDetail(location), symbol: "lock.open.fill")
             }
-            .disabled(used)
             .accessibilityIdentifier("syncpicker.location.\(location.name)")
         } else {
             NavigationLink(value: PickerFolder(location: location, path: "")) {
@@ -175,6 +168,11 @@ struct SyncFolderPicker: View {
         } icon: {
             Image(systemName: symbol)
         }
+    }
+
+    private func vaultDetail(_ location: LocationRecord) -> LocalizedStringResource {
+        if taken.contains(location.id) { return "Already a side of this sync." }
+        return "A vault. Files are encrypted as they arrive."
     }
 
     private func symbol(for location: LocationRecord) -> String {
@@ -347,7 +345,7 @@ private struct PickerFolderView: View {
             defer { choosing = false }
             do {
                 let location = try await SyncPlaces.location(
-                    for: folder.path, in: folder.location, among: syncs.locations, core: model.core)
+                    for: folder.path, in: folder.location, role: role, core: model.core)
                 await syncs.reloadPlaces()
                 choose(location)
             } catch {

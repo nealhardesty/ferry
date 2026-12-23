@@ -31,6 +31,12 @@ protocol SyncCore: Sendable {
     /// app has just come forward, which is when "on open" syncs run.
     func runDue(appOpened: Bool) async throws -> [any SyncRunProtocol]
 
+    /// A handle for every run under way, whoever started it: this screen,
+    /// `runDue`, or anything else in this process. Each says which sync it
+    /// is (`syncId()`), and `cancel()` stops it. A handle leaves the list
+    /// when its run ends. Empty while the core is not running.
+    func runningSyncs() async -> [any SyncRunProtocol]
+
     // MARK: Syncs (SPEC §5)
 
     func syncs() async throws -> [SyncOverview]
@@ -52,6 +58,14 @@ protocol SyncCore: Sendable {
     func addSyncTarget(syncId: Int64, locationId: Int64) async throws -> SyncTarget
     func removeSyncTarget(pairId: Int64) async throws
     func setSyncTargetEnabled(pairId: Int64, enabled: Bool) async throws
+    /// A folder inside a location, as a side of a sync (SPEC §6.21). The
+    /// answer is a location that is `hidden`: put its ID in the draft, never
+    /// list it as a place, and name it by its parent and `parentPath`
+    /// (`SyncPlaces.label`). An empty path answers with the location itself;
+    /// asking twice for one folder answers with the same record. The parent
+    /// can be the inside of a vault. `createFolder` makes the folder when it
+    /// is not there; without it a missing folder is `NotFound`.
+    func addSyncFolder(locationId: Int64, path: String, createFolder: Bool) async throws -> LocationRecord
 
     // MARK: Runs (SPEC §5.5)
 
@@ -63,8 +77,16 @@ protocol SyncCore: Sendable {
     func approveRun(runId: Int64) async throws -> any SyncRunProtocol
     /// The run of a sync that waits for approval, if there is one.
     func pendingApproval(syncId: Int64) async throws -> RunRecord?
+    /// The same run with what stopped it: every guard it recorded, with its
+    /// numbers, target by target. Reads only; it starts nothing, so it is
+    /// right after a restart and for a run nobody watched.
+    func pendingApprovalDetail(syncId: Int64) async throws -> PendingApproval?
     func syncRuns(syncId: Int64, after: Int64?, limit: UInt32) async throws -> RunPage
     func syncRun(id: Int64) async throws -> RunRecord
+    /// How a run ended for each target, in order: its own result, detail,
+    /// guards, plan numbers and counts. Empty for a run made before the
+    /// core kept them.
+    func syncRunPairs(runId: Int64) async throws -> [PairOutcome]
     func syncRunItems(runId: Int64, state: SyncItemState?, pairId: Int64?, after: Int64?, limit: UInt32) async throws
         -> RunItemPage
     func syncRunProgress(runId: Int64) async throws -> RunProgress

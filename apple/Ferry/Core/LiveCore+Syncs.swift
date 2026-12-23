@@ -10,6 +10,10 @@ extension LiveCore {
         try running().runDue(appOpened: appOpened)
     }
 
+    func runningSyncs() async -> [any SyncRunProtocol] {
+        (try? running().runningSyncs()) ?? []
+    }
+
     // MARK: Syncs
 
     func syncs() async throws -> [SyncOverview] {
@@ -60,6 +64,10 @@ extension LiveCore {
         try await running().setSyncTargetEnabled(pairId: pairId, enabled: enabled)
     }
 
+    func addSyncFolder(locationId: Int64, path: String, createFolder: Bool) async throws -> LocationRecord {
+        try await running().addSyncFolder(locationId: locationId, path: path, createFolder: createFolder)
+    }
+
     // MARK: Runs
 
     func previewSync(id: Int64) async throws -> any SyncPreviewProtocol {
@@ -76,6 +84,14 @@ extension LiveCore {
 
     func pendingApproval(syncId: Int64) async throws -> RunRecord? {
         try await running().pendingApproval(syncId: syncId)
+    }
+
+    func pendingApprovalDetail(syncId: Int64) async throws -> PendingApproval? {
+        try await running().pendingApprovalDetail(syncId: syncId)
+    }
+
+    func syncRunPairs(runId: Int64) async throws -> [PairOutcome] {
+        try await running().syncRunPairs(runId: runId)
     }
 
     func syncRuns(syncId: Int64, after: Int64?, limit: UInt32) async throws -> RunPage {

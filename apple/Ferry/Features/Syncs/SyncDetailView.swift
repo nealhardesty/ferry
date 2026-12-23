@@ -49,6 +49,7 @@ struct SyncDetailView: View {
                     SyncSidesLine(sync: sync)
                     SyncStatusLine(sync: sync, status: status)
                     SyncTriggerLabel(triggers: settings.triggers)
+                    SyncNextRunLabel(sync: sync)
                 }
                 .padding(.vertical, 2)
                 if let live = syncs.live[syncId] {

@@ -87,13 +87,11 @@ struct PlanPreviewView: View {
                 }
             }
 
-            let stops = model.pairs.flatMap { pair in pair.guards.map { (pair, $0) } }.filter {
-                $0.1.code != "first_run"
-            }
+            let stops = model.stops.filter { $0.guard.code != "first_run" }
             if !stops.isEmpty {
                 Section {
                     ForEach(Array(stops.enumerated()), id: \.offset) { _, stop in
-                        GuardRow(sentinel: stop.1, names: syncs.names(sync, pair: stop.0.pairId))
+                        GuardRow(sentinel: stop.guard, names: syncs.names(sync, pair: stop.pairId))
                     }
                 } header: {
                     Text("Why Ferry stopped to ask")

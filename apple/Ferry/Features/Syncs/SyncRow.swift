@@ -31,6 +31,7 @@ struct SyncRow: View {
             }
             HStack(spacing: 8) {
                 SyncTriggerLabel(triggers: sync.sync.settings.triggers)
+                SyncNextRunLabel(sync: sync)
                 if sync.openConflicts > 0 {
                     Chip(text: "^[\(sync.openConflicts) conflict](inflect: true)", symbol: "arrow.triangle.branch")
                 }
@@ -107,9 +108,9 @@ struct SyncStatusLine: View {
     }
 }
 
-/// "Syncs when open" (SPEC §16.3, §19.6). Only that and "by hand" are true
-/// in this build: nothing runs a sync while Ferry is closed, and the label
-/// never says otherwise.
+/// "Syncs when open" (SPEC §16.3, §19.6). Nothing runs a sync while Ferry
+/// is closed, and the label never says otherwise: a schedule, which only
+/// the command line can set, runs when it falls due while Ferry is open.
 struct SyncTriggerLabel: View {
     let triggers: [SyncTrigger]
 
@@ -117,15 +118,47 @@ struct SyncTriggerLabel: View {
         Label {
             Text(words)
         } icon: {
-            Image(systemName: triggers.contains(.onOpen) ? "sunrise" : "hand.tap")
+            Image(systemName: triggers.contains(.onOpen) ? "sunrise" : scheduled ? "calendar.badge.clock" : "hand.tap")
         }
         .labelStyle(.titleAndIcon)
         .font(.caption)
         .foregroundStyle(.secondary)
     }
 
+    private var scheduled: Bool {
+        triggers.contains { trigger in
+            switch trigger {
+            case .every, .daily, .cron: true
+            default: false
+            }
+        }
+    }
+
     private var words: LocalizedStringResource {
-        triggers.contains(.onOpen) ? "Syncs when open" : "Runs when you start it"
+        triggers.contains(.onOpen) ? "Syncs when open" : scheduled ? "Runs on a schedule" : "Runs when you start it"
+    }
+}
+
+/// "Next run at 02:00", for a sync with a schedule; "Next run is due" for
+/// one that is owed a run. Nothing for a sync nobody can say it of, and
+/// nothing while it runs.
+struct SyncNextRunLabel: View {
+    @Environment(SyncsSession.self) private var syncs
+    let sync: SyncOverview
+
+    var body: some View {
+        if syncs.live[sync.sync.id] == nil, !sync.running, let words = SyncFormat.nextRun(syncs.nextRun(of: sync)) {
+            Label {
+                Text(verbatim: words)
+            } icon: {
+                Image(systemName: "clock")
+            }
+            .labelStyle(.titleAndIcon)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .accessibilityIdentifier("syncs.nextrun.\(sync.sync.settings.name)")
+        }
     }
 }
 

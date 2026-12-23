@@ -36,7 +36,7 @@ struct SyncEntryMenuItems: View {
                     Label("Keep in Sync", systemImage: "arrow.left.arrow.right")
                 }
             }
-            if !path.isEmpty, !SyncEntry.memberships(locationId: locationId, syncs: syncs).isEmpty {
+            if !SyncEntry.memberships(locationId: locationId, path: path, syncs: syncs).isEmpty {
                 Button {
                     SyncEntry.dontSync(locationId: locationId, path: path, isFolder: isFolder, syncs: syncs)
                 } label: {
@@ -53,6 +53,9 @@ struct SyncMembership: Equatable, Identifiable, Sendable {
     /// The pair whose target the location is. `nil`: the location is the
     /// sync's first folder, and leaving something out applies everywhere.
     var pairId: Int64?
+    /// The item's path inside the sync: the path in the location when the
+    /// location is the side, shorter when the side is a folder inside it.
+    var path: String
     var id: Int64 { sync.sync.id }
 }
 
@@ -73,13 +76,23 @@ enum SyncEntry {
         return location.kind == .remote || location.kind == .iCloud
     }
 
-    /// The syncs a location is a side of.
-    static func memberships(locationId: Int64, syncs: SyncsSession) -> [SyncMembership] {
-        syncs.syncs.compactMap { sync in
-            if let target = sync.targets.first(where: { $0.locationId == locationId }) {
-                return SyncMembership(sync: sync, pairId: target.pairId)
+    /// The syncs an item is inside: those with a side that is its location,
+    /// or a folder of its location that holds it (SPEC §6.21). The side
+    /// itself is not inside the sync: only what is below it.
+    static func memberships(locationId: Int64, path: String, syncs: SyncsSession) -> [SyncMembership] {
+        func inside(_ side: Int64) -> String? {
+            guard let location = syncs.location(side),
+                let found = SyncPlaces.path(path, in: locationId, insideSide: location), !found.isEmpty
+            else { return nil }
+            return found
+        }
+        return syncs.syncs.compactMap { sync in
+            for target in sync.targets {
+                if let found = inside(target.locationId) {
+                    return SyncMembership(sync: sync, pairId: target.pairId, path: found)
+                }
             }
-            return sync.sync.settings.hubLocationId == locationId ? SyncMembership(sync: sync, pairId: nil) : nil
+            return inside(sync.sync.settings.hubLocationId).map { SyncMembership(sync: sync, pairId: nil, path: $0) }
         }
     }
 
@@ -88,7 +101,7 @@ enum SyncEntry {
     static func start(_ mode: SyncMode, locationId: Int64, path: String, syncs: SyncsSession, app: AppModel) async {
         guard let location = syncs.location(locationId) else { return }
         do {
-            let hub = try await SyncPlaces.location(for: path, in: location, among: syncs.locations, core: app.core)
+            let hub = try await SyncPlaces.location(for: path, in: location, role: .hub, core: app.core)
             await syncs.reloadPlaces()
             syncs.newSyncStart = NewSyncStart(
                 hub: hub.id, target: nil, mode: mode, name: path.isEmpty ? location.name : FileNames.name(of: path))
@@ -101,7 +114,7 @@ enum SyncEntry {
 
     /// Asks whether to remove or keep the copies, then leaves the item out.
     static func dontSync(locationId: Int64, path: String, isFolder: Bool, syncs: SyncsSession) {
-        let found = memberships(locationId: locationId, syncs: syncs)
+        let found = memberships(locationId: locationId, path: path, syncs: syncs)
         guard !found.isEmpty else { return }
         syncs.excluding = ExcludeRequest(locationId: locationId, path: path, isFolder: isFolder, memberships: found)
     }
@@ -233,7 +246,7 @@ struct DontSyncThisSheet: View {
             defer { working = false }
             do {
                 outcome = try await app.core.exclude(
-                    syncId: membership.sync.sync.id, pairId: membership.pairId, path: request.path,
+                    syncId: membership.sync.sync.id, pairId: membership.pairId, path: membership.path,
                     isFolder: request.isFolder, removeCopies: removing)
                 await syncs.refresh()
             } catch {

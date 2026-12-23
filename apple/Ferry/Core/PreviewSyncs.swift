@@ -11,6 +11,10 @@
     ///   waits for `approve`.
     /// - A sync with a side in a locked vault ends as waiting, never as failed.
     /// - A run sends the events a real one sends, at `pace` per item.
+    /// - A stopped run records the guards that stopped it. Approving it
+    ///   applies a plan only if it trips nothing beyond those.
+    /// - A folder of a location can be a side (`addSyncFolder`): the sync
+    ///   then reads and writes that folder's files and no others.
     /// - Resolving a conflict, restoring from trash and including an exclusion
     ///   change what the lists return next.
     ///
@@ -64,6 +68,10 @@
             var trash: [TrashRecord] = []
             var exclusions: [ExclusionRecord] = []
             var pending: [Int64: Int64] = [:]
+            /// How each run ended target by target, by run.
+            var pairs: [Int64: [PairOutcome]] = [:]
+            /// The runs under way, by sync.
+            var active: [Int64: PreviewSyncRun] = [:]
             var pace: Duration = .milliseconds(450)
             var animated = false
             /// What a preview answers with next, to see a screen's error state.
@@ -123,7 +131,56 @@
             return SyncOverview(
                 sync: entry.record, targets: entry.targets, lastRun: last,
                 openConflicts: UInt64(state.conflicts.count { $0.syncId == entry.record.id && $0.open }),
-                issues: UInt64(entry.issues.count), running: entry.running)
+                issues: UInt64(entry.issues.count), running: entry.running,
+                nextRunMs: Self.nextRun(entry.record.settings))
+        }
+
+        /// When a sync's schedule next asks for a run: the soonest of its
+        /// daily times, for a sync that is on. Nothing else here is a
+        /// schedule the stand-in can work out.
+        static func nextRun(_ settings: SyncDraft, after now: Date = Date()) -> Int64? {
+            guard settings.enabled else { return nil }
+            let times = settings.triggers.compactMap { trigger -> Date? in
+                guard case .daily(let hour, let minute) = trigger else { return nil }
+                return Calendar.current.nextDate(
+                    after: now, matching: DateComponents(hour: Int(hour), minute: Int(minute)),
+                    matchingPolicy: .nextTime)
+            }
+            return times.min().map { Int64($0.timeIntervalSince1970 * 1000) }
+        }
+
+        // MARK: Folders as sides (SPEC §6.21)
+
+        /// Where a location's files are in `PreviewWorld`: under its own ID,
+        /// or for a folder of a location under the location's, below the
+        /// folder.
+        struct Shelf: Sendable {
+            var location: Int64
+            /// Empty, or the folder with a slash after it.
+            var prefix = ""
+
+            func path(_ path: String) -> String { prefix + path }
+        }
+
+        static func shelf(_ locationId: Int64, _ context: Context) -> Shelf {
+            let found = context.setup.read { state in state.locations.first { $0.id == locationId } }
+            guard let found, found.hidden, let parent = found.parentLocationId else {
+                return Shelf(location: locationId)
+            }
+            let folder = SyncPlaces.folder(of: found)
+            return Shelf(location: parent, prefix: folder.isEmpty ? "" : folder + "/")
+        }
+
+        /// The files a side holds, by their paths inside the side.
+        static func files(_ locationId: Int64, _ context: Context) -> [String: PreviewWorld.Node] {
+            let shelf = shelf(locationId, context)
+            let all = context.world.state.withLock { $0.files[shelf.location] ?? [:] }
+            guard !shelf.prefix.isEmpty else { return all }
+            var inside: [String: PreviewWorld.Node] = [:]
+            for (path, node) in all where path.hasPrefix(shelf.prefix) {
+                inside[String(path.dropFirst(shelf.prefix.count))] = node
+            }
+            return inside
         }
 
         static func index(of syncId: Int64, in state: State) throws -> Int {
@@ -182,7 +239,8 @@
             let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { throw Self.error(.unsupported, "sync.name.empty") }
             let warnings = try check(context, hub: draft.hubLocationId, targets: draft.targetLocationIds, except: nil)
-            let files = context.world.state.withLock { $0.files }
+            let hubFiles = Self.files(draft.hubLocationId, context)
+            let targetFiles = draft.targetLocationIds.map { Self.files($0, context) }
             return change(context) { state in
                 state.nextId += 1
                 let id = state.nextId
@@ -191,13 +249,12 @@
                         id: id, settings: draft.with(name: name), needsPreview: false,
                         position: Int64(state.syncs.count),
                         createdMs: Self.now, updatedMs: Self.now), targets: [])
-                for location in draft.targetLocationIds {
+                for (index, location) in draft.targetLocationIds.enumerated() {
                     state.nextId += 1
                     let pair = state.nextId
                     entry.targets.append(
                         Self.target(pair: pair, sync: id, location: location, position: entry.targets.count))
-                    state.plans[pair] = Self.firstRunPlan(
-                        hub: files[draft.hubLocationId] ?? [:], target: files[location] ?? [:], mode: draft.mode)
+                    state.plans[pair] = Self.firstRunPlan(hub: hubFiles, target: targetFiles[index], mode: draft.mode)
                 }
                 state.syncs.append(entry)
                 return SyncCreated(sync: overview(entry, in: state), warnings: warnings)
@@ -287,15 +344,46 @@
                 state.runs.append(Self.run(id: state.nextId, sync: syncId, trigger: trigger, started: Self.now))
                 return state.nextId
             }
-            let run = PreviewSyncRun(id: runId)
+            let run = PreviewSyncRun(id: runId, sync: syncId, trigger: trigger)
+            // What the run being approved recorded: the guards it may pass.
+            let allowed = state.withLock { state -> Approved in
+                state.active[syncId] = run
+                guard let approving else { return .nothing }
+                return .guards((state.pairs[approving] ?? []).reduce(into: [:]) { $0[$1.pairId] = $1.guards })
+            }
             run.begin { [self] in
-                await perform(context, run: run, syncId: syncId, trigger: trigger, approved: approving != nil)
+                await perform(context, run: run, syncId: syncId, trigger: trigger, approved: allowed)
             }
             return run
         }
 
+        /// What a run may do without asking.
+        enum Approved: Sendable {
+            /// Any guard stops it.
+            case nothing
+            /// The guards an earlier run recorded, by pair: those, with no
+            /// more removals, do not stop it. Anything more does (P9).
+            case guards([Int64: [SyncGuard]])
+            /// The sample run that is already under way.
+            case everything
+
+            func covers(_ guards: [SyncGuard], pair: Int64) -> Bool {
+                switch self {
+                case .nothing: return guards.isEmpty
+                case .everything: return true
+                case .guards(let recorded):
+                    let seen = recorded[pair] ?? []
+                    return guards.allSatisfy { now in
+                        seen.contains {
+                            $0.code == now.code && $0.side == now.side && (now.removes ?? 0) <= ($0.removes ?? 0)
+                        }
+                    }
+                }
+            }
+        }
+
         private func perform(
-            _ context: Context, run: PreviewSyncRun, syncId: Int64, trigger: RunTrigger, approved: Bool
+            _ context: Context, run: PreviewSyncRun, syncId: Int64, trigger: RunTrigger, approved: Approved
         )
             async -> RunOutcome
         {
@@ -305,7 +393,7 @@
                 if pace > .zero { try? await Task.sleep(for: pace * parts) }
             }
             world.send(.syncsChanged)
-            world.send(.syncRunStarted(runId: run.runId, syncId: syncId, trigger: trigger))
+            world.send(.syncRunStarted(runId: run.number, syncId: syncId, trigger: trigger))
             let locked = Self.lockedLocations(context)
             let (entry, plans) = state.withLock { state in
                 let entry = state.syncs.first { $0.record.id == syncId }
@@ -313,12 +401,13 @@
             }
             guard let entry else { return finish(context, run: run, syncId: syncId, pairs: [], result: .failed) }
             let hub = entry.record.settings.hubLocationId
+            let hubShelf = Self.shelf(hub, context)
 
             // Scan and plan every target before anything is applied (SPEC §6.20, 20).
             var outcomes: [PairState] = []
             var stopped = false
             for target in entry.targets where target.enabled {
-                world.send(.syncPairScanning(runId: run.runId, pairId: target.pairId))
+                world.send(.syncPairScanning(runId: run.number, pairId: target.pairId))
                 await pause(2)
                 if locked.contains(target.locationId) || locked.contains(hub) {
                     outcomes.append(PairState(pairId: target.pairId, result: .waiting, detail: "locked"))
@@ -327,8 +416,8 @@
                 let plan = plans[target.pairId] ?? Plan()
                 world.send(
                     .syncPairPlanned(
-                        runId: run.runId, pairId: target.pairId, summary: plan.summary, guards: plan.guards))
-                if !plan.guards.isEmpty && !approved { stopped = true }
+                        runId: run.number, pairId: target.pairId, summary: plan.summary, guards: plan.guards))
+                if !approved.covers(plan.guards, pair: target.pairId) { stopped = true }
                 outcomes.append(PairState(pairId: target.pairId, result: .done, plan: plan))
             }
             if stopped {
@@ -345,7 +434,7 @@
             for index in outcomes.indices where outcomes[index].result == .done {
                 let pairId = outcomes[index].pairId
                 let plan = outcomes[index].plan
-                let target = entry.targets.first { $0.pairId == pairId }?.locationId ?? 0
+                let target = Self.shelf(entry.targets.first { $0.pairId == pairId }?.locationId ?? 0, context)
                 for item in plan.items where item.isChange {
                     if run.isCancelled() {
                         cancelled = true
@@ -357,30 +446,32 @@
                     }
                     world.send(
                         .syncItemStarted(
-                            runId: run.runId, pairId: pairId, itemId: itemId, path: item.path, action: item.action,
+                            runId: run.number, pairId: pairId, itemId: itemId, path: item.path, action: item.action,
                             side: item.side, bytes: item.bytes))
                     await pause()
                     if item.bytes > 0 {
                         world.send(
                             .syncItemProgress(
-                                runId: run.runId, itemId: itemId, bytesDone: item.bytes / 2, bytesTotal: item.bytes))
+                                runId: run.number, itemId: itemId, bytesDone: item.bytes / 2, bytesTotal: item.bytes))
                         await pause()
                     }
                     apply(
-                        item, plan: plan, pair: pairId, hub: hub, target: target, run: run.runId, itemId: itemId, world)
+                        item, plan: plan, pair: pairId, hub: hubShelf, target: target, run: run.number, itemId: itemId,
+                        world)
                     world.send(
                         .syncItemFinished(
-                            runId: run.runId, pairId: pairId, itemId: itemId, path: item.path, state: .done, code: nil))
+                            runId: run.number, pairId: pairId, itemId: itemId, path: item.path, state: .done, code: nil)
+                    )
                     outcomes[index].done += 1
                 }
                 if cancelled { break }
                 state.withLock { state in
                     for raised in plan.raises {
-                        let conflict = raised.with(runId: run.runId)
+                        let conflict = raised.with(runId: run.number)
                         state.conflicts.append(conflict)
                         world.send(
                             .syncConflictRaised(
-                                runId: run.runId, pairId: pairId, path: conflict.path, kind: conflict.kind,
+                                runId: run.number, pairId: pairId, path: conflict.path, kind: conflict.kind,
                                 resolution: nil))
                     }
                     outcomes[index].openConflicts = UInt64(plan.raises.count)
@@ -402,19 +493,20 @@
 
         /// Does one item: writes its row, and moves the sample files and trash.
         private func apply(
-            _ item: PlanItemRecord, plan: Plan, pair: Int64, hub: Int64, target: Int64, run: Int64, itemId: Int64,
+            _ item: PlanItemRecord, plan: Plan, pair: Int64, hub: Shelf, target: Shelf, run: Int64, itemId: Int64,
             _ world: PreviewWorld
         ) {
             if plan.copiesFiles, item.action == .copy, let side = item.side {
                 let (from, to) = side == .target ? (hub, target) : (target, hub)
                 world.state.withLock { files in
-                    guard let node = files.files[from]?[item.path] else { return }
-                    for crumb in FileNames.crumbs(of: FileNames.parent(of: item.path))
-                    where files.files[to]?[crumb.path] == nil {
-                        files.files[to, default: [:]][crumb.path] = PreviewWorld.Node(
+                    guard let node = files.files[from.location]?[from.path(item.path)] else { return }
+                    let arrives = to.path(item.path)
+                    for crumb in FileNames.crumbs(of: FileNames.parent(of: arrives))
+                    where files.files[to.location]?[crumb.path] == nil {
+                        files.files[to.location, default: [:]][crumb.path] = PreviewWorld.Node(
                             kind: .folder, size: nil, modifiedMs: node.modifiedMs)
                     }
-                    files.files[to, default: [:]][item.path] = node
+                    files.files[to.location, default: [:]][arrives] = node
                 }
             }
             state.withLock { state in
@@ -440,7 +532,7 @@
         ) -> RunOutcome {
             let record = state.withLock { state -> RunRecord in
                 let now = Self.now
-                let items = state.items[run.runId] ?? []
+                let items = state.items[run.number] ?? []
                 let toTarget = items.filter { $0.action == .copy && $0.side == .target }
                 let toHub = items.filter { $0.action == .copy && $0.side == .hub }
                 let counts = Self.counts(
@@ -449,8 +541,8 @@
                     conflicts: pairs.reduce(0) { $0 + $1.openConflicts },
                     bytesToTarget: toTarget.reduce(0) { $0 + $1.bytes }, bytesToHub: toHub.reduce(0) { $0 + $1.bytes })
                 let detail = pairs.compactMap(\.detail).first
-                var record = Self.run(id: run.runId, sync: syncId, trigger: .manual, started: now)
-                if let index = state.runs.firstIndex(where: { $0.id == run.runId }) {
+                var record = Self.run(id: run.number, sync: syncId, trigger: .manual, started: now)
+                if let index = state.runs.firstIndex(where: { $0.id == run.number }) {
                     record = state.runs[index].ended(
                         at: now, result: result, detail: detail, error: code, counts: counts)
                     state.runs[index] = record
@@ -466,18 +558,21 @@
                         let finished = outcome.result == .done || outcome.result == .doneWithIssues
                         state.syncs[index].targets[at] = state.syncs[index].targets[at].with(
                             firstRun: finished ? false : nil,
-                            last: (run.runId, now, outcome.result, outcome.detail), success: finished ? now : nil)
+                            last: (run.number, now, outcome.result, outcome.detail), success: finished ? now : nil)
                     }
                 }
-                if result == .stoppedByGuard { state.pending[syncId] = run.runId } else { state.pending[syncId] = nil }
+                if result == .stoppedByGuard { state.pending[syncId] = run.number } else { state.pending[syncId] = nil }
+                state.pairs[run.number] = pairs.map(\.outcome)
+                if state.active[syncId] === run { state.active[syncId] = nil }
+                run.finished()
                 return record
             }
             let world = context.world
             for pair in pairs {
                 world.send(
-                    .syncPairFinished(runId: run.runId, pairId: pair.pairId, result: pair.result, detail: pair.detail))
+                    .syncPairFinished(runId: run.number, pairId: pair.pairId, result: pair.result, detail: pair.detail))
             }
-            world.send(.syncRunFinished(runId: run.runId, syncId: syncId, result: result, counts: record.counts))
+            world.send(.syncRunFinished(runId: run.number, syncId: syncId, result: result, counts: record.counts))
             world.send(.syncsChanged)
             return RunOutcome(run: record, pairs: pairs.map(\.outcome), needsApproval: result == .stoppedByGuard)
         }
@@ -493,9 +588,10 @@
                 return true
             }
             guard wanted else { return nil }
-            let run = PreviewSyncRun(id: 2001)
+            let run = PreviewSyncRun(id: 2001, sync: 2, trigger: .onOpen)
+            state.withLock { $0.active[2] = run }
             run.begin { [self] in
-                await perform(context, run: run, syncId: 2, trigger: .onOpen, approved: true)
+                await perform(context, run: run, syncId: 2, trigger: .onOpen, approved: .everything)
             }
             return run
         }
@@ -512,8 +608,9 @@
 
         var outcome: PairOutcome {
             PairOutcome(
-                pairId: pairId, result: result, detail: detail, guards: plan.guards, summary: plan.summary, done: done,
-                failed: 0, skipped: 0, conflicts: openConflicts, openConflicts: openConflicts, issues: 0)
+                pairId: pairId, result: result, detail: detail, guards: result == .stoppedByGuard ? plan.guards : [],
+                summary: plan.summary, done: done, failed: 0, skipped: 0, conflicts: openConflicts,
+                openConflicts: openConflicts, issues: 0)
         }
     }
 
@@ -605,23 +702,37 @@
         }
     }
 
-    /// A run of the stand-in: cancel it, or wait for what it came to.
+    /// A run of the stand-in: it says which sync it is, can be cancelled,
+    /// and can be waited for.
     final class PreviewSyncRun: SyncRunProtocol {
-        let runId: Int64
-        private let state = Mutex<(cancelled: Bool, task: Task<RunOutcome, Never>?)>((false, nil))
+        private let run: Int64
+        private let sync: Int64
+        private let startedBy: RunTrigger
+        private let state = Mutex<(cancelled: Bool, finished: Bool, task: Task<RunOutcome, Never>?)>(
+            (false, false, nil))
 
-        init(id: Int64) {
-            runId = id
+        init(id: Int64, sync: Int64, trigger: RunTrigger) {
+            run = id
+            self.sync = sync
+            startedBy = trigger
         }
+
+        /// The run's ID, which the stand-in knows from the start.
+        var number: Int64 { run }
 
         func begin(_ work: @escaping @Sendable () async -> RunOutcome) {
             state.withLock { $0.task = Task { await work() } }
         }
 
+        func finished() { state.withLock { $0.finished = true } }
+
         func cancel() { state.withLock { $0.cancelled = true } }
-        func id() -> UInt64 { UInt64(runId) }
+        func id() -> UInt64 { UInt64(run) }
+        func runId() -> Int64? { run }
+        func syncId() -> Int64 { sync }
+        func trigger() -> RunTrigger { startedBy }
         func isCancelled() -> Bool { state.withLock { $0.cancelled } }
-        func isFinished() -> Bool { false }
+        func isFinished() -> Bool { state.withLock { $0.finished } }
 
         func wait() async throws -> RunOutcome {
             guard let task = state.withLock({ $0.task }) else {
@@ -694,12 +805,13 @@
                 available: available, message: code.replacingOccurrences(of: "_", with: " "))
         }
 
-        static func outcome(_ pair: Int64, _ result: RunResult, detail: String? = nil, plan: Plan = Plan())
-            -> PairOutcome
-        {
+        static func outcome(
+            _ pair: Int64, _ result: RunResult, detail: String? = nil, plan: Plan = Plan(), done: UInt64 = 0,
+            failed: UInt64 = 0, skipped: UInt64 = 0, conflicts: UInt64 = 0
+        ) -> PairOutcome {
             PairOutcome(
-                pairId: pair, result: result, detail: detail, guards: plan.guards, summary: plan.summary, done: 0,
-                failed: 0, skipped: 0, conflicts: 0, openConflicts: 0, issues: 0)
+                pairId: pair, result: result, detail: detail, guards: plan.guards, summary: plan.summary, done: done,
+                failed: failed, skipped: skipped, conflicts: conflicts, openConflicts: conflicts, issues: 0)
         }
 
         static func conflict(

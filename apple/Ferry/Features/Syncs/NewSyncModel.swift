@@ -99,7 +99,8 @@ final class SyncFormModel {
         mobileMaxSize = settings.mobileMaxSize
     }
 
-    /// Triggers stored on the sync that nothing runs in this build.
+    /// Triggers stored on the sync that the form cannot show or change: a
+    /// schedule. It runs when due while Ferry is open (`SyncsSession`).
     var hasUnrunTriggers: Bool { !keptTriggers.isEmpty }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }

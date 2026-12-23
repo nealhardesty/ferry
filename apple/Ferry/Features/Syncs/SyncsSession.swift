@@ -238,10 +238,13 @@ final class SyncsSession {
     /// An item on its way to being left out of a sync (Don't Sync This).
     var excluding: ExcludeRequest?
 
+    /// The handle that cancels each sync's run, whoever started the run.
     private var handles: [Int64: any SyncRunProtocol] = [:]
-    private var unclaimed: [ObjectIdentifier: any SyncRunProtocol] = [:]
     private var runs: [Int64: Int64] = [:]
     private var follower: Task<Void, Never>?
+    /// Wakes when the next schedule falls due while the app is open.
+    private var timer: Task<Void, Never>?
+    private var timedFor: Int64?
     private var started = false
     private var wentBack = false
 
@@ -287,10 +290,11 @@ final class SyncsSession {
         try? await core.setUtcOffset(minutes: minutes)
     }
 
-    private func runDue() async {
-        guard let due = try? await core.runDue(appOpened: true) else { return }
-        // The handles do not say which sync each belongs to; `RunStarted`
-        // does. Their outcomes are still wanted, so each is waited for.
+    /// Starts what is due. `appOpened`: the app has just come forward,
+    /// which is when the "on open" syncs run; without it, only schedules.
+    private func runDue(appOpened: Bool = true) async {
+        guard let due = try? await core.runDue(appOpened: appOpened) else { return }
+        // Each handle says which sync it is; its outcome is waited for.
         for handle in due { watch(handle) }
     }
 
@@ -317,6 +321,8 @@ final class SyncsSession {
             runs[runId] = syncId
             live[syncId] = LiveRun(runId: runId, syncId: syncId)
             outcomes[syncId] = nil
+            // A run this session did not start still gets its Cancel.
+            if handles[syncId] == nil { await adoptRunning() }
         case .syncRunFinished(let runId, let syncId, _, _):
             runs[runId] = nil
             live[syncId] = nil
@@ -336,6 +342,8 @@ final class SyncsSession {
             openConflicts = (try? await core.openConflictCount(syncId: nil)) ?? 0
             if locations.isEmpty { await reloadPlaces() }
             phase = .loaded
+            await adoptRunning()
+            keepTime()
         } catch {
             if syncs.isEmpty { phase = .failed(FerryError.from(error)) }
         }
@@ -347,12 +355,14 @@ final class SyncsSession {
         tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
     }
 
-    /// Locations a picker leaves out: a vault's encrypted files, and a
-    /// folder an earlier sync made a location for (`PlaceVisibility`). They
-    /// stay in `locations`, where names are looked up.
+    /// Locations a picker leaves out besides the hidden ones: a vault's
+    /// encrypted files (`PlaceVisibility`). They stay in `locations`, where
+    /// names are looked up.
     private(set) var tuckedAway: Set<Int64> = []
-    /// The locations a side of a sync can be chosen from.
-    var places: [LocationRecord] { locations.filter { !tuckedAway.contains($0.id) } }
+    /// The locations a side of a sync can be chosen from. `locations` also
+    /// holds the folders syncs have as sides (`hidden`, SPEC §6.21): those
+    /// are no places, and are never offered.
+    var places: [LocationRecord] { locations.filter { !$0.hidden && !tuckedAway.contains($0.id) } }
 
     func sync(_ id: Int64) -> SyncOverview? {
         syncs.first { $0.sync.id == id }
@@ -362,13 +372,22 @@ final class SyncsSession {
         locations.first { $0.id == id }
     }
 
+    /// How a side of a sync is named, on every screen: a place by its name,
+    /// a folder inside one as "NAS › Photos/2026" (`SyncPlaces.label`).
     func name(of locationId: Int64) -> String {
-        location(locationId)?.name ?? String(localized: "A removed location")
+        guard let location = location(locationId) else { return String(localized: "A removed location") }
+        return SyncPlaces.label(location, among: locations)
     }
 
-    /// The vault whose inside a location is.
+    /// The listed place a side is, or is a folder of.
+    func place(of locationId: Int64) -> LocationRecord? {
+        location(locationId).flatMap { SyncPlaces.place(of: $0, among: locations) }
+    }
+
+    /// The vault a location is the inside of, or is a folder inside.
     func vault(inside locationId: Int64) -> VaultStatus? {
-        vaults.first { $0.vault.locationId == locationId }
+        let inside = place(of: locationId)?.id ?? locationId
+        return vaults.first { $0.vault.locationId == inside }
     }
 
     /// The names of the two sides of one of a sync's pairs.
@@ -413,9 +432,10 @@ final class SyncsSession {
 
     // MARK: Runs
 
-    /// Whether a run of this sync can be cancelled from here.
+    /// Whether a run of this sync can be cancelled from here: it can
+    /// whenever one is under way, whoever started it.
     func canCancel(_ syncId: Int64) -> Bool {
-        handle(for: syncId) != nil
+        handles[syncId] != nil
     }
 
     /// Starts a run by hand. A first run, or one a guard stops, changes
@@ -424,7 +444,7 @@ final class SyncsSession {
     func run(_ syncId: Int64, trigger: RunTrigger = .manual) async -> RunOutcome? {
         do {
             let handle = try await core.startSync(id: syncId, trigger: trigger)
-            return await finish(handle, syncId: syncId)
+            return await finish(handle)
         } catch {
             problem = Problem(FerryError.from(error))
             return nil
@@ -435,48 +455,76 @@ final class SyncsSession {
     @discardableResult
     func approve(runId: Int64, syncId: Int64) async throws -> RunOutcome? {
         let handle = try await core.approveRun(runId: runId)
-        return await finish(handle, syncId: syncId)
+        return await finish(handle)
     }
 
     func cancel(_ syncId: Int64) {
-        handle(for: syncId)?.cancel()
+        handles[syncId]?.cancel()
     }
 
-    private func finish(_ handle: any SyncRunProtocol, syncId: Int64) async -> RunOutcome? {
+    /// Holds a run's handle while it runs, and hears how it ended.
+    private func finish(_ handle: any SyncRunProtocol) async -> RunOutcome? {
+        let syncId = handle.syncId()
         handles[syncId] = handle
         let outcome = try? await handle.wait()
-        handles[syncId] = nil
+        if handles[syncId] === handle { handles[syncId] = nil }
         // The finishing event may be a moment behind the handle.
-        live[syncId] = nil
+        if let shown = live[syncId], handle.runId() == nil || shown.runId == handle.runId() { live[syncId] = nil }
         if let outcome { outcomes[syncId] = outcome }
         await refresh()
         return outcome
     }
 
-    /// Waits for a run the core started by itself. `run_due` hands back
-    /// handles that do not say which sync each belongs to, so one is only
-    /// matched to a sync when there is no doubt (see `handle(for:)`).
+    /// Waits for a run this session did not start by hand.
     private func watch(_ handle: any SyncRunProtocol) {
-        let key = ObjectIdentifier(handle)
-        unclaimed[key] = handle
-        Task { [weak self] in
-            let outcome = try? await handle.wait()
-            guard let self else { return }
-            self.unclaimed[key] = nil
-            if let outcome { self.outcomes[outcome.run.syncId] = outcome }
-            await self.refresh()
+        guard handles[handle.syncId()] == nil else { return }
+        handles[handle.syncId()] = handle
+        Task { [weak self] in await self?.finish(handle) }
+    }
+
+    /// Takes up the runs under way that this session holds no handle for:
+    /// a scheduled run, one `run_due` started, one started before this
+    /// session was. Each then shows as running, with its Cancel.
+    func adoptRunning() async {
+        for handle in await core.runningSyncs() where !handle.isFinished() {
+            let syncId = handle.syncId()
+            guard handles[syncId] == nil else { continue }
+            // Its start may have been announced before anyone listened.
+            if live[syncId] == nil, let runId = handle.runId() {
+                runs[runId] = syncId
+                live[syncId] = LiveRun(runId: runId, syncId: syncId)
+            }
+            watch(handle)
         }
     }
 
-    /// The handle that cancels a sync's run: the one this session started,
-    /// or the only run the core started by itself when that is the only
-    /// candidate. Never a guess: cancelling the wrong run is worse than
-    /// offering no Cancel.
-    private func handle(for syncId: Int64) -> (any SyncRunProtocol)? {
-        if let handle = handles[syncId] { return handle }
-        let orphans = live.keys.filter { handles[$0] == nil }
-        if orphans == [syncId], unclaimed.count == 1 { return unclaimed.values.first }
-        return nil
+    // MARK: Schedules (SPEC §5.3)
+
+    /// When a sync's schedule next asks for a run. `nil`: nobody can know
+    /// (no schedule, or switched off), and nothing is shown.
+    func nextRun(of sync: SyncOverview) -> Int64? {
+        sync.sync.settings.enabled ? sync.nextRunMs : nil
+    }
+
+    /// While the app is open, the core is asked to start what is due at the
+    /// moment the soonest schedule falls due (`run_due(false)`, "from a
+    /// timer while it is open"). Only times still ahead are waited for: a
+    /// run already owed waits for the app to come forward, so a sync whose
+    /// conditions are unmet is not asked about over and over.
+    private func keepTime() {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let soonest = syncs.compactMap { nextRun(of: $0) }.filter { $0 > now }.min()
+        guard soonest != timedFor else { return }
+        timer?.cancel()
+        timedFor = soonest
+        guard let soonest else { return }
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(soonest - now + 500))
+            guard !Task.isCancelled, let self else { return }
+            self.timedFor = nil
+            await self.runDue(appOpened: false)
+            await self.refresh()
+        }
     }
 
     /// A vault was unlocked: the syncs that were waiting for it, and that

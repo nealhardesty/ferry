@@ -436,10 +436,12 @@ struct SyncInboxTests {
     func exclusions() async throws {
         let core = SyncFixture.core()
         let session = await SyncFixture.session(core)
-        let inTravel = SyncEntry.memberships(locationId: 7, syncs: session)
+        let inTravel = SyncEntry.memberships(locationId: 7, path: "Films", syncs: session)
         #expect(inTravel.map(\.sync.sync.id) == [5])
         #expect(inTravel.first?.pairId == 51)
-        #expect(SyncEntry.memberships(locationId: 1, syncs: session).map(\.sync.sync.id) == [1, 2, 3, 6])
+        #expect(
+            SyncEntry.memberships(locationId: 1, path: "Notes", syncs: session).map(\.sync.sync.id) == [1, 2, 3, 6])
+        #expect(SyncEntry.memberships(locationId: 1, path: "", syncs: session).isEmpty, "a side is not inside itself")
         #expect(SyncEntry.canBeSynced(locationId: 2, syncs: session), "a remote folder can be kept on this device")
         #expect(!SyncEntry.canBeSynced(locationId: 1, syncs: session))
 
@@ -447,7 +449,8 @@ struct SyncInboxTests {
         let request = try #require(session.excluding)
         #expect(request.memberships.count == 1)
         let outcome = try await core.exclude(
-            syncId: 5, pairId: request.memberships[0].pairId, path: request.path, isFolder: false, removeCopies: true)
+            syncId: 5, pairId: request.memberships[0].pairId, path: request.memberships[0].path, isFolder: false,
+            removeCopies: true)
         #expect(outcome.removed == 1)
         var listed = try await core.exclusions(syncId: 5)
         #expect(listed.map(\.path).sorted() == ["Films", "Films/Crossing.mov"])
@@ -487,16 +490,16 @@ struct SyncFormTests {
         let core = SyncFixture.core()
         let session = await SyncFixture.session(core)
         let phone = try #require(session.location(1))
-        let notes = try await SyncPlaces.location(for: "Notes", in: phone, among: session.locations, core: core)
-        #expect(notes.name == "Notes (On My iPhone)")
+        let notes = try await SyncPlaces.location(for: "Notes", in: phone, role: .hub, core: core)
         await session.reloadPlaces()
+        #expect(session.name(of: notes.id) == "On My iPhone › Notes")
 
         let model = SyncFormModel(core: core)
         #expect(!model.canSave)
-        model.suggestName(from: notes.name)
+        model.suggestName(from: SyncPlaces.suggestedName(for: notes))
         await model.setHub(1)
         await model.addTarget(4)
-        #expect(model.name == "Notes (On My iPhone)")
+        #expect(model.name == "Notes")
         #expect(model.overlap == nil)
         #expect(model.canSave)
         #expect(model.draft.triggers == [.manual, .onOpen])
@@ -531,7 +534,7 @@ struct SyncFormTests {
         let core = SyncFixture.core()
         let session = await SyncFixture.session(core)
         let phone = try #require(session.location(1))
-        let notes = try await SyncPlaces.location(for: "Notes", in: phone, among: session.locations, core: core)
+        let notes = try await SyncPlaces.location(for: "Notes", in: phone, role: .hub, core: core)
         await session.reloadPlaces()
 
         let nested = SyncFormModel(core: core)
@@ -622,7 +625,11 @@ struct RunDetailTests {
         model.filter = .failed
         await SyncFixture.eventually("only the failures") { model.items.count == 1 }
         #expect(model.items.first?.errorCode == "store.unreachable")
-        #expect(SyncReason.failure(code: model.items.first?.errorCode) == "The server stopped answering")
+        // The words of a failure the app has none for are the core's own.
+        let failed = try #require(model.items.first)
+        let words = try #require(errorWords(code: "store.unreachable"))
+        #expect(failed.errorMessage == words)
+        #expect(SyncReason.failure(code: failed.errorCode, message: failed.errorMessage) == words)
         model.filter = .skipped
         await SyncFixture.eventually("only the skipped") { model.items.first?.state == .skipped }
         #expect(model.items.count == 1)

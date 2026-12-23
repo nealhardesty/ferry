@@ -35,6 +35,9 @@ final class RunDetailModel {
 
     private(set) var run: RunRecord?
     private(set) var failure: FerryError?
+    /// How the run ended for each target, in order. Empty for a run made
+    /// before the core kept that.
+    private(set) var pairs: [PairOutcome] = []
     private(set) var items: [RunItemRecord] = []
     private(set) var next: Int64?
     private(set) var loadedItems = false
@@ -51,6 +54,7 @@ final class RunDetailModel {
         do {
             run = try await core.syncRun(id: runId)
             failure = nil
+            pairs = (try? await core.syncRunPairs(runId: runId)) ?? []
             await loadItems(reset: true)
         } catch {
             failure = FerryError.from(error)
@@ -151,6 +155,17 @@ struct RunDetailView: View {
                 }
             }
 
+            // A sync with several places: how the run went in each.
+            if live == nil, model.pairs.count > 1 {
+                Section {
+                    ForEach(model.pairs, id: \.pairId) { pair in
+                        RunPairRow(pair: pair, name: placeName(pair.pairId, sync), wasCancelled: run.wasCancelled)
+                    }
+                } header: {
+                    Text("Place by place")
+                }
+            }
+
             if live == nil, model.loadedItems, !(model.items.isEmpty && model.filter == .all) {
                 Section {
                     Picker("Show", selection: $model.filter) {
@@ -183,6 +198,14 @@ struct RunDetailView: View {
             }
         }
         .refreshable { await model.load() }
+    }
+
+    /// A target's name; a target taken out of the sync since has none.
+    private func placeName(_ pairId: Int64, _ sync: SyncOverview) -> String {
+        guard let target = sync.targets.first(where: { $0.pairId == pairId }) else {
+            return String(localized: "A place no longer in this sync")
+        }
+        return syncs.name(of: target.locationId)
     }
 
     private var emptyCounts: RunCounts {
@@ -344,6 +367,90 @@ struct LivePairRow: View {
     }
 }
 
+/// One target of a finished run: the place, how the run ended there, and
+/// what it did there in numbers.
+struct RunPairRow: View {
+    let pair: PairOutcome
+    let name: String
+    var wasCancelled = false
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: name)
+                Text(verbatim: Self.result(pair, wasCancelled: wasCancelled)).font(.subheadline)
+                if let numbers = Self.numbers(pair) {
+                    Text(verbatim: numbers)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(tint)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("run.pair.\(name)")
+    }
+
+    /// How it ended here, in words: what it waits for, or that it stopped
+    /// to ask, never a bare "failed" for either.
+    static func result(_ pair: PairOutcome, wasCancelled: Bool = false) -> String {
+        switch pair.result {
+        case .waiting: String(localized: SyncWaiting.words(pair.detail))
+        case .stoppedByGuard: String(localized: "Stopped to ask")
+        case .failed where wasCancelled: String(localized: "Cancelled")
+        case .failed: String(localized: "Could not finish here")
+        case .done where pair.done == 0 && pair.failed == 0 && pair.skipped == 0 && pair.conflicts == 0:
+            String(localized: "Nothing needed doing")
+        case .done, .doneWithIssues: String(localized: pair.result.title)
+        }
+    }
+
+    /// "47 done, 1 failed, 2 skipped, 1 conflict"; for a run that stopped
+    /// to ask, what its plan held. `nil` when there is nothing to count.
+    static func numbers(_ pair: PairOutcome) -> String? {
+        var parts: [String] = []
+        if pair.result == .stoppedByGuard {
+            if pair.summary.changes > 0 {
+                parts.append(SyncFormat.inflected("^[\(pair.summary.changes) change](inflect: true) planned"))
+            }
+        } else {
+            if pair.done > 0 { parts.append(String(localized: "\(pair.done) done")) }
+            if pair.failed > 0 { parts.append(String(localized: "\(pair.failed) failed")) }
+            if pair.skipped > 0 { parts.append(String(localized: "\(pair.skipped) skipped")) }
+        }
+        if pair.conflicts > 0 {
+            parts.append(SyncFormat.inflected("^[\(pair.conflicts) conflict](inflect: true)"))
+        }
+        if pair.issues > 0 {
+            parts.append(SyncFormat.inflected("^[\(pair.issues) file](inflect: true) it cannot handle"))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+    }
+
+    private var symbol: String {
+        if wasCancelled, pair.result == .failed { return "stop.circle" }
+        switch pair.result {
+        case .done: return "checkmark.circle.fill"
+        case .doneWithIssues: return "exclamationmark.triangle.fill"
+        case .waiting: return SyncWaiting.symbol(pair.detail)
+        case .stoppedByGuard: return "hand.raised.fill"
+        case .failed: return "exclamationmark.octagon.fill"
+        }
+    }
+
+    private var tint: Color {
+        if wasCancelled, pair.result == .failed { return .secondary }
+        switch pair.result {
+        case .done: return .green
+        case .doneWithIssues, .stoppedByGuard: return .orange
+        case .failed: return .red
+        case .waiting: return .secondary
+        }
+    }
+}
+
 /// One item of a run: the file, what was done, and when it failed or was
 /// skipped, why, in words with the code beside them.
 struct RunItemRow: View {
@@ -356,7 +463,7 @@ struct RunItemRow: View {
                 Text(verbatim: item.path).lineLimit(3)
                 Text(verbatim: what).font(.subheadline)
                 if item.state == .failed || item.state == .skipped {
-                    Text(verbatim: SyncReason.failure(code: item.errorCode))
+                    Text(verbatim: SyncReason.failure(code: item.errorCode, message: item.errorMessage))
                         .font(.footnote)
                         .foregroundStyle(item.state == .failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
                     if let code = item.errorCode {

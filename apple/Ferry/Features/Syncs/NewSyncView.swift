@@ -152,7 +152,7 @@ struct NewSyncView: View {
             ) { location in
                 Task {
                     if picking.role == .hub {
-                        model.suggestName(from: location.name)
+                        model.suggestName(from: SyncPlaces.suggestedName(for: location))
                         await model.setHub(location.id)
                     } else {
                         await model.addTarget(location.id)
@@ -173,7 +173,7 @@ struct NewSyncView: View {
     private func keepsMirrorInFerry(_ model: SyncFormModel) -> Bool {
         model.mode == .mirror
             && model.targets.contains { id in
-                guard let location = syncs.location(id) else { return false }
+                guard let location = syncs.place(of: id) else { return false }
                 return location.kind == .device && !location.hasBookmark
             }
     }
@@ -217,7 +217,8 @@ struct SyncPlaceLabel: View {
     var detail: String?
 
     var body: some View {
-        let location = syncs.location(locationId)
+        // A folder inside a place is drawn as the place it is in.
+        let location = syncs.place(of: locationId)
         let vault = syncs.vault(inside: locationId)
         Label {
             VStack(alignment: .leading, spacing: 2) {
@@ -391,7 +392,7 @@ struct SyncOptionsSections: View {
             Section {
                 Label {
                     Text(
-                        "This sync also has a schedule, set outside the app. This build does not run schedules; it is kept as it is."
+                        "This sync also has a schedule, set outside the app. It is kept as it is, and runs when it falls due while Ferry is open."
                     )
                     .font(.subheadline)
                 } icon: {

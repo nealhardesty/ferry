@@ -125,6 +125,13 @@ struct SyncsHost: ViewModifier {
             case "run":
                 if let id, let sync = session.syncs.first(where: { $0.lastRun?.id == id }) {
                     session.launchRoute = .run(runId: id, syncId: sync.sync.id)
+                } else if let id {
+                    // An older run: the core says whose it is.
+                    let core = model.core
+                    Task {
+                        guard let run = try? await core.syncRun(id: id) else { return }
+                        session.launchRoute = .run(runId: id, syncId: run.syncId)
+                    }
                 }
             case let other?: session.launchRoute = Int64(other).map { .detail($0) }
             case nil: break

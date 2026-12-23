@@ -406,6 +406,277 @@ struct SyncsLiveTests {
             "the sync that waited for the vault ran when it was unlocked")
     }
 
+    /// Runs a test's body, and takes away what it made whatever happened.
+    private func tidied(_ body: (Made) async throws -> Void) async throws {
+        let made = try await made()
+        do {
+            try await body(made)
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    /// A sync between two sides, as the form saves it. It does not run by
+    /// itself: the test says when.
+    private func sync(_ made: Made, _ name: String, hub: Int64, target: Int64, mode: SyncMode = .twoWay) async throws
+        -> SyncOverview
+    {
+        let form = SyncFormModel(core: made.core)
+        form.name = "ios-syncs \(name) \(made.root.lastPathComponent)"
+        form.mode = mode
+        form.runsOnOpen = false
+        await form.setHub(hub)
+        await form.addTarget(target)
+        #expect(form.overlap == nil, "\(String(describing: form.overlap))")
+        let sync = try #require(await form.save(), "\(String(describing: form.problem))")
+        made.syncs.append(sync.sync.id)
+        return sync
+    }
+
+    @Test(
+        "A folder inside a location is a side of a sync: hidden, named by its place, and only its files cross",
+        .timeLimit(.minutes(2)))
+    func folderSides() async throws {
+        try await tidied { made in
+            let core = made.core
+            let base = try await folder(made, "Base")
+            let dest = try await folder(made, "Dest")
+            try write(made, "Base", "Photos/2026/a.txt", "a")
+            try write(made, "Base", "Photos/2026/Trip/b.txt", "b")
+            try write(made, "Base", "Other/c.txt", "c")
+
+            // What to sync must be there.
+            await #expect(throws: FerryError.self) {
+                _ = try await SyncPlaces.location(for: "Photos/1999", in: base, role: .hub, core: core)
+            }
+            let from = try await SyncPlaces.location(for: "Photos/2026", in: base, role: .hub, core: core)
+            #expect(from.hidden)
+            #expect(from.parentLocationId == base.id)
+            #expect(from.parentPath == "Photos/2026")
+            #expect(try await SyncPlaces.location(for: "Photos/2026", in: base, role: .hub, core: core).id == from.id)
+            // Where to is made when it is not there.
+            let into = try await SyncPlaces.location(for: "Backups/Photos", in: dest, role: .target, core: core)
+            #expect(into.hidden)
+            var isFolder: ObjCBool = false
+            #expect(
+                FileManager.default.fileExists(
+                    atPath: made.root.appendingPathComponent("Dest/Backups/Photos").path, isDirectory: &isFolder)
+                    && isFolder.boolValue)
+
+            let session = SyncsSession(core: core)
+            await session.start()
+            #expect(session.locations.contains { $0.id == from.id }, "the core lists hidden locations too")
+            #expect(!session.places.contains { $0.hidden }, "no picker offers one")
+            #expect(session.places.contains { $0.id == base.id })
+            #expect(session.name(of: from.id) == "\(base.name) › Photos/2026")
+            #expect(session.name(of: into.id) == "\(dest.name) › Backups/Photos")
+
+            let sync = try await sync(made, "folder sides", hub: from.id, target: into.id)
+            await session.refresh()
+            let names = session.names(try #require(session.sync(sync.sync.id)))
+            #expect(names == SideNames(hub: "\(base.name) › Photos/2026", target: "\(dest.name) › Backups/Photos"))
+
+            let run = try await approve(made, session, sync.sync.id)
+            #expect(run.result == .done)
+            #expect(run.counts.filesToTarget == 2)
+            #expect(read(made, "Dest", "Backups/Photos/a.txt") == "a")
+            #expect(read(made, "Dest", "Backups/Photos/Trip/b.txt") == "b")
+            #expect(read(made, "Dest", "Backups/Photos/Other/c.txt") == nil)
+            #expect(read(made, "Dest", "Other/c.txt") == nil, "what is outside the folder stays where it is")
+
+            // Back the other way, into the folder and nowhere else.
+            try write(made, "Dest", "Backups/Photos/d.txt", "d")
+            let second = try #require(await session.run(sync.sync.id))
+            #expect(second.run.result == .done, "\(second.run)")
+            #expect(read(made, "Base", "Photos/2026/d.txt") == "d")
+
+            // Don't Sync This on a file browsed through the place.
+            let found = SyncEntry.memberships(locationId: base.id, path: "Photos/2026/Trip/b.txt", syncs: session)
+            #expect(found.map(\.path) == ["Trip/b.txt"])
+            #expect(SyncEntry.memberships(locationId: base.id, path: "Other/c.txt", syncs: session).isEmpty)
+        }
+    }
+
+    @Test(
+        "A folder inside a vault is a side: encrypted there, and the sync waits for that vault while it is locked",
+        .timeLimit(.minutes(3)))
+    func folderInAVault() async throws {
+        try await tidied { made in
+            let core = made.core
+            let papers = try await folder(made, "Papers")
+            let storage = try await folder(made, "Storage")
+            try write(made, "Papers", "Scans/passport.txt", "a scan of a passport")
+            try write(made, "Papers", "Elsewhere.txt", "not for the vault")
+
+            let setup = SetupSession(core: core, services: .preview())
+            await setup.start()
+            let password = "tide-pool-lantern-42"
+            let create = CreateVaultModel(session: setup, locationId: storage.id)
+            await create.prepare()
+            create.name = "ios-syncs-vault-\(made.root.lastPathComponent.suffix(8))"
+            create.password = password
+            create.confirmation = password
+            create.acknowledged = true
+            await create.create()
+            guard case .done(let vault) = create.stage else {
+                Issue.record("the vault was not created: \(String(describing: create.problem))")
+                return
+            }
+            made.vaults.append(vault.vault.id)
+            made.locations.append(vault.vault.storageLocationId)
+            let inside = try #require(vault.vault.locationId)
+
+            let session = SyncsSession(core: core)
+            await session.start()
+            let vaultPlace = try #require(session.location(inside))
+            let from = try await SyncPlaces.location(for: "Scans", in: papers, role: .hub, core: core)
+            let into = try await SyncPlaces.location(for: "Kept/Scans", in: vaultPlace, role: .target, core: core)
+            #expect(into.hidden)
+            #expect(into.parentLocationId == inside)
+            await session.reloadPlaces()
+            #expect(session.name(of: into.id) == "\(vaultPlace.name) › Kept/Scans")
+            #expect(session.vault(inside: into.id)?.vault.id == vault.vault.id, "a folder in a vault is in that vault")
+
+            let sync = try await sync(made, "into a vault's folder", hub: from.id, target: into.id, mode: .mirror)
+            await session.refresh()
+            let first = try await approve(made, session, sync.sync.id)
+            #expect(first.result == .done)
+            #expect(first.counts.filesToTarget == 1)
+            let plain = Data("a scan of a passport".utf8)
+            #expect(try await core.readHead(locationId: inside, path: "Kept/Scans/passport.txt", length: 64) == plain)
+
+            // On disk, ciphertext only.
+            let stored = FileManager.default.enumerator(
+                at: made.root.appendingPathComponent("Storage"), includingPropertiesForKeys: nil)
+            while let url = stored?.nextObject() as? URL {
+                #expect(!url.lastPathComponent.contains("passport"))
+                #expect(!url.lastPathComponent.contains("Scans"))
+                if let data = try? Data(contentsOf: url) { #expect(data.range(of: plain) == nil) }
+            }
+
+            // Locked: the sync waits, and the screens know which vault for.
+            #expect(try await core.lockVault(id: vault.vault.id))
+            await session.reloadPlaces()
+            let waiting = try #require(await session.run(sync.sync.id))
+            #expect(waiting.run.result == .waiting, "\(waiting.run)")
+            let overview = try #require(session.sync(sync.sync.id))
+            #expect(session.lockedVault(of: overview)?.vault.id == vault.vault.id)
+        }
+    }
+
+    @Test(
+        "What a stopped run recorded is read without a new run, and approving it is one run",
+        .timeLimit(.minutes(2)))
+    func pendingApproval() async throws {
+        try await tidied { made in
+            let core = made.core
+            let left = try await folder(made, "Left")
+            let right = try await folder(made, "Right")
+            for index in 1...13 { try write(made, "Left", "file \(index).txt", "text \(index)") }
+            let session = SyncsSession(core: core)
+            await session.start()
+            let sync = try await sync(made, "pending", hub: left.id, target: right.id)
+            let id = sync.sync.id
+            await session.refresh()
+            func runs() async throws -> Int { try await core.syncRuns(syncId: id, after: nil, limit: 50).runs.count }
+
+            #expect(try await core.pendingApprovalDetail(syncId: id) == nil, "nothing has stopped yet")
+
+            // The first run stops and records why.
+            let stopped = try #require(await session.run(id))
+            #expect(stopped.needsApproval)
+            let waiting = try #require(try await core.pendingApprovalDetail(syncId: id))
+            #expect(waiting.run.id == stopped.run.id)
+            #expect(waiting.guards.contains { $0.guard.code == "first_run" })
+            #expect(waiting.guards.allSatisfy { $0.locationId == right.id })
+            #expect(try await runs() == 1)
+
+            let plan = PlanPreviewModel(core: core, syncId: id)
+            await plan.load()
+            #expect(plan.pending?.run.id == stopped.run.id)
+            #expect(plan.stops == waiting.guards)
+            #expect(try await runs() == 1, "looking at the plan starts no run")
+            await plan.approve(through: session)
+            guard case .ran(let first) = plan.ending else {
+                Issue.record("the first run was not approved: \(String(describing: plan.ending))")
+                return
+            }
+            #expect(first.counts.filesToTarget == 13)
+            #expect(try await runs() == 2, "approving is one more run, not two")
+            #expect(try await core.pendingApprovalDetail(syncId: id) == nil)
+            #expect(try await core.syncRunPairs(runId: first.id).map(\.result) == [.done])
+
+            // The delete guard: 12 of 13 gone on one side.
+            for index in 1...12 {
+                try FileManager.default.removeItem(at: made.root.appendingPathComponent("Left/file \(index).txt"))
+            }
+            let held = try #require(await session.run(id))
+            #expect(held.needsApproval)
+            let detail = try #require(try await core.pendingApprovalDetail(syncId: id))
+            let stop = try #require(detail.guards.first { $0.guard.code == "too_many_deletes" })
+            #expect(stop.guard.removes == 12)
+            #expect(stop.guard.files == 13)
+            #expect(try await core.syncRunPairs(runId: held.run.id).first?.result == .stoppedByGuard)
+            #expect(read(made, "Right", "file 1.txt") == "text 1", "a stopped run changed nothing")
+
+            await plan.load()
+            #expect(plan.stops.contains { $0.guard.code == "too_many_deletes" && $0.guard.removes == 12 })
+            let before = try await runs()
+            await plan.approve(through: session)
+            guard case .ran(let second) = plan.ending else {
+                Issue.record("the guarded run was not approved: \(String(describing: plan.ending))")
+                return
+            }
+            #expect(second.counts.trashed == 12)
+            #expect(try await runs() == before + 1)
+            #expect(read(made, "Right", "file 1.txt") == nil)
+            #expect(read(made, "Right", "file 13.txt") == "text 13")
+        }
+    }
+
+    @Test("A run the screens did not start shows as running and is cancelled from them", .timeLimit(.minutes(2)))
+    func cancelAnothersRun() async throws {
+        try await tidied { made in
+            let core = made.core
+            let from = try await folder(made, "From")
+            let to = try await folder(made, "To")
+            try write(made, "From", "first.txt", "first")
+            let session = SyncsSession(core: core)
+            await session.start()
+            let sync = try await sync(made, "cancel", hub: from.id, target: to.id)
+            let id = sync.sync.id
+            await session.refresh()
+            _ = try await approve(made, session, id)
+
+            // Enough to copy that the run is still at it when it is stopped.
+            let block = Data(repeating: 0x2E, count: 64 * 1024)
+            for index in 1...1500 {
+                try block.write(to: made.root.appendingPathComponent("From/more \(index).bin"))
+            }
+            // Started behind the session's back, as a schedule would.
+            let handle = try await core.startSync(id: id, trigger: .scheduled)
+            #expect(handle.syncId() == id)
+            #expect(await core.runningSyncs().contains { $0.syncId() == id })
+            await SyncFixture.eventually("the session takes the run up") { session.canCancel(id) }
+            #expect(status(session, id) == .syncing)
+
+            session.cancel(id)
+            let outcome = try await handle.wait()
+            #expect(outcome.run.wasCancelled, "\(outcome.run)")
+            #expect(handle.runId() == outcome.run.id)
+            let copied = (1...1500).count { read(made, "To", "more \($0).bin") != nil }
+            #expect(copied < 1500, "the run stopped before the end")
+            await SyncFixture.eventually("the run is over for the session") {
+                !session.canCancel(id) && session.live[id] == nil
+            }
+            await session.refresh()
+            #expect(status(session, id) == .cancelled)
+            #expect(await !core.runningSyncs().contains { $0.syncId() == id })
+        }
+    }
+
     @Test("The time zone is told to the core, and what is due at launch runs", .timeLimit(.minutes(1)))
     func hooks() async throws {
         let made = try await made()

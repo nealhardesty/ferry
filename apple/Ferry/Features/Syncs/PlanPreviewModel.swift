@@ -9,12 +9,16 @@ import SwiftUI
 /// Approving works like this, so that what is applied is never more than
 /// what was shown:
 ///
-/// 1. A run is started. If the plan trips no guard, it simply runs.
-/// 2. If a guard stops it, nothing has changed. The guards of that stopped
-///    run are compared with the guards on screen. Only when every one of
-///    them was shown, with no more removals than shown, is the run approved.
-/// 3. Otherwise the preview is worked out again and the person is told the
-///    plan changed. The core applies the same rule on its side once more.
+/// - **A run is already stopped and waiting** (`pendingApprovalDetail`).
+///   The guards on screen are the ones that run recorded, read without
+///   starting anything. Approve approves that run. The core plans afresh
+///   and applies only a plan that trips no guard beyond those; if it has
+///   grown, nothing is done and the person is told the plan changed.
+/// - **No run is waiting** (a plan looked at before any run, or one that
+///   trips a guard only now). A run is started. If no guard stops it, it
+///   simply runs. If one does, nothing has changed, and that stopped run is
+///   approved only when every guard of it was on screen, with no more
+///   removals than shown. Otherwise the plan is worked out again.
 @MainActor
 @Observable
 final class PlanPreviewModel {
@@ -37,6 +41,9 @@ final class PlanPreviewModel {
 
     private(set) var phase: Phase = .loading
     private(set) var pairs: [PairPlan] = []
+    /// The run that stopped and waits for a yes, with the guards it
+    /// recorded. `nil`: no run is waiting.
+    private(set) var pending: PendingApproval?
     private(set) var isEmpty = true
     /// The pair whose items are listed.
     var pairId: Int64? {
@@ -63,7 +70,16 @@ final class PlanPreviewModel {
         self.syncId = syncId
     }
 
-    var guards: [SyncGuard] { pairs.flatMap(\.guards) }
+    /// What stopped, or would stop, a run, each with the pair it is about:
+    /// the guards the waiting run recorded, or with none waiting the guards
+    /// of the plan worked out now.
+    var stops: [PendingGuard] {
+        if let pending { return pending.guards }
+        return pairs.flatMap { pair in
+            pair.guards.map { PendingGuard(pairId: pair.pairId, locationId: pair.locationId, guard: $0) }
+        }
+    }
+    var guards: [SyncGuard] { stops.map(\.guard) }
     var needsApproval: Bool { !guards.isEmpty }
     var firstRun: Bool { pairs.contains { $0.firstRun } }
     /// Every pair is waiting: there is no plan to approve.
@@ -86,6 +102,9 @@ final class PlanPreviewModel {
             self.preview = preview
             pairs = preview.pairs()
             isEmpty = preview.isEmpty()
+            // What a stopped run recorded. Reading it starts nothing; a
+            // core that cannot say leaves the plan's own guards on screen.
+            pending = try? await core.pendingApprovalDetail(syncId: syncId)
             if pairId == nil || !pairs.contains(where: { $0.pairId == pairId }) {
                 pairId = pairs.first { $0.waiting == nil }?.pairId ?? pairs.first?.pairId
             }
@@ -129,6 +148,10 @@ final class PlanPreviewModel {
         approving = true
         defer { approving = false }
         ending = nil
+        if let pending {
+            await approve(pending, through: session)
+            return
+        }
         let shown = pairs
         guard var outcome = await session.run(syncId) else {
             problem = session.problem
@@ -158,5 +181,27 @@ final class PlanPreviewModel {
         }
         ending = .ran(outcome.run)
         await load()
+    }
+
+    /// Goes ahead with the run that is waiting. No fresh run is started
+    /// first: what stopped it is what was on screen.
+    private func approve(_ pending: PendingApproval, through session: SyncsSession) async {
+        do {
+            guard let outcome = try await session.approve(runId: pending.run.id, syncId: syncId) else { return }
+            if outcome.needsApproval {
+                // The plan grew since that run stopped: nothing was done.
+                await load()
+                ending = .planChanged
+                return
+            }
+            ending = .ran(outcome.run)
+            await load()
+        } catch {
+            let error = FerryError.from(error)
+            await load()
+            // It was approved elsewhere, or ran meanwhile: the plan read
+            // again is the news, and there is no failure to report.
+            if error.code != SyncCode.notStopped { problem = Problem(error) }
+        }
     }
 }

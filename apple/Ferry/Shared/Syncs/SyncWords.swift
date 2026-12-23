@@ -308,25 +308,26 @@ enum SyncReason {
         }
     }
 
-    /// Why an item failed or was skipped, from its code. The code stays
-    /// visible beside the words.
-    static func failure(code: String?) -> String {
+    /// Why an item failed or was skipped. The code stays visible beside
+    /// the words.
+    ///
+    /// The app has words of its own for the few codes that are about a sync
+    /// and not about a store. For every other code the words are the
+    /// core's: the message it recorded with the item, or what its table
+    /// says for the code (`errorWords`, ARCHITECTURE §5.1.1). The app does
+    /// not guess at a code it has no words for.
+    static func failure(code: String?, message: String? = nil) -> String {
         switch code {
-        case nil: return String(localized: "No reason was recorded")
+        case nil: return message ?? String(localized: "No reason was recorded")
         case "cancelled": return String(localized: "The run was cancelled before this file")
         case "name_not_allowed": return String(localized: "The other side cannot hold a file with this name")
         case "link": return String(localized: "A link: not followed and not copied")
         case "read_only": return String(localized: "The other side cannot be written to")
         case "too_long": return String(localized: "The path is longer than the other side allows")
         case "case_clash": return String(localized: "Another file differs from this one only by capital letters")
-        case let code? where code.contains("unreachable"): return String(localized: "The server stopped answering")
-        case let code? where code.contains("auth"): return String(localized: "The sign-in was not accepted")
-        case let code? where code.contains("quota") || code.contains("space"):
-            return String(localized: "There was no room left")
-        case let code? where code.contains("locked"): return String(localized: "The vault was locked")
-        case let code? where code.contains("changed"):
-            return String(localized: "The file changed while it was being copied")
-        default: return String(localized: "This file could not be handled")
+        case let code?:
+            if let message, !message.isEmpty { return message }
+            return errorWords(code: code) ?? String(localized: "This file could not be handled")
         }
     }
 }
@@ -451,5 +452,20 @@ enum SyncFormat {
 
     static func stamp(_ ms: Int64) -> String {
         date(ms).formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// When a sync's schedule next runs it (SPEC §5.3): "Next run at 02:00",
+    /// with the day when that is not today. A time that is not ahead is a
+    /// run that is owed: "Next run is due", never a time in the past.
+    /// `nil` in, nothing out: nobody can know, and nothing is shown.
+    static func nextRun(_ ms: Int64?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard let ms else { return nil }
+        let when = date(ms)
+        guard when > now else { return String(localized: "Next run is due") }
+        if calendar.isDate(when, inSameDayAs: now) {
+            return String(localized: "Next run at \(when.formatted(date: .omitted, time: .shortened))")
+        }
+        let day = when.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        return String(localized: "Next run \(day) at \(when.formatted(date: .omitted, time: .shortened))")
     }
 }
