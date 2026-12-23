@@ -65,18 +65,18 @@ Then, roughly in this order:
 - [x] `ferry-store`: the interface, the `Entry` record, abilities, and the **simulated store** with switchable abilities and failure injection (ARCHITECTURE §7.7)
 - [x] The four layers: name rules, concurrency limit, retry, timeout (ARCHITECTURE §6.4)
 - [x] `ferry-db`: the schema for syncs, pairs, snapshots, runs, conflicts, trash and exclusions, with migrations
-- [ ] **The planner**, as a pure function, with property tests asserting P1 to P9 (SPEC §7). `make test-scenarios` and `make core-bench` come to life
-- [ ] Applying a plan: temporary names, verification, the journal, resumption (SPEC §6.6)
-- [ ] Conflicts with keep-both and the standing rules; per-sync trash with 30-day retention
-- [ ] Guards, preview, first-run behaviour, identity markers, the space check
-- [ ] Filters (`.gitignore` syntax, `.ferryignore`) and exclusions, engine side
-- [ ] Several targets per sync: hub and spokes, with the one extra pass
+- [x] **The planner**, as a pure function, with property tests asserting P1 to P9 (SPEC §7). `make test-scenarios` and `make core-bench` come to life
+- [x] Applying a plan: temporary names, verification, the journal, resumption (SPEC §6.6)
+- [x] Conflicts with keep-both and the standing rules; per-sync trash with 30-day retention
+- [x] Guards, preview, first-run behaviour, identity markers, the space check
+- [x] Filters (`.gitignore` syntax, `.ferryignore`) and exclusions, engine side
+- [x] Several targets per sync: hub and spokes, with the one extra pass
 - [x] Backend: device folders
 - [x] Backend: S3 through OpenDAL. Settles V-04
 - [x] Backend: SMB, on whichever client the spike chose
 - [x] Backend: Google Drive, written against Drive's API, listing in full. Needs a Google client ID first (D-10). Settles V-03. `make test-drive` comes to life *Built and tested against a fake Drive only; `make test-drive` has never met Google, so V-03 stays open.*
 - [x] `ferry-vault`: unlock, list, read, read a range, write, rename, delete and create, both ciphers, long names. Fixture vaults from the official command-line tool in `core/fixtures/`; fixtures from the official apps need a person
-- [ ] `ferry-cli`: `sync plan`, `sync run`, `ls`, `connection`, `vault create`, `vault unlock` and every file command through an unlocked vault; secrets from the desktop keyring or environment variables
+- [x] `ferry-cli`: `sync plan`, `sync run`, `ls`, `connection`, `vault create`, `vault unlock` and every file command through an unlocked vault; secrets from the desktop keyring or environment variables
 - [x] `make test-stores` against the containers; `make stores-up` proven on a running Docker
 
 **Each backend must also be proven against a real service**, not only a container:
