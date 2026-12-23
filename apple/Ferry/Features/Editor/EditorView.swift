@@ -15,11 +15,13 @@ final class ViewerChrome {
 }
 
 /// The editor (SPEC §22.2): text with colouring and line numbers,
-/// read-only until Edit is tapped; find and replace, go to line, undo;
+/// read-only until Edit is tapped; find and replace, go to line, soft wrap
+/// that can be switched off, undo; unsaved text kept against a crash;
 /// and saving back with the check that the file has not changed
 /// underneath (SPEC §9.3).
 struct EditorView<Preview: View>: View {
     @Environment(ViewerChrome.self) private var chrome
+    @Environment(\.scenePhase) private var scenePhase
     @Bindable var model: EditorModel
     /// A rendered view of the text, for Markdown and HTML. Shown first;
     /// the source is one tap away.
@@ -28,7 +30,8 @@ struct EditorView<Preview: View>: View {
 
     @State private var controller = CodeTextController()
     @State private var showsPreview = true
-    @State private var showsLineNumbers = true
+    @AppStorage("editor.lineNumbers") private var showsLineNumbers = true
+    @AppStorage("editor.wrapsLines") private var wrapsLines = true
     @State private var askingLine = false
     @State private var lineText = ""
     @State private var askingClose = false
@@ -44,7 +47,7 @@ struct EditorView<Preview: View>: View {
             } else {
                 CodeTextView(
                     text: $model.text, isEditable: model.isEditing, language: model.language,
-                    showsLineNumbers: showsLineNumbers, controller: controller
+                    showsLineNumbers: showsLineNumbers, wrapsLines: wrapsLines, controller: controller
                 )
                 .ignoresSafeArea(.container, edges: .bottom)
             }
@@ -60,6 +63,11 @@ struct EditorView<Preview: View>: View {
             }
         }
         .onDisappear { chrome.holdsClose = false }
+        .sensoryFeedback(.success, trigger: model.saves)
+        // Leaving the app is when a draft matters: written at once.
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { model.keepDraftNow() }
+        }
         .confirmationDialog(
             "Save changes to “\(model.item.name)”?", isPresented: $askingClose, titleVisibility: .visible
         ) {
@@ -135,6 +143,21 @@ struct EditorView<Preview: View>: View {
                 .padding(.vertical, 8)
                 .background(.bar)
                 .accessibilityIdentifier("editor.paged")
+            }
+            if let draft = model.offeredDraft {
+                ListBanner(
+                    symbol: "arrow.uturn.backward.circle",
+                    text: "Unsaved changes from \(FileFormat.day(draft.keptAtMs)) were kept.",
+                    detail: model.draftIsFromOlderFile
+                        ? "The file has changed since then. Restoring puts your text back; nothing is saved until you save."
+                        : "Restoring puts your text back; nothing is saved until you save.",
+                    actionTitle: "Restore", action: { model.restoreDraft() }
+                )
+                .padding(.horizontal, 12)
+                .accessibilityIdentifier("editor.draft")
+                Button("Discard the Kept Changes", role: .destructive) { model.discardDraft() }
+                    .font(.footnote)
+                    .accessibilityIdentifier("editor.draft.discard")
             }
             if case .failed(let error) = model.saveState {
                 ListBanner(
@@ -226,6 +249,10 @@ struct EditorView<Preview: View>: View {
                     Toggle(isOn: $showsLineNumbers) {
                         Label("Line Numbers", systemImage: "list.number")
                     }
+                    Toggle(isOn: $wrapsLines) {
+                        Label("Wrap Lines", systemImage: "arrow.turn.down.left")
+                    }
+                    .accessibilityIdentifier("editor.wrap")
                     if model.isEditing, model.isDirty {
                         Button(role: .destructive) {
                             model.revert()
@@ -275,7 +302,12 @@ struct EditorHost<Content: View>: View {
     }
 
     private func make(_ file: OpenedFile) -> EditorModel {
-        let model = EditorModel(file: file, core: services.core)
+        // A read-only file (an entry of a zip) is never edited, so it has
+        // no draft. A vault's file has one in memory only (EditorDrafts).
+        let drafts: (any DraftKeeping)? =
+            file.item.readOnly
+            ? nil : EditorDrafts.keeper(locationId: file.item.locationId, among: services.locations)
+        let model = EditorModel(file: file, core: services.core, drafts: drafts)
         model.isEditing = context.editing
         holder.model = model
         return model

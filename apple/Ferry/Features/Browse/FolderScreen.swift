@@ -434,6 +434,15 @@ private struct FolderMenu: View {
                 } label: {
                     Label("Add from Photos…", systemImage: "photo.on.rectangle")
                 }
+                // What another app copied: a file, a picture, some text.
+                if Clipboard.hasSomething {
+                    Button {
+                        Task { await model.paste() }
+                    } label: {
+                        Label("Paste", systemImage: "doc.on.clipboard")
+                    }
+                    .accessibilityIdentifier("folder.menu.paste")
+                }
             }
             .disabled(!model.canWrite)
             Section {
@@ -624,6 +633,8 @@ private struct SelectionBar: View {
 
 /// The keyboard shortcuts of SPEC §22.8, as buttons nobody sees.
 private struct FolderShortcuts: View {
+    @Environment(BrowseServices.self) private var services
+    @Environment(SyncsSession.self) private var syncs: SyncsSession?
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
     let search: FolderSearchModel
@@ -650,6 +661,24 @@ private struct FolderShortcuts: View {
                 .keyboardShortcut(".", modifiers: [.command, .shift])
             Button("Refresh") { Task { await model.refresh() } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+            // Command R: run the sync this folder is part of (SPEC §22.8).
+            Button("Sync Now") {
+                guard let syncs else { return }
+                let carrying = SyncEntry.syncs(carrying: model.ref.locationId, path: model.ref.path, in: syncs)
+                Task {
+                    for sync in carrying where sync.sync.settings.enabled { _ = await syncs.run(sync.sync.id) }
+                }
+            }
+            .keyboardShortcut("r", modifiers: .command)
+            Button("Paste") { Task { await model.paste() } }
+                .keyboardShortcut("v", modifiers: .command)
+            Button("Transfers") { services.showsTransfers = true }
+                .keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("Preview") {
+                if let first = model.selectedItems.first { services.open(first, among: model.items) }
+            }
+            .keyboardShortcut(.space, modifiers: [])
+            .disabled(model.selectedItems.isEmpty)
         }
         .opacity(0)
         .allowsHitTesting(false)

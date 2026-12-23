@@ -21,6 +21,11 @@ struct SyncEntryMenuItems: View {
     let locationId: Int64
     let path: String
     let isFolder: Bool
+    /// The row's mark, when the caller has one: a row already left out is
+    /// offered Sync This Again instead of Don't Sync This (SPEC §17.1).
+    var mark: ItemMark?
+
+    private var isLeftOut: Bool { mark == .notOnThisDevice || mark == .keptNotSyncing }
 
     var body: some View {
         if let syncs {
@@ -36,7 +41,13 @@ struct SyncEntryMenuItems: View {
                     Label("Keep in Sync", systemImage: "arrow.left.arrow.right")
                 }
             }
-            if !SyncEntry.memberships(locationId: locationId, path: path, syncs: syncs).isEmpty {
+            if isLeftOut {
+                Button {
+                    Task { await SyncEntry.syncAgain(locationId: locationId, path: path, syncs: syncs, core: app.core) }
+                } label: {
+                    Label("Sync This Again", systemImage: "plus.circle")
+                }
+            } else if !SyncEntry.memberships(locationId: locationId, path: path, syncs: syncs).isEmpty {
                 Button {
                     SyncEntry.dontSync(locationId: locationId, path: path, isFolder: isFolder, syncs: syncs)
                 } label: {
@@ -96,6 +107,18 @@ enum SyncEntry {
         }
     }
 
+    /// The syncs that carry a folder: those it is a side of, or is inside a
+    /// side of. For "run this folder's sync" (SPEC §22.8, Command R).
+    static func syncs(carrying locationId: Int64, path: String, in session: SyncsSession) -> [SyncOverview] {
+        func reaches(_ side: Int64) -> Bool {
+            guard let location = session.location(side) else { return false }
+            return SyncPlaces.path(path, in: locationId, insideSide: location) != nil
+        }
+        return session.syncs.filter { sync in
+            reaches(sync.sync.settings.hubLocationId) || sync.targets.contains { reaches($0.locationId) }
+        }
+    }
+
     /// Opens New Sync with the folder as what to sync and the mode chosen:
     /// the one question left is where to put it.
     static func start(_ mode: SyncMode, locationId: Int64, path: String, syncs: SyncsSession, app: AppModel) async {
@@ -110,6 +133,27 @@ enum SyncEntry {
         } catch {
             syncs.problem = Problem(FerryError.from(error))
         }
+    }
+
+    /// Sync This Again (SPEC §17.1): takes back every exclusion that leaves
+    /// this item out, in each sync it is inside. Returns how many it took
+    /// back. The next run brings the item over.
+    @discardableResult
+    static func syncAgain(locationId: Int64, path: String, syncs: SyncsSession, core: any SyncCore) async -> Int {
+        var taken = 0
+        do {
+            for membership in memberships(locationId: locationId, path: path, syncs: syncs) {
+                let all = try await core.exclusions(syncId: membership.sync.sync.id)
+                for exclusion in all where exclusion.path == membership.path {
+                    try await core.include(exclusionId: exclusion.id)
+                    taken += 1
+                }
+            }
+            if taken > 0 { await syncs.refresh() }
+        } catch {
+            syncs.problem = Problem(FerryError.from(error))
+        }
+        return taken
     }
 
     /// Asks whether to remove or keep the copies, then leaves the item out.

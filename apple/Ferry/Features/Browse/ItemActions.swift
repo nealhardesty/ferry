@@ -13,10 +13,36 @@ struct ItemActions {
 
     /// Opens a row: a folder in this pane, a zip as a folder, a file in its
     /// viewer.
+    ///
+    /// A placeholder, something a sync keeps off this device, opens from
+    /// its source: a folder as the source's folder at the same path, a file
+    /// from the source's copy (SPEC §17.3).
     func open(_ item: BrowseItem, among siblings: [BrowseItem]) {
+        if let source = item.source {
+            openSource(of: item, at: source)
+            return
+        }
+        // A file that is in iCloud and not here is fetched, then opened
+        // (SPEC §8.2): tapping it is asking for it.
+        if item.kind != .folder, let state = model.cloudState(of: item), !state.isHere {
+            let model = model
+            let reopen = self
+            Task {
+                if let arrived = await model.downloadNow(item) {
+                    reopen.openHere(arrived, among: model.items)
+                }
+            }
+            return
+        }
+        openHere(item, among: siblings)
+    }
+
+    private func openHere(_ item: BrowseItem, among siblings: [BrowseItem]) {
         switch item.kind {
         case .folder:
-            pane.push(.folder(services.ref(ItemPlace(locationId: item.locationId, path: item.path))))
+            var next = services.ref(ItemPlace(locationId: item.locationId, path: item.path))
+            next.viaPlaceholder = model.ref.viaPlaceholder
+            pane.push(.folder(next))
         default:
             if FileKind(item) == .archive, item.extension == "zip" {
                 pane.push(
@@ -26,6 +52,25 @@ struct ItemActions {
                             title: item.name)))
             } else {
                 services.open(item, among: siblings)
+            }
+        }
+    }
+
+    private func openSource(of item: BrowseItem, at source: ItemPlace) {
+        if item.kind == .folder {
+            var next = services.ref(source)
+            next.viaPlaceholder = true
+            pane.push(.folder(next))
+        } else {
+            let model = model
+            let services = services
+            Task {
+                do {
+                    try await services.openSource(of: item)
+                } catch {
+                    model.problem = FolderModel.Problem(
+                        title: "Could not open “\(item.name)”", error: FerryError.from(error))
+                }
             }
         }
     }
@@ -98,6 +143,38 @@ struct ItemMenu: View {
     private var canWrite: Bool { actions.model.canWrite && !item.readOnly }
 
     var body: some View {
+        if let source = item.source {
+            placeholderMenu(source)
+        } else {
+            fullMenu
+        }
+    }
+
+    /// A placeholder is not here to be renamed, moved or deleted: it opens
+    /// from its source, and it can be synced again (SPEC §17.3).
+    @ViewBuilder
+    private func placeholderMenu(_ source: ItemPlace) -> some View {
+        Section {
+            Button {
+                actions.open(item, among: [item])
+            } label: {
+                Label(
+                    "Open from \(actions.services.locationName(source.locationId))",
+                    systemImage: item.kind == .folder ? "folder" : "eye")
+            }
+            Button {
+                actions.info(item)
+            } label: {
+                Label("Get Info", systemImage: "info.circle")
+            }
+        }
+        Section {
+            SyncEntryMenuItems(
+                locationId: item.locationId, path: item.path, isFolder: item.kind == .folder, mark: item.mark)
+        }
+    }
+
+    @ViewBuilder private var fullMenu: some View {
         Section {
             Button {
                 actions.open(item, among: inFolder ? actions.model.items : [item])
@@ -170,6 +247,22 @@ struct ItemMenu: View {
             } label: {
                 Label("Get Info", systemImage: "info.circle")
             }
+            // Download Now and Remove Download (SPEC §17.1): iCloud items.
+            if item.kind != .folder, let state = actions.model.cloudState(of: item) {
+                if state == .inCloud {
+                    Button {
+                        Task { await actions.model.downloadNow(item) }
+                    } label: {
+                        Label("Download Now", systemImage: "icloud.and.arrow.down")
+                    }
+                } else if state == .current {
+                    Button {
+                        Task { await actions.model.removeDownload(item) }
+                    } label: {
+                        Label("Remove Download", systemImage: "icloud.slash")
+                    }
+                }
+            }
             Button {
                 Task { await actions.model.toggleFavourite(item) }
             } label: {
@@ -182,7 +275,8 @@ struct ItemMenu: View {
         // Keep on This Device, Keep in Sync, Don't Sync This (SPEC §17.1):
         // shown only where each applies.
         Section {
-            SyncEntryMenuItems(locationId: item.locationId, path: item.path, isFolder: item.kind == .folder)
+            SyncEntryMenuItems(
+                locationId: item.locationId, path: item.path, isFolder: item.kind == .folder, mark: item.mark)
         }
         Section {
             Button {

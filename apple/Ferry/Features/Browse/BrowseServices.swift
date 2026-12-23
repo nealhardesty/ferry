@@ -8,6 +8,10 @@ struct FolderRef: Hashable, Sendable, Identifiable {
     var locationId: Int64
     var path: String
     var locationName: String
+    /// Reached by opening a placeholder (SPEC §17.3): this is the source's
+    /// folder, shown in place of one that is not on this device. The path
+    /// bar marks it; Back returns to where the placeholder was.
+    var viaPlaceholder = false
 
     var id: String { "\(locationId):\(path)" }
     var place: ItemPlace { ItemPlace(locationId: locationId, path: path) }
@@ -15,11 +19,13 @@ struct FolderRef: Hashable, Sendable, Identifiable {
     var title: String { path.isEmpty ? locationName : FileNames.name(of: path) }
 
     func child(_ name: String) -> FolderRef {
-        FolderRef(locationId: locationId, path: FileNames.join(path, name), locationName: locationName)
+        FolderRef(
+            locationId: locationId, path: FileNames.join(path, name), locationName: locationName,
+            viaPlaceholder: viaPlaceholder)
     }
 
     func at(_ path: String) -> FolderRef {
-        FolderRef(locationId: locationId, path: path, locationName: locationName)
+        FolderRef(locationId: locationId, path: path, locationName: locationName, viaPlaceholder: viaPlaceholder)
     }
 }
 
@@ -108,11 +114,23 @@ final class BrowseServices {
     var showsTransfers = false
     /// The vault a locked folder asked to have unlocked.
     var unlocking: UnlockRequest?
+    /// Where the app was when it was last open, read once at launch, and
+    /// whether Browse has gone back there: nothing is remembered before.
+    let lastPlace: LastPlace?
+    private(set) var restored = false
+    /// Unsaved text found at launch, to be offered back (SPEC §22.2).
+    var keptDraft: EditorDraft?
+    private let drafts: any DraftKeeping
 
     private var follower: Task<Void, Never>?
 
-    init(core: any CoreClient) {
+    init(
+        core: any CoreClient, drafts: any DraftKeeping = EditorDrafts.disk,
+        lastPlace: LastPlace? = Restoration.isOn ? Restoration.load() : nil
+    ) {
         self.core = core
+        self.drafts = drafts
+        self.lastPlace = lastPlace
         thumbnails = ThumbnailStore(core: core)
         transfers = TransfersModel(core: core)
     }
@@ -125,6 +143,9 @@ final class BrowseServices {
         follower = Task { [weak self] in
             await self?.reloadDefinitions()
             await self?.applyLaunchArguments()
+            self?.restoreLastFolder()
+            self?.restored = true
+            self?.offerKeptDraft()
             for await event in events {
                 await self?.apply(event)
             }
@@ -151,6 +172,7 @@ final class BrowseServices {
         case .vaultLocked:
             // Nothing of a locked vault's files stays in memory (SPEC §10.5).
             thumbnails.forgetAll()
+            EditorDrafts.memory.forgetAll()
             await reloadDefinitions()
         case .settingChanged(let key)
         where key == "appearance.embellishments" || key == PlaceVisibility.showAllKey
@@ -239,6 +261,72 @@ final class BrowseServices {
         Task { try? await core.noteRecent(locationId: item.locationId, path: item.path, isFolder: false) }
     }
 
+    // MARK: Where the user was (Restoration)
+
+    /// Whether a folder may be remembered across launches: not one inside
+    /// a vault, and not one in a place that lists of places leave out.
+    func mayRemember(_ ref: FolderRef) -> Bool {
+        guard let location = location(ref.locationId) else { return false }
+        return location.kind != .vault && location.vaultId == nil && !ref.viaPlaceholder
+    }
+
+    /// At launch: back to the folder Browse was showing, if it is still a
+    /// place and nothing else has already said where to start.
+    func restoreLastFolder() {
+        guard pane.root == nil, let last = lastPlace, let id = last.locationId, let path = last.path,
+            places.contains(where: { $0.id == id })
+        else { return }
+        let ref = ref(ItemPlace(locationId: id, path: path))
+        if mayRemember(ref) { pane.show(ref) }
+    }
+
+    // MARK: Unsaved text from last time (SPEC §22.2)
+
+    /// At launch: the newest draft whose location still exists is offered.
+    /// One whose location is gone can never be saved back and is removed.
+    func offerKeptDraft() {
+        // With no locations known there is nothing to judge a draft by: a
+        // list that failed to load must never cost anyone their text.
+        guard viewer == nil, keptDraft == nil, !locations.isEmpty else { return }
+        var offered: EditorDraft?
+        for draft in drafts.all() {
+            if location(draft.locationId) == nil {
+                // Its location was removed: the text can go nowhere.
+                drafts.remove(locationId: draft.locationId, path: draft.path)
+            } else if offered == nil {
+                offered = draft
+            }
+        }
+        keptDraft = offered
+    }
+
+    /// Opens the file a draft is of, in the editor, which offers the text.
+    func openKeptDraft(_ draft: EditorDraft) async {
+        keptDraft = nil
+        do {
+            let entry = try await core.stat(locationId: draft.locationId, path: draft.path)
+            let item = LiveBrowse.item(entry, locationId: draft.locationId)
+            open(item, among: [item], editing: false)
+        } catch {
+            // The file is gone or cannot be reached now: the draft stays,
+            // and is offered again next time.
+        }
+    }
+
+    func discardKeptDraft(_ draft: EditorDraft) {
+        keptDraft = nil
+        drafts.remove(locationId: draft.locationId, path: draft.path)
+    }
+
+    /// Opens the file a placeholder stands for, from where it really is
+    /// (SPEC §17.3): the user is never told to go and find it.
+    func openSource(of item: BrowseItem) async throws {
+        guard let source = item.source else { return }
+        let entry = try await core.stat(locationId: source.locationId, path: source.path)
+        let real = LiveBrowse.item(entry, locationId: source.locationId)
+        open(real, among: [real])
+    }
+
     /// Shows files inside a zip, without extracting the zip.
     func open(entry: ArchiveEntry, among entries: [ArchiveEntry], in archive: ItemPlace) {
         func item(_ entry: ArchiveEntry) -> BrowseItem {
@@ -284,8 +372,34 @@ struct BrowseHost: ViewModifier {
                 // `-FerryPlace recents`: start in another place, for screenshots.
                 if let wanted = LaunchArguments.string("FerryPlace").flatMap(Place.init(rawValue:)) {
                     model.place = wanted
+                } else if let place = services.lastPlace.flatMap({ Place(rawValue: $0.place) }) {
+                    // Back to the place the app was left in.
+                    model.place = place
                 }
             }
+            // Where the user is now is where the app opens next time.
+            .onChange(of: model.place) { _, _ in remember(services) }
+            .onChange(of: services.pane.current) { _, _ in remember(services) }
+            // A long press on the app's icon (QuickActions).
+            .onChange(of: QuickActionInbox.shared.pending, initial: true) { _, action in
+                guard let action else { return }
+                QuickActionInbox.shared.pending = nil
+                model.showsSettings = false
+                model.place = action.place
+                if action == .transfers { services.showsTransfers = true }
+            }
+    }
+
+    /// Nothing is remembered until Browse has gone back to where it was:
+    /// the app's first moments would otherwise overwrite that with "Browse,
+    /// nowhere".
+    private func remember(_ services: BrowseServices) {
+        guard services.restored, Restoration.isOn else { return }
+        let folder = services.pane.current
+        Restoration.save(
+            Restoration.record(
+                place: model.place, folder: folder.map { ($0.locationId, $0.path) },
+                keepsFolder: folder.map(services.mayRemember) ?? false))
     }
 
     private struct Presenter<Content: View>: View {
@@ -311,6 +425,25 @@ struct BrowseHost: ViewModifier {
                         .environment(services)
                 }
                 .modifier(ClashAsker(transfers: services.transfers, covered: services.showsTransfers))
+                // A tap in the hand when a job ends (SPEC §22.6): felt, not
+                // shown, and silent when the system's haptics are off.
+                .sensoryFeedback(.success, trigger: services.transfers.finishedWell)
+                .sensoryFeedback(.error, trigger: services.transfers.finishedBadly)
+                .alert(
+                    Text("Unsaved changes to “\(services.keptDraft?.name ?? "")”"),
+                    isPresented: Binding(
+                        get: { services.keptDraft != nil && services.viewer == nil },
+                        set: { if !$0 { services.keptDraft = nil } }),
+                    presenting: services.keptDraft
+                ) { draft in
+                    Button("Open") { Task { await services.openKeptDraft(draft) } }
+                    Button("Discard", role: .destructive) { services.discardKeptDraft(draft) }
+                    Button("Later", role: .cancel) { services.keptDraft = nil }
+                } message: { draft in
+                    Text(
+                        "Ferry kept what you had typed in \(services.describe(locationId: draft.locationId, path: draft.path)) when it was last closed. Open the file to get it back."
+                    )
+                }
         }
     }
 }

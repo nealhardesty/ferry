@@ -174,7 +174,9 @@ struct NewSyncView: View {
         model.mode == .mirror
             && model.targets.contains { id in
                 guard let location = syncs.place(of: id) else { return false }
+                // A mirror in iCloud Drive outlives the app (SPEC §19.6).
                 return location.kind == .device && !location.hasBookmark
+                    && !ICloudNames.isICloud(path: location.path)
             }
     }
 
@@ -242,7 +244,7 @@ struct SyncPlaceLabel: View {
 
     private func symbol(_ location: LocationRecord?, _ vault: VaultStatus?) -> String {
         switch location?.kind {
-        case .device: location?.hasBookmark == true ? "folder" : "iphone"
+        case .device: location?.deviceSymbol ?? "iphone"
         case .iCloud: "icloud"
         case .remote: "server.rack"
         case .vault: vault?.unlocked == true ? "lock.open.fill" : "lock.fill"

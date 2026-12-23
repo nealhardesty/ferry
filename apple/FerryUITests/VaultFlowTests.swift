@@ -116,7 +116,7 @@ final class VaultFlowTests: FlowTestCase {
         attach(app, "vault-unlocked-after-relaunch")
         tap(app, "item.Diary.txt", "the file")
         wait(app, "viewer.text", "the text viewer")
-        let page = app.textViews.firstMatch
+        let page = element(app, "editor.text")
         XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
         waitFor(page, "value CONTAINS 'Only the password opens this.'", "the file does not hold what was written")
         attach(app, "vault-reopened")
@@ -161,7 +161,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "item.Letters", "the folder the sync encrypted")
         tap(app, "item.Letter 1.txt", "a letter")
         wait(app, "viewer.text", "the text viewer")
-        let page = app.textViews.firstMatch
+        let page = element(app, "editor.text")
         XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
         waitFor(page, "value CONTAINS 'Letter 1, written for a test.'", "the letter was not decrypted")
     }

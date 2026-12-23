@@ -8,6 +8,7 @@ import SwiftUI
 /// a stand-in.
 @main
 struct FerryApp: App {
+    @UIApplicationDelegateAdaptor(FerryAppDelegate.self) private var delegate
     @State private var model = AppModel(core: FerryApp.core(), launch: .fromProcess())
 
     /// The real core. A debug build launched with `-FerryPreviewCore YES`

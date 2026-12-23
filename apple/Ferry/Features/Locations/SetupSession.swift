@@ -127,6 +127,7 @@ final class SetupSession {
         await refresh()
         await settings.load()
         await reopenFolders()
+        await reopenICloud()
         await loadVaultStorage()
         await appLock.start()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
@@ -213,6 +214,50 @@ final class SetupSession {
         if !lost.isEmpty || locations.contains(where: { $0.kind == .device && $0.hasBookmark }) {
             await refresh()
         }
+    }
+
+    // MARK: iCloud Drive (SPEC §8.2)
+
+    /// The name Ferry's own iCloud folder is added under.
+    static var iCloudFolderName: String { String(localized: "iCloud Drive") }
+
+    /// Whether iCloud Drive can be offered: the device is signed in.
+    var iCloudAvailable: Bool { services.icloud.isSignedIn() }
+
+    /// Ferry's own folder in iCloud Drive as a location, if it has been added.
+    var iCloudFolder: LocationRecord? {
+        locations.first { $0.kind == .device && ICloudNames.isOwnContainer(path: $0.path) }
+    }
+
+    /// Adds Ferry's own folder in iCloud Drive: the one that appears in the
+    /// Files app and on every device of the account, needs no picking, and
+    /// can be reached at any time (SPEC §19.6). Returns the one already
+    /// there if it was added before.
+    func addICloudFolder() async throws -> LocationRecord {
+        if let iCloudFolder { return iCloudFolder }
+        guard let folder = await services.icloud.ownFolder() else {
+            throw FerryError.Unsupported(
+                detail: ErrorDetail(
+                    code: ICloudCode.unavailable, retryable: true, path: nil,
+                    message: "no iCloud account, or iCloud Drive is off"))
+        }
+        let record = try await core.addLocation(
+            draft: LocationDraft(
+                name: Self.iCloudFolderName, connectionId: nil,
+                path: Self.normalised(folder.path(percentEncoded: false)),
+                bookmark: nil, createFolder: true, probe: true))
+        await refresh()
+        return record
+    }
+
+    /// At launch: the container can be somewhere else after a restore or an
+    /// update, as Ferry's own storage can. The location follows it.
+    func reopenICloud() async {
+        guard let location = iCloudFolder, let folder = await services.icloud.ownFolder() else { return }
+        let path = Self.normalised(folder.path(percentEncoded: false))
+        guard path != Self.normalised(location.path) else { return }
+        _ = try? await core.updateLocationBookmark(id: location.id, bookmark: nil, path: path)
+        await refresh()
     }
 
     // MARK: Sheets and the vault gate

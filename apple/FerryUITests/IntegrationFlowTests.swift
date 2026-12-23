@@ -35,7 +35,7 @@ final class IntegrationFlowTests: FlowTestCase {
         tap(app, "conflicts.open", "Open, on the version that exists")
         wait(app, "viewer.screen", "the viewer")
         wait(app, "viewer.text", "the text viewer")
-        let page = app.textViews.firstMatch
+        let page = element(app, "editor.text")
         XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
         waitFor(page, "value CONTAINS 'Left behind in the second folder.'", "the version's own text is not shown")
         attach(app, "conflict-version")

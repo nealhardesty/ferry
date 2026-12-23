@@ -25,6 +25,9 @@ final class TransfersModel {
     private(set) var loadError: FerryError?
     /// A job that has just finished well, for a quiet flourish (SPEC §22.6).
     private(set) var justFinished: TransferRecord?
+    /// Counted up as jobs end, well or badly: what the haptics follow.
+    private(set) var finishedWell = 0
+    private(set) var finishedBadly = 0
     /// What an action on a job could not do.
     var problem: FerryError?
 
@@ -161,7 +164,11 @@ final class TransfersModel {
                 progress[record.id] = nil
                 asked[record.id] = nil
             }
-            if record.state == .done, before?.state != .done, before != nil { justFinished = record }
+            if record.state == .done, before?.state != .done, before != nil {
+                justFinished = record
+                finishedWell += 1
+            }
+            if record.state == .failed, before?.state != .failed, before != nil { finishedBadly += 1 }
         case .transferNeedsAnswer(let question):
             asked[question.transferId] = question
             if !records.contains(where: { $0.id == question.transferId }) { await reload() }

@@ -56,7 +56,7 @@ final class FirstRunTourTests: FlowTestCase {
         tap(app, "item.Journal.txt", "the file")
         wait(app, "viewer.text", "the text viewer")
         tap(app, "editor.edit", "Edit")
-        let page = app.textViews.firstMatch
+        let page = element(app, "editor.text")
         page.tap()
         waitForKeyboard(app)
         page.typeText("Second line. ")
@@ -84,7 +84,7 @@ final class FirstRunTourTests: FlowTestCase {
         tap(app, "item.Journal.txt", "the synced file")
         wait(app, "viewer.text", "the text viewer")
         waitFor(
-            app.textViews.firstMatch, "value CONTAINS 'Second line.'", "the edit did not reach the other folder")
+            element(app, "editor.text"), "value CONTAINS 'Second line.'", "the edit did not reach the other folder")
         attach(app, "tour-14-synced-edit")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")

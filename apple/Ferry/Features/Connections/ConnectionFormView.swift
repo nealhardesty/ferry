@@ -10,7 +10,19 @@ struct ConnectionFormView: View {
     /// when it is new.
     var onSaved: (ConnectionRecord, LocationRecord?) -> Void
 
-    @State private var looksForServers = false
+    @State private var finderHolder = FinderHolder()
+
+    @MainActor
+    private final class FinderHolder {
+        var finder: ServerFinderModel?
+    }
+
+    private var finder: ServerFinderModel {
+        if let finder = finderHolder.finder { return finder }
+        let made = ServerFinderModel(discovery: model.discovery, defaults: model.defaults)
+        finderHolder.finder = made
+        return made
+    }
 
     var body: some View {
         @Bindable var model = model
@@ -94,22 +106,11 @@ struct ConnectionFormView: View {
         @Bindable var model = model
         if !model.isEditing {
             Section {
-                if looksForServers {
-                    DiscoveredServers(discovery: model.discovery) { server in
-                        model.use(server)
-                    }
-                } else {
-                    Button {
-                        looksForServers = true
-                    } label: {
-                        Label("Look for Servers on This Network", systemImage: "dot.radiowaves.left.and.right")
-                    }
-                    .accessibilityIdentifier("connection.smb.discover")
+                FoundServers(model: finder, prefix: "connection.smb") { server in
+                    model.use(server)
                 }
             } footer: {
-                if !looksForServers {
-                    Text("Ferry asks to use the local network, to find file servers that announce themselves.")
-                }
+                FoundServersFooter(model: finder)
             }
         }
         Section {
@@ -335,51 +336,6 @@ extension View {
     /// A field for something typed exactly: an address, a name, a key.
     fileprivate func address() -> some View {
         autocorrectionDisabled().textInputAutocapitalization(.never)
-    }
-}
-
-/// The servers found on the network, as rows that fill the form.
-private struct DiscoveredServers: View {
-    let discovery: any ServerDiscovering
-    let choose: (DiscoveredServer) -> Void
-    @State private var servers: [DiscoveredServer] = []
-
-    var body: some View {
-        Group {
-            if servers.isEmpty {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Looking for servers…")
-                        .foregroundStyle(.secondary)
-                }
-            } else {
-                ForEach(servers) { server in
-                    Button {
-                        choose(server)
-                    } label: {
-                        HStack {
-                            Label {
-                                Text(verbatim: server.name)
-                            } icon: {
-                                Image(systemName: "server.rack")
-                            }
-                            Spacer()
-                            Text(verbatim: server.host)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("connection.smb.found.\(server.name)")
-                }
-            }
-        }
-        .task {
-            for await found in discovery.servers() {
-                servers = found
-            }
-        }
     }
 }
 

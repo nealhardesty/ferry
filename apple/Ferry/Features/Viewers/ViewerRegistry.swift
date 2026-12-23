@@ -39,12 +39,14 @@ struct Viewer: Identifiable {
 enum ViewerRegistry {
     static let table: [Viewer] = [
         Viewer(id: "image", kinds: [.image], except: ["gif", "svg"], pages: true) { AnyView(ImageViewer(context: $0)) },
+        Viewer(id: "gif", kinds: [], also: ["gif"], pages: true) { AnyView(AnimatedImageViewer(context: $0)) },
+        Viewer(id: "svg", kinds: [], also: ["svg"]) { AnyView(SVGViewer(context: $0)) },
         Viewer(id: "media", kinds: [.video, .audio], streams: true, pages: true) { AnyView(MediaViewer(context: $0)) },
         Viewer(id: "pdf", kinds: [.pdf], pages: true) { AnyView(PDFViewer(context: $0)) },
         Viewer(id: "markdown", kinds: [.markdown]) { AnyView(MarkdownViewer(context: $0)) },
         Viewer(id: "html", kinds: [.html]) { AnyView(HTMLViewer(context: $0)) },
         Viewer(id: "text", kinds: [.text, .code], except: ["rtf"]) { AnyView(TextViewer(context: $0)) },
-        // Office documents, animated GIFs, and anything else the system knows.
+        // Office documents and anything else the system knows.
         Viewer(id: "quicklook", kinds: Set(FileKind.allCases), pages: true) { AnyView(QuickLookViewer(context: $0)) },
     ]
 

@@ -339,7 +339,7 @@ class FlowTestCase: XCTestCase {
         tap(app, "name.confirm", "the button that makes the file")
         // The new file opens in the editor, ready for typing.
         wait(app, "viewer.screen", "the editor")
-        let page = app.textViews.firstMatch
+        let page = element(app, "editor.text")
         XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the editor has no page")
         page.tap()
         waitForKeyboard(app)

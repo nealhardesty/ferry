@@ -237,6 +237,8 @@ final class SyncsSession {
     var editing: Int64?
     /// An item on its way to being left out of a sync (Don't Sync This).
     var excluding: ExcludeRequest?
+    /// Counted up as runs end: what the haptic at the root follows.
+    private(set) var runsFinished = 0
 
     /// The handle that cancels each sync's run, whoever started the run.
     private var handles: [Int64: any SyncRunProtocol] = [:]
@@ -333,6 +335,7 @@ final class SyncsSession {
             // A run this session did not start still gets its Cancel.
             if handles[syncId] == nil { await adoptRunning() }
         case .syncRunFinished(let runId, let syncId, _, _):
+            runsFinished += 1
             runs[runId] = nil
             live[syncId] = nil
             handles[syncId] = nil

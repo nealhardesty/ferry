@@ -117,9 +117,21 @@ struct WelcomeView: View {
             }
         }
         .disabled(model.isWorking)
-        Text("iCloud Drive arrives in a later build.")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+        // The offer to connect iCloud Drive (SPEC §22.3, step 3).
+        if model.offersICloud {
+            choice(
+                symbol: "icloud", title: "iCloud Drive",
+                blurb: "Ferry's own folder in iCloud Drive, which your other devices see too.",
+                identifier: "welcome.location.icloud"
+            ) {
+                Task { await model.useICloud() }
+            }
+            .disabled(model.isWorking)
+        } else {
+            Text("Sign in to iCloud in Settings to use iCloud Drive with Ferry. It can be added later from Browse.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder private var done: some View {

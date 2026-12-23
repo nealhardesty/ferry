@@ -1,3 +1,4 @@
+import Runestone
 import SwiftUI
 import UIKit
 
@@ -5,15 +6,10 @@ import UIKit
 /// undo and redo.
 @MainActor
 final class CodeTextController {
-    fileprivate weak var view: CodeView?
+    fileprivate weak var view: EditorTextView?
 
     func find(replacing: Bool) {
-        guard let interaction = view?.findInteraction else { return }
-        if replacing {
-            interaction.presentFindNavigator(showingReplace: true)
-        } else {
-            interaction.presentFindNavigator(showingReplace: false)
-        }
+        view?.findInteraction?.presentFindNavigator(showingReplace: replacing)
     }
 
     func select(_ range: NSRange) {
@@ -24,91 +20,106 @@ final class CodeTextController {
 
     func undo() { view?.undoManager?.undo() }
     func redo() { view?.undoManager?.redo() }
-    func focus() { view?.becomeFirstResponder() }
-    func endEditing() { view?.resignFirstResponder() }
+    func focus() { _ = view?.becomeFirstResponder() }
+    func endEditing() { _ = view?.resignFirstResponder() }
 }
 
-/// The code editor (SPEC §22.2): monospaced text that follows the system's
-/// text size, syntax colouring, line numbers, the system's find and
-/// replace, undo, and a row of extra keys above the keyboard.
+/// The code editor (SPEC §22.2): Runestone, which parses the text with
+/// tree-sitter. Monospaced text at the system's text size, syntax
+/// colouring, line numbers, the bracket that answers the one at the caret,
+/// the system's find and replace, soft wrap, undo, and a row of extra keys
+/// above the keyboard.
 ///
-/// SPEC §22.2 names Runestone as the component. This is a text view of the
-/// system's with pattern-based colouring, standing in until Runestone and
-/// its tree-sitter grammars are brought in as a dependency; the editor's
-/// model and screens do not depend on which it is.
+/// The editor's model and screens know none of this: they hand over a
+/// string and are told when it changes.
 struct CodeTextView: UIViewRepresentable {
     @Binding var text: String
     var isEditable: Bool
     var language: SyntaxLanguage
     var showsLineNumbers: Bool
+    var wrapsLines = true
     let controller: CodeTextController
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> CodeView {
-        let view = CodeView(highlighter: SyntaxHighlighter(language: language))
-        view.delegate = context.coordinator
+    func makeUIView(context: Context) -> EditorTextView {
+        let view = EditorTextView()
+        view.editorDelegate = context.coordinator
         view.text = text
+        context.coordinator.synced = text
         view.isEditable = isEditable
-        view.showsLineNumbers = showsLineNumbers
+        view.showLineNumbers = showsLineNumbers
+        view.isLineWrappingEnabled = wrapsLines
         view.inputAccessoryView = KeyRow(target: view)
-        view.textChanged()
+        context.coordinator.setLanguage(language, on: view)
         controller.view = view
         return view
     }
 
-    func updateUIView(_ view: CodeView, context: Context) {
-        context.coordinator.parent = self
-        if view.text != text {
-            // A change from outside: a revert, another page, a reload.
+    func updateUIView(_ view: EditorTextView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.parent = self
+        if coordinator.synced != text {
+            // A change from outside: a revert, another page, a draft put
+            // back, a reload. The parse is kept; the text is replaced.
+            coordinator.synced = text
             view.text = text
-            view.textChanged()
+            view.noteTextChanged()
         }
         if view.isEditable != isEditable {
             view.isEditable = isEditable
-            if isEditable { view.becomeFirstResponder() } else { view.resignFirstResponder() }
+            if isEditable { _ = view.becomeFirstResponder() } else { _ = view.resignFirstResponder() }
         }
-        view.showsLineNumbers = showsLineNumbers
+        if view.showLineNumbers != showsLineNumbers { view.showLineNumbers = showsLineNumbers }
+        if view.isLineWrappingEnabled != wrapsLines { view.isLineWrappingEnabled = wrapsLines }
+        if coordinator.language != language { coordinator.setLanguage(language, on: view) }
     }
 
     @MainActor
-    final class Coordinator: NSObject, UITextViewDelegate {
+    final class Coordinator: NSObject, TextViewDelegate {
         var parent: CodeTextView
+        /// The text the view and the binding last agreed on.
+        var synced = ""
+        private(set) var language: SyntaxLanguage?
+        private let embedded = EmbeddedLanguages()
 
         init(_ parent: CodeTextView) {
             self.parent = parent
         }
 
-        func textViewDidChange(_ textView: UITextView) {
-            parent.text = textView.text
-            (textView as? CodeView)?.textChanged()
+        /// Parsing a large file takes a moment and happens off the main
+        /// thread: the text shows at once, plain, and is coloured when the
+        /// parse is back.
+        func setLanguage(_ language: SyntaxLanguage, on view: EditorTextView) {
+            self.language = language
+            if let grammar = language.grammar {
+                view.setLanguageMode(TreeSitterLanguageMode(language: grammar, languageProvider: embedded))
+            } else {
+                view.setLanguageMode(PlainTextLanguageMode())
+            }
+        }
+
+        func textViewDidChange(_ textView: TextView) {
+            let now = textView.text
+            synced = now
+            parent.text = now
+            (textView as? EditorTextView)?.noteTextChanged()
+        }
+
+        func textViewDidChangeSelection(_ textView: TextView) {
+            (textView as? EditorTextView)?.markBrackets()
         }
     }
 }
 
-/// The text view itself: TextKit 1, so the gutter can ask where each line
-/// was laid out.
-final class CodeView: UITextView {
-    private let highlighter: SyntaxHighlighter
-    private let gutter = LineGutter()
-    private var lineStarts: [Int] = [0]
-    private var colouring: Task<Void, Never>?
+/// Runestone's text view, set up the way Ferry's editor wants it.
+final class EditorTextView: TextView {
+    private static let bracketPrefix = "ferry.bracket."
 
-    var showsLineNumbers = true {
-        didSet { if showsLineNumbers != oldValue { layoutGutter() } }
-    }
-
-    private var codeFont: UIFont {
-        UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 14, weight: .regular))
-    }
-
-    init(highlighter: SyntaxHighlighter) {
-        self.highlighter = highlighter
-        super.init(frame: .zero, textContainer: nil)
-        // Forces TextKit 1: the gutter reads line fragments from the layout manager.
-        _ = layoutManager
-        font = codeFont
-        adjustsFontForContentSizeCategory = true
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        theme = EditorTheme()
+        backgroundColor = .systemBackground
         autocapitalizationType = .none
         autocorrectionType = .no
         smartQuotesType = .no
@@ -118,14 +129,26 @@ final class CodeView: UITextView {
         keyboardDismissMode = .interactive
         alwaysBounceVertical = true
         isFindInteractionEnabled = true
-        backgroundColor = .systemBackground
+        lineSelectionDisplayType = .line
+        lineHeightMultiplier = 1.15
+        gutterLeadingPadding = 6
+        gutterTrailingPadding = 6
+        textContainerInset = UIEdgeInsets(top: 10, left: 6, bottom: 24, right: 8)
+        verticalOverscrollFactor = 0.25
+        characterPairs = [
+            EditorPair(leading: "(", trailing: ")"), EditorPair(leading: "[", trailing: "]"),
+            EditorPair(leading: "{", trailing: "}"), EditorPair(leading: "\"", trailing: "\""),
+        ]
+        indentStrategy = .space(length: 4)
+        // One element that says what it is and what it holds, so VoiceOver
+        // and the interface tests find the text under one name.
+        isAccessibilityElement = true
         accessibilityIdentifier = "editor.text"
-        gutter.owner = self
-        addSubview(gutter)
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: CodeView, _) in
-            view.font = view.codeFont
-            view.recolour()
-            view.layoutGutter()
+        accessibilityLabel = String(localized: "Text")
+        noteTextChanged()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: EditorTextView, _) in
+            // The text follows the system's text size (SPEC §22.7).
+            view.theme = EditorTheme()
         }
     }
 
@@ -134,147 +157,86 @@ final class CodeView: UITextView {
         fatalError("not used")
     }
 
-    /// Call after the text changes: finds the lines again and, once typing
-    /// pauses, colours them.
-    func textChanged() {
-        var starts = [0]
-        let whole = text as NSString
-        var location = 0
-        while location < whole.length {
-            let found = whole.range(of: "\n", range: NSRange(location: location, length: whole.length - location))
-            if found.location == NSNotFound { break }
-            location = found.location + 1
-            starts.append(location)
+    /// What VoiceOver reads and the tests compare. Capped: a five-megabyte
+    /// value handed over on every keystroke would stall both.
+    func noteTextChanged() {
+        let whole = text
+        accessibilityValue = whole.count > 20_000 ? String(whole.prefix(20_000)) : whole
+    }
+
+    override var accessibilityTraits: UIAccessibilityTraits {
+        get { isEditable ? [] : .staticText }
+        set { _ = newValue }
+    }
+
+    /// Shows the bracket that answers the one beside the caret
+    /// (`BracketMatch`). Find's own marks are left as they are.
+    func markBrackets() {
+        var kept = highlightedRanges.filter { !$0.id.hasPrefix(Self.bracketPrefix) }
+        let selection = selectedRange
+        if selection.length == 0, let pair = BracketMatch.ranges(in: text as NSString, caret: selection.location) {
+            let colour = UIColor.tintColor.withAlphaComponent(0.28)
+            kept.append(HighlightedRange(id: Self.bracketPrefix + "a", range: pair.0, color: colour, cornerRadius: 3))
+            kept.append(HighlightedRange(id: Self.bracketPrefix + "b", range: pair.1, color: colour, cornerRadius: 3))
         }
-        lineStarts = starts
-        layoutGutter()
-        colouring?.cancel()
-        colouring = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled else { return }
-            self?.recolour()
+        if kept.map(\.id) != highlightedRanges.map(\.id) || kept.map(\.range) != highlightedRanges.map(\.range) {
+            highlightedRanges = kept
         }
     }
-
-    private func recolour() {
-        // Text being composed (an input method's marked text) is left alone.
-        guard markedTextRange == nil, !highlighter.isPlain else { return }
-        let selected = selectedRange
-        highlighter.apply(to: textStorage, font: codeFont)
-        selectedRange = selected
-        typingAttributes = [.font: codeFont, .foregroundColor: UIColor.label]
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        layoutGutter()
-    }
-
-    private func layoutGutter() {
-        gutter.isHidden = !showsLineNumbers
-        let digits = max(2, String(lineStarts.count).count)
-        let width = showsLineNumbers ? ceil(CGFloat(digits) * codeFont.pointSize * 0.62) + 14 : 0
-        textContainerInset = UIEdgeInsets(top: 10, left: width + 6, bottom: 24, right: 8)
-        // The gutter floats over the left edge as the text scrolls under it.
-        gutter.frame = CGRect(x: contentOffset.x, y: contentOffset.y, width: width, height: bounds.height)
-        gutter.font = codeFont
-        gutter.setNeedsDisplay()
-    }
-
-    /// The number of the line that starts at a character, or nil when the
-    /// character is in the middle of a wrapped line.
-    fileprivate func lineNumber(startingAt character: Int) -> Int? {
-        var low = 0
-        var high = lineStarts.count - 1
-        while low <= high {
-            let middle = (low + high) / 2
-            if lineStarts[middle] == character { return middle + 1 }
-            if lineStarts[middle] < character { low = middle + 1 } else { high = middle - 1 }
-        }
-        return nil
-    }
-
-    fileprivate var lineTotal: Int { lineStarts.count }
 }
 
-/// Line numbers, drawn beside the lines the layout manager has on screen.
-private final class LineGutter: UIView {
-    weak var owner: CodeView?
-    var font = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isOpaque = false
-        isUserInteractionEnabled = false
-        contentMode = .redraw
-        // The numbers are a visual aid; VoiceOver reads the text itself.
-        isAccessibilityElement = false
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("not used")
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let owner else { return }
-        UIColor.secondarySystemBackground.setFill()
-        UIRectFill(bounds)
-        let manager = owner.layoutManager
-        let container = owner.textContainer
-        let inset = owner.textContainerInset
-        let offset = owner.contentOffset
-        let small = UIFont.monospacedDigitSystemFont(ofSize: font.pointSize * 0.8, weight: .regular)
-        let attributes: [NSAttributedString.Key: Any] = [.font: small, .foregroundColor: UIColor.secondaryLabel]
-        let visible = CGRect(x: 0, y: offset.y - inset.top, width: container.size.width, height: bounds.height)
-        let glyphs = manager.glyphRange(forBoundingRect: visible, in: container)
-        func number(_ line: Int, at y: CGFloat, height: CGFloat) {
-            let text = String(line) as NSString
-            let size = text.size(withAttributes: attributes)
-            text.draw(
-                at: CGPoint(x: bounds.width - size.width - 6, y: y + (height - size.height) / 2),
-                withAttributes: attributes)
-        }
-        manager.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
-            let character = manager.characterIndexForGlyph(at: range.location)
-            if let line = owner.lineNumber(startingAt: character) {
-                number(line, at: fragment.minY + inset.top - offset.y, height: fragment.height)
-            }
-        }
-        // The empty last line after a final newline has its own fragment.
-        let extra = manager.extraLineFragmentRect
-        if extra.height > 0 {
-            number(owner.lineTotal, at: extra.minY + inset.top - offset.y, height: extra.height)
-        }
-    }
+private struct EditorPair: CharacterPair {
+    let leading: String
+    let trailing: String
 }
 
 /// A row of keys above the keyboard for what code needs and a phone's
-/// keyboard buries (SPEC §22.2).
-private final class KeyRow: UIToolbar {
-    private weak var target: UITextView?
+/// keyboard buries (SPEC §22.2): tab, indent and outdent, undo and redo,
+/// and the brackets. There are more keys than a phone is wide, so the row
+/// scrolls; the key that puts the keyboard away stays at its end.
+private final class KeyRow: UIInputView {
+    private weak var target: EditorTextView?
 
-    init(target: UITextView) {
+    init(target: EditorTextView) {
         self.target = target
-        super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
-        var items: [UIBarButtonItem] = []
-        let tab = UIBarButtonItem(
-            image: UIImage(systemName: "arrow.right.to.line"),
-            primaryAction: UIAction { [weak self] _ in self?.insert("\t") })
-        tab.accessibilityLabel = String(localized: "Tab")
-        items.append(tab)
-        for key in ["{", "}", "[", "]", "(", ")", "\"", "=", "/", "<", ">"] {
-            let item = UIBarButtonItem(title: key, primaryAction: UIAction { [weak self] _ in self?.insert(key) })
-            items.append(item)
+        super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 46), inputViewStyle: .keyboard)
+        allowsSelfSizing = false
+        autoresizingMask = .flexibleWidth
+
+        let keys = UIStackView()
+        keys.axis = .horizontal
+        keys.spacing = 6
+        keys.translatesAutoresizingMaskIntoConstraints = false
+        keys.addArrangedSubview(symbol("arrow.right.to.line", "Tab") { $0.insertText("\t") })
+        keys.addArrangedSubview(symbol("decrease.indent", "Outdent") { $0.shiftLeft() })
+        keys.addArrangedSubview(symbol("increase.indent", "Indent") { $0.shiftRight() })
+        keys.addArrangedSubview(symbol("arrow.uturn.backward", "Undo") { $0.undoManager?.undo() })
+        keys.addArrangedSubview(symbol("arrow.uturn.forward", "Redo") { $0.undoManager?.redo() })
+        for key in ["{", "}", "[", "]", "(", ")", "\"", "'", "=", "/", "<", ">", "_", "#", "|", "&"] {
+            keys.addArrangedSubview(character(key))
         }
-        items.append(.flexibleSpace())
-        let hide = UIBarButtonItem(
-            image: UIImage(systemName: "keyboard.chevron.compact.down"),
-            primaryAction: UIAction { [weak self] _ in self?.target?.resignFirstResponder() })
-        hide.accessibilityLabel = String(localized: "Hide Keyboard")
-        items.append(hide)
-        setItems(items, animated: false)
-        sizeToFit()
+
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(keys)
+        let hide = symbol("keyboard.chevron.compact.down", "Hide Keyboard") { _ = $0.resignFirstResponder() }
+        hide.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(scroll)
+        addSubview(hide)
+        NSLayoutConstraint.activate([
+            scroll.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor, constant: 6),
+            scroll.topAnchor.constraint(equalTo: topAnchor),
+            scroll.bottomAnchor.constraint(equalTo: bottomAnchor),
+            scroll.trailingAnchor.constraint(equalTo: hide.leadingAnchor, constant: -6),
+            hide.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor, constant: -6),
+            hide.centerYAnchor.constraint(equalTo: centerYAnchor),
+            keys.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            keys.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            keys.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            keys.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            keys.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor),
+        ])
     }
 
     @available(*, unavailable)
@@ -282,7 +244,38 @@ private final class KeyRow: UIToolbar {
         fatalError("not used")
     }
 
-    private func insert(_ text: String) {
-        target?.insertText(text)
+    private func key(_ configuration: UIButton.Configuration, _ action: @escaping (EditorTextView) -> Void) -> UIButton
+    {
+        var configuration = configuration
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        configuration.baseForegroundColor = .label
+        configuration.background.backgroundColor = .tertiarySystemFill
+        configuration.background.cornerRadius = 7
+        let button = UIButton(
+            configuration: configuration,
+            primaryAction: UIAction { [weak self] _ in
+                if let target = self?.target { action(target) }
+            })
+        // Wide enough for a finger (SPEC §22.7).
+        button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        return button
+    }
+
+    private func symbol(_ name: String, _ label: String.LocalizationValue, _ action: @escaping (EditorTextView) -> Void)
+        -> UIButton
+    {
+        var configuration = UIButton.Configuration.plain()
+        configuration.image = UIImage(systemName: name)
+        let button = key(configuration, action)
+        button.accessibilityLabel = String(localized: label)
+        return button
+    }
+
+    private func character(_ text: String) -> UIButton {
+        var configuration = UIButton.Configuration.plain()
+        var title = AttributedString(text)
+        title.font = .monospacedSystemFont(ofSize: 17, weight: .medium)
+        configuration.attributedTitle = title
+        return key(configuration) { $0.insertText(text) }
     }
 }

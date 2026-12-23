@@ -98,6 +98,7 @@ struct SyncsHost: ViewModifier {
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .background { session.wentToBackground() }
                 }
+                .sensoryFeedback(.success, trigger: session.runsFinished)
                 .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
                     Task { await session.tellTimeZone() }
                 }

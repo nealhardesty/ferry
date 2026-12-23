@@ -3,7 +3,7 @@ import Network
 import Observation
 
 /// A file server found on the local network (SPEC §8.3, "Finding servers").
-struct DiscoveredServer: Identifiable, Sendable, Equatable {
+struct DiscoveredServer: Identifiable, Sendable, Hashable {
     /// The name the server announces, such as "Attic NAS".
     let name: String
     /// The address to put in the form. Bonjour names end in `.local`.

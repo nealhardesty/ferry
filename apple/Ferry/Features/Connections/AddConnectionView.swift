@@ -2,13 +2,16 @@ import FerryCore
 import SwiftUI
 
 /// Add Connection (SPEC §16.2): choose a kind, fill its form, test, and the
-/// first location on it is made. A folder on this device is offered first,
-/// since it needs no server at all.
+/// first location on it is made. Servers found on the network are offered
+/// first (SPEC §8.3): one tap opens the form with the address filled in.
+/// Then a folder on this device, which needs no server at all.
 struct AddConnectionView: View {
     @Environment(SetupSession.self) private var setup
     @Environment(\.dismiss) private var dismiss
     @State private var picksFolder = false
     @State private var problem: Problem?
+    @State private var finder: ServerFinderModel?
+    @State private var found: DiscoveredServer?
     /// Called when a location has been added, with it.
     var onAdded: (LocationRecord) -> Void = { _ in }
 
@@ -17,6 +20,18 @@ struct AddConnectionView: View {
     var body: some View {
         NavigationStack {
             List {
+                if let finder {
+                    Section {
+                        FoundServers(model: finder, prefix: "connection.add") { server in
+                            found = server
+                        }
+                    } header: {
+                        Text("On this network")
+                    } footer: {
+                        FoundServersFooter(model: finder)
+                    }
+                }
+
                 Section {
                     Button {
                         picksFolder = true
@@ -27,6 +42,35 @@ struct AddConnectionView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("connection.kind.folder")
+                    // Ferry's own folder in iCloud Drive (SPEC §8.2): no
+                    // picking, and offered once.
+                    if setup.iCloudFolder == nil {
+                        Button {
+                            Task {
+                                do {
+                                    let location = try await setup.addICloudFolder()
+                                    onAdded(location)
+                                    dismiss()
+                                } catch {
+                                    problem = Problem(
+                                        "Ferry could not reach iCloud Drive.",
+                                        advice:
+                                            "Check that this device is signed in to iCloud and that iCloud Drive is on, then try again.",
+                                        error: FerryError.from(error))
+                                }
+                            }
+                        } label: {
+                            KindRow(
+                                symbol: "icloud", tint: .cyan, title: "iCloud Drive",
+                                blurb:
+                                    "Ferry's own folder in iCloud Drive. It appears in the Files app and on your other devices.",
+                                note: setup.iCloudAvailable
+                                    ? nil : "Sign in to iCloud in Settings and turn on iCloud Drive to use this.")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!setup.iCloudAvailable)
+                        .accessibilityIdentifier("connection.kind.icloud")
+                    }
                 } header: {
                     Text("On this device")
                 }
@@ -56,6 +100,17 @@ struct AddConnectionView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                         .accessibilityIdentifier("connection.add.cancel")
+                }
+            }
+            .onAppear {
+                if finder == nil {
+                    finder = ServerFinderModel(discovery: setup.services.discovery, defaults: setup.services.defaults)
+                }
+            }
+            .navigationDestination(item: $found) { server in
+                ConnectionFormView(model: formModel(for: server)) { _, location in
+                    if let location { onAdded(location) }
+                    dismiss()
                 }
             }
             .navigationDestination(for: ConnectionKind.self) { kind in
@@ -89,6 +144,13 @@ struct AddConnectionView: View {
             }
             .problemAlert($problem)
         }
+    }
+
+    /// The SMB form with a found server's name and address filled in.
+    private func formModel(for server: DiscoveredServer) -> ConnectionFormModel {
+        let model = ConnectionFormModel(session: setup, kind: .smb)
+        model.use(server)
+        return model
     }
 
     private func tint(_ kind: ConnectionKind) -> Color {

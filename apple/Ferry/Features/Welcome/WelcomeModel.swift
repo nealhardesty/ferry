@@ -60,6 +60,24 @@ final class WelcomeModel {
         }
     }
 
+    /// Whether iCloud Drive can be offered: the device is signed in.
+    var offersICloud: Bool { session.iCloudAvailable }
+
+    /// Ferry's own folder in iCloud Drive as the first location.
+    func useICloud() async {
+        isWorking = true
+        defer { isWorking = false }
+        do {
+            location = try await session.addICloudFolder()
+            step = .done
+        } catch {
+            problem = Problem(
+                "Ferry could not reach iCloud Drive.",
+                advice: "Check that iCloud Drive is on in Settings, or skip this and add it later.",
+                error: FerryError.from(error))
+        }
+    }
+
     func usePicked(_ url: URL) async {
         isWorking = true
         defer { isWorking = false }

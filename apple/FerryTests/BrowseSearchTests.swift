@@ -43,13 +43,13 @@ struct BrowseSearchTests {
     func hidden() async {
         let core = BrowseFixture.core()
         let search = model(core, 1)
-        search.query = "ferry-settings"
+        search.query = "tidewatch"
         await search.finished()
         #expect(search.hits.isEmpty)
         search.includeHidden = true
-        search.query = "ferry-setting"
+        search.query = "tidewatc"
         await search.finished()
-        #expect(search.hits.map(\.name) == [".ferry-settings"])
+        #expect(search.hits.map(\.name) == [".tidewatch"])
     }
 
     @Test("Clearing the query ends the search and empties the results")

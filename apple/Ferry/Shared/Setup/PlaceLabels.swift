@@ -90,10 +90,21 @@ struct ConnectionStateLabel: View {
 }
 
 extension LocationRecord {
+    /// A device folder that is in iCloud Drive: Ferry's own folder there,
+    /// or one picked in it. To the core it is a device folder (SPEC §8.2).
+    var isInICloud: Bool { kind == .device && ICloudNames.isICloud(path: path) }
+
+    /// The symbol of a folder on the device: iCloud's when it is there,
+    /// a folder when it was picked, the device for Ferry's own storage.
+    var deviceSymbol: String {
+        if isInICloud { return "icloud" }
+        return hasBookmark ? "folder" : "iphone"
+    }
+
     /// The symbol for a location in a list.
     func symbol(connection: ConnectionRecord?) -> String {
         switch kind {
-        case .device: hasBookmark ? "folder" : "iphone"
+        case .device: deviceSymbol
         case .iCloud: "icloud"
         case .remote: connection?.kind.symbol ?? "externaldrive.connected.to.line.below"
         case .vault: "lock.shield"

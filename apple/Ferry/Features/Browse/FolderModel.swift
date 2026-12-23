@@ -52,6 +52,9 @@ final class FolderModel {
     /// False when the location takes no writes: what would change it is
     /// then not offered.
     private(set) var canWrite = true
+    /// Room left on the store, where the store says (SPEC §8). Read after
+    /// the rows, and never waited for.
+    private(set) var freeBytes: UInt64?
 
     /// The paths of the selected rows.
     var selection = Set<String>()
@@ -60,14 +63,26 @@ final class FolderModel {
     }
     var problem: Problem?
 
+    /// Set when the folder is in iCloud Drive (SPEC §8.2): what iCloud adds
+    /// to a device folder, and its state for each row that has one.
+    private(set) var cloud: ICloudFiles?
+    private(set) var cloudStates: [String: ICloudItemState] = [:]
+    private let cloudDrive: any ICloudDrive
+    private var cloudWatch: Task<Void, Never>?
+
     private var nextOffset: UInt32?
+    /// How many of Ferry's own files the pages so far held: not counted.
+    private var ownLeftOut = 0
+    /// Ferry's own files among those the listing hides.
+    private var ownHidden = 0
     private var follower: Task<Void, Never>?
     private var loadingMore = false
     private var generation = 0
 
-    init(ref: FolderRef, core: any CoreClient) {
+    init(ref: FolderRef, core: any CoreClient, cloudDrive: any ICloudDrive = ICloud.drive) {
         self.ref = ref
         self.core = core
+        self.cloudDrive = cloudDrive
     }
 
     // MARK: Reading
@@ -82,6 +97,12 @@ final class FolderModel {
     /// events for this folder.
     func appear() async {
         follow()
+        // Known before the first rows: an iCloud folder's rows are shown
+        // with iCloud's names and states from the start.
+        let location = try? await core.locations().first(where: { $0.id == ref.locationId })
+        if let location, location.kind == .device, ICloudNames.isICloud(path: location.path) {
+            cloud = ICloudFiles(drive: cloudDrive, root: location.path)
+        }
         if NewFolders.holds(ref.place) { holdsEmptyFolders = false }
         // A folder something was written into since it was last asked for
         // is asked for again, not taken from memory (StaleFolders).
@@ -91,9 +112,10 @@ final class FolderModel {
         }
         await readFavourite()
         canWrite = await core.isWritable(locationId: ref.locationId)
-        if let abilities = try? await core.locations().first(where: { $0.id == ref.locationId })?.abilities {
+        if let abilities = location?.abilities {
             holdsEmptyFolders = abilities.abilities.contains(.emptyFolders)
         }
+        freeBytes = (try? await core.locationUsage(id: ref.locationId))?.available
     }
 
     /// Asks the store again, whatever the cache holds: pull to refresh.
@@ -129,6 +151,8 @@ final class FolderModel {
         do {
             let page = try await core.browse(request: request(mode, offset: 0))
             guard mine == generation else { return }
+            ownHidden = await countOwnHidden(in: page)
+            guard mine == generation else { return }
             show(page, replacing: true)
         } catch let error as FerryError {
             guard mine == generation else { return }
@@ -152,6 +176,20 @@ final class FolderModel {
         show(page, replacing: false)
     }
 
+    /// How many of the files a listing says it hides are Ferry's own, which
+    /// are never shown and so are not "hidden files" to offer (OwnFiles).
+    /// The core counts them among the hidden; this takes them back out. It
+    /// looks at what the core already holds, and only when something is
+    /// hidden at all.
+    private func countOwnHidden(in page: BrowsePage) async -> Int {
+        guard !page.view.showHidden, page.hiddenCount > 0 else { return 0 }
+        let all = try? await core.browse(
+            request: BrowseRequest(
+                locationId: ref.locationId, path: ref.path, sort: nil, showHidden: true, mode: .cacheOnly, offset: 0,
+                limit: pageSize))
+        return all?.items.filter { $0.hidden && OwnFiles.isOwn(name: $0.name) }.count ?? 0
+    }
+
     private func request(_ mode: BrowseMode, offset: UInt32) -> BrowseRequest {
         BrowseRequest(
             locationId: ref.locationId, path: ref.path, sort: nil, showHidden: nil, mode: mode, offset: offset,
@@ -159,14 +197,28 @@ final class FolderModel {
     }
 
     private func show(_ page: BrowsePage, replacing: Bool) {
+        // Ferry's own files are not the user's to see here (OwnFiles).
+        var shown = OwnFiles.visible(page.items)
+        var states: [String: ICloudItemState] = [:]
+        if let cloud {
+            let decorated = cloud.decorate(shown.items)
+            shown.left += shown.items.count - decorated.items.count
+            shown.items = decorated.items
+            states = decorated.states
+        }
         if replacing {
-            items = page.items
+            items = shown.items
+            ownLeftOut = shown.left
+            cloudStates = states
         } else {
             let known = Set(items.map(\.path))
-            items += page.items.filter { !known.contains($0.path) }
+            items += shown.items.filter { !known.contains($0.path) }
+            ownLeftOut += shown.left
+            cloudStates.merge(states) { _, new in new }
         }
-        total = Int(page.total)
-        hiddenCount = Int(page.hiddenCount)
+        watchCloud()
+        total = max(0, Int(page.total) - ownLeftOut)
+        hiddenCount = max(0, Int(page.hiddenCount) - ownHidden)
         nextOffset = page.nextOffset
         view = page.view
         isRefreshing = page.refreshing
@@ -253,6 +305,67 @@ final class FolderModel {
     func disappear() {
         follower?.cancel()
         follower = nil
+        cloudWatch?.cancel()
+        cloudWatch = nil
+    }
+
+    // MARK: iCloud Drive (SPEC §8.2)
+
+    /// iCloud's state for a row, when the folder is in iCloud Drive.
+    func cloudState(of item: BrowseItem) -> ICloudItemState? { cloudStates[item.path] }
+
+    /// Download Now. Returns the row as it is once the file is here: a
+    /// stand-in's path changes to the file's own. `nil` when it failed, and
+    /// the problem says why.
+    @discardableResult
+    func downloadNow(_ item: BrowseItem) async -> BrowseItem? {
+        guard let cloud else { return item }
+        var arrived: BrowseItem?
+        await attempt("Could not download “\(item.name)”") {
+            self.cloudStates[item.path] = .downloading
+            let path = try await cloud.download(path: item.path)
+            self.cloudStates[item.path] = nil
+            self.cloudStates[path] = .current
+            await self.load(.refresh)
+            arrived = self.items.first { $0.path == path } ?? item.moved(to: path)
+        }
+        if arrived == nil { await load(.refresh) }
+        return arrived
+    }
+
+    /// Remove Download: the file's bytes go back to iCloud; its row stays.
+    func removeDownload(_ item: BrowseItem) async {
+        guard let cloud else { return }
+        await attempt("Could not remove the download of “\(item.name)”") {
+            try cloud.removeDownload(path: item.path)
+            await self.load(.refresh)
+        }
+    }
+
+    /// While a file is on its way up or down, iCloud is asked again every
+    /// couple of seconds; nothing is asked of the core unless a state changed.
+    private func watchCloud() {
+        let moving = cloudStates.values.contains { $0 == .downloading || $0 == .uploading }
+        guard cloud != nil, moving, cloudWatch == nil else { return }
+        cloudWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled, let cloud = self.cloud else { return }
+                var changed = false
+                for (path, old) in self.cloudStates where old == .downloading || old == .uploading {
+                    let now = cloud.drive.state(of: cloud.url(for: path))
+                    if now != old {
+                        self.cloudStates[path] = now
+                        changed = true
+                    }
+                }
+                let moving = self.cloudStates.values.contains { $0 == .downloading || $0 == .uploading }
+                if !moving { self.cloudWatch = nil }
+                // A file that arrived has a new name and size to be listed by.
+                if changed { await self.load(.refresh) }
+                if !moving { return }
+            }
+        }
     }
 
     // MARK: How the folder is shown (SPEC §17.4)
@@ -407,6 +520,13 @@ final class FolderModel {
             let job = try await self.core.importFiles(urls, to: self.ref.place)
             if job.state == .done { await self.load(.refresh) }
         }
+    }
+
+    /// Paste: the clipboard's files, pictures and text, into this folder.
+    func paste() async {
+        guard canWrite else { return }
+        let urls = await Clipboard.files(taken: names)
+        await importFiles(urls)
     }
 
     // MARK: Favourites

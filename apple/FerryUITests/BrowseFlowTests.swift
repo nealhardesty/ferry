@@ -13,7 +13,7 @@ final class BrowseFlowTests: FlowTestCase {
         tap(app, "home.location.On My iPhone", "the device's location")
         wait(app, "item.Photos", "the Photos folder")
         // Hidden files are shown unless switched off (SPEC §17.4).
-        XCTAssertTrue(element(app, "item..ferry-settings").exists, "the hidden file is not listed")
+        XCTAssertTrue(element(app, "item..tidewatch").exists, "the hidden file is not listed")
 
         element(app, "item.Projects").tap()
         tap(app, "item.ferry", "the folder inside")
@@ -111,7 +111,7 @@ final class BrowseFlowTests: FlowTestCase {
         let app = preview(["-FerryBrowse", "1:"])
         tap(app, "item.Shopping.txt", "the text file")
         wait(app, "viewer.text", "the text viewer")
-        let text = app.textViews.firstMatch
+        let text = element(app, "editor.text")
         XCTAssertTrue(text.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
         waitFor(text, "value CONTAINS 'Brass polish'", "the file's text is not shown")
 

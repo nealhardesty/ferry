@@ -116,6 +116,7 @@ final class ConnectionFormModel {
     var isEditing: Bool { editing != nil }
     var isBuilt: Bool { session.isBuilt(kind) }
     var discovery: any ServerDiscovering { session.services.discovery }
+    var defaults: SetupDefaults { session.services.defaults }
 
     /// The name the connection gets when none is typed: the server's.
     var suggestedName: String {

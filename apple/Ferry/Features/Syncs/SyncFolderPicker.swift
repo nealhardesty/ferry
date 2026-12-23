@@ -177,7 +177,7 @@ struct SyncFolderPicker: View {
 
     private func symbol(for location: LocationRecord) -> String {
         switch location.kind {
-        case .device: location.hasBookmark ? "folder" : "iphone"
+        case .device: location.deviceSymbol
         case .iCloud: "icloud"
         case .remote: "server.rack"
         case .vault: "lock.shield"
@@ -189,6 +189,11 @@ struct SyncFolderPicker: View {
             return "Holds a vault's encrypted files."
         }
         guard role == .target, location.kind == .device else { return nil }
+        // Ferry's own iCloud folder is the exception among folders outside
+        // Ferry's storage: it can be reached at any time (SPEC §19.6).
+        if ICloudNames.isOwnContainer(path: location.path) {
+            return "Ferry's folder in iCloud Drive. Syncs in the background, and reaches your other devices."
+        }
         return location.hasBookmark
             ? "A folder you picked. Syncs while Ferry is open." : "In Ferry. Visible in the Files app."
     }

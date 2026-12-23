@@ -190,7 +190,7 @@ private struct DestinationFolder: View {
 enum PlaceSymbol {
     static func name(for location: LocationRecord, vault: VaultStatus?) -> String {
         switch location.kind {
-        case .device: "iphone"
+        case .device: location.deviceSymbol
         case .iCloud: "icloud"
         case .remote: "server.rack"
         case .vault: vault?.unlocked == true ? "lock.open.fill" : "lock.fill"

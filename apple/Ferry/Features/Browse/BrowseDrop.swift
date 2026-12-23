@@ -10,17 +10,35 @@ extension UTType {
     static let ferryItems = UTType(exportedAs: "com.roadwaffle.ferry.items")
 }
 
-/// What is dragged out of a list: the rows, by place. Inside Ferry a drop
+/// What is dragged out of a list: rows, by place. Inside Ferry a drop
 /// becomes a queued copy or move; another app is given the file itself.
-struct DraggedItems: Codable, Sendable, Transferable {
+///
+/// A drag of several selected rows carries one of these for each row
+/// (`dragContainer`, in `FolderViews`), each with one path, so that another
+/// app is given **every** file and not only the first: the system asks each
+/// item of a drag for one file. Inside Ferry the drop puts them back
+/// together into one job (`DropPlan`).
+struct DraggedItems: Codable, Sendable, Transferable, Identifiable {
     var locationId: Int64
     var paths: [String]
     /// The first file's name, so another app sees a file with a name.
     var name: String
 
+    /// The row it was made from, within its folder.
+    var id: String { paths.first ?? "" }
+
+    /// One for each row that is dragged: the selection when the row under
+    /// the finger is part of it, that row alone when it is not.
+    static func each(of ids: [String], in items: [BrowseItem]) -> [DraggedItems] {
+        let wanted = Set(ids)
+        return items.filter { wanted.contains($0.path) }.map {
+            DraggedItems(locationId: $0.locationId, paths: [$0.path], name: $0.name)
+        }
+    }
+
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .ferryItems)
-        // For other apps: the first file, fetched when the drop asks for it.
+        // For other apps: the file, fetched when the drop asks for it.
         FileRepresentation(exportedContentType: .data) { dragged in
             try await SentTransferredFile(DragBridge.file(for: dragged))
         }
@@ -97,8 +115,11 @@ enum DropPlan: Equatable {
     /// they copy, as the Files app does. Rows dropped on the folder they
     /// are already in, or on themselves, do nothing.
     static func plan(for things: [DroppedThing], onto destination: ItemPlace) -> [DropPlan] {
-        var plans: [DropPlan] = []
         var files: [URL] = []
+        // Rows arrive one to an item when several are dragged: those of one
+        // location become one job, in the order they were dragged.
+        var order: [Int64] = []
+        var byLocation: [Int64: [String]] = [:]
         for thing in things {
             switch thing {
             case .file(let url):
@@ -110,13 +131,14 @@ enum DropPlan: Equatable {
                     let ontoItself = destination.path == path || destination.path.hasPrefix(path + "/")
                     return !inPlace && !ontoItself
                 }
-                if !paths.isEmpty {
-                    plans.append(
-                        .transfer(
-                            location: dragged.locationId, paths: paths,
-                            move: dragged.locationId == destination.locationId))
-                }
+                guard !paths.isEmpty else { continue }
+                if byLocation[dragged.locationId] == nil { order.append(dragged.locationId) }
+                let known = Set(byLocation[dragged.locationId] ?? [])
+                byLocation[dragged.locationId, default: []] += paths.filter { !known.contains($0) }
             }
+        }
+        var plans: [DropPlan] = order.map { location in
+            .transfer(location: location, paths: byLocation[location] ?? [], move: location == destination.locationId)
         }
         if !files.isEmpty { plans.append(.importing(files)) }
         return plans

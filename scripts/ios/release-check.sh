@@ -89,6 +89,37 @@ done
 [ "$ways" = 4 ] && good "all four iPad orientations"
 has UIRequiresFullScreen && bad "UIRequiresFullScreen is set: no Split View or Slide Over on iPad"
 
+# A background mode with nothing behind it is a review question and a
+# promise the app does not keep (SPEC §19.2). Each mode needs its code.
+modes="$(plist UIBackgroundModes)"
+if [ -z "$modes" ]; then
+    good "no background mode declared (nothing runs in the background yet)"
+else
+    if grep -Eq 'fetch|processing' <<<"$modes"; then
+        if grep -q 'BGTaskScheduler' "$work/undefined" && has BGTaskSchedulerPermittedIdentifiers; then
+            good "background tasks are declared and BGTaskScheduler is linked"
+        else
+            bad "UIBackgroundModes asks for background tasks and the binary never uses BGTaskScheduler"
+        fi
+    fi
+    if grep -q 'audio' <<<"$modes" && ! grep -q 'AVAudioSession' "$work/undefined"; then
+        bad "UIBackgroundModes asks for audio and the binary never uses AVAudioSession"
+    fi
+fi
+# Ferry's folder in iCloud Drive (SPEC §8.2): the container the code asks
+# for is the one the Files app is told to show.
+if grep -q 'iCloud.com.roadwaffle.ferry' <<<"$(plist NSUbiquitousContainers)"; then
+    good "NSUbiquitousContainers names Ferry's iCloud container"
+else
+    bad "NSUbiquitousContainers does not name iCloud.com.roadwaffle.ferry: Ferry's folder would not show in Files"
+fi
+# The licences of the editor's packages ask for their notices (ARCHITECTURE §14).
+if [ -s "$app/Acknowledgements.txt" ] && grep -q 'Runestone' "$app/Acknowledgements.txt"; then
+    good "third-party notices are in the bundle"
+else
+    bad "Acknowledgements.txt is missing from the bundle: the packages' licences require their notices"
+fi
+
 # ---- Icon ----------------------------------------------------------------------
 if [ -n "$(plist 'CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName')" ] && [ -f "$app/Assets.car" ] &&
     ls "$app"/AppIcon*.png >/dev/null 2>&1; then
@@ -125,7 +156,8 @@ fi
 # The tests' launch arguments, the stand-in core and its sample files.
 leftovers=0
 for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerrySheet \
-    FerrySettings FerryBrowse FerrySyncs FerryTransfers PreviewWorld PreviewSetup PreviewSyncs 'UI Test From'; do
+    FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryRestore PreviewICloudDrive \
+    PreviewWorld PreviewSetup PreviewSyncs 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
         bad "the release binary holds '$word', which belongs to debug builds only"
         leftovers=1

@@ -5,7 +5,8 @@
   needs it; the comment beside a group says which. Keys for features that
   have not arrived are added by the work that brings them:
     document types and the exported configuration type (configuration
-    export, phase 4), the `ferry` link scheme (phase 3), location (the
+    export, phase 4), the `ferry` link scheme (phase 3), the background
+    modes and task identifiers (scheduled sync, phase 3), location (the
     named-network condition, phase 3) and camera (moving to another phone,
     phase 6).
   Not here on purpose: a photo library usage string (Add from Photos uses
@@ -85,19 +86,12 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Ferry uses Face ID to unlock the app and your vaults.</string>
 
-	<!-- Scheduled sync (SPEC §19.4). The tasks are registered in phase 3;
-	     the identifiers are fixed now so they never change. -->
-	<key>UIBackgroundModes</key>
-	<array>
-		<string>fetch</string>
-		<string>processing</string>
-	</array>
-	<key>BGTaskSchedulerPermittedIdentifiers</key>
-	<array>
-		<string>com.roadwaffle.ferry.refresh</string>
-		<string>com.roadwaffle.ferry.sync</string>
-		<string>com.roadwaffle.ferry.sync.now</string>
-	</array>
+	<!-- Scheduled sync (SPEC §19.4) arrives in phase 3, and brings with it
+	     UIBackgroundModes (fetch, processing) and
+	     BGTaskSchedulerPermittedIdentifiers: com.roadwaffle.ferry.refresh,
+	     com.roadwaffle.ferry.sync and com.roadwaffle.ferry.sync.now. They
+	     are not declared while nothing registers a task: the system and App
+	     Review both flag a background mode an app never uses. -->
 
 	<!-- Rows dragged inside Ferry: between panes, onto a folder, onto a place
 	     in the sidebar (SPEC §16.1, §17.4). Another app is given the file itself. -->
@@ -112,6 +106,37 @@
 			<array>
 				<string>public.data</string>
 			</array>
+		</dict>
+	</array>
+
+	<!-- A long press on the icon (SPEC §21.6): each opens Ferry at a place.
+	     English only in version 1.0 (SPEC §22.9). Handled in
+	     App/QuickActions.swift. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.roadwaffle.ferry.open.syncs</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Syncs</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.triangle.2.circlepath</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.roadwaffle.ferry.open.recents</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Recents</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>clock</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.roadwaffle.ferry.open.transfers</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Transfers</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.up.arrow.down.circle</string>
 		</dict>
 	</array>
 

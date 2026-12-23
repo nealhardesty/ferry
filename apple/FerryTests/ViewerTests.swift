@@ -15,7 +15,7 @@ struct ViewerTests {
             ("Photos/Fog.png", "image"), ("Music/Harbour bell.wav", "media"), ("Timetable 2026.pdf", "pdf"),
             ("Crossing log.md", "markdown"), ("Projects/site/index.html", "html"), ("Shopping.txt", "text"),
             ("Projects/ferry/Package.swift", "text"), ("Projects/ferry/config.json", "text"),
-            ("Charts.zip", "quicklook"),
+            ("Projects/site/logo.svg", "svg"), ("Projects/site/wake.gif", "gif"), ("Charts.zip", "quicklook"),
         ])
     func registry(path: String, viewer: String) async throws {
         let core = BrowseFixture.core()
@@ -115,7 +115,7 @@ struct ViewerTests {
     }
 }
 
-@Suite("Markdown and syntax colouring")
+@Suite("Markdown")
 struct ViewerMarkupTests {
     @Test("Markdown's blocks become HTML")
     func blocks() {
@@ -159,34 +159,5 @@ struct ViewerMarkupTests {
         let page = MarkdownHTML.page("text", title: "a<b>.md")
         #expect(page.contains("<title>a&lt;b&gt;.md</title>"))
         #expect(page.contains("default-src 'none'"), "the page may load nothing from anywhere")
-    }
-
-    @Test("A language is chosen by extension; an unknown one is plain")
-    func languages() {
-        #expect(SyntaxLanguage(extension: "swift") == .swift)
-        #expect(SyntaxLanguage(extension: "rs") == .rust)
-        #expect(SyntaxLanguage(extension: "json") == .json)
-        #expect(SyntaxLanguage(extension: "md") == .markdown)
-        #expect(SyntaxLanguage(extension: "txt") == .plain)
-        #expect(SyntaxHighlighter(language: .plain).isPlain)
-        #expect(!SyntaxHighlighter(language: .swift).isPlain)
-    }
-
-    @Test("Keywords, strings and comments are coloured; a keyword inside a string is not")
-    @MainActor
-    func colours() {
-        let source = "let name = \"let it be\" // let go\n"
-        let storage = NSTextStorage(string: source)
-        let font = UIFont.monospacedSystemFont(ofSize: 14, weight: .regular)
-        SyntaxHighlighter(language: .swift).apply(to: storage, font: font)
-        func colour(at index: Int) -> UIColor? {
-            storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? UIColor
-        }
-        let text = source as NSString
-        #expect(colour(at: 0) == SyntaxToken.keyword.colour)
-        #expect(colour(at: text.range(of: "name").location) == .label)
-        #expect(colour(at: text.range(of: "let it").location) == SyntaxToken.string.colour)
-        #expect(colour(at: text.range(of: "let go").location) == SyntaxToken.comment.colour)
-        #expect(storage.string == source, "colouring never changes the text")
     }
 }

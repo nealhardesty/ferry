@@ -9,6 +9,8 @@ struct SetupServices: Sendable {
     var folders: any DeviceFolders
     var clientIDs: any ClientIDStore
     var defaults: SetupDefaults
+    /// iCloud Drive (SPEC §8.2).
+    var icloud: any ICloudDrive = ICloud.drive
 
     /// The real ones.
     static func live() -> SetupServices {
@@ -23,12 +25,13 @@ struct SetupServices: Sendable {
         static func preview(
             authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
             folders: any DeviceFolders = PreviewDeviceFolders(),
-            web: any WebSignIn = PreviewWebSignIn()
+            web: any WebSignIn = PreviewWebSignIn(),
+            icloud: any ICloudDrive = PreviewICloudDrive(signedIn: true, folder: ICloud.pretendFolder())
         ) -> SetupServices {
             SetupServices(
                 authenticator: authenticator, web: web,
                 discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
-                defaults: .volatile())
+                defaults: .volatile(), icloud: icloud)
         }
     #endif
 }
@@ -52,6 +55,13 @@ struct SetupDefaults: @unchecked Sendable {
             return SetupDefaults(store: store)
         }
     #endif
+
+    /// The user has asked Ferry to look for servers on the local network
+    /// once, so it may look again without being asked (SPEC §22.3).
+    var looksForServers: Bool {
+        get { store.bool(forKey: "FerryLooksForServers") }
+        nonmutating set { store.set(newValue, forKey: "FerryLooksForServers") }
+    }
 
     var welcomeDone: Bool {
         get { store.bool(forKey: "FerryWelcomeDone") }

@@ -10,42 +10,45 @@ struct FolderList: View {
         List(selection: $model.selection) {
             Section {
                 ForEach(model.items, id: \.path) { item in
-                    ItemRow(item: item, selecting: model.isSelecting) { actions.open(item, among: model.items) }
-                        .modifier(ItemInteractions(item: item, model: model, actions: actions))
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            if model.canWrite {
-                                Button(role: .destructive) {
-                                    actions.confirmDelete([item])
-                                } label: {
-                                    Label("Delete", systemImage: "trash")
-                                }
-                                Button {
-                                    actions.pick([item], move: true)
-                                } label: {
-                                    Label("Move", systemImage: "folder")
-                                }
-                                .tint(.indigo)
+                    ItemRow(item: item, selecting: model.isSelecting, cloud: model.cloudState(of: item)) {
+                        actions.open(item, among: model.items)
+                    }
+                    .modifier(ItemInteractions(item: item, model: model, actions: actions))
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if model.canWrite {
+                            Button(role: .destructive) {
+                                actions.confirmDelete([item])
+                            } label: {
+                                Label("Delete", systemImage: "trash")
                             }
-                        }
-                        .swipeActions(edge: .leading) {
-                            if model.canWrite {
-                                Button {
-                                    actions.rename(item)
-                                } label: {
-                                    Label("Rename", systemImage: "pencil")
-                                }
-                                .tint(.orange)
+                            Button {
+                                actions.pick([item], move: true)
+                            } label: {
+                                Label("Move", systemImage: "folder")
                             }
+                            .tint(.indigo)
                         }
-                        .onAppear {
-                            if model.hasMore { Task { await model.loadMoreIfNeeded(after: item) } }
+                    }
+                    .swipeActions(edge: .leading) {
+                        if model.canWrite {
+                            Button {
+                                actions.rename(item)
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            .tint(.orange)
                         }
+                    }
+                    .onAppear {
+                        if model.hasMore { Task { await model.loadMoreIfNeeded(after: item) } }
+                    }
                 }
             } footer: {
                 FolderFooter(model: model)
             }
         }
         .listStyle(.plain)
+        .draggedRows(of: model)
         .environment(\.editMode, .constant(model.isSelecting ? .active : .inactive))
         .opacity(model.staleBecause == nil ? 1 : 0.6)
         .animation(.default, value: model.isSelecting)
@@ -95,6 +98,7 @@ struct FolderGrid: View {
             FolderFooter(model: model)
                 .padding(.vertical, 16)
         }
+        .draggedRows(of: model)
         .opacity(model.staleBecause == nil ? 1 : 0.6)
         .accessibilityIdentifier("folder.grid")
     }
@@ -111,31 +115,23 @@ struct ItemInteractions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .contextMenu { ItemMenu(item: item, actions: actions, inFolder: true) }
-            .draggable(dragged) {
-                Label {
-                    Text(verbatim: draggedTitle)
-                } icon: {
-                    Image(systemName: FileKind(item).symbol)
-                }
-                .padding(10)
-                .background(.regularMaterial, in: .capsule)
-            }
+            // What is dragged is made by the list (`draggedRows`): this row
+            // alone, or every selected row when it is one of them.
+            .draggable(containerItemID: item.path)
             .modifier(FolderDropTarget(item: item, actions: actions, targeted: $targeted))
             .listRowBackground(targeted ? Color.accentColor.opacity(0.18) : nil)
             .accessibilityIdentifier("item.\(item.name)")
     }
+}
 
-    /// Dragging a selected row drags the whole selection.
-    private var dragged: DraggedItems {
-        let paths =
-            model.selection.contains(item.path) && model.selection.count > 1
-            ? model.selectedItems.map(\.path) : [item.path]
-        return DraggedItems(locationId: item.locationId, paths: paths, name: item.name)
-    }
-
-    private var draggedTitle: String {
-        model.selection.contains(item.path) && model.selection.count > 1
-            ? String(localized: "\(model.selection.count) items") : item.name
+extension View {
+    /// Makes a list or grid of rows a place to drag from. Each dragged row
+    /// is its own item, so another app is given every file (`DraggedItems`).
+    func draggedRows(of model: FolderModel) -> some View {
+        dragContainer(for: DraggedItems.self) { (ids: [String]) in
+            DraggedItems.each(of: ids, in: model.items)
+        }
+        .dragContainerSelection(model.items.map(\.path).filter { model.selection.contains($0) })
     }
 }
 
@@ -164,6 +160,8 @@ struct ItemRow: View {
     var selecting = false
     /// Shown instead of size and date: where a search hit is.
     var subtitle: String?
+    /// iCloud's state for the file, in an iCloud folder (SPEC §17.2).
+    var cloud: ICloudItemState?
     let open: () -> Void
 
     var body: some View {
@@ -193,6 +191,13 @@ struct ItemRow: View {
             if let mark = item.mark {
                 ItemMarkView(mark: mark)
             }
+            if let cloud, cloud != .current {
+                Image(systemName: cloud.symbol)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text(cloud.label))
+                    .accessibilityIdentifier("item.cloud")
+            }
             if item.kind == .folder, !selecting {
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
@@ -200,9 +205,11 @@ struct ItemRow: View {
                     .accessibilityHidden(true)
             }
         }
+        // A placeholder sits in its place, dimmed (SPEC §17.3).
+        .opacity(item.source == nil ? 1 : 0.55)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: Self.spoken(item)))
+        .accessibilityLabel(Text(verbatim: Self.spoken(item, cloud: cloud)))
         .accessibilityAddTraits(item.kind == .folder ? .isButton : [])
     }
 
@@ -214,12 +221,14 @@ struct ItemRow: View {
 
     /// The row as VoiceOver says it: name, kind, size, date, and the mark
     /// in words.
-    static func spoken(_ item: BrowseItem) -> String {
+    static func spoken(_ item: BrowseItem, cloud: ICloudItemState? = nil) -> String {
         var parts = [item.name, String(localized: FileKind(item).name)]
         if item.kind != .folder, item.size != nil { parts.append(FileFormat.size(item.size)) }
         if item.modifiedMs != nil { parts.append(FileFormat.day(item.modifiedMs)) }
         if item.hidden { parts.append(String(localized: "Hidden")) }
         if let mark = item.mark { parts.append(String(localized: ItemMarkView(mark: mark).label)) }
+        if item.source != nil { parts.append(String(localized: "Opens from where it is kept")) }
+        if let cloud, cloud != .current { parts.append(String(localized: cloud.label)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -260,6 +269,7 @@ struct GridCell: View {
                 }
             }
             .frame(maxWidth: .infinity)
+            .opacity(item.source == nil ? 1 : 0.55)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -282,6 +292,10 @@ struct FolderFooter: View {
             Text(model.total == 1 ? "1 item" : "\(model.total) items")
             if model.hiddenCount > 0 {
                 Text("\(model.hiddenCount) hidden")
+            }
+            if let free = model.freeBytes {
+                Text("\(FileFormat.size(free)) available")
+                    .accessibilityIdentifier("folder.free")
             }
             if !model.canWrite {
                 HStack(spacing: 4) {
@@ -317,6 +331,8 @@ struct PathBar: View {
 
     /// A vault shows whether it is open; anything else is a place.
     private var rootSymbol: String {
+        // The source of a placeholder, shown in its place (SPEC §17.3).
+        if ref.viaPlaceholder { return "arrow.turn.up.right" }
         guard services.isVault(ref.locationId) else { return "externaldrive" }
         return services.vault(inside: ref.locationId)?.unlocked == true ? "lock.open" : "lock"
     }
@@ -349,6 +365,10 @@ struct PathBar: View {
                                     .font(.subheadline.weight(crumb == ref ? .semibold : .regular))
                                     .lineLimit(1)
                             }
+                            .accessibilityLabel(
+                                index == 0 && ref.viaPlaceholder
+                                    ? Text("\(crumb.title), where this is kept") : Text(verbatim: crumb.title)
+                            )
                             .padding(.horizontal, 8)
                             .padding(.vertical, 5)
                             .contentShape(.capsule)

@@ -14,7 +14,7 @@ struct BrowseFolderTests {
         #expect(model.phase == .loaded)
         #expect(model.items.prefix(4).map(\.name) == ["Music", "Notes", "Photos", "Projects"])
         #expect(model.items.dropFirst(4).allSatisfy { $0.kind != .folder })
-        #expect(model.items.first { $0.name == ".ferry-settings" }?.hidden == true)
+        #expect(model.items.first { $0.name == ".tidewatch" }?.hidden == true)
         #expect(model.view.showHidden)
         #expect(model.hiddenCount == 0)
         #expect(model.total == model.items.count)
@@ -25,7 +25,7 @@ struct BrowseFolderTests {
         let core = BrowseFixture.core()
         let model = await BrowseFixture.folder(core, 1)
         await model.setShowHidden(false)
-        #expect(!model.names.contains(".ferry-settings"))
+        #expect(!model.names.contains(".tidewatch"))
         #expect(!model.view.showHidden)
         #expect(model.hiddenCount == 1)
 
@@ -39,7 +39,7 @@ struct BrowseFolderTests {
         #expect(nas.names.contains(".cache"))
 
         await model.setShowHidden(true)
-        #expect(model.names.contains(".ferry-settings"))
+        #expect(model.names.contains(".tidewatch"))
         #expect(model.hiddenCount == 0)
     }
 

@@ -34,6 +34,8 @@ final class EditorModel {
     private(set) var saveState = SaveState.idle
     private(set) var loaded = false
     private(set) var loadFailure: FerryError?
+    /// Counted up with each save that worked, for the haptic.
+    private(set) var saves = 0
     /// The conflict copy a save made, to tell the user its name.
     private(set) var savedAs: String?
 
@@ -43,9 +45,21 @@ final class EditorModel {
     private(set) var pageCount = 1
     private var whole = Data()
 
-    init(file: OpenedFile, core: any BrowseCore) {
+    // Drafts (SPEC §22.2): unsaved text kept against a crash.
+    private let drafts: (any DraftKeeping)?
+    /// A draft found when the file was opened, waiting for an answer.
+    private(set) var offeredDraft: EditorDraft?
+    private var draftTask: Task<Void, Never>?
+    /// How long typing pauses before the draft is written.
+    var draftDelay = Duration.milliseconds(1_200)
+
+    /// `drafts`: where this file's unsaved text may be kept, chosen by
+    /// whoever knows what kind of place the file is in (`EditorDrafts`): a
+    /// vault's file gets memory, never the disk. `nil`: nowhere.
+    init(file: OpenedFile, core: any BrowseCore, drafts: (any DraftKeeping)? = nil) {
         self.file = file
         self.core = core
+        self.drafts = drafts
     }
 
     var item: BrowseItem { file.item }
@@ -66,6 +80,15 @@ final class EditorModel {
                 format = decoded.format
                 savedText = decoded.text
                 text = decoded.text
+                // Text that was never saved, from before a crash or a
+                // close: offered, not applied (SPEC §22.2).
+                if let draft = drafts?.draft(locationId: file.item.locationId, path: file.item.path) {
+                    if draft.text == decoded.text {
+                        drafts?.remove(locationId: draft.locationId, path: draft.path)
+                    } else {
+                        offeredDraft = draft
+                    }
+                }
             }
             isDirty = false
             loaded = true
@@ -94,6 +117,60 @@ final class EditorModel {
 
     private func textChanged() {
         isDirty = text != savedText
+        guard loaded, !isPaged, drafts != nil else { return }
+        draftTask?.cancel()
+        if isDirty {
+            let delay = draftDelay
+            draftTask = Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                self?.keepDraftNow()
+            }
+        } else {
+            // Back to what is saved: there is nothing to keep.
+            forgetDraft()
+        }
+    }
+
+    // MARK: Drafts (SPEC §22.2)
+
+    /// Writes the draft at once: the app is leaving the screen.
+    func keepDraftNow() {
+        draftTask?.cancel()
+        draftTask = nil
+        guard let drafts, loaded, !isPaged, isDirty else { return }
+        drafts.keep(
+            EditorDraft(
+                locationId: file.item.locationId, path: file.item.path, text: text,
+                keptAtMs: Int64(Date().timeIntervalSince1970 * 1_000), seenSize: file.seen.size,
+                seenModifiedMs: file.seen.modifiedMs, seenVersion: file.seen.version))
+    }
+
+    private func forgetDraft() {
+        draftTask?.cancel()
+        draftTask = nil
+        drafts?.remove(locationId: file.item.locationId, path: file.item.path)
+    }
+
+    /// Whether the offered draft was written against another version of
+    /// the file than the one now open: the file changed since.
+    var draftIsFromOlderFile: Bool {
+        guard let offeredDraft else { return false }
+        return !offeredDraft.seen.matches(file.seen)
+    }
+
+    /// Puts the kept text back in the editor, unsaved, as it was.
+    func restoreDraft() {
+        guard let draft = offeredDraft else { return }
+        offeredDraft = nil
+        isEditing = true
+        text = draft.text
+    }
+
+    /// Throws the kept text away.
+    func discardDraft() {
+        offeredDraft = nil
+        if !isDirty { forgetDraft() }
     }
 
     // MARK: Saving (SPEC §9.3, §22.2)
@@ -109,7 +186,13 @@ final class EditorModel {
             let before = file.item.path
             file = try await core.saveFile(file, content: TextCodec.encode(written, as: format), rule: rule)
             savedText = written
+            saves += 1
             isDirty = text != savedText
+            // What was kept against a crash is saved now, under whichever
+            // name the draft was kept.
+            draftTask?.cancel()
+            drafts?.remove(locationId: file.item.locationId, path: before)
+            if isDirty { keepDraftNow() }
             savedAs = file.item.path == before ? nil : file.item.name
             saveState = .idle
             return true
@@ -127,6 +210,7 @@ final class EditorModel {
         saveState = .idle
         do {
             let fresh = try await core.openFile(item: file.item) { _ in }
+            forgetDraft()
             file = fresh
             loaded = false
             load()
@@ -143,6 +227,7 @@ final class EditorModel {
         text = savedText
         isDirty = false
         saveState = .idle
+        forgetDraft()
     }
 
     func dismissSaveProblem() {

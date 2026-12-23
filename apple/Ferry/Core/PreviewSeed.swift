@@ -69,6 +69,17 @@
             add(1, "Projects/ferry/config.json", content: PreviewContent.json)
             add(1, "Projects/ferry/.gitignore", content: "build/\n.DS_Store\n")
             add(1, "Projects/site/index.html", content: PreviewContent.html)
+            add(
+                1, "Projects/site/logo.svg",
+                content: """
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">
+                      <path d="M10 50 h100 l-14 20 h-72 z" fill="#1f56c4"/>
+                      <rect x="38" y="28" width="44" height="22" fill="#8fb8ff"/>
+                      <rect x="56" y="12" width="8" height="16" fill="#b3261e"/>
+                    </svg>
+
+                    """)
+            add(1, "Projects/site/wake.gif", 48_210)
             add(1, "Music/Harbour bell.wav", 264_644)
             add(1, "Music/Engine room.wav", 264_644)
             add(1, "Timetable 2026.pdf", 310_400)
@@ -76,7 +87,9 @@
             add(1, "Shopping.txt", content: "Rope, 20 m\nBrass polish\nTea\n")
             add(1, "Charts.zip", 1_482_113)
             add(1, "Scans.zip", 8_120_400)
-            add(1, ".ferry-settings", content: "hidden=true\n")
+            add(1, ".tidewatch", content: "hidden=true\n")
+            // Ferry's own marker: never listed (OwnFiles).
+            add(1, "Music/.ferry-id", content: "01JFERRYPREVIEW\n")
 
             // NAS: big things on a server.
             add(2, "Films/The Crossing (1962).mp4", 4_812_113_004)

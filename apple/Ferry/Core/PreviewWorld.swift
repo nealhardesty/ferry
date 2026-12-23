@@ -56,6 +56,9 @@
             var views: [ItemPlace: FolderViewSettings] = [:]
             var showHidden: [Int64: Bool] = [:]
             var favourites: [FavouritePlace] = []
+            /// Rows that stand for something kept elsewhere (SPEC §6.9): the
+            /// mark each wears and where the real thing is.
+            var placeholders: [ItemPlace: Placeholder] = [:]
             var recents: [RecentPlace] = []
             var jobs: [Int64: Job] = [:]
             var reports: [Int64: TransferReport] = [:]
@@ -401,8 +404,28 @@
             return (state.files[folder.locationId] ?? [:]).compactMap { path, node in
                 guard path.hasPrefix(prefix), !path.dropFirst(prefix.count).contains("/") else { return nil }
                 let favourite = state.favourites.contains { $0.locationId == folder.locationId && $0.path == path }
-                return item(folder.locationId, path, node, favourite: favourite)
+                let row = item(folder.locationId, path, node, favourite: favourite)
+                guard let stands = state.placeholders[ItemPlace(locationId: folder.locationId, path: path)] else {
+                    return row
+                }
+                return BrowseItem(
+                    locationId: row.locationId, path: row.path, name: row.name, kind: row.kind, size: row.size,
+                    modifiedMs: row.modifiedMs, version: row.version, storeId: row.storeId, hidden: row.hidden,
+                    readOnly: row.readOnly, extension: row.extension, mark: stands.mark, source: stands.source,
+                    isFavourite: row.isFavourite)
             }
+        }
+
+        /// What a placeholder row wears and stands for.
+        struct Placeholder: Sendable {
+            let mark: ItemMark
+            let source: ItemPlace?
+        }
+
+        /// Makes a row a placeholder for something kept elsewhere, as the
+        /// core does for what Don't Sync This left out (SPEC §6.9).
+        func setPlaceholder(_ place: ItemPlace, mark: ItemMark = .notOnThisDevice, source: ItemPlace?) {
+            state.withLock { $0.placeholders[place] = Placeholder(mark: mark, source: source) }
         }
 
         static func item(_ location: Int64, _ path: String, _ node: Node, favourite: Bool = false) -> BrowseItem {
