@@ -66,7 +66,7 @@ All found by the generated histories, none by a test I thought to write:
 - **Drive's own trash** (§6.8). Every store uses `.ferry-trash`. Needs an ability flag.
 - **Skipping Google Docs** (§6.3). Needs a flag on `Entry`.
 - **CRC32C** comparison; **placeholders from the listing cache** (§6.16) beyond `merged_listing`.
-- **Case-only renames** are not carried across (§6.20, 3).
+- **Case-only renames** are not carried across (§6.20, 4).
 - `resolve_conflict` with `KeepHub`/`KeepTarget` for a conflict between a file and a folder.
 - A file that reached trash in a run killed before the trash row was written has no row, so it never expires. Nothing is lost; it is never cleaned up. Emptying a sync's trash removes it.
 - The bench's memory number is the whole test process, with two in-memory stores and an in-memory database; the engine's share of it has not been separated, and nothing has been measured on a device.
@@ -83,4 +83,4 @@ All found by the generated histories, none by a test I thought to write:
 `ferry-db`:
 1. `run_item.temp_name` now holds a full path, and three kinds of thing: a temporary file; the destination of a move made by copy and delete; the real name of a direct write on a store with neither atomic writes nor rename. The column's documentation should say so.
 2. `run_item.from_path` of a rename is the path the item was at.
-3. A snapshot row with an empty target state (`SideState::default()`) and kind file means "the target holds its own version here" (§6.20, 7). A named flag would be clearer than the convention.
+3. A snapshot row with an empty target state (`SideState::default()`) and kind file means "the target holds its own version here" (§6.20, 8). A named flag would be clearer than the convention.

@@ -116,6 +116,16 @@ pub fn likeness(hub: &Entry, target: &Entry) -> Likeness {
     Likeness::Unknown
 }
 
+/// Whether both stores supply a hash of one kind and the two agree. Only
+/// this is proof without reading; a matching size and time is not.
+fn same_by_hash(hub: &Entry, target: &Entry) -> bool {
+    hub.size == target.size
+        && matches!(
+            (&hub.hash, &target.hash),
+            (Some(a), Some(b)) if a.algorithm == b.algorithm && a.digest == b.digest
+        )
+}
+
 #[derive(Clone, Debug)]
 enum Node<'a> {
     File(&'a Entry),
@@ -888,7 +898,7 @@ impl<'a> Planner<'a> {
                 Mixed::TrashFile { file_side }
             } else if file_row.is_none()
                 && may_delete(folder_side)
-                && self.folder_is_clean(folder_side, &folder_actual, below, row.is_some())
+                && self.folder_is_clean(folder_side, &folder_actual, below)
             {
                 Mixed::RemoveFolder { file_side }
             } else if self.input.mode == SyncMode::TwoWay {
@@ -920,13 +930,7 @@ impl<'a> Planner<'a> {
     /// Whether everything in a folder is a file Ferry synced there and
     /// that has not changed since: only then may the folder make way for a
     /// file (SPEC §6.2: only delete what Ferry put there).
-    fn folder_is_clean(
-        &self,
-        side: Side,
-        folder_actual: &str,
-        below: &[&str],
-        has_row: bool,
-    ) -> bool {
+    fn folder_is_clean(&self, side: Side, folder_actual: &str, below: &[&str]) -> bool {
         let map = self.side(side);
         let other = self.side(side.other());
         let mut nodes = 0_u32;
@@ -959,9 +963,11 @@ impl<'a> Planner<'a> {
         // Everything the folder holds is in the sync's view of it. A
         // folder that holds nothing at all loses nothing by making way,
         // whoever made it: that is also what is left of a folder whose
-        // files a run had moved to trash when it was cut short (P4). A
-        // first run removes nothing (P8).
-        raw == nodes && (has_row || nodes > 0 || !self.input.first_run)
+        // files a run had moved to trash when it was cut short (P4). It
+        // is so on a first run too: no file is deleted (P8), and a rule
+        // that held on the first run only would leave the second run
+        // with something to do (P3).
+        raw == nodes
     }
 
     fn mixed_key(&mut self, key: &str, decision: Mixed) {
@@ -1212,7 +1218,16 @@ impl<'a> Planner<'a> {
                 }
             }
 
-            // Seen before.
+            // Seen before. One side's file looks changed (a new time, a
+            // new version), but both stores name its content, and it is
+            // the content the other side holds: a file touched, or put
+            // back as it was. Nothing to carry; note how it looks now.
+            (St::Changed, St::Unchanged, Some(h), Some(t))
+            | (St::Unchanged, St::Changed, Some(h), Some(t))
+                if same_by_hash(h, t) =>
+            {
+                self.record(key, h, t, true, Reason::SameContent);
+            }
             (St::Changed, St::Unchanged, Some(h), Some(t)) => {
                 self.copy(key, Side::Target, h, Some(t), Reason::ChangedOnHub);
             }

@@ -21,7 +21,7 @@ cargo="${CARGO:-cargo}"
 if [ -n "${FERRY_SCENARIO_SEED:-}" ]; then
     echo "scenarios: replaying seed $FERRY_SCENARIO_SEED alone"
     export FERRY_SCENARIO_SEED
-    exec "$cargo" test --release --manifest-path "$manifest" -p ferry-engine \
+    exec "$cargo" test --release --no-fail-fast --manifest-path "$manifest" -p ferry-engine \
         --test scenarios --test model -- --nocapture
 fi
 
@@ -38,5 +38,6 @@ else
 fi
 echo "scenarios: to repeat this run exactly: make test-scenarios SEED=$FERRY_SCENARIO_BASE COUNT=$FERRY_SCENARIO_COUNT"
 
-"$cargo" test --release --manifest-path "$manifest" -p ferry-engine \
+# Both suites run to their end, so that one failure does not hide another.
+"$cargo" test --release --no-fail-fast --manifest-path "$manifest" -p ferry-engine \
     --test scenarios --test model -- --nocapture

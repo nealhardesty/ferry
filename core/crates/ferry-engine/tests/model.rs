@@ -95,13 +95,19 @@ fn trash(store: &SimStore) -> Vec<Bytes> {
 /// `notes (conflict, Phone, 2026-12-22 14.32).md` becomes
 /// `notes (conflict).md`.
 fn plain(path: &str) -> String {
-    match path.find(" (conflict, ") {
-        Some(at) => match path[at..].find(')') {
-            Some(end) => format!("{} (conflict){}", &path[..at], &path[at + end + 1..]),
-            None => path.to_owned(),
-        },
-        None => path.to_owned(),
+    let mut out = String::new();
+    let mut rest = path;
+    // A conflict copy can itself be in conflict, and is then named twice.
+    while let Some(at) = rest.find(" (conflict, ") {
+        let Some(end) = rest[at..].find(')') else {
+            break;
+        };
+        out.push_str(&rest[..at]);
+        out.push_str(" (conflict)");
+        rest = &rest[at + end + 1..];
     }
+    out.push_str(rest);
+    out
 }
 
 fn plainly(files: &Files) -> Vec<(String, Bytes)> {
@@ -432,6 +438,7 @@ async fn against_the_model(seed: u64) -> (u64, u64) {
         let (hub_before, target_before) = (user_files(&w.hub), user_files(w.target()));
         let (hub_trash, target_trash) = (trash(&w.hub), trash(w.target()));
         let was_first = model.first;
+        let was = model.synced.clone();
         let expect = model.run(&hub_before, &target_before, mode, rule);
         let report = w
             .engine
@@ -443,9 +450,8 @@ async fn against_the_model(seed: u64) -> (u64, u64) {
         let context = format!(
             "seed {seed} round {round} ({mode:?}, {rule:?}, first run: {was_first})\n\
              replay: make test-scenarios ONLY={seed}\n\
-             hub before: {:?}\ntarget before: {:?}\nreport: {report:?}",
-            hub_before.keys().collect::<Vec<_>>(),
-            target_before.keys().collect::<Vec<_>>()
+             hub before: {hub_before:?}\ntarget before: {target_before:?}\n\
+             the model's snapshot before: {was:?}\nreport: {report:?}"
         );
         assert!(
             matches!(
@@ -458,7 +464,11 @@ async fn against_the_model(seed: u64) -> (u64, u64) {
         let (hub_after, target_after) = (user_files(&w.hub), user_files(w.target()));
         let want = |files: &Files, copies: &[(String, Bytes)]| {
             let mut all = plainly(files);
-            all.extend(copies.iter().cloned());
+            all.extend(
+                copies
+                    .iter()
+                    .map(|(path, content)| (plain(path), content.clone())),
+            );
             all.sort();
             all
         };

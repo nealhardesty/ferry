@@ -709,7 +709,7 @@ impl Driver {
                 // replace, SPEC §6.2 row 1), or whose store goes away at
                 // that moment, may stop between the old file going to
                 // trash and the new one landing, where the store has no
-                // atomic way to swap them (SPEC §6.20, 17). The old one is in
+                // atomic way to swap them (SPEC §6.20, 18). The old one is in
                 // trash; the next run puts the new one there, and that is
                 // checked once it has resumed.
                 if (what == "crash" || what == "outage") && a.trash.contains(content) {
@@ -1253,7 +1253,7 @@ async fn check_p4(
     // waiting while the others run; a kill part-way through a later pair
     // has the earlier pairs meet a half-changed hub when the run resumes.
     // Either way the order is another, and a conflict between targets may
-    // fall another way (SPEC §6.20, 21). Every promise was still checked
+    // fall another way (SPEC §6.20, 22). Every promise was still checked
     // along the way; "the same end state" is compared only where the
     // order cannot matter: one target, or a kill in a round without
     // conflicts.
@@ -1267,7 +1267,7 @@ async fn check_p4(
     }
     let (expected, got) = (&clean[round], &cut_states[round]);
     // Where a side ignores case, which spelling a new folder gets depends
-    // on what was there when it was made (SPEC §6.20, 3): `Docs` or
+    // on what was there when it was made (SPEC §6.20, 4): `Docs` or
     // `docs` is one folder to such a pair, and is compared as one.
     let cased = shape.hub.has(Ability::CaseSensitive)
         && shape.targets.iter().all(|t| t.has(Ability::CaseSensitive));
