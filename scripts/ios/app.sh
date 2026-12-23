@@ -74,7 +74,18 @@ test)
     rm -rf "$result"
     only=""
     if [ -n "${ONLY:-}" ]; then only="-only-testing:$ONLY"; fi
+    # A simulator that has never shown a keyboard lays an introduction to
+    # swipe typing over it and swallows the first keys an interface test
+    # types (SPEC §27). Say it has been seen.
+    boot
+    xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences \
+        DidShowContinuousPathIntroduction -bool true >/dev/null 2>&1 || true
     # shellcheck disable=SC2086  # $only is empty or one word
+    # SHOTS=<folder>: the interface tests also save their pictures there.
+    if [ -n "${SHOTS:-}" ]; then
+        mkdir -p "$SHOTS"
+        export TEST_RUNNER_FERRY_SHOTS="$SHOTS"
+    fi
     xcb -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
         -resultBundlePath "$result" -parallel-testing-enabled NO $only test || {
         "$ROOT/scripts/ios/test-failures.sh" "$result" || true

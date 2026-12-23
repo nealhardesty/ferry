@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# make ios-release-check: is a release build fit to send to TestFlight?
+#
+#   release-check.sh [Ferry.app]
+#
+# Looks at a built app (by default the unsigned release build for a device
+# that `make ios-build DEVICE=generic CONFIG=release` leaves) and fails,
+# naming each thing, if:
+#
+#   - Info.plist lacks a declaration a feature needs (SPEC §19.2), or its
+#     version and build are not the ones VERSION and the commit count give;
+#   - the export-compliance answer is missing (SPEC §19.7);
+#   - the privacy manifest is absent, or does not declare a required-reason
+#     API the binary links;
+#   - the app icon or the launch screen is missing;
+#   - the binary still holds something only a debug build may: a launch
+#     argument of the tests, the stand-in core, its sample files.
+#
+# Signs nothing and uploads nothing.
+set -euo pipefail
+# shellcheck source=scripts/ios/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+need_mac
+app="${1:-$DERIVED/Build/Products/Release-iphoneos/Ferry.app}"
+[ -d "$app" ] || die "no app at ${app#"$ROOT"/}. Run make ios-build DEVICE=generic CONFIG=release."
+binary="$app/Ferry"
+[ -f "$binary" ] || die "the app has no executable."
+
+# Searched as files: `printf | grep -q` under pipefail fails when grep stops
+# reading early, which it does on a large input.
+work="$(mktemp -d "${TMPDIR:-/tmp}/ferry-release-check.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+nm -u "$binary" >"$work/undefined" 2>/dev/null || true
+strings -a "$binary" >"$work/words"
+
+failed=0
+bad() {
+    printf '    %sno%s   %s\n' "$RED" "$RESET" "$*" >&2
+    failed=1
+}
+good() { printf '    ok   %s\n' "$*"; }
+
+plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist" 2>/dev/null || true; }
+has() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist" >/dev/null 2>&1; }
+
+say "Checking ${app#"$ROOT"/}"
+
+# ---- Version (SPEC §24.1) ----------------------------------------------------
+want_version="$(sed 's/-.*//' "$ROOT/VERSION")"
+want_build="$("$ROOT/scripts/version.sh" build-number)"
+if [ "$(plist CFBundleShortVersionString)" = "$want_version" ]; then
+    good "version $(plist CFBundleShortVersionString), from VERSION"
+else
+    bad "version is '$(plist CFBundleShortVersionString)'; VERSION says $want_version"
+fi
+if [ "$(plist CFBundleVersion)" = "$want_build" ]; then
+    good "build $(plist CFBundleVersion), the commit count"
+else
+    bad "build is '$(plist CFBundleVersion)'; the commit count is $want_build (commit, then build again)"
+fi
+[ "$(plist CFBundleIdentifier)" = "$FERRY_BUNDLE_ID" ] || bad "bundle identifier is '$(plist CFBundleIdentifier)'"
+
+# ---- Declarations (SPEC §19.2) ------------------------------------------------
+for key in NSFaceIDUsageDescription NSLocalNetworkUsageDescription; do
+    if [ -n "$(plist "$key")" ]; then good "$key"; else bad "$key is missing: the system ends the app when the feature is used"; fi
+done
+if grep -q '_smb\._tcp' <<<"$(plist NSBonjourServices)"; then
+    good "NSBonjourServices lists _smb._tcp"
+else
+    bad "NSBonjourServices does not list _smb._tcp: finding SMB servers would find none"
+fi
+if [ "$(plist ITSAppUsesNonExemptEncryption)" = "false" ]; then
+    good "ITSAppUsesNonExemptEncryption is NO (SPEC §19.7)"
+else
+    bad "ITSAppUsesNonExemptEncryption is '$(plist ITSAppUsesNonExemptEncryption)': an upload would wait for an answer"
+fi
+if has UILaunchScreen; then good "launch screen"; else bad "UILaunchScreen is missing: the app would run letterboxed"; fi
+# iPad multitasking needs all four orientations and a launch screen.
+pad="$(plist 'UISupportedInterfaceOrientations~ipad')"
+ways=0
+for way in Portrait PortraitUpsideDown LandscapeLeft LandscapeRight; do
+    if grep -q "UIInterfaceOrientation$way\$" <<<"$pad"; then
+        ways=$((ways + 1))
+    else
+        bad "iPad orientation $way is missing: the app could not share the screen"
+    fi
+done
+[ "$ways" = 4 ] && good "all four iPad orientations"
+has UIRequiresFullScreen && bad "UIRequiresFullScreen is set: no Split View or Slide Over on iPad"
+
+# ---- Icon ----------------------------------------------------------------------
+if [ -n "$(plist 'CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName')" ] && [ -f "$app/Assets.car" ] &&
+    ls "$app"/AppIcon*.png >/dev/null 2>&1; then
+    good "app icon ($(plist 'CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName'), iPhone and iPad)"
+else
+    bad "the app icon is missing from the bundle"
+fi
+has 'CFBundleIcons~ipad' || bad "no iPad icon in the bundle"
+
+# ---- Privacy manifest (SPEC §19.2) ----------------------------------------------
+manifest="$app/PrivacyInfo.xcprivacy"
+if [ -f "$manifest" ]; then
+    good "privacy manifest"
+    /usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes" "$manifest" >"$work/declared" 2>/dev/null || true
+    # needs CATEGORY PATTERN: the binary links one of these, so the manifest must say why.
+    needs() {
+        if grep -Eq "$2" "$work/undefined"; then
+            if grep -q "NSPrivacyAccessedAPICategory$1" "$work/declared"; then
+                good "declares $1"
+            else
+                bad "the binary uses a $1 API and the privacy manifest does not declare it"
+            fi
+        fi
+    }
+    needs FileTimestamp '_(stat|lstat|fstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist)$'
+    needs DiskSpace '_(statfs|statvfs|fstatfs|fstatvfs)$'
+    needs UserDefaults 'NSUserDefaults'
+    needs SystemBootTime '_mach_absolute_time$'
+else
+    bad "PrivacyInfo.xcprivacy is not in the bundle"
+fi
+
+# ---- Nothing of a debug build -----------------------------------------------------
+# The tests' launch arguments, the stand-in core and its sample files.
+leftovers=0
+for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerrySheet \
+    FerrySettings FerryBrowse FerrySyncs FerryTransfers PreviewWorld PreviewSetup PreviewSyncs 'UI Test From'; do
+    if grep -q "$word" "$work/words"; then
+        bad "the release binary holds '$word', which belongs to debug builds only"
+        leftovers=1
+    fi
+done
+[ "$leftovers" = 0 ] && good "no test launch arguments, stand-in core or sample files in the binary"
+if grep -q 'XCTest' "$work/undefined"; then bad "the binary links XCTest"; fi
+
+echo "    Executable:    $(($(wc -c <"$binary") / 1024)) KB"
+[ "$failed" = 0 ] || die "this build is not fit to release. See above."
+echo "The release build is fit to archive."

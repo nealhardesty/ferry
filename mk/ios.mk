@@ -21,6 +21,8 @@ SCREEN ?= about
 OUT ?=
 # For ios-test: one test target or one test
 ONLY ?=
+# For ios-test: a folder the interface tests also save their pictures in
+SHOTS ?=
 
 # The slice of the core a target links: the simulator's, unless it builds
 # for a device.
@@ -52,8 +54,8 @@ ios-run: ios-prepare ## Boots a simulator, installs and launches the app (DEVICE
 	@CONFIG=$(CONFIG) DEVICE="$(DEVICE)" VERBOSE=$(VERBOSE) $(IOS)/app.sh run
 
 .PHONY: ios-test
-ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test>)
-	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
+ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test>; SHOTS=<folder> keeps the pictures)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
 
 .PHONY: ios-screenshot
 ios-screenshot: ios-build ## Saves a picture of a screen from the simulator (SCREEN=about|settings|diagnostics OUT=<path>)
@@ -74,6 +76,15 @@ ios-strings: ios-build ## Brings the string catalogue in step with the text in t
 .PHONY: ios-strings-check
 ios-strings-check: ios-build ## Fails if the string catalogue is out of step with the source
 	@python3 $(IOS)/strings.py verify
+
+.PHONY: ios-release-check
+ios-release-check: ## Builds the release configuration for a device, unsigned, and checks it is fit for TestFlight
+	@$(MAKE) ios-build DEVICE=generic CONFIG=release
+	@$(IOS)/release-check.sh
+
+.PHONY: ios-audit
+ios-audit: ios-prepare ## The system's accessibility audit over the main screens, at the default and the largest text size
+	@DEVICE="$(DEVICE)" ONLY="FerryUITests/AccessibilityAuditTests" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
 
 # ---- Release (ARCHITECTURE §12.2) -------------------------------------------
 # Signing is Xcode's automatic signing, authorised by an App Store Connect
