@@ -56,6 +56,23 @@ for anything inside a location that is a side of a sync; otherwise it shows noth
 - `apple/FerryUITests/SyncsFlowTests.swift`: one flow over the real core (a debug build seeds two folders,
   `-FerrySyncSeed fresh|thin`, `Features/Syncs/SyncTestSeed.swift`), the rest over the stand-in.
 
+## What was run (2026-12-22, iPhone 17 simulator, iOS 27.3)
+
+- `SyncsModelTests`: 26 tests, all pass.
+- `SyncsLiveTests`: 4 tests over `LiveCore`, all pass: two device folders two-way (first run stops and asks,
+  approve, changes each way, a deletion to trash and back, the delete guard tripped and approved, a both-changed
+  conflict settled by keep-both, an exclusion and its removal, reset); a mirror's stray file settled in the
+  inbox; a mirror into a vault Ferry created (only ciphertext on disk, waiting while locked, running by itself
+  when unlocked); the on-open hook.
+- `SyncsFlowTests`: 6 interface tests, all pass. One is over the real core: New Sync between two seeded folders,
+  preview, approve, the files seen in Browse, then the delete guard tripped, reviewed and approved.
+- The whole suite at commit 2a89049: 182 passed, 1 failed, 1 skipped. The failure is
+  `SetupFlowTests.testAVaultIsCreatedLockedAndUnlocked` ("vault.created.title did not appear"); it fails the same
+  way with `SyncsHost` taken out of `RootView`, so it is not from this work.
+- `make ios-lint` passes. `strings.py verify` fails on three strings about zip files that are in the catalogue
+  and no longer in the source; they are not from the sync screens and were left alone.
+- No remote store was used: every live test is device folder to device folder or to a vault on the device.
+
 ## What the core does not give yet
 
 Each is worked around in the app as said, and none is faked.
