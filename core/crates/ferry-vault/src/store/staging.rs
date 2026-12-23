@@ -262,6 +262,7 @@ pub(super) async fn restore(inner: &dyn Store, backup: &RelPath, content: &RelPa
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
 

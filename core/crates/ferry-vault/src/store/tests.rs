@@ -2811,7 +2811,11 @@ async fn a_replacement_that_fails_at_any_rename_keeps_the_old_file() {
                 let result = vault.write_bytes(&target, "new".into()).await;
                 sim.clear_faults();
                 // A listing settles whatever a lost reply left unsure.
-                assert_eq!(names(&vault, "").await, [name.clone()], "{what}");
+                assert_eq!(
+                    names(&vault, "").await,
+                    std::slice::from_ref(&name),
+                    "{what}"
+                );
                 let now = vault.read_all(&target).await.unwrap();
                 match result {
                     Ok(_) => assert_eq!(now, "new", "{what}"),
