@@ -54,6 +54,10 @@ class FlowTestCase: XCTestCase {
     ) {
         let found = wait(app, identifier, what, timeout: timeout, file: file, line: line)
         waitHittable(found, what, file: file, line: line)
+        // A button that is on screen and not yet offered (a folder still
+        // being listed, a form not yet complete) takes a tap and does
+        // nothing: waited for until it is.
+        waitFor(found, "isEnabled == true", "\(what) is not offered", file: file, line: line)
         found.tap()
     }
 
