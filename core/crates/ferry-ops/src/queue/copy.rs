@@ -40,16 +40,18 @@ enum Outcome {
     AlreadyThere,
 }
 
-struct Carrier<'a> {
-    ops: &'a Ops,
-    control: &'a Arc<JobControl>,
-    src: Arc<dyn Store>,
-    dst: Arc<dyn Store>,
-    src_location: LocationId,
-    dst_location: LocationId,
-    moving: bool,
-    resumed: bool,
-    started_at: i64,
+pub(super) struct Carrier<'a> {
+    pub(super) ops: &'a Ops,
+    pub(super) control: &'a Arc<JobControl>,
+    pub(super) src: Arc<dyn Store>,
+    pub(super) dst: Arc<dyn Store>,
+    /// [`super::DEVICE_FILES`] for an import: the source is files on the
+    /// device that belong to no location.
+    pub(super) src_location: LocationId,
+    pub(super) dst_location: LocationId,
+    pub(super) moving: bool,
+    pub(super) resumed: bool,
+    pub(super) started_at: i64,
 }
 
 impl Ops {
@@ -210,7 +212,7 @@ impl Carrier<'_> {
         }
     }
 
-    async fn carry_tree(&self, tree: &Tree, dest_dir: &RelPath) -> Result<()> {
+    pub(super) async fn carry_tree(&self, tree: &Tree, dest_dir: &RelPath) -> Result<()> {
         let ops = self.ops;
         let control = self.control;
         let token = &control.token;

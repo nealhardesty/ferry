@@ -21,6 +21,7 @@
 
 mod copy;
 mod delete;
+mod import;
 mod verify;
 
 use std::collections::{HashMap, VecDeque};
@@ -427,6 +428,11 @@ struct SealedNames {
     error_path: Option<String>,
 }
 
+/// The "location" of files on the device that belong to no location: what
+/// an import ([`Ops::import`]) reads from. A [`ClashQuestion`] of an import
+/// names its incoming item with this and the file's name.
+pub const DEVICE_FILES: LocationId = LocationId(0);
+
 /// The error code of a job whose names did not outlive the launch that
 /// queued it.
 pub const NAMES_NOT_KEPT: &str = "names_not_kept";
@@ -617,24 +623,46 @@ impl Ops {
         dest: Option<(LocationId, &str)>,
         clash: ClashPolicy,
     ) -> OpsResult<Job> {
-        if paths.is_empty() {
-            return Err(OpsError::new(ErrorKind::Unsupported, "nothing is selected"));
-        }
         for path in &paths {
             rel(path)?;
+        }
+        self.enqueue_from(kind, Some(source), paths, dest, clash)
+    }
+
+    /// [`Ops::enqueue`] for a job whose selection may be outside every
+    /// location (`source` is `None`): its paths are taken as they are.
+    pub(crate) fn enqueue_from(
+        &self,
+        kind: TransferKind,
+        source: Option<LocationId>,
+        paths: Vec<String>,
+        dest: Option<(LocationId, &str)>,
+        clash: ClashPolicy,
+    ) -> OpsResult<Job> {
+        if paths.is_empty() {
+            return Err(OpsError::new(ErrorKind::Unsupported, "nothing is selected"));
         }
         // A job that touches the inside of a vault stores no path: not
         // the vault's, and not the other side's either, which would name
         // what is in the vault just as well (SPEC §10.5).
         let stores = &self.inner.stores;
-        let private = stores.keeps_names_private(source)
+        let private = source.is_some_and(|location| stores.keeps_names_private(location))
             || dest.is_some_and(|(location, _)| stores.keeps_names_private(location));
         let sealed = private.then(|| SealedNames {
             source_paths: paths.clone(),
             dest_path: dest.map(|(_, path)| path.to_owned()),
             error_path: None,
         });
-        let mut new = NewTransfer::new(kind, source, if private { Vec::new() } else { paths });
+        let mut new = NewTransfer {
+            kind,
+            source_location: source,
+            source_paths: if private { Vec::new() } else { paths },
+            dest_location: None,
+            dest_path: None,
+            clash: ClashPolicy::Ask,
+            bytes_total: None,
+            files_total: None,
+        };
         if let Some((location, path)) = dest {
             rel(path)?;
             new = new.to(location, if private { "" } else { path });
@@ -992,6 +1020,7 @@ impl Ops {
             TransferKind::Verify => self.run_verify(row, control).await,
             TransferKind::Compress => self.run_compress(row, control).await,
             TransferKind::Extract => self.run_extract(row, control, resumed).await,
+            TransferKind::Upload => self.run_import(row, control, resumed).await,
             other => Err(Error::unsupported(format!(
                 "{other} jobs do not run through the queue"
             ))),
@@ -1213,10 +1242,17 @@ impl Ops {
         b: LocationId,
         token: &CancelToken,
     ) -> Result<Vec<OwnedSemaphorePermit>> {
-        let mut limits = vec![self.limit_for(a)?];
-        let other = self.limit_for(b)?;
-        if other.0 != limits[0].0 {
-            limits.push(other);
+        // Files on the device that belong to no location (an import) are
+        // on no connection: only the other side has a limit.
+        let mut limits = Vec::with_capacity(2);
+        for location in [a, b] {
+            if location == DEVICE_FILES {
+                continue;
+            }
+            let limit = self.limit_for(location)?;
+            if limits.iter().all(|(key, _)| *key != limit.0) {
+                limits.push(limit);
+            }
         }
         limits.sort_by_key(|(key, _)| *key);
         let mut permits = Vec::with_capacity(limits.len());

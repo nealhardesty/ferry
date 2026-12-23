@@ -614,7 +614,7 @@ impl Ops {
 
     /// A free conflict name beside `path` (SPEC §6.7). The side is this
     /// device's name: the edit was made here.
-    async fn conflict_path(&self, store: &dyn Store, path: &RelPath) -> Result<RelPath> {
+    pub(crate) async fn conflict_path(&self, store: &dyn Store, path: &RelPath) -> Result<RelPath> {
         let side = self
             .inner
             .db

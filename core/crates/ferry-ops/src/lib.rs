@@ -118,6 +118,7 @@ pub mod names;
 mod open;
 mod ops;
 mod queue;
+mod save;
 mod search;
 mod thumbs;
 mod transfer;
@@ -134,9 +135,10 @@ pub use event::{EventStream, OpsEvent};
 pub use open::{OpenTask, SaveMode, SaveOutcome, SmallFile, WorkingCopy};
 pub use ops::{CHUNK, Config, Ops, SMALL_READ_LIMIT};
 pub use queue::{
-    ClashChoice, ClashQuestion, Difference, DifferenceKind, ItemFailure, Job, JobPhase,
-    JobProgress, JobReport, Measure, NAMES_NOT_KEPT, QueueSummary,
+    ClashChoice, ClashQuestion, DEVICE_FILES, Difference, DifferenceKind, ItemFailure, Job,
+    JobPhase, JobProgress, JobReport, Measure, NAMES_NOT_KEPT, QueueSummary,
 };
+pub use save::{SAVE_PIECE_LIMIT, SaveStream};
 pub use search::{SearchBatch, SearchHit, SearchRequest, SearchStream};
 pub use thumbs::{ThumbData, ThumbRequest, ThumbSize, Thumbnail, ThumbnailProvider};
 pub use types::{FileStamp, Item, ItemKind, ItemRef, Mark};
