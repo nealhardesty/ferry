@@ -34,7 +34,7 @@ approves only a plan they cover; lists runs under way; works out the next run of
 ```
 FerryTests/SyncFolderSideTests FerryTests/SyncRunAdoptionTests FerryTests/SyncRunWordsTests   # SyncsAdoptTests.swift, stand-in
 FerryTests/SyncsLiveTests                                                                     # real core, device folders and a vault
-FerryUITests/SyncsFlowTests
+FerryUITests/SyncsFlowTests                                                                   # two new: a folder side in New Sync, a run place by place
 ```
 
 The live suite gained: a folder of a location on both sides, end to end; a folder inside a vault as a target,
@@ -43,10 +43,6 @@ approved as one run; a run started with `core.startSync` behind the session's ba
 
 ## Unfinished
 
-- **`apple/FerryUITests/SyncsFlowTests.swift` is not committed by me.** It carried ios-integration's uncommitted
-  move to `FlowTestCase` when I came to it; I added two tests on top
-  (`testAFolderInsideAPlaceIsASideNamedByItsPlace`, `testARunOfSeveralPlacesSaysHowItWentInEach`). It goes in with
-  `FlowTestCase.swift`.
 - `keepTime` (a schedule falling due while the app is open) has no test: the stand-in's `runDue(false)` starts
   nothing, and the app cannot set a schedule.
 - Schedules still cannot be set in the app. The Advanced note now says a schedule set elsewhere is kept and runs
