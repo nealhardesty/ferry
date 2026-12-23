@@ -59,6 +59,20 @@ the cut that broke it. `cargo test` replays each at that cut; `make test-scenari
   `names::is_job_temp`.
 - **`merge()` in `engine/mod.rs`** carries the issue count of the extra pass (it was dropped).
 
+## What was run, 2026-12-23
+
+| Check | Result |
+|---|---|
+| `make core-lint`, `cli-lint`, `core-deny`, `docs-lint`, `secrets-check` | Pass |
+| `make core-test`, three times | Pass each time; nothing flaked. Ignored: the three benchmarks, the Google test, the official-tool test, and the store tests that `make test-stores` runs |
+| `make vault-test` | Pass, 131 + 9 against the official fixtures; the two official-tool tests ignored (no tool here) |
+| `make test-scenarios`, 21,000 seeds from six starts (1 ×5,000; 20000 ×3,000; 31337000 ×3,000; 987654321 ×4,000; 1798045000 ×2,000; 4000000000123 ×4,000) | No failure. 47,426 P4 checks; 203 of them left out what lies below a name collision between several targets. Run on the engine fix, before `damaged` was added to the planner (a branch no generated history reaches) |
+| The same again afterwards: `ONLY=2689`, `ONLY=1798045758`, `SEED=55000 COUNT=2000` | No failure |
+| `PROPTEST_CASES=6000` on `ferry-ops`'s model tests | Pass (the default is 96) |
+| `cargo build -p ferry-ffi --target aarch64-apple-ios` | Builds |
+| `make bindings-swift` | Generates; `damaged` and `isDamaged` arrive with defaults. See the last surprise below |
+| `make test-stores` (S3, SMB, WebDAV in containers) | S3 9, WebDAV 8, SMB 23 pass. **SMB failed once in three runs**: `an_smb_2_server_passes_the_conformance_suite`, at `dropping_a_write_cancels_it`, `STATUS_SHARING_VIOLATION` on create, with the machine busy building for another agent. Not touched by this work and not looked into |
+
 ## Not done, and why
 
 - **The apps do not show `is_damaged` yet.** The row arrives as kind `Other` with the flag; the
@@ -103,3 +117,7 @@ the cut that broke it. `cargo test` replays each at that cut; `make test-scenari
   the same test within minutes: a move that deleted its source on a size-and-time match.
 - A caller's "safe write" does nothing for a vault on a device folder: the temporary file is an
   encrypted file like any other, and it is the one that gets cut short.
+- `make bindings-swift` reads `core/target/debug/libferry_ffi.a` whatever `CARGO_TARGET_DIR`
+  says. With a private build directory it built there and then generated Swift from the stale
+  library in the shared one, silently an interface behind. `scripts/bindings/apple.sh` is not
+  mine to change; run it without `CARGO_TARGET_DIR`.
