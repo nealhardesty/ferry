@@ -453,6 +453,184 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
     .unwrap();
 }
 
+async fn finished(core: &Core, job: crate::ops::TransferRecord) -> crate::ops::TransferState {
+    use crate::ops::TransferState;
+    for _ in 0..1500 {
+        let state = core.transfer(job.id).await.unwrap().state;
+        if matches!(
+            state,
+            TransferState::Done | TransferState::Failed | TransferState::Cancelled
+        ) {
+            return state;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("job {} never finished", job.id);
+}
+
+/// SPEC §17.5 for the three queue calls that make something beside or
+/// out of what they are given: a duplicate, a zip, an extraction. None
+/// makes anything in a sync's trash or over one of Ferry's own files, and
+/// each is refused before anything is done. Reading Ferry's own files is
+/// allowed, so they can be duplicated out of, and zipped from, where
+/// they are.
+#[test]
+fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
+    use crate::ops::{ItemPlace, TransferState};
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let w = world(core, dir, SyncMode::Mirror).await;
+        let core = &w.core;
+        let outcome = run(core, w.sync).await;
+        assert_eq!(outcome.run.result, Some(RunResult::Done), "{outcome:?}");
+        std::fs::remove_file(w.phone_root.join("Photos/top.txt")).unwrap();
+        let outcome = run(core, w.sync).await;
+        assert_eq!(outcome.run.result, Some(RunResult::Done), "{outcome:?}");
+
+        let at = |location_id: i64, path: &str| ItemPlace {
+            location_id,
+            path: path.to_owned(),
+        };
+        let marker = "Backups/Photos/.ferry-id";
+        let trash_dir = "Backups/Photos/.ferry-trash";
+        let in_trash = core.browse(kept(w.inside, trash_dir)).await?.items[0]
+            .path
+            .clone();
+
+        // A zip with a `.ferry-id` at its top, made where no sync is.
+        write(&w.phone_root, "Other/.ferry-id", b"not a sync's");
+        let zip = at(w.phone, "Other/own.zip");
+        let made = core
+            .queue_compress(
+                w.phone,
+                vec!["Other/.ferry-id".into(), "Other/untouched.txt".into()],
+                Some(zip.clone()),
+            )
+            .await?;
+        assert_eq!(finished(core, made).await, TransferState::Done);
+
+        let refusals = [
+            // A copy beside something in the trash is a file in the trash.
+            code(core.queue_duplicate(w.inside, in_trash.clone())),
+            code(core.queue_duplicate(w.target, ".ferry-trash/x".into())),
+            // A zip in the trash, over the marker, or beside a selection
+            // that is in the trash.
+            code(
+                core.queue_compress(
+                    w.phone,
+                    vec!["Other/untouched.txt".into()],
+                    Some(at(w.inside, &format!("{trash_dir}/a.zip"))),
+                )
+                .await,
+            ),
+            code(
+                core.queue_compress(
+                    w.phone,
+                    vec!["Other/untouched.txt".into()],
+                    Some(at(w.inside, marker)),
+                )
+                .await,
+            ),
+            code(
+                core.queue_compress(w.inside, vec![in_trash.clone()], None)
+                    .await,
+            ),
+            // Extracting into the trash; a new folder beside an archive
+            // that is in the trash; and an archive whose top holds a
+            // marker, into the top of a side, whole or by that entry.
+            code(
+                core.queue_extract(
+                    zip.clone(),
+                    Vec::new(),
+                    Some(at(w.inside, trash_dir)),
+                    ClashPolicy::Replace,
+                )
+                .await,
+            ),
+            code(
+                core.queue_extract(
+                    at(w.inside, &format!("{trash_dir}/z.zip")),
+                    Vec::new(),
+                    None,
+                    ClashPolicy::Replace,
+                )
+                .await,
+            ),
+            code(
+                core.queue_extract(
+                    zip.clone(),
+                    Vec::new(),
+                    Some(at(w.inside, "Backups/Photos")),
+                    ClashPolicy::Replace,
+                )
+                .await,
+            ),
+            code(
+                core.queue_extract(
+                    zip.clone(),
+                    vec![".ferry-id".into()],
+                    Some(at(w.target, "")),
+                    ClashPolicy::Replace,
+                )
+                .await,
+            ),
+        ];
+        for (index, refusal) in refusals.iter().enumerate() {
+            assert_eq!(refusal, "files.ferry-own", "call {index}");
+        }
+        // Nothing was done: the marker is the sync's own still.
+        let id = core.read_small(w.inside, marker.into()).await?.bytes;
+        assert_ne!(id, b"not a sync's");
+
+        // What only reads Ferry's own files, or writes where they are
+        // not, goes ahead.
+        let job = core.queue_duplicate(w.inside, marker.into())?;
+        assert_eq!(finished(core, job).await, TransferState::Done);
+        let job = core
+            .queue_compress(
+                w.inside,
+                vec![marker.into(), in_trash],
+                Some(at(w.phone, "Other/theirs.zip")),
+            )
+            .await?;
+        assert_eq!(finished(core, job).await, TransferState::Done);
+        // An ordinary entry of the same archive, into the side's top.
+        let job = core
+            .queue_extract(
+                zip.clone(),
+                vec!["untouched.txt".into()],
+                Some(at(w.inside, "Backups/Photos")),
+                ClashPolicy::Replace,
+            )
+            .await?;
+        assert_eq!(finished(core, job).await, TransferState::Done);
+        // The whole archive, where its `.ferry-id` is a file like any.
+        let job = core
+            .queue_extract(zip, Vec::new(), None, ClashPolicy::Replace)
+            .await?;
+        assert_eq!(finished(core, job).await, TransferState::Done);
+        assert_eq!(
+            std::fs::read(w.phone_root.join("Other/own/.ferry-id")).unwrap(),
+            b"not a sync's"
+        );
+        assert_eq!(core.read_small(w.inside, marker.into()).await?.bytes, id);
+
+        // The sync still knows its folders: no guard stops it. (What was
+        // put into the mirror's target above is for it to report.)
+        let outcome = run(core, w.sync).await;
+        assert!(
+            matches!(
+                outcome.run.result,
+                Some(RunResult::Done | RunResult::DoneWithIssues)
+            ),
+            "{outcome:?}"
+        );
+        assert!(outcome.pairs.iter().all(|pair| pair.guards.is_empty()));
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
 #[test]
 fn a_folder_ferry_keeps_for_a_sync_is_not_renamed_or_removed_as_a_place() {
     let (core, dir) = started();

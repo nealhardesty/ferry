@@ -1212,6 +1212,13 @@ fn not_in_a_vault(what: &str) -> FerryError {
     ))
 }
 
+/// The folder a path is in; the top for a name with no folder.
+fn parent_of(path: &str) -> &str {
+    path.trim_matches('/')
+        .rsplit_once('/')
+        .map_or("", |(parent, _)| parent)
+}
+
 fn place(place: Option<ItemPlace>) -> Option<ItemRef> {
     place.map(Into::into)
 }
@@ -1668,6 +1675,10 @@ impl Core {
 
     /// Queues a copy of one item beside itself, under a numbered name.
     ///
+    /// The copy is made in the folder the item is in, so nothing in a
+    /// sync's trash can be duplicated: that would make something in it
+    /// (SPEC §17.5). A sync's marker can be: its copy is an ordinary file.
+    ///
     /// # Errors
     ///
     /// As [`Core::queue_copy`].
@@ -1677,6 +1688,8 @@ impl Core {
         path: String,
     ) -> Result<TransferRecord, FerryError> {
         self.shared.ensure_running()?;
+        self.shared
+            .refuse_ferry_own(location_id, parent_of(&path))?;
         let _inside = runtime::handle()?.enter();
         Ok(self
             .shared
@@ -1708,6 +1721,10 @@ impl Core {
     /// Queues making a zip of a selection. `dest`: where the zip goes;
     /// `None` puts it beside the selection under a name of its own.
     ///
+    /// The zip is not made in a sync's trash, or over one of Ferry's own
+    /// files (SPEC §17.5). Reading them is allowed, so they can be put
+    /// *in* a zip made elsewhere.
+    ///
     /// # Errors
     ///
     /// As [`Core::queue_copy`].
@@ -1720,6 +1737,11 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
+            match (&dest, paths.first()) {
+                (Some(dest), _) => shared.refuse_ferry_own(dest.location_id, &dest.path)?,
+                (None, Some(first)) => shared.refuse_ferry_own(location_id, parent_of(first))?,
+                (None, None) => {}
+            }
             Ok(shared
                 .ops
                 .compress(LocationId(location_id), paths, place(dest))
@@ -1732,6 +1754,12 @@ impl Core {
     /// Queues extracting a zip: all of it, or the entries named. `dest`:
     /// the folder to extract into; `None` makes one beside the zip. No
     /// entry can be written outside that folder, whatever it is called.
+    ///
+    /// Nothing is extracted into a sync's trash, and an archive that
+    /// holds a `.ferry-id` or a `.ferry-trash` at its top is not
+    /// extracted into a folder where those are Ferry's own (SPEC §17.5):
+    /// the whole job is refused before anything is written, as a copy of
+    /// such a name into that folder is.
     ///
     /// # Errors
     ///
@@ -1747,6 +1775,44 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             shared.ensure_running()?;
+            match &dest {
+                // A new folder beside the archive.
+                None => shared.refuse_ferry_own(archive.location_id, parent_of(&archive.path))?,
+                Some(dest) => {
+                    let (location, folder) = (dest.location_id, dest.path.as_str());
+                    shared.refuse_ferry_own(location, folder)?;
+                    // Only where one of the two names would be Ferry's
+                    // own is the archive looked into before the job.
+                    let guarded = [
+                        ferry_engine::filter::MARKER_FILE,
+                        ferry_engine::filter::TRASH_DIR,
+                    ]
+                    .iter()
+                    .any(|name| shared.refuse_ferry_own_in(location, folder, name).is_err());
+                    if guarded {
+                        // What lands at the top of the folder: the
+                        // chosen entries by their names, or the top of
+                        // the archive.
+                        let tops = if entries.is_empty() {
+                            shared
+                                .ops
+                                .list_archive(
+                                    &archive.clone().into(),
+                                    "",
+                                    ferry_ops::SortSpec::default(),
+                                )
+                                .await?
+                                .items
+                                .into_iter()
+                                .map(|item| item.name)
+                                .collect()
+                        } else {
+                            entries.clone()
+                        };
+                        shared.refuse_into_ferry_own(location, folder, &tops)?;
+                    }
+                }
+            }
             Ok(shared
                 .ops
                 .extract(&archive.into(), entries, place(dest), clash.into())
