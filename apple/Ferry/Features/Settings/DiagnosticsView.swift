@@ -59,6 +59,8 @@ struct DiagnosticsView: View {
             } header: {
                 Text("Now")
             }
+
+            DatabaseSections()
         }
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
@@ -224,5 +226,5 @@ extension NetworkKind {
 }
 
 #Preview {
-    NavigationStack { DiagnosticsView() }.environment(AppModel(core: PreviewCore()))
+    SetupPreview { _ in NavigationStack { DiagnosticsView() }.environment(AppModel(core: PreviewCore())) }
 }

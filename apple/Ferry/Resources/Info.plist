@@ -69,6 +69,11 @@
 		<string>_smb._tcp</string>
 	</array>
 
+	<!-- The app lock, and unlocking a vault whose password is kept
+	     (SPEC §14.3, §10.5). -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Ferry uses Face ID to unlock the app and your vaults.</string>
+
 	<!-- Scheduled sync (SPEC §19.4). The tasks are registered in phase 3;
 	     the identifiers are fixed now so they never change. -->
 	<key>UIBackgroundModes</key>

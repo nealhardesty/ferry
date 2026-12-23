@@ -11,6 +11,9 @@ final class SmokeTests: XCTestCase {
 
     func testAboutShowsTheVersionFromTheCore() throws {
         let app = XCUIApplication()
+        // A fresh install opens on Welcome (SPEC §22.3); this test is about
+        // what is behind it.
+        app.launchArguments = ["-FerryWelcome", "skip"]
         app.launch()
 
         // The three places of SPEC §16.1 are there: a tab bar on iPhone, a
@@ -39,7 +42,7 @@ final class SmokeTests: XCTestCase {
 
     func testTheSelfTestPassesInTheApp() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-FerryOpen", "diagnostics"]
+        app.launchArguments = ["-FerryOpen", "diagnostics", "-FerryWelcome", "skip"]
         app.launch()
 
         let run = app.buttons["diagnostics.run"]

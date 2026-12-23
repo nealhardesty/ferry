@@ -194,6 +194,12 @@ extension PreviewCore {
         }
     }
 
+    func makeFolder(locationId: Int64, path: String) async throws {
+        guard setup.read({ state in state.locations.contains { $0.id == locationId } }) else {
+            throw PreviewSetup.error(.notFound, "location.not-found")
+        }
+    }
+
     func folders() async throws -> CoreConfig {
         let home = (setup.documents as NSString).deletingLastPathComponent
         return CoreConfig(

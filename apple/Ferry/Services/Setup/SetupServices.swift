@@ -1,0 +1,55 @@
+import Foundation
+
+/// What the setup screens need from the platform, gathered so a preview or a
+/// test can replace all of it at once.
+struct SetupServices: Sendable {
+    var authenticator: any DeviceAuthenticator
+    var certificates: any CertificateInspecting
+    var discovery: any ServerDiscovering
+    var folders: any DeviceFolders
+    var clientIDs: any ClientIDStore
+    var defaults: SetupDefaults
+
+    /// The real ones.
+    static func live() -> SetupServices {
+        SetupServices(
+            authenticator: SystemAuthenticator(), certificates: SystemCertificateInspector(),
+            discovery: BonjourDiscovery(), folders: SystemDeviceFolders(), clientIDs: KeychainClientIDStore(),
+            defaults: .standard)
+    }
+
+    /// Stand-ins that touch nothing.
+    static func preview(
+        authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
+        folders: any DeviceFolders = PreviewDeviceFolders()
+    ) -> SetupServices {
+        SetupServices(
+            authenticator: authenticator, certificates: PreviewCertificateInspector(),
+            discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
+            defaults: .volatile())
+    }
+}
+
+/// The few things the app remembers that are not settings (SPEC §18 lists
+/// those, and they live in the core's database): whether Welcome has been
+/// seen, and which vaults may be opened by background runs.
+struct SetupDefaults: @unchecked Sendable {
+    // UserDefaults is documented as thread-safe.
+    private let store: UserDefaults
+
+    static let standard = SetupDefaults(store: .standard)
+
+    /// A store of its own that starts empty and is never written to disk
+    /// under the app's name: for previews and tests.
+    static func volatile() -> SetupDefaults {
+        let name = "ferry.preview." + UUID().uuidString
+        let store = UserDefaults(suiteName: name) ?? .standard
+        store.removePersistentDomain(forName: name)
+        return SetupDefaults(store: store)
+    }
+
+    var welcomeDone: Bool {
+        get { store.bool(forKey: "FerryWelcomeDone") }
+        nonmutating set { store.set(newValue, forKey: "FerryWelcomeDone") }
+    }
+}

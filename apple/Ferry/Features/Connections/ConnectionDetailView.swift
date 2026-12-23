@@ -1,0 +1,240 @@
+import FerryCore
+import SwiftUI
+
+/// One connection (SPEC §16.2, "Connection detail"): its addresses and
+/// sign-in, its state as it changes, Test, the shares on the server, the
+/// locations on it, Edit and Remove.
+struct ConnectionDetailView: View {
+    @Environment(SetupSession.self) private var setup
+    @Environment(\.dismiss) private var dismiss
+    let connectionId: Int64
+
+    @State private var report: ConnectionReport?
+    @State private var isTesting = false
+    @State private var shares: [ShareInfo]?
+    @State private var problem: Problem?
+    @State private var edits = false
+    @State private var confirmsRemove = false
+
+    private var record: ConnectionRecord? { setup.connection(connectionId) }
+    private var locations: [LocationRecord] { setup.locations.filter { $0.connectionId == connectionId } }
+
+    var body: some View {
+        Group {
+            if let record {
+                content(record)
+            } else {
+                ContentUnavailableView("This connection is no longer in Ferry", systemImage: "bolt.horizontal")
+            }
+        }
+        .navigationTitle(Text(verbatim: record?.name ?? ""))
+        .navigationBarTitleDisplayMode(.inline)
+        .problemAlert($problem)
+    }
+
+    private func content(_ record: ConnectionRecord) -> some View {
+        Form {
+            Section {
+                HStack(spacing: 12) {
+                    SymbolBadge(symbol: record.kind.symbol, tint: .indigo, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(record.kind.title)
+                            .font(.headline)
+                        ConnectionStateLabel(state: record.state)
+                            .accessibilityIdentifier("connection.detail.state")
+                    }
+                }
+                if let last = record.lastSuccessMs {
+                    LabeledContent("Last answered") {
+                        Text(
+                            Date(timeIntervalSince1970: TimeInterval(last) / 1000),
+                            format: .relative(presentation: .named))
+                    }
+                }
+                if !record.backendBuilt {
+                    Label("This build of Ferry cannot open this kind of connection yet.", systemImage: "clock.badge")
+                        .font(.subheadline)
+                }
+            }
+
+            Section("Settings") {
+                switch record.settings {
+                case .smb(let smb):
+                    LabeledContent("Address") { Text(verbatim: smb.host) }
+                    if let away = smb.awayHost { LabeledContent("Away address") { Text(verbatim: away) } }
+                    if smb.port != 445 { LabeledContent("Port") { Text(verbatim: String(smb.port)) } }
+                    LabeledContent("Share") { Text(verbatim: smb.share) }
+                    LabeledContent("Signs in as") {
+                        switch smb.signIn {
+                        case .account: Text(verbatim: smb.user ?? "")
+                        case .guest: Text("Guest")
+                        case .anonymous: Text("Nobody (anonymous)")
+                        }
+                    }
+                case .s3(let s3):
+                    LabeledContent("Endpoint") { Text(verbatim: s3.endpoint ?? "Amazon S3") }
+                    if let region = s3.region { LabeledContent("Region") { Text(verbatim: region) } }
+                    LabeledContent("Bucket") { Text(verbatim: s3.bucket) }
+                    if let prefix = s3.prefix { LabeledContent("Prefix") { Text(verbatim: prefix) } }
+                    LabeledContent("Access key ID") {
+                        Text(verbatim: s3.accessKeyId).font(.footnote.monospaced())
+                    }
+                case .webDav(let dav):
+                    LabeledContent("Address") { Text(verbatim: dav.url) }
+                    if let user = dav.user { LabeledContent("Signs in as") { Text(verbatim: user) } }
+                    if dav.pinnedCertificate != nil {
+                        LabeledContent("Certificate") { Text("Pinned") }
+                    }
+                case .googleDrive:
+                    LabeledContent("Account") { Text("Not signed in") }
+                }
+                LabeledContent(record.kind == .s3 ? "Secret key" : "Password") {
+                    Text(record.hasSecret ? "In the Keychain" : "None")
+                }
+                Button("Edit…") { edits = true }
+                    .accessibilityIdentifier("connection.detail.edit")
+            }
+
+            Section {
+                Button {
+                    Task { await test() }
+                } label: {
+                    HStack {
+                        Label("Test Connection", systemImage: "bolt.horizontal")
+                        if isTesting {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(isTesting)
+                .accessibilityIdentifier("connection.detail.test")
+                if let report {
+                    ConnectionReportView(report: report)
+                }
+            }
+
+            if record.kind == .smb {
+                Section("Shares on the server") {
+                    if let shares {
+                        if shares.isEmpty {
+                            Text("The server offers none to this account.")
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(shares, id: \.name) { share in
+                            LabeledContent {
+                                Text(verbatim: share.comment)
+                            } label: {
+                                Text(verbatim: share.name)
+                            }
+                        }
+                    } else {
+                        Button("List the Shares") {
+                            Task { await listShares() }
+                        }
+                        .accessibilityIdentifier("connection.detail.shares")
+                    }
+                }
+            }
+
+            Section {
+                if locations.isEmpty {
+                    Text("No location is on this connection.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(locations, id: \.id) { location in
+                    NavigationLink(value: SettingsRoute.location(location.id)) {
+                        Label {
+                            Text(verbatim: location.name)
+                        } icon: {
+                            Image(systemName: location.symbol(connection: record))
+                        }
+                    }
+                }
+            } header: {
+                Text("Locations on it")
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    confirmsRemove = true
+                } label: {
+                    Label("Remove Connection…", systemImage: "minus.circle")
+                }
+                .disabled(!locations.isEmpty)
+                .accessibilityIdentifier("connection.detail.remove")
+            } footer: {
+                if locations.isEmpty {
+                    Text(
+                        "Removing a connection deletes its password from the Keychain. Nothing on the server is touched."
+                    )
+                } else {
+                    Text(
+                        "In use by ^[\(locations.count) location](inflect: true). Remove those first; nothing on the server is touched by any of this."
+                    )
+                    .accessibilityIdentifier("connection.detail.in-use")
+                }
+            }
+        }
+        .confirmationDialog("Remove \(record.name)?", isPresented: $confirmsRemove, titleVisibility: .visible) {
+            Button("Remove Connection", role: .destructive) {
+                Task { await remove() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its password is deleted from the Keychain. Nothing on the server is touched.")
+        }
+        .sheet(isPresented: $edits) {
+            NavigationStack {
+                ConnectionFormView(model: ConnectionFormModel(session: setup, editing: record)) { _, _ in
+                    edits = false
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { edits = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private func test() async {
+        isTesting = true
+        defer { isTesting = false }
+        do {
+            let run = try await setup.core.testConnection(id: connectionId)
+            report = try await run.wait()
+            await setup.refresh()
+        } catch {
+            problem = Problem(FerryError.from(error))
+        }
+    }
+
+    private func listShares() async {
+        do {
+            shares = try await setup.core.connectionShares(id: connectionId)
+        } catch {
+            problem = Problem(FerryError.from(error))
+        }
+    }
+
+    private func remove() async {
+        do {
+            try await setup.core.removeConnection(id: connectionId)
+            await setup.refresh()
+            dismiss()
+        } catch {
+            let error = FerryError.from(error)
+            problem =
+                error.detail().code == "connection.in-use"
+                ? Problem("A location is still on this connection.", advice: "Remove its locations first.")
+                : Problem(error)
+        }
+    }
+}
+
+#Preview {
+    SetupPreview { _ in
+        NavigationStack { ConnectionDetailView(connectionId: 1) }
+    }
+}

@@ -47,6 +47,9 @@ protocol SetupCore: Sendable {
     /// Removes a location. No file is touched.
     func removeLocation(id: Int64) async throws
     func locationUsage(id: Int64) async throws -> StorageUsage
+    /// Makes a folder inside a location, and any missing parents. Succeeds
+    /// when it is already there. For the folder a new vault goes in.
+    func makeFolder(locationId: Int64, path: String) async throws
     /// The folders the core was started with: where "On My iPhone" is.
     func folders() async throws -> CoreConfig
 

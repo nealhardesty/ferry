@@ -1,0 +1,378 @@
+import FerryCore
+import Observation
+import SwiftUI
+
+/// The form behind Add Connection and a connection's Edit (SPEC §8, §16.2):
+/// fill it, test it, save it.
+///
+/// A secret typed here goes to the core in the draft and nowhere else. It is
+/// not logged, not kept after saving, and never read back: the core does not
+/// return a stored secret (ARCHITECTURE §9.1).
+@MainActor
+@Observable
+final class ConnectionFormModel {
+    enum TestState: Equatable, Sendable {
+        case idle
+        case testing
+        case finished(ConnectionReport)
+    }
+
+    private let session: SetupSession
+    private var core: any CoreClient { session.core }
+
+    let kind: ConnectionKind
+    /// The connection being changed; `nil` for a new one.
+    let editing: ConnectionRecord?
+
+    // Every kind
+    var name = ""
+    /// The password or secret key. Empty while editing: keep the stored one.
+    var secret = ""
+    /// The folder the new location starts in. Empty: the top.
+    var folder = ""
+
+    // SMB (SPEC §8.3)
+    var host = ""
+    var awayHost = ""
+    var port = "445"
+    var share = ""
+    var user = ""
+    var domain = ""
+    var signIn: SmbSignIn = .account
+
+    // S3 (SPEC §8.4)
+    var endpoint = ""
+    var region = ""
+    var bucket = ""
+    var prefix = ""
+    var accessKey = ""
+    var virtualHostStyle = false
+
+    // WebDAV (SPEC §8.6)
+    var url = ""
+    /// The SHA-256 fingerprint of a certificate the user accepted (SPEC §8.7).
+    var pinnedCertificate: String?
+
+    private(set) var test: TestState = .idle
+    /// The shares the server offered, for an SMB draft with none chosen.
+    private(set) var shares: [ShareInfo] = []
+    private(set) var problem: Problem?
+    /// A certificate no authority vouches for, waiting for the user's
+    /// decision. The form shows it and asks.
+    var certificateToTrust: ServerCertificate?
+    /// The form is about to save a password that will travel unencrypted,
+    /// and is asking first.
+    var asksAboutPlainHTTP = false
+    private(set) var isSaving = false
+    /// The connection, once saved: the sheet can go.
+    private(set) var saved: ConnectionRecord?
+    /// The location made on a new connection.
+    private(set) var location: LocationRecord?
+
+    private var testedDraft: ConnectionDraft?
+    private var run: (any ConnectionTestRunProtocol)?
+    private var acceptedPlainHTTP = false
+
+    init(session: SetupSession, kind: ConnectionKind) {
+        self.session = session
+        self.kind = kind
+        self.editing = nil
+    }
+
+    init(session: SetupSession, editing record: ConnectionRecord) {
+        self.session = session
+        self.kind = record.kind
+        self.editing = record
+        name = record.name
+        switch record.settings {
+        case .smb(let smb):
+            host = smb.host
+            awayHost = smb.awayHost ?? ""
+            port = String(smb.port)
+            share = smb.share
+            user = smb.user ?? ""
+            domain = smb.domain ?? ""
+            signIn = smb.signIn
+        case .s3(let s3):
+            endpoint = s3.endpoint ?? ""
+            region = s3.region ?? ""
+            bucket = s3.bucket
+            prefix = s3.prefix ?? ""
+            accessKey = s3.accessKeyId
+            virtualHostStyle = s3.virtualHostStyle
+        case .webDav(let dav):
+            url = dav.url
+            user = dav.user ?? ""
+            pinnedCertificate = dav.pinnedCertificate
+        case .googleDrive:
+            break
+        }
+    }
+
+    // MARK: What the form shows
+
+    var isEditing: Bool { editing != nil }
+    var isBuilt: Bool { session.isBuilt(kind) }
+    var discovery: any ServerDiscovering { session.services.discovery }
+
+    /// The name the connection gets when none is typed: the server's.
+    var suggestedName: String {
+        switch kind {
+        case .smb: trimmed(host)
+        case .s3: trimmed(bucket)
+        case .webDav: URL(string: trimmed(url))?.host() ?? ""
+        case .googleDrive: String(localized: "Google Drive")
+        }
+    }
+
+    var effectiveName: String {
+        let typed = trimmed(name)
+        return typed.isEmpty ? suggestedName : typed
+    }
+
+    /// What is still missing before the form can be tested, in the order it
+    /// is filled.
+    var missing: LocalizedStringResource? {
+        switch kind {
+        case .smb:
+            if trimmed(host).isEmpty { return "Enter the server's address." }
+            guard let number = UInt16(trimmed(port)), number > 0 else { return "The port is a number from 1 to 65535." }
+            if signIn == .account {
+                if trimmed(user).isEmpty { return "Enter the user name, or choose Guest." }
+                if secret.isEmpty, !(editing?.hasSecret ?? false) { return "Enter the password." }
+            }
+        case .s3:
+            if !trimmed(endpoint).isEmpty, Self.webAddress(trimmed(endpoint)) == nil {
+                return "The endpoint is an address that starts with https://."
+            }
+            if trimmed(bucket).isEmpty { return "Enter the bucket's name." }
+            if trimmed(accessKey).isEmpty { return "Enter the access key ID." }
+            if secret.isEmpty, !(editing?.hasSecret ?? false) { return "Enter the secret access key." }
+        case .webDav:
+            guard let address = Self.webAddress(trimmed(url)) else {
+                return "Enter the folder's address, starting with https://."
+            }
+            if address.user != nil || address.password != nil {
+                return "Take the name and password out of the address and type them below."
+            }
+            if !trimmed(user).isEmpty, secret.isEmpty, !(editing?.hasSecret ?? false) {
+                return "Enter the password."
+            }
+        case .googleDrive:
+            return "Google Drive arrives in a later build."
+        }
+        return nil
+    }
+
+    /// Whether the address would send the password unencrypted (SPEC §8.6).
+    var sendsPasswordInTheClear: Bool {
+        kind == .webDav && Self.webAddress(trimmed(url))?.scheme == "http" && !trimmed(user).isEmpty
+    }
+
+    var isTesting: Bool { test == .testing }
+
+    var report: ConnectionReport? {
+        if case .finished(let report) = test { return report }
+        return nil
+    }
+
+    /// Whether the last test passed and the form has not changed since.
+    var testedAndUnchanged: Bool {
+        guard let report, report.ok, let testedDraft else { return false }
+        return testedDraft == draft()
+    }
+
+    /// An SMB server that answered and is waiting for a share to be chosen.
+    var needsShare: Bool { kind == .smb && trimmed(share).isEmpty }
+
+    var canTest: Bool { missing == nil && !isTesting && !isSaving }
+
+    /// A new connection is saved once its test has passed. One that is being
+    /// edited is saved whenever the form is complete.
+    var canSave: Bool {
+        guard missing == nil, !isTesting, !isSaving else { return false }
+        if isEditing { return true }
+        return testedAndUnchanged && !needsShare
+    }
+
+    /// After a test that could not reach the server, the connection can
+    /// still be saved for later: the server may simply be elsewhere today.
+    var canSaveForLater: Bool {
+        guard !isEditing, missing == nil, !isTesting, !isSaving, !needsShare, let report else { return false }
+        return !report.ok && report.state == .unreachable && testedDraft == draft()
+    }
+
+    // MARK: The draft
+
+    func draft() -> ConnectionDraft {
+        let settings: ConnectionSettings =
+            switch kind {
+            case .smb:
+                .smb(
+                    smb: SmbSettings(
+                        host: trimmed(host), awayHost: optional(awayHost), port: UInt16(trimmed(port)) ?? 445,
+                        share: trimmed(share), user: signIn == .account ? optional(user) : nil,
+                        domain: signIn == .account ? optional(domain) : nil, signIn: signIn))
+            case .s3:
+                .s3(
+                    s3: S3Settings(
+                        endpoint: optional(endpoint), region: optional(region), bucket: trimmed(bucket),
+                        prefix: optional(prefix.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))),
+                        accessKeyId: trimmed(accessKey), virtualHostStyle: virtualHostStyle))
+            case .webDav:
+                .webDav(
+                    webdav: WebDavSettings(
+                        url: trimmed(url), user: optional(user), pinnedCertificate: pinnedCertificate))
+            case .googleDrive:
+                .googleDrive(drive: DriveSettings(rootFolderId: nil))
+            }
+        let needsSecret = kind != .smb || signIn == .account
+        // While editing, an empty field keeps the stored secret.
+        let secret: String? = !needsSecret ? (isEditing ? "" : nil) : (self.secret.isEmpty ? nil : self.secret)
+        return ConnectionDraft(name: effectiveName, settings: settings, secret: secret, accountId: nil)
+    }
+
+    // MARK: Testing
+
+    /// Tests the form as it stands. For a WebDAV server with a certificate
+    /// of its own, the certificate is shown first (SPEC §8.7).
+    func runTest() async {
+        guard canTest else { return }
+        problem = nil
+        test = .testing
+        if kind == .webDav, pinnedCertificate == nil, let address = URL(string: trimmed(url)),
+            let certificate = try? await session.services.certificates.certificate(for: address),
+            !certificate.trustedBySystem
+        {
+            test = .idle
+            certificateToTrust = certificate
+            return
+        }
+        let draft = draft()
+        do {
+            let run: any ConnectionTestRunProtocol
+            if let editing, self.secret.isEmpty, editing.hasSecret {
+                // The stored secret never comes back to the app, so a saved
+                // connection is tested as saved: save, then test.
+                _ = try await core.updateConnection(id: editing.id, draft: draft)
+                run = try await core.testConnection(id: editing.id)
+            } else {
+                run = try await core.testConnectionDraft(draft: draft)
+            }
+            self.run = run
+            let report = try await run.wait()
+            self.run = nil
+            testedDraft = draft
+            test = .finished(report)
+            shares = report.shares
+            if isEditing { await session.refresh() }
+        } catch {
+            run = nil
+            test = .idle
+            let error = FerryError.from(error)
+            if error.kind() != .cancelled { problem = Problem(error) }
+        }
+    }
+
+    func cancelTest() {
+        run?.cancel()
+    }
+
+    /// The user looked at the certificate and accepts it: pin it, and test.
+    func trustCertificate() async {
+        guard let certificate = certificateToTrust else { return }
+        pinnedCertificate = certificate.fingerprint
+        certificateToTrust = nil
+        await runTest()
+    }
+
+    func declineCertificate() {
+        certificateToTrust = nil
+        problem = Problem(
+            "The server's certificate was not accepted.",
+            advice: "Nothing was sent to it. Compare the fingerprint with the one the server shows, then test again.")
+    }
+
+    /// Forgets a pinned certificate, so the next test shows the server's
+    /// certificate again.
+    func forgetCertificate() {
+        pinnedCertificate = nil
+        test = .idle
+    }
+
+    /// Chooses one of the offered shares and tests again with it.
+    func choose(share: ShareInfo) async {
+        self.share = share.name
+        await runTest()
+    }
+
+    /// Fills the form from a server found on the network.
+    func use(_ server: DiscoveredServer) {
+        host = server.host
+        if trimmed(name).isEmpty { name = server.name }
+    }
+
+    // MARK: Saving
+
+    /// Saves the connection. A new one also gets its first location.
+    func save(forLater: Bool = false) async {
+        guard forLater ? canSaveForLater : canSave else { return }
+        if sendsPasswordInTheClear, !acceptedPlainHTTP {
+            asksAboutPlainHTTP = true
+            return
+        }
+        isSaving = true
+        defer { isSaving = false }
+        problem = nil
+        let draft = draft()
+        do {
+            if let editing {
+                saved = try await core.updateConnection(id: editing.id, draft: draft)
+            } else {
+                let record = try await core.addConnection(draft: draft)
+                do {
+                    location = try await core.addLocation(
+                        draft: LocationDraft(
+                            name: draft.name, connectionId: record.id,
+                            path: folder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")), bookmark: nil,
+                            createFolder: false, probe: !forLater))
+                } catch {
+                    // A connection with nowhere to go is no use: take it back.
+                    try? await core.removeConnection(id: record.id)
+                    throw error
+                }
+                saved = record
+            }
+            secret = ""
+            await session.refresh()
+        } catch {
+            problem = Problem(FerryError.from(error))
+        }
+    }
+
+    /// The user read the warning about `http://` and wants to go on.
+    func acceptPlainHTTP(forLater: Bool = false) async {
+        acceptedPlainHTTP = true
+        asksAboutPlainHTTP = false
+        await save(forLater: forLater)
+    }
+
+    // MARK: Helpers
+
+    private func trimmed(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func optional(_ text: String) -> String? {
+        let value = trimmed(text)
+        return value.isEmpty ? nil : value
+    }
+
+    /// An `http://` or `https://` address with a host, or nothing.
+    static func webAddress(_ text: String) -> URLComponents? {
+        guard let components = URLComponents(string: text), let scheme = components.scheme?.lowercased(),
+            scheme == "http" || scheme == "https", !(components.host ?? "").isEmpty
+        else { return nil }
+        return components
+    }
+}

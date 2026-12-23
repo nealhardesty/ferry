@@ -65,7 +65,18 @@ final class PreviewSetup: Sendable {
     let delay: Duration
     let documents = "/var/mobile/Containers/Data/Application/PREVIEW/Documents"
 
-    init(scenario: PreviewScenario = .populated, delay: Duration = .milliseconds(350)) {
+    /// The scenario a launch asks for with `-FerryPreviewScenario
+    /// fresh|first-location|populated`, for the interface tests and the
+    /// screenshots. Without it: populated.
+    static var launchScenario: PreviewScenario {
+        switch UserDefaults.standard.string(forKey: "FerryPreviewScenario") {
+        case "fresh": .fresh
+        case "first-location": .firstLocation
+        default: .populated
+        }
+    }
+
+    init(scenario: PreviewScenario = PreviewSetup.launchScenario, delay: Duration = .milliseconds(350)) {
         self.delay = delay
         var state = State()
         switch scenario {

@@ -45,6 +45,9 @@ struct RootView: View {
         // Browse's services, and what it presents over the whole app: the
         // viewer, Transfers, a name clash, the unlock sheet.
         .modifier(BrowseHost())
+        // The setup screens' session and sheets, Welcome, the app lock, and
+        // what Browse asks of them. Outermost, so that every sheet inherits it.
+        .modifier(SetupChrome())
     }
 
     @ViewBuilder

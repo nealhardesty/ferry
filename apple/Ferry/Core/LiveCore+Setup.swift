@@ -67,6 +67,10 @@ extension LiveCore {
         try await running().locationUsage(id: id)
     }
 
+    func makeFolder(locationId: Int64, path: String) async throws {
+        _ = try await running().createFolder(locationId: locationId, path: path)
+    }
+
     func folders() async throws -> CoreConfig {
         try running().config()
     }
