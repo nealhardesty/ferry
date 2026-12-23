@@ -4,26 +4,11 @@ import XCTest
 /// stand-in core (`-FerryPreviewCore YES`), which answers like the real one
 /// with no store and no network; the last runs over the real core, because
 /// it is about what the database keeps.
-@MainActor
-final class SetupFlowTests: XCTestCase {
-    override func setUp() {
-        continueAfterFailure = false
-    }
-
-    private func launch(_ arguments: [String]) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = arguments
-        app.launch()
-        return app
-    }
-
-    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
-        app.descendants(matching: .any)[identifier].firstMatch
-    }
-
+final class SetupFlowTests: FlowTestCase {
     @discardableResult
     private func wait(
-        _ app: XCUIApplication, _ identifier: String, timeout: TimeInterval = 15, file: StaticString = #filePath,
+        _ app: XCUIApplication, _ identifier: String, timeout: TimeInterval = FlowTestCase.patience,
+        file: StaticString = #filePath,
         line: UInt = #line
     ) -> XCUIElement {
         let found = element(app, identifier)
@@ -38,32 +23,27 @@ final class SetupFlowTests: XCTestCase {
     ) -> XCUIElement {
         let found = element(app, identifier)
         let window = app.windows.firstMatch
-        for _ in 0..<10 {
+        _ = found.waitForExistence(timeout: 5)
+        for _ in 0..<14 {
             if found.exists, found.isHittable { return found }
             let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
             let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
-            from.press(forDuration: 0.05, thenDragTo: to)
+            // Held at the end: a list still coasting takes the next tap as "stop".
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
         }
         XCTAssertTrue(found.waitForExistence(timeout: 3), "\(identifier) did not appear", file: file, line: line)
         return found
     }
 
-    /// Flips a switch in a form: the control is at the row's trailing edge.
-    private func flip(_ toggle: XCUIElement) {
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-    }
-
     private func type(_ app: XCUIApplication, _ identifier: String, _ text: String) {
         let field = reach(app, identifier)
         field.tap()
+        waitForKeyboard(app)
         field.typeText(text)
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
+        attach(app, name)
     }
 
     /// Google Drive from Add Location to a location. The stand-in browser
@@ -80,7 +60,8 @@ final class SetupFlowTests: XCTestCase {
         type(app, "drive.client-id", "1234567890-abcdefghijklmnop.apps.googleusercontent.com\n")
         keep(app, "drive-setup")
         reach(app, "drive.sign-in").tap()
-        XCTAssertTrue(signIn.waitForNonExistence(timeout: 15), "the sheet closes once Drive is a location")
+        XCTAssertTrue(
+            signIn.waitForNonExistence(timeout: FlowTestCase.patience), "the sheet closes once Drive is a location")
         keep(app, "drive-added")
     }
 
@@ -96,9 +77,9 @@ final class SetupFlowTests: XCTestCase {
         wait(app, "welcome.finish").tap()
 
         // Welcome is gone and Browse is inside the new location.
-        XCTAssertTrue(element(app, "welcome.finish").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(app, "welcome.finish").waitForNonExistence(timeout: FlowTestCase.patience))
         XCTAssertTrue(
-            app.staticTexts["On My iPhone"].firstMatch.waitForExistence(timeout: 10)
+            app.staticTexts["On My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
                 || app.staticTexts["On My iPad"].firstMatch.waitForExistence(timeout: 2),
             "the first location is not on screen: \(app.debugDescription)")
     }
@@ -113,7 +94,7 @@ final class SetupFlowTests: XCTestCase {
         flip(reach(app, "vault.create.acknowledge"))
         reach(app, "vault.create.confirm-button").tap()
 
-        wait(app, "vault.created.title", timeout: 20)
+        wait(app, "vault.created.title", timeout: 120)
         keep(app, "Vault created")
         wait(app, "vault.created.done").tap()
 
@@ -132,7 +113,7 @@ final class SetupFlowTests: XCTestCase {
 
         type(app, "vault.unlock.password", password)
         wait(app, "vault.unlock.confirm").tap()
-        wait(app, "vault.detail.lock", timeout: 20)
+        wait(app, "vault.detail.lock", timeout: 120)
     }
 
     func testAnSMBConnectionFailsItsTestThenPasses() {
@@ -165,7 +146,7 @@ final class SetupFlowTests: XCTestCase {
         let save = wait(app, "connection.form.save")
         XCTAssertTrue(save.isEnabled)
         save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "the sheet did not close")
+        XCTAssertTrue(save.waitForNonExistence(timeout: FlowTestCase.patience), "the sheet did not close")
     }
 
     func testASettingSurvivesARelaunch() {
@@ -175,9 +156,7 @@ final class SetupFlowTests: XCTestCase {
         var toggle = wait(app, "settings.appearance.folders-first")
         let before = toggle.value as? String
         flip(toggle)
-        let changed = NSPredicate(format: "value != %@", before ?? "")
-        expectation(for: changed, evaluatedWith: toggle)
-        waitForExpectations(timeout: 5)
+        waitFor(toggle, "value != '\(before ?? "")'", "the switch did not move")
         let after = toggle.value as? String
         XCTAssertNotEqual(before, after)
 

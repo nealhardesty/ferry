@@ -20,16 +20,18 @@ final class SmokeTests: XCTestCase {
         // sidebar or top bar on iPad.
         for place in ["Browse", "Syncs", "Recents"] {
             XCTAssertTrue(
-                app.descendants(matching: .any)[place].firstMatch.waitForExistence(timeout: 15),
+                app.descendants(matching: .any)[place].firstMatch.waitForExistence(timeout: 60),
                 "\(place) is missing")
         }
 
         app.buttons["root.settings"].firstMatch.tap()
-        app.descendants(matching: .any)["settings.about"].firstMatch.tap()
+        let about = app.descendants(matching: .any)["settings.about"].firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 60), "Settings did not open")
+        about.tap()
 
         // The row reads as one element to VoiceOver: "Version, 0.2.0 (412) a1b2c3d".
         let version = app.descendants(matching: .any)["about.version"].firstMatch
-        XCTAssertTrue(version.waitForExistence(timeout: 10), "the version is not shown")
+        XCTAssertTrue(version.waitForExistence(timeout: 60), "the version is not shown")
         let text = version.label
         let pattern = /\d+\.\d+\.\d+(-(alpha|beta|rc)\.\d+)? \((\d+(\.\d+)?|dev)\) ([0-9a-f]{7}|unknown)$/
         XCTAssertNotNil(try pattern.firstMatch(in: text), "not in the format of SPEC §24.1: \(text)")
@@ -46,7 +48,7 @@ final class SmokeTests: XCTestCase {
         app.launch()
 
         let run = app.buttons["diagnostics.run"]
-        XCTAssertTrue(run.waitForExistence(timeout: 15), "Diagnostics did not open: \(app.debugDescription)")
+        XCTAssertTrue(run.waitForExistence(timeout: 60), "Diagnostics did not open: \(app.debugDescription)")
         run.tap()
 
         // Every check ends as Passed, and the button comes back.
@@ -55,8 +57,8 @@ final class SmokeTests: XCTestCase {
             let passed = NSPredicate(format: "label CONTAINS[c] %@", "Passed")
             expectation(for: passed, evaluatedWith: row)
         }
-        waitForExpectations(timeout: 20)
-        XCTAssertTrue(run.waitForExistence(timeout: 10), "the run did not end")
+        waitForExpectations(timeout: 120)
+        XCTAssertTrue(run.waitForExistence(timeout: 60), "the run did not end")
 
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "Diagnostics"

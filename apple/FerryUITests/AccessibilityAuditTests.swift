@@ -1,0 +1,167 @@
+import XCTest
+
+/// The system's accessibility audit over the main screens (SPEC §22.9),
+/// with the stand-in core's sample data: every element has a description,
+/// hit regions are large enough, text is not clipped, contrast is enough,
+/// and text follows Dynamic Type. Each screen is audited at the default
+/// text size and at the largest accessibility size.
+final class AccessibilityAuditTests: FlowTestCase {
+    private static let largest = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+
+    /// A screen, how to reach it, and what shows that it has arrived.
+    private struct Screen {
+        var name: String
+        var arguments: [String]
+        var landmark: String
+    }
+
+    private static let screens: [Screen] = [
+        Screen(name: "browse-home", arguments: [], landmark: "browse.home"),
+        Screen(name: "folder", arguments: ["-FerryBrowse", "1:"], landmark: "item.Photos"),
+        Screen(
+            name: "folder-icons", arguments: ["-FerryBrowse", "1:Photos", "-FerryIcons", "YES"], landmark: "folder.grid"
+        ),
+        Screen(name: "locked-vault", arguments: ["-FerryBrowse", "3:"], landmark: "vault.unlock.password"),
+        Screen(
+            name: "text-viewer", arguments: ["-FerryBrowse", "1:", "-FerryView", "1:Shopping.txt"],
+            landmark: "viewer.text"),
+        Screen(name: "transfers", arguments: ["-FerryTransfers", "YES"], landmark: "transfers.list"),
+        Screen(name: "syncs", arguments: ["-FerrySyncs", "list"], landmark: "syncs.list"),
+        Screen(name: "sync-detail", arguments: ["-FerrySyncs", "1"], landmark: "syncdetail"),
+        Screen(name: "new-sync", arguments: ["-FerrySyncs", "new"], landmark: "newsync"),
+        Screen(name: "plan", arguments: ["-FerrySyncs", "preview:2"], landmark: "plan.headline"),
+        Screen(name: "conflicts", arguments: ["-FerrySyncs", "conflicts"], landmark: "conflicts"),
+        Screen(name: "recents", arguments: ["-FerryPlace", "recents"], landmark: "recents.list"),
+        Screen(name: "settings", arguments: ["-FerryOpen", "settings"], landmark: "settings.places"),
+        Screen(name: "places", arguments: ["-FerrySettings", "places"], landmark: "places.add"),
+        Screen(name: "vaults", arguments: ["-FerrySettings", "vaults"], landmark: "vaults.add"),
+        Screen(name: "security", arguments: ["-FerrySettings", "security"], landmark: "settings.security.app-lock"),
+        Screen(name: "new-vault", arguments: ["-FerrySheet", "create-vault:1"], landmark: "vault.create.name"),
+        Screen(name: "add-location", arguments: ["-FerrySheet", "add-connection"], landmark: "connection.kind.smb"),
+    ]
+
+    func testTheMainScreensPassTheAuditAtTheDefaultTextSize() throws {
+        try audit(extra: [], suffix: "")
+    }
+
+    func testTheMainScreensPassTheAuditAtTheLargestTextSize() throws {
+        try audit(extra: Self.largest, suffix: "-xxxl")
+    }
+
+    func testWelcomePassesTheAudit() throws {
+        var problems: [String] = []
+        for extra in [[], Self.largest] {
+            let app = launch(["-FerryPreviewCore", "YES", "-FerryPreviewScenario", "fresh"] + extra)
+            wait(app, "welcome.start", "Welcome")
+            problems += try issues(in: app, on: "welcome" + (extra.isEmpty ? "" : "-xxxl"))
+            app.terminate()
+        }
+        noteContrast()
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
+    }
+
+    /// What the audit said about contrast, kept with the test's results
+    /// and printed, but not failed on. The audit measures pixels, and what
+    /// it finds is the system's own colours (secondary labels, white on
+    /// the system's blue: "nearly passed") and text that happens to be
+    /// passing under the glass of the tab bar when the picture is taken,
+    /// which differs from run to run. A test that fails differently each
+    /// time is no use as a gate; the list is for a person to read.
+    private var contrast: [String] = []
+
+    private func noteContrast() {
+        guard !contrast.isEmpty else { return }
+        let text = contrast.joined(separator: "\n")
+        print("Contrast, as the audit saw it:\n\(text)")
+        let note = XCTAttachment(string: text)
+        note.name = "contrast"
+        note.lifetime = .keepAlways
+        add(note)
+        contrast = []
+    }
+
+    private func audit(extra: [String], suffix: String) throws {
+        // Every screen is audited before anything fails, so one run lists
+        // all there is to mend.
+        continueAfterFailure = true
+        var problems: [String] = []
+        for screen in Self.screens {
+            let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip"] + screen.arguments + extra)
+            guard element(app, screen.landmark).waitForExistence(timeout: FlowTestCase.patience) else {
+                problems.append("\(screen.name)\(suffix): the screen did not appear (\(screen.landmark))")
+                print(app.debugDescription)
+                continue
+            }
+            problems += try issues(in: app, on: screen.name + suffix)
+            app.terminate()
+        }
+        noteContrast()
+        XCTAssertTrue(problems.isEmpty, "\n" + problems.joined(separator: "\n"))
+    }
+
+    /// Runs the audit on what is on screen and returns what it found, one
+    /// line each, with a picture of the screen attached.
+    private func issues(in app: XCUIApplication, on screen: String) throws -> [String] {
+        settle()
+        attach(app, "audit-\(screen)")
+        var found: [String] = []
+        try app.performAccessibilityAudit(for: Self.audited) { issue in
+            if Self.isSystems(issue) { return true }
+            let element = issue.element
+            let what = element.map { "\($0.elementType.rawValue) “\($0.label)” [\($0.identifier)]" } ?? "no element"
+            let line = "\(screen): \(Self.name(issue.auditType)): \(issue.compactDescription): \(what)"
+            // Contrast is noted, not failed on (see `contrast` below).
+            if issue.auditType == .contrast { self.contrast.append(line) } else { found.append(line) }
+            // Collected, not failed one by one.
+            return true
+        }
+        return found
+    }
+
+    /// Waits until the screen has stopped moving: two pictures alike, one
+    /// after the other. A sheet still sliding up is audited as clipped
+    /// text and controls that cannot be reached, differently every run.
+    /// A blinking caret never lets it finish; then it gives up quietly.
+    private func settle() {
+        var last = XCUIScreen.main.screenshot().pngRepresentation
+        for _ in 0..<12 {
+            let now = XCUIScreen.main.screenshot().pngRepresentation
+            if now == last { return }
+            last = now
+        }
+    }
+
+    private static let audited: XCUIAccessibilityAuditType = [
+        .dynamicType, .sufficientElementDescription, .hitRegion, .contrast, .textClipped, .trait, .elementDetection,
+    ]
+
+    /// Findings about the system's own controls, which the app does not draw.
+    private static func isSystems(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
+        guard let element = issue.element else { return false }
+        // The keyboard, and the tab bar's own glass buttons.
+        if element.elementType == .key || element.elementType == .keyboard { return true }
+        // The system's search field cuts its own prompt short at the largest sizes.
+        if element.elementType == .searchField { return true }
+        // A bar's buttons stop growing at the largest sizes by the system's
+        // design, which offers the Large Content Viewer for them instead.
+        if issue.auditType == .dynamicType, element.elementType == .button { return true }
+        // A file's name is the user's, whatever the audit thinks of it.
+        if issue.auditType == .sufficientElementDescription, issue.compactDescription.contains("human-readable") {
+            return true
+        }
+        return false
+    }
+
+    private static func name(_ type: XCUIAccessibilityAuditType) -> String {
+        switch type {
+        case .dynamicType: "Dynamic Type"
+        case .sufficientElementDescription: "description"
+        case .hitRegion: "hit region"
+        case .contrast: "contrast"
+        case .textClipped: "clipped text"
+        case .trait: "trait"
+        case .elementDetection: "element detection"
+        default: "audit \(type.rawValue)"
+        }
+    }
+}

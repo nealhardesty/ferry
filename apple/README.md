@@ -4,8 +4,10 @@ The iPhone and iPad app, in SwiftUI, over the Rust core. Today it is the shell t
 
 ```sh
 make ios-run          # builds the core and the app, boots a simulator, launches
-make ios-test         # unit tests and the interface smoke test
+make ios-test         # unit tests and every interface test (SHOTS=<folder> keeps the pictures)
+make ios-audit        # only the accessibility audit of the main screens
 make ios-lint         # formatting, strings, and nothing that names a developer account
+make ios-release-check  # the Release build, unsigned, and what a release must hold (SPEC §19.8)
 open apple/Ferry.xcodeproj   # after any of the above; it is generated
 ```
 
@@ -23,7 +25,7 @@ Building needs a Mac with Xcode 27 or later and an iOS 27 simulator runtime; `ma
 | `Config/ExportOptions.plist` | How an archive is exported for TestFlight | Yes |
 | `Ferry/` | The app | Yes |
 | `FerryTests/` | Unit tests (Swift Testing): the boundary with the core, and the app's own layer | Yes |
-| `FerryUITests/` | The smoke test (XCTest): launches the app and finds the version from the core | Yes |
+| `FerryUITests/` | Interface tests (XCTest), all on `FlowTestCase`, which holds the waits. Most run over the stand-in core; `VaultFlowTests`, `FirstRunTourTests`, `StoresFlowTests`, and one test each in `SyncsFlowTests`, `SetupFlowTests` and `IntegrationFlowTests` run over the real core. `AccessibilityAuditTests` runs the system audit on the main screens at the default and the largest text size | Yes |
 | `FerryCore/` | A Swift package around the built core: the UniFFI-generated source and an XCFramework. Written by `make xcframework` | No |
 | `.swift-format` | The formatter's settings, for `make ios-lint` and `make ios-fmt` | Yes |
 | `build/` | Derived data, archives, test results | No |
@@ -68,6 +70,8 @@ The rules that keep it in one piece:
 - **Every piece of text is in `Resources/Localizable.xcstrings`** (SPEC §22.9). Write the English in the source; `make ios-strings` brings the catalogue in step, and `make ios-strings-check` fails when it is not.
 - **Every control has an accessibility label, and tests find things by `accessibilityIdentifier`**, named `screen.thing` (`about.version`, `settings.done`).
 - **Swift 6, strict concurrency, warnings are errors.** `make ios-fmt` formats; `make ios-lint` checks.
+- **Nothing for tests or previews is in a Release build.** The stand-in core, its sample data, every `#Preview`, the test seeds and the `-Ferry…` launch arguments are inside `#if DEBUG`; launch arguments are read through `LaunchArguments`, which answers nothing in Release. `make ios-release-check` reads the built binary and fails if any of it is there.
+- **Interface tests wait for a condition, never for a time.** `FlowTestCase` has the waits (`tap` waits until the control can be tapped, `waitFor` for a value, `reach` scrolls a form and holds until it is still). A test over the real core starts from an empty app with `-FerryFreshStart YES`.
 
 Two names from the core are spelled differently on purpose: `DeviceEnvironment`, because `Environment` is SwiftUI's, and `EventSubscription`, because `Subscription` is Combine's.
 

@@ -1,0 +1,226 @@
+import FerryCore
+import Foundation
+import Testing
+
+@testable import Ferry
+
+/// A vault made by the setup screens' own model, used through the **real
+/// core** the way Browse uses it: a file copied in through the queue, from
+/// the very location whose folder holds the vault's encrypted files, and
+/// seen by the folder that is open and by one opened afterwards.
+@MainActor
+@Suite("A vault over the real core", .serialized)
+struct VaultLiveTests {
+    private func settled(_ core: LiveCore, _ id: Int64) async throws -> TransferRecord {
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(30)
+        while clock.now < end {
+            let all = try await core.transfers(after: nil, limit: 200).transfers
+            if let record = all.first(where: { $0.id == id }), TransfersModel.isFinished(record.state) {
+                return record
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        throw FerryError.Internal(
+            detail: ErrorDetail(code: "test.timeout", retryable: false, path: nil, message: "job \(id) did not end"))
+    }
+
+    private func screen(_ core: LiveCore, _ location: Int64) -> FolderModel {
+        FolderModel(ref: FolderRef(locationId: location, path: "", locationName: "Vault"), core: core)
+    }
+
+    /// What one test made, to be taken away whatever happened.
+    private struct Made {
+        let core: LiveCore
+        let root: URL
+        let outer: LocationRecord
+        let vault: VaultStatus
+        let inside: Int64
+
+        func tidy() async {
+            try? await core.removeVault(id: vault.vault.id)
+            try? await core.removeLocation(id: vault.vault.storageLocationId)
+            try? await core.removeLocation(id: outer.id)
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    /// A folder of the app's own as a location, and a vault made in it by
+    /// the setup screens' own model.
+    private func made() async throws -> Made? {
+        let core = LiveCore()
+        try await core.start()
+        let documents = try await core.folders().documentsDir
+        let root = URL(fileURLWithPath: documents).appendingPathComponent("ios-vault-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let outer = try await core.addLocation(
+            draft: LocationDraft(
+                name: "Outer \(root.lastPathComponent)", connectionId: nil, path: root.path, bookmark: nil,
+                createFolder: true, probe: true))
+        let setup = SetupSession(core: core, services: .preview())
+        await setup.start()
+        let create = CreateVaultModel(session: setup, locationId: outer.id)
+        await create.prepare()
+        create.name = "ios-vault-\(root.lastPathComponent.suffix(8))"
+        create.password = "tide-pool-lantern-42"
+        create.confirmation = "tide-pool-lantern-42"
+        create.acknowledged = true
+        await create.create()
+        guard case .done(let vault) = create.stage, let inside = vault.vault.locationId else {
+            Issue.record("the vault was not created: \(String(describing: create.problem))")
+            try? await core.removeLocation(id: outer.id)
+            try? FileManager.default.removeItem(at: root)
+            return nil
+        }
+        return Made(core: core, root: root, outer: outer, vault: vault, inside: inside)
+    }
+
+    /// Every file in the app's container that holds these bytes.
+    private nonisolated func files(holding marker: Data) -> [String] {
+        let home = URL(fileURLWithPath: NSHomeDirectory())
+        var found: [String] = []
+        let walk = FileManager.default.enumerator(at: home, includingPropertiesForKeys: [.isRegularFileKey])
+        while let url = walk?.nextObject() as? URL {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+                let data = try? Data(contentsOf: url, options: .mappedIfSafe)
+            else { continue }
+            if data.range(of: marker) != nil { found.append(url.path.replacingOccurrences(of: home.path, with: "~")) }
+        }
+        return found
+    }
+
+    @Test("A locked vault's folder shows its files when the vault is unlocked", .timeLimit(.minutes(1)))
+    func unlockShows() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: "Diary.txt", content: Data("x".utf8))
+            #expect(try await core.lockVault(id: made.vault.vault.id))
+            let folder = screen(core, made.inside)
+            await folder.appear()
+            #expect(folder.phase == .locked, "\(folder.phase)")
+
+            _ = try await core.unlockVault(id: made.vault.vault.id, password: "tide-pool-lantern-42")
+            let clock = ContinuousClock()
+            let end = clock.now + .seconds(10)
+            while folder.phase != .loaded || folder.names.isEmpty, clock.now < end {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(folder.phase == .loaded, "\(folder.phase)")
+            #expect(folder.names == ["Diary.txt"])
+            folder.disappear()
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    @Test("A large save into a vault writes its text nowhere on the device", .timeLimit(.minutes(2)))
+    func largeSave() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        do {
+            // A line no other file holds, repeated to nine megabytes: more
+            // than one piece of the save stream.
+            let line = "plain-\(UUID().uuidString)-text\n"
+            let marker = Data(line.utf8)
+            var text = Data(capacity: 9 * 1024 * 1024 + marker.count)
+            while text.count < 9 * 1024 * 1024 { text.append(marker) }
+
+            let item = try await core.createFile(locationId: made.inside, folder: "", name: "Big.txt", content: Data())
+            let opened = try await core.openFile(item: item) { _ in }
+            guard case .memory = opened.content else {
+                Issue.record("a vault's file was not opened in memory: \(opened.content)")
+                await made.tidy()
+                return
+            }
+
+            // Looked for while the save is under way, and again after it.
+            let watching = Task.detached { () -> [String] in
+                var seen: Set<String> = []
+                while !Task.isCancelled {
+                    seen.formUnion(self.files(holding: marker))
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                return seen.sorted()
+            }
+            let saved = try await core.saveFile(opened, content: text, rule: .ifUnchanged)
+            watching.cancel()
+            let during = await watching.value
+            let after = files(holding: marker)
+
+            #expect(during.isEmpty, "the text was on the device during the save: \(during)")
+            #expect(after.isEmpty, "the text is on the device after the save: \(after)")
+            #expect(saved.item.size == UInt64(text.count))
+            let head = try await core.readHead(locationId: made.inside, path: "Big.txt", length: UInt64(marker.count))
+            #expect(head == marker, "what was saved does not read back")
+
+            // Saved again, changed underneath in the meantime: refused, with nothing sent.
+            let small = Data("short\n".utf8)
+            let again = try await core.saveFile(saved, content: small, rule: .ifUnchanged)
+            #expect(again.item.size == UInt64(small.count), "a small save into a vault goes the same way")
+            await #expect(throws: FerryError.self) {
+                _ = try await core.saveFile(saved, content: text, rule: .ifUnchanged)
+            }
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    @Test("A file copied into a vault is there, and Browse shows it without being asked", .timeLimit(.minutes(1)))
+    func copyIn() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        let root = made.root
+        let outer = made.outer
+        let inside = made.inside
+        let text = Data("Written outside the vault.".utf8)
+        try text.write(to: root.appendingPathComponent("Outside.txt"))
+
+        // The vault as Browse has it before the copy: listed, and empty.
+        let open = screen(core, inside)
+        await open.appear()
+        let before = open.names
+
+        let job = try await core.queueCopy(
+            from: outer.id, paths: ["Outside.txt"], to: ItemPlace(locationId: inside, path: ""), clash: .ask)
+        let record = try await settled(core, job.id)
+        let copied = try? await core.readHead(locationId: inside, path: "Outside.txt", length: 64)
+
+        // The open folder hears of it, with nobody pulling to refresh.
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(10)
+        while !open.names.contains("Outside.txt"), clock.now < end {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let heard = open.names
+        open.disappear()
+
+        // A second file, with this folder closed and another one open: the
+        // vault opened afterwards shows both.
+        let elsewhere = screen(core, outer.id)
+        await elsewhere.appear()
+        try text.write(to: root.appendingPathComponent("Later.txt"))
+        let second = try await core.queueCopy(
+            from: outer.id, paths: ["Later.txt"], to: ItemPlace(locationId: inside, path: ""), clash: .ask)
+        _ = try await settled(core, second.id)
+        let later = screen(core, inside)
+        await later.appear()
+        let afterwards = later.names
+        later.disappear()
+        elsewhere.disappear()
+
+        await made.tidy()
+
+        #expect(before.isEmpty)
+        #expect(record.state == .done, "\(record)")
+        #expect(record.filesDone == 1, "\(record)")
+        #expect(copied == text)
+        #expect(heard == ["Outside.txt"], "the open folder did not hear of the copy")
+        #expect(afterwards == ["Outside.txt", "Later.txt"], "a folder opened afterwards shows the vault as it was")
+    }
+}

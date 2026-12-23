@@ -1,0 +1,116 @@
+import XCTest
+
+/// Where the three halves of the app meet: Browse's menus start a sync, a
+/// conflict's version opens in Browse's viewer, and a synced folder's rows
+/// carry the sync's marks.
+final class IntegrationFlowTests: FlowTestCase {
+    // MARK: Over the real core
+
+    /// A mirror whose second folder holds a file the first does not: the
+    /// first run leaves it as a conflict (a first run deletes nothing). The
+    /// file opens in the viewer from the inbox, is marked in Browse, and is
+    /// settled.
+    func testAConflictsVersionOpensInTheViewerAndIsMarkedInBrowse() throws {
+        var app = launch([
+            "-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySyncSeed", "stray", "-FerrySyncs", "new",
+        ])
+        tap(app, "newsync.hub", "the first question")
+        tap(app, "syncpicker.location.UI Test From", "the seeded folder")
+        tap(app, "syncpicker.choose", "the button that chooses this folder")
+        tap(app, "newsync.target", "the second question")
+        tap(app, "syncpicker.location.UI Test To", "the other seeded folder")
+        tap(app, "syncpicker.choose", "the button that chooses this folder")
+        reach(app, "newsync.mode.mirror", "the mirror choice").tap()
+        reach(app, "newsync.save", "Continue").tap()
+        wait(app, "plan.firstrun", "the first-run note")
+        reach(app, "plan.approve", "Approve").tap()
+        wait(app, "plan.result", "the run's result", timeout: 120)
+        app.terminate()
+
+        // The inbox holds the stray file, with the version in the second folder.
+        app = launch(["-FerryWelcome", "skip", "-FerrySyncs", "conflicts"])
+        wait(app, "conflicts", "the inbox")
+        let card = wait(app, "conflicts.card.Stray note.txt", "the conflict over the stray file")
+        attach(app, "conflict")
+        tap(app, "conflicts.open", "Open, on the version that exists")
+        wait(app, "viewer.screen", "the viewer")
+        wait(app, "viewer.text", "the text viewer")
+        let page = app.textViews.firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        waitFor(page, "value CONTAINS 'Left behind in the second folder.'", "the version's own text is not shown")
+        attach(app, "conflict-version")
+        tap(app, "viewer.done", "Done")
+        waitGone(element(app, "viewer.screen"), "the viewer")
+
+        // In Browse the file carries the conflict's mark, said in words.
+        goToBrowseHome(app)
+        tap(app, "home.location.UI Test To", "the second folder")
+        let row = wait(app, "item.Stray note.txt", "the stray file")
+        waitFor(row, "label CONTAINS 'Conflict'", "the row does not say it is in conflict: \(row.label)")
+        attach(app, "conflict-mark")
+        // And, being inside a sync, it can be left out of it.
+        row.press(forDuration: 1.0)
+        let leaveOut = button(app, "Don't Sync This")
+        attach(app, "sync-menu")
+        dismissMenu(app, showing: leaveOut)
+
+        // Settled from the inbox: keep the stray file where it is.
+        go(app, to: "Syncs")
+        wait(app, "conflicts", "the inbox, where it was left")
+        let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
+        waitHittable(keep, "Keep the one in the second folder")
+        keep.tap()
+        waitGone(card, "the settled conflict")
+    }
+
+    // MARK: Over the stand-in core
+
+    /// A folder on a server, long-pressed: Keep on This Device opens New
+    /// Sync with the folder filled in and the mode chosen.
+    func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
+        let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
+        wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
+        button(app, "Keep in Sync")
+        button(app, "Keep on This Device").tap()
+        wait(app, "newsync", "New Sync")
+        let hub = wait(app, "newsync.hub", "what to sync")
+        waitFor(hub, "label CONTAINS 'Documents'", "the folder is not filled in: \(hub.label)")
+        attach(app, "keep-on-this-device")
+        // One question is left: where to put it.
+        XCTAssertFalse(wait(app, "newsync.save", "Continue").isEnabled, "a sync with one side can be saved")
+    }
+
+    /// A file inside a synced folder: Don't Sync This asks whether to keep
+    /// or remove the copies before leaving it out.
+    func testDontSyncThisAsksAboutTheCopies() throws {
+        let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:Notes"])
+        wait(app, "item.Ideas.txt", "a file in a synced folder").press(forDuration: 1.0)
+        button(app, "Don't Sync This").tap()
+        wait(app, "dontsync", "the sheet that asks")
+        wait(app, "dontsync.remove", "Remove the Copies")
+        attach(app, "dont-sync-this")
+        tap(app, "dontsync.keep", "Keep the Copies")
+        wait(app, "dontsync.done", "what was done")
+        tap(app, "dontsync.close", "Done")
+        waitGone(element(app, "dontsync"), "the sheet")
+    }
+
+    /// A vault's encrypted files and a folder a sync was pointed at are not
+    /// places in Browse, until Settings says to list them.
+    func testStorageLocationsAreLeftOutUntilAsked() throws {
+        let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerrySheet", "create-vault:1"])
+        createVault(app, named: "Letters")
+        tap(app, "vault.created.done", "Done")
+        reach(app, "home.location.Letters", "the new vault in the list of places")
+        XCTAssertFalse(element(app, "home.location.Letters (encrypted files)").exists)
+        tap(app, "root.settings", "Settings")
+        tap(app, "settings.files", "Files and Transfers")
+        let toggle = reach(app, "settings.files.storage-locations", "Show storage locations")
+        XCTAssertEqual(toggle.value as? String, "0")
+        flip(toggle)
+        waitFor(toggle, "value == '1'", "the switch did not go on")
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app, "settings.done", "Done")
+        reach(app, "home.location.Letters (encrypted files)", "the vault's encrypted files, now listed")
+    }
+}
