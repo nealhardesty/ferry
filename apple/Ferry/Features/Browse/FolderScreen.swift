@@ -77,6 +77,8 @@ private struct FolderBody: View {
                 Text("This Folder").tag(FolderSearchModel.Scope.folder)
                 Text(verbatim: ref.locationName).tag(FolderSearchModel.Scope.location)
             }
+            // Search finds hidden files exactly when the folder shows them.
+            .onChange(of: model.view.showHidden, initial: true) { _, show in search.includeHidden = show }
             .refreshable { await model.refresh() }
             .dropDestination(for: DroppedThing.self) { things, _ in
                 return actions.drop(things, onto: ref.place)

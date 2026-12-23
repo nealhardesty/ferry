@@ -206,8 +206,9 @@ final class PreviewWorld: Sendable {
         }
     }
 
-    func search(locationId: Int64, path: String, query: String, includeHidden: Bool) -> [BrowseItem] {
-        state.withLock { state in
+    func search(locationId: Int64, path: String, query: String, includeHidden: Bool) throws -> [BrowseItem] {
+        try state.withLock { state in
+            try Self.checkLocked(locationId, in: state)
             let needle = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             let prefix = path.isEmpty ? "" : path + "/"
             return (state.files[locationId] ?? [:])

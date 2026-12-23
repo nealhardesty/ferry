@@ -152,7 +152,8 @@ final class EditorModel {
 
     // MARK: Position
 
-    /// The character range of a line, counted from 1, for Go to Line.
+    /// The character range of a line, counted from 1 and without its line
+    /// ending, for Go to Line.
     func range(ofLine number: Int) -> NSRange? {
         guard number >= 1 else { return nil }
         let whole = text as NSString
@@ -164,7 +165,11 @@ final class EditorModel {
             location = found.location + 1
             line += 1
         }
-        return whole.lineRange(for: NSRange(location: location, length: 0))
+        // The line without its ending, so Go to Line selects what can be read.
+        var start = 0
+        var end = 0
+        whole.getLineStart(&start, end: nil, contentsEnd: &end, for: NSRange(location: location, length: 0))
+        return NSRange(location: start, length: end - start)
     }
 
     var lineCount: Int {

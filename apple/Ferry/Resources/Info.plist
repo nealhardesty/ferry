@@ -88,6 +88,22 @@
 		<string>com.roadwaffle.ferry.sync.now</string>
 	</array>
 
+	<!-- Rows dragged inside Ferry: between panes, onto a folder, onto a place
+	     in the sidebar (SPEC §16.1, §17.4). Another app is given the file itself. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.roadwaffle.ferry.items</string>
+			<key>UTTypeDescription</key>
+			<string>Ferry items</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
+
 	<!-- Several windows on iPad (SPEC §16.1). -->
 	<key>UIApplicationSceneManifest</key>
 	<dict>

@@ -88,7 +88,7 @@ extension PreviewCore {
         -> any SearchRunProtocol
     {
         return PreviewSearchRun(
-            hits: files.search(locationId: locationId, path: path, query: query, includeHidden: includeHidden),
+            hits: try files.search(locationId: locationId, path: path, query: query, includeHidden: includeHidden),
             pace: world.pace)
     }
 
