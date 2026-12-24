@@ -83,6 +83,20 @@ make test-scenarios ONLY=2689
 make test-scenarios SEED=1 COUNT=5000
 ```
 
+## What was run
+
+| Check | Result |
+|---|---|
+| `make core-lint`, `cli-lint`, `docs-lint`, `secrets-check` | Pass |
+| `make core-test` | Pass, once. Ignored as before: the benchmarks, the Google test, the official-tool tests, the store tests `make test-stores` runs |
+| Scenarios, 22,000 seeds from seven starts (1 ×5,000; 2000 ×2,000; 20000 ×3,000; 55000 ×2,000; 31337000 ×3,000; 987654321 ×4,000; 4000000000123 ×3,000), with the reference model beside each | No failure. 49,462 P4 checks, none leaving anything out below a collision. Run on the collision rule before the vault rule was written |
+| The same again on the committed tree: `SEED=1 COUNT=5000`, `SEED=2000 COUNT=2000`, `ONLY=2689` | No failure, the same numbers |
+| `cargo build -p ferry-ffi --target aarch64-apple-ios` | Builds |
+| `make bindings-swift`, without a private build directory | Generates; `skippingUnreadable` arrives in `VaultStatus` with the default `false` |
+
+Not run: `make core-bench` (a listing without a collision is read once, as before, but nothing was
+measured), `make test-stores`, `make core-deny` (no dependency changed), `make vault-official`.
+
 ## Not done
 
 - **The CLI cannot reach the refusal end to end.** Each command is its own process and `sync run`
