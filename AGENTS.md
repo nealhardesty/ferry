@@ -17,8 +17,8 @@ Read these for more information as necessary:
 - `CONTRIBUTING.md` - Commit messages, the definition of done, how to add a target or a crate.
 
 Ferry is a sync-first file manager for iPhone, iPad and Android: one Rust core (`core/`) under a
-SwiftUI app (`apple/`) and a Compose app (`android/`). **Almost none of it is built yet.**
-ROADMAP §1 says exactly what exists.
+SwiftUI app (`apple/`) and a Compose app (`android/`). The core and the iPhone and iPad app are
+built; the Android app is not. ROADMAP §1 says exactly what exists.
 
 Note, the repository is public (SPEC decision D-11), so nothing secret ever goes in it.  Releasing
 directly to `master` is fine when requested.
