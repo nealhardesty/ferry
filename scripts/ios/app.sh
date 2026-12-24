@@ -89,9 +89,15 @@ test)
     # For a test of something that used to fail now and then.
     times=""
     if [ -n "${TIMES:-}" ]; then times="-test-iterations $TIMES"; fi
+    # A test that has not ended in thirty minutes is stopped and fails by
+    # name. Without this one hung test holds the whole run for ever: a tap
+    # on a key of the simulator's keyboard once never returned (SPEC §27).
+    # The longest tests, the audits of every screen, take a few minutes.
     # shellcheck disable=SC2086  # $only and $times are empty or whole words
     xcb -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
-        -resultBundlePath "$result" -parallel-testing-enabled NO $only $times test || {
+        -resultBundlePath "$result" -parallel-testing-enabled NO \
+        -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 \
+        -maximum-test-execution-time-allowance 1800 $only $times test || {
         "$ROOT/scripts/ios/test-failures.sh" "$result" || true
         die "tests failed. Open ${result#"$ROOT"/} in Xcode for the details."
     }

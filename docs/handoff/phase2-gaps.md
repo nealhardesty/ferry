@@ -200,3 +200,17 @@ ln -s <that folder> $B/PackageFrameworks
 The link is in a generated, ignored folder and is not part of the repository. `make clean`
 removes it. If the tests hang at their start on this Mac, this is the first thing to look at;
 a restart of the Mac probably clears it and was not tried.
+
+## 12. The final runs (2026-12-23, evening; the last ended 00:15 on the 24th)
+
+| What | Tree | Result |
+|---|---|---|
+| `make ios-release-check` | `46b3fa4` + the test helpers | Fit to archive. Executable 46,155 KB. Unsigned, device slice |
+| `make lint ios-lint ios-build ios-test`, first | `46b3fa4` | lint, ios-lint, ios-build passed. Tests: 287 passed, 2 failed, 1 skipped. Both failures were test helpers (a menu not scrolled; a switch not flipped once in a long run) |
+| the same, second | + first helper fix | 287 passed, 2 failed, 1 skipped: the helper fix itself scrolled visible items away |
+| the same, third | `ae8f143` | lint, ios-lint, ios-build passed. The tests hung on a key of the simulator's keyboard (SPEC §27) and were stopped by hand |
+| `make ios-test` | `d39ec8f` (v0.2.0) + the time limit in `app.sh` | **289 passed, 0 failed, 1 skipped** (249 unit, 41 interface; iPhone 18 Pro, iOS 27.3). The skip is the test that needs a server with a certificate of its own |
+
+So the four targets have each passed on the final tree, but never all four in one command:
+the one complete run of the gate as written is still owed. Every run after 16:00 had the
+`PackageFrameworks` link of §11 in place.
