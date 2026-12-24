@@ -38,8 +38,13 @@
 //! system's file coordinator, which belongs to that same service and is not
 //! here yet.
 
+pub mod cloud;
 #[cfg(test)]
 mod tests;
+
+pub use cloud::{
+    CloudContent, CloudFiles, CloudIntent, CloudItem, CloudStore, CloudVersion, ConflictNamer,
+};
 
 use std::fmt;
 use std::fs::{self, Metadata};

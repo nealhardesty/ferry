@@ -750,6 +750,148 @@ async fn spec_10_4_what_deletes_between_runs_is_refused_through_a_vault_that_ski
     }
 }
 
+// ---- SPEC §8.2: a folder iCloud Drive keeps --------------------------------------
+
+/// A hub in iCloud Drive whose files the system has taken off the device.
+/// To a listing that showed stand-ins as they are on disk, every one of
+/// them would be a file deleted and a small hidden file made: a mirror
+/// would empty the target. Promise P1 (SPEC §7): a file that is in the
+/// cloud is the file it is. An unchanged one is not downloaded, a changed
+/// one is brought down whole, and one the service cannot yet describe
+/// stops the pair without anything being removed.
+#[tokio::test]
+async fn spec_8_2_a_file_in_icloud_and_not_on_the_device_is_never_a_deletion_or_an_empty_file() {
+    use ferry_store::backend::device::{CloudStore, DeviceStore};
+    use ferry_store::testing::cloud::FakeCloud;
+    use ferry_store::{Bytes, Store, StoreExt, Timestamp};
+    use std::sync::Arc;
+
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror] {
+        let w = World::new(mode);
+        let dir = tempfile::tempdir().unwrap();
+        let cloud = FakeCloud::new();
+        let device = DeviceStore::new(dir.path())
+            .with_sync_writes(false)
+            .probed()
+            .await
+            .unwrap();
+        let hub: Arc<dyn Store> = Arc::new(CloudStore::new(device, Arc::new(cloud.clone())));
+        w.stores.add(w.hub_location, Arc::clone(&hub));
+        for (path, content) in [
+            ("a.txt", "alpha"),
+            ("dir/b.txt", "beta"),
+            ("c.txt", "gamma"),
+        ] {
+            hub.write_bytes(&p(path), Bytes::from(content))
+                .await
+                .unwrap();
+        }
+        w.first_run().await;
+        assert_eq!(user_files(w.target()).len(), 3, "{mode:?}");
+
+        // The system wants the space: everything goes to the cloud.
+        for path in ["a.txt", "dir/b.txt", "c.txt"] {
+            cloud.evict_now(&dir.path().join(path)).unwrap();
+        }
+        let before = user_files(w.target());
+        let report = w.run().await;
+        assert!(done(&report), "{mode:?}: {report:?}");
+        assert_eq!(report.pairs[0].summary.changes, 0, "{mode:?}: {report:?}");
+        assert_eq!(user_files(w.target()), before, "{mode:?}");
+        assert!(
+            trash_files(w.target()).is_empty(),
+            "nothing was taken for deleted"
+        );
+        assert!(
+            !w.target()
+                .files()
+                .keys()
+                .any(|path| path.contains(".icloud")),
+            "no stand-in was carried across"
+        );
+        assert!(
+            cloud.downloads().is_empty(),
+            "an unchanged file is not downloaded: {:?}",
+            cloud.downloads()
+        );
+
+        // Another device made a file. It is in the cloud only, and the
+        // run brings down that one file, whole.
+        cloud
+            .arrive(
+                &dir.path().join("dir/new.bin"),
+                &[9_u8; 4000],
+                Timestamp::now(),
+            )
+            .unwrap();
+        let report = w.run().await;
+        assert!(done(&report), "{mode:?}: {report:?}");
+        assert_eq!(
+            w.target().get(&p("dir/new.bin")).map(|bytes| bytes.len()),
+            Some(4000),
+            "{mode:?}: whole, not the stand-in and not empty"
+        );
+        assert_eq!(cloud.downloads(), [dir.path().join("dir/new.bin")]);
+
+        // The service has a stand-in it cannot yet describe. The pair
+        // does not run on a guess: nothing is removed anywhere.
+        cloud.set_known(&dir.path().join("c.txt"), false);
+        let report = w.run().await;
+        assert_ne!(
+            report.pairs[0].result,
+            RunResult::Done,
+            "{mode:?}: {report:?}"
+        );
+        assert_eq!(text(w.target(), "c.txt").as_deref(), Some("gamma"));
+        assert!(trash_files(w.target()).is_empty());
+        cloud.set_known(&dir.path().join("c.txt"), true);
+        assert!(done(&w.run().await), "{mode:?}");
+
+        // No network: what is not downloaded cannot be read, and the run
+        // waits for it. It is not skipped as missing.
+        cloud
+            .arrive(
+                &dir.path().join("later.bin"),
+                &[3_u8; 100],
+                Timestamp::now(),
+            )
+            .unwrap();
+        cloud.set_offline(true);
+        let report = w.run().await;
+        assert!(!done(&report), "{mode:?}: {report:?}");
+        assert_eq!(w.target().get(&p("later.bin")), None);
+        assert_eq!(text(w.target(), "a.txt").as_deref(), Some("alpha"));
+        cloud.set_offline(false);
+        assert!(done(&w.run().await), "{mode:?}");
+        assert_eq!(w.target().get(&p("later.bin")).map(|b| b.len()), Some(100));
+
+        if mode == SyncMode::TwoWay {
+            let downloads = cloud.downloads().len();
+            // An edit on the target replaces the hub's file though it is
+            // not on the device, without bringing the old one down; a
+            // delete on the target moves the hub's to its trash the same
+            // way.
+            put(w.target(), "a.txt", "alpha, edited on the target");
+            w.target().remove(&p("dir/b.txt"));
+            let report = w.run().await;
+            assert!(done(&report), "{report:?}");
+            assert_eq!(
+                &hub.read_all(&p("a.txt")).await.unwrap()[..],
+                b"alpha, edited on the target"
+            );
+            assert!(hub.try_stat(&p("dir/b.txt")).await.unwrap().is_none());
+            assert_eq!(w.trash(w.pair()).len(), 2, "both old copies are in trash");
+            assert_eq!(
+                cloud.downloads().len(),
+                downloads,
+                "{:?}",
+                cloud.downloads()
+            );
+        }
+        assert_eq!(cloud.open_accesses(), 0, "every access was closed");
+    }
+}
+
 /// A replace by a file operation moves the old file aside as
 /// `.<name>.ferry-old-<id>` and the new one into place. Cut off between
 /// the two, the backup is what is left, and it may be the only copy.
