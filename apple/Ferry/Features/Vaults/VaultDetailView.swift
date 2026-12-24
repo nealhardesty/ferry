@@ -43,7 +43,7 @@ struct VaultDetailView: View {
                         symbol: status.unlocked ? "lock.open.fill" : "lock.fill",
                         tint: status.unlocked ? .green : .gray, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(status.unlocked ? "Unlocked" : "Locked")
+                        Text(status.stateWords)
                             .font(.headline)
                         Text(stateLine(status))
                             .font(.subheadline)
@@ -53,6 +53,21 @@ struct VaultDetailView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("vault.detail.state")
+                if status.unlocked, status.skippingUnreadable {
+                    // Open in the mode that hides what cannot be read:
+                    // no sync runs through it (SPEC §10.4).
+                    Text(
+                        "Entries this vault cannot read are hidden, so syncs through it wait. Unlock it normally and they run."
+                    )
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    Button {
+                        showsUnlock = true
+                    } label: {
+                        Label("Unlock Normally…", systemImage: "lock.open")
+                    }
+                    .accessibilityIdentifier("vault.detail.unlock-normally")
+                }
                 if status.unlocked {
                     Button {
                         Task { await model.lock() }

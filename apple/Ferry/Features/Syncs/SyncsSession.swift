@@ -424,6 +424,13 @@ final class SyncsSession {
         return ids.lazy.compactMap { self.vault(inside: $0) }.first { !$0.unlocked }
     }
 
+    /// The first vault of a sync's that is unlocked to skip what it cannot
+    /// read. No sync runs through it until it is unlocked normally.
+    func skippingVault(of sync: SyncOverview) -> VaultStatus? {
+        let ids = [sync.sync.settings.hubLocationId] + sync.targets.map(\.locationId)
+        return ids.lazy.compactMap { self.vault(inside: $0) }.first { $0.unlocked && $0.skippingUnreadable }
+    }
+
     func status(of sync: SyncOverview) -> SyncStatus {
         if !sync.sync.settings.enabled { return .off }
         if sync.running || live[sync.sync.id] != nil { return .syncing }
@@ -549,7 +556,7 @@ final class SyncsSession {
         await refresh()
         for sync in syncs where sync.sync.settings.enabled && sync.sync.settings.triggers.contains(.onOpen) {
             guard case .waiting(let detail) = status(of: sync), SyncWaiting.code(in: detail) == "locked",
-                lockedVault(of: sync) == nil
+                lockedVault(of: sync) == nil, skippingVault(of: sync) == nil
             else { continue }
             let id = sync.sync.id
             Task { await self.run(id, trigger: .onOpen) }

@@ -214,3 +214,15 @@ a restart of the Mac probably clears it and was not tried.
 So the four targets have each passed on the final tree, but never all four in one command:
 the one complete run of the gate as written is still owed. Every run after 16:00 had the
 `PackageFrameworks` link of §11 in place.
+
+## 13. The engine rules, adopted (docs/handoff/engine-rules.md)
+
+- A sync waiting with `locked.skipping_unreadable:hub|target` says "Waiting for a vault to be
+  unlocked normally", with its own symbol and its own advice (`SyncWaiting.isSkipping`), and the
+  sync's screen offers "Unlock “name” Normally", which opens the ordinary unlock sheet.
+- A vault's row and screen say "Unlocked, skipping unreadable entries"
+  (`VaultStatus.stateWords`); the vault's screen explains that syncs wait and offers
+  "Unlock Normally…".
+- Tested by words only (`SyncsModelTests`). **No test drives a skipping vault**: the app itself
+  never unlocks that way (`LiveCore` always passes `skipUnreadable: false`), so the state can
+  only come from outside it, and neither button has been tapped against a real skipping vault.

@@ -366,6 +366,27 @@ struct PlanPreviewTests {
         #expect(SyncWaiting.code(in: "locked: Papers") == "locked")
         #expect(SyncWaiting.code(in: "not_on_wifi") == "not_on_wifi")
         #expect(SyncWaiting.code(in: nil).isEmpty)
+        // A vault unlocked to skip what it cannot read has words of its
+        // own, for either side, and is not said to be locked.
+        for detail in ["locked.skipping_unreadable:hub", "locked.skipping_unreadable:target"] {
+            #expect(SyncWaiting.isSkipping(detail))
+            #expect(String(localized: SyncWaiting.words(detail)) != String(localized: SyncWaiting.words("locked")))
+            #expect(String(localized: SyncWaiting.advice(detail)).contains("normally"))
+            #expect(SyncWaiting.symbol(detail) != SyncWaiting.symbol("locked"))
+        }
+        #expect(!SyncWaiting.isSkipping("locked:target"))
+        #expect(!SyncWaiting.isSkipping(nil))
+        let vault = VaultRecord(
+            id: 1, name: "Safe", storageLocationId: 2, locationId: 3, lockAfterSecs: nil, keepPassword: false,
+            unattended: false, createdMs: 0, updatedMs: 0)
+        func status(unlocked: Bool, skipping: Bool) -> VaultStatus {
+            VaultStatus(
+                vault: vault, unlocked: unlocked, cipher: nil, vaultUuid: nil, abilities: nil, idleSecs: nil,
+                lockAfterSecs: 600, unaudited: true, skippingUnreadable: skipping)
+        }
+        #expect(String(localized: status(unlocked: false, skipping: false).stateWords) == "Locked")
+        #expect(String(localized: status(unlocked: true, skipping: false).stateWords) == "Unlocked")
+        #expect(String(localized: status(unlocked: true, skipping: true).stateWords).contains("skipping"))
         #expect(SyncAction.copy.words(side: .target, names) == "Copy to Home Server")
     }
 }

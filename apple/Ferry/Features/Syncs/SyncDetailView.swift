@@ -196,6 +196,13 @@ struct SyncDetailView: View {
                 if let vault = syncs.lockedVault(of: sync), let setup {
                     Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
                         .accessibilityIdentifier("syncdetail.unlock")
+                } else if SyncWaiting.isSkipping(detail), let vault = syncs.skippingVault(of: sync), let setup {
+                    // An ordinary unlock ends the skipping: the core
+                    // replaces the vault's handle.
+                    Button("Unlock “\(vault.vault.name)” Normally") {
+                        setup.present(.unlock(vaultId: vault.vault.id))
+                    }
+                    .accessibilityIdentifier("syncdetail.unlock-normally")
                 }
             }
             if case .failed(let code) = status {

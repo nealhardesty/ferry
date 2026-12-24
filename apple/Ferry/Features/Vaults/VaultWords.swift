@@ -121,3 +121,11 @@ extension VaultDetection {
         }
     }
 }
+
+extension VaultStatus {
+    /// The vault's state in a word or two, for its row and its screen.
+    var stateWords: LocalizedStringResource {
+        if !unlocked { return "Locked" }
+        return skippingUnreadable ? "Unlocked, skipping unreadable entries" : "Unlocked"
+    }
+}

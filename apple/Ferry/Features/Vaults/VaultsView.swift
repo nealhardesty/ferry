@@ -132,7 +132,7 @@ struct VaultRow: View {
                 // one under the other, in full.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 4) {
-                        Text(status.unlocked ? "Unlocked" : "Locked")
+                        Text(status.stateWords)
                         if let storage {
                             Text(verbatim: "·")
                             Text(verbatim: storage.name)
@@ -140,7 +140,7 @@ struct VaultRow: View {
                     }
                     .lineLimit(1)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(status.unlocked ? "Unlocked" : "Locked")
+                        Text(status.stateWords)
                         if let storage {
                             Text(verbatim: storage.name)
                         }

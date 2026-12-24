@@ -107,8 +107,17 @@ enum SyncWaiting {
         return String(detail[..<end]).lowercased()
     }
 
+    /// A side is a vault unlocked to skip the entries it cannot read
+    /// (`locked.skipping_unreadable:hub` or `:target`). Such a vault shows
+    /// less than it holds, so nothing syncs through it: what is hidden
+    /// would be taken for deleted.
+    static func isSkipping(_ detail: String?) -> Bool {
+        detail?.lowercased().hasPrefix("locked.skipping_unreadable") ?? false
+    }
+
     static func words(_ detail: String?) -> LocalizedStringResource {
-        switch code(in: detail) {
+        if isSkipping(detail) { return "Waiting for a vault to be unlocked normally" }
+        return switch code(in: detail) {
         case "locked": "Waiting for a vault to be unlocked"
         case "offline": "Waiting for a network"
         case "not_on_wifi": "Waiting for Wi-Fi"
@@ -122,7 +131,8 @@ enum SyncWaiting {
     }
 
     static func symbol(_ detail: String?) -> String {
-        switch code(in: detail) {
+        if isSkipping(detail) { return "eye.slash" }
+        return switch code(in: detail) {
         case "locked": "lock"
         case "offline", "unreachable": "wifi.slash"
         case "not_on_wifi", "wrong_wifi": "wifi.exclamationmark"
@@ -134,7 +144,11 @@ enum SyncWaiting {
     }
 
     static func advice(_ detail: String?) -> LocalizedStringResource {
-        switch code(in: detail) {
+        if isSkipping(detail) {
+            return
+                "The vault is open in a mode that hides the entries it cannot read. Unlock it normally and the sync runs. Nothing was changed."
+        }
+        return switch code(in: detail) {
         case "locked": "Unlock the vault and it runs. Nothing is wrong."
         case "offline", "unreachable": "It runs when the other side can be reached. Nothing is wrong."
         default: "It runs when that changes, or when you start it by hand. Nothing is wrong."
