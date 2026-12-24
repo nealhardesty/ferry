@@ -13,7 +13,7 @@ use ferry_db::{
 use ferry_store::{Ability, CancelToken, Entry, EntryKind, RelPath, Store, StoreExt};
 
 use super::apply::{Applier, PairStores, delete_from_trash, hash_file};
-use super::{Engine, RunOptions};
+use super::{Engine, RunOptions, prepare};
 use crate::error::{Error, Result};
 use crate::filter::{Filter, is_internal_name};
 use crate::names::{conflict_name, date_stamp, join, split_parent};
@@ -298,6 +298,10 @@ impl Engine {
     ///
     /// # Errors
     ///
+    /// [`SKIPPING_UNREADABLE`](crate::SKIPPING_UNREADABLE), of kind
+    /// `Locked`, when a side is in a vault unlocked to skip what it cannot
+    /// read (SPEC §10.4): nothing is removed.
+    ///
     /// When a side cannot be reached. What was already removed stays
     /// removed and is no longer listed.
     pub async fn empty_trash(&self, sync: SyncId) -> Result<u64> {
@@ -307,6 +311,16 @@ impl Engine {
         let pairs = db.pairs(sync.id)?;
         let _held = self.hold(&hub_location, &pairs).await;
         let hub = self.inner.stores.open(&hub_location).await?;
+        // Refused before anything goes, on any side (SPEC §10.4). A side
+        // that cannot be opened fails below, where it always has.
+        const EMPTYING: &str = "emptying the trash";
+        prepare::refuse_skipping(&hub, Side::Hub, EMPTYING)?;
+        for pair in &pairs {
+            let target_location = db.location(pair.target_location_id)?;
+            if let Ok(target) = self.inner.stores.open(&target_location).await {
+                prepare::refuse_skipping(&target, Side::Target, EMPTYING)?;
+            }
+        }
         let mut removed = 0;
         for pair in &pairs {
             let target_location = db.location(pair.target_location_id)?;
@@ -371,6 +385,10 @@ impl Engine {
             hub: inner.stores.open(&hub_location).await?,
             target: inner.stores.open(&target_location).await?,
         };
+        // A name the vault left out would be taken for a file that is
+        // gone, and the choice carried out against it (SPEC §10.4).
+        prepare::refuse_skipping(&stores.hub, Side::Hub, "settling a conflict")?;
+        prepare::refuse_skipping(&stores.target, Side::Target, "settling a conflict")?;
         let case_sensitive =
             pair_case_sensitive(&stores.hub.abilities(), &stores.target.abilities());
         let root = RelPath::root();
@@ -594,6 +612,21 @@ impl Engine {
         let hub_path = RelPath::new(path)?;
         let _held = self.hold(&hub_location, &chosen).await;
         let hub = inner.stores.open(&hub_location).await;
+        if remove_copies {
+            // Refused before the exclusion is recorded: these deletions
+            // have no trash behind them (SPEC §10.4). Without removal
+            // nothing is deleted, and the exclusion is only a row.
+            const REMOVING: &str = "removing the copies of what is excluded";
+            if let Ok(hub) = &hub {
+                prepare::refuse_skipping(hub, Side::Hub, REMOVING)?;
+            }
+            for pair in &chosen {
+                let target_location = db.location(pair.target_location_id)?;
+                if let Ok(target) = inner.stores.open(&target_location).await {
+                    prepare::refuse_skipping(&target, Side::Target, REMOVING)?;
+                }
+            }
+        }
         let store_id = match &hub {
             Ok(hub) => hub
                 .try_stat(&hub_path)

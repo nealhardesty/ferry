@@ -863,6 +863,33 @@ impl Core {
         .await
     }
 
+    /// Whether a location is inside a vault that is unlocked, now, to skip
+    /// the entries it cannot read (SPEC §10.4): the question
+    /// [`VaultStatus::skipping_unreadable`] answers for a vault, asked of
+    /// a location (the vault's own, or a folder in it that a sync uses).
+    /// `false` for a location in no vault, and for a vault that is locked
+    /// or unlocked the ordinary way.
+    ///
+    /// While it is true: a folder of it may list fewer entries than it
+    /// holds, no sync runs through it, and settling a conflict, emptying
+    /// a sync's trash and removing the copies of what is left out are
+    /// refused for any sync with a side there (`Locked`, code
+    /// `sync.locked.skipping_unreadable`). Nothing is opened or unlocked
+    /// to answer.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`.
+    pub async fn location_skips_unreadable(&self, location_id: i64) -> Result<bool, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            shared.db.location(LocationId(location_id))?;
+            Ok(shared.skips_unreadable(location_id))
+        })
+        .await
+    }
+
     /// Unlocks a vault (SPEC §10.3). With no password, the one kept in the
     /// secret store is used; the app asks for biometrics before calling
     /// that way (SPEC §10.5). Announced as [`Event::VaultUnlocked`].

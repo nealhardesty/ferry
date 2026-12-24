@@ -387,6 +387,20 @@ pub struct SyncOverview {
     /// is owed, and starts at the next `run_due`.
     #[uniffi(default = None)]
     pub next_run_ms: Option<i64>,
+    /// One of its sides is inside a vault that is unlocked to skip the
+    /// entries it cannot read (SPEC §10.4), now. While this is true no
+    /// run of it goes through that side, and three things the user could
+    /// ask for are refused with `Locked`, code
+    /// `sync.locked.skipping_unreadable`: settling a conflict
+    /// ([`Core::resolve_conflict`]), emptying its trash
+    /// ([`Core::empty_sync_trash`], and [`Core::remove_sync`] with
+    /// `empty_trash`), and leaving something out while removing its
+    /// copies ([`Core::exclude`] with `remove_copies`). An app disables
+    /// those controls and says why. It ends when the vault is unlocked
+    /// the ordinary way; `VaultUnlocked` and `VaultLocked` are the
+    /// moments to ask again.
+    #[uniffi(default = false)]
+    pub skipping_unreadable: bool,
 }
 
 /// Another sync whose folder is nested with one of this sync's
@@ -466,6 +480,8 @@ impl From<ferry_engine::Error> for FerryError {
             Engine::Invalid { code, message } => {
                 let kind = match code {
                     "overlap" | "conflict_resolved" | "not_stopped" => ErrorKind::Conflict,
+                    // `sync.locked.skipping_unreadable` (SPEC §10.4).
+                    code if code.starts_with("locked") => ErrorKind::Locked,
                     _ => ErrorKind::Unsupported,
                 };
                 Self::new(kind, &format!("sync.{code}")).with_message(message)
@@ -555,7 +571,12 @@ impl Shared {
         let next_run_ms = self.next_run_of(&overview.sync);
         let targets: Vec<SyncTarget> = overview.pairs.into_iter().map(Into::into).collect();
         let sync = overview.sync;
+        let skipping_unreadable = self.skips_unreadable(sync.spec.hub_location_id.0)
+            || targets
+                .iter()
+                .any(|target| self.skips_unreadable(target.location_id));
         Ok(SyncOverview {
+            skipping_unreadable,
             sync: SyncRecord {
                 id: sync.id.0,
                 settings: draft_of(
@@ -574,6 +595,18 @@ impl Shared {
             running,
             next_run_ms,
         })
+    }
+
+    /// Whether a location is inside a vault that is unlocked, now, to
+    /// skip the entries it cannot read (SPEC §10.4). From what is in
+    /// memory: no store is opened and nothing is unlocked to answer.
+    pub(crate) fn skips_unreadable(&self, location_id: i64) -> bool {
+        self.db
+            .location(LocationId(location_id))
+            .ok()
+            .and_then(|location| location.vault_id)
+            .and_then(|vault| self.registry.vault(vault.0))
+            .is_some_and(|handle| !handle.is_locked() && handle.skips_unreadable())
     }
 
     pub(crate) fn overview_of(&self, sync_id: i64) -> Result<SyncOverview, FerryError> {
@@ -789,7 +822,11 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// `NotFound`; a store's error when the trash cannot be reached.
+    /// `NotFound`; a store's error when the trash cannot be reached;
+    /// with `empty_trash`, `Locked`, code
+    /// `sync.locked.skipping_unreadable`, when a side is in a vault
+    /// unlocked to skip what it cannot read (SPEC §10.4): the sync and
+    /// its trash are as they were. Without `empty_trash` it is removed.
     pub async fn remove_sync(&self, sync_id: i64, empty_trash: bool) -> Result<(), FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {

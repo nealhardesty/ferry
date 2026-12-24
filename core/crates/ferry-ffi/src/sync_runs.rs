@@ -949,6 +949,13 @@ pub struct ConflictRecord {
     pub raised_ms: i64,
     /// When it was settled.
     pub resolved_ms: Option<i64>,
+    /// It cannot be settled now: one of its two sides is inside a vault
+    /// unlocked to skip the entries it cannot read (SPEC §10.4), and
+    /// [`Core::resolve_conflict`] would answer `Locked`, code
+    /// `sync.locked.skipping_unreadable`. Always `false` for one that is
+    /// already settled.
+    #[uniffi(default = false)]
+    pub skipping_unreadable: bool,
 }
 
 /// A page of conflicts.
@@ -2076,7 +2083,12 @@ impl Core {
     ///
     /// `Conflict`, code `sync.conflict_resolved`, when it is not open;
     /// `Unsupported`, code `sync.conflict_needs_keep_both`, when a folder
-    /// is involved and the choice was not to keep both.
+    /// is involved and the choice was not to keep both; `Locked`, code
+    /// `sync.locked.skipping_unreadable`, when either side is in a vault
+    /// unlocked to skip what it cannot read (SPEC §10.4): a file the
+    /// vault left out would be taken for one that is gone. Nothing is
+    /// changed and the conflict stays open
+    /// ([`ConflictRecord::skipping_unreadable`] says so beforehand).
     pub async fn resolve_conflict(
         &self,
         conflict_id: i64,
@@ -2204,7 +2216,12 @@ impl Core {
     /// # Errors
     ///
     /// A store's error when a side cannot be reached. What was already
-    /// removed stays removed.
+    /// removed stays removed. `Locked`, code
+    /// `sync.locked.skipping_unreadable`, when a side of the sync is in a
+    /// vault unlocked to skip what it cannot read (SPEC §10.4): nothing
+    /// is removed, on any side
+    /// ([`SyncOverview::skipping_unreadable`](crate::SyncOverview) says
+    /// so beforehand).
     pub async fn empty_sync_trash(&self, sync_id: i64) -> Result<u64, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move { Ok(shared.engine()?.empty_trash(SyncId(sync_id)).await?) }).await
@@ -2237,7 +2254,11 @@ impl Core {
     ///
     /// # Errors
     ///
-    /// `NotFound`; a store's own.
+    /// `NotFound`; a store's own. With `remove_copies`, `Locked`, code
+    /// `sync.locked.skipping_unreadable`, when the hub or a target it
+    /// would remove from is in a vault unlocked to skip what it cannot
+    /// read (SPEC §10.4): nothing is left out and nothing removed.
+    /// Without `remove_copies` nothing is deleted, and it is allowed.
     pub async fn exclude(
         &self,
         sync_id: i64,
@@ -2372,7 +2393,11 @@ impl Shared {
             size: state.size,
             modified_ms: state.modified,
         };
+        let open = conflict.state == ferry_db::ConflictState::Open;
         Ok(ConflictRecord {
+            skipping_unreadable: open
+                && (self.skips_unreadable(sync.spec.hub_location_id.0)
+                    || self.skips_unreadable(pair.target_location_id.0)),
             id: conflict.id.0,
             pair_id: conflict.pair_id.0,
             sync_id: conflict.sync_id.0,

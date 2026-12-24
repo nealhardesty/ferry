@@ -476,6 +476,160 @@ fn no_sync_runs_through_a_vault_unlocked_to_skip_unreadable_entries() {
     .unwrap();
 }
 
+/// SPEC §10.4, the rest of it. What a person can ask of a sync between
+/// runs deletes on the strength of a listing as a run does: settling a
+/// conflict, emptying the trash, leaving a folder out and removing its
+/// copies. Through a vault unlocked to skip what it cannot read each is
+/// refused with one code, nothing is changed, and the records say so
+/// beforehand so that an app can disable the controls.
+#[test]
+fn what_deletes_between_runs_is_refused_through_a_vault_unlocked_to_skip() {
+    let (core, dir) = started();
+    let plain = dir.path().join("plain");
+    write(&plain, "doc.txt", b"original");
+    write(&plain, "gone.txt", b"to be trashed");
+    write(&plain, "big/one.bin", b"one");
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "Plain", &plain).await;
+        let other = folder(&core, "Other", &dir.path().join("other")).await;
+        let storage = folder(&core, "Enc", &dir.path().join("enc")).await;
+        let vault = core
+            .create_vault_with_cost(
+                VaultCreateRequest {
+                    location_id: storage,
+                    name: "V".into(),
+                    password: "pw".into(),
+                    cipher: VaultCipher::AesGcm,
+                    keep_password: false,
+                    unattended: false,
+                    lock_after_secs: None,
+                },
+                16,
+            )
+            .await?;
+        let (id, inside) = (vault.vault.id, vault.vault.location_id.unwrap());
+        let made = core
+            .add_sync(new_sync_draft(
+                "ToVault".into(),
+                hub,
+                vec![inside],
+                SyncMode::TwoWay,
+            ))
+            .await?;
+        let sync = made.sync.sync.id;
+        let pair = made.sync.targets[0].pair_id;
+        // A sync that has nothing to do with the vault, to stay untouched.
+        let apart = core
+            .add_sync(new_sync_draft(
+                "Apart".into(),
+                other,
+                vec![folder(&core, "Third", &dir.path().join("third")).await],
+                SyncMode::TwoWay,
+            ))
+            .await?
+            .sync
+            .sync
+            .id;
+        let done = run(&core, sync).await;
+        assert_eq!(done.run.result, Some(RunResult::Done), "{done:?}");
+        // Something in the trash, and a conflict in the inbox.
+        std::fs::remove_file(plain.join("gone.txt")).unwrap();
+        write(&plain, "doc.txt", b"");
+        let outcome = run(&core, sync).await;
+        assert_eq!(outcome.pairs[0].open_conflicts, 1, "{outcome:?}");
+        assert_eq!(core.sync_trash_summary(sync).await?.entries, 1);
+        let conflict = core.conflicts(Some(sync), true, None, 10).await?.conflicts[0].clone();
+        assert!(!conflict.skipping_unreadable);
+        assert!(!core.sync(sync).await?.skipping_unreadable);
+        assert!(!core.location_skips_unreadable(inside).await?);
+
+        // Unlocked to skip what it cannot read. Nothing in it is
+        // unreadable: it is the way it is open that matters.
+        let status = core.unlock_vault(id, Some("pw".into()), true).await?;
+        assert!(status.skipping_unreadable);
+        // Said beforehand, wherever an app would look.
+        assert!(core.location_skips_unreadable(inside).await?);
+        assert!(!core.location_skips_unreadable(hub).await?);
+        assert!(!core.location_skips_unreadable(storage).await?);
+        assert!(core.sync(sync).await?.skipping_unreadable);
+        let listed = core.syncs().await?;
+        for overview in &listed {
+            assert_eq!(overview.skipping_unreadable, overview.sync.id == sync);
+        }
+        assert!(core.conflict(conflict.id).await?.skipping_unreadable);
+        assert!(core.conflicts(None, true, None, 10).await?.conflicts[0].skipping_unreadable);
+
+        let before = encrypted_files(&dir.path().join("enc"));
+        let refused = |error: FerryError| {
+            let detail = error.detail();
+            assert_eq!(error.kind(), ErrorKind::Locked, "{detail:?}");
+            assert_eq!(detail.code, "sync.locked.skipping_unreadable");
+            assert!(
+                crate::error_words(detail.code.clone())
+                    .is_some_and(|words| words.contains("vault")),
+                "the refusal has words"
+            );
+        };
+        for choice in [
+            ConflictChoice::KeepHub,
+            ConflictChoice::KeepTarget,
+            ConflictChoice::KeepBoth,
+        ] {
+            refused(
+                core.resolve_conflict(conflict.id, choice)
+                    .await
+                    .unwrap_err(),
+            );
+        }
+        refused(core.empty_sync_trash(sync).await.unwrap_err());
+        refused(core.remove_sync(sync, true).await.unwrap_err());
+        for target in [Some(pair), None] {
+            refused(
+                core.exclude(sync, target, "big".into(), true, true)
+                    .await
+                    .unwrap_err(),
+            );
+        }
+        // Nothing moved: not a file, not a row.
+        assert_eq!(encrypted_files(&dir.path().join("enc")), before);
+        assert_eq!(std::fs::read(plain.join("doc.txt")).unwrap(), b"");
+        assert!(plain.join("big/one.bin").exists());
+        assert!(core.conflict(conflict.id).await?.open);
+        assert_eq!(core.sync_trash_summary(sync).await?.entries, 1);
+        assert!(core.exclusions(sync).await?.is_empty());
+        assert!(core.sync(sync).await.is_ok());
+        // A sync with no side in the vault is not held up by it.
+        assert_eq!(core.empty_sync_trash(apart).await?, 0);
+
+        // Locked, nothing is "skipping": it is simply locked.
+        core.lock_vault(id)?;
+        assert!(!core.location_skips_unreadable(inside).await?);
+        assert!(!core.sync(sync).await?.skipping_unreadable);
+        assert_eq!(
+            core.empty_sync_trash(sync).await.unwrap_err().kind(),
+            ErrorKind::Locked
+        );
+
+        // Unlocked the ordinary way, each of them goes ahead.
+        core.unlock_vault(id, Some("pw".into()), false).await?;
+        assert!(!core.sync(sync).await?.skipping_unreadable);
+        assert!(!core.conflict(conflict.id).await?.skipping_unreadable);
+        assert!(
+            core.resolve_conflict(conflict.id, ConflictChoice::KeepTarget)
+                .await?
+        );
+        assert_eq!(std::fs::read(plain.join("doc.txt")).unwrap(), b"original");
+        assert!(core.empty_sync_trash(sync).await? >= 1);
+        let outcome = core
+            .exclude(sync, Some(pair), "big".into(), true, true)
+            .await?;
+        assert_eq!(outcome.removed, 1, "{outcome:?}");
+        core.remove_sync(sync, true).await?;
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
 #[test]
 fn a_mirror_that_would_delete_too_much_stops_and_an_excluded_folder_shows_as_a_placeholder() {
     let (core, dir) = started();

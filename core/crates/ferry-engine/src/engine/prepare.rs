@@ -93,6 +93,29 @@ pub(crate) fn skipping_unreadable(store: &Arc<dyn Store>, side: Side) -> Option<
         .then(|| format!("{SKIPPING_UNREADABLE}:{side}"))
 }
 
+/// Refuses a call that would delete on the strength of a listing when
+/// `store` would leave entries out of its own (SPEC §10.4): settling a
+/// conflict, emptying a sync's trash, removing the copies of something
+/// that is excluded. A run waits for such a vault; a call that the user
+/// made cannot wait, so it is refused, with the same code a waiting pair
+/// has in its detail, and nothing is changed.
+///
+/// # Errors
+///
+/// [`SKIPPING_UNREADABLE`], of kind `Locked`.
+pub(crate) fn refuse_skipping(store: &Arc<dyn Store>, side: Side, what: &str) -> Result<()> {
+    if store.abilities().partial_listings {
+        return Err(Error::invalid(
+            SKIPPING_UNREADABLE,
+            format!(
+                "the {side} is in a vault that was unlocked to skip what it cannot read, \
+                 and {what} needs everything in it: unlock the vault the ordinary way"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Ends the pair the way a store's failure says to.
 fn ended(pair: &SyncPair, side: Side, error: &ferry_store::Error) -> PairSetup {
     let (result, code) = unopened(error);

@@ -46,6 +46,9 @@ impl Error {
     pub fn kind(&self) -> ErrorKind {
         match self {
             Self::Store(error) => error.kind(),
+            // `locked.skipping_unreadable`: a side is in a vault that is
+            // not open in a way the call can use (SPEC §10.4).
+            Self::Invalid { code, .. } if code.starts_with("locked") => ErrorKind::Locked,
             Self::Invalid { .. } => ErrorKind::Unsupported,
             Self::Db(ferry_db::Error::NotFound { .. }) => ErrorKind::NotFound,
             Self::Db(_) | Self::Task(_) => ErrorKind::Internal,
