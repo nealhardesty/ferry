@@ -4,7 +4,7 @@ How Ferry is built, and why it is built that way.
 
 [SPEC.md](SPEC.md) says what Ferry does; this document says how the code is arranged to do it. [ROADMAP.md](ROADMAP.md) says which phase builds each part. Section numbers here are stable and are cited from code as `ARCHITECTURE §6`; `make docs-lint` checks every citation. The marks `⚠ V-nn` and `D-nn` mean what they mean in SPEC.md: an open question in ROADMAP §3, and a settled decision in SPEC §4.
 
-**Status.** The repository holds the workspace skeleton, the build and the documents. Every crate named below exists and compiles; none has behaviour yet.
+**Status**, 2026-12-24. Phases 1 and 2 are built: every crate named below but `ferry-git` has its behaviour and its tests, and the iPhone and iPad app is built over the core. `ferry-git`, the HTTPS and WebDAV server in `ferry-serve`, background work on iOS and the whole Android app are not built; where a section describes one of them, it describes the design. ROADMAP §1 says exactly what exists.
 
 ## Contents
 
@@ -280,7 +280,7 @@ This table is why S3 and WebDAV, which cannot set times, still sync correctly: e
 | `RangeReads` | `read` honours a byte range without fetching the whole file |
 | `Usage` | `usage` reports numbers |
 
-**One thing a store says of itself is not an ability: `Abilities.partial_listings`.** It is a field beside the flags, not an `Ability`, and it is true when this store's listings may leave out entries that are there. One store sets it today: a vault unlocked to skip the entries it cannot read (SPEC §10.4), and with it a folder of that vault used as a side (SPEC §6.21).
+**`Abilities.partial_listings` is a field beside the flags, and not an ability.** It is true when this store's listings may leave out entries that are there. One store sets it today: a vault unlocked to skip the entries it cannot read (SPEC §10.4), and with it a folder of that vault used as a side (SPEC §6.21).
 
 | | An ability | `partial_listings` |
 |---|---|---|
@@ -288,7 +288,7 @@ This table is why S3 and WebDAV, which cannot set times, still sync correctly: e
 | Declared by | The backend, then corrected by the probe | Nobody: `Abilities::all()` and `Abilities::none()` leave it off, and `with_partial_listings` sets it |
 | Kept with the location | Yes | No. It ends when the vault is locked or unlocked the ordinary way |
 | Through a layer or a vault | The two sets are intersected: what both have | Kept if either has it (`intersect`), so no wrapper can lose it |
-| The engine's use | Chooses a method | Refuses to run: the pair ends *waiting* with `locked.skipping_unreadable:hub` or `:target`, before anything is read, cleared or planned (SPEC §6.20 rule 24, §16.3) |
+| The engine's use | Chooses a method | Refuses to run: the pair ends *waiting* with `locked.skipping_unreadable:hub` or `:target`, before anything is read, cleared or planned (SPEC §6.20 rule 24, SPEC §16.3) |
 
 It rides with the abilities because that is what every layer already passes on and what the engine already asks of each side when it opens it. An entry left out of a listing looks deleted, and the planner cannot tell the difference; the store can, so the store says so. At the boundary (§9.7) the same fact of the vault is `VaultStatus.skipping_unreadable`.
 

@@ -1,6 +1,6 @@
 # apple/
 
-The iPhone and iPad app, in SwiftUI, over the Rust core. Today it is the shell the features of phase 2 are built into (ROADMAP §2): it starts the core, follows its events, and shows the three places of SPEC §16.1, Settings, Diagnostics and About.
+The iPhone and iPad app, in SwiftUI, over the Rust core. It holds the features of phase 2 (ROADMAP §2): setup, Browse, the viewers and the editor, Transfers, vaults, Syncs with conflicts and trash, Settings and the handbook. Nothing in it runs while the app is closed; that is phase 3.
 
 ```sh
 make ios-run          # builds the core and the app, boots a simulator, launches
@@ -8,6 +8,7 @@ make ios-test         # unit tests and every interface test (SHOTS=<folder> keep
 make ios-audit        # only the accessibility audit of the main screens
 make ios-lint         # formatting, strings, and nothing that names a developer account
 make ios-release-check  # the Release build, unsigned, and what a release must hold (SPEC §19.8)
+make ios-status       # the builds App Store Connect holds (needs the API key; see Signing and release)
 open apple/Ferry.xcodeproj   # after any of the above; it is generated
 ```
 
@@ -47,9 +48,14 @@ Ferry/
               PreviewCore (the stand-in), EventHub (the one event subscription, fanned out),
               FerryError+Words (errors in words)
   Services/   What the app provides to the core (ARCHITECTURE §9.3):
-              KeychainSecretStore, EnvironmentMonitor
-  Features/   One folder per place or flow: Root, Browse, Syncs, Recents, Settings
-  Shared/     Views used by more than one feature
+              KeychainSecretStore, EnvironmentMonitor, the thumbnail maker,
+              ICloud/ (Ferry's iCloud folder), Setup/ (picked folders, Face ID,
+              server discovery, the web sign-in sheet)
+  Features/   One folder per place or flow: Root, Welcome, Browse, Search,
+              Viewers, Editor, Player, Transfers, Recents, Connections,
+              Locations, Vaults, Syncs, Conflicts, SyncTrash, AppLock,
+              Settings, Diagnostics, Handbook
+  Shared/     Views and words used by more than one feature
   Resources/  Info.plist, entitlements, the privacy manifest, the asset
               catalogue and the string catalogue
 ```
@@ -94,3 +100,5 @@ The declarations each target must carry are SPEC §19.2; `Ferry/Resources/Info.p
 A simulator build needs no team and no account. To run on your own iPhone, copy `Config/Signing.xcconfig.example` to `Config/Signing.xcconfig` and put your team ID in it; the file is ignored by git and `make ios-lint` refuses a team ID anywhere else.
 
 A TestFlight build is `make ios-release`: archive, export, upload (ARCHITECTURE §12.2). Signing is Xcode's automatic signing, authorised by an App Store Connect API key, the same on a laptop and in CI. `scripts/ios/release.sh` lists what it needs at its top and names exactly what is missing when it stops. `UNSIGNED=1 make ios-archive` proves the release build with no credentials at all, and `make ios-validate` asks App Store Connect whether it would accept the package without uploading it.
+
+After an upload, `make ios-status` lists the ten newest builds App Store Connect holds: version, build number, when it was uploaded, and how far Apple has processed it, with `expired` beside one that has run out its 90 days. It needs the same API key and prints nothing of it. The handbook's pages are in `Ferry/Features/Handbook/Pages/`; `docs/README.md` lists them.

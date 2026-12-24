@@ -8,7 +8,8 @@
 
 - **It is a full square with no rounded corners.** iOS and Android each apply their own mask. The porthole stops short of the edges so no mask cuts into the brass.
 - **`make icon`** renders PNGs into `dist/icon/` at the sizes the platforms ask for. It needs `rsvg-convert` (`brew install librsvg`).
-- The asset catalogue in the iOS project (phase 2) and the adaptive icon in the Android project (phase 4) are built from those renders. Neither exists yet.
+- **`make ios-assets`** renders the app icon and the launch mark from the same file into the iOS project's asset catalogue. The rendered PNGs are ignored by git.
+- The adaptive icon in the Android project (phase 4) will be built from it too. It does not exist yet.
 
 | Colour | Value | Used for |
 |---|---|---|

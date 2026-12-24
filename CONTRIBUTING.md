@@ -64,9 +64,10 @@ A change that removes or alters something in the public surface (SPEC §24.3) ca
 | A script | One file in `scripts/`, sourcing `scripts/lib.sh`, written for bash 3.2, called by a target |
 | A dependency | Add it to `[workspace.dependencies]` in `core/Cargo.toml`, inherit it in the crate, run `make core-deny core-audit`. A licence that is not already allowed needs a line in `deny.toml` with the reason |
 | A crate | Add it under `core/crates/`, add its row to ARCHITECTURE §4 **and** to `core/tests/tests/architecture.rs`. This is a design change |
-| A command-line subcommand | `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in the table in `main.rs`. Commands and flags are public surface |
+| A command-line subcommand | `core/crates/ferry-cli/src/cmd/<name>.rs`, named in `cmd/mod.rs` and registered in the table in `main.rs`. Commands and flags are public surface: add the command to SPEC §24.6 |
 | A storage backend | Implement the interface in `ferry-store`, declare its abilities honestly, and pass the conformance suite the simulated store defines (ARCHITECTURE §7.7) |
 | A viewer | One unit and one line in the platform's viewer registry (SPEC §22.1) |
+| A handbook page | A Markdown file `handbook-<id>.md` in `apple/Ferry/Features/Handbook/Pages/`: a `# Title`, one sentence in italics, then the page. A new page also needs its case in `HandbookTopic` and the count in `SetupHandbookTests`. Describe only what is built; mark the rest "Arrives in a later build" (SPEC §22.5) |
 | A setting | Add it to SPEC §18 with its default, store it in the core's database, include it in the configuration export |
 | A tool version | Change `scripts/toolchain.env` (or `rust-toolchain.toml`), then ARCHITECTURE §11.1 |
 
@@ -86,3 +87,14 @@ make release        # checks everything, tags, pushes the tag
 ```
 
 CI builds, signs and publishes from the tag. Nothing is released from a laptop. `DRY_RUN=1 make release` runs every check and stops before tagging. ARCHITECTURE §12 has the pipeline.
+
+A TestFlight test build is not a release, and has its own targets (ARCHITECTURE §12.2):
+
+```sh
+make ios-release-check   # the release build, unsigned, checked for what TestFlight requires (SPEC §19.8)
+make ios-validate        # asks App Store Connect whether it would accept the package; uploads nothing
+make ios-release         # ios-archive, ios-export, ios-upload
+make ios-status          # the builds App Store Connect holds, newest first, and how far Apple has processed each
+```
+
+The last three need an App Store Connect API key. `scripts/ios/release.sh` lists, at its top, what it reads and from where (the environment, or a file outside the repository), and each target stops with the name of what it lacks. The key, its IDs and the team ID never go in the repository. A build number is the commit count and may never repeat, so commit before archiving. Apple processes an upload before testers can install it, and `make ios-status` shows how far it has got.

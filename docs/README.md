@@ -15,13 +15,33 @@ This folder holds what sits beside them.
 
 | Guide | For | State |
 |---|---|---|
-| [Your own Google client ID](guides/google-client-id.md) | Signing in to Google Drive (SPEC §8.5) | Drafted from documentation; not yet walked through with Ferry (V-03) |
+| [Your own Google client ID](guides/google-client-id.md) | Signing in to Google Drive (SPEC §8.5) | Corrected against Google's documentation and a first pass through the console. The sign-in screens exist in the app; no sign-in has been completed with Ferry on a phone (V-03) |
 | Nightly sync with a Shortcuts automation | Dependable scheduled sync on iPhone (SPEC §21.1) | Phase 3 |
 | Installing Ferry's certificate authority | Web shares without a browser warning (SPEC §12.6) | Phase 6 |
 
 ## The handbook
 
-Ferry carries its own handbook: short pages bundled with the app and published here, from one source (SPEC §22.5). It starts in phase 2. The pages will live in `docs/handbook/`.
+Ferry carries its own handbook: short pages bundled with the app, shown under Settings, searchable and readable offline (SPEC §22.5).
+
+The pages are Markdown, one file each, in [`apple/Ferry/Features/Handbook/Pages/`](../apple/Ferry/Features/Handbook/Pages/). That folder is the one source: the app's build copies it into the bundle, and it reads well enough on GitHub to serve as the published copy. Nothing is generated into `docs/`, and there is no `docs/handbook/`.
+
+| Page | File | State |
+|---|---|---|
+| Connections and locations | `handbook-connections.md` | Describes this build |
+| How a sync works | `handbook-sync.md` | Describes this build; says what waits for background sync |
+| What the marks mean | `handbook-marks.md` | Describes this build |
+| Leaving things out | `handbook-leaving-out.md` | Describes this build |
+| Nightly sync on iPhone | `handbook-nightly.md` | A later build: describes how it will work |
+| Conflicts and trash | `handbook-conflicts.md` | Describes this build |
+| Vaults | `handbook-vaults.md` | Describes this build |
+| iCloud Drive | `handbook-icloud.md` | Part built, and says which part |
+| Sharing on your network | `handbook-sharing.md` | A later build |
+| Git | `handbook-git.md` | A later build |
+| Moving to another phone | `handbook-moving.md` | A later build |
+| App lock and privacy | `handbook-app-lock.md` | Describes this build; the PIN is later |
+| When something goes wrong | `handbook-troubles.md` | Describes this build |
+
+A page describes only what is built. What is not carries a note that begins "Arrives in a later build". The order of the list, and which screens link to which page, are in `HandbookTopic` (`apple/Ferry/Features/Handbook/HandbookPage.swift`); CONTRIBUTING.md says how to add a page.
 
 ## Design
 
@@ -31,6 +51,29 @@ Ferry carries its own handbook: short pages bundled with the app and published h
 
 [`handoff/`](handoff/) holds a short note from whoever last worked on each area: what exists, how to run and test it, what is unfinished, what surprised them. AGENTS.md describes the form.
 
+A note is true of the day it was written, which it gives. Later notes say where they overtook an earlier one.
+
 | Note | Covers |
 |---|---|
 | [scaffolding.md](handoff/scaffolding.md) | The build, the workspace skeleton and the documents |
+| [store.md](handoff/store.md) | `ferry-store`: the storage interface, the layers, the simulated store, device folders |
+| [smb.md](handoff/smb.md) | The SMB backend, and the checklist for a real NAS |
+| [s3-webdav.md](handoff/s3-webdav.md) | The S3 and WebDAV backends |
+| [drive.md](handoff/drive.md) | The Google Drive backend and its fake |
+| [db.md](handoff/db.md) | `ferry-db`: the schema and its migrations |
+| [vault.md](handoff/vault.md) | `ferry-vault`: reading, writing and creating Cryptomator vaults |
+| [engine.md](handoff/engine.md) | `ferry-engine`: the planner, applying a plan, the scenario tests |
+| [engine-fix.md](handoff/engine-fix.md) | Five faults in the core fixed at their cause; damaged files |
+| [engine-rules.md](handoff/engine-rules.md) | Name collisions, and no sync through a vault that skips unreadable entries |
+| [ops.md](handoff/ops.md) | `ferry-ops`: the transfer queue, Browse support, archives, search |
+| [serve.md](handoff/serve.md) | `ferry-serve`: the loopback player |
+| [api.md](handoff/api.md) | `ferry-ffi` and `ferry-cli`: the core's one API and the `ferry` command |
+| [core-gaps.md](handoff/core-gaps.md) | What the iOS screens asked of the boundary, added |
+| [core-fix.md](handoff/core-fix.md) | Six faults the iOS integration pass found in the core |
+| [ios-foundation.md](handoff/ios-foundation.md) | The Xcode project, the bindings, the `ios-*` targets up to a signed package |
+| [ios-setup.md](handoff/ios-setup.md) | Connections, locations, vaults, Settings, the app lock, Welcome, the handbook's screens |
+| [ios-browse.md](handoff/ios-browse.md) | Browse, Transfers, the viewers, the editor, the player |
+| [ios-syncs.md](handoff/ios-syncs.md), [ios-syncs-adopt.md](handoff/ios-syncs-adopt.md) | The sync screens, and their move to the core's newer calls |
+| [ios-integration.md](handoff/ios-integration.md) | The app as one thing, walked as a first-time user |
+| [phase2-gaps.md](handoff/phase2-gaps.md) | What closed phase 2 in the app, iCloud Drive as far as it goes, and the final test runs |
+| [docs-upkeep.md](handoff/docs-upkeep.md) | The documents brought back in step with the code on 2026-12-24, and what is still out of step |

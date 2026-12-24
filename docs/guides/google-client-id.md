@@ -2,7 +2,7 @@
 
 Ferry signs in to Google Drive with a client ID that **you** create and own (SPEC decision D-10). It takes about ten minutes, once.
 
-> **State of this guide.** Corrected on 2026-12-22 against Google's documentation and the owner's first pass through the console. The storage code behind it exists and is tested without Google (ARCHITECTURE §7.5). **No sign-in has yet been completed with Ferry on a phone**, so the parts only a device can settle are still open (V-03 in ROADMAP §3), and Google renames its screens often. Where this guide and the console disagree, the console is right; please open an issue.
+> **State of this guide.** Corrected on 2026-12-22 against Google's documentation and the owner's first pass through the console; step 6 was brought in step with the app's screens on 2026-12-24. The storage code behind it exists and is tested without Google (ARCHITECTURE §7.5), and the app's sign-in screens exist. **No sign-in has yet been completed with Ferry on a phone**, so the parts only a device can settle are still open (V-03 in ROADMAP §3), and Google renames its screens often. Where this guide and the console disagree, the console is right; please open an issue.
 
 ## Why Ferry asks you to do this
 
@@ -78,10 +78,13 @@ Left in testing, your sign-in expires every 7 days. Published and unverified, it
 
 ### 6. Give it to Ferry
 
-1. In Ferry, open **Settings**, then **Accounts**, then **Google client ID**, and paste it.
-2. Add a Google Drive connection. A browser sheet opens.
+1. In Ferry, choose **Add Location**, then **Google Drive**, and paste the client ID into the **Client ID** field. Ferry refuses anything that does not end in `.apps.googleusercontent.com`.
+2. Tap **Sign In to Google**. A browser sheet opens with Google's own page.
 3. Google shows **"Google hasn't verified this app"** (not in Personal mode). Choose **Advanced**, then continue to the app. This warning is about the client you just made.
 4. Approve access to Drive. If the page shows a tick box beside the Drive permission, **tick it**: Google lets you continue without it, and Ferry then has a sign-in that can do nothing and will say so.
+5. Back in Ferry the account is listed as signed in. Choose **Add Its Drive as a Location** if Ferry has not already done so.
+
+The same screen lists signed-in accounts afterwards. If Google later stops accepting the sign-in, the connection says **Needs sign-in**: open it under Settings, Locations, and choose **Sign In Again**. **Sign Out** forgets the sign-in on this device and leaves the Drive untouched.
 
 ## If it does not work
 
@@ -96,7 +99,7 @@ Left in testing, your sign-in expires every 7 days. Published and unverified, it
 | Publish is greyed out or refused | Branding lacks a home page or privacy policy address (step 4.1) |
 | Sign-in stopped working after months of not using Ferry | Google drops a sign-in unused for six months. Sign in again |
 
-If the platform-specific client cannot be made to work, Ferry also accepts a **Desktop**-type client, with an optional client secret field. That route is a fallback and is untested on phones.
+The core can also sign in with a **Desktop**-type client and its optional client secret, which is how the command-line tool does it (below). The app has no field for a client secret and offers only the iOS-type client today.
 
 ## A client for the command line
 

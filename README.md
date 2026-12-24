@@ -6,8 +6,10 @@
 
 Ferry keeps folders on remote stores mirrored to folders you choose on your device, in either direction, on a schedule or on change. SMB shares, Google Drive, S3, WebDAV, iCloud Drive, git repositories and Cryptomator vaults are all just *locations*, and any location can sync with any other.
 
+That is the design. The notice below says how much of it exists today.
+
 > [!IMPORTANT]
-> **Nothing here is usable yet.** This repository holds the specification, the build and the scaffolding. No feature of Ferry exists. [ROADMAP.md](ROADMAP.md) says what arrives when.
+> **Ferry is early, and unfinished.** The core, the `ferry` command-line tool and the iPhone and iPad app are built and pass their tests on a Mac and in the simulator, and test builds of the app are on TestFlight. Syncs run while the app is open; syncing in the background, git, web shares and the Android app are not built. Nothing has yet been proven on a physical phone or against a real service outside a test container. [ROADMAP.md §1](ROADMAP.md#1-where-things-stand) says exactly what exists, and the rest of it what arrives when.
 
 > [!WARNING]
 > **Ferry's Cryptomator implementation is unaudited.** It is written from the published vault format, not built on Cryptomator's own libraries. Keep a second copy of anything you cannot afford to lose.
@@ -57,17 +59,17 @@ flowchart TB
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built and why |
 | [ROADMAP.md](ROADMAP.md) | The six phases to 1.0, what is still unknown, and what is parked |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to work in this repository |
-| [docs/](docs/README.md) | Setup guides |
+| [docs/](docs/README.md) | Setup guides, design, and the handoff notes for each area |
 
 ## Getting Ferry
 
-Not yet. When there is something to install:
+No version has been released yet: nothing is tagged, and there is nothing to download.
 
-| Platform | How | From |
-|---|---|---|
-| iPhone and iPad (iOS 27 or later) | TestFlight | Version 0.2.0 |
-| Android 12 or later | A signed APK on [GitHub Releases](https://github.com/nealhardesty/ferry/releases) | Version 0.4.0 |
-| Mac and Linux | The `ferry` command-line tool, built from source | Version 0.1.0 |
+| Platform | How | From | Today |
+|---|---|---|---|
+| iPhone and iPad (iOS 27 or later) | TestFlight | Version 0.2.0 | Test builds are on TestFlight for internal testers, who are members of the developer team. There is no public link |
+| Android 12 or later | A signed APK on [GitHub Releases](https://github.com/nealhardesty/ferry/releases) | Version 0.4.0 | Not built |
+| Mac and Linux | The `ferry` command-line tool, built from source | Version 0.1.0 | `make cli-build`, then `core/target/debug/ferry help`. `make cli-install` installs it |
 
 The Android APK is signed with one release key. Its certificate's SHA-256 fingerprint will be published here when the key exists, so anyone can check a download:
 
@@ -86,27 +88,30 @@ make doctor     # what this machine has and what it is missing
 make setup      # installs what can be installed without asking
 make check      # lint, then test: exactly what CI runs
 make build      # the core, the command-line tool, and the apps that exist
+make ios-run    # on a Mac with Xcode 27: the app in a simulator
 ```
 
 You need [rustup](https://rustup.rs) to begin; `make setup` does the rest it can: the pinned Rust toolchain, the iOS and Android targets, the cargo tools and the linters. It never uses `sudo` and never installs Xcode, a JDK, the Android SDK or Docker; `make doctor` tells you which of those a later phase will want.
 
 ```console
 $ make version
-0.1.0-alpha.0 (4) a1b2c3d
+0.2.0 (178) a1b2c3d
 
-$ core/target/debug/ferry --help
-ferry 0.1.0-alpha.0 (4) a1b2c3d
+$ make cli-build && core/target/debug/ferry help
+ferry 0.2.0 (178) a1b2c3d
 Sync-first file manager: the command-line build of the Ferry core.
 ...
 ```
 
+`ferry help <command>` has each command's flags, and SPEC §24.6 the whole tool.
+
 A target for something that does not exist yet says so, names its phase, and fails. Nothing pretends to pass:
 
 ```console
-$ make ios-build
-ferry: 'make ios-build' is not built yet.
-       It will run the iOS app (apple/Ferry.xcodeproj).
-       Arrives in phase 2. See ROADMAP.md.
+$ make android-build
+ferry: 'make android-build' is not built yet.
+       It will run the Android app (android/settings.gradle.kts).
+       Arrives in phase 4. See ROADMAP.md.
 ```
 
 ### Useful targets
@@ -117,15 +122,21 @@ ferry: 'make ios-build' is not built yet.
 | `make doctor` | Checks the toolchain |
 | `make check` | `lint` then `test` |
 | `make core-test` | The core's tests, including the crate-graph rules |
+| `make cli-build` `make cli-test` | The `ferry` command-line tool; its tests, the built binary end to end |
+| `make test-scenarios` | The long randomised sync run that asserts the engine's promises |
 | `make core-deny` `make core-audit` | Dependency licences; known vulnerabilities |
 | `make docs-lint` | Every link and section reference in these documents |
-| `make stores-up` | Local S3, SMB and WebDAV servers in containers, for integration tests |
+| `make stores-up` then `make test-stores` | Local S3, SMB and WebDAV servers in containers, and the backends' tests against them |
+| `make ios-run` `make ios-test` | The app in a simulator; its unit and interface tests |
+| `make ios-release-check` | The release build of the app, unsigned, checked for what TestFlight requires |
+| `make ios-release` | Archives, exports and uploads a TestFlight build. Needs an App Store Connect API key, which is never in this repository |
+| `make ios-status` | Lists the builds App Store Connect holds and how far Apple has processed each |
 | `make hooks` | Checks commit messages before they are made |
 | `make bump-minor` then `make release` | Cuts a release. CI builds, signs and publishes from the tag |
 
 ## Releases
 
-A release is a tag. `make release` checks everything and pushes the tag; CI does the rest, so every release can be traced to a commit and nothing is ever published from a laptop. Ferry has one version number for the core, the tool and both apps, following semantic versioning as [SPEC.md §24](SPEC.md#24-versioning-and-the-public-surface) defines it for an app.
+A release is a tag. `make release` checks everything and pushes the tag; CI does the rest, so every release can be traced to a commit and nothing is ever published from a laptop. No release has been tagged yet. The builds on TestFlight so far are test builds of untagged commits. Ferry has one version number for the core, the tool and both apps, following semantic versioning as [SPEC.md §24](SPEC.md#24-versioning-and-the-public-surface) defines it for an app.
 
 ## Licence
 
