@@ -1463,25 +1463,36 @@ async fn a_run_that_writes_into_more_folders_than_an_event_names_says_everything
     );
 }
 
-// ---- SPEC §6.20, 22: the order of several targets, and a name collision -------
+// ---- SPEC §6.5, §6.20, 22: a name collision, and the order of several targets --
 
-/// Two targets, the first of which ignores case. The second brings a
-/// newer `docs/s.txt` and a new `Docs/r.txt` to the hub. To the first
-/// target `Docs` and `docs` are one name: it follows `Docs`, the first in
-/// sort order, and leaves `docs` as it is, reported (SPEC §6.5).
+/// The sync's collision issues: pair, path, code.
+fn collisions(w: &World) -> Vec<(ferry_db::PairId, String, String)> {
+    w.db.issues(w.sync, ferry_db::PageRequest::first(100))
+        .unwrap()
+        .items
+        .into_iter()
+        .filter(|i| i.code.ends_with("_collision"))
+        .map(|i| (i.pair_id, i.path, i.code))
+        .collect()
+}
+
+/// Two targets, the first of which ignores case and already holds
+/// `docs/s.txt`. The second brings a newer `docs/s.txt` and a new
+/// `Docs/r.txt` to the hub. To the first target `Docs` and `docs` are one
+/// name, and the one it already holds keeps its place (SPEC §6.5): it
+/// goes on following `docs`, and `Docs`, though first in sort order, is
+/// the collision reported.
 ///
-/// What it holds as `docs/s.txt` from then on is whatever it had when the
-/// two names first met on the hub, and that depends on the order its pair
-/// met the hub in. This plays both orders, each of them a history a
-/// person can make: one run after both edits, and a run after each. A run
-/// killed part-way and started again turns the first order into the
-/// second, which is why the generated histories do not compare the end
-/// states below a collision when there are several targets (scenario seed
-/// 2689). In both orders every rule holds: nothing is lost, the hub and
-/// the target that tells the names apart agree, the collision is in the
-/// Issues list, and the next run has nothing to do.
+/// That is so in whichever order its pair meets the two names. This plays
+/// both, each a history a person can make: one run after both edits, in
+/// which the pair meets the two names together in the extra pass, and a
+/// run after each. A run killed part-way and started again turns the one
+/// order into the other (scenario seed 2689), and under the rule this
+/// one replaced, first in sort order whatever was there, the two ended
+/// differently: the target followed `Docs` into its `docs` folder and its
+/// `docs/s.txt` stayed at whatever it had when the names first met.
 #[tokio::test]
-async fn spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_order() {
+async fn spec_6_20_a_name_a_target_already_holds_keeps_its_place_in_either_order() {
     let build = || async {
         let mut setup = Setup::new(SyncMode::TwoWay);
         setup.targets = vec![
@@ -1497,31 +1508,6 @@ async fn spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_or
         }
         w
     };
-    let settled = |w: &World, what: &str| {
-        // The hub and the target that tells the two names apart agree.
-        assert_eq!(user_files(&w.hub), user_files(&w.targets[1]), "{what}");
-        assert_eq!(text(&w.hub, "docs/s.txt").as_deref(), Some("newer"));
-        assert_eq!(text(&w.hub, "Docs/r.txt").as_deref(), Some("new"));
-        // The target that cannot has the new file, in the folder it had.
-        assert_eq!(
-            text(&w.targets[0], "docs/r.txt").as_deref(),
-            Some("new"),
-            "{what}"
-        );
-        // And the collision is in the Issues list, once, for that pair.
-        let issues =
-            w.db.issues(w.sync, ferry_db::PageRequest::first(100))
-                .unwrap()
-                .items;
-        assert_eq!(
-            issues
-                .iter()
-                .map(|i| (i.pair_id, i.path.as_str(), i.code.as_str()))
-                .collect::<Vec<_>>(),
-            [(w.pairs[0], "docs", "case_collision")],
-            "{what}"
-        );
-    };
 
     // One run after both edits: the first target's pair meets the two
     // names together, in the extra pass of SPEC §6.11.
@@ -1534,11 +1520,6 @@ async fn spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_or
     // The run says how many issues the pair has, though its first pass
     // met none.
     assert_eq!(report.pairs[0].issues, 1, "{report:?}");
-    settled(&together, "together");
-    assert_eq!(
-        text(&together.targets[0], "docs/s.txt").as_deref(),
-        Some("old")
-    );
 
     // A run after each edit: the pair carries the newer file across
     // before the other name arrives.
@@ -1548,27 +1529,166 @@ async fn spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_or
     put(&apart.targets[1], "Docs/r.txt", "new");
     let report = apart.run().await;
     assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
-    settled(&apart, "apart");
-    assert_eq!(
-        text(&apart.targets[0], "docs/s.txt").as_deref(),
-        Some("newer")
-    );
 
-    // Either way the sync has settled, and the only thing in any trash
-    // is the version that was replaced.
-    for w in [&together, &apart] {
+    for (w, what) in [(&together, "together"), (&apart, "apart")] {
+        // The hub and the target that tells the two names apart agree.
+        assert_eq!(user_files(&w.hub), user_files(&w.targets[1]), "{what}");
+        assert_eq!(text(&w.hub, "docs/s.txt").as_deref(), Some("newer"));
+        assert_eq!(text(&w.hub, "Docs/r.txt").as_deref(), Some("new"));
+        // The target that cannot holds the name it held, kept up to date,
+        // and nothing of the other.
+        assert_eq!(
+            user_files(&w.targets[0])
+                .iter()
+                .map(|(path, bytes)| (path.as_str(), bytes.as_ref()))
+                .collect::<Vec<_>>(),
+            [("docs/s.txt", &b"newer"[..])],
+            "{what}"
+        );
+        // The collision is in the Issues list, once, for that pair, and
+        // it is the newcomer.
+        assert_eq!(
+            collisions(w),
+            [(w.pairs[0], "Docs".to_owned(), "case_collision".to_owned())],
+            "{what}"
+        );
+        // The sync has settled, and the only thing in any trash is the
+        // version that was replaced.
         let again = w.run().await;
         assert!(
             again.pairs.iter().all(|p| p.summary.changes == 0),
-            "{again:?}"
+            "{what}: {again:?}"
         );
+        assert_eq!(collisions(w).len(), 1, "{what}");
         for store in std::iter::once(&w.hub).chain(&w.targets) {
             assert!(
                 trash_files(store).values().all(|b| b.as_ref() == b"old"),
-                "{:?}",
+                "{what}: {:?}",
                 trash_files(store)
             );
         }
+    }
+}
+
+/// What the rule cannot make the same in every order, and why the
+/// generated histories still leave something out (`check_p4` in
+/// `scenarios.rs`): two colliding names that are *both new* to a target
+/// that ignores case.
+///
+/// Three targets; the first ignores case. The second makes `docs/a.txt`
+/// and the third `Docs/c.txt`. In one uninterrupted run the first
+/// target's pair meets both names at once, in the extra pass, holds
+/// neither, and is given the first in sort order: `Docs`. Had that run
+/// been killed once `docs` had reached the hub and started again, the
+/// pair would have met `docs` alone, taken it, and kept it when `Docs`
+/// arrived: by then it is the name already there. No rule that looks at
+/// what is there now can tell these apart without undoing the other, and
+/// in the second the target was right to take `docs`: nothing else
+/// existed. Both ends are the specified outcome, nothing is lost in
+/// either, and each is settled (SPEC §6.20, 22).
+#[tokio::test]
+async fn spec_6_20_of_two_new_colliding_names_the_one_a_target_gets_depends_on_the_order() {
+    let build = || async {
+        let mut setup = Setup::new(SyncMode::TwoWay);
+        setup.targets = vec![
+            Abilities::all().without(Ability::CaseSensitive),
+            Abilities::all(),
+            Abilities::all(),
+        ];
+        let w = setup.build();
+        put(&w.hub, "keep.txt", "kept");
+        w.first_run().await;
+        for store in &w.targets {
+            store.advance_clock(600_000);
+        }
+        w
+    };
+    let everything = [
+        ("Docs/c.txt", &b"third"[..]),
+        ("docs/a.txt", &b"second"[..]),
+        ("keep.txt", &b"kept"[..]),
+    ];
+    let files = |store: &ferry_store::backend::sim::SimStore| -> Vec<(String, Vec<u8>)> {
+        user_files(store)
+            .into_iter()
+            .map(|(path, bytes)| (path, bytes.to_vec()))
+            .collect()
+    };
+    let settled = |w: &World, what: &str| {
+        // Everywhere that can hold both names holds everything.
+        for store in [&w.hub, &w.targets[1], &w.targets[2]] {
+            assert_eq!(
+                files(store),
+                everything
+                    .iter()
+                    .map(|(path, bytes)| ((*path).to_owned(), bytes.to_vec()))
+                    .collect::<Vec<_>>(),
+                "{what}"
+            );
+            assert!(trash_files(store).is_empty(), "{what}");
+        }
+        assert!(trash_files(&w.targets[0]).is_empty(), "{what}");
+    };
+
+    // One run, uninterrupted.
+    let together = build().await;
+    put(&together.targets[1], "docs/a.txt", "second");
+    put(&together.targets[2], "Docs/c.txt", "third");
+    let report = together.run().await;
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    settled(&together, "together");
+    assert_eq!(
+        files(&together.targets[0]),
+        [
+            ("Docs/c.txt".to_owned(), b"third".to_vec()),
+            ("keep.txt".to_owned(), b"kept".to_vec())
+        ]
+    );
+    assert_eq!(
+        collisions(&together),
+        [(
+            together.pairs[0],
+            "docs".to_owned(),
+            "case_collision".to_owned()
+        )]
+    );
+
+    // The same edits, with the first target's pair meeting the hub once
+    // between them: what a kill and a second start make of the run above.
+    let apart = build().await;
+    put(&apart.targets[1], "docs/a.txt", "second");
+    assert!(done(&apart.run().await));
+    put(&apart.targets[2], "Docs/c.txt", "third");
+    let report = apart.run().await;
+    assert_eq!(report.run.result, Some(RunResult::DoneWithIssues));
+    settled(&apart, "apart");
+    assert_eq!(
+        files(&apart.targets[0]),
+        [
+            ("docs/a.txt".to_owned(), b"second".to_vec()),
+            ("keep.txt".to_owned(), b"kept".to_vec())
+        ]
+    );
+    assert_eq!(
+        collisions(&apart),
+        [(
+            apart.pairs[0],
+            "Docs".to_owned(),
+            "case_collision".to_owned()
+        )]
+    );
+
+    // Each has settled where it is: the name a target has is the name it
+    // keeps.
+    for (w, what) in [(&together, "together"), (&apart, "apart")] {
+        let before = files(&w.targets[0]);
+        let again = w.run().await;
+        assert!(
+            again.pairs.iter().all(|p| p.summary.changes == 0),
+            "{what}: {again:?}"
+        );
+        assert_eq!(files(&w.targets[0]), before, "{what}");
+        assert_eq!(collisions(w).len(), 1, "{what}");
     }
 }
 

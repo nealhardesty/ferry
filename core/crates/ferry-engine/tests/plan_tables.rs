@@ -973,7 +973,7 @@ fn spec_6_5_row_1_ferry_never_rewrites_a_name_to_make_it_fit() {
 }
 
 #[test]
-fn spec_6_5_row_2_names_differing_only_by_case_first_in_sort_order_wins() {
+fn spec_6_5_row_2_of_two_names_neither_of_which_is_there_the_first_in_sort_order_is_synced() {
     let mut case = Case::new(SyncMode::TwoWay)
         .hub(file("Readme.md", "capital", 0))
         .hub(file("readme.md", "small", 0));
@@ -1012,6 +1012,315 @@ fn spec_6_5_row_2_the_skipped_twin_is_never_read_as_deleted() {
     case.target_abilities = Abilities::all().without(Ability::CaseSensitive);
     let plan = case.plan();
     assert_eq!(plan.summary.changes, 0, "{plan:?}");
+}
+
+/// The names of the files a plan copies, and the names it reports as
+/// collisions.
+fn copied_and_collided(plan: &Plan) -> (Vec<String>, Vec<String>) {
+    let mut copied: Vec<String> = plan
+        .items
+        .iter()
+        .filter_map(|i| match &i.action {
+            Action::Copy { source, .. } => Some(source.path.as_str().to_owned()),
+            _ => None,
+        })
+        .collect();
+    copied.sort();
+    let mut collided: Vec<String> = plan
+        .issues
+        .iter()
+        .filter(|i| i.code.ends_with("_collision"))
+        .map(|i| i.path.clone())
+        .collect();
+    collided.sort();
+    (copied, collided)
+}
+
+fn no_case() -> Abilities {
+    Abilities::all().without(Ability::CaseSensitive)
+}
+
+/// A row for a file synced under `key` as `hub` and `target`.
+fn synced_as(key: &str, hub: &Entry, target: &Entry) -> SnapshotEntry {
+    SnapshotEntry::file(key, side_state(hub), side_state(target), T)
+}
+
+#[test]
+fn spec_6_5_row_2_the_name_already_there_keeps_its_place() {
+    // The target holds `readme.md`. A `Readme.md` appears beside it on
+    // the hub: it is first in sort order, and it is the one reported.
+    let there = file("readme.md", "small", 0);
+    let edited = file("readme.md", "small, edited", 90);
+    for first in [false, true] {
+        let mut case = Case::new(SyncMode::TwoWay)
+            .hub(file("Readme.md", "capital", 50))
+            .hub(edited.clone())
+            .target(there.clone());
+        if first {
+            case = case.first();
+        } else {
+            case = case.row(synced(&there, &there));
+        }
+        case.target_abilities = no_case();
+        let plan = case.plan();
+        let (copied, collided) = copied_and_collided(&plan);
+        assert_eq!(collided, ["Readme.md"], "first run: {first}");
+        if first {
+            // Two versions of one file on a first run: a conflict (§6.10),
+            // between the two that share the name.
+            assert_eq!(plan.summary.conflicts, 1, "{:?}", shape(&plan));
+        } else {
+            assert_eq!(copied, ["readme.md"], "{:?}", shape(&plan));
+            assert_eq!(plan.summary.changes, 1, "{:?}", shape(&plan));
+        }
+        // Nothing is ever planned from or for the other name.
+        assert!(
+            !format!("{:?}", plan.items).contains("Readme.md"),
+            "{:?}",
+            plan.items
+        );
+    }
+}
+
+#[test]
+fn spec_6_5_row_2_the_name_already_there_is_known_from_the_snapshot_when_the_other_side_lost_it() {
+    // `readme.md` was synced; the target's copy has been deleted, and a
+    // `Readme.md` has appeared on the hub. The deletion is of the file
+    // that was synced, not of the one first in sort order.
+    let was = file("readme.md", "small", 0);
+    let newcomer = file("Readme.md", "capital", 50);
+    let case = |mode| {
+        let mut case = Case::new(mode)
+            .row(synced(&was, &was))
+            .hub(newcomer.clone())
+            .hub(was.clone());
+        case.target_abilities = no_case();
+        case
+    };
+    let plan = case(SyncMode::TwoWay).plan();
+    assert_eq!(shape(&plan), ["trash readme.md on hub"], "{plan:?}");
+    assert_eq!(copied_and_collided(&plan).1, ["Readme.md"]);
+    // A mirror puts back the file it had put there.
+    let plan = case(SyncMode::Mirror).plan();
+    assert_eq!(
+        copied_and_collided(&plan),
+        (vec!["readme.md".to_owned()], vec!["Readme.md".to_owned()])
+    );
+
+    // By stable ID, where the store has one, though the file has changed.
+    let was = with_id(file("readme.md", "small", 0), "id-small");
+    let mut case = Case::new(SyncMode::TwoWay)
+        .row(synced(&was, &was))
+        .hub(with_id(file("Readme.md", "capital", 50), "id-capital"))
+        .hub(with_id(file("readme.md", "small, edited", 90), "id-small"));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(
+        copied_and_collided(&plan),
+        (vec!["readme.md".to_owned()], vec!["Readme.md".to_owned()])
+    );
+    assert_eq!(plan.summary.changes, 1, "{:?}", shape(&plan));
+}
+
+#[test]
+fn spec_6_5_row_2_evidence_that_fits_both_names_or_neither_leaves_it_to_sort_order() {
+    // A copy made with its times kept looks exactly like the original:
+    // the snapshot cannot say which was synced.
+    let was = file("readme.md", "small", 0);
+    let mut case = Case::new(SyncMode::Mirror)
+        .row(synced(&was, &was))
+        .hub(file("Readme.md", "small", 0))
+        .hub(was.clone());
+    case.target_abilities = no_case();
+    assert_eq!(copied_and_collided(&case.plan()).1, ["readme.md"]);
+
+    // The target spells the name a third way: it is neither.
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(file("Readme.md", "same", 0))
+        .hub(file("readme.md", "same", 0))
+        .target(file("README.md", "same", 0));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(copied_and_collided(&plan).1, ["readme.md"]);
+    assert_eq!(shape(&plan), ["record readme.md"]);
+}
+
+#[test]
+fn spec_6_5_row_2_a_folder_already_there_keeps_its_place_with_all_below_it() {
+    // The target holds `docs`. `Docs` appears on the hub with files of
+    // its own, one of them under a name `docs` has too.
+    let s = file("docs/s.txt", "old", 0);
+    let mut case = Case::new(SyncMode::TwoWay)
+        .row(dir_row("docs"))
+        .row(synced(&s, &s))
+        .hub(folder("Docs"))
+        .hub(file("Docs/r.txt", "new", 50))
+        .hub(file("Docs/s.txt", "another", 50))
+        .hub(folder("docs"))
+        .hub(file("docs/s.txt", "newer", 90))
+        .hub(file("docs/t.txt", "added", 90))
+        .target(folder("docs"))
+        .target(s.clone())
+        .target(file("docs/u.txt", "from the target", 90));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(
+        shape(&plan),
+        [
+            "copy docs/s.txt to target, old to trash",
+            "copy docs/t.txt to target",
+            "copy docs/u.txt to hub",
+        ]
+    );
+    assert_eq!(copied_and_collided(&plan).1, ["Docs"]);
+    // What comes to the hub goes into the folder that is synced.
+    let dest = plan
+        .items
+        .iter()
+        .find_map(|i| match &i.action {
+            Action::Copy {
+                to: Side::Hub,
+                dest,
+                ..
+            } => Some(dest.as_str().to_owned()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(dest, "docs/u.txt");
+    // A file the target has under a name only the other folder holds is
+    // not carried into either: nothing is done on the loser's account.
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(folder("Docs"))
+        .hub(file("Docs/r.txt", "new", 50))
+        .hub(folder("docs"))
+        .target(folder("docs"))
+        .target(file("docs/r.txt", "the target's", 90));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(plan.summary.changes, 0, "{:?}", shape(&plan));
+    assert_eq!(copied_and_collided(&plan).1, ["Docs"]);
+}
+
+#[test]
+fn spec_6_5_row_2_a_folder_is_known_from_the_snapshot_by_a_file_synced_in_it() {
+    // The target's `docs` is gone, folder and all. The hub has `Docs`
+    // and `docs`; the snapshot's rows are of the files in `docs`.
+    let s = file("docs/s.txt", "old", 0);
+    let mut case = Case::new(SyncMode::Mirror)
+        .row(dir_row("docs"))
+        .row(synced(&s, &s))
+        .hub(folder("Docs"))
+        .hub(file("Docs/s.txt", "another", 50))
+        .hub(folder("docs"))
+        .hub(s.clone());
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    let (copied, collided) = copied_and_collided(&plan);
+    assert_eq!(copied, ["docs/s.txt"], "{:?}", shape(&plan));
+    assert_eq!(collided, ["Docs"]);
+}
+
+#[test]
+fn spec_6_5_row_2_of_three_names_the_one_there_is_synced_and_two_are_reported() {
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(folder("DOCS"))
+        .hub(file("DOCS/a.txt", "1", 0))
+        .hub(folder("Docs"))
+        .hub(file("Docs/b.txt", "2", 0))
+        .hub(folder("docs"))
+        .hub(file("docs/c.txt", "3", 0))
+        .target(folder("Docs"));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(
+        copied_and_collided(&plan),
+        (
+            vec!["Docs/b.txt".to_owned()],
+            vec!["DOCS".to_owned(), "docs".to_owned()]
+        ),
+        "{:?}",
+        shape(&plan)
+    );
+    // Each is reported once, however many readings it took.
+    assert_eq!(plan.issues.len(), 2, "{:?}", plan.issues);
+}
+
+#[test]
+fn spec_6_5_row_2_the_rule_is_the_same_when_the_names_collide_on_the_target() {
+    // The hub ignores case and holds `notes.txt`; the target tells
+    // `Notes.txt` from `notes.txt` and holds both.
+    let there = file("notes.txt", "small", 0);
+    let mut case = Case::new(SyncMode::TwoWay)
+        .row(synced(&there, &there))
+        .hub(there.clone())
+        .target(file("Notes.txt", "capital", 50))
+        .target(file("notes.txt", "small, edited", 90));
+    case.hub_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(shape(&plan), ["copy notes.txt to hub, old to trash"]);
+    assert_eq!(plan.issues.len(), 1);
+    assert_eq!(plan.issues[0].path, "Notes.txt");
+    assert_eq!(plan.issues[0].side, Some(Side::Target));
+}
+
+#[test]
+fn spec_6_5_row_2_a_collision_inside_a_folder_that_lost_is_not_reported() {
+    // `Docs` loses to `docs`. That `Docs` holds two colliding names of
+    // its own is nothing the target was ever going to be given.
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(folder("Docs"))
+        .hub(file("Docs/A.txt", "1", 0))
+        .hub(file("Docs/a.txt", "2", 0))
+        .hub(folder("docs"))
+        .hub(file("docs/c.txt", "3", 0))
+        .target(folder("docs"));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(
+        copied_and_collided(&plan),
+        (vec!["docs/c.txt".to_owned()], vec!["Docs".to_owned()])
+    );
+}
+
+#[test]
+fn spec_6_5_row_3_of_two_unicode_forms_on_one_side_the_one_already_there_keeps_its_place() {
+    // Both forms of one name on the hub; the target holds the decomposed
+    // one, which is second in sort order.
+    let composed = file("caf\u{e9}.txt", "composed", 50);
+    let decomposed = file("cafe\u{301}.txt", "decomposed", 0);
+    assert!(decomposed.path.as_str() < composed.path.as_str());
+    for (held, reported) in [(&composed, &decomposed), (&decomposed, &composed)] {
+        let case = Case::new(SyncMode::TwoWay)
+            .row(synced_as("caf\u{e9}.txt", held, held))
+            .hub(composed.clone())
+            .hub(decomposed.clone())
+            .target((*held).clone());
+        let plan = case.plan();
+        assert_eq!(plan.summary.changes, 0, "{:?}", shape(&plan));
+        assert_eq!(plan.issues.len(), 1);
+        assert_eq!(plan.issues[0].code, "unicode_collision");
+        assert_eq!(plan.issues[0].path, reported.path.as_str());
+    }
+}
+
+#[test]
+fn spec_6_5_row_2_the_name_there_is_matched_through_its_unicode_form() {
+    // The hub holds `Café` and `café`, composed. The target ignores case
+    // and holds `café`, decomposed, as some file systems store it.
+    let small = file("caf\u{e9}", "small", 0);
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(file("Caf\u{e9}", "capital", 0))
+        .hub(small.clone())
+        .target(file("cafe\u{301}", "small", 0));
+    case.target_abilities = no_case();
+    let plan = case.plan();
+    assert_eq!(shape(&plan), ["record caf\u{e9}"]);
+    assert_eq!(copied_and_collided(&plan).1, ["Caf\u{e9}"]);
 }
 
 #[test]

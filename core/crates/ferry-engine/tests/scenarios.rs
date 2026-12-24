@@ -277,7 +277,8 @@ struct Stats {
     /// conflict with each other; see `check_p4`).
     p4_order: u64,
     /// Cut runs with several targets whose end state was compared
-    /// everywhere but below a name that had lost a name collision.
+    /// everywhere but below two colliding names that were both new to a
+    /// target, which the two histories gave it in different orders.
     p4_collisions: u64,
 }
 
@@ -851,9 +852,10 @@ impl Driver {
         }
     }
 
-    /// The names that have lost a name collision (SPEC §6.5), in any
-    /// pair, as the sync's Issues list has them now: keys folded for case.
-    fn collisions(&self) -> BTreeSet<String> {
+    /// The names that have lost a name collision (SPEC §6.5), as the
+    /// sync's Issues list has them now: which target's pair, and the name
+    /// as it is spelled.
+    fn collisions(&self) -> BTreeSet<(usize, String)> {
         self.w
             .db
             .issues(self.w.sync, ferry_db::PageRequest::first(1000))
@@ -861,7 +863,10 @@ impl Driver {
             .items
             .into_iter()
             .filter(|issue| issue.code == "case_collision" || issue.code == "unicode_collision")
-            .map(|issue| key_of(&p(&issue.path), false))
+            .map(|issue| {
+                let pair = self.w.pairs.iter().position(|id| *id == issue.pair_id);
+                (pair.unwrap(), issue.path)
+            })
             .collect()
     }
 
@@ -1251,8 +1256,42 @@ struct Played {
     states: Vec<Vec<BTreeMap<String, Bytes>>>,
     stats: Stats,
     /// The names that had lost a name collision (SPEC §6.5) when the last
-    /// round played ended, as keys folded for case.
-    collisions: BTreeSet<String>,
+    /// round played ended: the target, and the name as spelled.
+    collisions: BTreeSet<(usize, String)>,
+}
+
+/// The keys at which two histories gave a target different names out of
+/// several that collide: both report a collision there, and not of the
+/// same names.
+///
+/// A name a target already holds keeps its place (SPEC §6.5), so two
+/// histories that reach the same files report the same collisions. They
+/// can differ in one way only. When two colliding names are both new to
+/// a target, it is given the first in sort order if its pair meets them
+/// together, and whichever it met first if a kill and a second start put
+/// a meeting between their arrivals (SPEC §6.20, 22; the test
+/// `spec_6_20_of_two_new_colliding_names_the_one_a_target_gets_depends_on_the_order`
+/// in `engine.rs` plays both by hand). Then each history reports the
+/// name the other one kept.
+fn given_differently(
+    whole: &BTreeSet<(usize, String)>,
+    cut: &BTreeSet<(usize, String)>,
+) -> BTreeSet<String> {
+    let by_key = |set: &BTreeSet<(usize, String)>| -> BTreeMap<(usize, String), BTreeSet<String>> {
+        let mut map: BTreeMap<(usize, String), BTreeSet<String>> = BTreeMap::new();
+        for (pair, path) in set {
+            map.entry((*pair, key_of(&p(path), false)))
+                .or_default()
+                .insert(path.clone());
+        }
+        map
+    };
+    let (whole, cut) = (by_key(whole), by_key(cut));
+    whole
+        .iter()
+        .filter(|(at, names)| cut.get(*at).is_some_and(|other| other != *names))
+        .map(|((_, key), _)| key.clone())
+        .collect()
 }
 
 /// Whether `key` is one of `roots` or below one.
@@ -1314,21 +1353,15 @@ async fn check_p4(shape: &Shape, whole: &Played, interrupt: Interrupt) -> Stats 
         return stats;
     }
     let (expected, got) = (&clean[round], &cut_states[round]);
-    // The order matters in one more way with several targets, and no
-    // conflict is raised by it. A store that ignores case follows one of
-    // two names that differ only by case, the first in sort order, and
-    // leaves the other as it is, reported (SPEC §6.5). When the second
-    // name reaches the hub from another target, what the store holds
-    // under the name it stops following is whatever it had when the two
-    // first met there: the new version, if its pair saw that before the
-    // other name arrived, the old one if both arrived together. Killing
-    // a run changes which (seed 2689; SPEC §6.20, 22, and the test
-    // `spec_6_20_which_of_two_colliding_names_a_target_holds_depends_on_the_order`
-    // in `engine.rs`, which plays both orders by hand). So below a name
-    // that lost a collision, in either history, the end states are not
-    // compared. With one target there is one order, and everything is.
+    // A name collision (SPEC §6.5) raises no conflict, and the name a
+    // target already holds keeps its place whatever the order, so what
+    // lies below a collision is compared like everything else (seed 2689
+    // is what the older rule, first in sort order, made of it). One case
+    // is left out, and only with several targets: two colliding names
+    // both new to a target, which the two histories gave it in different
+    // orders. See `given_differently`.
     let unordered: BTreeSet<String> = if shape.targets.len() > 1 {
-        whole.collisions.union(&cut.collisions).cloned().collect()
+        given_differently(&whole.collisions, &cut.collisions)
     } else {
         BTreeSet::new()
     };
@@ -1483,7 +1516,8 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
         "{what}: {seeds} seeds, {} runs ({} cut short, {} stopped by a guard), {} items applied, \
          {} conflicts; checked P2 {} times, P3 {}, P4 {} (and {} cut runs with several targets \
          in conflict, where only the promises were checked, not the end state; {} of the P4 \
-         checks left out what lies below a name collision between several targets), \
+         checks left out what lies below two colliding names that were both new to a target \
+         and reached it in another order), \
          P9 bound {}; {:.1}s",
         stats.runs,
         stats.interrupted,
@@ -1546,9 +1580,10 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
             after: true,
         },
         "three targets, one of which ignores case: `Docs/` reaches the hub from the third \
-         while `docs/s.txt` changes on the second. Which version the first holds under the \
-         name it stops following depends on the order the pairs met the hub; the end states \
-         were compared there, and are no longer (SPEC §6.20, 22)",
+         while `docs/s.txt` changes on the second. Under the rule of the time, first in sort \
+         order, which version the first held under the name it stopped following depended on \
+         the order the pairs met the hub. Now the name it holds keeps its place, and the end \
+         states are compared there again (SPEC §6.5; §6.20, 22)",
     ),
     (
         1_798_045_758,

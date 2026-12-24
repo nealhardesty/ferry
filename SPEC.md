@@ -311,13 +311,22 @@ A rename that changes only letter case is applied through a temporary name on st
 | Situation | Rule |
 |---|---|
 | A name the target cannot hold: it contains `\ / : * ? " < > \|`, a control character, or a trailing dot or space, or it is a reserved Windows name | Skipped and reported |
-| Two names on one side that differ only by case, going to a store that ignores case | The first in sort order is synced; the other is skipped and reported |
-| The same name in two Unicode forms | Treated as one path. The name is written as it was found on the side it came from |
+| Two names on one side that differ only by case, going to a store that ignores case | **The name already there keeps its place** and is synced; the other is skipped and reported. Only when neither is there yet does sort order decide: the first is synced |
+| The same name in two Unicode forms | Treated as one path. The name is written as it was found on the side it came from. Both forms on one side, going to a store that cannot hold both, are two colliding names, settled as in the row above |
 | Two Drive files with the same name in one folder | The newest is synced; the others are skipped and reported |
 | A path longer than the target allows | Skipped and reported |
 | Google Docs, Sheets and Slides | Skipped and reported: they have no file content to copy. Exporting them is later work |
 
 Skipped files appear **once** in the sync's Issues list, not in every run's report.
+
+**Which of two colliding names is "already there"** is asked of the side that cannot hold both, and then of the snapshot, in this order. The first that points at exactly one of the names decides; evidence that fits both, or neither, is no evidence.
+
+1. The other side holds something under that name now, spelled as one of the two is: letter for letter, or failing that the same but for its Unicode form.
+2. The snapshot's row for the name was written for one of the two: it has the stable ID the row recorded, or it is a file unchanged since the row was written.
+3. For folders, one of the two holds a file that the snapshot shows was synced, by the same test.
+4. Otherwise neither is there, and the first in sort order is synced.
+
+So a `Docs` that appears beside a `docs` a phone has carried for months is the one reported, though it sorts first; and when the phone's copy has been deleted, the deletion is of the `docs` that was synced and not of the newcomer. The rule is the same whichever side holds the two names, for a folder as for a file, and for every target separately. The name that lost is *blocked* (§6.20, 11): nothing under it is copied, deleted or overwritten on either side, and it is looked at again when the name it lost to goes away.
 
 ### 6.6 Writing safely
 
@@ -513,7 +522,9 @@ Where the sections above were silent, or two of them pulled apart, the engine wa
 19. Approving a stopped run starts a new run. It is planned afresh and goes ahead only if it trips no guard other than those approved, with no more deletions than were shown.
 20. Before anything is applied, every pair is planned and an unapproved guard on any pair stops the whole run. A pair whose plan must be made again because an earlier pair changed the hub is checked again; if the new plan trips a guard, that pair is held for approval and the others finish.
 21. A first run ignores the snapshot entirely. The snapshot is trusted once one pass has been applied to its end, including a pass in which some items failed: a failed item has no row and is planned again. The extra pass of §6.11 that follows in the same run is an ordinary run.
-22. With several targets, the pairs meet the hub one after another, and where two targets disagree about a file the outcome depends on that order. An outage of one target leaves that pair waiting while the others run, and a run killed part-way through a later pair resumes with the earlier pairs first: either way the order is another, and a conflict between two targets may fall the other way. P1 to P3 and P5 to P9 hold in every order. P4's "same end state" is promised for a pair; across targets that disagree with each other it is promised only that nothing is lost and that the sync settles. The same holds for a name collision (§6.5) between what two targets hold. Where one target cannot tell `Docs` from `docs`, which of the two it carries depends on which reached it first: taken together in one pass the first in sort order is synced and the other is blocked there; taken one run apart, the one that arrived first is already in place when the second is found to collide. Either way the collision is reported as an issue, nothing under either name is changed on the target that cannot hold both, and nothing is lost.
+22. With several targets, the pairs meet the hub one after another, and where two targets disagree about a file the outcome depends on that order. An outage of one target leaves that pair waiting while the others run, and a run killed part-way through a later pair resumes with the earlier pairs first: either way the order is another, and a conflict between two targets may fall the other way. P1 to P3 and P5 to P9 hold in every order. P4's "same end state" is promised for a pair; across targets that disagree with each other it is promised only that nothing is lost and that the sync settles.
+
+    A name collision (§6.5) between what two targets hold does **not** depend on the order, with one exception. Where one target cannot tell `Docs` from `docs` and already holds one of them, it keeps the one it holds, whichever pair brought the other to the hub and whenever: together in one pass, a run apart, or in a run that was killed and started again, the end is the same, and it is compared in the generated histories like any other (scenario seed 2689 is what the earlier rule, first in sort order whatever was there, made of this). The exception is two colliding names that are *both new* to that target. Met together, in one pass, the first in sort order is synced. But a run killed after one of them reached the hub and before the other did has that target's pair meet the first name alone when it starts again, and take it; when the second arrives, the first is the name already there. No rule that looks at what is there can make these two ends one without taking away a name the target was right to be given, so here too P4 promises only that nothing is lost and that the sync settles, and what lies below those two names is the one thing the histories do not compare. Either way the collision is reported as an issue, nothing under the name that lost is changed on the target that cannot hold both, and nothing is lost.
 
 **Exclusions (§6.15)**
 

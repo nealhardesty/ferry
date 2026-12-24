@@ -10,9 +10,10 @@
 //! 1. **Scope.** Each listing is reduced to the paths the sync covers:
 //!    Ferry's own names, filtered paths and exclusions are dropped
 //!    (SPEC §6.14, §6.15); links are reported and special files ignored
-//!    (SPEC §6.3); names that collide by case or Unicode form are settled
-//!    (SPEC §6.5). A path the planner cannot see properly is *blocked*: no
-//!    action is ever planned for it or below it.
+//!    (SPEC §6.3); names that collide by case or Unicode form are settled,
+//!    the name already there keeping its place (SPEC §6.5). A path the
+//!    planner cannot see properly is *blocked*: no action is ever planned
+//!    for it or below it.
 //! 2. **Keys.** Each path gets a key: its NFC form, case-folded when either
 //!    side ignores case. The snapshot is keyed the same way.
 //! 3. **Renames** are recognised by stable ID (SPEC §6.4).
@@ -180,6 +181,16 @@ impl Scope<'_> {
     }
 }
 
+/// One reading of a side's listing (see `Planner::build_side`).
+struct SideRead<'a> {
+    map: SideMap<'a>,
+    /// Keys nothing is planned for or below.
+    blocked: Vec<String>,
+    /// The names found contending for one key: the key, the name that
+    /// held it in this reading, and the one that came after.
+    contests: Vec<(String, &'a Entry, &'a Entry)>,
+}
+
 struct Planner<'a> {
     input: &'a PairInput<'a>,
     case_sensitive: bool,
@@ -273,9 +284,6 @@ impl<'a> Planner<'a> {
             memo: FilterMemo::new(self.input.filter),
             exclusions: self.input.exclusions,
         };
-        self.hub = self.build_side(Side::Hub, self.input.hub.entries, &mut scope);
-        self.target = self.build_side(Side::Target, self.input.target.entries, &mut scope);
-
         if self.input.first_run {
             // SPEC §6.10: no trustworthy snapshot. Whatever rows an
             // interrupted first run left are set aside; every one that is
@@ -302,6 +310,12 @@ impl<'a> Planner<'a> {
                 self.snap.insert(row.path.as_str(), row);
             }
         }
+        // The sides are read after the snapshot: which of two colliding
+        // names a side is given is settled by what the other side holds
+        // and by what the snapshot says was synced (SPEC §6.5).
+        let (hub, target) = (self.input.hub.entries, self.input.target.entries);
+        self.hub = self.build_side(Side::Hub, hub, target, &mut scope);
+        self.target = self.build_side(Side::Target, target, hub, &mut scope);
         drop(scope);
 
         let mut keys: Vec<&str> = Vec::with_capacity(
@@ -406,21 +420,170 @@ impl<'a> Planner<'a> {
 
     // ---- scope -------------------------------------------------------------
 
+    /// Reads one side's listing into the map the planner works from.
+    ///
+    /// Names that collide (SPEC §6.5) are settled here. The listing is
+    /// read with the first in sort order holding each contested name; if
+    /// the other side or the snapshot shows that a later one is the name
+    /// already there, the earlier ones are set down and the listing is
+    /// read again. A listing without such a name, which is nearly every
+    /// listing, is read once.
     fn build_side(
         &mut self,
         side: Side,
         entries: &'a [Entry],
+        other: &'a [Entry],
         scope: &mut Scope<'_>,
     ) -> SideMap<'a> {
-        let mut map = SideMap::default();
         let mut order: Vec<&'a Entry> = entries.iter().filter(|e| !e.path.is_root()).collect();
         order.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+        let mut demoted: HashSet<&'a str> = HashSet::new();
+        let mut there: Option<HashMap<String, Vec<&'a RelPath>>> = None;
+        loop {
+            let (items, issues) = (self.plan.items.len(), self.plan.issues.len());
+            let read = self.read_side(side, &order, &demoted, scope);
+            let mut contested: HashMap<&str, Vec<&'a Entry>> = HashMap::new();
+            for (key, holder, newcomer) in &read.contests {
+                let names = contested.entry(key.as_str()).or_default();
+                for entry in [*holder, *newcomer] {
+                    if !names.iter().any(|have| have.path == entry.path) {
+                        names.push(entry);
+                    }
+                }
+            }
+            let mut changed = false;
+            for (key, mut names) in contested {
+                names.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+                let there = there.get_or_insert_with(|| {
+                    let mut map: HashMap<String, Vec<&'a RelPath>> = HashMap::new();
+                    for entry in other.iter().filter(|e| !e.path.is_root()) {
+                        map.entry(key_of(&entry.path, self.case_sensitive))
+                            .or_default()
+                            .push(&entry.path);
+                    }
+                    map
+                });
+                let held = there.get(key).map_or(&[][..], Vec::as_slice);
+                let Some(keeps) = self.incumbent(side, key, &names, held, &order) else {
+                    continue;
+                };
+                // The first in sort order holds the name in this reading.
+                if keeps != 0 {
+                    for (i, entry) in names.iter().enumerate() {
+                        if i != keeps {
+                            changed |= demoted.insert(entry.path.as_str());
+                        }
+                    }
+                }
+            }
+            if !changed {
+                self.blocked.extend(read.blocked);
+                return read.map;
+            }
+            self.plan.items.truncate(items);
+            self.plan.issues.truncate(issues);
+        }
+    }
+
+    /// Which of the names contending for one key on `side` is the one
+    /// already there (SPEC §6.5), as an index into `names`; `None` when
+    /// neither is, and sort order decides.
+    ///
+    /// The other side's listing is asked first: the name it holds under
+    /// this key, letter for letter, then by Unicode form alone. Then the
+    /// snapshot: the name whose entry is the one the row was written for
+    /// (the same stable ID, or a file unchanged since), or the folder
+    /// that holds such a file. Evidence that fits more than one name, or
+    /// none, is no evidence.
+    fn incumbent(
+        &self,
+        side: Side,
+        key: &str,
+        names: &[&'a Entry],
+        held: &[&'a RelPath],
+        order: &[&'a Entry],
+    ) -> Option<usize> {
+        let only = |fits: &dyn Fn(&'a Entry) -> bool| -> Option<usize> {
+            let mut found = names.iter().enumerate().filter(|(_, entry)| fits(entry));
+            match (found.next(), found.next()) {
+                (Some((i, _)), None) => Some(i),
+                _ => None,
+            }
+        };
+        if !held.is_empty() {
+            let exact = only(&|entry| held.iter().any(|path| path.name() == entry.path.name()));
+            if exact.is_some() {
+                return exact;
+            }
+            let form = |path: &RelPath| path.key(true).name().to_owned();
+            let held: Vec<String> = held.iter().map(|path| form(path)).collect();
+            let alike = only(&|entry| held.contains(&form(&entry.path)));
+            if alike.is_some() {
+                return alike;
+            }
+        }
+        if self.snap.is_empty() {
+            return None;
+        }
+        let record = |row: &'a SnapshotEntry| match side {
+            Side::Hub => &row.hub,
+            Side::Target => &row.target,
+        };
+        let is_the_row = |entry: &Entry, row: &'a SnapshotEntry| {
+            let was = record(row);
+            match (&entry.store_id, &was.store_id) {
+                (Some(now), Some(then)) => now.as_str() == then,
+                _ => {
+                    entry.kind == EntryKind::File
+                        && row.kind == RowKind::File
+                        && unchanged(entry, was, row.hash.as_ref())
+                }
+            }
+        };
+        only(&|entry| {
+            if self.snap.get(key).is_some_and(|row| is_the_row(entry, row)) {
+                return true;
+            }
+            if entry.kind != EntryKind::Folder {
+                return false;
+            }
+            // A folder is the one that was synced when a file in it is.
+            let prefix = format!("{}/", entry.path.as_str());
+            let start = order.partition_point(|e| e.path.as_str() < prefix.as_str());
+            order[start..]
+                .iter()
+                .take_while(|e| e.path.as_str().starts_with(prefix.as_str()))
+                .filter(|e| e.kind == EntryKind::File)
+                .any(|e| {
+                    self.snap
+                        .get(key_of(&e.path, self.case_sensitive).as_str())
+                        .is_some_and(|row| is_the_row(e, row))
+                })
+        })
+    }
+
+    /// One reading of a side's listing, with `demoted` names set down.
+    fn read_side(
+        &mut self,
+        side: Side,
+        order: &[&'a Entry],
+        demoted: &HashSet<&'a str>,
+        scope: &mut Scope<'_>,
+    ) -> SideRead<'a> {
+        let mut map = SideMap::default();
+        let mut blocked: Vec<String> = Vec::new();
+        let mut contests: Vec<(String, &'a Entry, &'a Entry)> = Vec::new();
+        let code = if self.case_sensitive {
+            "unicode_collision"
+        } else {
+            "case_collision"
+        };
         // Folders, by path as found, whose contents are not the sync's:
         // Ferry's own, or the loser of a name collision.
         let mut internal: HashSet<&'a str> = HashSet::new();
         let mut losers: HashSet<&'a str> = HashSet::new();
         let mut lost: Vec<String> = Vec::new();
-        for entry in order {
+        for &entry in order {
             let actual = entry.path.as_str();
             let (parent, name) = split_parent(actual);
             *map.raw_children.entry(parent.to_owned()).or_insert(0) += 1;
@@ -446,7 +609,7 @@ impl<'a> Planner<'a> {
                 EntryKind::File | EntryKind::Folder => {}
                 EntryKind::Link => {
                     // SPEC §6.3: not followed, not copied, reported.
-                    self.blocked.insert(key.clone());
+                    blocked.push(key.clone());
                     self.plan.items.push(PlanItem {
                         key,
                         action: Action::Skip {
@@ -470,13 +633,25 @@ impl<'a> Planner<'a> {
                             side: Some(side),
                         });
                     }
-                    self.blocked.insert(key);
+                    blocked.push(key);
                     continue;
                 }
             }
             // The folders above it, when the store did not list them.
             if !self.ensure_parents(&mut map, &key, parent) {
                 lost.push(key);
+                continue;
+            }
+            if demoted.contains(actual) {
+                // SPEC §6.5: the name already there keeps its place, and
+                // this one, though first in sort order, is the collision.
+                if losers.insert(actual) {
+                    self.plan.issues.push(PlanIssue {
+                        path: actual.to_owned(),
+                        code: code.to_owned(),
+                        side: Some(side),
+                    });
+                }
                 continue;
             }
             match map.nodes.get(key.as_str()) {
@@ -507,14 +682,22 @@ impl<'a> Planner<'a> {
                         map.nodes.insert(Arc::from(key), Node::File(entry));
                     }
                 }
-                Some(_) => {
+                Some(holder) => {
                     // SPEC §6.5: names that differ only by case, or by
-                    // Unicode form. The first in sort order is synced.
-                    let code = if self.case_sensitive {
-                        "unicode_collision"
-                    } else {
-                        "case_collision"
+                    // Unicode form. In this reading the first in sort
+                    // order holds the name; `build_side` asks whether a
+                    // later one was there before it. A folder no entry
+                    // was listed for is not asked about.
+                    let holder = match holder {
+                        Node::File(have) => Some(*have),
+                        Node::Folder { actual: have } => order
+                            .binary_search_by(|e| e.path.as_str().cmp(have.as_str()))
+                            .ok()
+                            .map(|at| order[at]),
                     };
+                    if let Some(holder) = holder {
+                        contests.push((key, holder, entry));
+                    }
                     self.plan.issues.push(PlanIssue {
                         path: actual.to_owned(),
                         code: code.to_owned(),
@@ -530,10 +713,14 @@ impl<'a> Planner<'a> {
         // winner holds something under the same key.
         for key in lost {
             if !map.nodes.contains_key(key.as_str()) {
-                self.blocked.insert(key);
+                blocked.push(key);
             }
         }
-        map
+        SideRead {
+            map,
+            blocked,
+            contests,
+        }
     }
 
     /// Makes sure every folder above `key` is in the map. Returns `false`
