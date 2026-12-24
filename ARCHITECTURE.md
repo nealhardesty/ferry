@@ -280,6 +280,18 @@ This table is why S3 and WebDAV, which cannot set times, still sync correctly: e
 | `RangeReads` | `read` honours a byte range without fetching the whole file |
 | `Usage` | `usage` reports numbers |
 
+**One thing a store says of itself is not an ability: `Abilities.partial_listings`.** It is a field beside the flags, not an `Ability`, and it is true when this store's listings may leave out entries that are there. One store sets it today: a vault unlocked to skip the entries it cannot read (SPEC §10.4), and with it a folder of that vault used as a side (SPEC §6.21).
+
+| | An ability | `partial_listings` |
+|---|---|---|
+| Says | What the store can do | How this handle was opened |
+| Declared by | The backend, then corrected by the probe | Nobody: `Abilities::all()` and `Abilities::none()` leave it off, and `with_partial_listings` sets it |
+| Kept with the location | Yes | No. It ends when the vault is locked or unlocked the ordinary way |
+| Through a layer or a vault | The two sets are intersected: what both have | Kept if either has it (`intersect`), so no wrapper can lose it |
+| The engine's use | Chooses a method | Refuses to run: the pair ends *waiting* with `locked.skipping_unreadable:hub` or `:target`, before anything is read, cleared or planned (SPEC §6.20 rule 24, §16.3) |
+
+It rides with the abilities because that is what every layer already passes on and what the engine already asks of each side when it opens it. An entry left out of a listing looks deleted, and the planner cannot tell the difference; the store can, so the store says so. At the boundary (§9.7) the same fact of the vault is `VaultStatus.skipping_unreadable`.
+
 Three flags rest on another: `SetModified` on `ModifiedTimes`, `WriteIfVersion` on `VersionTags`, `AtomicRename` on `Rename`. **A declaration must be right in both directions.** A store that claims an ability it lacks sends the engine down a path that fails; one that hides an ability it has makes the engine do work it need not, and is just as much a lie about which method is in use. The conformance suite fails both.
 
 **The probe is written once.** `probe::run` tests any store through the interface alone, inside a scratch folder `.ferry-probe-<id>` at the root that it removes: it writes a file and looks at what the entry carries, asks for the same name in another case and another Unicode form, sets a time and reads it back to find the step, renames, copies, makes an empty folder, reads a range, tries both preconditions, and writes one name of each kind SPEC §6.5 lists to see which the store refuses or silently changes. To learn whether a half-written file is visible it holds a write open after the first chunk and looks. A location that refuses writes is reported as read-only, not as an error. Whether a rename is one step cannot be seen from outside, so that flag stays as declared.
@@ -934,7 +946,7 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 | Signing | Xcode's automatic signing, the same in CI and on a laptop, authorised by an App Store Connect API key with the Admin role: `-allowProvisioningUpdates` with `-authenticationKeyPath`, `-authenticationKeyID` and `-authenticationKeyIssuerID`, on the archive and on the export. Xcode registers the App ID's capabilities, signs the export with a distribution certificate that Apple holds ("cloud signing"), and creates the provisioning profile. There is no certificate or profile to store, renew or leak. `IOS_SIGNING=account` uses the account signed in to Xcode instead, for a laptop with no key. Proven on a Mac, where it produced a package that App Store Connect validated; not yet run on a CI runner, which starts with an empty keychain (⚠ V-06) |
 | The team ID | `APPLE_TEAM_ID`; or, on a laptop, `Signing.xcconfig`, which is not in git; or, failing both, looked up with the key: it is the prefix of the App ID (`scripts/ios/asc.py`). Never in a committed file: `make ios-lint` refuses one |
 | Without credentials | `UNSIGNED=1 make ios-archive` builds the release archive unsigned, which proves the build. `make ios-build DEVICE=generic` proves the device slice links. Every release target stops with the name of the variable or file it lacks |
-| Capabilities on the app ID | Today: App Groups, iCloud with iCloud Documents, Keychain Sharing, Background Modes. Access Wi-Fi Information joins in phase 3 with the condition that needs it (SPEC §19.3) |
+| Capabilities on the app ID | Today: App Groups, iCloud with iCloud Documents, and Keychain Sharing, which are the three in [`Ferry.entitlements`](apple/Ferry/Resources/Ferry.entitlements) and what automatic signing registers. Background modes are not among them and are not declared at all today: they are an `Info.plist` key, `UIBackgroundModes`, which was taken out on 2026-12-23 until phase 3 registers a background task (SPEC §19.2), and `make ios-release-check` fails a build that declares a mode nothing uses. Access Wi-Fi Information joins in phase 3 with the condition that needs it (SPEC §19.3). The list is read from the entitlements file; what Apple holds for the app ID was not read again for this row (`scripts/ios/asc.py capabilities` prints it, with the key) |
 
 Export compliance is SPEC §19.7. The Android APK, its signing and Google's developer verification are SPEC §20.4.
 
@@ -1010,9 +1022,30 @@ The engine is killed in these tests by a wrapper around the simulated store that
 
 ### 13.2 Local test stores
 
-`make stores-up` starts three containers on the loopback address with throwaway credentials: an S3 server and a WebDAV server (both rclone) and an SMB server (Samba). `scripts/stores/env.sh` exports their settings as `FERRY_TEST_*` variables for `make test-stores`.
+`make stores-up` starts four servers in containers (`scripts/stores/compose.yml`) on the loopback address, on high ports, with throwaway credentials that are published in that file on purpose. It needs a running Docker; data lives in named volumes and `make stores-down` deletes it.
 
-They are conveniences, not the measure of compatibility. rclone's S3 server is a small subset of S3, and Samba is one SMB server among several. ROADMAP §2 lists the real services each backend must also be proven against, starting with the home NAS for SMB.
+| Server | Image | Address | What it offers |
+|---|---|---|---|
+| S3 | rclone `serve s3` | `http://127.0.0.1:19000` | One bucket, `ferry-test` |
+| WebDAV | rclone `serve webdav` | `http://127.0.0.1:18080` | Basic sign-in |
+| SMB | Samba | `127.0.0.1`, port 11445 | The share `ferry`; the same folder again read-only (`ferry-ro`) and with encryption required (`ferry-enc`); and `ferry-guest`, which admits guests |
+| SMB, old | Samba held to SMB 2.1 | `127.0.0.1`, port 11446 | The `ferry` share with no encryption and the older signing, as an old NAS serves it |
+
+`scripts/stores/env.sh` prints their settings as `FERRY_TEST_*` exports, and the test scripts read them from it, so nothing has to be set by hand.
+
+**The tests live with the backend**, one file for each in `core/crates/ferry-store/tests/`: `s3.rs`, `webdav.rs`, `smb.rs`, `drive.rs`. Each backend is a cargo feature of `ferry-store` that the workspace build leaves off. Every test that needs a server is ignored in a plain `cargo test`, so `make core-test` passes with no container; the targets below switch the feature on and run them.
+
+| Target | Runs | Needs |
+|---|---|---|
+| `test-stores` | `s3.rs`, `webdav.rs` and `smb.rs` against the containers, one test at a time. `BACKENDS="s3 webdav"` runs some of them. A server that does not answer fails the run, naming itself, before any test starts | `make stores-up` |
+| `test-smb` | `smb.rs` alone: against the two Samba containers, or against a server of your own named by `FERRY_TEST_SMB_HOST` and `FERRY_TEST_SMB_SHARE`. With a server of your own, the tests that want a read-only, encrypted or guest share or an SMB 2 server run only if their own variable is set, and say so when it is not | `make stores-up`, or a server |
+| `smb-test` | The SMB backend's unit and documentation tests | Nothing |
+| `drive-test` | The Drive backend against a fake Drive written for the purpose (`tests/drive/`): no account and no network | Nothing |
+| `test-drive` | `drive.rs` against a real test account, by hand, after `make drive-login`. With no client or no sign-in it tests nothing and says so loudly, naming what is missing (§13.4) | A Desktop-type Google client and a sign-in (SPEC §8.5) |
+
+No container stands in for Google Drive: none exists. Its fake is in the test suite, and the real service is `make test-drive`.
+
+They are conveniences, not the measure of compatibility. rclone's S3 server is a small subset of S3, its WebDAV server offers Basic sign-in and not Digest, and Samba is one SMB server among several. ROADMAP §2 lists the real services each backend must also be proven against, starting with the home NAS for SMB.
 
 ### 13.3 Vault tests
 
@@ -1034,19 +1067,21 @@ A test that needs something absent (a container, a sign-in, a device) **skips lo
 
 ## 14. Dependencies
 
-The chosen parts. Versions were checked on 2026-12-22. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`.
+The chosen parts. Versions were checked on 2026-12-22, and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `git2` and `octocrab` (phase 5), `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
 
 | Concern | Choice | Licence |
 |---|---|---|
 | Bindings | UniFFI 0.33 | MPL-2.0 |
 | Async runtime | Tokio | MIT |
-| S3, WebDAV and more | Apache OpenDAL 0.60 | Apache-2.0 |
+| S3 | Apache OpenDAL 0.60, taken as its parts (`opendal-core`, the S3 service, the `reqwest` transport, the Tokio executor) and not through the `opendal` facade (§7.4) | Apache-2.0 |
+| WebDAV and Google Drive clients | Ferry's own (§7.6, §7.5) on `reqwest` 0.13, with `quick-xml` 0.42 for WebDAV | MIT or Apache-2.0; `quick-xml` MIT |
+| Zip archives | `zip` 9 with DEFLATE only, through `flate2`'s pure-Rust backend (SPEC §9.1) | MIT; `flate2` MIT or Apache-2.0 |
 | SMB | `smb2` 0.44 | MIT or Apache-2.0 |
 | Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
 | Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
 | Git | `git2` 0.22 over libgit2 | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
 | GitHub | `octocrab` | MIT or Apache-2.0 |
-| Web server | `axum` 0.8, `hyper` 1 | MIT |
+| Web server | `hyper` 1 with `hyper-util`, `http` and `http-body`, used directly: the loopback player (SPEC §9.5) speaks HTTP/1.1 through them. They are the versions `reqwest` already brings, so the core carries one HTTP stack. No router framework: `axum` was the first plan and was not taken, because the addresses of SPEC §12.2 are a handful of fixed prefixes | MIT; `http` MIT or Apache-2.0 |
 | TLS and certificates | `rustls` 0.23, `rcgen` 0.14 | Apache-2.0, MIT or ISC |
 | WebDAV server | `dav-server` 0.12 | Apache-2.0 |
 | Configuration export | `age` | MIT or Apache-2.0 |
