@@ -142,11 +142,14 @@ pub fn is_job_temp(name: &str) -> bool {
         })
 }
 
-/// Whether a name is one of this crate's temporary names. Browse hides
-/// them, and search never reports them.
+/// Whether a name is one of this crate's temporary names: a file being
+/// written, or the backup of one being replaced. Browse hides them, and
+/// search never reports them. The definition is `ferry-store`'s
+/// ([`ferry_store::own`]), which the engine goes by too, so that what is
+/// hidden here is never synced there.
 #[must_use]
 pub fn is_temporary(name: &str) -> bool {
-    name.starts_with('.') && (name.contains(".ferry-tmp-") || name.contains(".ferry-old-"))
+    ferry_store::own::is_transient_name(name)
 }
 
 /// The name of a conflict copy (SPEC §6.7):

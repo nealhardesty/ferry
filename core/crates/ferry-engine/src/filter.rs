@@ -20,9 +20,10 @@
 //!   everything inside, and `/**/` matches zero or more folders.
 //! * The last pattern that matches decides.
 //!
-//! Three kinds of name are Ferry's own and are **always** out of a sync,
-//! whatever the patterns say: the trash folder, the identity marker and
-//! temporary files (SPEC §6.6, §6.8, §6.19). A `!` pattern cannot bring
+//! Four kinds of name are Ferry's own and are **always** out of a sync,
+//! whatever the patterns say: the trash folder, the identity marker,
+//! temporary files and the backups of a replace (SPEC §6.6, §6.8, §6.19,
+//! §17.5). A `!` pattern cannot bring
 //! them back, because a sync that copied its own trash would grow without
 //! end.
 
@@ -33,7 +34,11 @@ pub const TRASH_DIR: &str = ".ferry-trash";
 /// The identity marker at a location's root (SPEC §6.19).
 pub const MARKER_FILE: &str = ".ferry-id";
 /// The text every temporary file's name contains (SPEC §6.6).
-pub const TEMP_INFIX: &str = ".ferry-tmp-";
+pub const TEMP_INFIX: &str = ferry_store::own::TEMP_INFIX;
+/// The text the name of a backup contains: the file that was there,
+/// moved aside by a file operation while its replacement is moved into
+/// place (`ferry_store::own`).
+pub const BACKUP_INFIX: &str = ferry_store::own::BACKUP_INFIX;
 /// The file at the hub's root that adds patterns to a sync (SPEC §6.14).
 pub const IGNORE_FILE: &str = ".ferryignore";
 
@@ -57,14 +62,26 @@ pub const PROBE_PREFIX: &str = ".ferry-probe-";
 pub const CONFORMANCE_PREFIX: &str = "ferry-conformance-";
 
 /// Whether one name is Ferry's own: the trash folder, the identity marker,
-/// a temporary file, or the scratch folder of a probe or of the
-/// conformance suite. Such a name is never copied, never deleted and
-/// never counted, on either side.
+/// a temporary file, the backup a replace was making, or the scratch
+/// folder of a probe or of the conformance suite. Such a name is never
+/// copied, never deleted and never counted, on either side.
+///
+/// A backup (`.<name>.ferry-old-<id>`) is here because a replace that was
+/// cut off between its two renames leaves one, and it must not be carried
+/// to the other side as a new file of the user's. It is **not** a
+/// temporary file ([`is_temp_name`]): it may be the only copy of what was
+/// replaced, so no run cleans it away. The file operations that made it
+/// put it back.
+///
+/// Either infix anywhere in a name is enough here, hidden or not: wider
+/// than the names Ferry writes, because leaving a file out is the safe
+/// mistake and carrying half a file is not.
 #[must_use]
 pub fn is_internal_name(name: &str) -> bool {
     name == TRASH_DIR
         || name == MARKER_FILE
         || name.contains(TEMP_INFIX)
+        || name.contains(BACKUP_INFIX)
         || name.starts_with(PROBE_PREFIX)
         || name.starts_with(CONFORMANCE_PREFIX)
 }
@@ -75,10 +92,11 @@ pub fn is_internal_path(path: &str) -> bool {
     path.split('/').any(is_internal_name)
 }
 
-/// Whether a name is a temporary file's (SPEC §6.6).
+/// Whether a name is a temporary file's (SPEC §6.6): what a run may
+/// remove once it is old. Never a backup's.
 #[must_use]
 pub fn is_temp_name(name: &str) -> bool {
-    name.starts_with('.') && name.contains(TEMP_INFIX)
+    ferry_store::own::is_temp_name(name)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -651,6 +669,11 @@ mod tests {
         assert!(is_internal_path("a/.ferry-id"));
         assert!(is_temp_name(".a.txt.ferry-tmp-01"));
         assert!(!is_temp_name("a.txt"));
+        // The backup of a replace that was cut off: Ferry's own, so never
+        // synced, and not a temporary file, so never cleaned away.
+        assert!(is_internal_path("a/.b.txt.ferry-old-job7"));
+        assert!(!is_temp_name(".b.txt.ferry-old-job7"));
+        assert!(Filter::parse("!*.ferry-old-*\n!**").excludes("a/.b.txt.ferry-old-job7", false));
         assert!(!is_internal_path("ferry-trash/x"));
         assert!(is_internal_path(".ferry-probe-01j/a.txt"));
         assert!(is_internal_path("ferry-conformance-9f/x/y"));

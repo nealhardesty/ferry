@@ -642,6 +642,171 @@ async fn spec_6_6_a_run_can_be_cancelled_and_resumed() {
     assert_eq!(user_files(&w.hub), user_files(w.target()));
 }
 
+/// What the user does to a sync between runs deletes on the strength of
+/// a listing too. Through a vault that skips what it cannot read each of
+/// them is refused, with the code a waiting pair has, whichever side the
+/// vault is, before anything is changed; and each works again when the
+/// vault is unlocked the ordinary way.
+#[tokio::test]
+async fn spec_10_4_what_deletes_between_runs_is_refused_through_a_vault_that_skips() {
+    let refused = |error: ferry_engine::Error| {
+        assert_eq!(error.code(), ferry_engine::SKIPPING_UNREADABLE);
+        assert_eq!(error.code(), "locked.skipping_unreadable");
+        assert_eq!(error.kind(), ferry_store::ErrorKind::Locked, "{error}");
+    };
+    let skipping = || Abilities::all().with_partial_listings(true);
+    for hub_is_the_vault in [false, true] {
+        let w = World::new(SyncMode::TwoWay);
+        put(&w.hub, "doc.txt", "original");
+        put(&w.hub, "gone.txt", "to be trashed");
+        put(&w.hub, "big/one.bin", "one");
+        w.first_run().await;
+        w.target().remove(&p("gone.txt"));
+        put(&w.hub, "doc.txt", "");
+        let report = w.run().await;
+        assert_eq!(report.pairs[0].open_conflicts, 1, "{report:?}");
+        let conflict = w.open_conflicts()[0].id;
+        assert_eq!(trash_files(&w.hub).len(), 1);
+
+        let vault = if hub_is_the_vault { &w.hub } else { w.target() };
+        vault.set_abilities(skipping());
+        let (hub, target) = (w.hub.files(), w.target().files());
+        let (hub_log, target_log) = (w.hub.log().len(), w.target().log().len());
+
+        // Settling a conflict, every way.
+        for choice in [
+            ConflictChoice::KeepHub,
+            ConflictChoice::KeepTarget,
+            ConflictChoice::KeepBoth,
+        ] {
+            refused(
+                w.engine
+                    .resolve_conflict(conflict, choice)
+                    .await
+                    .unwrap_err(),
+            );
+        }
+        assert_eq!(w.open_conflicts().len(), 1, "still open");
+        // Emptying the trash, and deleting the sync with its trash.
+        refused(w.engine.empty_trash(w.sync).await.unwrap_err());
+        refused(w.engine.delete_sync(w.sync, true).await.unwrap_err());
+        assert!(w.db.sync(w.sync).is_ok(), "the sync is still there");
+        assert_eq!(w.trash(w.pair()).len(), 1, "and its trash is still listed");
+        // Leaving a folder out and removing its copies, for one target
+        // and for all.
+        for pair in [Some(w.pair()), None] {
+            refused(
+                w.engine
+                    .exclude(w.sync, pair, "big", true, true)
+                    .await
+                    .unwrap_err(),
+            );
+        }
+        assert!(
+            w.db.exclusions(w.sync).unwrap().is_empty(),
+            "nothing was recorded as left out"
+        );
+
+        // Not a file, not a row, and not one call to either store.
+        assert_eq!((w.hub.files(), w.target().files()), (hub, target));
+        assert_eq!(
+            (w.hub.log().len(), w.target().log().len()),
+            (hub_log, target_log),
+            "no store was asked for anything"
+        );
+
+        // Leaving a folder out while keeping its copies deletes nothing,
+        // and is allowed.
+        let kept = w
+            .engine
+            .exclude(w.sync, None, "big", true, false)
+            .await
+            .unwrap();
+        assert_eq!(kept.removed, 0);
+        assert_eq!(text(w.target(), "big/one.bin").as_deref(), Some("one"));
+        w.engine.include(kept.exclusions[0].id).unwrap();
+
+        // Unlocked the ordinary way, all of it goes ahead.
+        vault.set_abilities(Abilities::all());
+        assert!(
+            w.engine
+                .resolve_conflict(conflict, ConflictChoice::KeepTarget)
+                .await
+                .unwrap()
+        );
+        assert_eq!(text(&w.hub, "doc.txt").as_deref(), Some("original"));
+        assert!(w.engine.empty_trash(w.sync).await.unwrap() >= 1);
+        assert!(trash_files(&w.hub).is_empty());
+        // (A run first: the folder was left out and taken back, and only
+        // what a run has recorded as the same on both sides is removed.)
+        assert!(done(&w.run().await));
+        let report = w
+            .engine
+            .exclude(w.sync, Some(w.pair()), "big", true, true)
+            .await
+            .unwrap();
+        assert_eq!(report.removed, 1);
+        w.engine.delete_sync(w.sync, true).await.unwrap();
+    }
+}
+
+/// A replace by a file operation moves the old file aside as
+/// `.<name>.ferry-old-<id>` and the new one into place. Cut off between
+/// the two, the backup is what is left, and it may be the only copy.
+/// It is Ferry's own: no run carries it to the other side, deletes it,
+/// counts it, or cleans it away however old it is (SPEC §17.5).
+#[tokio::test]
+async fn spec_17_5_the_backup_of_a_replace_that_was_cut_off_is_never_synced_or_cleaned() {
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror] {
+        let w = World::new(mode);
+        put(&w.hub, "dir/a.txt", "alpha");
+        w.first_run().await;
+        put(
+            &w.hub,
+            "dir/.a.txt.ferry-old-job7",
+            "the file that was there",
+        );
+        put(
+            w.target(),
+            "dir/.b.txt.ferry-old-job9",
+            "another, on the target",
+        );
+        put(&w.hub, "dir/new.txt", "new");
+        let report = w.run().await;
+        assert!(done(&report), "{mode:?}: {report:?}");
+        assert_eq!(text(w.target(), "dir/new.txt").as_deref(), Some("new"));
+        // Neither crossed, and neither was removed: not by a mirror
+        // either, to which a file only on the target is one to delete.
+        assert_eq!(text(w.target(), "dir/.a.txt.ferry-old-job7"), None);
+        assert_eq!(text(&w.hub, "dir/.b.txt.ferry-old-job9"), None);
+        assert_eq!(
+            text(&w.hub, "dir/.a.txt.ferry-old-job7").as_deref(),
+            Some("the file that was there")
+        );
+        assert_eq!(
+            text(w.target(), "dir/.b.txt.ferry-old-job9").as_deref(),
+            Some("another, on the target")
+        );
+        assert!(trash_files(&w.hub).is_empty() && trash_files(w.target()).is_empty());
+        // Days later it is still there: an old temporary file is removed
+        // at the start of a run, a backup never is.
+        w.clock.advance(10 * 24 * 60 * 60 * 1000);
+        put(&w.hub, "dir/.c.txt.ferry-tmp-1f", "half a file");
+        w.clock.advance(3 * 24 * 60 * 60 * 1000);
+        put(&w.hub, "dir/later.txt", "later");
+        let report = w.run().await;
+        assert!(done(&report), "{mode:?}: {report:?}");
+        assert!(w.hub.files().contains_key("dir/.a.txt.ferry-old-job7"));
+        assert!(w.target().files().contains_key("dir/.b.txt.ferry-old-job9"));
+        assert!(
+            !w.target()
+                .files()
+                .keys()
+                .any(|p| p.contains(".ferry-old-job7"))
+        );
+    }
+}
+
 #[tokio::test]
 async fn spec_6_6_a_store_without_atomic_writes_gets_a_temporary_name() {
     let plain = Abilities::all().without(Ability::AtomicWrites);
