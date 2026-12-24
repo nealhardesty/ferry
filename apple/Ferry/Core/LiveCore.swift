@@ -14,17 +14,22 @@ actor LiveCore: CoreClient {
     private var core: Core?
     private var subscription: EventSubscription?
     private var monitor: EnvironmentMonitor?
+    /// iCloud for this core: the process's own, unless a test brought one.
+    private nonisolated let cloud: CloudService?
+
+    init(cloud: CloudService? = nil) {
+        self.cloud = cloud
+    }
 
     func start() async throws {
         if core != nil { return }
         let folders = try AppFolders.standard()
-        let services = Services(
-            secrets: KeychainSecretStore(),
-            // iCloud Drive joins here when its backend is written
-            // (ROADMAP §2, phase 2; ARCHITECTURE §7.2).
-            platformStores: []
-        )
+        let services = Services(secrets: KeychainSecretStore(), platformStores: [])
         let core = try await Core.start(config: folders.config, services: services)
+        // Before anything lists a folder or runs a sync: without it a file
+        // in iCloud Drive that is not downloaded looks deleted (SPEC §8.2).
+        // Nothing can ask sooner, since `self.core` is not yet set.
+        await cloudService.attach(to: core)
         // Subscribe before anything can happen, so nothing is missed.
         subscription = try core.subscribe(listener: hub)
         self.core = core
@@ -32,6 +37,8 @@ actor LiveCore: CoreClient {
         Task.detached(priority: .utility) { await ImportStaging.sweep(core: core) }
         monitor = await EnvironmentMonitor.start(reportingTo: core)
     }
+
+    nonisolated var cloudService: CloudService { cloud ?? ICloud.service }
 
     nonisolated func events() -> AsyncStream<Event> {
         hub.stream()

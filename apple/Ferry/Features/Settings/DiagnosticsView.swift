@@ -3,8 +3,9 @@ import SwiftUI
 
 /// Diagnostics (SPEC §16.2). Today: the self-test, which checks the core's
 /// runtime, the app's folders and the services the app provides, and the
-/// memory the app is using. Log export and storage used arrive with the
-/// log and the caches.
+/// memory the app is using, the database, and a report to send when
+/// something keeps going wrong (DiagnosticReport.swift). The core keeps no
+/// log yet; a log and its export arrive together.
 struct DiagnosticsView: View {
     @Environment(AppModel.self) private var model
     @State private var test = SelfTestModel()
@@ -61,6 +62,21 @@ struct DiagnosticsView: View {
             }
 
             DatabaseSections()
+
+            Section {
+                NavigationLink {
+                    DiagnosticReportView(checks: test.reportLines)
+                } label: {
+                    Label("Diagnostic Report", systemImage: "doc.text.magnifyingglass")
+                }
+                .accessibilityIdentifier("diagnostics.report")
+            } header: {
+                Text("If something keeps going wrong")
+            } footer: {
+                Text(
+                    "A page of text about this copy of Ferry and the state it is in, to read and then share with whoever is helping. It holds no names, paths, addresses or file contents. Ferry keeps no log yet."
+                )
+            }
         }
         .navigationTitle("Diagnostics")
         .navigationBarTitleDisplayMode(.inline)
@@ -187,6 +203,16 @@ final class SelfTestModel {
 
     func cancel() {
         run?.cancel()
+    }
+
+    /// The checks that have run, as the diagnostic report says them: by
+    /// their stable names, with the code of what failed.
+    var reportLines: [DiagnosticReport.Check] {
+        SelfTestCheck.all.compactMap { check in
+            guard let step = steps[check] else { return nil }
+            return DiagnosticReport.Check(
+                name: check.identifier, outcome: step.failure.map { "FAILED (\($0.detail().code))" } ?? "passed")
+        }
     }
 }
 

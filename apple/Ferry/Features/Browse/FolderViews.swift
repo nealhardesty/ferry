@@ -10,7 +10,7 @@ struct FolderList: View {
         List(selection: $model.selection) {
             Section {
                 ForEach(model.items, id: \.path) { item in
-                    ItemRow(item: item, selecting: model.isSelecting, cloud: model.cloudState(of: item)) {
+                    ItemRow(item: item, selecting: model.isSelecting) {
                         actions.open(item, among: model.items)
                     }
                     .modifier(ItemInteractions(item: item, model: model, actions: actions))
@@ -163,8 +163,6 @@ struct ItemRow: View {
     var selecting = false
     /// Shown instead of size and date: where a search hit is.
     var subtitle: String?
-    /// iCloud's state for the file, in an iCloud folder (SPEC §17.2).
-    var cloud: ICloudItemState?
     let open: () -> Void
 
     var body: some View {
@@ -197,12 +195,9 @@ struct ItemRow: View {
             if let mark = item.mark {
                 ItemMarkView(mark: mark)
             }
-            if let cloud, cloud != .current {
-                Image(systemName: cloud.symbol)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(Text(cloud.label))
-                    .accessibilityIdentifier("item.cloud")
+            // Where the file is, in a folder iCloud keeps (SPEC §17.2).
+            if let cloud = item.cloud?.shown {
+                CloudMark(shown: cloud)
             }
             if item.kind == .folder, !selecting {
                 Image(systemName: "chevron.forward")
@@ -215,7 +210,7 @@ struct ItemRow: View {
         .opacity(item.source == nil ? 1 : 0.55)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: Self.spoken(item, cloud: cloud)))
+        .accessibilityLabel(Text(verbatim: Self.spoken(item)))
         .accessibilityAddTraits(item.kind == .folder ? .isButton : [])
     }
 
@@ -229,7 +224,7 @@ struct ItemRow: View {
 
     /// The row as VoiceOver says it: name, kind, size, date, and the mark
     /// in words.
-    static func spoken(_ item: BrowseItem, cloud: ICloudItemState? = nil) -> String {
+    static func spoken(_ item: BrowseItem) -> String {
         if item.isDamaged {
             return [item.name, String(localized: "Damaged"), String(localized: "It cannot be opened")]
                 .joined(separator: ", ")
@@ -240,8 +235,29 @@ struct ItemRow: View {
         if item.hidden { parts.append(String(localized: "Hidden")) }
         if let mark = item.mark { parts.append(String(localized: ItemMarkView(mark: mark).label)) }
         if item.source != nil { parts.append(String(localized: "Opens from where it is kept")) }
-        if let cloud, cloud != .current { parts.append(String(localized: cloud.label)) }
+        if let cloud = item.cloud?.shown { parts.append(cloud.label) }
         return parts.joined(separator: ", ")
+    }
+}
+
+/// Where a file in iCloud Drive is: the symbol, and how far it has got
+/// while it moves. Said in words to VoiceOver, never by colour alone.
+struct CloudMark: View {
+    let shown: CloudState.Shown
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let progress = shown.progress {
+                Text(verbatim: progress)
+                    .font(.caption2.monospacedDigit())
+            }
+            Image(systemName: shown.symbol)
+                .font(.footnote.weight(.semibold))
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: shown.label))
+        .accessibilityIdentifier("item.cloud")
     }
 }
 

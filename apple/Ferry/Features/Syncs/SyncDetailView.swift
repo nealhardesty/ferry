@@ -153,8 +153,11 @@ struct SyncDetailView: View {
         .confirmationDialog("Delete this sync?", isPresented: $asksDelete, titleVisibility: .visible) {
             Button("Delete Sync", role: .destructive) { delete(emptyTrash: false) }
                 .accessibilityIdentifier("syncdetail.delete.confirm")
-            if let trash, trash.entries > 0 {
+            // Not while a vault of it is skipping what it cannot read:
+            // the core refuses to empty a trash through one (SPEC §10.4).
+            if let trash, trash.entries > 0, !syncs.isSkipping(syncId) {
                 Button("Delete Sync and Empty Its Trash", role: .destructive) { delete(emptyTrash: true) }
+                    .accessibilityIdentifier("syncdetail.delete.with-trash")
             }
         } message: {
             if let trash, trash.entries > 0 {

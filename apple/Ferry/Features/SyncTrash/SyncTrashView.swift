@@ -127,7 +127,9 @@ struct SyncTrashView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Empty…", role: .destructive) { asksEmpty = true }
-                    .disabled(model.isEmpty || model.working)
+                    // Not through a vault that is skipping what it cannot
+                    // read (SPEC §10.4). Put Back still works.
+                    .disabled(model.isEmpty || model.working || syncs.isSkipping(syncId))
                     .accessibilityIdentifier("trash.emptyall")
             }
         }
@@ -159,6 +161,13 @@ struct SyncTrashView: View {
 
     private func list(_ model: SyncTrashModel) -> some View {
         List {
+            if syncs.isSkipping(syncId) {
+                Section {
+                    SkippingNotice(syncId: syncId, what: "The trash cannot be emptied now.")
+                } footer: {
+                    Text("Putting a file back still works.")
+                }
+            }
             Section {
                 HStack {
                     Text("^[\(model.summary.entries) item](inflect: true)")

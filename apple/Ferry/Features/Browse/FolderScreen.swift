@@ -562,12 +562,15 @@ private struct SelectionBar: View {
 
     var body: some View {
         let chosen = model.selectedItems
+        // A damaged file is never read (SPEC §10.4): with one among the
+        // chosen, nothing that reads is offered. Delete and Rename stay.
+        let damaged = chosen.contains(where: \.isDamaged)
         Button {
             actions.pick(chosen, move: false)
         } label: {
             Label("Copy", systemImage: "doc.on.doc")
         }
-        .disabled(chosen.isEmpty)
+        .disabled(chosen.isEmpty || damaged)
         .accessibilityIdentifier("folder.selection.copy")
         Spacer()
         Button {
@@ -575,12 +578,23 @@ private struct SelectionBar: View {
         } label: {
             Label("Move", systemImage: "folder")
         }
-        .disabled(chosen.isEmpty || !model.canWrite)
+        .disabled(chosen.isEmpty || !model.canWrite || damaged)
         .accessibilityIdentifier("folder.selection.move")
         Spacer()
-        Text(chosen.isEmpty ? "Select Items" : "\(chosen.count) Selected")
-            .font(.subheadline.weight(.medium))
-            .accessibilityIdentifier("folder.selection.count")
+        VStack(spacing: 0) {
+            Text(chosen.isEmpty ? "Select Items" : "\(chosen.count) Selected")
+                .font(.subheadline.weight(.medium))
+                .accessibilityIdentifier("folder.selection.count")
+            if damaged {
+                // Why Copy and Move went grey, where the eye already is.
+                Text("Damaged: delete or rename only")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityIdentifier("folder.selection.damaged")
+            }
+        }
         Spacer()
         Button(role: .destructive) {
             actions.confirmDelete(chosen)
@@ -591,18 +605,21 @@ private struct SelectionBar: View {
         .accessibilityIdentifier("folder.selection.delete")
         Spacer()
         Menu {
+            if damaged {
+                Section("A damaged file cannot be opened, copied, shared or compressed.") {}
+            }
             Button {
                 Task { await model.compress(chosen) }
             } label: {
                 Label("Compress", systemImage: "doc.zipper")
             }
-            .disabled(!model.canWrite)
+            .disabled(!model.canWrite || damaged)
             Button {
                 actions.share(chosen)
             } label: {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
-            .disabled(chosen.contains { $0.kind == .folder })
+            .disabled(damaged || chosen.contains { $0.kind == .folder })
             if chosen.count == 1, let only = chosen.first {
                 Button {
                     actions.rename(only)
@@ -614,6 +631,7 @@ private struct SelectionBar: View {
                 } label: {
                     Label("Duplicate", systemImage: "plus.square.on.square")
                 }
+                .disabled(damaged)
                 Button {
                     actions.info(only)
                 } label: {
@@ -678,7 +696,8 @@ private struct FolderShortcuts: View {
                 if let first = model.selectedItems.first { services.open(first, among: model.items) }
             }
             .keyboardShortcut(.space, modifiers: [])
-            .disabled(model.selectedItems.isEmpty)
+            // A damaged file is never read, by this way either.
+            .disabled(model.selectedItems.first.map(\.isDamaged) ?? true)
         }
         .opacity(0)
         .allowsHitTesting(false)

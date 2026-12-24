@@ -436,6 +436,12 @@
                         TransferFailure(path: step.from?.path ?? "", error: .previewNotFound(step.from?.path ?? "")))
                     return
                 }
+                if state.damaged.contains(from) {
+                    // A file cut short is not copied; the rest goes on
+                    // (SPEC §10.4).
+                    job.failures.append(TransferFailure(path: from.path, error: damagedError(from.path)))
+                    return
+                }
                 if state.locked.contains(to.locationId) {
                     job.failures.append(
                         TransferFailure(

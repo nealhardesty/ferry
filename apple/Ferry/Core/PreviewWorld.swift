@@ -59,6 +59,13 @@
             /// Rows that stand for something kept elsewhere (SPEC §6.9): the
             /// mark each wears and where the real thing is.
             var placeholders: [ItemPlace: Placeholder] = [:]
+            /// Files of a vault whose content is cut short (SPEC §10.4).
+            var damaged: Set<ItemPlace> = []
+            /// Where a file's content is, for a folder iCloud keeps
+            /// (SPEC §8.2). A location with any entry is a cloud location.
+            var cloud: [ItemPlace: CloudState] = [:]
+            /// Locations whose store makes pictures of its own files.
+            var storeThumbnails: Set<Int64> = []
             var recents: [RecentPlace] = []
             var jobs: [Int64: Job] = [:]
             var reports: [Int64: TransferReport] = [:]
@@ -162,6 +169,7 @@
                 let showHidden = request.showHidden ?? view.showHidden
                 let all = Self.children(of: place, in: state)
                 let shown = all.filter { showHidden || !$0.hidden }
+                let ownHidden = all.count { $0.hidden && $0.isFerryInternal && !showHidden }
                 let sorted = Self.sorted(shown, by: sort)
                 let start = min(Int(request.offset), sorted.count)
                 let end = min(start + Int(max(request.limit, 1)), sorted.count)
@@ -170,7 +178,8 @@
                     locationId: request.locationId, path: request.path, items: Array(sorted[start..<end]),
                     total: UInt32(sorted.count), offset: UInt32(start),
                     nextOffset: end < sorted.count ? UInt32(end) : nil,
-                    hiddenCount: UInt32(all.count - shown.count), listedMs: state.clock, fromCache: offline,
+                    hiddenCount: UInt32(all.count - shown.count), hiddenFerryOwn: UInt32(ownHidden),
+                    listedMs: state.clock, fromCache: offline,
                     refreshing: false, refreshError: offline ? .previewUnreachable : nil,
                     view: FolderViewResolved(
                         view: view.view, sort: sort, iconSize: view.iconSize, showHidden: showHidden))
@@ -193,6 +202,7 @@
                 guard let node = state.files[place.locationId]?[place.path], node.kind == .file else {
                     throw FerryError.previewNotFound(place.path)
                 }
+                if state.damaged.contains(place) { throw Self.damagedError(place.path) }
                 return (node, FileNames.name(of: place.path))
             }
             return node.content ?? PreviewContent.data(named: name)
@@ -219,7 +229,10 @@
                 let prefix = path.isEmpty ? "" : path + "/"
                 return (state.files[locationId] ?? [:])
                     .filter { $0.key.hasPrefix(prefix) }
-                    .map { Self.item(locationId, $0.key, $0.value) }
+                    .map { path, node in
+                        let favourite = state.favourites.contains { $0.locationId == locationId && $0.path == path }
+                        return Self.dressed(Self.item(locationId, path, node, favourite: favourite), in: state)
+                    }
                     .filter { item in
                         (includeHidden || !item.hidden)
                             && item.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
@@ -405,15 +418,26 @@
                 guard path.hasPrefix(prefix), !path.dropFirst(prefix.count).contains("/") else { return nil }
                 let favourite = state.favourites.contains { $0.locationId == folder.locationId && $0.path == path }
                 let row = item(folder.locationId, path, node, favourite: favourite)
-                guard let stands = state.placeholders[ItemPlace(locationId: folder.locationId, path: path)] else {
-                    return row
-                }
-                return BrowseItem(
-                    locationId: row.locationId, path: row.path, name: row.name, kind: row.kind, size: row.size,
-                    modifiedMs: row.modifiedMs, version: row.version, storeId: row.storeId, hidden: row.hidden,
-                    readOnly: row.readOnly, extension: row.extension, mark: stands.mark, source: stands.source,
-                    isFavourite: row.isFavourite, isFerryInternal: row.isFerryInternal)
+                return dressed(row, in: state)
             }
+        }
+
+        /// A row with what it wears: a mark and what it stands for, damage,
+        /// where iCloud has it. Listings and search hits alike (SPEC §17.5).
+        static func dressed(_ row: BrowseItem, in state: State) -> BrowseItem {
+            let place = ItemPlace(locationId: row.locationId, path: row.path)
+            let stands = state.placeholders[place]
+            let damaged = state.damaged.contains(place)
+            let cloud = state.cloud[place]
+            if stands == nil, !damaged, cloud == nil { return row }
+            return BrowseItem(
+                locationId: row.locationId, path: row.path, name: row.name, kind: row.kind,
+                // No size is known for a file cut short.
+                size: damaged ? nil : row.size,
+                modifiedMs: row.modifiedMs, version: row.version, storeId: row.storeId, hidden: row.hidden,
+                readOnly: row.readOnly, extension: row.extension, mark: stands?.mark, source: stands?.source,
+                isFavourite: row.isFavourite, isFerryInternal: row.isFerryInternal, isDamaged: damaged,
+                cloud: cloud)
         }
 
         /// What a placeholder row wears and stands for.
@@ -426,6 +450,76 @@
         /// core does for what Don't Sync This left out (SPEC §6.9).
         func setPlaceholder(_ place: ItemPlace, mark: ItemMark = .notOnThisDevice, source: ItemPlace?) {
             state.withLock { $0.placeholders[place] = Placeholder(mark: mark, source: source) }
+        }
+
+        // MARK: Damaged files, iCloud, pictures from the store
+
+        /// Makes a file one whose content is cut short, as a vault reports
+        /// it (SPEC §10.4): listed, never read.
+        func setDamaged(_ place: ItemPlace, _ damaged: Bool = true) {
+            state.withLock { state in
+                if damaged { state.damaged.insert(place) } else { state.damaged.remove(place) }
+            }
+        }
+
+        func isDamaged(_ place: ItemPlace) -> Bool {
+            state.withLock { $0.damaged.contains(place) }
+        }
+
+        static func damagedError(_ path: String) -> FerryError {
+            .Corrupt(detail: ErrorDetail(code: "store.corrupt.damaged", retryable: false, path: path, message: nil))
+        }
+
+        /// Says where a file's content is, as iCloud would (SPEC §8.2).
+        func setCloud(_ place: ItemPlace, _ cloud: CloudState?) {
+            state.withLock { $0.cloud[place] = cloud }
+            send(.folderChanged(locationId: place.locationId, path: FileNames.parent(of: place.path)))
+        }
+
+        func setStoreThumbnails(_ has: Bool, location: Int64) {
+            state.withLock { state in
+                if has { state.storeThumbnails.insert(location) } else { state.storeThumbnails.remove(location) }
+            }
+        }
+
+        func hasStoreThumbnails(_ location: Int64) -> Bool {
+            state.withLock { $0.storeThumbnails.contains(location) && !$0.vaults.contains(location) }
+        }
+
+        private static let notACloudFolder = FerryError.Unsupported(
+            detail: ErrorDetail(code: "cloud.not-a-cloud-folder", retryable: false, path: nil, message: nil))
+
+        func cloudStatus(_ place: ItemPlace) throws -> CloudItem? {
+            try state.withLock { state in
+                guard state.cloud.keys.contains(where: { $0.locationId == place.locationId }) else {
+                    throw Self.notACloudFolder
+                }
+                guard let node = state.files[place.locationId]?[place.path] else { return nil }
+                let cloud =
+                    state.cloud[place]
+                    ?? CloudState(content: .downloaded, uploaded: true, uploading: false, percent: nil, error: nil)
+                return CloudItem(
+                    name: FileNames.name(of: place.path), isFolder: node.kind == .folder, size: node.size,
+                    modifiedMs: node.modifiedMs, content: cloud.content, uploaded: cloud.uploaded,
+                    uploading: cloud.uploading, percent: cloud.percent, conflicts: [], error: cloud.error)
+            }
+        }
+
+        /// Download Now: the content is here at once.
+        func cloudDownload(_ place: ItemPlace) throws {
+            guard try cloudStatus(place) != nil else { throw FerryError.previewNotFound(place.path) }
+            let here = CloudState(content: .downloaded, uploaded: true, uploading: false, percent: nil, error: nil)
+            setCloud(place, here)
+        }
+
+        func cloudEvict(_ place: ItemPlace) throws {
+            guard let now = try cloudStatus(place) else { throw FerryError.previewNotFound(place.path) }
+            guard now.uploaded, !now.uploading else {
+                throw FerryError.Conflict(
+                    detail: ErrorDetail(code: "cloud.not-uploaded", retryable: true, path: place.path, message: nil))
+            }
+            setCloud(
+                place, CloudState(content: .notDownloaded, uploaded: true, uploading: false, percent: nil, error: nil))
         }
 
         static func item(_ location: Int64, _ path: String, _ node: Node, favourite: Bool = false) -> BrowseItem {

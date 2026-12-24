@@ -58,6 +58,10 @@
 
         struct State: Sendable {
             var seeded = false
+            /// Every sync has a side in a vault that is open skipping
+            /// unreadable entries (SPEC §10.4): what removes for good is
+            /// refused. `-FerryPreviewSkipping YES`, or `setSkipping`.
+            var skipping = LaunchArguments.bool("FerryPreviewSkipping")
             var nextId: Int64 = 1000
             var utcOffset: Int32 = 0
             var syncs: [Entry] = []
@@ -132,7 +136,29 @@
                 sync: entry.record, targets: entry.targets, lastRun: last,
                 openConflicts: UInt64(state.conflicts.count { $0.syncId == entry.record.id && $0.open }),
                 issues: UInt64(entry.issues.count), running: entry.running,
-                nextRunMs: Self.nextRun(entry.record.settings))
+                nextRunMs: Self.nextRun(entry.record.settings), skippingUnreadable: state.skipping)
+        }
+
+        /// Opens every sync's vault skipping unreadable entries, or ends it.
+        func setSkipping(_ skipping: Bool) {
+            state.withLock { $0.skipping = skipping }
+        }
+
+        /// What the core answers to anything that removes for good while
+        /// a vault of the sync is open that way.
+        static func refuseIfSkipping(_ state: State) throws {
+            if state.skipping { throw error(.locked, "sync.locked.skipping_unreadable") }
+        }
+
+        static func marked(_ conflict: ConflictRecord, skipping: Bool) -> ConflictRecord {
+            guard skipping != conflict.skippingUnreadable else { return conflict }
+            return ConflictRecord(
+                id: conflict.id, pairId: conflict.pairId, syncId: conflict.syncId,
+                hubLocationId: conflict.hubLocationId, targetLocationId: conflict.targetLocationId,
+                path: conflict.path, kind: conflict.kind, isFolder: conflict.isFolder, hub: conflict.hub,
+                target: conflict.target, keptCopy: conflict.keptCopy, open: conflict.open,
+                resolution: conflict.resolution, runId: conflict.runId, raisedMs: conflict.raisedMs,
+                resolvedMs: conflict.resolvedMs, skippingUnreadable: skipping)
         }
 
         /// When a sync's schedule next asks for a run: the soonest of its

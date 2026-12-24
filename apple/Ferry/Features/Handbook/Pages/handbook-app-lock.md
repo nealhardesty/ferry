@@ -42,5 +42,5 @@ It does not protect against a compromised operating system, or against a server'
 
 - No analytics, no crash-reporting service, no advertising, no account.
 - Ferry contacts only the stores you set up.
-- The log stays on this device. It holds paths and error codes, and never passwords, tokens, vault keys or file contents.
+- Ferry keeps no log yet. The diagnostic report in Settings, Diagnostics is made only when you open it, and holds no names, paths, passwords, tokens, vault keys or file contents.
 - Notifications never include the name of a file from a vault.

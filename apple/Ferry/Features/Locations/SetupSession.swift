@@ -238,7 +238,7 @@ final class SetupSession {
         guard let folder = await services.icloud.ownFolder() else {
             throw FerryError.Unsupported(
                 detail: ErrorDetail(
-                    code: ICloudCode.unavailable, retryable: true, path: nil,
+                    code: CloudCode.unavailable, retryable: true, path: nil,
                     message: "no iCloud account, or iCloud Drive is off"))
         }
         let record = try await core.addLocation(

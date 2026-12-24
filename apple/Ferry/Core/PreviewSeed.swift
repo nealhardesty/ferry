@@ -123,6 +123,17 @@
                 add(6, "Receipt \(index).pdf", UInt64(80_000 + index * 913))
             }
 
+            // `-FerryPreviewExtras YES`: what the interface tests of damaged
+            // files and of placeholder folders look at. Not in every launch,
+            // so that no other test's folder gains a row.
+            if LaunchArguments.bool("FerryPreviewExtras") {
+                add(7, "Torn ticket.pdf", 9_000)
+                state.damaged.insert(ItemPlace(locationId: 7, path: "Torn ticket.pdf"))
+                add(1, "Old films")
+                state.placeholders[ItemPlace(locationId: 1, path: "Old films")] = PreviewWorld.Placeholder(
+                    mark: .notOnThisDevice, source: ItemPlace(locationId: 2, path: "Films"))
+            }
+
             // Travel: a second vault, unlocked.
             add(7, "Tickets/Ferry 14 March.pdf", 210_400)
             add(7, "Tickets/Train.pdf", 180_400)

@@ -96,7 +96,11 @@ extension LiveCore {
     }
 
     func addLocation(draft: LocationDraft) async throws -> LocationRecord {
-        try await running().addLocation(draft: draft)
+        let core = try running()
+        let added = try await core.addLocation(draft: draft)
+        // A folder picked in iCloud Drive is watched from now on.
+        if added.kind == .device, let all = try? await core.locations() { await cloudService.watch(all) }
+        return added
     }
 
     func renameLocation(id: Int64, name: String) async throws -> LocationRecord {
@@ -108,7 +112,9 @@ extension LiveCore {
     }
 
     func removeLocation(id: Int64) async throws {
-        try await running().removeLocation(id: id)
+        let core = try running()
+        try await core.removeLocation(id: id)
+        if let all = try? await core.locations() { await cloudService.watch(all) }
     }
 
     func locationUsage(id: Int64) async throws -> StorageUsage {

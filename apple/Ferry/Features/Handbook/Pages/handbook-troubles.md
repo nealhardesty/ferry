@@ -39,6 +39,10 @@ A sync that says it is **waiting for a vault to be unlocked normally** is waitin
 
 ## Diagnostics
 
-Settings, then Diagnostics, has a self-test that checks Ferry's own folders, the Keychain and the engine, and a check of Ferry's database. Run them before reporting a problem, and include what they say.
+Settings, then Diagnostics, has a self-test that checks Ferry's own folders, the Keychain and the engine, and a check of Ferry's database.
 
-> **Note:** Export the Log arrives in a later build. Until then, quote the code under Details.
+When something keeps going wrong, open **Diagnostic Report** there. It is one page of text: the version of Ferry, the model of the device, what the self-test and the database check said, and how many locations, connections, vaults and syncs there are, of which kind and in which state. You can read all of it before it goes anywhere, and then share it with whoever is helping. Run the self-test first, so its results are in it.
+
+The report holds no names, paths, addresses, user names or file contents. Quote the code under an error's Details alongside it.
+
+> **Note:** Ferry keeps no log yet, so there is none to export. A log arrives in a later build.

@@ -164,10 +164,28 @@
         }
 
         func thumbnail(item: BrowseItem, large: Bool, priority: Int32) async throws -> ThumbnailRef? {
-            guard ["png", "jpg", "jpeg", "heic", "gif"].contains(item.extension) else { return nil }
+            // A store that makes its own pictures has one for any file.
+            let fromStore = files.hasStoreThumbnails(item.locationId) && item.kind != .folder
+            guard fromStore || ["png", "jpg", "jpeg", "heic", "gif"].contains(item.extension) else { return nil }
             _ = try files.stat(ItemPlace(locationId: item.locationId, path: item.path))
             // Vault thumbnails cross as bytes (ARCHITECTURE §9.7); here all do.
             return ThumbnailRef(path: nil, bytes: PreviewContent.picture(named: item.name, side: large ? 512 : 160))
+        }
+
+        func storeHasThumbnails(locationId: Int64) async -> Bool {
+            files.hasStoreThumbnails(locationId)
+        }
+
+        func cloudStatus(locationId: Int64, path: String) async throws -> CloudItem? {
+            try files.cloudStatus(ItemPlace(locationId: locationId, path: path))
+        }
+
+        func cloudDownload(locationId: Int64, path: String) async throws {
+            try files.cloudDownload(ItemPlace(locationId: locationId, path: path))
+        }
+
+        func cloudEvict(locationId: Int64, path: String) async throws {
+            try files.cloudEvict(ItemPlace(locationId: locationId, path: path))
         }
 
         func playAddress(locationId: Int64, path: String) async throws -> PlayableFile {

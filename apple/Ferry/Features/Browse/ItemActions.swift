@@ -28,18 +28,8 @@ struct ItemActions {
             openSource(of: item, at: source)
             return
         }
-        // A file that is in iCloud and not here is fetched, then opened
-        // (SPEC §8.2): tapping it is asking for it.
-        if item.kind != .folder, let state = model.cloudState(of: item), !state.isHere {
-            let model = model
-            let reopen = self
-            Task {
-                if let arrived = await model.downloadNow(item) {
-                    reopen.openHere(arrived, among: model.items)
-                }
-            }
-            return
-        }
+        // A file that is in iCloud and not here needs nothing more: the
+        // core brings it down as it opens it (SPEC §8.2).
         openHere(item, among: siblings)
     }
 
@@ -292,14 +282,14 @@ struct ItemMenu: View {
                 Label("Get Info", systemImage: "info.circle")
             }
             // Download Now and Remove Download (SPEC §17.1): iCloud items.
-            if item.kind != .folder, let state = actions.model.cloudState(of: item) {
-                if state == .inCloud {
+            if item.kind != .folder, let cloud = item.cloud {
+                if cloud.offersDownload {
                     Button {
                         Task { await actions.model.downloadNow(item) }
                     } label: {
                         Label("Download Now", systemImage: "icloud.and.arrow.down")
                     }
-                } else if state == .current {
+                } else if cloud.offersRemoveDownload {
                     Button {
                         Task { await actions.model.removeDownload(item) }
                     } label: {

@@ -103,6 +103,7 @@
 
         func removeSync(id: Int64, emptyTrash: Bool) async throws {
             try syncWorld.change(context) { state in
+                if emptyTrash { try PreviewSyncs.refuseIfSkipping(state) }
                 let index = try PreviewSyncs.index(of: id, in: state)
                 let pairs = Set(state.syncs[index].targets.map(\.pairId))
                 state.syncs.remove(at: index)
@@ -335,6 +336,7 @@
                 }
                 .sorted { $0.raisedMs > $1.raisedMs }
                 let page = Array(found.prefix(Int(limit)))
+                    .map { PreviewSyncs.marked($0, skipping: state.skipping && $0.open) }
                 return ConflictPage(conflicts: page, next: found.count > page.count ? page.last?.id : nil)
             }
         }
@@ -349,6 +351,7 @@
             let pace = syncWorld.pace
             if pace > .zero { try? await Task.sleep(for: pace) }
             try syncWorld.change(context) { state in
+                try PreviewSyncs.refuseIfSkipping(state)
                 guard let index = state.conflicts.firstIndex(where: { $0.id == id }) else {
                     throw PreviewSyncs.error(.notFound, "sync.conflict.not-found")
                 }
@@ -401,6 +404,7 @@
 
         func emptySyncTrash(syncId: Int64) async throws -> UInt64 {
             try syncWorld.change(context) { state in
+                try PreviewSyncs.refuseIfSkipping(state)
                 let pairs = Set(state.syncs[try PreviewSyncs.index(of: syncId, in: state)].targets.map(\.pairId))
                 let before = state.trash.count
                 state.trash.removeAll { pairs.contains($0.pairId) }
@@ -418,6 +422,7 @@
             -> ExcludeOutcome
         {
             try syncWorld.change(context) { state in
+                if removeCopies { try PreviewSyncs.refuseIfSkipping(state) }
                 _ = try PreviewSyncs.index(of: syncId, in: state)
                 state.nextId += 1
                 let record = ExclusionRecord(

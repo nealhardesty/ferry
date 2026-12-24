@@ -109,7 +109,7 @@
 		</dict>
 	</array>
 
-	<!-- A long press on the icon (SPEC §21.6): each opens Ferry at a place.
+	<!-- A long press on the icon (SPEC §19.2, "Declared so far"): each opens Ferry at a place.
 	     English only in version 1.0 (SPEC §22.9). Handled in
 	     App/QuickActions.swift. -->
 	<key>UIApplicationShortcutItems</key>

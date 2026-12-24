@@ -67,6 +67,16 @@ struct InfoSheet: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
+                    if let cloud = item.cloud, item.kind != .folder {
+                        LabeledContent("iCloud") {
+                            Text(verbatim: cloud.shown?.label ?? String(localized: "On this device and in iCloud"))
+                        }
+                        .accessibilityIdentifier("info.cloud")
+                        // iCloud's own reason, when it could not move the file.
+                        if let reason = cloud.error {
+                            Text(verbatim: reason).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                     if item.readOnly {
                         LabeledContent("Access") { Text("Read only") }
                     }

@@ -323,10 +323,16 @@ final class SyncsSession {
         switch event {
         case .syncsChanged, .missed:
             await refresh()
-        case .definitionsChanged, .vaultLocked:
+        case .definitionsChanged:
             await reloadPlaces()
+        case .vaultLocked:
+            await reloadPlaces()
+            // Whether a sync's vault is open skipping unreadable entries
+            // is asked again whenever one locks or unlocks (SPEC §10.4).
+            if let found = try? await core.syncs() { syncs = found }
         case .vaultUnlocked:
             await reloadPlaces()
+            if let found = try? await core.syncs() { syncs = found }
             await resumeWaiting()
         case .syncRunStarted(let runId, let syncId, _):
             runs[runId] = syncId

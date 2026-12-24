@@ -40,7 +40,7 @@ struct FileIcon: View {
         .opacity(item.hidden ? 0.5 : 1)
         .accessibilityHidden(true)
         .task(id: ThumbnailStore.key(item, large: large)) {
-            guard kind.hasThumbnail else {
+            guard await services.thumbnails.wants(item) else {
                 image = nil
                 return
             }

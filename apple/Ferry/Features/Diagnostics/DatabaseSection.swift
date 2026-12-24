@@ -2,7 +2,9 @@ import FerryCore
 import SwiftUI
 
 /// Diagnostics' sections about the core's database and its last start
-/// (SPEC §16.2, §24.3), the log's detail, and the two exports.
+/// (SPEC §16.2, §24.3), and the export of the configuration. There is no
+/// log to set the detail of or to export until the core keeps one; a
+/// control for either would be a promise the app cannot keep.
 struct DatabaseSections: View {
     @Environment(SetupSession.self) private var setup
     @State private var report: DatabaseReport?
@@ -75,15 +77,6 @@ struct DatabaseSections: View {
         }
 
         Section {
-            Picker("Log detail", selection: binding(setup.settings, .logDetail)) {
-                Text("Normal").tag("normal")
-                Text("Detailed").tag("detailed")
-            }
-            .accessibilityIdentifier("diagnostics.log-detail")
-            Button("Export the Log…") {
-                Task { await export { try await setup.core.exportLog() } }
-            }
-            .accessibilityIdentifier("diagnostics.export-log")
             Button("Export the Configuration…") {
                 Task { await export { try await setup.core.exportConfiguration(passphrase: nil) } }
             }
@@ -93,9 +86,9 @@ struct DatabaseSections: View {
                     .accessibilityIdentifier("diagnostics.export.problem")
             }
         } header: {
-            Text("Log and configuration")
+            Text("Configuration")
         } footer: {
-            Text("The log never holds a password, a key or what is in a file.")
+            Text("Locations, connections, syncs and settings, without any password or key.")
         }
         .task { await check(full: false) }
     }
@@ -120,7 +113,9 @@ struct DatabaseSections: View {
             let error = FerryError.from(error)
             exportProblem =
                 error.isNotBuilt
-                ? Problem("Exports arrive in a later build.", advice: "Nothing was written.", error: error)
+                ? Problem(
+                    "Exporting the configuration arrives in a later build.", advice: "Nothing was written.",
+                    error: error)
                 : Problem(error)
         }
     }

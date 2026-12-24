@@ -87,6 +87,21 @@ protocol BrowseCore: Sendable {
     /// The thumbnail of a row, or `nil` when the file has none. Cancelling
     /// the task that waits abandons the request.
     func thumbnail(item: BrowseItem, large: Bool, priority: Int32) async throws -> ThumbnailRef?
+    /// Whether the location's store makes pictures of its own files
+    /// (Google Drive does): there every file is asked about, whatever its
+    /// kind, and nothing is downloaded for it. Never true for the inside
+    /// of a vault, where the store only ever sees ciphertext.
+    func storeHasThumbnails(locationId: Int64) async -> Bool
+
+    // MARK: iCloud Drive (SPEC §8.2)
+
+    /// Where one item's content is, asked of iCloud now.
+    func cloudStatus(locationId: Int64, path: String) async throws -> CloudItem?
+    /// Download Now. Does not wait for the content.
+    func cloudDownload(locationId: Int64, path: String) async throws
+    /// Remove Download. Refused (`cloud.not-uploaded`) while iCloud does
+    /// not have the file as it is now.
+    func cloudEvict(locationId: Int64, path: String) async throws
 
     // MARK: The loopback player (SPEC §9.5)
 

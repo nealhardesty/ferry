@@ -67,10 +67,14 @@ struct ConflictsView: View {
             }
             ForEach(model.open, id: \.id) { conflict in
                 Section {
+                    let skipping = syncs.isSkipping(conflict)
+                    if skipping {
+                        SkippingNotice(syncId: conflict.syncId, what: "This cannot be settled now.")
+                    }
                     ConflictCard(
                         conflict: conflict, names: names(conflict),
                         mode: syncs.sync(conflict.syncId)?.sync.settings.mode,
-                        busy: model.resolving == conflict.id
+                        busy: model.resolving == conflict.id, skipping: skipping
                     ) { choice in
                         Task {
                             await model.resolve(conflict, choice)
@@ -129,6 +133,9 @@ struct ConflictCard: View {
     let names: SideNames
     let mode: SyncMode?
     let busy: Bool
+    /// A vault of the sync is open skipping unreadable entries: no choice
+    /// can be carried out, and the core would refuse each (SPEC §10.4).
+    var skipping = false
     let choose: (ConflictChoice) -> Void
 
     var body: some View {
@@ -183,7 +190,7 @@ struct ConflictCard: View {
                 if busy { ProgressView() }
             }
         }
-        .disabled(busy || !ConflictsModel.allows(choice, for: conflict))
+        .disabled(busy || skipping || !ConflictsModel.allows(choice, for: conflict))
         .accessibilityIdentifier(id)
     }
 

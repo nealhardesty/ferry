@@ -306,7 +306,7 @@ struct FilesSettingsView: View {
                 Text("Browse")
             } footer: {
                 Text(
-                    "Lists the folders that hold a vault's encrypted files, and the folders a sync was pointed at inside another location. They are normally left out: a vault's files are reached through the vault, and a synced folder through the location it is in."
+                    "Lists the folders that hold a vault's encrypted files. They are normally left out: a vault's files are reached through the vault."
                 )
             }
         }

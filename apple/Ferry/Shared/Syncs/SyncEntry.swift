@@ -226,6 +226,15 @@ struct DontSyncThisSheet: View {
                     }
                     .accessibilityIdentifier("dontsync.done")
                 } else {
+                    let skipping = membership.map { syncs.isSkipping($0.sync.sync.id) } ?? false
+                    if skipping, let membership {
+                        Section {
+                            SkippingNotice(
+                                syncId: membership.sync.sync.id, what: "The copies cannot be removed now.")
+                        } footer: {
+                            Text("Leaving this out and keeping the copies still works.")
+                        }
+                    }
                     Section {
                         Button {
                             exclude(removing: false)
@@ -248,6 +257,7 @@ struct DontSyncThisSheet: View {
                                 .font(.footnote).foregroundStyle(.secondary)
                             }
                         }
+                        .disabled(skipping)
                         .accessibilityIdentifier("dontsync.remove")
                     } header: {
                         Text("The copies already made")

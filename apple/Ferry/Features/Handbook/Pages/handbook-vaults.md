@@ -95,9 +95,10 @@ A vault can be unlocked so that entries which cannot be read are left out and th
 
 - **No sync runs through a vault unlocked this way.** A sync with a side in it waits, and says it is waiting for the vault to be unlocked normally. Nothing is changed while it waits.
 - The vault is shown as **Unlocked, skipping unreadable entries**. Its screen offers **Unlock Normally**, and a waiting sync's screen offers the same. After that the syncs run by themselves.
+- **Nothing is removed for good through it either.** While the vault is open this way, Ferry will not settle a conflict of such a sync, empty its trash, delete the sync together with its trash, or remove the copies of something you leave out. Each of these deletes on the strength of a listing, and a listing that leaves entries out cannot be trusted for that. The buttons are switched off and say why. Putting a file back from trash, and leaving something out while keeping its copies, still work.
 - If the vault really does hold an unreadable entry, a sync through that folder then fails and says so. Remove the stray files with Cryptomator's own tools.
 
-> **Note:** This build of the app always unlocks a vault the ordinary way and has no switch for skipping. The command-line tool has one, `ferry vault unlock --skip-unreadable`.
+> **Note:** This build of the app always unlocks a vault the ordinary way and has no switch for skipping. The command-line tool reads a vault this way with `ferry ls`, `ferry cat` and `ferry get --skip-unreadable`.
 
 ## Removing a vault
 

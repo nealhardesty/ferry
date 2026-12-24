@@ -168,6 +168,24 @@ extension LiveCore {
             modifiedMs: item.modifiedMs, version: item.version, priority: priority)
     }
 
+    func storeHasThumbnails(locationId: Int64) async -> Bool {
+        (try? await running().storeHasThumbnails(locationId: locationId)) ?? false
+    }
+
+    // MARK: iCloud Drive
+
+    func cloudStatus(locationId: Int64, path: String) async throws -> CloudItem? {
+        try await running().cloudStatus(locationId: locationId, path: path)
+    }
+
+    func cloudDownload(locationId: Int64, path: String) async throws {
+        try await running().cloudDownload(locationId: locationId, path: path)
+    }
+
+    func cloudEvict(locationId: Int64, path: String) async throws {
+        try await running().cloudEvict(locationId: locationId, path: path)
+    }
+
     // MARK: The loopback player
 
     func playAddress(locationId: Int64, path: String) async throws -> PlayableFile {

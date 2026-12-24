@@ -10,7 +10,7 @@ struct SetupServices: Sendable {
     var clientIDs: any ClientIDStore
     var defaults: SetupDefaults
     /// iCloud Drive (SPEC §8.2).
-    var icloud: any ICloudDrive = ICloud.drive
+    var icloud: any ICloudAccount = ICloud.account
 
     /// The real ones.
     static func live() -> SetupServices {
@@ -26,7 +26,7 @@ struct SetupServices: Sendable {
             authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
             folders: any DeviceFolders = PreviewDeviceFolders(),
             web: any WebSignIn = PreviewWebSignIn(),
-            icloud: any ICloudDrive = PreviewICloudDrive(signedIn: true, folder: ICloud.pretendFolder())
+            icloud: any ICloudAccount = PretendICloudAccount(signedIn: true, folder: ICloud.pretendFolder())
         ) -> SetupServices {
             SetupServices(
                 authenticator: authenticator, web: web,

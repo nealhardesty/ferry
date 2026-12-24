@@ -41,10 +41,38 @@ final class ThumbnailStore {
         return image
     }
 
+    /// Which locations' stores make pictures of their own files, as the
+    /// core last said, and when it said so.
+    private var fromStore: [Int64: (has: Bool, asked: ContinuousClock.Instant)] = [:]
+
+    /// Whether a row is worth asking the core about (SPEC §9.6).
+    ///
+    /// A picture, a film, a PDF, an office document: always. Any other file only where the
+    /// store makes its own pictures (Google Drive has one for a document
+    /// or a slide deck), which costs no download. Never a folder; never a
+    /// damaged file, which must not be read; and never a file in iCloud
+    /// that is not on this device, because making its picture would bring
+    /// the whole file down for a row someone scrolled past.
+    func wants(_ item: BrowseItem) async -> Bool {
+        if item.kind == .folder || item.isDamaged { return false }
+        if let cloud = item.cloud, cloud.content != .downloaded { return false }
+        if FileKind(item).hasThumbnail { return true }
+        let now = ContinuousClock.now
+        // "No" is asked again after a while: it is also the answer of a
+        // location that could not be opened just now.
+        if let known = fromStore[item.locationId], known.has || now - known.asked < .seconds(60) {
+            return known.has
+        }
+        let has = await core.storeHasThumbnails(locationId: item.locationId)
+        fromStore[item.locationId] = (has, now)
+        return has
+    }
+
     /// Forgets every decoded picture: when a vault locks, nothing of its
     /// files stays in the app's memory either (SPEC §10.5).
     func forgetAll() {
         cache.removeAllObjects()
+        fromStore = [:]
     }
 
     @concurrent
