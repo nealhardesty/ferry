@@ -658,6 +658,17 @@ The core calls back into the app for things only the platform can do.
 
 The command-line tool provides the same services with desktop means: a keyring or environment variables for secrets, plain paths for folders, nothing for system transfers.
 
+**The iCloud service on iOS** (`apple/Ferry/Services/ICloud/`; SPEC §8.2; ⚠ V-24, it has met no iCloud account):
+
+- **An access is a thread.** The core opens an access, works with plain file calls, and closes it later, perhaps from another thread: a read holds its access to its last byte. `NSFileCoordinator` grants an access only for the length of a block. So each access is a small thread that sits inside the coordinator's block, hands the core a number, and waits to be let go (`CoordinatedAccesses`). A task cancelled while its access waits cancels the coordinator; one granted in the moment it was cancelled is given straight back.
+- **One purpose identifier** on every coordinator Ferry makes. The system never makes two accesses of one purpose wait for each other, so the core cannot deadlock against itself when it writes inside a folder it is listing. The order of Ferry's own reads and writes is the core's business; coordination is about the other process.
+- **A folder is read without asking for its contents; a file is read whole.** A coordinated read of a folder is for listing and brings nothing down. A coordinated read of a file is granted when its content is on the device. A write over a file asks to replace and never to merge, which would download what is about to be written over.
+- **Facts, then a record.** What the system says of an item (URL resource values, a stand-in on disk, the metadata query's percentages) is gathered into `CloudFacts`, and one small function turns that into the `CloudItem` the core is told. The rules of SPEC §8.2 live in that function, where they are tested without an account.
+- **`covers` is arithmetic**: a folder is iCloud's when `Mobile Documents` is in its path. The core asks before anything of iCloud has been asked, and often.
+- **Two watchers.** `NSMetadataQuery` for Ferry's own container, which also carries progress; an `NSFilePresenter` for each picked folder, which implements only the notices and so never holds another process up. Both feed one batcher, which tells the core's `cloud_changed` a third of a second after the last notice, with each path spelt both as `/var/…` and as `/private/var/…`, since the core matches by text.
+- **The order at start**: `Core.start`, then `set_cloud_drive`, and only then is the core handed to the rest of the app, so nothing can list a folder or run a sync before the service is in place.
+- **A pretend iCloud** (`PretendCloudDrive`, debug builds, `-FerryICloud pretend`) implements the same `CloudDrive` over a plain folder with `.name.icloud` stand-ins, downloads that take a moment, files marked as not uploaded and versions held back, through the real coordinator. The unit and interface tests drive the real core through it. It proves the app and the core against the documentation, not against iCloud.
+
 ### 9.4 System transfers on iOS
 
 A second way of moving files, built only for the cases where it pays. It arrives in phase 3.
@@ -849,6 +860,7 @@ Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scrip
 | JNA | 5.12 or later | Required by UniFFI's Kotlin bindings |
 | `cargo-deny`, `cargo-audit` | Current | Licence and vulnerability checks |
 | `git-cliff` | 2 | Writes the changelog from commit messages |
+| `cargo-about` | 0.9 | Writes the licence notices of the core's crates for the app (§14). `make setup` builds it with cargo at this version; `make ios-notices` refuses any other |
 | GitHub CLI | Current | Creates releases |
 | `shellcheck`, `actionlint`, Python 3 | Current | Lint the scripts and workflows; check the documents |
 | Docker | Current | The local test stores (§13.2) |
@@ -1113,6 +1125,8 @@ The chosen parts. Versions were checked on 2026-12-22, and the rows for what is 
 | Android editor | Sora Editor | LGPL 2.1 (SPEC §22.2) |
 
 **Swift packages** are the same kind of decision as crates: a name, an exact version (`exactVersion` in `apple/project.yml`, never a range), a licence and a reason, in the table above. The two there are the only ones. Runestone was chosen over writing an editor because line numbers, a gutter, structural colouring and a find bar over a five-megabyte file are a year of work that already exists under MIT; it is used through one file (`Features/Editor/CodeTextView.swift`), and the languages through another (`EditorLanguages.swift`), so replacing it touches two files. Their notices ship in the app (`Resources/Acknowledgements.txt`, shown in About), and `make ios-release-check` fails if they are missing: a package added to `project.yml` adds its notice there. The crates' notices do not ship yet.
+
+**The notices ship in the app.** Most of these licences ask that their text go wherever the binary goes, and the app links some 250 crates. `make ios-notices` (`scripts/ios/notices.sh`, run before every build of the app) has cargo-about read `core/Cargo.lock` for exactly what `ferry-ffi` links on the two iOS targets, without build or development dependencies, and writes `apple/Ferry/Resources/CoreAcknowledgements.json`: each crate with its version, the licence chosen where it offered several, where its source is, and its licence's text, each distinct text once. The file is generated and not in git. [`core/about.toml`](core/about.toml) says which licences may appear, MIT first where a crate offers a choice; it must list exactly what `deny.toml` allows, and the script fails when the two differ, so a licence is still decided in one place. The script also fails on a crate with no text, an empty text, a licence of the GPL family, or an MPL-2.0 crate with no source address: MPL-2.0 (UniFFI's runtime) asks that whoever receives the binary be told where the source is, and the screen says so beside the link. Settings, About, Acknowledgements shows them, one row a crate, searchable by name or licence, after the hand-written notices of the two Swift packages. `make ios-release-check` refuses a bundle without the file or with a half-made one (SPEC §19.8). The Android app will need the same file from the same script.
 
 Nothing in the list is GPL without an exception, so the project can take any licence; it takes Apache-2.0 (D-11). The policy is in SPEC §14.5 and is enforced by [`deny.toml`](deny.toml): a licence is allowed by being listed, so a new one is a decision someone makes on purpose.
 
