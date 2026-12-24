@@ -14,7 +14,7 @@ No dates are attached. This is a personal project and the order matters more tha
 
 ## 1. Where things stand
 
-**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and the first build, 0.1.0 (135), was uploaded to TestFlight on 2026-12-23 and processed by Apple.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
+**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and two builds are on TestFlight: 0.1.0 (135) of 2026-12-23 and 0.2.0 (171) of 2026-12-24.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
 
 | Exists | State |
 |---|---|
@@ -26,7 +26,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | Versioning: `VERSION`, `bump-*`, `version-sync`, `changelog`, `release` | Working. No release has been tagged |
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
-| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 227 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
+| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 289 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
 | `android/` | Configuration stubs and a README. No Gradle project |
 
 ```mermaid
@@ -96,23 +96,23 @@ Open questions to settle: V-01, V-02, V-03, V-04, V-17.
 The first TestFlight build. The app is useful to its owner at the end of this phase.
 
 - [x] The Xcode project, `make xcframework`, and the `ios-*` targets; the TestFlight pipeline end to end
-- [ ] Browse: Favourites, Locations, recent folders; the folder screen with its path bar
-- [ ] Views: list and icons. View and sort remembered per folder
-- [ ] Hidden files: one switch per location, on by default
-- [ ] Add Connection, with servers found by Bonjour offered first
-- [ ] Viewers through the registry: Quick Look, rendered Markdown, sandboxed HTML, highlighted source
-- [ ] The editor (Runestone): text, Markdown, HTML and code
+- [x] Browse: Favourites, Locations, recent folders; the folder screen with its path bar
+- [x] Views: list and icons. View and sort remembered per folder
+- [x] Hidden files: one switch per location, on by default
+- [x] Add Connection, with servers found by Bonjour offered first *The system's local-network prompt has not been seen (V-25).*
+- [x] Viewers through the registry: Quick Look, rendered Markdown, sandboxed HTML, highlighted source
+- [x] The editor (Runestone): text, Markdown, HTML and code
 - [x] `ferry-ops`: the transfer queue, copy, move, delete, zip browse, extract and compress, name search
 - [x] The loopback player in `ferry-serve`, so remote video and audio seek without downloading *No real player has used it yet.*
-- [ ] Favourites and recents; settings; the configurable interface (theme, accent, default view)
-- [ ] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download
+- [x] Favourites and recents; settings; the configurable interface (theme, accent, default view)
+- [ ] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download *Partly: Ferry's own iCloud folder is a location, Swift side only, tried over a pretend container. No file coordination, change notices or conflict versions; never met a real account (V-24).*
 - [x] Syncs screen, New Sync with its three questions, sync detail, plan preview, run detail
-- [ ] One-tap **Keep on This Device** and **Keep in Sync**; **Don't Sync This** with placeholders that open the source
+- [x] One-tap **Keep on This Device** and **Keep in Sync**; **Don't Sync This** with placeholders that open the source
 - [x] Triggers: manual and on open
-- [ ] The target picker's three choices, with "Syncs in background" and "Syncs when open" labels (SPEC §19.6)
-- [ ] Local thumbnails from the system service; Drive's own thumbnails
-- [ ] Welcome; the handbook's first pages; string catalogues from the first commit
-- [ ] The states every list handles (SPEC §16.4), and wording by SPEC §22.4
+- [x] The target picker's three choices, with "Syncs in background" and "Syncs when open" labels (SPEC §19.6)
+- [ ] Local thumbnails from the system service; Drive's own thumbnails *Local thumbnails are built. Drive's own are not: the core has no call for them.*
+- [x] Welcome; the handbook's first pages; string catalogues from the first commit
+- [x] The states every list handles (SPEC §16.4), and wording by SPEC §22.4
 
 Before this phase: an Apple Developer Program membership, and Xcode with the iOS 27 SDK (SPEC §27).
 
@@ -251,7 +251,11 @@ The design was checked against documentation. These points can only be settled b
 | **V-19** | Does the loopback player recover after iOS suspends its socket, and does AVPlayer seek through it against a slow store? | Remote video on the phone (SPEC §9.5) | 2 | |
 | **V-20** | Does the "already copied" rule of the transfer queue hold against a real S3 bucket's clock, and is browsing a zip in place over SMB or S3 fast enough to offer? | Resuming a copy to S3; remote zips (SPEC §9.7) | 2 | |
 | **V-21** | Does key-driven automatic signing work on a CI runner with an empty keychain, and do GitHub's runners carry Xcode 27? | Releases from CI rather than from the owner's Mac (ARCHITECTURE §12) | 2 | |
-| **V-22** | Does a vault answer every one of several listings asked at once just after it is unlocked? The app serialises listings per vault because the core did not (2 failures in 6 runs without, 0 in 8 with) | Browsing a vault on iPad's two panes (SPEC §10) | 2 | |
+| **V-22** | Does a vault answer every one of several listings asked at once just after it is unlocked? The app serialises listings per vault because the core did not (2 failures in 6 runs without, 0 in 8 with) | Browsing a vault on iPad's two panes (SPEC §10) | 2 | 2026-12-23. Yes, after a fix: a vault listing held one of the connection's request slots while asking the same connection about each entry. 300 rounds pass without the app's gate, which is removed (ARCHITECTURE §6.4) |
+| **V-23** | Can the Runestone editor be used with VoiceOver, and does dragging several rows onto another app deliver every file on a device? | The editor and drag-out for people who rely on them (SPEC §22.2) | 2 | |
+| **V-24** | Does Ferry's iCloud folder behave on a signed-in account: placeholders, Download Now, Remove Download, and a sync whose side is in it? | iCloud Drive as a location (SPEC §8) | 2 | |
+| **V-25** | Does the local-network prompt appear once, with Ferry's words, when Add Connection looks for servers, and does discovery work after Allow? | Servers offered first in Add Connection | 2 | |
+| **V-26** | Why could simulator processes not open files on the external disk from 2026-12-23, so that the test runner hung until the package frameworks were moved to the internal disk? | `make ios-test` on a checkout kept on an external disk (SPEC §27) | 2 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
