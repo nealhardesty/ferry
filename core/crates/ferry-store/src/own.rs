@@ -1,5 +1,5 @@
-//! The names of the files Ferry writes for itself while it changes a
-//! folder (SPEC §6.6, §17.5), in one place: the queue that writes them,
+//! The names of the files Ferry writes for itself (SPEC §6.6, §6.8, §6.19,
+//! §17.5), in one place: the queue that writes them,
 //! the listings that hide them, the search that never reports them and
 //! the engine that never carries them all go by these.
 //!
@@ -12,6 +12,20 @@
 //!   replacement was cut off between its two renames this is **the only
 //!   copy of the user's file**. It is put back, never cleaned away, and
 //!   never carried to another side as if it were a file of the user's.
+
+/// The folder each side of a sync keeps its trash in (SPEC §6.8).
+pub const TRASH_DIR: &str = ".ferry-trash";
+/// The identity marker at the root of each side of a sync (SPEC §6.19).
+pub const MARKER_FILE: &str = ".ferry-id";
+
+/// Whether a name is one a sync keeps at the root of each of its sides:
+/// the marker or the trash folder. The name alone does not make a file
+/// Ferry's: a folder no sync uses may hold a file called `.ferry-id`,
+/// and it is the user's (SPEC §17.5). Whoever knows the syncs decides.
+#[must_use]
+pub fn is_sync_reserved_name(name: &str) -> bool {
+    name == MARKER_FILE || name == TRASH_DIR
+}
 
 /// The text every temporary file's name contains.
 pub const TEMP_INFIX: &str = ".ferry-tmp-";

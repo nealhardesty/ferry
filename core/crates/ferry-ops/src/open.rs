@@ -225,6 +225,9 @@ impl Ops {
         let path = rel(path)?;
         let store = token.run(self.store(location)).await?;
         let entry = token.run(store.stat(&path)).await?;
+        if let Some(damaged) = crate::queue::uncarriable(&entry).filter(|_| entry.damaged) {
+            return Err(damaged);
+        }
         if !entry.is_file() {
             return Err(Error::unsupported("only a file can be opened").with_path(&path));
         }

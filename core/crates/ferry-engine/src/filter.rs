@@ -30,9 +30,9 @@
 use std::collections::HashMap;
 
 /// The folder each side's trash lives in (SPEC §6.8).
-pub const TRASH_DIR: &str = ".ferry-trash";
+pub const TRASH_DIR: &str = ferry_store::own::TRASH_DIR;
 /// The identity marker at a location's root (SPEC §6.19).
-pub const MARKER_FILE: &str = ".ferry-id";
+pub const MARKER_FILE: &str = ferry_store::own::MARKER_FILE;
 /// The text every temporary file's name contains (SPEC §6.6).
 pub const TEMP_INFIX: &str = ferry_store::own::TEMP_INFIX;
 /// The text the name of a backup contains: the file that was there,

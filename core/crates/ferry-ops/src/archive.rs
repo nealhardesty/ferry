@@ -353,6 +353,9 @@ impl ZipReader {
         token: &CancelToken,
     ) -> Result<Self> {
         let entry = token.run(store.stat(path)).await?;
+        if let Some(damaged) = uncarriable(&entry).filter(|_| entry.damaged) {
+            return Err(damaged);
+        }
         let Some(size) = entry.size.filter(|_| entry.is_file()) else {
             return Err(
                 Error::unsupported("only a file can be opened as an archive").with_path(path),

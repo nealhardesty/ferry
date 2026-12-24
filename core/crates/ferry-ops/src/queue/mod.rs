@@ -1360,8 +1360,20 @@ impl Tree {
 }
 
 /// Whether an item is one this crate can carry: links are reported, never
-/// followed (SPEC §6.3), and things with no content have nothing to carry.
+/// followed (SPEC §6.3), a damaged entry cannot be read (SPEC §10.4), and
+/// things with no content have nothing to carry.
+///
+/// A damaged entry is refused by name, `corrupt.damaged`, before a byte
+/// of it is asked for: copying, moving, downloading, duplicating and
+/// compressing all come through here. Deleting does not, and works.
 pub(crate) fn uncarriable(entry: &Entry) -> Option<Error> {
+    if entry.damaged {
+        return Some(
+            Error::corrupt("the file is damaged and cannot be read: it can only be deleted")
+                .with_reason(ferry_store::Reason::Damaged)
+                .with_path(&entry.path),
+        );
+    }
     match ItemKind::from(entry.kind) {
         ItemKind::File | ItemKind::Folder => None,
         ItemKind::Link => Some(

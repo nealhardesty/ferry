@@ -214,6 +214,10 @@ pub struct Listing {
     pub next_offset: Option<u32>,
     /// Hidden entries that were left out.
     pub hidden_count: u32,
+    /// How many of those have a name a sync keeps for itself at the root
+    /// of each side ([`ferry_store::own::is_sync_reserved_name`]): 0, 1
+    /// or 2. Whether they are Ferry's is for whoever knows the syncs.
+    pub hidden_reserved: u32,
     /// When the store was last asked for this folder, Unix milliseconds.
     pub listed_at: i64,
     /// The contents came from the cache, not from the store just now.
@@ -261,6 +265,7 @@ struct Held {
 struct Sorted {
     items: Vec<Item>,
     hidden_count: u32,
+    hidden_reserved: u32,
 }
 
 const MEMO_FOLDERS: usize = 24;
@@ -627,6 +632,7 @@ impl Ops {
             offset: request.offset.min(total),
             next_offset: (end < sorted.items.len()).then(|| u32::try_from(end).unwrap_or(u32::MAX)),
             hidden_count: sorted.hidden_count,
+            hidden_reserved: sorted.hidden_reserved,
             listed_at: held.listed_at,
             from_cache,
             refreshing,
@@ -1143,13 +1149,20 @@ impl Ops {
             items = merge_overlay(key.0, dir, items, overlay);
         }
         let before = items.len();
+        let mut hidden_reserved = 0_u32;
         if !view.show_hidden {
-            items.retain(|item| !item.hidden);
+            items.retain(|item| {
+                if item.hidden && ferry_store::own::is_sync_reserved_name(&item.name) {
+                    hidden_reserved += 1;
+                }
+                !item.hidden
+            });
         }
         let hidden_count = u32::try_from(before - items.len()).unwrap_or(u32::MAX);
         let sorted = Arc::new(Sorted {
             items: sort_items(items, view.sort),
             hidden_count,
+            hidden_reserved,
         });
         if overlay.is_none() {
             let mut memo = self.memo();

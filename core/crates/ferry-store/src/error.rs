@@ -147,6 +147,12 @@ pub enum Reason {
     /// Waiting will not fix it; the user looks at the fingerprint and
     /// accepts it, or does not.
     UntrustedCertificate,
+    /// `Corrupt`: the entry is listed as damaged ([`Entry::damaged`]), so
+    /// it has nothing that can be read, copied, moved or packed. It can
+    /// still be deleted.
+    ///
+    /// [`Entry::damaged`]: crate::Entry::damaged
+    Damaged,
 }
 
 impl Reason {
@@ -165,6 +171,7 @@ impl Reason {
             Self::InvalidPath => "invalid_path",
             Self::MissingAbility => "missing_ability",
             Self::IsALink => "is_a_link",
+            Self::Damaged => "damaged",
             Self::Timeout => "timeout",
             Self::NotRestartable => "not_restartable",
             Self::Injected => "injected",
@@ -648,6 +655,7 @@ mod tests {
             Reason::NotRestartable,
             Reason::Injected,
             Reason::UntrustedCertificate,
+            Reason::Damaged,
             Reason::Name(NameViolation::ForbiddenCharacter),
             Reason::Name(NameViolation::ControlCharacter),
             Reason::Name(NameViolation::TrailingDot),
