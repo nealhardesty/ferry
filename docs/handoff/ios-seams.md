@@ -1,7 +1,7 @@
 # Handoff: ios-seams
 
 The iPhone and iPad app's side of `docs/handoff/core-seams.md`, and the app-side gaps of phase 2.
-Written 2026-12-24. Gate counts and what was run are at the end, and are the ones to trust.
+Written 2026-12-24. What was run, with counts, is at the end.
 
 ## What exists
 
@@ -100,3 +100,20 @@ built row (the cause of the two red vault tests on CI); the default simulator di
 machines; `-only-testing` with a name that matches nothing succeeding; one `purposeIdentifier`
 being what lets the core write inside a folder it is listing; cargo-about reading an unknown
 key as a crate.
+being written as the name of a crate. A sixth is there too: typing into the editor key by key
+hung a run for its thirty-minute allowance; the helper now looks at the keyboard once a plane.
+
+## What was run (2026-12-24, this Mac, iOS 27.3 simulators)
+
+| Run | Result |
+|---|---|
+| `make ios-test DEVICE="iPhone 18 Pro Max"`, whole suite, at the code committed | 326 passed, 0 failed, 1 skipped |
+| `make ios-test` (iPhone 18 Pro), whole suite, one commit's worth of helper earlier | 325 passed, 1 failed, 1 skipped: `testAnSMBConnectionFailsItsTestThenPasses`, the scrolling helper going the wrong way for an element in place but not yet tappable. Fixed; that test then passed 3 of 3 |
+| `VaultFlowTests` on the Pro Max before the fix, `TIMES=3` | 0 of 6: the failure CI saw |
+| `VaultFlowTests` + `SeamsFlowTests` on the Pro Max after it | 8 of 8 |
+| The same on the Pro, `TIMES=3` | all 3 of 3 but two: the licences test (a row under the search field; fixed, then 3 of 3) and one repetition of `testAVaultIsMadeFilledLockedAndOpenedAgain` that hung typing in the editor (the reason for the keyboard change; not seen in the two full runs since) |
+| `make ios-release-check` | fit to archive; the notices are in the bundle and no test argument is in the binary |
+| `make core-deny`, `make docs-lint`, `make ios-lint`, `python3 scripts/ios/strings.py verify` | pass |
+
+The skipped test is the one that needs the local store servers' SMB 3 encryption share, as before.
+The final gate's counts are in the supervisor's report for this work.
