@@ -1288,12 +1288,30 @@ A sync shows one of these, **never a bare failure for something that is only wai
 | Up to date | The last run finished and nothing has been reported since |
 | Syncing | A run is in progress |
 | Done with issues | Finished, with skipped or failed files listed under Issues |
-| Waiting | A condition is not met. The condition is named: Wi-Fi, power, Tailscale, the server, a locked vault |
+| Waiting | A condition is not met. The condition is named: Wi-Fi, power, Tailscale, the server, a locked vault, a vault unlocked to skip unreadable entries (§10.4) |
 | Needs approval | A guard stopped the run. The plan is ready to review |
 | Overdue | A scheduled run has not been given time by the system. Shown with Run Now |
 | Failed | The run could not proceed: sign-in rejected, store full, or an internal error |
 
 Every sync also carries a small label, "Syncs in background" or "Syncs when open", so the difference is never a surprise (§19.6).
+
+**What a waiting run carries.** The reason is a code in the run's detail, and in the detail of each pair that waits, and the words are made from it:
+
+| Detail | Waiting for | Shown as |
+|---|---|---|
+| `offline` | Any network | Waiting for a network |
+| `not_on_wifi` | Wi-Fi, when the sync's conditions ask for it | Waiting for Wi-Fi |
+| `wrong_wifi` | One of the sync's named networks. A network whose name cannot be read is not one of them | Waiting for one of its Wi-Fi networks |
+| `not_charging` | Power | Waiting for power |
+| `no_tailscale` | Tailscale | Waiting for Tailscale |
+| `low_power` | Low Power Mode to end | Waiting for Low Power Mode to end |
+| `unreachable:hub`, `unreachable:target` | A side that does not answer | Waiting for the server to answer |
+| `locked:hub`, `locked:target` | A vault to be unlocked (§6.18) | Waiting for "Papers" to be unlocked, with Unlock on the row and on the sync's screen |
+| `locked.skipping_unreadable:hub`, `locked.skipping_unreadable:target` | A vault to be unlocked the ordinary way: it is unlocked, to skip the entries it cannot read, and no sync runs through it (§10.4, §6.20 rule 24) | Waiting for a vault to be unlocked normally; the sync's screen offers Unlock "Papers" Normally, which is the ordinary unlock |
+
+The first six are conditions known before a run starts (§5.4), and the first that is unmet is the one named. The others are found by opening each side, and name the side after a colon. A code is read from its first part, so whatever knows only `locked` shows a vault to unlock, which is right for the last row too; the finer reason is what lets the words say that the vault is open and why the sync still waits. `VaultStatus.skipping_unreadable` says the same of the vault itself, and the vault's row reads "Unlocked, skipping unreadable entries". `error_words` (ARCHITECTURE §5.1.1) has a sentence for the last three, side included, which the command-line tool prints under the code (§24.6); it has none for the six conditions, whose words are the app's.
+
+**As built in phase 2**, the app shows Up to date, Syncing, Done with issues, Waiting, Needs approval and Failed from this table, and three more that the table does not have: *Not run yet* for a sync with no run, *Cancelled* for a run the user stopped, and *Off* for a sync that is switched off. Overdue is not shown: nothing runs a sync while Ferry is closed, so nothing can be late (phase 3). For the same reason no sync is labelled "Syncs in background" yet. The label reads "Syncs when open" for a sync with the on-open trigger, "Runs on a schedule" for one with only a schedule, which the command-line tool alone can set and which runs when it falls due while Ferry is open, and "Runs when you start it" otherwise. The app never unlocks a vault to skip unreadable entries (it always passes `skip_unreadable: false`), so in the app the last row can only be met when something else unlocked the vault that way; its words and its button are tested as words and have not been used against such a vault.
 
 ### 16.4 States every list handles
 
@@ -1398,7 +1416,8 @@ The top folder of every side of a sync holds `.ferry-id`, the marker that says t
 - **Only while a sync uses the folder.** When the sync or the target is removed, its marker and its trash are what they look like: files a person may want to look into and delete. They are then listed unmarked, as hidden files, and deleted like any others.
 - **A folder that contains a side** can be deleted, renamed or moved as a whole, as it always could; the sync then finds its folder gone and stops at its guards (§6.19).
 - **`.ferryignore` is the user's file** (§6.10), not Ferry's: it is listed, edited and deleted like any other.
-- The other names Ferry writes (`*.ferry-tmp-*` during a write, `.ferry-probe-*` and `ferry-conformance-*` during a probe) exist only while the work that made them runs and are removed by it; one left behind by a crash is listed and can be deleted.
+- **The names of a write in progress are never listed**, as §9.7 says: `.<name>.ferry-tmp-<id>`, which holds a file while it is written, and `.<name>.ferry-old-<id>`, which holds the file a replace is about to remove. They are left out of every folder's list and of search, whatever the hidden-files switch says, and a `.ferry-tmp-` name is never synced (§6.14). They exist only while the work that made them runs. One left behind when that work was cut off is still not listed, and nobody has to find it and delete it: a `.ferry-old-` file is put back under its own name, or removed if that name is taken, the next time its folder is listed while no job is at work; a `.ferry-tmp-` file is removed by the job when it is resumed, by a sync's next run once it is 24 hours old (§6.6), or when its folder is listed once it is a day old and no job is at work (§9.7).
+- **A probe's scratch folder is an ordinary hidden folder.** `.ferry-probe-<id>`, at the top of a location while it is probed (ARCHITECTURE §6.3), is removed by the probe; so is `ferry-conformance-<id>`, which only the test suite makes. Neither is ever synced (§6.14). One left behind by a crash is listed like any other folder and can be deleted.
 
 ---
 
@@ -1490,7 +1509,9 @@ Platform requirements in this section were checked against Apple's documentation
 
 Push notifications are not needed.
 
-**Declared so far**, by the app shell: the local network description and the `_smb._tcp` service type, the background modes and task identifiers, file sharing and open in place, the export-compliance key, the public iCloud container, App Groups, Keychain Sharing, iCloud Documents, and the privacy manifest. The rest arrive with the features that need them, because a usage description for something the app cannot yet do is a reason for review to reject it: Face ID, location, the camera, document types, the exported type, the link scheme, and Access Wi-Fi Information.
+**Declared so far**, read from `apple/Ferry/Resources/Info.plist` and `Ferry.entitlements` on 2026-12-24: the local network description and the `_smb._tcp` service type; the Face ID description, which arrived with the app lock and the kept vault password; file sharing and open in place; the export-compliance key; the public iCloud container; the three capabilities App Groups, Keychain Sharing and iCloud Documents; and the privacy manifest. Three keys are declared that the table does not list: an exported type, `com.roadwaffle.ferry.items`, for rows dragged inside Ferry (§17.4), which is not the configuration file's type; three quick actions on the app's icon, which open Syncs, Recents and Transfers; and several windows on iPad (§16.1).
+
+**Not declared yet.** The background modes and the permitted task identifiers were declared by the first app shell and were taken out on 2026-12-23: nothing registers a background task before phase 3, and the system and App Review both question a background mode an app never uses. They return with scheduled sync, under the identifiers of §19.4, and `make ios-release-check` fails a build that declares a background mode with no `BGTaskScheduler` behind it. The rest arrive with the features that need them, because a usage description for something the app cannot yet do is a reason for review to reject it: location, the camera, document types, the exported type for the configuration file, the link scheme, and Access Wi-Fi Information.
 
 ### 19.3 Reading the Wi-Fi name
 
@@ -1901,7 +1922,7 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 
 ### 24.6 The command-line tool
 
-`ferry` is the core's API with a terminal in front of it (ARCHITECTURE §9.5). `make cli` builds it. What is below is what exists; `ferry help` and `ferry help <command>` are generated from the same table and are the authority on flags.
+`ferry` is the core's API with a terminal in front of it (ARCHITECTURE §9.5). `make cli-build` builds it and `make cli-install` installs it. What is below is what exists; `ferry help` and `ferry help <command>` are generated from the same table and are the authority on flags.
 
 | Command | What it does |
 |---|---|
@@ -1946,12 +1967,14 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 0 | Done | Everything planned was carried out |
 | 20 | Done with issues | It finished, and left something to look at: a conflict, a file skipped or failed. `ferry sync resolve` answers 20 too when the conflict changed while it waited and is still open |
 | 21 | Stopped by a guard | Nothing was changed. `ferry sync plan` shows why; `ferry sync approve` goes ahead. `ferry sync run --yes` approves unseen |
-| 22 | Waiting | A store out of reach, or a condition not met. Not a failure: the next run carries on |
+| 22 | Waiting | A store out of reach, a condition not met, or a vault that is locked or was unlocked with `--skip-unreadable`. Not a failure: the next run carries on |
 | 23 | Failed | The run could not be carried out |
 
 - **A side of a sync may be a folder inside a location**: `ferry sync add Photos --hub Phone:Photos/2024 --to NAS:Backups/Phone`, and likewise `--add-target` and `--remove-target` (§6.21). A hub's folder must exist; a target's is made. `ferry location list` leaves such folders out; `--all` lists them.
 - **`ferry sync show` says why a run is waiting for approval**, each guard on a line, and when the next scheduled run is. `ferry sync history <sync> --run <id> --targets` shows how that run ended for each target.
 - **A sync that touches a vault unlocks it for the run**, with the kept password or by asking, as every other command does. With no password to be had the command stops at 11 before a run is started.
+- **A run that waits says what for, in code and in words.** `ferry sync run`, `approve` and `due --run` print the detail of §16.3 (`waiting for: locked.skipping_unreadable:target`) and under it the sentence `ferry errors` has for it, where it has one; `ferry sync plan` prints the same for a target that cannot be planned now, and `ferry sync history` shows the detail as a code in its last column. With `--json` the detail is in the result as it is stored.
+- **`ferry vault unlock --skip-unreadable`** unlocks a vault so that a folder is listed even when an entry in it cannot be decrypted (§10.4); no sync runs through a vault unlocked this way. With `--json` the result carries `skipping_unreadable: true`, from `VaultStatus.skipping_unreadable`, and wherever the tool describes a vault that is unlocked so, its state reads "unlocked, skipping unreadable entries: no sync runs through it". As every command unlocks for itself and locks again when it ends, the flag holds for that one command and no further: the file commands and `ferry sync` unlock the ordinary way, so nothing the tool starts waits for this reason, and `ferry vault info` in a later command says "locked". The flag exercises the call; the state matters to a core that stays running, which is the app's.
 - **A guard's approval is remembered across commands**: the run that stopped and the plan it stopped on are kept beside the database, so `ferry sync approve` in a later process approves that plan and no other.
 
 The tool's own vault files are checked against the official Cryptomator command-line tool in both directions by `make cli-official` (V-10 covers the official apps, which are not yet checked).
