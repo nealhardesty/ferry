@@ -340,6 +340,31 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
         assert!(own(&core.browse(kept(w.phone, "Other")).await?).is_empty());
         assert!(own(&core.browse(kept(w.phone, "Photos/2026")).await?).is_empty());
 
+        // With hidden files left out, a page says how many of the rows
+        // it left out are Ferry's own, so "N hidden" need not count them
+        // (phase2-gaps §5): the hub's top has `.ferry-id` and the user's
+        // `.ferryignore`; the target's has the marker and the trash.
+        let unseen = |location_id: i64, path: &str| BrowseRequest {
+            show_hidden: Some(false),
+            ..kept(location_id, path)
+        };
+        let page = core.browse(unseen(w.phone, "Photos")).await?;
+        assert_eq!((page.hidden_count, page.hidden_ferry_own), (2, 1));
+        assert!(own(&page).is_empty() && !names(&page).contains(&".ferry-id"));
+        let page = core.browse(unseen(w.hub, "")).await?;
+        assert_eq!((page.hidden_count, page.hidden_ferry_own), (2, 1));
+        for (location, path) in [(w.inside, "Backups/Photos"), (w.target, "")] {
+            let page = core.browse(unseen(location, path)).await?;
+            assert_eq!((page.hidden_count, page.hidden_ferry_own), (2, 2), "{path}");
+        }
+        // The user's own `.ferry-id`, where no sync is, is a hidden file
+        // like any other.
+        let page = core.browse(unseen(w.phone, "Other")).await?;
+        assert_eq!((page.hidden_count, page.hidden_ferry_own), (1, 0));
+        // Shown, nothing is left out and nothing is counted.
+        let page = core.browse(kept(w.phone, "Photos")).await?;
+        assert_eq!((page.hidden_count, page.hidden_ferry_own), (0, 0));
+
         // Every file call that would change one is refused, by either
         // name of the folder, before anything is done.
         let marker = "Backups/Photos/.ferry-id";

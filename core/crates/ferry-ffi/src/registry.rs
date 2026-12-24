@@ -102,6 +102,13 @@ impl Registry {
         locked(&self.stores).remove(&id);
     }
 
+    /// Drops every store that was built, so each is built again at its
+    /// next use: what a location opens as has changed for all of them.
+    /// Vaults stay unlocked, and attached stores stay.
+    pub(crate) fn rebuild_all(&self) {
+        locked(&self.stores).clear();
+    }
+
     /// Forgets everything built from one connection.
     pub(crate) fn forget_connection(&self, id: i64, locations: &[i64]) {
         locked(&self.layers).remove(&id);
@@ -227,7 +234,9 @@ impl Shared {
                 if let Some(abilities) = probed {
                     store = store.with_abilities(abilities);
                 }
-                Ok(layer::stack(Arc::new(store), &LayerConfig::default()))
+                // A folder iCloud keeps is the same folder with the
+                // platform's help (`cloud.rs`).
+                Ok(self.device_store(&location.root_path, store))
             }
             LocationKind::Remote => {
                 let connection_id = location.connection_id.ok_or_else(|| {

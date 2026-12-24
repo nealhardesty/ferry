@@ -694,6 +694,54 @@ fn a_mirror_that_would_delete_too_much_stops_and_an_excluded_folder_shows_as_a_p
         let shown = page.items.iter().find(|item| item.name == "films").unwrap();
         assert_eq!(shown.mark, Some(ItemMark::NotOnThisDevice));
         assert_eq!(shown.source.as_ref().unwrap().location_id, hub);
+        // (phase2-gaps §5 asked for this by a core test.) The row names
+        // where the folder is kept, and that is where it is opened:
+        // nothing of it is on the target, so there is nothing below the
+        // row to list there.
+        let source = shown.source.clone().unwrap();
+        assert_eq!(source.path, "films");
+        assert!(!b.join("films").exists(), "nothing of it is on the target");
+        for mode in [BrowseMode::Refresh, BrowseMode::CacheThenRefresh] {
+            let page = core
+                .browse(BrowseRequest {
+                    location_id: target,
+                    path: String::new(),
+                    sort: None,
+                    show_hidden: None,
+                    mode,
+                    offset: 0,
+                    limit: 50,
+                })
+                .await?;
+            let row = page.items.iter().find(|item| item.name == "films").unwrap();
+            assert_eq!(row.source, Some(source.clone()), "{mode:?}");
+            assert_eq!(row.kind, crate::ops::ItemKind::Folder);
+        }
+        let below = core
+            .browse(BrowseRequest {
+                location_id: target,
+                path: "films".into(),
+                sort: None,
+                show_hidden: None,
+                mode: BrowseMode::Refresh,
+                offset: 0,
+                limit: 50,
+            })
+            .await;
+        assert_eq!(below.unwrap_err().kind(), ErrorKind::NotFound);
+        let kept = core
+            .browse(BrowseRequest {
+                location_id: source.location_id,
+                path: source.path.clone(),
+                sort: None,
+                show_hidden: None,
+                mode: BrowseMode::Refresh,
+                offset: 0,
+                limit: 50,
+            })
+            .await?;
+        assert_eq!(kept.items[0].name, "long.mkv");
+        assert_eq!(kept.items[0].source, None, "at the source it is a file");
         // A run leaves it out; taken back in, the next run brings it.
         assert_eq!(run(&core, sync).await.pairs[0].summary.changes, 0);
         core.include(out.exclusions[0].id).await?;

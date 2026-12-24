@@ -240,6 +240,16 @@ pub(crate) const CODES: &[Code] = &[
         Family::Whole,
         "This folder belongs to a sync. Change or remove the sync instead.",
     ),
+    row(
+        "cloud.not-uploaded",
+        Family::Whole,
+        "iCloud does not have this version yet, so the copy on this device is the only one.",
+    ),
+    row(
+        "cloud.not-a-cloud-folder",
+        Family::Whole,
+        "This folder is not in iCloud Drive.",
+    ),
 ];
 
 fn find(code: &str) -> Option<&'static Code> {
@@ -338,7 +348,7 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 20] = [
+    const REASONS: [Reason; 21] = [
         Reason::NotAFolder,
         Reason::IsAFolder,
         Reason::FolderNotEmpty,
@@ -352,6 +362,7 @@ mod tests {
         Reason::NotRestartable,
         Reason::Injected,
         Reason::UntrustedCertificate,
+        Reason::Damaged,
         Reason::Name(NameViolation::ForbiddenCharacter),
         Reason::Name(NameViolation::ControlCharacter),
         Reason::Name(NameViolation::TrailingDot),
@@ -374,8 +385,21 @@ mod tests {
         for reason in REASONS {
             let known = find(reason.code())
                 .unwrap_or_else(|| panic!("{} is not in the table", reason.code()));
-            assert_eq!(known.family, Family::Reason, "{}", reason.code());
+            // `damaged` is one code wherever it is met: what a sync says
+            // of a file it left alone, and why a file operation refused
+            // one (`store.corrupt.damaged`). It is listed once, as an
+            // item's.
+            let family = if reason == Reason::Damaged {
+                Family::Item
+            } else {
+                Family::Reason
+            };
+            assert_eq!(known.family, family, "{}", reason.code());
         }
+        assert_eq!(
+            words_for("store.corrupt.damaged"),
+            Some(find("damaged").unwrap().words)
+        );
     }
 
     #[test]

@@ -271,6 +271,31 @@ impl Shared {
         Ok(())
     }
 
+    /// How many of a folder's hidden rows that were left out are Ferry's
+    /// own (SPEC §17.5), by the rule [`mark_ferry_own`](Self::mark_ferry_own)
+    /// marks the ones that are shown: all of them inside a sync's trash,
+    /// the marker and the trash folder at a side's root, none elsewhere.
+    /// `reserved`: how many of the hidden rows have one of those two names.
+    pub(crate) fn hidden_ferry_own(
+        &self,
+        location_id: i64,
+        folder: &str,
+        hidden: u32,
+        reserved: u32,
+    ) -> u32 {
+        if hidden == 0 {
+            return 0;
+        }
+        let folder = folder.trim_matches('/');
+        if !candidate_roots(folder).is_empty() && self.is_ferry_own(location_id, folder) {
+            hidden
+        } else if reserved > 0 && self.is_side_root(location_id, folder) {
+            reserved
+        } else {
+            0
+        }
+    }
+
     /// Marks the rows of a page that are Ferry's own (SPEC §17.5).
     pub(crate) fn mark_ferry_own(&self, location_id: i64, folder: &str, items: &mut [BrowseItem]) {
         // Everything in a sync's trash is, so the folder answers for all

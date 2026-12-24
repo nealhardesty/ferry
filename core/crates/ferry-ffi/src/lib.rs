@@ -53,6 +53,7 @@ mod abilities;
 mod accounts;
 mod backends;
 mod build_info;
+mod cloud;
 mod codes;
 mod connections;
 mod convert;
@@ -87,6 +88,9 @@ pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
 pub use crate::accounts::{AccountDraft, AccountKind, AccountRecord, AccountState};
 pub use crate::backends::BackendInfo;
 pub use crate::build_info::{BuildInfo, build_info};
+pub use crate::cloud::{
+    CloudAccess, CloudContent, CloudDrive, CloudItem, CloudState, CloudVersion,
+};
 pub use crate::codes::{ErrorCode, TLS_UNTRUSTED, error_codes, error_words};
 pub use crate::connections::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,

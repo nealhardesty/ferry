@@ -216,7 +216,7 @@ pub struct FileReport {
 pub struct SkippedEntry {
     /// The entry.
     pub path: String,
-    /// A stable code: `link`, `special`, `exists`.
+    /// A stable code: `link`, `special`, `exists`, `damaged`.
     pub reason: String,
 }
 
@@ -853,6 +853,21 @@ impl Shared {
                 ferry_store::EntryKind::Link => report.skipped.push(SkippedEntry {
                     path: entry.path.as_str().to_owned(),
                     reason: "link".to_owned(),
+                }),
+                // A damaged file (SPEC §10.4) has nothing to copy. Asked
+                // for by itself, that is the answer; met in a folder, it
+                // is left and said, and the rest is copied.
+                _ if entry.damaged && from.eq(&entry.path) => {
+                    return Err(ferry_store::Error::corrupt(
+                        "the file is damaged and cannot be read: it can only be deleted",
+                    )
+                    .with_reason(ferry_store::Reason::Damaged)
+                    .with_path(&entry.path)
+                    .into());
+                }
+                _ if entry.damaged => report.skipped.push(SkippedEntry {
+                    path: entry.path.as_str().to_owned(),
+                    reason: "damaged".to_owned(),
                 }),
                 _ => report.skipped.push(SkippedEntry {
                     path: entry.path.as_str().to_owned(),

@@ -507,3 +507,183 @@ fn a_vault_locked_for_idleness_under_open_screens_answers_when_unlocked() {
     })
     .unwrap();
 }
+
+/// SPEC §10.4. A damaged row can be deleted and nothing else: copying,
+/// moving, duplicating, compressing, downloading and opening it (which
+/// is what sharing does) are each refused by name, `damaged`, without a
+/// byte of it being asked for, and what was beside it is carried as
+/// usual. The row itself says so first, so an app can grey them out.
+#[test]
+fn a_damaged_file_is_refused_by_everything_that_would_read_it_and_can_still_be_deleted() {
+    let made = made();
+    let core = Arc::clone(&made.core);
+    let vault_root = made.dir.path().join("outer").join("vault");
+    runtime::block_on(async {
+        core.write_small(made.inside, "Inbox/good.txt".into(), vec![1; 500], false)
+            .await?;
+        let before = on_disk(&vault_root);
+        core.write_small(made.inside, "Inbox/cut.txt".into(), vec![2; 5000], false)
+            .await?;
+        let new: Vec<_> = on_disk(&vault_root)
+            .into_iter()
+            .filter(|path| !before.contains(path))
+            .collect();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&new[0])
+            .unwrap()
+            .set_len(10)
+            .unwrap();
+        let page = core
+            .browse(ask(made.inside, "Inbox", BrowseMode::Refresh))
+            .await?;
+        assert!(page.items[0].is_damaged && !page.items[1].is_damaged);
+        let encrypted = on_disk(&vault_root);
+
+        let damaged = |error: &FerryError| {
+            let detail = error.detail();
+            assert_eq!(error.kind(), crate::ErrorKind::Corrupt, "{detail:?}");
+            assert_eq!(detail.code, "store.corrupt.damaged", "{detail:?}");
+            assert_eq!(detail.path.as_deref(), Some("Inbox/cut.txt"));
+            assert!(
+                crate::error_words(detail.code.clone())
+                    .is_some_and(|words| words.contains("damaged")),
+                "the refusal has words"
+            );
+        };
+        // Through the queue, each job ends having failed that one item
+        // and done the rest.
+        let both = || vec!["Inbox/cut.txt".to_owned(), "Inbox/good.txt".to_owned()];
+        let refused = |id: i64, handled: u64| {
+            let report = core.transfer_report(id).expect("a report");
+            assert_eq!(report.failure_count, 1, "{report:?}");
+            assert_eq!(report.failures[0].path, "Inbox/cut.txt");
+            damaged(&report.failures[0].error);
+            assert_eq!(report.handled, handled, "{report:?}");
+        };
+        let copy = core.queue_copy(
+            made.inside,
+            both(),
+            made.outer,
+            "copied".into(),
+            ClashPolicy::Ask,
+        )?;
+        settled(&core, copy.id).await;
+        refused(copy.id, 1);
+        let outer = made.dir.path().join("outer");
+        assert_eq!(
+            std::fs::read(outer.join("copied/good.txt")).unwrap(),
+            [1; 500]
+        );
+        assert!(!outer.join("copied/cut.txt").exists());
+
+        // A move within the vault would be one rename: it is refused all
+        // the same, and the file stays where it is.
+        core.create_folder(made.inside, "Elsewhere".into()).await?;
+        let moved = core.queue_move(
+            made.inside,
+            vec!["Inbox/cut.txt".to_owned()],
+            made.inside,
+            "Elsewhere".into(),
+            ClashPolicy::Ask,
+        )?;
+        settled(&core, moved.id).await;
+        refused(moved.id, 0);
+        let away = core.queue_move(
+            made.inside,
+            vec!["Inbox/cut.txt".to_owned()],
+            made.outer,
+            "moved".into(),
+            ClashPolicy::Ask,
+        )?;
+        settled(&core, away.id).await;
+        refused(away.id, 0);
+        assert!(!outer.join("moved/cut.txt").exists());
+
+        let duplicate = core.queue_duplicate(made.inside, "Inbox/cut.txt".into())?;
+        settled(&core, duplicate.id).await;
+        refused(duplicate.id, 0);
+
+        let zip = core
+            .queue_compress(
+                made.inside,
+                both(),
+                Some(crate::ops::ItemPlace {
+                    location_id: made.outer,
+                    path: "both.zip".into(),
+                }),
+            )
+            .await?;
+        settled(&core, zip.id).await;
+        refused(zip.id, 1);
+
+        // Downloading, copying one file, and opening it (what Share and
+        // Open In do) fail outright.
+        let download = core
+            .download(
+                made.inside,
+                "Inbox/cut.txt".into(),
+                outer.join("down.txt").to_string_lossy().into_owned(),
+                false,
+            )?
+            .wait()
+            .await
+            .unwrap_err();
+        assert_eq!(
+            download.kind(),
+            crate::ErrorKind::Corrupt,
+            "{:?}",
+            download.detail()
+        );
+        assert!(!outer.join("down.txt").exists());
+        let copied = core
+            .copy(
+                made.inside,
+                "Inbox/cut.txt".into(),
+                made.outer,
+                "one.txt".into(),
+                false,
+            )?
+            .wait()
+            .await
+            .unwrap_err();
+        assert_eq!(
+            copied.kind(),
+            crate::ErrorKind::Corrupt,
+            "{:?}",
+            copied.detail()
+        );
+        assert!(!outer.join("one.txt").exists());
+        let opened = core
+            .open_file(made.inside, "Inbox/cut.txt".into())?
+            .wait()
+            .await
+            .unwrap_err();
+        assert_eq!(
+            opened.kind(),
+            crate::ErrorKind::Corrupt,
+            "{:?}",
+            opened.detail()
+        );
+
+        // Nothing in the vault changed for any of it, and the row is
+        // still there to be deleted.
+        let mut now = on_disk(&vault_root);
+        now.retain(|path| encrypted.contains(path));
+        assert_eq!(now, encrypted, "every encrypted file is where it was");
+        let page = core
+            .browse(ask(made.inside, "Inbox", BrowseMode::Refresh))
+            .await?;
+        assert!(
+            page.items
+                .iter()
+                .any(|item| item.name == "cut.txt" && item.is_damaged)
+        );
+        let delete = core.queue_delete(made.inside, vec!["Inbox/cut.txt".to_owned()])?;
+        assert_eq!(settled(&core, delete.id).await, TransferState::Done);
+        assert_eq!(core.transfer_report(delete.id).unwrap().failure_count, 0);
+        assert!(!new[0].exists());
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}

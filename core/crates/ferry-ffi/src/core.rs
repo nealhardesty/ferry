@@ -154,6 +154,8 @@ pub(crate) struct Shared {
     pub(crate) syncs: crate::syncs::Syncs,
     /// Google Drive sign-ins and connections (`drive.rs`).
     pub(crate) drive: crate::drive::Drive,
+    /// What the app does for folders in iCloud Drive (`cloud.rs`).
+    pub(crate) cloud: crate::cloud::Cloud,
     pub(crate) start: StartReport,
     /// Cancelled when the core stops; every job's token is its child.
     pub(crate) root: CancellationToken,
@@ -233,6 +235,7 @@ impl Core {
                 working: crate::working::Working::default(),
                 syncs: crate::syncs::Syncs::default(),
                 drive: crate::drive::Drive::default(),
+                cloud: crate::cloud::Cloud::default(),
                 config,
                 services,
                 bus: Bus::new(),

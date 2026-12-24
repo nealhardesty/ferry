@@ -426,7 +426,7 @@ pub struct SyncCreated {
 pub(crate) struct Syncs {
     engine: OnceLock<Engine>,
     /// Minutes east of UTC, as the app last said.
-    pub(crate) utc_offset: AtomicI32,
+    pub(crate) utc_offset: Arc<AtomicI32>,
     /// The runs under way in this process, by their handle's number.
     pub(crate) running: Mutex<HashMap<u64, Arc<crate::sync_runs::SyncRun>>>,
     /// Overlays of target folders, kept for a moment.
@@ -437,7 +437,7 @@ impl Default for Syncs {
     fn default() -> Self {
         Self {
             engine: OnceLock::new(),
-            utc_offset: AtomicI32::new(0),
+            utc_offset: Arc::new(AtomicI32::new(0)),
             running: Mutex::new(HashMap::new()),
             overlays: Mutex::new(HashMap::new()),
         }

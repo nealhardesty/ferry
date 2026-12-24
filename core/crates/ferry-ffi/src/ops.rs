@@ -328,6 +328,16 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_damaged: bool,
+    /// For a row of a folder iCloud keeps (SPEC §8.2): where its content
+    /// is, and whether it has gone up. `None` everywhere else, and when
+    /// iCloud could not say. A file that is `NotDownloaded` is a whole
+    /// file with its true size: opening, copying or syncing it downloads
+    /// it first, [`Core::cloud_download`] asks for it ahead of time, and
+    /// [`Core::cloud_evict`] gives the space back. Filled by
+    /// [`Core::browse`] only.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub cloud: Option<crate::cloud::CloudState>,
 }
 
 impl From<ferry_ops::Item> for BrowseItem {
@@ -349,6 +359,7 @@ impl From<ferry_ops::Item> for BrowseItem {
             is_favourite: false,
             is_ferry_internal: false,
             is_damaged: item.damaged,
+            cloud: None,
         }
     }
 }
@@ -481,6 +492,14 @@ pub struct BrowsePage {
     pub next_offset: Option<u32>,
     /// How many rows are hidden and were left out.
     pub hidden_count: u32,
+    /// How many of `hidden_count` are Ferry's own files for a sync of
+    /// this folder (SPEC §17.5): its `.ferry-id`, its `.ferry-trash`, or,
+    /// inside the trash, every one. A person never sees those, with
+    /// hidden files shown or not, so "N hidden" on a screen is
+    /// `hidden_count - hidden_ferry_own`. With hidden files shown both
+    /// are 0, and the rows come marked `is_ferry_internal`.
+    #[uniffi(default = 0)]
+    pub hidden_ferry_own: u32,
     /// When the folder was listed from the store, in Unix milliseconds.
     pub listed_ms: i64,
     /// This came from the cache.
@@ -868,7 +887,10 @@ impl Stores for CoreStores {
     fn local_path(&self, location: LocationId, path: &RelPath) -> Option<PathBuf> {
         let shared = self.0.upgrade()?;
         let found = shared.db.location(location).ok()?;
-        (found.kind == ferry_db::LocationKind::Device)
+        // A file iCloud keeps may not be on the device, and is read only
+        // under coordination: it is fetched through its store like a
+        // server's, never opened in place (SPEC §8.2).
+        (found.kind == ferry_db::LocationKind::Device && !shared.is_cloud_location(location.0))
             .then(|| PathBuf::from(&found.root_path).join(path.as_str()))
     }
 
@@ -1053,7 +1075,7 @@ impl Shared {
         if let Some(show) = request.show_hidden {
             view.show_hidden = show;
         }
-        let mut hidden_count = 0_u32;
+        let (mut hidden_count, mut hidden_reserved) = (0_u32, 0_u32);
         let mut items: Vec<BrowseItem> = Vec::with_capacity(entries.len());
         for entry in entries.iter() {
             if ferry_ops::names::is_temporary(&entry.name) {
@@ -1061,6 +1083,9 @@ impl Shared {
             }
             if entry.hidden && !view.show_hidden {
                 hidden_count += 1;
+                if ferry_store::own::is_sync_reserved_name(&entry.name) {
+                    hidden_reserved += 1;
+                }
                 continue;
             }
             let folder = entry.kind == crate::files::EntryKind::Folder;
@@ -1090,6 +1115,7 @@ impl Shared {
                 is_favourite: false,
                 is_ferry_internal: false,
                 is_damaged: entry.damaged,
+                cloud: None,
             });
         }
         // A vault that is a sync's target shows the engine's marks and
@@ -1128,6 +1154,7 @@ impl Shared {
                         is_favourite: false,
                         is_ferry_internal: false,
                         is_damaged: false,
+                        cloud: None,
                         name: entry.name,
                     });
                 }
@@ -1143,6 +1170,12 @@ impl Shared {
             .collect();
         self.decorate(request.location_id, &request.path, &mut page);
         let end = offset + u32::try_from(page.len()).unwrap_or(0);
+        let hidden_ferry_own = self.hidden_ferry_own(
+            request.location_id,
+            &request.path,
+            hidden_count,
+            hidden_reserved,
+        );
         Ok(BrowsePage {
             location_id: request.location_id,
             path: request.path,
@@ -1150,6 +1183,7 @@ impl Shared {
             total,
             offset,
             next_offset: (end < total).then_some(end),
+            hidden_ferry_own,
             hidden_count,
             listed_ms: crate::convert::now_ms(),
             from_cache: false,
@@ -1252,7 +1286,7 @@ fn not_in_a_vault(what: &str) -> FerryError {
 }
 
 /// The folder a path is in; the top for a name with no folder.
-fn parent_of(path: &str) -> &str {
+pub(crate) fn parent_of(path: &str) -> &str {
     path.trim_matches('/')
         .rsplit_once('/')
         .map_or("", |(parent, _)| parent)
@@ -1318,6 +1352,19 @@ impl Core {
             // the favourites are flagged: database reads only.
             let mut items: Vec<BrowseItem> = listing.items.into_iter().map(Into::into).collect();
             shared.decorate(listing.location.0, &listing.path, &mut items);
+            // In a folder iCloud keeps: where each row's content is.
+            if shared.is_cloud_location(listing.location.0) {
+                let mut states = shared.cloud_states(listing.location.0, &listing.path).await;
+                for item in &mut items {
+                    item.cloud = states.remove(&item.name);
+                }
+            }
+            let hidden_ferry_own = shared.hidden_ferry_own(
+                listing.location.0,
+                &listing.path,
+                listing.hidden_count,
+                listing.hidden_reserved,
+            );
             Ok(BrowsePage {
                 location_id: listing.location.0,
                 path: listing.path,
@@ -1325,6 +1372,7 @@ impl Core {
                 total: listing.total,
                 offset: listing.offset,
                 next_offset: listing.next_offset,
+                hidden_ferry_own,
                 hidden_count: listing.hidden_count,
                 listed_ms: listing.listed_at,
                 from_cache: listing.from_cache,
