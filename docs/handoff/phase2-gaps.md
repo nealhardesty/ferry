@@ -211,9 +211,12 @@ a restart of the Mac probably clears it and was not tried.
 | the same, third | `ae8f143` | lint, ios-lint, ios-build passed. The tests hung on a key of the simulator's keyboard (SPEC §27) and were stopped by hand |
 | `make ios-test` | `d39ec8f` (v0.2.0) + the time limit in `app.sh` | **289 passed, 0 failed, 1 skipped** (249 unit, 41 interface; iPhone 18 Pro, iOS 27.3). The skip is the test that needs a server with a certificate of its own |
 
-So the four targets have each passed on the final tree, but never all four in one command:
-the one complete run of the gate as written is still owed. Every run after 16:00 had the
-`PackageFrameworks` link of §11 in place.
+| `make lint ios-lint ios-build ios-test`, fourth | `5d8c8f8` | lint, ios-lint, ios-build passed. 288 passed, 1 failed, 1 skipped: a test asked for a menu's Delete before the menu was up and was given the swipe action's |
+| **the same, fifth: the gate as written, in one command** | `cd91466` | **All four passed. 289 passed, 0 failed, 1 skipped** (249 unit, 41 interface; iPhone 18 Pro, iOS 27.3; ended 04:30 on the 24th) |
+
+Every run after 16:00 on the 23rd had the `PackageFrameworks` link of §11 in place.
+`make ios-release-check` was last run before the skipping-vault words and the test helpers of
+the fourth and fifth runs; nothing since touched what it checks, but it was not run again.
 
 ## 13. The engine rules, adopted (docs/handoff/engine-rules.md)
 
