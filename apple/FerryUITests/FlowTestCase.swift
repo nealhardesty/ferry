@@ -111,23 +111,39 @@ class FlowTestCase: XCTestCase {
     private func broughtUp(
         _ app: XCUIApplication, _ found: XCUIElement, _ what: String, file: StaticString, line: UInt
     ) -> XCUIElement {
-        // A long menu scrolls: what is below its edge is there, and cannot
-        // be tapped until it is brought up.
+        // A long menu scrolls: what is beyond its edge is there, and cannot
+        // be tapped until it is brought into view.
+        //
+        // First it is simply waited for. On a busy machine an item in
+        // plain view is "not hittable" for several seconds, and scrolling
+        // then takes it out of view (found 2026-12-23: New Folder, at the
+        // top of the folder's menu, scrolled away and never came back).
         let ready = NSPredicate(format: "isHittable == true")
-        let window = app.windows.firstMatch
-        for _ in 0..<5 {
-            if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: ready, object: found)], timeout: 3)
+        func comes(within seconds: TimeInterval) -> Bool {
+            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: ready, object: found)], timeout: seconds)
                 == .completed
-            {
-                return found
-            }
+        }
+        if comes(within: 10) { return found }
+        let window = app.windows.firstMatch
+        // Then the menu is moved: up twice, for an item below its edge,
+        // and back down past where it began, for one that was above it or
+        // that the first moves hid.
+        for up in [true, true, false, false, false, false] {
             // Dragged inside the menu, wherever it hangs: under the
-            // button's own column. Beside the menu a drag dismisses it.
+            // button's own column, and just below the menu's top, which
+            // is on the screen however little of the menu is. (A menu
+            // that hangs above its row ends well above the bottom of the
+            // screen.)
             let width = max(window.frame.width, 1)
+            let height = max(window.frame.height, 1)
             let column = found.frame.width > 0 ? min(max(found.frame.midX / width, 0.1), 0.9) : 0.3
-            let from = window.coordinate(withNormalizedOffset: CGVector(dx: column, dy: 0.8))
-            let to = window.coordinate(withNormalizedOffset: CGVector(dx: column, dy: 0.5))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
+            let menu = app.collectionViews.containing(.button, identifier: found.label).firstMatch
+            let top = menu.exists ? max(menu.frame.minY, 40) : height * 0.3
+            let low = window.coordinate(withNormalizedOffset: CGVector(dx: column, dy: (top + 230) / height))
+            let high = window.coordinate(withNormalizedOffset: CGVector(dx: column, dy: (top + 40) / height))
+            (up ? low : high).press(
+                forDuration: 0.05, thenDragTo: up ? high : low, withVelocity: .default, thenHoldForDuration: 0.3)
+            if comes(within: 3) { return found }
         }
         waitHittable(found, what, file: file, line: line)
         return found
@@ -237,12 +253,26 @@ class FlowTestCase: XCTestCase {
         let before = toggle.value as? String
         // A tap that lands while the form is still settling is taken by
         // the form, not the switch: tapped again until the switch has moved.
-        for _ in 0..<4 {
-            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        for attempt in 0..<6 {
+            // The control itself when the row holds one that can be
+            // tapped, and otherwise where it is drawn. Turn about: once
+            // in a long run the first of these did nothing four times.
+            let control = toggle.switches.firstMatch
+            if attempt % 2 == 1, control.exists, control.isHittable {
+                control.tap()
+            } else {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+            }
             let moved = XCTNSPredicateExpectation(
                 predicate: NSPredicate(format: "value != %@", before ?? ""), object: toggle)
             if XCTWaiter().wait(for: [moved], timeout: 3) == .completed { return }
         }
+        // What was on the screen, for whoever reads the failure.
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "the switch that did not move"
+        picture.lifetime = .keepAlways
+        add(picture)
+        print(toggle.debugDescription)
         XCTFail("the switch did not move", file: file, line: line)
     }
 

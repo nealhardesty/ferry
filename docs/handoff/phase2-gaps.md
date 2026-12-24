@@ -103,7 +103,8 @@ Not done, each a hole and not a detail:
 
 It built first time under Xcode 27.3 with Swift 6 and warnings as errors; nothing blocked it.
 
-- **Size**: see the final report for the measured release executable. SQL (25 MB of generated
+- **Size**: the release executable is 46,155 KB (`make ios-release-check`, 2026-12-23, unsigned,
+  device slice), the editor's sixteen grammars included. Not measured without them. SQL (25 MB of generated
   source) and Ruby (14 MB) are deliberately not linked.
 - **Accessibility**: Runestone has none. The text is one element, `editor.text`, whose value is
   the first 20,000 characters. VoiceOver can read it and type into it; it cannot move through it
@@ -180,3 +181,22 @@ binaries, and the shared simulator container.
 - `scripts/bindings/apple.sh` now reads its library and generator from `CARGO_TARGET_DIR` when
   that is set, and from `core/target` otherwise. Before, it built where the variable said and
   read `core/target`, so the bindings could come from an older library.
+
+## 11. The simulator and the external disk (2026-12-23, afternoon)
+
+From some time after midday a process inside the simulator could not open files on the
+external disk: `open()` never returned. `xcodebuild test` then ends with "The test runner hung
+before establishing connection", because the app waits in dyld on
+`apple/build/DerivedData/Build/Products/Debug-iphonesimulator/PackageFrameworks/…`. No cause was
+found (SPEC §27 has what was seen). The tests in this handoff after that point were run with
+that one folder moved to the internal disk and a symbolic link left in its place:
+
+```
+B=apple/build/DerivedData/Build/Products/Debug-iphonesimulator
+cp -Rp $B/PackageFrameworks/. <a folder on the internal disk>/ && mv $B/PackageFrameworks $B/PackageFrameworks.ext
+ln -s <that folder> $B/PackageFrameworks
+```
+
+The link is in a generated, ignored folder and is not part of the repository. `make clean`
+removes it. If the tests hang at their start on this Mac, this is the first thing to look at;
+a restart of the Mac probably clears it and was not tried.
