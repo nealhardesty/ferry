@@ -294,6 +294,33 @@ class FlowTestCase: XCTestCase {
         XCTFail("the switch did not move", file: file, line: line)
     }
 
+    /// Leaves a switch on, however many taps that takes. `flip` stops at the
+    /// first change it sees, and on a slow machine a tap it had given up on
+    /// can land afterwards and turn the switch off again (seen on the hosted
+    /// runner, 2026-12-24). So: tap only while it is off, and believe it is
+    /// on only once it has stayed on.
+    func turnOn(
+        _ toggle: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let on = NSPredicate(format: "value == '1'")
+        let off = NSPredicate(format: "value != '1'")
+        for _ in 0..<8 {
+            if (toggle.value as? String) != "1" {
+                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+                let turned = XCTNSPredicateExpectation(predicate: on, object: toggle)
+                guard XCTWaiter().wait(for: [turned], timeout: 6) == .completed else { continue }
+            }
+            // Still on a moment later: no late tap has undone it.
+            let undone = XCTNSPredicateExpectation(predicate: off, object: toggle)
+            if XCTWaiter().wait(for: [undone], timeout: 2) != .completed { return }
+        }
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "the switch that would not stay on"
+        picture.lifetime = .keepAlways
+        add(picture)
+        XCTFail(what, file: file, line: line)
+    }
+
     /// Closes a context menu without choosing from it, and waits until it
     /// has gone: a tap made while it is leaving is lost.
     func dismissMenu(_ app: XCUIApplication, showing item: XCUIElement) {
@@ -405,8 +432,7 @@ class FlowTestCase: XCTestCase {
         type(app, "vault.create.password", Self.vaultPassword, "the password")
         type(app, "vault.create.confirm", Self.vaultPassword, "the password, again")
         let acknowledge = reach(app, "vault.create.acknowledge", "the acknowledgement")
-        flip(acknowledge)
-        waitFor(acknowledge, "value == '1'", "the acknowledgement did not switch on")
+        turnOn(acknowledge, "the acknowledgement did not switch on")
         let create = reach(app, "vault.create.confirm-button", "Create Vault")
         waitFor(create, "isEnabled == true", "Create Vault is not offered")
         create.tap()
