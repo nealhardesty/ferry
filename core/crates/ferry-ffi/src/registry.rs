@@ -323,6 +323,13 @@ impl Shared {
     /// Unlocks a vault with a password: the same handle again when there is
     /// one, so whoever holds it carries on (SPEC §10.5).
     ///
+    /// A handle fixes how it treats entries it cannot read. When the one
+    /// there treats them the other way than is asked for now, a new handle
+    /// takes its place, and the old one is locked once the password has
+    /// opened the new: so unlocking the ordinary way always ends the
+    /// skipping, which is what lets a sync through again (SPEC §10.4), and
+    /// a wrong password changes nothing.
+    ///
     /// # Errors
     ///
     /// The typed errors of SPEC §10.3, as [`vault_error`] words them.
@@ -332,7 +339,9 @@ impl Shared {
         password: &str,
         skip_undecryptable: bool,
     ) -> Result<VaultStore, FerryError> {
-        if let Some(existing) = self.registry.vault(vault_id) {
+        if let Some(existing) = self.registry.vault(vault_id)
+            && existing.skips_unreadable() == skip_undecryptable
+        {
             existing.unlock_again(password).await.map_err(vault_error)?;
             self.bus.emit(Event::VaultUnlocked { vault_id });
             return Ok(existing);
@@ -348,6 +357,9 @@ impl Shared {
         let vault = VaultStore::unlock(backing, password, options)
             .await
             .map_err(vault_error)?;
+        // A handle of the other kind, if there was one, is locked now:
+        // whoever held it asks again and gets this one.
+        self.registry.drop_vault(vault_id);
         self.registry.keep_vault(vault_id, vault.clone());
         self.bus.emit(Event::VaultUnlocked { vault_id });
         Ok(vault)

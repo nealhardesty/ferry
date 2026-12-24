@@ -31,6 +31,7 @@ pub use ops::{
     ConflictChoice, CreatedSync, ExcludeReport, MergedEntry, Overlap, Presence, merge_listing,
     overlap,
 };
+pub use prepare::SKIPPING_UNREADABLE;
 use prepare::{PairSetup, Prepared};
 
 /// Where the engine reads the time. The engine never calls the system
@@ -63,6 +64,11 @@ pub trait Stores: Send + Sync + 'static {
     /// `Unreachable` when the host cannot be reached and `Locked` when the
     /// location is inside a locked vault: both make the pair *waiting*.
     /// `Auth` when the credentials are refused.
+    ///
+    /// A store whose abilities say its listings are partial (a vault
+    /// unlocked to skip what it cannot read, SPEC §10.4) is not an error
+    /// here: the engine sees it and makes the pair wait, with the detail
+    /// [`SKIPPING_UNREADABLE`] and the side.
     async fn open(&self, location: &Location) -> ferry_store::Result<Arc<dyn Store>>;
 }
 
@@ -668,6 +674,15 @@ impl Engine {
                     .collect());
             }
         };
+        if let Some(detail) = prepare::skipping_unreadable(&hub, Side::Hub) {
+            return Ok(pairs
+                .iter()
+                .map(|pair| PairPreview {
+                    pair: pair.id,
+                    plan: Err(detail.clone()),
+                })
+                .collect());
+        }
         let ctx = RunCtx {
             sync: &sync,
             hub_location: &hub_location,
@@ -895,6 +910,14 @@ impl Engine {
                     .collect());
             }
         };
+        // SPEC §10.4: a hub that would leave entries out of its listing is
+        // not planned from. Every pair waits.
+        if let Some(detail) = prepare::skipping_unreadable(&hub, Side::Hub) {
+            return Ok(pairs
+                .iter()
+                .map(|pair| PairReport::ended(pair.id, RunResult::Waiting, detail.clone()))
+                .collect());
+        }
         let ctx = RunCtx {
             sync,
             hub_location,

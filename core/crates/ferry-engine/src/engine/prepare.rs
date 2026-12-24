@@ -67,6 +67,32 @@ impl From<ferry_db::Error> for PairSetup {
     }
 }
 
+/// Why a pair is waiting when a side is inside a vault that was unlocked
+/// to skip the entries it cannot read (SPEC §10.4). The pair's detail is
+/// this and the side: `locked.skipping_unreadable:hub` or
+/// `locked.skipping_unreadable:target`.
+///
+/// The code is a kind and a finer reason, as a store's codes are
+/// (ARCHITECTURE §5.1.1). To a sync such a vault is locked: it is not
+/// open in a way a sync can use, and unlocking it is what ends the wait.
+/// Whoever knows only `locked` shows the right thing and starts the sync
+/// again at the right moment; whoever reads the reason can say more.
+pub const SKIPPING_UNREADABLE: &str = "locked.skipping_unreadable";
+
+/// The detail of a pair that waits because `store` would leave entries
+/// out of its listing (SPEC §10.4), or `None` for any other store.
+///
+/// Such a listing leaves out what does not decrypt, and the planner would
+/// take a name that is missing for a file that was deleted and remove the
+/// other side's copy (P1). The pair waits instead, like one whose vault
+/// is locked, and runs when the vault is unlocked the ordinary way.
+pub(crate) fn skipping_unreadable(store: &Arc<dyn Store>, side: Side) -> Option<String> {
+    store
+        .abilities()
+        .partial_listings
+        .then(|| format!("{SKIPPING_UNREADABLE}:{side}"))
+}
+
 /// Ends the pair the way a store's failure says to.
 fn ended(pair: &SyncPair, side: Side, error: &ferry_store::Error) -> PairSetup {
     let (result, code) = unopened(error);
@@ -161,6 +187,14 @@ impl Engine {
             Ok(target) => target,
             Err(error) => return Err(ended(&pair, Side::Target, &error)),
         };
+        // SPEC §10.4: before anything on it is read, cleared or planned.
+        if let Some(detail) = skipping_unreadable(&target, Side::Target) {
+            return Err(PairSetup::Ended(Box::new(PairReport::ended(
+                pair.id,
+                RunResult::Waiting,
+                detail,
+            ))));
+        }
         if let Some(run) = ctx.run {
             inner.emit(Event::PairScanning { run, pair: pair.id });
         }

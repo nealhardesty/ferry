@@ -273,6 +273,13 @@ pub struct VaultStatus {
     /// ([`NOTICE_UNAUDITED`]). True for every vault today; a field so the
     /// screens read it instead of assuming.
     pub unaudited: bool,
+    /// Whether it is unlocked to skip the entries it cannot read: its
+    /// listings may be short, and **no sync runs through it** until it is
+    /// unlocked the ordinary way (SPEC §10.4). A run that tries ends
+    /// waiting, with `locked.skipping_unreadable` in its detail. False
+    /// while locked.
+    #[uniffi(default = false)]
+    pub skipping_unreadable: bool,
 }
 
 /// A vault to create.
@@ -443,6 +450,9 @@ impl Shared {
             idle_secs: handle.as_ref().map(|handle| handle.idle_for().as_secs()),
             lock_after_secs: self.lock_after(&vault),
             unaudited: true,
+            skipping_unreadable: handle
+                .as_ref()
+                .is_some_and(ferry_vault::VaultStore::skips_unreadable),
             vault: self.vault_record(&vault)?,
         })
     }
@@ -606,12 +616,10 @@ impl Shared {
                 })?)
             }
         };
-        if skip_unreadable {
-            // The handle fixes how unreadable entries are treated. A
-            // browser that asks to skip them gets a handle of its own
-            // making; a sync never asks.
-            self.registry.drop_vault(vault_id);
-        }
+        // The handle fixes how unreadable entries are treated, and there
+        // is one handle for a vault: asking for the other treatment
+        // replaces it (`unlock_vault`). While the one that skips is in
+        // place no sync runs through the vault (SPEC §10.4).
         self.unlock_vault(vault_id, &password, skip_unreadable)
             .await?;
         self.vault_status(vault_id)
@@ -863,9 +871,17 @@ impl Core {
     ///
     /// `skip_unreadable` is for browsing a vault that a sync service has
     /// littered with conflict copies: entries that cannot be read are left
-    /// out of listings instead of failing them. Never set it for a vault a
-    /// sync will use: an entry left out of a listing looks deleted
-    /// (SPEC §10.4).
+    /// out of listings instead of failing them. An entry left out of a
+    /// listing looks deleted, so **while a vault is unlocked this way no
+    /// sync runs through it** (SPEC §10.4): a run or a preview of a sync
+    /// with a side in it ends waiting, with the detail
+    /// `locked.skipping_unreadable:hub` or `…:target`
+    /// ([`error_words`](crate::error_words) has words for it), and
+    /// [`VaultStatus::skipping_unreadable`] is true. Calling this again
+    /// without it ends the skipping, locked in between or not, and the
+    /// sync runs. Whoever was reading the vault through the other kind of
+    /// handle is cut off as if it had locked, and carries on at the next
+    /// call.
     ///
     /// # Errors
     ///

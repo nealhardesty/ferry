@@ -157,7 +157,8 @@ pub(crate) const COMMAND: Command = Command {
             kept password, or by asking.\n\n\
             'ferry sync run' exits 0 when done, 20 when done with issues (a conflict, a\n\
             skipped or failed file), 21 when a guard stopped it, 22 when it is waiting (a\n\
-            store out of reach, a condition unmet) and 23 when it failed.",
+            store out of reach, a condition unmet, a vault that is locked or was unlocked\n\
+            with --skip-unreadable) and 23 when it failed. A run that waits says what for.",
     actions: &[
         action!(
             "add",
@@ -811,12 +812,26 @@ fn guard_lines(guards: &[ferry_ffi::SyncGuard]) -> String {
         .collect()
 }
 
+/// Why a run or a target is waiting: the code its record carries, and
+/// under it the words for the code where the table has them (`ferry
+/// errors`). A sync through a vault that was unlocked to skip unreadable
+/// entries is the case that needs the words: nothing is out of reach, and
+/// the run is refused so that a skipped file is not taken for a deleted
+/// one (SPEC §10.4).
+fn waiting_lines(what: &str, detail: &str) -> String {
+    let mut text = format!("  {what}: {detail}\n");
+    if let Some(words) = ferry_ffi::error_words(detail.to_owned()) {
+        text.push_str(&format!("    {words}\n"));
+    }
+    text
+}
+
 fn describe_plan(shown: &PlanShown) -> String {
     let mut text = String::new();
     for target in &shown.targets {
         text.push_str(&format!("target {}\n", target.target));
         if let Some(waiting) = &target.plan.waiting {
-            text.push_str(&format!("  cannot be planned now: {waiting}\n"));
+            text.push_str(&waiting_lines("cannot be planned now", waiting));
             continue;
         }
         let summary = &target.plan.summary;
@@ -925,7 +940,16 @@ fn describe_run(shown: &RunShown) -> String {
     if run.result == Some(RunResult::Waiting)
         && let Some(detail) = &run.detail
     {
-        text.push_str(&format!("  waiting for: {detail}\n"));
+        text.push_str(&waiting_lines("waiting for", detail));
+    }
+    // One target can wait while the run as a whole went ahead.
+    for pair in &shown.outcome.pairs {
+        if pair.result == RunResult::Waiting
+            && run.result != Some(RunResult::Waiting)
+            && let Some(detail) = &pair.detail
+        {
+            text.push_str(&waiting_lines("one target is waiting for", detail));
+        }
     }
     if counts.files_to_target + counts.files_to_hub + counts.trashed + counts.renamed > 0 {
         text.push_str(&format!(
@@ -1435,5 +1459,38 @@ async fn due(app: Arc<App>, args: Args) -> Result<(), Failure> {
         Ok(())
     } else {
         Err(Failure::Quiet(worst))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_waiting_run_says_what_for_in_code_and_in_words() {
+        // A vault unlocked to skip unreadable entries: the run is refused
+        // and says why (SPEC §10.4), with the exit status of any wait.
+        let lines = waiting_lines("waiting for", "locked.skipping_unreadable:target");
+        let mut lines = lines.lines();
+        assert_eq!(
+            lines.next(),
+            Some("  waiting for: locked.skipping_unreadable:target")
+        );
+        let words = lines.next().expect("words under the code");
+        assert!(
+            words.contains("skip") && words.contains("Unlock"),
+            "{words}"
+        );
+        assert_eq!(exit_of(Some(RunResult::Waiting)), EXIT_SYNC_WAITING);
+
+        // A locked vault has words too; a condition has its code alone.
+        assert_eq!(
+            waiting_lines("waiting for", "locked:hub"),
+            "  waiting for: locked:hub\n    It is locked.\n"
+        );
+        assert_eq!(
+            waiting_lines("cannot be planned now", "not_on_wifi"),
+            "  cannot be planned now: not_on_wifi\n"
+        );
     }
 }

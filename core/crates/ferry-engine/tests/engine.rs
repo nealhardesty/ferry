@@ -1132,6 +1132,146 @@ async fn spec_5_4_an_unmet_condition_makes_the_run_wait() {
     assert!(done(&report), "{report:?}");
 }
 
+// ---- SPEC §10.4: a vault unlocked to skip what it cannot read --------------------
+
+/// A store that says its listings may leave entries out is a vault that
+/// was unlocked to skip what it cannot read. A name missing from such a
+/// listing is not a deletion, and the engine cannot tell which names are
+/// missing: so the pair does not run. It waits, saying why, having read,
+/// cleared and changed nothing, and runs when the vault is unlocked the
+/// ordinary way. The other targets are not held up.
+#[tokio::test]
+async fn spec_10_4_no_sync_runs_through_a_vault_that_skips_what_it_cannot_read() {
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror, SyncMode::AddOnly] {
+        let w = Setup::new(mode).targets(2).build();
+        put(&w.hub, "h.txt", "from hub");
+        put(&w.hub, "kept/deep.txt", "deep");
+        w.first_run().await;
+
+        // The entry the vault can no longer read is, to a listing that
+        // skips it, simply not there.
+        let skipping = Abilities::all().with_partial_listings(true);
+        w.targets[0].set_abilities(skipping);
+        w.targets[0].remove(&p("h.txt"));
+        put(&w.hub, "new.txt", "new");
+        let before = w.targets[0].files();
+
+        // Preview refuses the same way, for that target only.
+        let preview = w
+            .engine
+            .preview(w.sync, &ferry_engine::trigger::Environment::default())
+            .await
+            .unwrap();
+        assert_eq!(
+            preview[0].plan.as_ref().unwrap_err(),
+            "locked.skipping_unreadable:target",
+            "{mode:?}"
+        );
+        assert!(preview[1].plan.is_ok(), "{mode:?}");
+
+        let report = w.run().await;
+        assert_eq!(report.pairs[0].result, RunResult::Waiting, "{report:?}");
+        assert_eq!(
+            report.pairs[0].detail.as_deref(),
+            Some("locked.skipping_unreadable:target")
+        );
+        assert_eq!(report.pairs[0].summary.changes, 0, "it was never planned");
+        assert_eq!(report.pairs[1].result, RunResult::Done, "{report:?}");
+        assert_eq!(
+            report.run.result,
+            Some(RunResult::DoneWithIssues),
+            "{report:?}"
+        );
+        // Nothing was taken for deleted, and nothing was written into
+        // the vault either.
+        assert_eq!(text(&w.hub, "h.txt").as_deref(), Some("from hub"));
+        assert_eq!(text(&w.targets[1], "h.txt").as_deref(), Some("from hub"));
+        assert_eq!(text(&w.targets[1], "new.txt").as_deref(), Some("new"));
+        assert_eq!(w.targets[0].files(), before, "{mode:?}");
+        assert!(trash_files(&w.hub).is_empty(), "{mode:?}");
+        // What a sync is waiting for can be asked again later: it is
+        // kept with the run.
+        let kept = w.db.run_pairs(report.run.id).unwrap();
+        assert_eq!(
+            kept.iter()
+                .map(|pair| pair.detail.as_deref())
+                .collect::<Vec<_>>()[0],
+            Some("locked.skipping_unreadable:target")
+        );
+
+        // Unlocked the ordinary way, every entry is listed again and the
+        // next run goes ahead by itself.
+        w.targets[0].set_abilities(Abilities::all());
+        put(&w.targets[0], "h.txt", "from hub");
+        let report = w.run().await;
+        assert!(
+            report
+                .pairs
+                .iter()
+                .all(|pair| pair.result == RunResult::Done),
+            "{mode:?}: {report:?}"
+        );
+        assert_eq!(text(&w.targets[0], "new.txt").as_deref(), Some("new"));
+        assert_eq!(text(&w.hub, "h.txt").as_deref(), Some("from hub"));
+    }
+}
+
+/// The same when the vault is the hub: nothing can be planned from a hub
+/// whose listing may be short, so every target waits, and no store is
+/// asked for anything.
+#[tokio::test]
+async fn spec_10_4_a_hub_that_skips_what_it_cannot_read_holds_every_target() {
+    let w = Setup::new(SyncMode::Mirror).targets(2).build();
+    put(&w.hub, "h.txt", "from hub");
+    w.first_run().await;
+
+    w.hub
+        .set_abilities(Abilities::all().with_partial_listings(true));
+    // To a mirror, a file missing from the hub is a file to remove.
+    w.hub.remove(&p("h.txt"));
+    let calls = w.gate.calls();
+    let preview = w
+        .engine
+        .preview(w.sync, &ferry_engine::trigger::Environment::default())
+        .await
+        .unwrap();
+    assert_eq!(preview.len(), 2);
+    for pair in &preview {
+        assert_eq!(
+            pair.plan.as_ref().unwrap_err(),
+            &format!("{}:hub", ferry_engine::SKIPPING_UNREADABLE)
+        );
+    }
+    let report = w.run().await;
+    assert_eq!(report.run.result, Some(RunResult::Waiting), "{report:?}");
+    assert_eq!(
+        report.run.detail.as_deref(),
+        Some("locked.skipping_unreadable:hub"),
+        "{report:?}"
+    );
+    for pair in &report.pairs {
+        assert_eq!(pair.result, RunResult::Waiting);
+        assert_eq!(
+            pair.detail.as_deref(),
+            Some("locked.skipping_unreadable:hub")
+        );
+    }
+    assert_eq!(w.gate.calls(), calls, "no store was asked for anything");
+    for target in &w.targets {
+        assert_eq!(text(target, "h.txt").as_deref(), Some("from hub"));
+        assert!(trash_files(target).is_empty());
+    }
+    // A waiting run is not a stopped one: there is nothing to approve.
+    assert!(report.pairs.iter().all(|pair| pair.guards.is_empty()));
+
+    w.hub.set_abilities(Abilities::all());
+    put(&w.hub, "h.txt", "from hub");
+    assert!(done(&w.run().await));
+    for target in &w.targets {
+        assert_eq!(text(target, "h.txt").as_deref(), Some("from hub"));
+    }
+}
+
 // ---- the preview and events -----------------------------------------------------
 
 #[tokio::test]

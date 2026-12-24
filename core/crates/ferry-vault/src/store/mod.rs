@@ -432,6 +432,16 @@ impl VaultStore {
             .clear();
     }
 
+    /// Whether this handle leaves entries it cannot read out of its
+    /// listings ([`Undecryptable::Skip`]). Fixed when the vault was
+    /// unlocked, and the same for every clone. No sync runs through such
+    /// a handle (SPEC §10.4): [`Store::abilities`] says so to the engine
+    /// as [`Abilities::partial_listings`].
+    #[must_use]
+    pub fn skips_unreadable(&self) -> bool {
+        self.shared.options.undecryptable == Undecryptable::Skip
+    }
+
     /// Whether the vault is locked.
     #[must_use]
     pub fn is_locked(&self) -> bool {
@@ -1426,7 +1436,10 @@ async fn read_small(store: &dyn Store, path: &RelPath, limit: u64) -> Result<Byt
 #[async_trait]
 impl Store for VaultStore {
     fn abilities(&self) -> Abilities {
-        Self::abilities_over(self.inner.abilities())
+        // A handle that skips what it cannot read says so: a sync must
+        // not take what such a listing leaves out for deleted, and does
+        // not run through it (SPEC §10.4).
+        Self::abilities_over(self.inner.abilities()).with_partial_listings(self.skips_unreadable())
     }
 
     async fn list(&self, dir: &RelPath) -> Result<EntryStream> {
@@ -1860,6 +1873,8 @@ impl Store for VaultStore {
         // What the location under the vault can really do decides what
         // the vault can do.
         let inner = self.inner.probe().await?;
-        Ok(ProbeReport::declared(Self::abilities_over(inner.abilities)))
+        Ok(ProbeReport::declared(
+            Self::abilities_over(inner.abilities).with_partial_listings(self.skips_unreadable()),
+        ))
     }
 }

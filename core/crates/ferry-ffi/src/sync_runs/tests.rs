@@ -307,6 +307,175 @@ fn a_sync_into_a_vault_writes_what_the_vault_reads_back_and_waits_when_it_is_loc
     .unwrap();
 }
 
+/// Every `.c9r` file below a vault's `d/` folder: its encrypted files.
+fn encrypted_files(storage: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut stack = vec![storage.join("d")];
+    while let Some(at) = stack.pop() {
+        for entry in std::fs::read_dir(at).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                stack.push(path);
+            } else if name.ends_with(".c9r") && name != "dirid.c9r" {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// SPEC §10.4. A vault holds two files that are synced to a plain folder.
+/// One of them stops being readable: its encrypted name no longer
+/// decrypts, as after a sync service's conflict copy. Unlocked to skip
+/// what it cannot read, the vault lists one file, and a sync that ran
+/// through that listing would take the other for deleted and remove the
+/// good copy. So it does not run: it waits, says why, and has changed
+/// nothing; and it runs by itself once the vault is unlocked the ordinary
+/// way, with nothing locked in between.
+#[test]
+fn no_sync_runs_through_a_vault_unlocked_to_skip_unreadable_entries() {
+    let (core, dir) = started();
+    let plain = dir.path().join("plain");
+    // Long enough to be told from every other file by its size alone.
+    write(&plain, "a.txt", &[b'a'; 1000]);
+    write(&plain, "b.txt", b"the second letter");
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "Plain", &plain).await;
+        let storage = folder(&core, "Enc", &dir.path().join("enc")).await;
+        let vault = core
+            .create_vault_with_cost(
+                VaultCreateRequest {
+                    location_id: storage,
+                    name: "V".into(),
+                    password: "pw".into(),
+                    cipher: VaultCipher::AesGcm,
+                    keep_password: false,
+                    unattended: false,
+                    lock_after_secs: None,
+                },
+                16,
+            )
+            .await?;
+        let (id, inside) = (vault.vault.id, vault.vault.location_id.unwrap());
+        assert!(!vault.skipping_unreadable);
+        for mode in [SyncMode::TwoWay, SyncMode::Mirror] {
+            // The vault is the hub of the mirror: the direction in which
+            // a file missing from it is a file to remove from the copy.
+            let draft = match mode {
+                SyncMode::Mirror => {
+                    new_sync_draft("FromVault".into(), inside, vec![hub], SyncMode::Mirror)
+                }
+                _ => new_sync_draft("ToVault".into(), hub, vec![inside], SyncMode::TwoWay),
+            };
+            let sync = core.add_sync(draft).await?.sync.sync.id;
+            let done = run(&core, sync).await;
+            assert_eq!(done.run.result, Some(RunResult::Done), "{done:?}");
+            let side = if mode == SyncMode::Mirror {
+                "hub"
+            } else {
+                "target"
+            };
+            let detail = format!("locked.skipping_unreadable:{side}");
+
+            // One encrypted name is damaged: a character of it changed.
+            // (An encrypted file is its content, a header of 68 bytes and
+            // 28 more for the one chunk: SPEC §10.1.)
+            let files = encrypted_files(&dir.path().join("enc"));
+            let victim = files
+                .iter()
+                .find(|path| path.metadata().unwrap().len() == 1000 + 68 + 28)
+                .expect("the encrypted a.txt");
+            let name = victim.file_name().unwrap().to_string_lossy().into_owned();
+            let flipped = format!(
+                "{}{}",
+                if name.starts_with('A') { "B" } else { "A" },
+                &name[1..]
+            );
+            let damaged = victim.with_file_name(flipped);
+            std::fs::rename(victim, &damaged).unwrap();
+
+            // Unlocked to skip it, the vault shows one file of the two.
+            let status = core.unlock_vault(id, Some("pw".into()), true).await?;
+            assert!(status.unlocked && status.skipping_unreadable);
+            let listed = core
+                .list(inside, String::new(), crate::files::ListRequest::default())
+                .await?;
+            let names: Vec<&str> = listed.entries.iter().map(|e| e.name.as_str()).collect();
+            assert!(
+                names.contains(&"b.txt") && !names.contains(&"a.txt"),
+                "{names:?}"
+            );
+
+            // Neither a preview nor a run goes through it.
+            let preview = core.preview_sync(sync).await?;
+            assert_eq!(preview.pairs()[0].waiting.as_deref(), Some(detail.as_str()));
+            let waiting = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+            assert_eq!(waiting.run.result, Some(RunResult::Waiting), "{waiting:?}");
+            assert_eq!(waiting.run.detail.as_deref(), Some(detail.as_str()));
+            assert_eq!(waiting.pairs[0].detail.as_deref(), Some(detail.as_str()));
+            assert!(!waiting.needs_approval);
+            assert!(
+                crate::error_words(detail.clone()).is_some_and(|words| words.contains("vault")),
+                "the reason has words"
+            );
+            // Both copies are where they were: nothing was taken for
+            // deleted, and nothing was written into the vault.
+            assert_eq!(std::fs::read(plain.join("a.txt")).unwrap(), [b'a'; 1000]);
+            assert!(plain.join("b.txt").exists());
+            assert!(
+                !plain.join(".ferry-trash").exists(),
+                "nothing went to trash"
+            );
+            let mut expected: Vec<_> = files
+                .iter()
+                .map(|path| if path == victim { &damaged } else { path })
+                .cloned()
+                .collect();
+            expected.sort();
+            assert_eq!(encrypted_files(&dir.path().join("enc")), expected);
+
+            // A wrong password does not end the skipping, or lock anything.
+            let wrong = core
+                .unlock_vault(id, Some("not it".into()), false)
+                .await
+                .unwrap_err();
+            assert_eq!(wrong.detail().code, "vault.password.wrong");
+            let status = core.vault(id).await?;
+            assert!(status.unlocked && status.skipping_unreadable);
+
+            // Unlocked the ordinary way, nothing locked in between, the
+            // skipping ends. The entry is still unreadable, so the run
+            // says the truth, that the vault is damaged, and still
+            // removes nothing.
+            let status = core.unlock_vault(id, Some("pw".into()), false).await?;
+            assert!(status.unlocked && !status.skipping_unreadable);
+            let failed = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+            assert_eq!(failed.run.result, Some(RunResult::Failed), "{failed:?}");
+            assert!(
+                failed.pairs[0]
+                    .detail
+                    .as_deref()
+                    .is_some_and(|detail| detail.starts_with("corrupt")),
+                "{failed:?}"
+            );
+            assert!(plain.join("a.txt").exists() && plain.join("b.txt").exists());
+
+            // With the name put right, the same sync runs by itself and
+            // finds nothing to do.
+            std::fs::rename(&damaged, victim).unwrap();
+            let after = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+            assert_eq!(after.run.result, Some(RunResult::Done), "{after:?}");
+            assert_eq!(after.pairs[0].summary.changes, 0, "{after:?}");
+            assert!(plain.join("a.txt").exists() && plain.join("b.txt").exists());
+            core.remove_sync(sync, false).await?;
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
 #[test]
 fn a_mirror_that_would_delete_too_much_stops_and_an_excluded_folder_shows_as_a_placeholder() {
     let (core, dir) = started();

@@ -192,6 +192,11 @@ pub(crate) const CODES: &[Code] = &[
         "It changed while the sync was running. The next run takes it.",
     ),
     row(
+        "skipping_unreadable",
+        Family::Reason,
+        "The vault is unlocked to skip entries it cannot read, and a sync would take a skipped file for a deleted one. Unlock it the ordinary way and the sync runs.",
+    ),
+    row(
         "trash_failed",
         Family::Item,
         "The old version could not be moved to the trash, so nothing was removed.",
@@ -259,7 +264,8 @@ pub(crate) fn stable(code: String) -> String {
 /// Plain English for a code, or `None` for a code this build does not
 /// know. Takes any form a record carries: `permission`,
 /// `conflict.already_exists`, `store.conflict.already_exists`,
-/// `trash_failed`, `store.tls.untrusted`. The finest part that is known
+/// `trash_failed`, `store.tls.untrusted`, and the detail of a waiting run
+/// with its side, `locked.skipping_unreadable:target`. The finest part that is known
 /// decides, so a code with a reason this build has not met still gets the
 /// words of its kind.
 ///
@@ -275,6 +281,9 @@ pub(crate) fn words_for(code: &str) -> Option<&'static str> {
     if let Some(whole) = find(code).filter(|known| known.family == Family::Whole) {
         return Some(whole.words);
     }
+    // What a waiting run or pair carries names the side after the code:
+    // `locked:target`, `locked.skipping_unreadable:hub`.
+    let code = code.split_once(':').map_or(code, |(code, _side)| code);
     let bare = code.strip_prefix("store.").unwrap_or(code);
     // From the finest part outwards: the reason, then the kind.
     let mut parts: Vec<&str> = bare.split('.').collect();
@@ -402,6 +411,19 @@ mod tests {
             error_words("store.unsupported.names_not_kept".into()),
             Some(find("names_not_kept").unwrap().words.to_owned())
         );
+        // Why a run is waiting, as its record carries it: the side that
+        // follows the code is not part of it.
+        assert_eq!(
+            words_for("locked:target"),
+            Some(find("locked").unwrap().words)
+        );
+        for side in ["hub", "target"] {
+            assert_eq!(
+                error_words(format!("{}:{side}", ferry_engine::SKIPPING_UNREADABLE)),
+                Some(find("skipping_unreadable").unwrap().words.to_owned())
+            );
+        }
+        assert!(ferry_engine::SKIPPING_UNREADABLE.starts_with("locked."));
         // What nobody knows has no words, and says so, not something vague.
         assert_eq!(words_for("flux.capacitor"), None);
         assert_eq!(error_words(String::new()), None);

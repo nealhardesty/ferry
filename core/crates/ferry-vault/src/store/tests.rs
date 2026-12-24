@@ -2100,6 +2100,52 @@ async fn two_handles_creating_the_same_folder_end_up_with_one_folder() {
 
 // ---- abilities and the rest of the interface ---------------------------
 
+/// A handle unlocked to skip what it cannot read says that its listings
+/// may leave entries out, which is what stops a sync from running through
+/// it (SPEC §10.4). A handle unlocked the ordinary way does not, and the
+/// vault is the same vault: unlocked the ordinary way again, it syncs.
+#[tokio::test]
+async fn a_handle_that_skips_unreadable_entries_says_its_listings_are_partial() {
+    let (sim, vault) = new_vault(CipherCombo::SivGcm).await;
+    assert!(!vault.skips_unreadable());
+    assert!(!vault.abilities().partial_listings);
+
+    let skipping = reopen(
+        &sim,
+        VaultOptions {
+            undecryptable: Undecryptable::Skip,
+        },
+    )
+    .await;
+    assert!(skipping.skips_unreadable());
+    assert!(skipping.abilities().partial_listings);
+    assert!(skipping.clone().abilities().partial_listings);
+    assert_eq!(
+        skipping.probe().await.unwrap().abilities,
+        skipping.abilities()
+    );
+    // Nothing else about it differs.
+    assert_eq!(
+        skipping.abilities().with_partial_listings(false),
+        vault.abilities()
+    );
+    // Locked, it still says so: the answer is about the handle.
+    skipping.lock();
+    assert!(skipping.abilities().partial_listings);
+
+    let strict = reopen(&sim, VaultOptions::default()).await;
+    assert!(!strict.abilities().partial_listings);
+
+    // Passing through another store's abilities keeps the warning.
+    let through = Abilities::all().intersect(&skipping.abilities());
+    assert!(through.partial_listings);
+    assert!(
+        !Abilities::all()
+            .intersect(&strict.abilities())
+            .partial_listings
+    );
+}
+
 #[tokio::test]
 async fn abilities_follow_the_store_underneath_except_where_encryption_changes_them() {
     let all = VaultStore::abilities_over(Abilities::all());

@@ -58,7 +58,7 @@ const UNLOCK: &[Flag] = &[
     UNATTENDED,
     Flag::switch(
         "skip-unreadable",
-        "list a folder even when an entry in it cannot be decrypted",
+        "list a folder even when an entry in it cannot be decrypted; no sync runs through a vault unlocked this way",
     ),
 ];
 const LOCK: &[Flag] = &[Flag::switch("all", "every vault")];
@@ -181,7 +181,9 @@ fn describe(shown: &Shown) -> String {
     let mut text = format!("vault     {} (#{})\n", vault.name, vault.id);
     text.push_str(&format!(
         "state     {}\n",
-        if status.unlocked {
+        if status.skipping_unreadable {
+            "unlocked, skipping unreadable entries: no sync runs through it"
+        } else if status.unlocked {
             "unlocked"
         } else {
             "locked"

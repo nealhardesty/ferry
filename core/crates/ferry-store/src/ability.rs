@@ -147,6 +147,12 @@ pub struct Abilities {
     pub modified_precision_ms: u32,
     /// Which names the store can hold.
     pub names: NameRules,
+    /// The store's listings may leave out entries that are there: a vault
+    /// unlocked to skip what it cannot read (SPEC §10.4). Not something a
+    /// backend declares and not kept with a location: it is how this
+    /// handle was opened. An entry left out of a listing looks deleted, so
+    /// a sync does not run through such a store (SPEC §6.9).
+    pub partial_listings: bool,
 }
 
 impl Abilities {
@@ -159,6 +165,7 @@ impl Abilities {
             flags: 0,
             modified_precision_ms: 1,
             names: NameRules::unrestricted(),
+            partial_listings: false,
         }
     }
 
@@ -175,6 +182,7 @@ impl Abilities {
             flags,
             modified_precision_ms: 1,
             names: NameRules::unrestricted(),
+            partial_listings: false,
         }
     }
 
@@ -221,6 +229,14 @@ impl Abilities {
         self
     }
 
+    /// This set, saying whether its listings may leave entries out
+    /// ([`partial_listings`](Self::partial_listings)).
+    #[must_use]
+    pub const fn with_partial_listings(mut self, partial: bool) -> Self {
+        self.partial_listings = partial;
+        self
+    }
+
     /// This set with every ability that cannot stand alone switched off
     /// where the one it rests on is missing:
     ///
@@ -262,12 +278,14 @@ impl Abilities {
     /// The abilities `self` and `other` both have, with the coarser time
     /// step and the stricter name rules: what can be relied on when data
     /// passes through both, as it does for a vault over another location.
+    /// Listings are partial if either's are.
     #[must_use]
     pub fn intersect(&self, other: &Self) -> Self {
         Self {
             flags: self.flags & other.flags,
             modified_precision_ms: self.modified_precision_ms.max(other.modified_precision_ms),
             names: self.names.intersect(&other.names),
+            partial_listings: self.partial_listings || other.partial_listings,
         }
     }
 }
@@ -284,6 +302,7 @@ impl fmt::Debug for Abilities {
             .field("flags", &self.iter().map(Ability::code).collect::<Vec<_>>())
             .field("modified_precision_ms", &self.modified_precision_ms)
             .field("names", &self.names)
+            .field("partial_listings", &self.partial_listings)
             .finish()
     }
 }
