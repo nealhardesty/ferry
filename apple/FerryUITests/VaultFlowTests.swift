@@ -34,7 +34,7 @@ final class VaultFlowTests: FlowTestCase {
         wait(app, "item.Inbox", "the new folder")
 
         // Rename inside the vault.
-        wait(app, "item.Secret.txt", "the file").press(forDuration: 1.0)
+        pressForMenu(app, wait(app, "item.Secret.txt", "the file"))
         button(app, "Rename").tap()
         let rename = wait(app, "name.field", "the name field")
         waitForKeyboard(app)
@@ -54,7 +54,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, SetupNames.ownFolder(app), "Ferry's own folder")
         // What is on disk is the vault's encrypted form, reached through the folder it is in.
         wait(app, "item.Letters", "the folder that holds the vault's encrypted files")
-        wait(app, "item.Outside.txt", "the file outside").press(forDuration: 1.0)
+        pressForMenu(app, wait(app, "item.Outside.txt", "the file outside"))
         button(app, "Copy").tap()
         wait(app, "destination.picker", "the destination picker")
         tap(app, "destination.location.Letters", "the vault in the picker")
@@ -67,7 +67,7 @@ final class VaultFlowTests: FlowTestCase {
 
         // Delete inside the vault, after being asked.
         let copied = element(app, "item.Outside.txt")
-        copied.press(forDuration: 1.0)
+        pressForMenu(app, copied)
         button(app, "Delete").tap()
         XCTAssertTrue(
             app.staticTexts["Delete “Outside.txt”?"].firstMatch.waitForExistence(timeout: FlowTestCase.patience),

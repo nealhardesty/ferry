@@ -66,7 +66,7 @@ final class StoresFlowTests: FlowTestCase {
         }
         let row = reach(app, "item.\(name)", "the new folder, listed by the server")
         attach(app, "\(location)-browsed")
-        row.press(forDuration: 1.0)
+        pressForMenu(app, row)
         button(app, "Delete").tap()
         XCTAssertTrue(
             app.staticTexts["Delete “\(name)”?"].firstMatch.waitForExistence(timeout: FlowTestCase.patience),

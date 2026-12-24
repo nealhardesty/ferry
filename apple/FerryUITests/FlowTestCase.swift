@@ -79,12 +79,30 @@ class FlowTestCase: XCTestCase {
         _ app: XCUIApplication, _ label: String, timeout: TimeInterval = FlowTestCase.patience,
         file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
-        let found = app.buttons[label].firstMatch
+        var found = app.buttons[label].firstMatch
         if !found.waitForExistence(timeout: timeout) {
             print(app.debugDescription)
             XCTFail("no button says \(label)", file: file, line: line)
         }
+        // Two things can say the same: a row's swipe action, which is
+        // there and cannot be tapped, and the menu's item. The wider is
+        // the menu's. (Asking whether the other can be tapped fails the
+        // test outright: "Failed to determine hittability".)
+        let all = app.buttons.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+        if all.count > 1, let widest = all.max(by: { $0.frame.width < $1.frame.width }) { found = widest }
         return broughtUp(app, found, "the button that says \(label)", file: file, line: line)
+    }
+
+    /// Presses a row until its menu is up. The menu is known by an item
+    /// every row's menu has and nothing else on the screen says.
+    func pressForMenu(
+        _ app: XCUIApplication, _ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        for _ in 0..<3 {
+            row.press(forDuration: 1.0)
+            if app.buttons["Get Info"].firstMatch.waitForExistence(timeout: 8) { return }
+        }
+        XCTFail("the row's menu did not come up", file: file, line: line)
     }
 
     /// A menu's item by what it says, when something else on the screen

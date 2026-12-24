@@ -28,7 +28,7 @@ final class BrowseFlowTests: FlowTestCase {
     func testRenamingAFile() throws {
         let app = preview(["-FerryBrowse", "1:"])
         let row = wait(app, "item.Shopping.txt", "the file")
-        row.press(forDuration: 1.0)
+        pressForMenu(app, row)
         button(app, "Rename").tap()
 
         // The sheet opens with the name selected up to its extension, so
