@@ -72,8 +72,14 @@ test)
     say "Testing Ferry on $SIM_NAME"
     result="$BUILD_DIR/test.xcresult"
     rm -rf "$result"
+    # ONLY may name several, with commas between them.
     only=""
-    if [ -n "${ONLY:-}" ]; then only="-only-testing:$ONLY"; fi
+    if [ -n "${ONLY:-}" ]; then
+        old_ifs="$IFS"
+        IFS=","
+        for one in $ONLY; do only="$only -only-testing:$one"; done
+        IFS="$old_ifs"
+    fi
     # A simulator that has never shown a keyboard lays an introduction to
     # swipe typing over it and swallows the first keys an interface test
     # types (SPEC §27). Say it has been seen.
@@ -101,7 +107,22 @@ test)
         "$ROOT/scripts/ios/test-failures.sh" "$result" || true
         die "tests failed. Open ${result#"$ROOT"/} in Xcode for the details."
     }
-    echo "Tests passed. Results: ${result#"$ROOT"/}"
+    # How many ran, in the result's own count. A run in which nothing ran
+    # has proven nothing: a misspelt ONLY matches no test, and xcodebuild
+    # calls that a success (SPEC §27).
+    counts="$(xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null |
+        python3 -c 'import json, sys
+d = json.load(sys.stdin)
+print(d.get("passedTests", 0), d.get("failedTests", 0), d.get("skippedTests", 0), d.get("totalTestCount", 0))' 2>/dev/null)" ||
+        counts=""
+    if [ -n "$counts" ]; then
+        # shellcheck disable=SC2086  # four numbers, split on purpose
+        set -- $counts
+        [ "$4" -gt 0 ] || die "no test ran${ONLY:+: nothing matches ONLY=$ONLY}."
+        echo "Tests passed: $1 passed, $2 failed, $3 skipped${TIMES:+ (each run $TIMES times)}. Results: ${result#"$ROOT"/}"
+    else
+        echo "Tests passed (the result bundle gave no count). Results: ${result#"$ROOT"/}"
+    fi
     ;;
 screenshot)
     simulator

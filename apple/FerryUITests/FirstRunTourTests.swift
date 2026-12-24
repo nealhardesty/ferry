@@ -134,7 +134,7 @@ final class FirstRunTourTests: FlowTestCase {
             waitFor(lock, "value == '0'", "the app lock went on with nothing to unlock it")
         } else if (lock.value as? String) == "1" {
             // A device that knew its owner without asking: off again.
-            flip(lock)
+            set(lock, on: false, "the app lock did not go off again")
         } else {
             // The system is asking for the device's passcode, in a sheet
             // of its own that the test cannot answer. Closed unanswered,

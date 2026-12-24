@@ -17,8 +17,13 @@ class FlowTestCase: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = arguments
         app.launch()
+        launched = app
         return app
     }
+
+    /// The app the test launched last: what a helper that is handed only
+    /// an element scrolls in.
+    private(set) var launched: XCUIApplication?
 
     func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
@@ -167,27 +172,120 @@ class FlowTestCase: XCTestCase {
         return found
     }
 
+    /// Where an element is now, from **one** look at the app; `nil` when it
+    /// is not there. It never fails the test.
+    ///
+    /// Asking an element that is not there for its `frame`, `value` or
+    /// `isHittable` fails the test with "Failed to get matching snapshot:
+    /// No matches found", and `exists` a moment before proves nothing: a
+    /// list makes and unmakes its rows. That is what stopped New Vault on
+    /// the hosted runner's iPhone 18 Pro Max every time (2026-12-24;
+    /// SPEC §27). A look that finds nothing takes some five seconds.
+    func placed(_ element: XCUIElement) -> CGRect? {
+        guard let frame = (try? element.snapshot())?.frame, !frame.isEmpty else { return nil }
+        return frame
+    }
+
     /// Scrolls a form or a list, a little at a time, until the element is
-    /// there and can be tapped. Rows are made as they come into view.
+    /// in the middle of the screen and can be tapped. Rows are made as they
+    /// come into view.
+    ///
+    /// It asks where the element is with `placed`, and asks anything more
+    /// only once the element is well inside the screen, where no list
+    /// unmakes it. Knowing where it is, it drags towards it; not knowing,
+    /// it goes to the end of the list and then back to its start. The
+    /// drags take turns between the list's edge and its middle, at
+    /// different heights, so that no one row under the finger (a text
+    /// field, a card) can hold the list still.
     @discardableResult
     func reach(
         _ app: XCUIApplication, _ identifier: String, _ what: String, file: StaticString = #filePath,
         line: UInt = #line
     ) -> XCUIElement {
-        let found = element(app, identifier)
+        reach(app, element(app, identifier), "\(what) (\(identifier))", file: file, line: line)
+    }
+
+    /// The same for an element already in hand.
+    @discardableResult
+    func reach(
+        _ app: XCUIApplication, _ found: XCUIElement, _ what: String, file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
         let window = app.windows.firstMatch
         _ = found.waitForExistence(timeout: 5)
-        for _ in 0..<14 {
-            if found.exists, found.isHittable, !isUnderKeyboard(app, found) { return found }
-            let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
-            let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
+        // (across, lower, higher), as parts of the window. Never the far
+        // right, where the scroll bar is, nor the bottom fifth, where a
+        // keyboard or a tab bar would be.
+        let drags: [(CGFloat, CGFloat, CGFloat)] = [
+            (0.5, 0.60, 0.40), (0.03, 0.62, 0.40), (0.5, 0.42, 0.24), (0.03, 0.45, 0.25), (0.3, 0.32, 0.16),
+        ]
+        var towardsEnd = true
+        var turnedBack = false
+        var unmoved = 0
+        var last: CGRect?
+        var idle = 0
+        for attempt in 0..<48 {
+            let screen = placed(window) ?? CGRect(x: 0, y: 0, width: 400, height: 800)
+            let keys = placed(app.keyboards.firstMatch)
+            let low = screen.minY + screen.height * 0.14
+            let high = min(screen.minY + screen.height * 0.86, (keys?.minY ?? screen.maxY) - 8)
+            let frame = placed(found)
+            if let frame {
+                let comfortable = frame.midY >= low && frame.midY <= high
+                // As far as it goes, or no part of what scrolls: on the
+                // screen at all will have to do.
+                let settled = frame == last && frame.midY > screen.minY && frame.midY < (keys?.minY ?? screen.maxY)
+                if (comfortable || settled), found.isHittable { return found }
+                if frame.midY > high {
+                    towardsEnd = true
+                } else if frame.midY < low {
+                    towardsEnd = false
+                } else {
+                    // Where it should be and not to be tapped: on its way
+                    // in, or behind something that is on its way out.
+                    // Waited for; then nudged, one way and the other.
+                    idle += 1
+                    if idle <= 4 {
+                        _ = XCTWaiter().wait(for: [XCTestExpectation()], timeout: 0.5)
+                        last = frame
+                        continue
+                    }
+                    towardsEnd = idle % 2 == 1
+                }
+            }
+            let (across, lower, higher) = drags[attempt % drags.count]
+            let before = XCUIScreen.main.screenshot().pngRepresentation
+            let down = window.coordinate(withNormalizedOffset: CGVector(dx: across, dy: lower))
+            let up = window.coordinate(withNormalizedOffset: CGVector(dx: across, dy: higher))
             // Held at the end: a list still coasting takes the next tap as "stop".
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
+            (towardsEnd ? down : up).press(
+                forDuration: 0.05, thenDragTo: towardsEnd ? up : down, withVelocity: .default,
+                thenHoldForDuration: 0.3)
+            last = frame
+            guard frame == nil else { continue }
+            // Not knowing where it is: to the end of the list, and when
+            // nothing moves any more under any of the drags, back to its
+            // start, once. It may be above, on a screen shorter than the
+            // one the test was written on.
+            if XCUIScreen.main.screenshot().pngRepresentation == before {
+                unmoved += 1
+                if unmoved >= drags.count {
+                    if turnedBack { break }
+                    turnedBack = true
+                    towardsEnd = false
+                    unmoved = 0
+                }
+            } else {
+                unmoved = 0
+            }
         }
-        if !found.waitForExistence(timeout: 5) {
-            print(app.debugDescription)
-            XCTFail("\(what) (\(identifier)) is missing", file: file, line: line)
-        }
+        if let frame = placed(found), frame.midY > 0, found.isHittable { return found }
+        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        picture.name = "what could not be scrolled to: \(what)"
+        picture.lifetime = .keepAlways
+        add(picture)
+        print(app.debugDescription)
+        XCTFail("\(what) could not be scrolled to", file: file, line: line)
         return found
     }
 
@@ -234,22 +332,54 @@ class FlowTestCase: XCTestCase {
         page.tap()
         waitForKeyboard(app)
         let keyboard = app.keyboards.firstMatch
-        func key(_ name: String) -> XCUIElement {
+        // Where each key is, from one look at the keyboard a plane, and
+        // the keys then tapped where they are. Asking the keyboard for
+        // each key in turn is some forty questions a sentence, and one of
+        // them once in a while is never answered: the test then hangs
+        // until its allowance runs out (SPEC §27, 2026-12-23 and -24).
+        var keys: [String: CGRect] = [:]
+        func look() {
+            keys = [:]
+            guard let seen = try? keyboard.snapshot() else { return }
+            var waiting: [any XCUIElementSnapshot] = [seen]
+            while let next = waiting.popLast() {
+                if next.elementType == .key || next.elementType == .button, !next.frame.isEmpty {
+                    for name in [next.identifier, next.label] where !name.isEmpty && keys[name] == nil {
+                        keys[name] = next.frame
+                    }
+                }
+                waiting.append(contentsOf: next.children)
+            }
+        }
+        let corner = app.coordinate(withNormalizedOffset: .zero)
+        let origin = placed(app)?.origin ?? .zero
+        func press(_ name: String) {
+            if keys.isEmpty { look() }
+            if let frame = keys[name] ?? keys[name.lowercased()] ?? keys[name.uppercased()] {
+                corner.withOffset(CGVector(dx: frame.midX - origin.x, dy: frame.midY - origin.y)).tap()
+                return
+            }
+            // Not where it was looked for: asked for by name, as before.
             let key = keyboard.keys[name]
-            return key.exists ? key : keyboard.buttons[name]
+            (key.exists ? key : keyboard.buttons[name]).tap()
         }
         for character in text {
             let name = String(character)
             if character == " " {
-                key("space").tap()
+                press("space")
             } else if character.isLetter {
-                if character.isUppercase { key("shift").tap() }
-                key(name).tap()
+                if character.isUppercase { press("shift") }
+                press(name)
             } else {
                 // Digits and punctuation: the second plane, and back.
-                key("more").tap()
-                key(name).tap()
-                if !keyboard.keys["q"].exists { key("more").tap() }
+                press("more")
+                look()
+                press(name)
+                look()
+                if keys["q"] == nil && keys["Q"] == nil {
+                    press("more")
+                    look()
+                }
             }
         }
         // What was typed is in the text, give or take where a line was
@@ -266,59 +396,73 @@ class FlowTestCase: XCTestCase {
         _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
     }
 
-    /// Flips a switch in a form: the control is at the row's trailing edge.
-    func flip(_ toggle: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        let before = toggle.value as? String
-        // A tap that lands while the form is still settling is taken by
-        // the form, not the switch: tapped again until the switch has moved.
-        for attempt in 0..<6 {
-            // The control itself when the row holds one that can be
-            // tapped, and otherwise where it is drawn. Turn about: once
-            // in a long run the first of these did nothing four times.
-            let control = toggle.switches.firstMatch
-            if attempt % 2 == 1, control.exists, control.isHittable {
-                control.tap()
-            } else {
-                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-            }
-            let moved = XCTNSPredicateExpectation(
-                predicate: NSPredicate(format: "value != %@", before ?? ""), object: toggle)
-            if XCTWaiter().wait(for: [moved], timeout: 3) == .completed { return }
-        }
-        // What was on the screen, for whoever reads the failure.
-        let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "the switch that did not move"
-        picture.lifetime = .keepAlways
-        add(picture)
-        print(toggle.debugDescription)
-        XCTFail("the switch did not move", file: file, line: line)
+    /// Whether a switch is on, from one look (`placed` says why); `nil`
+    /// when the switch is not there to be asked.
+    func isOn(_ toggle: XCUIElement) -> Bool? {
+        guard let value = (try? toggle.snapshot())?.value as? String else { return nil }
+        return value == "1"
     }
 
-    /// Leaves a switch on, however many taps that takes. `flip` stops at the
-    /// first change it sees, and on a slow machine a tap it had given up on
-    /// can land afterwards and turn the switch off again (seen on the hosted
-    /// runner, 2026-12-24). So: tap only while it is off, and believe it is
-    /// on only once it has stayed on.
-    func turnOn(
-        _ toggle: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line
+    /// Leaves a switch in a form on, or off, however many taps that takes.
+    ///
+    /// Not "tap and see it move": a tap that lands while the form is still
+    /// settling is taken by the form, and on a slow machine a tap that was
+    /// given up on can land afterwards and move the switch back (seen on
+    /// the hosted runner, 2026-12-24). So: tap only while it is not as
+    /// wanted, and believe it only once it has stayed that way.
+    ///
+    /// And the switch may not be there after the tap. A tap that takes the
+    /// keyboard away lets the form slide back, and a row at the bottom of
+    /// a tall screen is unmade as it goes: asking that switch for its
+    /// `value` fails the test outright (SPEC §27, 2026-12-24). So every
+    /// look is `isOn`, and a switch that has gone is scrolled back to.
+    func set(
+        _ toggle: XCUIElement, on wanted: Bool, _ what: String, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let on = NSPredicate(format: "value == '1'")
-        let off = NSPredicate(format: "value != '1'")
-        for _ in 0..<8 {
-            if (toggle.value as? String) != "1" {
-                toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-                let turned = XCTNSPredicateExpectation(predicate: on, object: toggle)
-                guard XCTWaiter().wait(for: [turned], timeout: 6) == .completed else { continue }
+        let app = launched ?? XCUIApplication()
+        let clock = ContinuousClock()
+        // How the switch stands once it can be seen, scrolling to it when
+        // it cannot; `nil` when it never says what is wanted in time.
+        func becomes(_ state: Bool, within seconds: Int) -> Bool {
+            let end = clock.now + .seconds(seconds)
+            while clock.now < end {
+                switch isOn(toggle) {
+                case .some(state): return true
+                case .none: reach(app, toggle, what, file: file, line: line)
+                default: break
+                }
+                _ = XCTWaiter().wait(for: [XCTestExpectation()], timeout: 0.25)
             }
-            // Still on a moment later: no late tap has undone it.
-            let undone = XCTNSPredicateExpectation(predicate: off, object: toggle)
-            if XCTWaiter().wait(for: [undone], timeout: 2) != .completed { return }
+            return false
+        }
+        for attempt in 0..<8 {
+            if isOn(toggle) == nil { reach(app, toggle, what, file: file, line: line) }
+            if isOn(toggle) != wanted {
+                // The control itself when the row holds one that can be
+                // tapped, and otherwise where it is drawn, at the row's
+                // trailing edge. Turn about: once in a long run the first
+                // of these did nothing four times.
+                let control = toggle.switches.firstMatch
+                if attempt % 2 == 1, placed(control) != nil, control.isHittable {
+                    control.tap()
+                } else if placed(toggle) != nil {
+                    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+                }
+                guard becomes(wanted, within: 6) else { continue }
+            }
+            // Still so a moment later: no late tap has undone it.
+            if !becomes(!wanted, within: 2) { return }
         }
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        picture.name = "the switch that would not stay on"
+        picture.name = "the switch that would not stay \(wanted ? "on" : "off")"
         picture.lifetime = .keepAlways
         add(picture)
+        print(app.debugDescription)
         XCTFail(what, file: file, line: line)
+    }
+
+    func turnOn(_ toggle: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        set(toggle, on: true, what, file: file, line: line)
     }
 
     /// Closes a context menu without choosing from it, and waits until it
@@ -391,10 +535,8 @@ class FlowTestCase: XCTestCase {
     /// another process's window, so an element under it still says it can
     /// be tapped, and the tap types a letter.
     func isUnderKeyboard(_ app: XCUIApplication, _ element: XCUIElement) -> Bool {
-        let keyboard = app.keyboards.firstMatch
-        guard keyboard.exists else { return false }
-        let keys = keyboard.frame
-        return keys.height > 0 && element.frame.maxY > keys.minY
+        guard let keys = placed(app.keyboards.firstMatch), let frame = placed(element) else { return false }
+        return frame.maxY > keys.minY
     }
 
     /// Waits until the screen has stopped moving: two pictures alike, one

@@ -16,23 +16,11 @@ final class SetupFlowTests: FlowTestCase {
         return found
     }
 
-    /// Scrolls a form, a little at a time, until the element is there and
-    /// can be tapped. A form makes its rows as they come into view.
+    /// The shared `reach`, named by the identifier alone.
     private func reach(
         _ app: XCUIApplication, _ identifier: String, file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
-        let found = element(app, identifier)
-        let window = app.windows.firstMatch
-        _ = found.waitForExistence(timeout: 5)
-        for _ in 0..<14 {
-            if found.exists, found.isHittable { return found }
-            let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
-            let to = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.24))
-            // Held at the end: a list still coasting takes the next tap as "stop".
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .default, thenHoldForDuration: 0.3)
-        }
-        XCTAssertTrue(found.waitForExistence(timeout: 3), "\(identifier) did not appear", file: file, line: line)
-        return found
+        reach(app, identifier, identifier, file: file, line: line)
     }
 
     private func type(_ app: XCUIApplication, _ identifier: String, _ text: String) {
@@ -91,7 +79,7 @@ final class SetupFlowTests: FlowTestCase {
         type(app, "vault.create.name", "Letters")
         type(app, "vault.create.password", password)
         type(app, "vault.create.confirm", password)
-        flip(reach(app, "vault.create.acknowledge"))
+        turnOn(reach(app, "vault.create.acknowledge"), "the acknowledgement did not switch on")
         reach(app, "vault.create.confirm-button").tap()
 
         wait(app, "vault.created.title", timeout: 120)
@@ -154,11 +142,9 @@ final class SetupFlowTests: FlowTestCase {
         var app = launch(["-FerryWelcome", "skip", "-FerryOpen", "settings"])
         wait(app, "settings.appearance").tap()
         var toggle = wait(app, "settings.appearance.folders-first")
-        let before = toggle.value as? String
-        flip(toggle)
-        waitFor(toggle, "value != '\(before ?? "")'", "the switch did not move")
+        let wasOn = (toggle.value as? String) == "1"
+        set(toggle, on: !wasOn, "the switch did not move")
         let after = toggle.value as? String
-        XCTAssertNotEqual(before, after)
 
         app.terminate()
         app = launch(["-FerryWelcome", "skip", "-FerryOpen", "settings"])
@@ -167,6 +153,6 @@ final class SetupFlowTests: FlowTestCase {
         XCTAssertEqual(toggle.value as? String, after, "the setting did not survive a relaunch")
 
         // Leave it as it was found.
-        flip(toggle)
+        set(toggle, on: wasOn, "the switch did not go back")
     }
 }

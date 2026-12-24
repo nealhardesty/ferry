@@ -18,11 +18,7 @@ final class SyncsFlowTests: FlowTestCase {
         _ app: XCUIApplication, _ identifier: String, _ what: String, file: StaticString = #filePath,
         line: UInt = #line
     ) -> XCUIElement {
-        let found = element(app, identifier)
-        for _ in 0..<8 where !(found.waitForExistence(timeout: 2) && found.isHittable) { app.swipeUp() }
-        if !found.exists { print(app.debugDescription) }
-        XCTAssertTrue(found.exists, "\(what) (\(identifier)) is missing", file: file, line: line)
-        return found
+        reach(app, identifier, what, file: file, line: line)
     }
 
     /// Scrolls a list until an element can be tapped, then taps it.
