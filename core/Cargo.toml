@@ -10,7 +10,7 @@ members = ["crates/*", "tests"]
 default-members = ["crates/*", "tests"]
 
 [workspace.package]
-version = "0.1.0-alpha.0" # ferry:version (written by make version-sync)
+version = "0.1.0" # ferry:version (written by make version-sync)
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
