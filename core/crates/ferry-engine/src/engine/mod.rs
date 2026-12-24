@@ -574,7 +574,7 @@ impl Engine {
     /// or `None` when that cannot be known: the sync is switched off, or
     /// none of its triggers is a schedule (SPEC §5.3). A time that is not
     /// in the future means the run is owed now
-    /// ([`next_scheduled`](crate::trigger::next_scheduled)).
+    /// ([`crate::trigger::next_scheduled`]).
     ///
     /// # Errors
     ///

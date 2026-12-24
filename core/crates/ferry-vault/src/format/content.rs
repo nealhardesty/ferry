@@ -226,8 +226,8 @@ enum Keys {
 /// One file's content key and header nonce: what encrypts and decrypts
 /// that file's chunks.
 ///
-/// Made by [`ContentCipher::new_file`] for a file about to be written and
-/// by [`ContentCipher::open_file`] from an existing file's header. The
+/// Made by `ContentCipher::new_file` for a file about to be written and
+/// by `ContentCipher::open_file` from an existing file's header. The
 /// content key is wiped when this is dropped.
 pub struct FileCryptor {
     combo: CipherCombo,
@@ -603,7 +603,7 @@ impl Decryptor {
 
 /// Encrypts a file's content as its bytes arrive, in pieces of any size.
 ///
-/// The header from [`ContentCipher::new_file`] goes first; this produces
+/// The header from `ContentCipher::new_file` goes first; this produces
 /// what follows it.
 #[derive(Debug)]
 pub struct Encryptor {

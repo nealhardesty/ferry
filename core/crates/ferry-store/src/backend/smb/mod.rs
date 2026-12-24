@@ -34,7 +34,7 @@
 //!   are the file's index number and the share's volume serial number.
 //!   Whether names are case-sensitive depends on the server and is found by
 //!   [`Store::probe`]; [`SmbStore::probed`] makes the declaration match.
-//! * **One connection, brought back when it drops.** See [`session`]. A
+//! * **One connection, brought back when it drops.** See `session`. A
 //!   call that meets a dead connection fails as `Unreachable`; the next
 //!   call dials again, the home address first and then the away one
 //!   (SPEC §8.8). Nothing is repeated here: that is the retry layer's
@@ -45,7 +45,7 @@
 //!   as private-use characters (U+F001 to U+F029). Ferry does not: a path
 //!   with one of those characters is refused before it reaches the wire,
 //!   and a name that already holds the private-use form on the server is
-//!   listed exactly as stored. See [`wire`].
+//!   listed exactly as stored. See `wire`.
 //! * **Links.** A reparse point that stands for another name (a Windows
 //!   junction or symbolic link) is an entry of kind
 //!   [`EntryKind::Link`] and is never read through. A symbolic link on a
@@ -273,7 +273,7 @@ impl SmbStore {
     /// # Errors
     ///
     /// `Unsupported` with the name rule broken, for a name SMB cannot
-    /// carry. See [`wire`].
+    /// carry. See `wire`.
     fn wire(&self, path: &RelPath) -> Result<String> {
         wire::check(path)?;
         Ok(self

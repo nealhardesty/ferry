@@ -18,7 +18,7 @@
 //!   certificate and no other.
 //!
 //! A certificate that is not trusted is reported as
-//! [`ErrorKind::Permission`], not `Unreachable`: waiting will not fix it,
+//! `ErrorKind::Permission`, not `Unreachable`: waiting will not fix it,
 //! and the app has something to ask the user.
 
 use std::fmt;

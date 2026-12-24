@@ -661,7 +661,7 @@ impl DriveStore {
     ///
     /// This is what an iOS system transfer is handed (ARCHITECTURE §9.4):
     /// the session's address accepts the bytes with no token, for a week.
-    /// When the system reports the transfer done, [`upload_status`]
+    /// When the system reports the transfer done, `upload_status`
     /// (Self::upload_status) says whether Drive has the file.
     ///
     /// # Errors
