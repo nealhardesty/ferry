@@ -10,12 +10,23 @@ Ferry reads, writes and creates vaults in the Cryptomator format, so the Cryptom
 
 ## Creating a vault
 
-1. Choose a location for it. An empty folder is best, and it must not already hold a vault.
-2. Give it a name. This is only how Ferry lists it.
-3. Choose a password and type it twice.
-4. Read the notice, and create.
+Choose **New Vault** under Locations in Browse, or in Settings under Locations. **New Vault Here** on a location's own screen starts with that location chosen.
+
+1. Give it a name. This is how Ferry lists it.
+2. Choose where its files go: a location, and then either a new folder named for the vault, or the top of the location. The folder must not already hold a vault.
+3. Choose a password of at least 8 characters and type it twice. Ferry shows how strong it is as you type.
+4. Read the notice and switch on **I will keep a second copy of what I put in this vault**.
+5. Create.
+
+Under Options you can keep the password behind Face ID from the start, give this vault its own time to lock, and choose the cipher. AES-GCM is the standard for new vaults; choose AES-CTR with HMAC only if an old app must read this vault.
 
 The new vault opens unlocked and appears in Browse beside your other locations.
+
+### Where the encrypted files are
+
+When Ferry makes a folder for a new vault it also keeps that folder as a location of its own, named for the vault with "(encrypted files)" after it. It is left out of Browse and of the pickers, because what is in it is scrambled, and a file copied into it by hand could damage the vault. The vault's screen says where its files are, and Cryptomator opens them there.
+
+**Show storage locations**, in Settings under Files and Transfers, lists these locations in Browse after all. Locations in Settings always lists them, because that is where a location is renamed or removed. A location that holds a vault cannot be removed while the vault is in Ferry.
 
 ### The password is the only key
 
@@ -25,7 +36,9 @@ Choose a long password you will not lose, and keep it somewhere safe, such as a 
 
 ## Adding a vault you already have
 
-Add the folder that holds it as a location. When Ferry sees a vault at the top of a location it offers to add it. The vault is added locked, and nothing is read until you unlock it.
+Add the folder that holds it as a location, then choose **Add Existing Vault** and that location. Ferry looks for a vault at the top of the location, where the files `vault.cryptomator` and `masterkey.cryptomator` are. If the vault is deeper inside a server, add that folder as a location of its own first. When Ferry sees a vault at the top of a location you have just added, it offers to add it there and then.
+
+The vault is added locked. Nothing is read but those two files until you unlock it.
 
 ## Unlocking
 
@@ -46,6 +59,12 @@ A vault older than format 8 can be brought up to date by opening it once in Cryp
 
 A vault's password can be kept in the iOS Keychain behind Face ID or Touch ID, so that unlocking takes a glance. This is off until you switch it on for a vault, and the password stays on this device only. Turning it off removes the kept password.
 
+## Working inside a vault
+
+An unlocked vault is a location like any other. Files are copied and moved in and out, made, renamed, edited and deleted, and each is encrypted as it is written. A file appears under its name in the vault only when it is whole, so a transfer that is cut off leaves no half-written file behind.
+
+A vault, or a folder inside one, can be a side of a sync. Such a sync waits while the vault is locked and says so, with Unlock beside it, and runs once the vault is open.
+
 ## Locking
 
 A vault locks:
@@ -61,6 +80,24 @@ Locking drops the keys from memory at once. Anything being read or written stops
 Nothing decrypted. Keys exist only in memory while a vault is unlocked. Thumbnails of files in a vault are kept in memory only. Places inside a vault are never listed under Recents, and notifications never name a file from a vault.
 
 Files you copy out of a vault into an ordinary folder are ordinary files, by your choice.
+
+## Files and entries that cannot be read
+
+Two different things can go wrong inside a vault's storage, and Ferry treats them differently.
+
+**A file that was cut short.** If another program was interrupted while writing an encrypted file, the file's name can still be read and its contents cannot. Ferry lists it with a warning triangle and the word Damaged. It cannot be opened or copied. It can be renamed, deleted, or replaced with a good copy. A sync leaves it alone and reports it. The rest of the folder is listed as usual.
+
+**An entry whose name cannot be read.** This is usually a conflict copy that a sync service such as a cloud drive's own app left among the vault's files. Ferry refuses to list a folder that holds one, and says the data did not arrive intact. It does not quietly leave the entry out, because a file missing from a list looks deleted, and a sync would then delete the other copy.
+
+### Skipping unreadable entries
+
+A vault can be unlocked so that entries which cannot be read are left out and the rest of the folder is listed. It is a way to look through a littered vault and rescue what is in it.
+
+- **No sync runs through a vault unlocked this way.** A sync with a side in it waits, and says it is waiting for the vault to be unlocked normally. Nothing is changed while it waits.
+- The vault is shown as **Unlocked, skipping unreadable entries**. Its screen offers **Unlock Normally**, and a waiting sync's screen offers the same. After that the syncs run by themselves.
+- If the vault really does hold an unreadable entry, a sync through that folder then fails and says so. Remove the stray files with Cryptomator's own tools.
+
+> **Note:** This build of the app always unlocks a vault the ordinary way and has no switch for skipping. The command-line tool has one, `ferry vault unlock --skip-unreadable`.
 
 ## Removing a vault
 

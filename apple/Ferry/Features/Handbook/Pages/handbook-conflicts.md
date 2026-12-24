@@ -2,39 +2,54 @@
 
 *What keep-both does, and how to get a file back.*
 
-> **Note:** Arrives in a later build. This page describes how it will work.
-
 A conflict is a case Ferry will not decide silently.
 
 ## Keep both
 
-When the same file changed on both sides, Ferry keeps both. One copy keeps its name. The other is renamed beside it:
+When the same file changed on both sides, Ferry keeps both, by itself. One copy keeps its name. The other is renamed beside it:
 
 `notes (conflict, iPhone, 2026-12-22 14.32).md`
 
-Both files then sync normally, so every device ends up with both, and nothing is lost. The name in the middle is this device's name, or the connection's name, which is why Ferry asks for a device name at first launch.
+Both files then sync normally, so every device ends up with both, and nothing is lost. The name in the middle is this device's name, or the connection's name, which is why Ferry asks for a device name at first launch. It can be changed in Settings.
 
-## Other conflicts
+A sync can choose a standing rule instead, under Advanced: newest wins, or one named side wins. Under every such rule the losing copy goes to trash.
+
+## Conflicts that wait for you
+
+Some cases have no safe answer, so Ferry changes nothing and asks.
 
 | What happened | What Ferry does |
 |---|---|
-| A mirror would overwrite or delete a file it never synced | Keeps it. Nothing is deleted |
-| An empty file would replace one with content | Keeps the one with content, and asks |
+| A mirror would overwrite or delete a file it never put there | Keeps it. Nothing is deleted |
+| An empty file would replace one with content | Keeps the one with content. An empty file where there was content usually means a write failed somewhere |
 | A file became a folder on one side and changed on the other | Keeps both |
 
-## The Conflicts inbox
+## The Conflicts list
 
-Open conflicts are listed at the top of Syncs. Each shows the two versions side by side, with a line-by-line comparison for text, and three choices: keep mine, keep theirs, keep both.
+When any conflict is waiting, Syncs shows a line at the top with how many. Each sync also has its own Conflicts list.
 
-A sync can choose a standing rule instead: newest wins, this device wins, or the remote wins. Under every rule the losing copy goes to trash.
+A conflict shows the two versions side by side, each with its place, its size and when it changed, and either can be opened to look at. Then there are three choices: keep the one in the first place, keep the one in the second, or **Keep Both**.
+
+- The version you do not keep goes to trash.
+- Where a folder is involved, only Keep Both is offered: one is renamed beside the other and nothing is removed.
+- In a mirror or an add-only sync, the first folder is never changed. Keeping the other side's version leaves that file out of the sync, as it is.
+- If the files changed while you were deciding, nothing is done. The next run looks again, and asks again if it still has to.
+
+Settled conflicts stay listed for 30 days.
+
+> **Note:** A line-by-line comparison for text files arrives in a later build.
 
 ## Trash
 
-Whatever a sync removes or overwrites goes to that sync's trash first, and stays for 30 days.
+Whatever a sync removes or replaces goes to that sync's trash first, and stays for 30 days unless the sync says otherwise.
 
-- Each side has its own trash, in a folder named `.ferry-trash` at the top of that side.
-- Open the sync, choose Trash, pick a date, and restore.
+- Each side has its own trash, in a folder named `.ferry-trash` at the top of that side. Ferry does not list that folder in Browse while a sync uses it, and refuses to change it by hand: it is reached from the sync.
+- Open the sync and choose **Trash**. Each entry shows where it was and the date it will be deleted for good.
+- **Put Back** returns a file to where it was. The next run treats it as a new file there. If something is already in its place, rename or move that first.
+- **Empty** deletes everything in the sync's trash for good.
 - If the trash cannot be written, the deletion is not carried out, and the file is reported.
 - A vault's trash sits inside the vault, encrypted like everything else.
+
+How long trash is kept, and whether a sync uses it at all, are under Advanced. Without trash, a file a run removes or replaces is gone for good.
 
 > **Caution:** Deleting a file by hand in Browse is permanent. Only syncs use the trash.

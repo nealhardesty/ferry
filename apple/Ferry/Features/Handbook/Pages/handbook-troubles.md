@@ -17,19 +17,28 @@ Every error in Ferry says what happened, to which item, and what to do next. The
 | The data did not arrive intact | A check failed on what was read. In a vault, an entry could not be decrypted | Try again. If it persists, look at the file at its source |
 | There is no room left | The store is full, or the service asked Ferry to slow down | Free some space, or wait |
 | This is locked | A vault is locked, or the app is | Unlock it |
+| That file is Ferry's own | It is the marker or the trash a sync keeps at the top of its folder. A sync keeps its record there, so it cannot be changed by hand | Nothing. Files a sync removed are in that sync's Trash |
+| That folder belongs to a sync or a vault | It is a folder Ferry keeps as a place for a sync or a vault, and cannot be renamed or removed by itself | Remove the sync or the vault that uses it, and it goes with it |
+| This server vouches for itself | The server's certificate is signed by no authority. Normal at home, and also what an impostor looks like | Compare the fingerprint with the server's own, and trust it only if they match. See Connections and locations |
 
 ## Waiting is not failing
 
 A server that cannot be reached and a vault that is locked are states, not faults. Ferry shows them as waiting and carries on when it can.
 
+A sync that says it is **waiting for a vault to be unlocked normally** is waiting on purpose: that vault is unlocked in a way that hides the entries it cannot read, and a sync would take a hidden file for a deleted one. Unlock the vault normally and the sync runs. The Vaults page explains.
+
 ## Common cases
 
 - **A home server works at home and not away.** Add its Tailscale address as the away address, and check that Tailscale is on.
-- **A certificate warning for a home server.** Compare the fingerprint Ferry shows with the server's own before accepting. If a certificate you accepted has changed and you did not change it, do not accept.
+- **A certificate warning for a home server.** Compare the fingerprint Ferry shows with the server's own before accepting. If a certificate you accepted has changed and you did not change it, do not accept. If you renewed it yourself, edit the connection, choose Forget This Certificate, and test again.
 - **A picked folder stopped working.** iOS can forget the permission after a restart or an update. Pick the folder again.
 - **A vault will not unlock.** "The password is not right" means only that. Any other message is about the vault's files or the storage under them; see the Vaults page.
-- **A vault lists as damaged.** Ferry refuses to show a folder with an entry it cannot read, because hiding the entry would make it look deleted. Conflict copies left by another sync service are the usual cause; remove them with Cryptomator's own tools.
+- **A folder in a vault will not list.** Ferry refuses to show a folder with an entry it cannot read, because hiding the entry would make it look deleted. Conflict copies left by another sync service are the usual cause; remove them with Cryptomator's own tools.
+- **A file in a vault is marked Damaged.** It was cut short while another program was writing it. It cannot be opened. Rename it, delete it, or put a good copy in its place.
+- **A file or folder is dimmed and says Not on This Device.** A sync leaves it out of this device. Opening it goes to where it really is. Sync This Again brings it back.
 
 ## Diagnostics
 
 Settings, then Diagnostics, has a self-test that checks Ferry's own folders, the Keychain and the engine, and a check of Ferry's database. Run them before reporting a problem, and include what they say.
+
+> **Note:** Export the Log arrives in a later build. Until then, quote the code under Details.

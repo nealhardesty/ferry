@@ -2,7 +2,7 @@
 
 *Export your setup, and hand it over with a QR code.*
 
-> **Note:** Arrives in a later build. This page describes how it will work.
+> **Note:** Arrives in a later build. Export the Configuration, in Diagnostics, says so too and writes nothing. This page describes how it will work.
 
 ## What an export holds
 

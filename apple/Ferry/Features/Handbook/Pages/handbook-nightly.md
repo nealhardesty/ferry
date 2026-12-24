@@ -2,7 +2,7 @@
 
 *What iOS allows, and the automation that makes a night crossing dependable.*
 
-> **Note:** Arrives in a later build. This page describes how it will work.
+> **Note:** Arrives in a later build. This build syncs only while Ferry is open: when you choose Run Now, and when Ferry opens, for a sync with Sync When Ferry Opens switched on. This page describes how syncing while Ferry is closed will work.
 
 No iPhone app may run on a schedule of its own choosing. Ferry uses every means iOS offers and tells you honestly what ran.
 
