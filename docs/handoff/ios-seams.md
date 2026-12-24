@@ -115,5 +115,6 @@ hung a run for its thirty-minute allowance; the helper now looks at the keyboard
 | `make ios-release-check` | fit to archive; the notices are in the bundle and no test argument is in the binary |
 | `make core-deny`, `make docs-lint`, `make ios-lint`, `python3 scripts/ios/strings.py verify` | pass |
 
-The skipped test is the one that needs the local store servers' SMB 3 encryption share, as before.
+The skipped test is the one that pins a server's own certificate: it needs a self-signed https
+server on 127.0.0.1:18443, which `make stores-up` does not start (docs/handoff/ios-setup.md). As before.
 The final gate's counts are in the supervisor's report for this work.
