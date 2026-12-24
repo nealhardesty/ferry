@@ -539,6 +539,81 @@ fn a_vault_is_created_written_read_renamed_and_deleted_across_processes() {
     }
 }
 
+/// SPEC §10.4, §24.6. A vault's keys last for one command, so the choice
+/// to skip what cannot be decrypted belongs to the commands that read:
+/// `ls`, `cat` and `get`. Without it a folder with an unreadable entry
+/// fails, whole; with it the rest of the folder is there to be saved.
+#[test]
+fn a_damaged_vault_is_read_with_skip_unreadable_on_the_commands_that_read() {
+    let bench = Bench::with_vault(&[]);
+    let good = bench.write("plain/good.txt", b"still readable");
+    let lost = bench.write("plain/lost.bin", &[7_u8; 1000]);
+    for source in [&good, &lost] {
+        bench
+            .with_password(PASSWORD, &["put", source, "Papers:"])
+            .ok();
+    }
+    // One encrypted name stops decrypting: a character of it changed, as
+    // a sync service's conflict copy would leave it. (An encrypted file
+    // is its content, a header of 68 bytes and 28 for the one chunk.)
+    let storage = bench.path("disk/vaults/papers");
+    let victim = files_under(&storage)
+        .into_iter()
+        .find(|(_, bytes)| bytes.len() == 1000 + 68 + 28)
+        .map(|(path, _)| storage.join(path))
+        .expect("the encrypted lost.bin");
+    let name = victim.file_name().unwrap().to_string_lossy().into_owned();
+    let flipped = format!(
+        "{}{}",
+        if name.starts_with('A') { "B" } else { "A" },
+        &name[1..]
+    );
+    std::fs::rename(&victim, victim.with_file_name(flipped)).unwrap();
+    let before = files_under(&storage);
+
+    // Read the ordinary way, the folder is not listed at all.
+    let failed = bench.with_password(PASSWORD, &["ls", "Papers:", "--json"]);
+    assert_ne!(failed.status, 0, "{}", failed.out);
+    assert_eq!(failed.error()["kind"], "corrupt", "{}", failed.err);
+
+    // Asked to skip, each command that reads gets at what is left.
+    let listing = bench
+        .with_password(PASSWORD, &["ls", "Papers:", "--skip-unreadable", "--json"])
+        .ok()
+        .json();
+    assert_eq!(names(&listing), ["good.txt"]);
+    let read = bench
+        .with_password(PASSWORD, &["cat", "--skip-unreadable", "Papers:good.txt"])
+        .ok();
+    assert_eq!(read.raw, b"still readable");
+    let saved = bench.text("saved");
+    bench
+        .with_password(
+            PASSWORD,
+            &["get", "-r", "--skip-unreadable", "Papers:", &saved],
+        )
+        .ok();
+    let brought: Vec<Vec<u8>> = files_under(&bench.path("saved")).into_values().collect();
+    assert_eq!(brought, [b"still readable".to_vec()]);
+    // Reading changed nothing in the vault, and the flag did not outlast
+    // its command: the next one fails as before.
+    assert_eq!(files_under(&storage), before);
+    assert_ne!(
+        bench
+            .with_password(PASSWORD, &["ls", "Papers:", "--json"])
+            .status,
+        0
+    );
+    // It is not a flag of `vault unlock`, where it could do nothing.
+    let usage = bench.with_password(
+        PASSWORD,
+        &["vault", "unlock", "Papers", "--skip-unreadable"],
+    );
+    assert_ne!(usage.status, 0);
+    let help = bench.run(&["ls", "--help"]).ok();
+    assert!(help.out.contains("--skip-unreadable"), "{}", help.out);
+}
+
 #[test]
 fn a_kept_password_unlocks_later_commands_until_the_vault_is_locked() {
     let bench = Bench::with_vault(&[]);

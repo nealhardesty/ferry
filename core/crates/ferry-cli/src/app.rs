@@ -36,8 +36,18 @@ pub(crate) struct App {
     pub secrets: Choice,
     /// `--password-stdin` was given.
     pub password_stdin: bool,
+    /// `--skip-unreadable` was given to a command that reads
+    /// ([`App::skip_unreadable`]).
+    skip_unreadable: std::sync::atomic::AtomicBool,
     core: OnceLock<Arc<Core>>,
 }
+
+/// The flag of the commands that read out of a vault (`ls`, `cat`, `get`)
+/// for getting at what is left of a damaged one (SPEC §10.4, §24.6).
+pub(crate) const SKIP_UNREADABLE: crate::args::Flag = crate::args::Flag::switch(
+    "skip-unreadable",
+    "in a vault: leave out entries that cannot be decrypted instead of failing",
+);
 
 /// Where ferry keeps its data when it is not told: the platform's place
 /// for an application's own files.
@@ -102,6 +112,7 @@ impl App {
             data_dir,
             secrets,
             password_stdin: args.has("password-stdin"),
+            skip_unreadable: std::sync::atomic::AtomicBool::new(false),
             core: OnceLock::new(),
         })
     }
@@ -213,6 +224,18 @@ impl App {
         Ok(target)
     }
 
+    /// Has every vault this command unlocks from here on leave out the
+    /// entries it cannot decrypt, where it would otherwise fail the
+    /// folder (SPEC §10.4): for the commands that only read, when
+    /// `--skip-unreadable` was given. A vault's keys last for one command,
+    /// so this is the only place the choice can have an effect.
+    pub(crate) fn skip_unreadable(&self, args: &crate::args::Args) {
+        if args.has(SKIP_UNREADABLE.name) {
+            self.skip_unreadable
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
     /// Unlocks a vault for this one command. A vault's keys never outlive
     /// the process (SPEC §10.5), so every command that looks inside one
     /// unlocks it: with the password ferry was asked to keep, or else
@@ -224,14 +247,17 @@ impl App {
         if status.unlocked {
             return Ok(status);
         }
-        match core.unlock_vault(vault_id, None, false).await {
+        let skip = self
+            .skip_unreadable
+            .load(std::sync::atomic::Ordering::Relaxed);
+        match core.unlock_vault(vault_id, None, skip).await {
             Ok(status) => return Ok(status),
             Err(error) if error.detail().code == "vault.password.needed" => {}
             Err(error) => return Err(error.into()),
         }
         let password = self.vault_password(&status.vault.name, false)?;
         Ok(core
-            .unlock_vault(vault_id, Some(password.as_str().to_owned()), false)
+            .unlock_vault(vault_id, Some(password.as_str().to_owned()), skip)
             .await?)
     }
 

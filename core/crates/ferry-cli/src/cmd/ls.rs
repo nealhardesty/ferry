@@ -16,13 +16,18 @@ const FLAGS: &[Flag] = &[
     Flag::value("sort", "KEY", "name (the default), modified or size"),
     Flag::switch("reverse", "last first").short('r'),
     Flag::switch("mixed", "do not put folders first"),
+    crate::app::SKIP_UNREADABLE,
 ];
 
 pub(crate) const COMMAND: Command = Command {
     name: "ls",
     summary: "list a folder in any location",
     about: "Lists the root of a location, or a folder in it. Inside a vault the names are the\n\
-            real ones: the vault is unlocked for this command.",
+            real ones: the vault is unlocked for this command.\n\n\
+            A folder of a vault with an entry that cannot be decrypted is not listed: the\n\
+            command fails, because a list with a name missing looks like a list of everything.\n\
+            --skip-unreadable lists it anyway, without those entries, to get at what is left\n\
+            of a damaged vault. 'cat' and 'get' take the same flag.",
     actions: &[action!(
         "",
         "<location>[:<path>]",
@@ -82,6 +87,7 @@ pub(crate) async fn all_entries(
 }
 
 async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    app.skip_unreadable(&args);
     let target = app.target(&args.next("<location>[:<path>]")?).await?;
     args.done()?;
     let sort = match args.value("sort") {

@@ -157,8 +157,8 @@ pub(crate) const COMMAND: Command = Command {
             kept password, or by asking.\n\n\
             'ferry sync run' exits 0 when done, 20 when done with issues (a conflict, a\n\
             skipped or failed file), 21 when a guard stopped it, 22 when it is waiting (a\n\
-            store out of reach, a condition unmet, a vault that is locked or was unlocked\n\
-            with --skip-unreadable) and 23 when it failed. A run that waits says what for.",
+            store out of reach, a condition unmet, a vault that is locked) and 23 when it\n\
+            failed. A run that waits says what for.",
     actions: &[
         action!(
             "add",

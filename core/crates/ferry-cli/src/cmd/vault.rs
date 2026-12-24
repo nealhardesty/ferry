@@ -53,14 +53,7 @@ const CREATE: &[Flag] = &[
     LOCK_AFTER,
 ];
 const ADD: &[Flag] = &[IN];
-const UNLOCK: &[Flag] = &[
-    KEEP,
-    UNATTENDED,
-    Flag::switch(
-        "skip-unreadable",
-        "list a folder even when an entry in it cannot be decrypted; no sync runs through a vault unlocked this way",
-    ),
-];
+const UNLOCK: &[Flag] = &[KEEP, UNATTENDED];
 const LOCK: &[Flag] = &[Flag::switch("all", "every vault")];
 const SET: &[Flag] = &[
     Flag::value("name", "NAME", "a new name"),
@@ -493,11 +486,7 @@ async fn unlock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     } else {
         let password = app.vault_password(&found.vault.name, false)?;
         let status = core
-            .unlock_vault(
-                id,
-                Some(password.as_str().to_owned()),
-                args.has("skip-unreadable"),
-            )
+            .unlock_vault(id, Some(password.as_str().to_owned()), false)
             .await?;
         if keep {
             let settings = VaultSettings {

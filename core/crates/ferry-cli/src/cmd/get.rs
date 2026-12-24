@@ -15,6 +15,7 @@ use crate::{Command, action};
 const FLAGS: &[Flag] = &[
     Flag::switch("recursive", "bring a folder and everything in it").short('r'),
     Flag::switch("force", "replace what is already there").short('f'),
+    crate::app::SKIP_UNREADABLE,
 ];
 
 pub(crate) const COMMAND: Command = Command {
@@ -23,7 +24,9 @@ pub(crate) const COMMAND: Command = Command {
     about: "Without a destination the file lands in the current folder under its own name;\n\
             a destination that is a folder takes it the same way. A file appears only when\n\
             it is whole. Out of a vault, content is decrypted on the way. Nothing is\n\
-            replaced without --force. Modified times are kept.",
+            replaced without --force. Modified times are kept.\n\n\
+            Out of a damaged vault, --skip-unreadable brings what can still be decrypted and\n\
+            leaves out the entries that cannot, where the command would otherwise fail.",
     actions: &[action!(
         "",
         "<location>:<path> [<file-or-folder>]",
@@ -63,6 +66,7 @@ async fn fetch_file(
 }
 
 async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    app.skip_unreadable(&args);
     let target = app.target(&args.next("<location>:<path>")?).await?;
     let local = PathBuf::from(args.maybe().unwrap_or_else(|| ".".to_owned()));
     args.done()?;
