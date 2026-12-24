@@ -675,3 +675,137 @@ fn a_folder_ferry_keeps_for_a_sync_is_not_renamed_or_removed_as_a_place() {
     })
     .unwrap();
 }
+
+/// Every hit of a search, by path.
+async fn found(
+    core: &Core,
+    location: i64,
+    under: &str,
+    query: &str,
+    hidden: bool,
+) -> std::collections::BTreeMap<String, crate::ops::BrowseItem> {
+    let search = core
+        .search(location, under.to_owned(), query.to_owned(), hidden)
+        .unwrap();
+    let mut hits = std::collections::BTreeMap::new();
+    while let Some(batch) = Arc::clone(&search).next_batch().await {
+        assert!(batch.error.is_none(), "{:?}", batch.error);
+        for hit in batch.hits {
+            hits.insert(hit.item.path.clone(), hit.item);
+        }
+        for gone in batch.retracted {
+            hits.remove(&gone);
+        }
+        if batch.done {
+            break;
+        }
+    }
+    hits
+}
+
+/// A folder as the store has it now, hidden files and all.
+fn fresh(location_id: i64, path: &str) -> BrowseRequest {
+    BrowseRequest {
+        mode: BrowseMode::Refresh,
+        ..kept(location_id, path)
+    }
+}
+
+#[test]
+fn a_search_hit_is_marked_as_its_row_is_in_its_folder() {
+    // phase2-gaps §5: search hits came with `is_ferry_internal` false, so
+    // with hidden files included a search showed `.ferry-id` as a file to
+    // open and delete, and no hit had a sync mark or the favourite flag.
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let w = world(core, dir, SyncMode::Mirror).await;
+        let core = &w.core;
+        let outcome = run(core, w.sync).await;
+        assert_eq!(outcome.run.result, Some(RunResult::Done), "{outcome:?}");
+        // Something for the target's trash to hold, and a file changed
+        // since the run.
+        std::fs::remove_file(w.phone_root.join("Photos/top.txt")).unwrap();
+        let outcome = run(core, w.sync).await;
+        assert_eq!(outcome.run.result, Some(RunResult::Done), "{outcome:?}");
+        write(&w.phone_root, "Photos/2026/b.jpg", b"b, and then some");
+        core.add_favourite(w.phone, "Photos/2026/a.jpg".into())
+            .await?;
+
+        // Ferry's own files: marked in a search exactly where a listing
+        // marks them, through the place and through the side itself.
+        let hits = found(core, w.phone, "", "ferry", true).await;
+        assert!(hits["Photos/.ferry-id"].is_ferry_internal, "{hits:?}");
+        let hits = found(core, w.hub, "", "ferry-id", true).await;
+        assert!(hits[".ferry-id"].is_ferry_internal);
+        let hits = found(core, w.inside, "", "ferry", true).await;
+        assert!(hits["Backups/Photos/.ferry-id"].is_ferry_internal);
+        assert!(hits["Backups/Photos/.ferry-trash"].is_ferry_internal);
+        // What the trash holds is found by its own name, and is the
+        // sync's too.
+        let trashed = found(core, w.inside, "", "top", true).await;
+        assert!(!trashed.is_empty(), "the trash holds top.txt");
+        for (path, hit) in &trashed {
+            assert!(path.contains(".ferry-trash/"), "{path}");
+            assert!(hit.is_ferry_internal, "{path}");
+        }
+        // The user's ignore file is theirs, in a search as in a list.
+        core.new_file(
+            w.phone,
+            "Photos".into(),
+            ".ferryignore".into(),
+            b"*.tmp\n".to_vec(),
+        )
+        .await?;
+        let hits = found(core, w.phone, "", "ferryignore", true).await;
+        assert!(!hits["Photos/.ferryignore"].is_ferry_internal);
+        // With hidden files left out, none of them is a hit at all.
+        assert!(found(core, w.phone, "", "ferry", false).await.is_empty());
+        assert!(found(core, w.inside, "", "top", false).await.is_empty());
+
+        // Every hit is the row its folder's listing has: the sync mark,
+        // the favourite flag, Ferry's own, damaged.
+        let hits = found(core, w.phone, "", "jpg", false).await;
+        let listed = core.browse(fresh(w.phone, "Photos/2026")).await?;
+        assert_eq!(hits.len(), 2, "{hits:?}");
+        for row in &listed.items {
+            let hit = &hits[&row.path];
+            assert_eq!(
+                (
+                    hit.mark,
+                    hit.is_favourite,
+                    hit.is_ferry_internal,
+                    hit.is_damaged
+                ),
+                (
+                    row.mark,
+                    row.is_favourite,
+                    row.is_ferry_internal,
+                    row.is_damaged
+                ),
+                "{}",
+                row.path
+            );
+        }
+        assert_eq!(
+            hits["Photos/2026/a.jpg"].mark,
+            Some(crate::ops::ItemMark::Synced)
+        );
+        assert!(hits["Photos/2026/a.jpg"].is_favourite);
+        assert_eq!(
+            hits["Photos/2026/b.jpg"].mark,
+            Some(crate::ops::ItemMark::WaitingToUpload)
+        );
+        assert!(!hits["Photos/2026/b.jpg"].is_favourite);
+        // A folder that no sync uses has hits with no marks.
+        let hits = found(core, w.phone, "Other", "untouched", false).await;
+        assert_eq!(hits["Other/untouched.txt"].mark, None);
+
+        // Once the sync is removed its marker is a file like any other,
+        // to a search as to a listing.
+        core.remove_sync(w.sync, false).await?;
+        let hits = found(core, w.phone, "", "ferry-id", true).await;
+        assert!(!hits["Photos/.ferry-id"].is_ferry_internal);
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}

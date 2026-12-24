@@ -303,9 +303,10 @@ pub struct BrowseItem {
     pub mark: Option<ItemMark>,
     /// For a placeholder: where opening it reads from.
     pub source: Option<ItemPlace>,
-    /// It is one of the favourites. Filled by [`Core::browse`]; rows from
-    /// anywhere else (a search hit, a clash question) leave it `false`,
-    /// and [`Core::is_favourite`] answers for those.
+    /// It is one of the favourites. Filled by [`Core::browse`] and for
+    /// every hit of [`Core::search`]; a row from anywhere else (a clash
+    /// question) leaves it `false`, and [`Core::is_favourite`] answers
+    /// for those.
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_favourite: bool,
@@ -314,8 +315,9 @@ pub struct BrowseItem {
     /// `.ferry-trash`, or anything inside the trash (SPEC §17.5). An app
     /// leaves such a row out of a folder's list whatever the hidden-files
     /// switch says, and the file calls refuse to change it (code
-    /// `files.ferry-own`). Filled by [`Core::browse`]; `false` once the
-    /// sync is removed, when they are files like any others.
+    /// `files.ferry-own`). Filled by [`Core::browse`] and for every hit of
+    /// [`Core::search`], by the same rule; `false` once the sync is
+    /// removed, when they are files like any others.
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_ferry_internal: bool,
@@ -732,7 +734,11 @@ pub struct TransferPage {
 /// A hit of a search.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct SearchHit {
-    /// What was found.
+    /// What was found: a row as [`Core::browse`] would give it for the
+    /// folder it is in, with the same sync mark, `is_favourite`,
+    /// `is_ferry_internal` and `is_damaged` (SPEC §17.5). A hit that is
+    /// one of Ferry's own files is marked, not left out: the app leaves
+    /// it out of what it shows, by the same test it uses for a folder.
     pub item: BrowseItem,
     /// Found in the cache, not yet confirmed against the store. A hit
     /// that turns out stale is named in a later batch's `retracted`.
@@ -760,6 +766,9 @@ pub struct SearchRun {
     /// stops the walk.
     stream: Mutex<Option<ferry_ops::SearchStream>>,
     cancelled: tokio_util::sync::CancellationToken,
+    /// For the marks on each hit. A search outlives nothing: when the
+    /// core has gone its hits come bare.
+    shared: Weak<Shared>,
 }
 
 impl std::fmt::Debug for SearchRun {
@@ -791,15 +800,19 @@ impl SearchRun {
         .await
         .ok()
         .flatten()?;
+        let mut hits: Vec<SearchHit> = batch
+            .hits
+            .into_iter()
+            .map(|hit| SearchHit {
+                item: hit.item.into(),
+                from_cache: hit.from_cache,
+            })
+            .collect();
+        if let Some(shared) = self.shared.upgrade() {
+            shared.decorate_hits(&mut hits);
+        }
         Some(SearchBatch {
-            hits: batch
-                .hits
-                .into_iter()
-                .map(|hit| SearchHit {
-                    item: hit.item.into(),
-                    from_cache: hit.from_cache,
-                })
-                .collect(),
+            hits,
             retracted: batch.retracted,
             done: batch.done,
             error: batch.error.map(Into::into),
@@ -1144,6 +1157,32 @@ impl Shared {
             refresh_error: None,
             view: view.into(),
         })
+    }
+
+    /// Gives the hits of a search what a folder's rows are given
+    /// ([`decorate`](Self::decorate)): the mark from the last run's
+    /// record, the favourite flag, and the mark on Ferry's own files.
+    /// Each hit is treated as a row of the folder it is in, so a hit and
+    /// the same file in a listing always agree (SPEC §17.5). Database
+    /// reads only, once for each folder that has a hit.
+    pub(crate) fn decorate_hits(&self, hits: &mut [SearchHit]) {
+        let mut folders: std::collections::BTreeMap<(i64, String), Vec<usize>> =
+            std::collections::BTreeMap::new();
+        for (at, hit) in hits.iter().enumerate() {
+            let folder = parent_of(&hit.item.path).to_owned();
+            folders
+                .entry((hit.item.location_id, folder))
+                .or_default()
+                .push(at);
+        }
+        for ((location, folder), members) in folders {
+            let mut rows: Vec<BrowseItem> =
+                members.iter().map(|at| hits[*at].item.clone()).collect();
+            self.decorate(location, &folder, &mut rows);
+            for (at, row) in members.into_iter().zip(rows) {
+                hits[at].item = row;
+            }
+        }
     }
 
     /// Takes the finished jobs that touched a location off the list: the
@@ -1502,6 +1541,15 @@ impl Core {
     /// Searches a folder and everything below it by name (SPEC §17.3).
     /// Cached folders answer first; the store is walked behind them.
     ///
+    /// **A hit is a row like a folder's** (SPEC §17.5): it carries the
+    /// sync mark, `is_favourite`, `is_ferry_internal` and `is_damaged`
+    /// that [`Core::browse`] would give it in its own folder, from the
+    /// database alone. With `include_hidden` a search can reach a sync's
+    /// `.ferry-id` and what is in its `.ferry-trash`; they come marked
+    /// `is_ferry_internal`, and the app leaves them out as it does in a
+    /// folder. They are not left out here, so that a tool that wants
+    /// them can have them.
+    ///
     /// # Errors
     ///
     /// `Internal`, code `core.stopped`.
@@ -1520,6 +1568,7 @@ impl Core {
         Ok(Arc::new(SearchRun {
             stream: Mutex::new(Some(stream)),
             cancelled: self.shared.root.child_token(),
+            shared: Arc::downgrade(&self.shared),
         }))
     }
 
