@@ -2146,6 +2146,50 @@ async fn a_handle_that_skips_unreadable_entries_says_its_listings_are_partial() 
     );
 }
 
+/// A store's own pictures of its files (Drive's) are of encrypted bytes
+/// under a vault, and a picture it had of a plain file would be that file
+/// outside the vault. A vault never offers them and never asks for one,
+/// locked or unlocked (SPEC §9.6).
+#[tokio::test]
+async fn a_vault_never_offers_the_pictures_of_the_store_under_it() {
+    let (sim, vault) = new_vault(CipherCombo::SivGcm).await;
+    vault
+        .write_bytes(&p("secret.png"), Bytes::from_static(b"plain"))
+        .await
+        .unwrap();
+    // The store underneath has a picture of everything in it, and of a
+    // file under the vault's own path as well.
+    let jpeg = Bytes::from_static(&[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+    for entry in sim.walk_all(&RelPath::root()).await.unwrap() {
+        sim.set_thumbnail(&entry.path, jpeg.clone());
+    }
+    sim.put(&p("secret.png"), "x").unwrap();
+    sim.set_thumbnail(&p("secret.png"), jpeg.clone());
+    assert!(sim.abilities().thumbnails);
+    assert!(
+        sim.thumbnail(&p("secret.png"), 256)
+            .await
+            .unwrap()
+            .is_some()
+    );
+
+    assert!(!vault.abilities().thumbnails);
+    assert!(!vault.probe().await.unwrap().abilities.thumbnails);
+    assert!(!VaultStore::abilities_over(Abilities::all().with_thumbnails(true)).thumbnails);
+    assert_eq!(vault.thumbnail(&p("secret.png"), 256).await.unwrap(), None);
+    assert_eq!(vault.thumbnail(&p("nothing"), 256).await.unwrap(), None);
+    // Passing through a second store never brings them back.
+    assert!(
+        !Abilities::all()
+            .with_thumbnails(true)
+            .intersect(&sim.abilities())
+            .thumbnails
+    );
+    vault.lock();
+    assert!(!vault.abilities().thumbnails);
+    assert_eq!(vault.thumbnail(&p("secret.png"), 256).await.unwrap(), None);
+}
+
 #[tokio::test]
 async fn abilities_follow_the_store_underneath_except_where_encryption_changes_them() {
     let all = VaultStore::abilities_over(Abilities::all());

@@ -78,6 +78,35 @@ where
     }
 }
 
+/// As [`run`], and the work stops when the caller stops waiting: an
+/// exported `async fn` whose Swift task is cancelled, or whose Kotlin
+/// coroutine is, drops its future, and the work behind it is dropped at
+/// its next await. For calls whose whole point is an answer (a picture, a
+/// download), not for ones that must finish what they began.
+///
+/// # Errors
+///
+/// As [`run`].
+pub async fn run_until_dropped<T, F>(work: F) -> Result<T, FerryError>
+where
+    F: Future<Output = Result<T, FerryError>> + Send + 'static,
+    T: Send + 'static,
+{
+    struct Abort(tokio::task::AbortHandle);
+    impl Drop for Abort {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let task = handle()?.spawn(work);
+    let _abort = Abort(task.abort_handle());
+    match task.await {
+        Ok(result) => result,
+        Err(error) if error.is_cancelled() => Err(FerryError::cancelled()),
+        Err(error) => Err(FerryError::internal("core.task.panicked", error)),
+    }
+}
+
 /// Runs `work` to completion on the calling thread. For the command-line
 /// tool and for tests; the apps never block.
 ///

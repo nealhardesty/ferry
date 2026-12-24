@@ -10,7 +10,9 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Result};
 use crate::path::RelPath;
-use crate::store::{Change, ChangeCursor, ChangePage, ProbeReport, Store, Usage, WriteOptions};
+use crate::store::{
+    Change, ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions,
+};
 
 /// One folder of a store, presented as a whole store: every path given to
 /// it is a path inside that folder, and every path it returns is too.
@@ -179,5 +181,9 @@ impl Store for Subtree {
 
     async fn probe(&self) -> Result<ProbeReport> {
         Ok(ProbeReport::declared(self.inner.abilities()))
+    }
+
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        self.done(self.inner.thumbnail(&self.outer(path), pixels).await)
     }
 }

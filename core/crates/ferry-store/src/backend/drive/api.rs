@@ -56,6 +56,33 @@ pub(crate) struct FileResource {
     pub(crate) capabilities: Option<Capabilities>,
 }
 
+/// What `files.get` says about a file's picture: asked for by itself,
+/// when a thumbnail is wanted, and never with a listing. The link is
+/// good for hours at most, so it is not something to keep.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ThumbnailFields {
+    pub(crate) has_thumbnail: Option<bool>,
+    pub(crate) thumbnail_link: Option<String>,
+}
+
+/// The fields of [`ThumbnailFields`].
+pub(crate) const THUMBNAIL_FIELDS: &str = "hasThumbnail,thumbnailLink";
+
+/// A thumbnail link asking for a picture of at most `pixels` on its
+/// longest side. Drive's links end in `=s220`, a size; that ending is
+/// replaced. A link of any other shape is used as it came, at whatever
+/// size Drive chose.
+pub(crate) fn sized_thumbnail_link(link: &str, pixels: u32) -> String {
+    if let Some((head, size)) = link.rsplit_once("=s")
+        && !size.is_empty()
+        && size.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return format!("{head}=s{}", pixels.clamp(16, 1600));
+    }
+    link.to_owned()
+}
+
 /// Where a shortcut points.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -494,5 +521,32 @@ mod tests {
         assert_eq!(about.storage_quota.limit.as_deref(), Some("16106127360"));
         let unlimited: About = serde_json::from_str(r#"{"storageQuota":{"usage":"5"}}"#).unwrap();
         assert!(unlimited.storage_quota.limit.is_none());
+    }
+
+    #[test]
+    fn a_thumbnail_link_is_asked_for_at_the_size_wanted() {
+        let link = "https://lh3.googleusercontent.com/drive-storage/AJQWtBP=w1-h2=s220";
+        assert_eq!(
+            sized_thumbnail_link(link, 256),
+            "https://lh3.googleusercontent.com/drive-storage/AJQWtBP=w1-h2=s256"
+        );
+        // Never absurd, whatever is asked.
+        assert!(sized_thumbnail_link(link, 0).ends_with("=s16"));
+        assert!(sized_thumbnail_link(link, 100_000).ends_with("=s1600"));
+        // A shape this code does not know is left alone.
+        for other in [
+            "https://example.invalid/thumb?id=1",
+            "https://example.invalid/t=sabc",
+            "https://example.invalid/t=s",
+        ] {
+            assert_eq!(sized_thumbnail_link(other, 256), other);
+        }
+        let fields: ThumbnailFields =
+            serde_json::from_str(r#"{"hasThumbnail":true,"thumbnailLink":"https://x/y=s220"}"#)
+                .unwrap();
+        assert_eq!(fields.has_thumbnail, Some(true));
+        assert_eq!(fields.thumbnail_link.as_deref(), Some("https://x/y=s220"));
+        let none: ThumbnailFields = serde_json::from_str("{}").unwrap();
+        assert_eq!(none, ThumbnailFields::default());
     }
 }

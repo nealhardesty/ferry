@@ -9,7 +9,7 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Reason, Result};
 use crate::path::RelPath;
-use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Usage, WriteOptions};
+use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions};
 
 /// Refuses to create a name the store cannot hold.
 ///
@@ -102,5 +102,8 @@ impl Store for Names {
             report.abilities.names = report.abilities.names.intersect(&rules);
         }
         Ok(report)
+    }
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        self.inner.thumbnail(path, pixels).await
     }
 }

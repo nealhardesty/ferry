@@ -231,6 +231,12 @@ pub struct State {
     /// Ignore `Range` on downloads and send the whole file with a 200.
     pub ignore_range: bool,
     pub quota_limit: Option<u64>,
+    /// The picture Drive drew of a file, by file ID. A file with none
+    /// says `hasThumbnail: false` and carries no link.
+    pub thumbnails: HashMap<String, Vec<u8>>,
+    /// A thumbnail link to hand out in place of the fake's own, by file
+    /// ID: a link that has expired, or one that leads somewhere else.
+    pub thumbnail_links: HashMap<String, String>,
 }
 
 /// The fake. Clone it freely; every clone is the same Drive.
@@ -311,6 +317,8 @@ impl FakeDrive {
                 break_multi_parent_search: false,
                 ignore_range: false,
                 quota_limit: Some(15 * 1024 * 1024 * 1024),
+                thumbnails: HashMap::new(),
+                thumbnail_links: HashMap::new(),
             })),
         };
         fake.lock().files.insert(
@@ -374,6 +382,13 @@ impl FakeDrive {
     pub fn add(&self, parent: &str, name: &str, mime: &str, content: &[u8]) -> String {
         let mut state = self.lock();
         state.create(parent, name, mime, content.to_vec(), None)
+    }
+
+    /// Gives a file the picture Drive would have drawn of it.
+    pub fn set_thumbnail(&self, id: &str, picture: &[u8]) {
+        self.lock()
+            .thumbnails
+            .insert(id.to_owned(), picture.to_vec());
     }
 
     pub fn add_folder(&self, parent: &str, name: &str) -> String {
@@ -815,7 +830,35 @@ impl Respond for FakeDrive {
                 if query.get("alt").map(String::as_str) == Some("media") {
                     return state.download(&id, header(request, "range"));
                 }
+                // The picture's link is given only to whoever asks for it
+                // by name, as Drive gives any field.
+                if query
+                    .get("fields")
+                    .is_some_and(|fields| fields.contains("thumbnailLink"))
+                {
+                    let link = state.thumbnail_links.get(&id).cloned().or_else(|| {
+                        state
+                            .thumbnails
+                            .contains_key(&id)
+                            .then(|| format!("{}/thumb/{id}=s220", state.base))
+                    });
+                    let mut answer = json!({"hasThumbnail": link.is_some()});
+                    if let Some(link) = link {
+                        answer["thumbnailLink"] = json!(link);
+                    }
+                    return ok(answer);
+                }
                 ok(state.file_json(&id))
+            }
+            // A thumbnail link: the file's ID, then the size asked for.
+            ("GET", ["thumb", link]) => {
+                let id = link.split_once("=s").map_or(*link, |(id, _)| id);
+                match state.thumbnails.get(id) {
+                    Some(picture) => {
+                        ResponseTemplate::new(200).set_body_raw(picture.clone(), "image/jpeg")
+                    }
+                    None => ResponseTemplate::new(404).set_body_string("Not Found"),
+                }
             }
             ("POST", ["drive", "v3", "files"]) => {
                 let Ok(metadata) = serde_json::from_slice::<Value>(&request.body) else {

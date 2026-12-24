@@ -135,7 +135,9 @@ pub use crate::syncs::{
     ConflictRule, SyncConditions, SyncCreated, SyncDraft, SyncMode, SyncOverview, SyncRecord,
     SyncSide, SyncTarget, SyncTrigger, SyncWarning, new_sync_draft,
 };
-pub use crate::thumbs::{ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest};
+pub use crate::thumbs::{
+    StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest,
+};
 pub use crate::vaults::{
     LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,
     VaultNotice, VaultRecord, VaultSettings, VaultStatus, vault_notices,

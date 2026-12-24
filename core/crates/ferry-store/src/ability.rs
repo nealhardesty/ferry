@@ -153,6 +153,21 @@ pub struct Abilities {
     /// handle was opened. An entry left out of a listing looks deleted, so
     /// a sync does not run through such a store (SPEC §6.9).
     pub partial_listings: bool,
+    /// The store keeps pictures of some of its files and
+    /// [`Store::thumbnail`](crate::Store::thumbnail) can fetch one
+    /// (SPEC §9.6): Google Drive. Where this is off the call answers
+    /// `None` for every file and is not worth making.
+    ///
+    /// A field and not an [`Ability`]: the flags are claims the probe and
+    /// the conformance suite test by doing, and whether a store *will*
+    /// have a picture of a file cannot be tested from outside (Drive
+    /// makes them in its own time, for the types it chooses). Not kept
+    /// with a location, for the same reason as
+    /// [`partial_listings`](Self::partial_listings): it is what the live
+    /// store says. Off for anything read *through* another store
+    /// ([`intersect`](Self::intersect)), which is what keeps a vault from
+    /// ever offering the pictures of the store under it.
+    pub thumbnails: bool,
 }
 
 impl Abilities {
@@ -166,6 +181,7 @@ impl Abilities {
             modified_precision_ms: 1,
             names: NameRules::unrestricted(),
             partial_listings: false,
+            thumbnails: false,
         }
     }
 
@@ -183,6 +199,7 @@ impl Abilities {
             modified_precision_ms: 1,
             names: NameRules::unrestricted(),
             partial_listings: false,
+            thumbnails: false,
         }
     }
 
@@ -237,6 +254,14 @@ impl Abilities {
         self
     }
 
+    /// This set, saying whether the store keeps pictures of its files
+    /// ([`thumbnails`](Self::thumbnails)).
+    #[must_use]
+    pub const fn with_thumbnails(mut self, thumbnails: bool) -> Self {
+        self.thumbnails = thumbnails;
+        self
+    }
+
     /// This set with every ability that cannot stand alone switched off
     /// where the one it rests on is missing:
     ///
@@ -278,7 +303,9 @@ impl Abilities {
     /// The abilities `self` and `other` both have, with the coarser time
     /// step and the stricter name rules: what can be relied on when data
     /// passes through both, as it does for a vault over another location.
-    /// Listings are partial if either's are.
+    /// Listings are partial if either's are. Neither's own pictures
+    /// ([`thumbnails`](Self::thumbnails)) survive: a store's picture of a
+    /// file is not a picture of what another layer made of that file.
     #[must_use]
     pub fn intersect(&self, other: &Self) -> Self {
         Self {
@@ -286,6 +313,7 @@ impl Abilities {
             modified_precision_ms: self.modified_precision_ms.max(other.modified_precision_ms),
             names: self.names.intersect(&other.names),
             partial_listings: self.partial_listings || other.partial_listings,
+            thumbnails: false,
         }
     }
 }
@@ -303,6 +331,7 @@ impl fmt::Debug for Abilities {
             .field("modified_precision_ms", &self.modified_precision_ms)
             .field("names", &self.names)
             .field("partial_listings", &self.partial_listings)
+            .field("thumbnails", &self.thumbnails)
             .finish()
     }
 }

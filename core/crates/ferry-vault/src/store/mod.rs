@@ -70,7 +70,7 @@ use std::time::{Duration, Instant};
 use ferry_store::{
     Abilities, Ability, Body, ByteRange, ByteStream, Bytes, ChangeCursor, ChangePage, Entry,
     EntryKind, EntryStream, Error, NameRules, Precondition, ProbeReport, RelPath, Result, Store,
-    StoreExt as _, StoreId, Timestamp, Usage, WriteOptions, async_trait, collect_bytes,
+    StoreExt as _, StoreId, Thumbnail, Timestamp, Usage, WriteOptions, async_trait, collect_bytes,
     entries_stream, walk_by_listing,
 };
 use futures_util::{StreamExt as _, stream};
@@ -1372,7 +1372,10 @@ impl VaultStore {
             // Names differing in case encrypt to unrelated names.
             .with(Ability::CaseSensitive)
             // Names are normalised to Form C before they are encrypted.
-            .without(Ability::NormalizationSensitive);
+            .without(Ability::NormalizationSensitive)
+            // The store under a vault has pictures of nothing in it: what
+            // it holds is encrypted (SPEC §9.6, §10.5).
+            .with_thumbnails(false);
         abilities.names = NameRules::unrestricted().with_max_name_bytes(MAX_NAME_BYTES);
         abilities
     }
@@ -1876,5 +1879,18 @@ impl Store for VaultStore {
         Ok(ProbeReport::declared(
             Self::abilities_over(inner.abilities).with_partial_listings(self.skips_unreadable()),
         ))
+    }
+
+    /// Always `None`, locked or not, whatever is underneath (SPEC §9.6).
+    ///
+    /// The store under a vault holds encrypted files under encrypted
+    /// names: it has no picture of any of them, and a picture it did have
+    /// would be of noise. A picture of what is *in* the vault is made by
+    /// the caller from content this handle decrypted, which it does only
+    /// while unlocked; it is never asked of the store. This is written
+    /// out, and not left to the trait's default, so that nobody forwards
+    /// it.
+    async fn thumbnail(&self, _path: &RelPath, _pixels: u32) -> Result<Option<Thumbnail>> {
+        Ok(None)
     }
 }

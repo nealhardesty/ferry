@@ -361,3 +361,211 @@ fn a_picture_inside_a_vault_is_handed_over_in_memory_and_nothing_is_written() {
     })
     .unwrap();
 }
+
+/// The first bytes of a JPEG, and enough after them to tell two apart.
+fn jpeg(mark: u8, len: usize) -> Vec<u8> {
+    let mut picture = vec![0xFF, 0xD8, 0xFF, 0xE0, mark];
+    picture.resize(len.max(5), mark);
+    picture
+}
+
+#[test]
+fn a_store_that_draws_its_own_pictures_answers_and_the_app_is_not_asked() {
+    let (core, dir) = started();
+    let sim = Arc::new(SimStore::new());
+    sim.put(&at("holiday.jpg"), vec![5_u8; 3_000_000]).unwrap();
+    sim.put(&at("film.mp4"), vec![1_u8; 50_000]).unwrap();
+    sim.put(&at("plain.png"), vec![3_u8; 2_000]).unwrap();
+    sim.set_thumbnail(&at("holiday.jpg"), jpeg(1, 900));
+    // A video has no bounded fetch at all, and still has the store's picture.
+    sim.set_thumbnail(&at("film.mp4"), jpeg(2, 700));
+    let drawer = Arc::new(Drawer::default());
+    crate::runtime::block_on(async {
+        let location = remote(&core, &sim);
+        core.set_thumbnail_maker(drawer.clone());
+        assert!(core.store_has_thumbnails(location).await?);
+        let ask = |path: &str, size: u64| {
+            core.thumbnail(
+                location,
+                path.to_owned(),
+                false,
+                Some(size),
+                Some(1),
+                None,
+                0,
+            )
+        };
+        sim.take_log();
+        let made = ask("holiday.jpg", 3_000_000).await?.expect("the store's");
+        let cached = made.path.expect("not a vault's: kept on disk");
+        assert!(cached.ends_with(".jpg"), "{cached}");
+        assert_eq!(std::fs::read(&cached).unwrap(), jpeg(1, 900));
+        let film = ask("film.mp4", 50_000).await?.expect("the store's");
+        assert_eq!(std::fs::read(film.path.unwrap()).unwrap(), jpeg(2, 700));
+        assert_eq!(sim.count(Op::Read), 0, "no byte of either file was read");
+        assert!(
+            drawer.asked.lock().unwrap().is_empty(),
+            "the app made neither"
+        );
+        // Again: from the cache.
+        ask("holiday.jpg", 3_000_000).await?.expect("cached");
+
+        // The store has none for this one: the bounded fetch and the app,
+        // as for any other server.
+        ask("plain.png", 2_000).await?.expect("the app's");
+        assert_eq!(drawer.asked.lock().unwrap().len(), 1);
+        assert_eq!(sim.count(Op::Read), 1);
+        assert!(scratch_is_empty(dir.path()));
+
+        // Asked directly: the picture, or `None`, and nothing is kept.
+        let direct = core
+            .store_thumbnail(location, "holiday.jpg".into(), true)
+            .await?
+            .expect("the store's");
+        assert_eq!(
+            (direct.bytes, direct.extension.as_str()),
+            (jpeg(1, 900), "jpg")
+        );
+        assert_eq!(
+            core.store_thumbnail(location, "plain.png".into(), false)
+                .await?,
+            None
+        );
+        let missing = core
+            .store_thumbnail(location, "gone.jpg".into(), false)
+            .await
+            .unwrap_err();
+        assert_eq!(missing.kind(), ErrorKind::NotFound);
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_store_that_keeps_no_pictures_says_so_and_answers_none() {
+    let (core, dir) = started();
+    let folder = dir.path().join("pics");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.jpg"), jpeg(1, 100)).unwrap();
+    let sim = Arc::new(SimStore::new());
+    sim.put(&at("a.jpg"), jpeg(1, 100)).unwrap();
+    crate::runtime::block_on(async {
+        let device = core
+            .add_location(device_draft("Pics", &folder, false))
+            .await?
+            .id;
+        let server = remote(&core, &sim);
+        for location in [device, server] {
+            assert!(!core.store_has_thumbnails(location).await?);
+            assert_eq!(
+                core.store_thumbnail(location, "a.jpg".into(), false)
+                    .await?,
+                None
+            );
+        }
+        assert_eq!(
+            core.store_has_thumbnails(9_999).await.unwrap_err().kind(),
+            ErrorKind::NotFound
+        );
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_vault_never_has_the_pictures_of_the_store_under_it() {
+    let (core, _dir) = started();
+    let sim = Arc::new(SimStore::new());
+    let drawer = Arc::new(Drawer::default());
+    crate::runtime::block_on(async {
+        let storage = remote(&core, &sim);
+        let vault = core
+            .create_vault_with_cost(
+                VaultCreateRequest {
+                    location_id: storage,
+                    name: "V".into(),
+                    password: "pw".into(),
+                    cipher: VaultCipher::AesGcm,
+                    keep_password: false,
+                    unattended: false,
+                    lock_after_secs: None,
+                },
+                16,
+            )
+            .await?;
+        let inside = vault.vault.location_id.unwrap();
+        let secret = vec![4_u8; 1_500];
+        core.new_file(inside, String::new(), "secret.png".into(), secret.clone())
+            .await?;
+        // The store under the vault now offers a picture of everything it
+        // holds, and of the vault's own path for good measure.
+        use ferry_store::StoreExt as _;
+        for entry in sim.walk_all(&RelPath::root()).await? {
+            sim.set_thumbnail(&entry.path, jpeg(9, 400));
+        }
+        sim.put(&at("secret.png"), jpeg(9, 400)).unwrap();
+        sim.set_thumbnail(&at("secret.png"), jpeg(9, 400));
+        assert!(
+            core.store_has_thumbnails(storage).await?,
+            "the store has them"
+        );
+
+        // Not through the vault: not by ability, not when asked directly,
+        // and not as the answer to `thumbnail`.
+        assert!(!core.store_has_thumbnails(inside).await?);
+        assert_eq!(
+            core.store_thumbnail(inside, "secret.png".into(), false)
+                .await?,
+            None
+        );
+        core.set_thumbnail_maker(drawer.clone());
+        let ask = || {
+            core.thumbnail(
+                inside,
+                "secret.png".into(),
+                false,
+                Some(secret.len() as u64),
+                Some(1),
+                None,
+                0,
+            )
+        };
+        let made = ask().await?.expect("made by the app");
+        assert_eq!(made.path, None);
+        assert_ne!(made.bytes.as_deref(), Some(&jpeg(9, 400)[..]));
+        let (request, _) = drawer.asked.lock().unwrap()[0].clone();
+        assert!(request.memory_only);
+        assert_eq!(
+            request.source_bytes,
+            Some(secret.clone()),
+            "drawn from what the vault decrypted"
+        );
+
+        // Locked: every thumbnail call is refused, the direct ones too.
+        core.lock_vault(vault.vault.id)?;
+        assert_eq!(ask().await.unwrap_err().kind(), ErrorKind::Locked);
+        assert_eq!(
+            core.store_thumbnail(inside, "secret.png".into(), false)
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Locked
+        );
+        assert_eq!(
+            core.store_has_thumbnails(inside).await.unwrap_err().kind(),
+            ErrorKind::Locked
+        );
+
+        // And while the app is locked nothing is served from any store.
+        core.report_app_lock(true);
+        assert_eq!(
+            core.store_thumbnail(storage, "secret.png".into(), false)
+                .await
+                .unwrap_err()
+                .kind(),
+            ErrorKind::Locked
+        );
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}

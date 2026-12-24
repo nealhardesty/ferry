@@ -73,7 +73,8 @@ use crate::entry::{Entry, StoreId, Timestamp};
 use crate::error::{Error, ErrorKind, Reason, Result};
 use crate::path::RelPath;
 use crate::store::{
-    Change, ChangeCursor, ChangePage, Precondition, ProbeReport, Store, Usage, WriteOptions,
+    Change, ChangeCursor, ChangePage, Precondition, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
 };
 
 pub use self::api::DriveKind;
@@ -923,6 +924,8 @@ impl Store for DriveStore {
             // almost any name; what it cannot hold, a path cannot say.
             .with_modified_precision_ms(1)
             .with_names(NameRules::unrestricted())
+            // Drive draws pictures of what it holds (SPEC §9.6).
+            .with_thumbnails(true)
     }
 
     async fn list(&self, dir: &RelPath) -> Result<EntryStream> {
@@ -1315,6 +1318,32 @@ impl Store for DriveStore {
 
     async fn probe(&self) -> Result<ProbeReport> {
         crate::probe::run(self).await
+    }
+
+    /// Drive's own picture of a file (SPEC §9.6): `thumbnailLink`, asked
+    /// for when wanted, fetched once and bounded. Google documents have
+    /// one too, which is the only picture of them there is. A folder and a
+    /// shortcut have none.
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        let item = self.require(path).await.map_err(|e| e.or_path(path))?;
+        if !matches!(item.kind(), DriveKind::File | DriveKind::GoogleDocument) {
+            return Ok(None);
+        }
+        let connection = &self.inner.connection;
+        let found = connection
+            .thumbnail_fields(&item.id)
+            .await
+            .map_err(|e| e.or_path(path))?;
+        let Some(link) = found
+            .thumbnail_link
+            .filter(|link| !link.is_empty() && found.has_thumbnail != Some(false))
+        else {
+            return Ok(None);
+        };
+        connection
+            .fetch_thumbnail(&api::sized_thumbnail_link(&link, pixels))
+            .await
+            .map_err(|e| e.or_path(path))
     }
 }
 

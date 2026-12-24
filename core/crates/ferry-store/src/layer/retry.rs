@@ -13,7 +13,7 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream, not_restartable};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, ErrorKind, Result};
 use crate::path::RelPath;
-use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Usage, WriteOptions};
+use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions};
 
 /// When to try again, and how long to wait first.
 ///
@@ -374,5 +374,9 @@ impl Store for Retry {
         // A probe is not one request and is not repeated as one. The
         // caller decides whether to probe again.
         self.inner.probe().await
+    }
+
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        self.run(|_| self.inner.thumbnail(path, pixels)).await
     }
 }

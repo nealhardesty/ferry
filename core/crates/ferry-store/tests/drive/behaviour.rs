@@ -1613,3 +1613,216 @@ async fn folder_memory_saves_requests_and_expires() {
     assert!(!rig.drive.exists(&p("a/b/c/f.txt")).await.unwrap());
     assert!(rig.drive.exists(&p("a/B2/c/f.txt")).await.unwrap());
 }
+
+// ----- Drive's own thumbnails (SPEC §9.6) -----
+
+/// The first bytes of a JPEG, and enough after them to tell two apart.
+fn jpeg(mark: u8, len: usize) -> Vec<u8> {
+    let mut picture = vec![0xFF, 0xD8, 0xFF, 0xE0, mark];
+    picture.resize(len.max(5), mark);
+    picture
+}
+
+#[tokio::test]
+async fn drives_own_picture_of_a_file_is_fetched_at_the_size_asked_for() {
+    let rig = Rig::new().await;
+    let id = rig
+        .fake
+        .add(ROOT_ID, "holiday.jpg", "image/jpeg", &pattern(900_000));
+    rig.fake.set_thumbnail(&id, &jpeg(7, 4_000));
+    assert!(rig.drive.abilities().thumbnails, "Drive says it has them");
+    rig.drive.stat(&p("")).await.unwrap();
+    rig.fake.clear_log();
+
+    let picture = rig
+        .drive
+        .thumbnail(&p("holiday.jpg"), 256)
+        .await
+        .unwrap()
+        .expect("Drive drew one");
+    assert_eq!(picture.extension, "jpg");
+    assert_eq!(&picture.bytes[..], &jpeg(7, 4_000)[..]);
+
+    let log = rig.fake.log();
+    // The link is asked for by name, for this file alone, and then
+    // followed once at the size wanted with the account's token.
+    let asked = log
+        .iter()
+        .find(|l| l.path == format!("/drive/v3/files/{id}"))
+        .expect("files.get");
+    assert_eq!(asked.query("fields"), Some("hasThumbnail,thumbnailLink"));
+    let fetched: Vec<_> = log
+        .iter()
+        .filter(|l| l.path.starts_with("/thumb/"))
+        .collect();
+    assert_eq!(fetched.len(), 1, "{log:?}");
+    assert_eq!(fetched[0].path, format!("/thumb/{id}=s256"));
+    assert!(
+        fetched[0]
+            .header("authorization")
+            .unwrap()
+            .starts_with("Bearer ")
+    );
+    // The file itself was never downloaded for it.
+    assert!(
+        log.iter().all(|l| l.query("alt") != Some("media")),
+        "{log:?}"
+    );
+
+    // The large size is the same link at another size.
+    rig.fake.clear_log();
+    rig.drive.thumbnail(&p("holiday.jpg"), 1024).await.unwrap();
+    assert_eq!(rig.fake.count("GET", &format!("/thumb/{id}=s1024")), 1);
+}
+
+#[tokio::test]
+async fn a_listing_never_asks_for_thumbnail_links() {
+    let rig = Rig::new().await;
+    let id = rig.fake.add(ROOT_ID, "a.jpg", "image/jpeg", b"x");
+    rig.fake.set_thumbnail(&id, &jpeg(1, 100));
+    rig.fake.clear_log();
+    rig.drive.list_all(&p("")).await.unwrap();
+    rig.drive.stat(&p("a.jpg")).await.unwrap();
+    for request in rig.fake.log() {
+        let fields = request.query("fields").unwrap_or_default();
+        assert!(!fields.contains("thumbnail"), "{request:?}");
+        assert!(!request.path.starts_with("/thumb/"), "{request:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_drive_drew_nothing_for_has_no_thumbnail_and_that_is_not_an_error() {
+    let rig = Rig::new().await;
+    rig.fake
+        .add(ROOT_ID, "notes.bin", "application/octet-stream", b"x");
+    rig.fake.add_folder(ROOT_ID, "Pictures");
+    let target = rig.fake.add(ROOT_ID, "real.jpg", "image/jpeg", b"x");
+    rig.fake.set_thumbnail(&target, &jpeg(2, 64));
+    rig.fake.add_shortcut(ROOT_ID, "link.jpg", &target);
+    rig.drive.stat(&p("")).await.unwrap();
+    rig.fake.clear_log();
+
+    assert_eq!(
+        rig.drive.thumbnail(&p("notes.bin"), 256).await.unwrap(),
+        None
+    );
+    assert_eq!(rig.fake.count("GET", "/thumb/"), 0, "no link, no fetch");
+    // A folder and a shortcut are not even asked about.
+    rig.fake.clear_log();
+    assert_eq!(
+        rig.drive.thumbnail(&p("Pictures"), 256).await.unwrap(),
+        None
+    );
+    assert_eq!(
+        rig.drive.thumbnail(&p("link.jpg"), 256).await.unwrap(),
+        None
+    );
+    assert!(
+        rig.fake
+            .log()
+            .iter()
+            .all(|l| l.query("fields") != Some("hasThumbnail,thumbnailLink")),
+        "{:?}",
+        rig.fake.log()
+    );
+    // What is not there is not there.
+    let missing = rig.drive.thumbnail(&p("gone.jpg"), 256).await.unwrap_err();
+    assert_eq!(missing.kind(), ErrorKind::NotFound);
+}
+
+#[tokio::test]
+async fn a_google_document_has_drives_picture_though_it_has_no_bytes() {
+    let rig = Rig::new().await;
+    let id = rig.fake.add(ROOT_ID, "Plan", DOCUMENT, b"");
+    rig.fake.set_thumbnail(&id, &jpeg(3, 300));
+    let listed = rig.drive.list_all(&p("")).await.unwrap();
+    let name = listed[0].name().to_owned();
+    let picture = rig.drive.thumbnail(&p(&name), 256).await.unwrap();
+    assert_eq!(picture.map(|p| p.bytes.len()), Some(300));
+}
+
+#[tokio::test]
+async fn what_comes_back_must_be_a_small_picture_or_it_is_nothing() {
+    let rig = Rig::new().await;
+    // Larger than a thumbnail may be: that is the picture itself.
+    let big = rig.fake.add(ROOT_ID, "big.jpg", "image/jpeg", b"x");
+    rig.fake.set_thumbnail(&big, &jpeg(4, 1024 * 1024 + 1));
+    assert_eq!(rig.drive.thumbnail(&p("big.jpg"), 256).await.unwrap(), None);
+    // A page of words with a success status.
+    let page = rig.fake.add(ROOT_ID, "page.jpg", "image/jpeg", b"x");
+    rig.fake
+        .set_thumbnail(&page, b"<html>Sign in to continue</html>");
+    assert_eq!(
+        rig.drive.thumbnail(&p("page.jpg"), 256).await.unwrap(),
+        None
+    );
+    // A link that has expired: the fake has no picture behind it.
+    let stale = rig.fake.add(ROOT_ID, "stale.jpg", "image/jpeg", b"x");
+    let link = format!("{}/thumb/nothing-here=s220", rig.server.uri());
+    rig.fake.lock().thumbnail_links.insert(stale, link);
+    assert_eq!(
+        rig.drive.thumbnail(&p("stale.jpg"), 256).await.unwrap(),
+        None
+    );
+    // Exactly at the limit is still a thumbnail.
+    let edge = rig.fake.add(ROOT_ID, "edge.jpg", "image/jpeg", b"x");
+    rig.fake.set_thumbnail(&edge, &jpeg(5, 1024 * 1024));
+    assert!(
+        rig.drive
+            .thumbnail(&p("edge.jpg"), 256)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[tokio::test]
+async fn the_accounts_token_is_never_sent_where_a_link_says_to() {
+    let rig = Rig::new().await;
+    // Somewhere that is neither the API's own address nor Google's.
+    let elsewhere = crate::own_server().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_raw(jpeg(9, 50), "image/jpeg"))
+        .mount(&elsewhere)
+        .await;
+    let id = rig.fake.add(ROOT_ID, "a.jpg", "image/jpeg", b"x");
+    rig.fake
+        .lock()
+        .thumbnail_links
+        .insert(id, format!("{}/steal=s220", elsewhere.uri()));
+    // Not HTTPS and not trusted: it is not asked at all.
+    assert_eq!(rig.drive.thumbnail(&p("a.jpg"), 256).await.unwrap(), None);
+    let received = elsewhere.received_requests().await.unwrap();
+    assert!(received.is_empty(), "{received:?}");
+    // Nor is a link that is no address.
+    let other = rig.fake.add(ROOT_ID, "b.jpg", "image/jpeg", b"x");
+    rig.fake
+        .lock()
+        .thumbnail_links
+        .insert(other, "not an address".to_owned());
+    assert_eq!(rig.drive.thumbnail(&p("b.jpg"), 256).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_thumbnail_goes_through_the_layers_like_any_request() {
+    let rig = Rig::new().await;
+    let id = rig.fake.add(ROOT_ID, "a.jpg", "image/jpeg", b"x");
+    rig.fake.set_thumbnail(&id, &jpeg(6, 500));
+    let stacked = rig.stacked();
+    assert!(stacked.abilities().thumbnails, "the layers pass it on");
+    // A server that stumbles once is asked again by the retry layer.
+    rig.fake.inject(Fault::Status {
+        method: "GET",
+        path: "/thumb/",
+        status: 503,
+        reason: "backendError",
+        retry_after: None,
+    });
+    let picture = stacked.thumbnail(&p("a.jpg"), 256).await.unwrap().unwrap();
+    assert_eq!(picture.bytes.len(), 500);
+    assert_eq!(rig.fake.count("GET", "/thumb/"), 2);
+    // Dropping the call abandons it: nothing is owed afterwards.
+    let path = p("a.jpg");
+    drop(stacked.thumbnail(&path, 256));
+    assert!(stacked.thumbnail(&p("a.jpg"), 256).await.unwrap().is_some());
+}

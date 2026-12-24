@@ -233,6 +233,95 @@ pub trait Store: fmt::Debug + Send + Sync + 'static {
     ///
     /// Only when the location cannot be reached at all.
     async fn probe(&self) -> Result<ProbeReport>;
+
+    /// A small picture of a file that the store itself keeps, no larger
+    /// than `pixels` on its longest side where the store lets the size be
+    /// chosen (SPEC §9.6). `None` when the store has none for this file,
+    /// which is the answer for every file on a store that keeps none:
+    /// the caller then makes its own. Never an error for "there is no
+    /// picture".
+    ///
+    /// A store that can answer declares
+    /// [`Abilities::thumbnails`]. The answer is bounded: at most
+    /// [`Thumbnail::LIMIT`] bytes, and a picture larger than that is
+    /// `None`.
+    ///
+    /// **A vault never answers.** A store's own picture of an encrypted
+    /// file would be a picture of noise, and a picture a store made of the
+    /// plain file would be the plain file leaving the vault. A vault's
+    /// thumbnails are made from decrypted content, by the caller, and
+    /// only while it is unlocked (SPEC §10.5).
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` when `path` does not exist; a transport failure as
+    /// `Unreachable`.
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        let _ = (path, pixels);
+        Ok(None)
+    }
+}
+
+/// A picture of a file that a store supplied ([`Store::thumbnail`]).
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Thumbnail {
+    /// The encoded picture.
+    pub bytes: Bytes,
+    /// What it is encoded as, as a file extension without the dot: `jpg`,
+    /// `png`. Read from the picture's first bytes, not from what the
+    /// store called it.
+    pub extension: &'static str,
+}
+
+impl Thumbnail {
+    /// The most bytes a store's thumbnail may be. A store that offers
+    /// more is offering the picture itself, and the answer is `None`.
+    pub const LIMIT: u64 = 1024 * 1024;
+
+    /// A thumbnail from the bytes a store gave, or `None` when they are
+    /// empty, over [`LIMIT`](Self::LIMIT), or not a picture this crate
+    /// can name (JPEG, PNG, GIF, WebP): an error page handed back with a
+    /// success status is not shown as a picture.
+    #[must_use]
+    pub fn from_bytes(bytes: Bytes) -> Option<Self> {
+        if bytes.is_empty() || bytes.len() as u64 > Self::LIMIT {
+            return None;
+        }
+        let extension = match &bytes[..] {
+            [0xFF, 0xD8, 0xFF, ..] => "jpg",
+            [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, ..] => "png",
+            [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => "gif",
+            [
+                b'R',
+                b'I',
+                b'F',
+                b'F',
+                _,
+                _,
+                _,
+                _,
+                b'W',
+                b'E',
+                b'B',
+                b'P',
+                ..,
+            ] => "webp",
+            _ => return None,
+        };
+        Some(Self { bytes, extension })
+    }
+}
+
+impl fmt::Debug for Thumbnail {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Thumbnail({}, {} bytes)",
+            self.extension,
+            self.bytes.len()
+        )
+    }
 }
 
 /// A precondition on the file a write replaces (SPEC §6.6 step 5).
@@ -622,6 +711,9 @@ impl<S: Store + ?Sized> Store for Arc<S> {
     async fn probe(&self) -> Result<ProbeReport> {
         (**self).probe().await
     }
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        (**self).thumbnail(path, pixels).await
+    }
 }
 
 #[cfg(test)]
@@ -686,6 +778,37 @@ mod tests {
             ProbeOutcome::Untested
         );
         assert!(report.check(Ability::Copy).is_none());
+    }
+
+    #[test]
+    fn a_thumbnail_is_named_by_its_first_bytes_and_bounded() {
+        let jpeg =
+            Thumbnail::from_bytes(Bytes::from_static(&[0xFF, 0xD8, 0xFF, 0xE0, 1, 2])).unwrap();
+        assert_eq!(jpeg.extension, "jpg");
+        let png = Thumbnail::from_bytes(Bytes::from_static(b"\x89PNG\r\n\x1a\nrest")).unwrap();
+        assert_eq!(png.extension, "png");
+        assert_eq!(
+            Thumbnail::from_bytes(Bytes::from_static(b"GIF89a..."))
+                .unwrap()
+                .extension,
+            "gif"
+        );
+        assert_eq!(
+            Thumbnail::from_bytes(Bytes::from_static(b"RIFF\0\0\0\0WEBPVP8 "))
+                .unwrap()
+                .extension,
+            "webp"
+        );
+        // An error page, nothing at all, and the picture itself.
+        assert!(Thumbnail::from_bytes(Bytes::from_static(b"<html>Sign in</html>")).is_none());
+        assert!(Thumbnail::from_bytes(Bytes::new()).is_none());
+        let mut huge = vec![0xFF, 0xD8, 0xFF];
+        huge.resize(Thumbnail::LIMIT as usize + 1, 0);
+        assert!(Thumbnail::from_bytes(Bytes::from(huge)).is_none());
+        assert!(
+            !format!("{jpeg:?}").contains("255"),
+            "the bytes are not printed"
+        );
     }
 
     #[test]

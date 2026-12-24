@@ -10,12 +10,12 @@ use reqwest::{Method, Response, Url};
 use serde::de::DeserializeOwned;
 use tokio::sync::OnceCell;
 
-use super::api::{About, FILE_FIELDS, FileResource};
+use super::api::{About, FILE_FIELDS, FileResource, THUMBNAIL_FIELDS, ThumbnailFields};
 use super::fault::{self, Fault};
 use super::oauth::{Authorizer, OAuthClient, OAuthConfig, Secret, TokenStore};
 use crate::backend::net;
 use crate::error::{Error, Result};
-use crate::store::Usage;
+use crate::store::{Thumbnail, Usage};
 
 /// Where Drive's API lives.
 const API_BASE: &str = "https://www.googleapis.com/drive/v3";
@@ -253,6 +253,93 @@ impl DriveConnection {
     pub(crate) async fn get_file(&self, id: &str) -> Result<FileResource> {
         let url = self.api_url(&format!("files/{id}"), &[("fields", FILE_FIELDS)])?;
         self.fetch(&Call::new(Method::GET, url)).await
+    }
+
+    /// What Drive says about one file's picture.
+    pub(crate) async fn thumbnail_fields(&self, id: &str) -> Result<ThumbnailFields> {
+        let url = self.api_url(&format!("files/{id}"), &[("fields", THUMBNAIL_FIELDS)])?;
+        self.fetch(&Call::new(Method::GET, url)).await
+    }
+
+    /// Whether the account's token may be sent to `url`: only to the
+    /// place the API itself is at, or to Google. A thumbnail link is an
+    /// address a server handed over; the token goes nowhere else on its
+    /// say-so.
+    fn trusts(&self, url: &Url) -> bool {
+        let same_origin = Url::parse(&self.inner.api_base).is_ok_and(|api| {
+            api.scheme() == url.scheme()
+                && api.host_str() == url.host_str()
+                && api.port_or_known_default() == url.port_or_known_default()
+        });
+        let google = url.scheme() == "https"
+            && url.host_str().is_some_and(|host| {
+                ["googleusercontent.com", "google.com", "googleapis.com"]
+                    .iter()
+                    .any(|owner| {
+                        host == *owner
+                            || host
+                                .strip_suffix(owner)
+                                .is_some_and(|rest| rest.ends_with('.'))
+                    })
+            });
+        same_origin || google
+    }
+
+    /// Fetches the picture behind a thumbnail link, or `None` when there
+    /// is none to be had: the link has expired or is refused, it is not an
+    /// address this client will ask, or what comes back is not a picture
+    /// of at most [`Thumbnail::LIMIT`] bytes. Never more than that is
+    /// read.
+    ///
+    /// Google wants the account's token on this request for a file that
+    /// is not public; it is sent only where [`trusts`](Self::trusts) says.
+    /// Anywhere else is asked without it, over HTTPS only.
+    ///
+    /// # Errors
+    ///
+    /// A transport failure, a rate limit or a server error, so that the
+    /// layers try again.
+    pub(crate) async fn fetch_thumbnail(&self, link: &str) -> Result<Option<Thumbnail>> {
+        let Ok(url) = Url::parse(link) else {
+            return Ok(None);
+        };
+        let response = if self.trusts(&url) {
+            self.send(&Call::new(Method::GET, url)).await?
+        } else if url.scheme() == "https" {
+            self.inner
+                .http
+                .get(url)
+                .send()
+                .await
+                .map_err(fault::transport)?
+        } else {
+            return Ok(None);
+        };
+        let status = response.status().as_u16();
+        if status == 429 || status >= 500 {
+            return Err(failure(response).await);
+        }
+        if !(200..300).contains(&status) {
+            // Expired, gone or refused: there is no picture. Not a
+            // failure of the sign-in, whatever the status says.
+            return Ok(None);
+        }
+        if response
+            .content_length()
+            .is_some_and(|length| length > Thumbnail::LIMIT)
+        {
+            return Ok(None);
+        }
+        let mut picture = bytes::BytesMut::new();
+        let mut chunks = response.bytes_stream();
+        while let Some(chunk) = futures_util::StreamExt::next(&mut chunks).await {
+            let chunk = chunk.map_err(fault::transport)?;
+            if (picture.len() + chunk.len()) as u64 > Thumbnail::LIMIT {
+                return Ok(None);
+            }
+            picture.extend_from_slice(&chunk);
+        }
+        Ok(Thumbnail::from_bytes(picture.freeze()))
     }
 
     /// Sends a request with the account's token and returns whatever came

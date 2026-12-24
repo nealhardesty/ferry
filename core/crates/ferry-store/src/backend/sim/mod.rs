@@ -61,7 +61,9 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, StoreId, Timestamp};
 use crate::error::{Error, ErrorKind, Reason, Result};
 use crate::path::RelPath;
-use crate::store::{Change, ChangeCursor, ChangePage, ProbeReport, Store, Usage, WriteOptions};
+use crate::store::{
+    Change, ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions,
+};
 
 pub use fault::{Fault, Op, OpRecord, OpSet, When, injected};
 pub use tree::{SimItem, SimSnapshot};
@@ -94,6 +96,9 @@ struct State {
     logging: bool,
     chunk_size: usize,
     feed_page: usize,
+    /// The pictures this store "drew" of its files, by path
+    /// ([`SimStore::set_thumbnail`]).
+    thumbnails: BTreeMap<String, Bytes>,
 }
 
 /// Counts a call (or a stream it returned) as in flight until dropped.
@@ -162,6 +167,7 @@ impl SimStore {
             logging: true,
             chunk_size: 64 * 1024,
             feed_page: 1_000,
+            thumbnails: BTreeMap::new(),
         })
     }
 
@@ -203,6 +209,7 @@ impl SimStore {
             logging: state.logging,
             chunk_size: state.chunk_size,
             feed_page: state.feed_page,
+            thumbnails: state.thumbnails.clone(),
         });
         state.tree.feed.clear();
         state.tree.feed_base = 0;
@@ -389,6 +396,18 @@ impl SimStore {
     pub fn put(&self, path: &RelPath, content: impl Into<Bytes>) -> Result<Entry> {
         let content = content.into();
         self.with(|state| state.tree.put(path, content, None))
+    }
+
+    /// Gives the file at `path` a picture of the store's own, as Drive has
+    /// of its files, and has the store declare that it keeps them
+    /// ([`Abilities::thumbnails`]). The picture stays with the path, not
+    /// the file: a test sets it for the file it means.
+    pub fn set_thumbnail(&self, path: &RelPath, picture: impl Into<Bytes>) {
+        let picture = picture.into();
+        self.with(|state| {
+            state.tree.abilities.thumbnails = true;
+            state.thumbnails.insert(path.as_str().to_owned(), picture);
+        });
     }
 
     /// As [`put`](Self::put), with a chosen modified time.
@@ -938,6 +957,21 @@ impl Store for SimStore {
         let call = self.begin(Op::Probe, &root, None).await?;
         let report = crate::probe::run(self).await;
         Ok(self.finish(call, 0, report).await?.0)
+    }
+
+    async fn thumbnail(&self, path: &RelPath, _pixels: u32) -> Result<Option<Thumbnail>> {
+        let _in_flight = InFlight::new(&self.shared);
+        self.with(|state| {
+            if !state.tree.abilities.thumbnails {
+                return Ok(None);
+            }
+            state.tree.stat(path)?;
+            Ok(state
+                .thumbnails
+                .get(path.as_str())
+                .cloned()
+                .and_then(Thumbnail::from_bytes))
+        })
     }
 }
 

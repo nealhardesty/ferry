@@ -5,13 +5,32 @@
 //! core a [`ThumbnailMaker`] once, and asks for a thumbnail a row at a
 //! time. A row that leaves the screen drops its call, and the request is
 //! abandoned.
+//!
+//! # A store's own pictures
+//!
+//! Google Drive draws pictures of what it holds. Where a location's store
+//! says it keeps them ([`ferry_store::Abilities::thumbnails`];
+//! [`Core::store_has_thumbnails`]) the store is asked first and the app's
+//! maker is not called at all: [`Core::thumbnail`] answers with Drive's
+//! picture, cached like any other. Only when the store has none for that
+//! file does the request go on to the bounded fetch and the maker, as for
+//! every other server. [`Core::store_thumbnail`] is the same question
+//! asked directly, with nothing cached.
+//!
+//! **Never through a vault.** The store under a vault holds encrypted
+//! files; a picture of one would be of noise, and a picture a store made
+//! of the plain file would be the plain file leaving the vault. So the
+//! inside of a vault never has a store picture, whatever it sits on: its
+//! thumbnails are made from content the vault decrypted, while it is
+//! unlocked, and are kept in memory only. Locked, every thumbnail call
+//! answers `Locked`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ferry_db::LocationId;
 use ferry_ops::{OpsError, OpsResult, ThumbData, ThumbRequest, ThumbSize};
-use ferry_store::RelPath;
+use ferry_store::{RelPath, Store as _};
 
 use crate::core::{Core, Shared};
 use crate::error::{ErrorKind, FerryError};
@@ -67,6 +86,15 @@ pub trait ThumbnailMaker: Send + Sync {
     /// One thumbnail, no larger than asked for. `None`: there is none to
     /// be had, and the row shows a type icon.
     async fn make(&self, request: ThumbnailRequest) -> Result<Option<ThumbnailImage>, FerryError>;
+}
+
+/// A picture of a file that its store supplied ([`Core::store_thumbnail`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct StoreThumbnail {
+    /// The encoded picture, at most 1 MiB.
+    pub bytes: Vec<u8>,
+    /// What it is encoded as, without a dot: `jpg`, `png`, `gif`, `webp`.
+    pub extension: String,
 }
 
 /// A thumbnail to show. One of `path` and `bytes`.
@@ -154,6 +182,17 @@ impl ferry_ops::ThumbnailProvider for Provider {
                 local.extend(path.segments());
                 local.to_string_lossy().into_owned()
             });
+        // A store that draws its own pictures is asked first, and its
+        // answer is the thumbnail: the app is not called. Never for the
+        // inside of a vault (see the module documentation).
+        if found.kind == ferry_db::LocationKind::Remote
+            && let Some(picture) = store_picture(&shared, request).await?
+        {
+            return Ok(Some(ThumbData::Bytes {
+                bytes: picture.bytes.to_vec(),
+                extension: picture.extension.to_owned(),
+            }));
+        }
         // A file that is not on this device: fetch a bounded piece of it
         // for the app to draw from. Held until the app has answered.
         let fetched = if local_path.is_none()
@@ -205,8 +244,117 @@ impl ferry_ops::ThumbnailProvider for Provider {
     }
 }
 
+/// The store's own picture of a file on a server, when its store keeps
+/// them and has one for this file.
+async fn store_picture(
+    shared: &Shared,
+    request: &ThumbRequest,
+) -> OpsResult<Option<ferry_store::Thumbnail>> {
+    let Ok(path) = RelPath::new(&request.path) else {
+        return Ok(None);
+    };
+    let store = shared
+        .store(request.location.0)
+        .await
+        .map_err(|error| OpsError::from(crate::ops::store_error(&error)))?;
+    if !store.abilities().thumbnails {
+        return Ok(None);
+    }
+    match store.thumbnail(&path, request.size.pixels()).await {
+        Ok(picture) => Ok(picture),
+        // The row is of a file that has gone: it has no picture.
+        Err(error) if error.is_not_found() => Ok(None),
+        Err(error) => Err(OpsError::from(error)),
+    }
+}
+
+impl Shared {
+    /// The live store of a location whose own pictures may be asked for:
+    /// `None` for the inside of a vault and for a store that keeps none.
+    ///
+    /// For the inside of a vault the store is still opened, so that a
+    /// locked vault answers `Locked` here as it does everywhere; unlocked,
+    /// the answer is `None` without the store being asked anything.
+    async fn picture_store(
+        &self,
+        location_id: i64,
+    ) -> Result<Option<Arc<dyn ferry_store::Store>>, FerryError> {
+        self.ensure_running()?;
+        if self.app_locked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(FerryError::new(ErrorKind::Locked, "core.app-locked"));
+        }
+        let found = self.db.location(LocationId(location_id))?;
+        let store = self.store(location_id).await?;
+        if found.kind == ferry_db::LocationKind::Vault || !store.abilities().thumbnails {
+            return Ok(None);
+        }
+        Ok(Some(store))
+    }
+}
+
 #[uniffi::export]
 impl Core {
+    /// Whether a location's store keeps pictures of its files, so that
+    /// [`Core::store_thumbnail`] is worth calling: Google Drive today.
+    /// Always `false` for the inside of a vault, whatever it is kept on.
+    ///
+    /// An app need not ask before [`Core::thumbnail`], which uses the
+    /// store's picture by itself where there is one.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Locked` inside a locked vault, and while the app is
+    /// locked.
+    pub async fn store_has_thumbnails(&self, location_id: i64) -> Result<bool, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move { Ok(shared.picture_store(location_id).await?.is_some()) }).await
+    }
+
+    /// The store's own picture of a file, fetched now and kept nowhere:
+    /// for a store that draws them (Google Drive's `thumbnailLink`).
+    /// `None` when the store keeps none, has none for this file, or the
+    /// file is inside a vault: **a vault's thumbnails are never the
+    /// store's**, they are made from decrypted content
+    /// ([`Core::thumbnail`]). `None` is the sign to make one another way.
+    ///
+    /// `large`: 1,024 pixels on the longest side; otherwise 256. The
+    /// answer is at most 1 MiB. The request takes its turn among the
+    /// connection's others and is retried like them; dropping the call
+    /// abandons it.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Locked` inside a locked vault, and while the app is
+    /// locked; `Unreachable` when the server is.
+    pub async fn store_thumbnail(
+        &self,
+        location_id: i64,
+        path: String,
+        large: bool,
+    ) -> Result<Option<StoreThumbnail>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run_until_dropped(async move {
+            let Some(store) = shared.picture_store(location_id).await? else {
+                return Ok(None);
+            };
+            let path = RelPath::new(&path)?;
+            let size = if large {
+                ThumbSize::Large
+            } else {
+                ThumbSize::Small
+            };
+            let picture = tokio::select! {
+                () = shared.root.cancelled() => return Err(FerryError::cancelled()),
+                picture = store.thumbnail(&path, size.pixels()) => picture?,
+            };
+            Ok(picture.map(|picture| StoreThumbnail {
+                bytes: picture.bytes.to_vec(),
+                extension: picture.extension.to_owned(),
+            }))
+        })
+        .await
+    }
+
     /// Hands the core what makes thumbnails. Until this is called, every
     /// thumbnail is `None`.
     pub fn set_thumbnail_maker(&self, maker: Arc<dyn ThumbnailMaker>) {

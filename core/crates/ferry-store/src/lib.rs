@@ -112,6 +112,6 @@ pub use error::{Error, ErrorKind, NameViolation, Reason, Result};
 pub use path::{RelPath, fold_name};
 pub use store::{
     Change, ChangeCursor, ChangePage, Precondition, ProbeCheck, ProbeOutcome, ProbeReport, Store,
-    StoreExt, Usage, WriteOptions,
+    StoreExt, Thumbnail, Usage, WriteOptions,
 };
 pub use walk::{remove_tree, walk_by_listing};
