@@ -3,7 +3,8 @@
 #
 #   1. apple/Config/Version.xcconfig, from VERSION (make version-sync).
 #   2. The asset catalogue's images, from docs/design/icon.svg.
-#   3. apple/Ferry.xcodeproj, from apple/project.yml, with XcodeGen. The
+#   3. The licence notices of the core's crates (make ios-notices).
+#   4. apple/Ferry.xcodeproj, from apple/project.yml, with XcodeGen. The
 #      project is generated and not in git (ARCHITECTURE §11.2). XcodeGen's
 #      cache skips the work when neither the spec nor the file list changed.
 #
@@ -18,6 +19,8 @@ have xcodegen || die "xcodegen is not installed. Run make setup (or: brew instal
 
 "$ROOT/scripts/version.sh" sync >/dev/null
 "$ROOT/scripts/ios/assets.sh"
+# A resource of the app, so it must be there before the file list is read.
+"$ROOT/scripts/ios/notices.sh"
 
 # XcodeGen resolves the local package while generating, so the folder must
 # hold a manifest. `make xcframework` writes the real one.

@@ -73,28 +73,3 @@ struct AboutView: View {
         NavigationStack { AboutView() }.environment(AppModel(core: PreviewCore()))
     }
 #endif
-
-/// The notices of the open-source work in the app, as their licences ask.
-/// The text is `Resources/Acknowledgements.txt`: a package added to
-/// `project.yml` adds its notice there (ARCHITECTURE §14).
-struct AcknowledgementsView: View {
-    static var text: String {
-        guard let url = Bundle.main.url(forResource: "Acknowledgements", withExtension: "txt"),
-            let text = try? String(contentsOf: url, encoding: .utf8)
-        else { return "" }
-        return text
-    }
-
-    var body: some View {
-        ScrollView {
-            Text(verbatim: Self.text)
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-        }
-        .navigationTitle("Acknowledgements")
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("about.acknowledgements.text")
-    }
-}

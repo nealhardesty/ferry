@@ -69,6 +69,10 @@ say "Cargo tools"
 ensure cargo-deny "cargo deny --version" cargo-deny cargo-deny
 ensure cargo-audit "cargo audit --version" cargo-audit cargo-audit
 ensure git-cliff "git-cliff --version" git-cliff git-cliff
+# The crates' licence notices in the apps (make ios-notices). Built with
+# cargo so that the version is the pinned one; Homebrew's would be whatever
+# is newest.
+ensure cargo-about "cargo about --version | grep -q ' $CARGO_ABOUT_VERSION\\.'" "" cargo-about "$CARGO_ABOUT_VERSION"
 
 if [ "$mode" = "all" ]; then
     ensure cargo-ndk "cargo ndk --version" "" cargo-ndk "$CARGO_NDK_VERSION"

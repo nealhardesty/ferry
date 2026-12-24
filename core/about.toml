@@ -1,0 +1,46 @@
+# cargo-about: the licence notices of the crates linked into the apps
+# (make ios-notices; SPEC §14.5, §19.8).
+#
+# cargo-about is a tool, run on the build machine. It is not a dependency
+# of the core and is not linked into anything.
+#
+# `accepted` is the `allow` list of ../deny.toml, in the order a choice is
+# made: where a crate offers one (`MIT OR Apache-2.0`), the first accepted
+# licence here is the one whose text ships. MIT comes first because its
+# text is short and Apache-2.0's is not. A licence that is not in deny.toml
+# must not be added here: `make core-deny` is where a licence is decided,
+# and scripts/ios/notices.sh fails when the two lists differ.
+accepted = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+]
+
+# Only what an iPhone or iPad build links: the Mac's, Linux's and Android's
+# crates stay out of the app's notices.
+targets = [
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+]
+
+# What is compiled into the app: not build scripts' own dependencies, not
+# the tests'.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# The workspace's own crates are Ferry, not a third party.
+private = { ignore = true }
+
+# The same exception as deny.toml's, for the same reason: Mozilla's root
+# certificates are data under a permissive data licence.
+[webpki-roots]
+accepted = ["CDLA-Permissive-2.0"]

@@ -33,15 +33,19 @@ IOS_APP_SLICE := $(if $(filter generic,$(DEVICE)),device,sim)
 ios-assets: ## Renders the app icon and the launch mark from docs/design/icon.svg into the asset catalogue
 	@$(IOS)/assets.sh
 
+.PHONY: ios-notices
+ios-notices: ## Writes the licence notices of the core's crates for the app's Acknowledgements screen (cargo-about)
+	@$(IOS)/notices.sh
+
 .PHONY: ios-project
 ios-project: ## Generates apple/Ferry.xcodeproj from apple/project.yml with XcodeGen
 	$(need_mac)
 	@if [ ! -f $(APPLE)/FerryCore/Package.swift ]; then $(MAKE) xcframework IOS_SLICES=$(IOS_APP_SLICE); fi
 	@$(IOS)/project.sh
 
-# The core and the project, ready for xcodebuild. Not listed in `make help`.
+# What every target that calls xcodebuild runs first.
 .PHONY: ios-prepare
-ios-prepare:
+ios-prepare: ## Builds the core for the slice about to be linked and generates the project: what ios-build and ios-test run first
 	$(need_mac)
 	@$(MAKE) xcframework IOS_SLICES=$(IOS_APP_SLICE)
 	@$(IOS)/project.sh
@@ -55,7 +59,7 @@ ios-run: ios-prepare ## Boots a simulator, installs and launches the app (DEVICE
 	@CONFIG=$(CONFIG) DEVICE="$(DEVICE)" VERBOSE=$(VERBOSE) $(IOS)/app.sh run
 
 .PHONY: ios-test
-ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test>; TIMES=<n> runs each n times; SHOTS=<folder> keeps the pictures)
+ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test> or several with commas; TIMES=<n> runs each n times; SHOTS=<folder> keeps the pictures)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" TIMES="$(TIMES)" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
 
 .PHONY: ios-screenshot
@@ -67,7 +71,7 @@ ios-lint: ## Swift format check; no team ID or signing identity in the project; 
 	@$(IOS)/lint.sh check
 
 .PHONY: ios-fmt
-ios-fmt:
+ios-fmt: ## Rewrites the Swift sources in place with swift-format
 	@$(IOS)/lint.sh format
 
 .PHONY: ios-strings
