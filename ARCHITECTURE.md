@@ -189,7 +189,9 @@ The apps subscribe once to a stream of typed events and drive every live display
 
 ### 5.3 Logging
 
-The core writes structured logs to a rotating file in the app's container, capped at 20 MB and 7 days. Logs contain paths and error codes. **They never contain credentials, tokens, vault keys or file contents.** Nothing is sent anywhere; the user exports the log from Diagnostics.
+The core writes its log to rotating files in the app's container, `<support>/logs/ferry.log` and up to nine older ones of 2 MB each, so 20 MB at most, and nothing older than 7 days. Logs contain numbers, counts and error codes, and paths only at the Detailed level and never from inside a vault. **They never contain credentials, tokens, vault keys or file contents.** Nothing is sent anywhere; the user exports the log from Diagnostics. SPEC §14.6 has the rule for what a line may hold.
+
+The log lives in `ferry-ffi` (`log.rs`), which is the one crate that sees everything: it writes what crosses the event stream (a run started, a pair finished, a vault locked, a connection's state) and what the scheduler decides, so the crates below it need no logging of their own and cannot leak through it. Every line passes the scrubber before it is written. The secret store the app provides is wrapped on the way in (`WatchedSecrets`), so every value that is stored or fetched is known to the scrubber from then on, and each JSON string inside a stored record separately, because a token is logged, if ever, without the record around it.
 
 ---
 
@@ -553,6 +555,7 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 | `listing_cache` | Folder last listed | Location, path, time listed, time last used, entry count, entries. Lets Browse open instantly and work offline |
 | `thumb` | Cached thumbnail | Location, path, version, size class, file name, bytes, last use |
 | `change_cursor` | Location with a change feed | Cursor, time |
+| `notice` | Something to tell the user once (schema 3; SPEC §21.4) | Kind, subject, sync, run, connection, vault, reason code, count, time raised, time taken. Kind and subject are unique together, which is what makes a notice happen once |
 | `setting` | Setting the user changed | Key, value as JSON, time |
 
 **What the columns mean, where it had to be decided.**
@@ -622,13 +625,13 @@ Identity markers, which protect a snapshot from being applied to the wrong folde
 | Browse | List, merged list for a sync target, stat, search, read to a file, thumbnail, recents, favourites, folder view settings |
 | Operations | Copy, move, rename, delete, new folder, new file, compress, extract, verify; list, pause, resume and cancel jobs |
 | Syncs | Create, edit, delete, reset; plan, run, approve, cancel; history, issues, conflicts and their resolution; trash list, restore and empty; exclusions add and remove |
-| Background | What is due, run what is due until a deadline, hand transfers to the system, take results back |
+| Background | What is due, run what is due until a deadline, each sync's standing, take the notices to show, hand transfers to the system, take results back |
 | Vaults | Add, create, unlock, lock, status |
 | Git | Clone, status, stage, commit, branches, log, diff, sync |
 | GitHub | Device sign-in, repositories, pull requests: list, read, create |
 | Server | Start, stop, status; shares create, edit, delete; certificate details and export; loopback address for a file |
 | Settings | Get, set, export configuration, import configuration |
-| Diagnostics | Export the log, database statistics, run a self-test |
+| Diagnostics | The log's size, export and clear it, database statistics, run a self-test |
 
 **Browse and Operations are `ferry-ops`.** Its crate documentation has a table with the call behind every item of those two rows; `ferry-ffi` wraps them and adds nothing. What the wrapper must know:
 
@@ -729,9 +732,14 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 | Server | `play_address`, `play_renew`, `play_release`, `play_recover` | `ferry-serve` |
 | Settings | `settings`, `setting_json`, `set_setting_json`, `setting_bool`, `setting_int`, `setting_text` and their `set_` forms, `reset_setting` | `ferry-db` |
 | iCloud Drive | `set_cloud_drive` (takes the app's `CloudDrive`), `is_cloud_location`, `cloud_status`, `cloud_download`, `cloud_evict`, `cloud_changed` | `ferry-store` |
-| Diagnostics | `self_test` (a `SelfTestRun`), `database_report`; the free functions `error_codes` and `error_words` (§5.1.1) | `ferry-ffi` |
+| Background | `run_due_until` (a `DueRun`: `id`, `expire`, `cancel`, `is_finished`, `wait`), `due_report`, `sync_standing`, `sync_standings`, `take_notices`, `notices_waiting`, `note_changed`; `SyncRun.expire` | `ferry-engine`, `ferry-db` |
+| Compare | `compare_files`, `compare_conflict`; the free function `compare_text` (SPEC §6.22) | `ferry-ffi` |
+| App lock | `pin_state`, `set_pin`, `check_pin`, `remove_pin`, `forgive_pin_tries`, `discard_pin_record` (SPEC §14.3) | `ferry-ffi` |
+| Diagnostics | `self_test` (a `SelfTestRun`), `database_report`, `log_info`, `export_log`, `clear_log`, `log_note`; the free functions `error_codes` and `error_words` (§5.1.1) | `ferry-ffi` |
 
-**Not exported yet:** Background (the scheduler that would call `run_due` while the app is closed; triggers and conditions are stored and `due_syncs` reads them, but only "on open" has a caller), watching a folder for changes, Git and GitHub, the built-in server and its shares, configuration export and the log export.
+**Not exported yet:** watching a folder for changes (the app watches and calls `note_changed`), Git and GitHub, the built-in server and its shares, and configuration export.
+
+**Background, as built** (SPEC §5.7, SPEC §5.8, SPEC §15.4, SPEC §21.4). The rule for what is owed is pure and lives in `ferry-engine` (`schedule.rs`: a sync's triggers, its last twelve runs and the time in, a `Standing` out), so the command-line tool and both apps read the same answer. `ferry-ffi` (`background.rs`) adds what only the running process knows: which syncs are running, what the device last reported, and which folders changed. One wake is one `DueRun`: it looks at every enabled sync, starts the owed ones longest owed first and two at a time through the same `spawn_run` that Run Now uses, and cuts them off at the deadline by setting the run's `out_of_time` flag and then cancelling it, which is what makes the engine end the run as waiting and not as failed. `due_syncs`, `run_due` and `next_sync_run` are the same rule with the old shapes. The app's part is to report the environment and the time zone before each wake, pass the system's deadline, call `expire` from the expiration handler, schedule its next background task for `next_wake_ms`, and take notices when `NoticesWaiting` arrives or a report says some wait.
 
 What the screens should know:
 
@@ -739,7 +747,7 @@ What the screens should know:
 - **Two sets of file calls.** The ones named "at once" act on a path and return when done, or return a `FileJob` to cancel and wait for; the command-line tool uses them. The `queue_` calls return a `TransferRecord` at once and report through events; the queue survives a restart, runs two jobs at a time, and asks about name clashes with `TransferNeedsAnswer`. Screens use the queue.
 - **Nothing that names a file inside a vault is written to the device** (SPEC §10.5). `ferry-ops` caches listings in the database, so `browse` does not go through it for a vault: rows come from the store, or from memory for a minute. One view serves all of a vault's folders; only a vault's root can be a favourite (`browse.vault.not-kept` otherwise); places in a vault are never recents; its thumbnails cross as bytes; and when it locks, its finished jobs leave the queue's list. A job into or out of a vault keeps its paths in memory and stores a row with none (`ferry-ops`, `Stores::keeps_names_private`); after a restart such a job is listed as failed with code `names_not_kept` and cannot be resumed. A sync is the exception SPEC §10.5 states: its snapshot names what it tracks.
 - **Every list is paged**: `ListRequest.cursor` and `EntryPage.next` for the calls at once, `offset` and `next_offset` for `browse`, `after` and `next` for `transfers`.
-- **Events** (`Event`): `EnvironmentChanged`, `AppLockChanged`, `SelfTestProgress`, `DefinitionsChanged`, `ConnectionStateChanged`, `SettingChanged`, `VaultUnlocked`, `VaultLocked`, `FileProgress`, `TransferChanged`, `TransferProgress`, `TransferItemFailed`, `TransferNeedsAnswer`, `QueueProgress`, `FolderChanged`, `ListingRefreshed`, `ListingRefreshFailed`, `OpenProgress`, `SyncsChanged`, `SyncRunStarted`, `SyncPairScanning`, `SyncPairPlanned`, `SyncItemStarted`, `SyncItemProgress`, `SyncItemFinished`, `SyncConflictRaised`, `SyncPairFinished`, `SyncRunFinished`, `Missed`, `Stopped`. After `FolderChanged`, list the folder again; nothing else is needed.
+- **Events** (`Event`): `EnvironmentChanged`, `AppLockChanged`, `SelfTestProgress`, `DefinitionsChanged`, `ConnectionStateChanged`, `SettingChanged`, `VaultUnlocked`, `VaultLocked`, `FileProgress`, `TransferChanged`, `TransferProgress`, `TransferItemFailed`, `TransferNeedsAnswer`, `QueueProgress`, `FolderChanged`, `ListingRefreshed`, `ListingRefreshFailed`, `OpenProgress`, `SyncsChanged`, `NoticesWaiting`, `SyncRunStarted`, `SyncPairScanning`, `SyncPairPlanned`, `SyncItemStarted`, `SyncItemProgress`, `SyncItemFinished`, `SyncConflictRaised`, `SyncPairFinished`, `SyncRunFinished`, `Missed`, `Stopped`. After `FolderChanged`, list the folder again; nothing else is needed.
 - **Whatever writes into a folder drops what is kept about it and then says `FolderChanged`**, in that order, so `browse` with `cache_then_refresh` straight after the event is the truth. The queue does it for every folder a job wrote into, when the job ends however it ends (done, failed or cancelled); the file calls that act at once do it; and a sync's run does it for both sides. The engine does not send one event per file: it gathers the folders an applied plan wrote into and says them a few times a run and once at its end, each folder once, at most 256 a time (`ferry_engine::Event::FoldersChanged`); past that it says "everything" for the side, which crosses the boundary as dropped listings and `Missed`. They arrive before `SyncRunFinished`. **A folder is announced by every place it is known by** (`ferry-ffi`, `folders.rs`): a side that is a folder inside a location (§8) is announced as the hidden location and its path *and* as the parent location and the path there, and a write through the parent is announced to the hidden location too, since a screen is open on one and a sync's views on the other. A listing being read while its folder is dropped is not kept, in the database's cache or in a vault's in-memory one, so an older answer cannot replace a newer one.
 - **Ferry's own files** (SPEC §17.5). `BrowseItem.is_ferry_internal` marks `.ferry-id` and `.ferry-trash` at the top of a side that a sync uses, and everything in that trash; every file call that would change one answers `Conflict`, code `files.ferry-own`. Both are decided in `ferry-ffi` (`folders.rs`) from the names and the syncs in the database, with no request to a store. `rename_location` and `remove_location` answer `Conflict`, code `location.hidden`, for a hidden location; the sweep and the removal of a sync or vault are what remove one.
 - **Secrets** are kept by the app's secret store under names the core chooses: `connection.<id>.secret`, `vault.<id>.password`, `account.<id>.token`, and `account.<id>.client` for a Google account's client ID, which the user supplies at run time (D-10). The database holds none, and a test reads every column to prove it.
