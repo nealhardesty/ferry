@@ -68,6 +68,8 @@ private struct FolderBody: View {
     /// for it to be unlocked: it asks once, by itself, when it is opened on
     /// a locked vault, and never when a vault locks under it.
     @State private var settledLock = false
+    /// The slideshow has the whole screen: the bars and the path are away.
+    @State private var immersed = false
 
     private var ref: FolderRef { model.ref }
     private var actions: ItemActions {
@@ -76,7 +78,9 @@ private struct FolderBody: View {
 
     var body: some View {
         content
-            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .safeAreaInset(edge: .top, spacing: 0) { if !immersed { header } }
+            .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
+            .statusBarHidden(immersed)
             .navigationTitle(Text(verbatim: ref.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
@@ -94,7 +98,7 @@ private struct FolderBody: View {
             .toolbar(model.isSelecting ? .visible : .automatic, for: .bottomBar)
             // The places give way to the selection's actions: on an iPhone
             // the tab bar floats over the bottom bar and would cover them.
-            .toolbar(model.isSelecting && !paneChrome.inline ? .hidden : .automatic, for: .tabBar)
+            .toolbar((model.isSelecting && !paneChrome.inline) || immersed ? .hidden : .automatic, for: .tabBar)
             .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
             .searchScopes($search.scope, activation: .onSearchPresentation) {
                 Text("This Folder").tag(FolderSearchModel.Scope.folder)
@@ -173,10 +177,13 @@ private struct FolderBody: View {
             case .loaded:
                 if model.items.isEmpty {
                     EmptyFolderState(model: model, prompts: $prompts)
-                } else if model.view.view == .icons {
-                    FolderGrid(model: model, actions: actions)
                 } else {
-                    FolderList(model: model, actions: actions)
+                    switch model.view.view {
+                    case .icons: FolderGrid(model: model, actions: actions)
+                    case .tree: FolderTree(model: model, actions: actions)
+                    case .slideshow: FolderSlideshow(model: model, immersed: $immersed)
+                    case .list: FolderList(model: model, actions: actions)
+                    }
                 }
             }
         }
@@ -187,6 +194,7 @@ private struct FolderBody: View {
     private var paneBar: some View {
         VStack(spacing: 8) {
             HStack(spacing: 16) {
+                SidebarButton()
                 if model.isSelecting {
                     Button(model.selection.count == model.items.count ? "Select None" : "Select All") {
                         if model.selection.count == model.items.count {
@@ -459,6 +467,8 @@ private struct FolderMenu: View {
                 Picker("View", selection: viewBinding) {
                     Label("List", systemImage: "list.bullet").tag(ViewKind.list)
                     Label("Icons", systemImage: "square.grid.2x2").tag(ViewKind.icons)
+                    Label("Tree", systemImage: "list.bullet.indent").tag(ViewKind.tree)
+                    Label("Slideshow", systemImage: "play.rectangle").tag(ViewKind.slideshow)
                 }
                 .accessibilityIdentifier("folder.menu.view")
                 if model.view.view == .icons {
@@ -524,7 +534,7 @@ private struct FolderMenu: View {
 
     private var viewBinding: Binding<ViewKind> {
         Binding(
-            get: { model.view.view == .icons ? .icons : .list },
+            get: { model.view.view },
             set: { kind in Task { await model.setView(kind) } })
     }
 
@@ -675,6 +685,10 @@ private struct FolderShortcuts: View {
                 .keyboardShortcut("1", modifiers: .command)
             Button("Icons") { Task { await model.setView(.icons) } }
                 .keyboardShortcut("2", modifiers: .command)
+            Button("Tree") { Task { await model.setView(.tree) } }
+                .keyboardShortcut("3", modifiers: .command)
+            Button("Slideshow") { Task { await model.setView(.slideshow) } }
+                .keyboardShortcut("4", modifiers: .command)
             Button("Show Hidden Files") { Task { await model.setShowHidden(!model.view.showHidden) } }
                 .keyboardShortcut(".", modifiers: [.command, .shift])
             Button("Refresh") { Task { await model.refresh() } }
@@ -765,10 +779,30 @@ enum PhotoImport {
 /// when it is one of two panes, in a bar of its own.
 struct PaneChrome {
     var inline = false
+    /// Brings the sidebar back. Set for the first pane while the sidebar
+    /// is closed: the pane's own bar is then where its button lives, since
+    /// the column's bar is hidden (`PaneArea`).
+    var showSidebar: (@MainActor () -> Void)?
     /// Closes the pane, for the second of two.
     var close: (@MainActor () -> Void)?
 }
 
 extension EnvironmentValues {
     @Entry var paneChrome = PaneChrome()
+}
+
+/// "Show Sidebar", in a pane's own bar, while the sidebar is closed
+/// (SPEC §16.1). Nothing when it is open: the sidebar then has the button
+/// that closes it.
+struct SidebarButton: View {
+    @Environment(\.paneChrome) private var paneChrome
+
+    var body: some View {
+        if let show = paneChrome.showSidebar {
+            Button(action: show) {
+                Label("Show Sidebar", systemImage: "sidebar.left")
+            }
+            .accessibilityIdentifier("browse.sidebar.show")
+        }
+    }
 }
