@@ -207,7 +207,7 @@ struct SetupHandbookTests {
     func bundledPages() {
         let library = HandbookLibrary(bundle: .main)
         #expect(library.pages.count == HandbookTopic.allCases.count)
-        #expect(library.pages.count == 13)
+        #expect(library.pages.count == 14)
         #expect(library.pages.map(\.id) == HandbookTopic.allCases.map(\.rawValue))
         for topic in HandbookTopic.allCases {
             let page = library.page(topic)

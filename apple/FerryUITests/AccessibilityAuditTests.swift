@@ -25,6 +25,11 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(
             name: "folder-icons", arguments: ["-FerryBrowse", "1:Photos", "-FerryIcons", "YES"], landmark: "folder.grid"
         ),
+        Screen(
+            name: "folder-tree", arguments: ["-FerryBrowse", "1:", "-FerryShow", "tree"], landmark: "folder.tree"),
+        Screen(
+            name: "folder-slideshow", arguments: ["-FerryBrowse", "1:Photos", "-FerryShow", "slideshow"],
+            landmark: "slideshow.position"),
         Screen(name: "locked-vault", arguments: ["-FerryBrowse", "3:"], landmark: "vault.unlock.password"),
         Screen(
             name: "text-viewer", arguments: ["-FerryBrowse", "1:", "-FerryView", "1:Shopping.txt"],
@@ -35,6 +40,9 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(name: "new-sync", arguments: ["-FerrySyncs", "new"], landmark: "newsync"),
         Screen(name: "plan", arguments: ["-FerrySyncs", "preview:2"], landmark: "plan.headline"),
         Screen(name: "conflicts", arguments: ["-FerrySyncs", "conflicts"], landmark: "conflicts"),
+        Screen(name: "conflict", arguments: ["-FerrySyncs", "conflict:2"], landmark: "compare.summary"),
+        Screen(name: "issues", arguments: ["-FerrySyncs", "issues"], landmark: "issues.row"),
+        Screen(name: "trash", arguments: ["-FerrySyncs", "trash:5"], landmark: "trash.day"),
         Screen(name: "recents", arguments: ["-FerryPlace", "recents"], landmark: "recents.list"),
         Screen(name: "settings", arguments: ["-FerryOpen", "settings"], landmark: "settings.places"),
         Screen(name: "places", arguments: ["-FerrySettings", "places"], landmark: "places.add"),
