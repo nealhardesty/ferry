@@ -253,7 +253,7 @@ pub trait Store: fmt::Debug + Send + Sync + 'static {
     ///
     /// # Errors
     ///
-    /// `Unsupported` with [`Reason::MissingAbility`] on every store that
+    /// `Unsupported` with [`crate::error::Reason::MissingAbility`] on every store that
     /// has no such thing, which is most of them, and for a file too large
     /// for one request; `NotFound` for a download of what is not there.
     async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {

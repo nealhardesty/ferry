@@ -325,7 +325,7 @@ impl Shared {
             .system_transfers(Some(sync), true)
             .ok()?
             .iter()
-            .filter(|row| row.state == DbState::Handed && row.good_until > now)
+            .filter(|row| row.good_until > now)
             .map(|row| row.good_until)
             .max()
     }
@@ -368,7 +368,9 @@ impl Shared {
         }
         let service = self.handed.service();
         for row in live {
-            if row.state == DbState::Handed {
+            // One only recorded is asked about too: the system may have
+            // taken it in the moment before that could be written down.
+            if !row.state.is_ended() {
                 let stopped = match &service {
                     Some(service) => service.cancel(row.id.0).await.is_ok(),
                     None => false,
@@ -715,7 +717,8 @@ impl Shared {
         let id = SystemTransferId(transfer_id);
         let row = self.db.system_transfer(id)?;
         if !row.state.is_ended() {
-            if row.state == DbState::Handed {
+            // Whether marked as taken or not: see `withdraw_transfers`.
+            if !row.state.is_ended() {
                 let Some(service) = self.handed.service() else {
                     return Err(
                         FerryError::new(ErrorKind::Unsupported, "transfers.system.none")
