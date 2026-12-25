@@ -6,8 +6,11 @@
 
 mod apply;
 mod feed;
+mod handoff;
 mod ops;
 mod prepare;
+
+pub use handoff::{Handoff, HandoffClaim, Settled};
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
