@@ -14,7 +14,7 @@ No dates are attached. This is a personal project and the order matters more tha
 
 ## 1. Where things stand
 
-**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and two builds are on TestFlight: 0.1.0 (135) of 2026-12-23 and 0.2.0 (171) of 2026-12-24.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
+**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and three builds are on TestFlight: 0.1.0 (135) of 2026-12-23, 0.2.0 (171) of 2026-12-24 and 0.3.0 (203) of 2026-12-24, the first with every phase 2 item built. CI passed on the whole tree for the first time on 2026-12-25.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
 
 | Exists | State |
 |---|---|
