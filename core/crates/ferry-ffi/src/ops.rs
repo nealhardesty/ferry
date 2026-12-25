@@ -922,6 +922,7 @@ impl Stores for CoreStores {
 pub(crate) fn store_error(error: &FerryError) -> ferry_store::Error {
     let detail = error.detail();
     let untrusted = detail.code == crate::codes::TLS_UNTRUSTED;
+    let tailscale_off = detail.code == crate::codes::TAILSCALE_OFF;
     let out = ferry_store::Error::new(
         store_kind(error.kind()),
         detail.message.unwrap_or(detail.code),
@@ -930,6 +931,11 @@ pub(crate) fn store_error(error: &FerryError) -> ferry_store::Error {
         // The one reason the app must still recognise on the way back up
         // (SPEC §8.7).
         out.with_reason(ferry_store::Reason::UntrustedCertificate)
+            .with_retryable(false)
+    } else if tailscale_off {
+        // And the one the engine must: a run waits for Tailscale, it
+        // does not fail to reach a server (SPEC §8.8).
+        out.with_reason(ferry_store::Reason::TailscaleOff)
             .with_retryable(false)
     } else {
         out

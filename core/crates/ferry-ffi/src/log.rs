@@ -450,7 +450,7 @@ pub(crate) fn record_event(shared: &Shared, event: &Event) {
                 environment.network,
                 environment.on_power,
                 environment.low_power_mode,
-                !environment.tailscale_addresses.is_empty()
+                crate::backends::tailscale_up(&environment.tailscale_addresses)
             ),
         ),
         Event::AppLockChanged { locked } => info(shared, "lock", &format!("app locked: {locked}")),

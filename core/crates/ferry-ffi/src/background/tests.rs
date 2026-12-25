@@ -805,3 +805,176 @@ fn a_run_someone_is_watching_raises_no_notice_and_a_finished_one_only_when_asked
     })
     .unwrap();
 }
+
+/// A sync from a device folder to a share on an SMB server with these
+/// addresses, made in the database: nothing is connected to.
+async fn sync_to_server(core: &Core, dir: &Path, host: &str, away: Option<&str>) -> (i64, i64) {
+    use crate::connections::{ConnectionSettings, SmbSettings, SmbSignIn};
+    let settings = ConnectionSettings::Smb {
+        smb: SmbSettings {
+            host: host.into(),
+            away_host: away.map(Into::into),
+            port: 1,
+            share: "media".into(),
+            user: None,
+            domain: None,
+            sign_in: SmbSignIn::Guest,
+        },
+    };
+    let (kind, json) = crate::backends::settings_json(&settings);
+    let db = core.database();
+    let mut spec = ferry_db::ConnectionSpec::new(kind, "Server");
+    spec.settings = json;
+    let connection = db.create_connection(&spec, now_ms()).unwrap();
+    let remote = db
+        .create_location(
+            &ferry_db::LocationSpec::remote("Server", connection.id, ""),
+            now_ms(),
+        )
+        .unwrap();
+    let hub = folder(core, "Here", &dir.join("here")).await;
+    let draft = SyncDraft {
+        triggers: vec![SyncTrigger::Every { minutes: 60 }],
+        conditions: Some(no_conditions()),
+        ..new_sync_draft("Away".into(), hub, vec![remote.id.0], SyncMode::TwoWay)
+    };
+    let sync = core.add_sync(draft).await.unwrap().sync.sync.id;
+    (sync, remote.id.0)
+}
+
+fn tailscale(addresses: &[&str]) -> DeviceEnvironment {
+    DeviceEnvironment {
+        network: NetworkKind::Wifi,
+        on_power: true,
+        tailscale_addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
+        ..DeviceEnvironment::default()
+    }
+}
+
+/// SPEC §8.8: a server reached only over Tailscale, with Tailscale off,
+/// is not tried. The sync waits for Tailscale by name, the wait is
+/// recorded once, and nothing times out.
+#[test]
+fn a_server_reached_only_over_tailscale_waits_for_tailscale_and_is_not_tried() {
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let (sync, remote) =
+            sync_to_server(&core, dir.path(), "nas.tailnet-name.ts.net", None).await;
+
+        // Tailscale is off. An address that is not Tailscale's does not
+        // make it on, whatever interface it was read from.
+        core.report_environment(tailscale(&["192.168.1.20", "fe80::1"]));
+        let began = std::time::Instant::now();
+        let Err(error) = core.shared.store(remote).await else {
+            panic!("a server reached only over Tailscale was opened with Tailscale off");
+        };
+        assert_eq!(error.detail().code, "store.unreachable.tailscale_off");
+        assert_eq!(error.kind(), crate::error::ErrorKind::Unreachable);
+        assert_eq!(
+            crate::codes::words_for(&error.detail().code),
+            Some("Tailscale is off.")
+        );
+
+        let standing = core.sync_standing(sync).await?;
+        assert_eq!(standing.state, StandingState::Waiting);
+        assert_eq!(standing.waiting_for.as_deref(), Some("tailscale_off"));
+
+        // The first wake records the wait, with the side.
+        let first = run_wake(&core, wake(WakeKind::BackgroundRefresh)).await;
+        assert_eq!(first.ran.len(), 1, "{first:?}");
+        assert_eq!(first.ran[0].result, Some(RunResult::Waiting));
+        assert_eq!(first.ran[0].detail.as_deref(), Some("tailscale_off:target"));
+        let runs = core.sync_runs(sync, None, 20).await?.runs.len();
+        // Later wakes do not: the sync is listed with its reason.
+        for _ in 0..3 {
+            let again = run_wake(&core, wake(WakeKind::BackgroundRefresh)).await;
+            assert!(again.ran.is_empty(), "{again:?}");
+            assert_eq!(again.waiting[0].reason, "tailscale_off");
+        }
+        assert_eq!(core.sync_runs(sync, None, 20).await?.runs.len(), runs);
+        assert!(core.due_syncs(false).await?.is_empty());
+        let standing = core.sync_standing(sync).await?;
+        assert_eq!(standing.state, StandingState::Waiting);
+        assert_eq!(
+            standing.waiting_for.as_deref(),
+            Some("tailscale_off:target")
+        );
+        assert_eq!(
+            crate::codes::words_for("tailscale_off:target"),
+            Some("Tailscale is off.")
+        );
+        assert_eq!(
+            standing.retry_at_ms, None,
+            "no timer: it waits for Tailscale"
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "nothing was connected to, so nothing timed out"
+        );
+
+        // Tailscale comes up: the sync is due at once, and the server is
+        // opened like any other.
+        core.report_environment(tailscale(&["100.101.102.103"]));
+        assert_eq!(
+            core.due_syncs(false).await?,
+            [DueSync {
+                sync_id: sync,
+                trigger: RunTrigger::Scheduled
+            }]
+        );
+        assert!(
+            core.shared
+                .tailscale_off_for(&core.database().location(ferry_db::LocationId(remote))?)
+                .is_none()
+        );
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// SPEC §8.8: with a home address as well, the server may still answer,
+/// so it is tried; when it does not, the reason shown is Tailscale.
+#[test]
+fn a_server_with_a_home_address_is_tried_and_its_silence_is_laid_to_tailscale() {
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let (sync, remote) =
+            sync_to_server(&core, dir.path(), "192.168.1.9", Some("100.64.0.9")).await;
+        let location = core.database().location(ferry_db::LocationId(remote))?;
+
+        // Nothing reported (the command line): nothing is assumed.
+        assert_eq!(core.shared.tailscale_off_for(&location), None);
+        core.report_environment(tailscale(&[]));
+        assert_eq!(
+            core.shared.tailscale_off_for(&location),
+            Some(crate::backends::Tailnet::Away)
+        );
+        // Not held beforehand: the home address is worth a try.
+        assert_eq!(core.sync_standing(sync).await?.state, StandingState::Due);
+
+        // Its last attempt found the server not answering.
+        past_run(
+            &core,
+            sync,
+            MINUTE,
+            DbResult::Waiting,
+            Some("unreachable:target"),
+        );
+        let standing = core.sync_standing(sync).await?;
+        assert_eq!(standing.state, StandingState::Waiting);
+        assert_eq!(
+            standing.waiting_for.as_deref(),
+            Some("tailscale_off:target")
+        );
+        // It is still tried again on the usual timer: the home address
+        // may come back.
+        assert!(standing.retry_at_ms.is_some());
+
+        // With Tailscale up it is the server that does not answer.
+        core.report_environment(tailscale(&["fd7a:115c:a1e0::7"]));
+        let standing = core.sync_standing(sync).await?;
+        assert_eq!(standing.waiting_for.as_deref(), Some("unreachable:target"));
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}

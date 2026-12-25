@@ -99,7 +99,7 @@ impl Attempt {
 pub fn retry_delay(reason: &str, in_a_row: u32) -> i64 {
     match reason {
         "offline" | "not_on_wifi" | "wrong_wifi" | "not_charging" | "no_tailscale"
-        | "low_power" | OUT_OF_TIME => 0,
+        | "tailscale_off" | "low_power" | OUT_OF_TIME => 0,
         "locked" => 15 * MINUTE,
         "interrupted" => 5 * MINUTE,
         _ => {

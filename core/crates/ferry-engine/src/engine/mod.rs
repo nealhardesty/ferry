@@ -1441,7 +1441,11 @@ fn run_level(stop: &Option<Stop>) -> Option<(RunResult, String)> {
 /// a matter of reach or a lock (SPEC §16.3), failed otherwise.
 pub(crate) fn unopened(error: &ferry_store::Error) -> (RunResult, &'static str) {
     let kind = error.kind();
-    if kind.is_waiting() {
+    if error.reason() == Some(ferry_store::Reason::TailscaleOff) {
+        // SPEC §8.8: not "the server did not answer". The run waits for
+        // Tailscale, and says so.
+        (RunResult::Waiting, "tailscale_off")
+    } else if kind.is_waiting() {
         (RunResult::Waiting, kind.code())
     } else if kind == ErrorKind::Cancelled {
         (RunResult::Failed, "cancelled")

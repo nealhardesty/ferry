@@ -1295,7 +1295,7 @@ pub(crate) fn environment(device: &DeviceEnvironment) -> Environment {
         network,
         charging: known.then_some(device.on_power),
         low_power: known.then_some(device.low_power_mode),
-        tailscale: known.then_some(!device.tailscale_addresses.is_empty()),
+        tailscale: known.then_some(crate::backends::tailscale_up(&device.tailscale_addresses)),
     }
 }
 

@@ -331,6 +331,21 @@ pub(crate) struct Background {
 /// What a wake starts, in order, and what it leaves waiting.
 type Sorted = (Vec<(Looked, RunTrigger)>, Vec<DueWaiting>);
 
+/// The waiting reason of a side that Tailscale being off puts out of
+/// reach (SPEC §8.8, §16.3).
+const TAILSCALE_OFF: &str = "tailscale_off";
+
+/// Whether a run's wait already says `held`: the code itself, or the code
+/// with the side it was met on (`tailscale_off:target`).
+fn said(last_wait: Option<&str>, held: &str) -> bool {
+    last_wait.is_some_and(|wait| {
+        wait == held
+            || wait
+                .strip_prefix(held)
+                .is_some_and(|rest| rest.starts_with(':'))
+    })
+}
+
 /// One sync looked at for a wake.
 struct Looked {
     sync: ferry_db::Sync,
@@ -338,6 +353,9 @@ struct Looked {
     conditions: Conditions,
     triggers: Triggers,
     held: Option<&'static str>,
+    /// Tailscale is reported off and a side has an address reached over
+    /// it (SPEC §8.8).
+    tailscale_off: bool,
     capable: bool,
     remote: bool,
 }
@@ -441,6 +459,19 @@ impl Shared {
                 .filter(|pair| pair.enabled)
                 .map(|pair| pair.target_location_id),
         );
+        // SPEC §8.8: which sides Tailscale being off puts out of reach.
+        let tailnet: Vec<crate::backends::Tailnet> = sides
+            .iter()
+            .filter_map(|side| self.db.location(*side).ok())
+            .filter_map(|location| self.tailscale_off_for(&location))
+            .collect();
+        // A side reached only over Tailscale holds the sync as an unmet
+        // condition does: it is seen beforehand, and nothing is tried.
+        let held = held.or_else(|| {
+            tailnet
+                .contains(&crate::backends::Tailnet::Only)
+                .then_some(TAILSCALE_OFF)
+        });
         let capable = sides.iter().all(|side| self.reachable_unattended(*side));
         let remote = sides.iter().any(|side| {
             self.db
@@ -453,6 +484,7 @@ impl Shared {
             conditions,
             triggers,
             held,
+            tailscale_off: !tailnet.is_empty(),
             capable,
             remote,
         })
@@ -478,8 +510,20 @@ impl Shared {
         let last_wait = standing.last_wait.clone().filter(|wait| {
             wait != OUT_OF_TIME && wait != ferry_db::INTERRUPTED && wait != "running"
         });
+        // SPEC §8.8: a side that did not answer, with an address reached
+        // over Tailscale and Tailscale off, is "Tailscale is off" and
+        // not "the server could not be reached".
+        let last_wait = last_wait.map(|wait| match wait.strip_prefix("unreachable:") {
+            Some(side) if looked.tailscale_off => format!("{TAILSCALE_OFF}:{side}"),
+            _ => wait,
+        });
         let waiting_for = if owed || standing.unsettled > 0 {
-            looked.held.map(str::to_owned).or(last_wait)
+            match (looked.held, last_wait) {
+                // The run that waited says which side; keep that.
+                (Some(held), Some(wait)) if said(Some(&wait), held) => Some(wait),
+                (Some(held), _) => Some(held.to_owned()),
+                (None, wait) => wait,
+            }
         } else {
             None
         };
@@ -881,7 +925,7 @@ impl Shared {
                 continue;
             }
             if let Some(held) = looked.held
-                && looked.standing.last_wait.as_deref() == Some(held)
+                && said(looked.standing.last_wait.as_deref(), held)
             {
                 // The history already says so; saying it again at every
                 // wake would bury what happened under what did not.
@@ -1225,7 +1269,7 @@ impl Shared {
         if self.awaits_approval(SyncId(sync_id))
             || looked
                 .held
-                .is_some_and(|held| looked.standing.last_wait.as_deref() == Some(held))
+                .is_some_and(|held| said(looked.standing.last_wait.as_deref(), held))
         {
             return;
         }

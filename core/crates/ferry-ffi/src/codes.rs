@@ -60,6 +60,11 @@ const fn row(code: &'static str, family: Family, words: &'static str) -> Code {
 /// `pinned_certificate`.
 pub const TLS_UNTRUSTED: &str = "store.tls.untrusted";
 
+/// A host reached only over Tailscale, with Tailscale reported off
+/// (SPEC §8.8). The app shows "Tailscale is off" and a button that opens
+/// Tailscale.
+pub(crate) const TAILSCALE_OFF: &str = "store.unreachable.tailscale_off";
+
 /// Every code an item, a transfer or a store error can carry.
 pub(crate) const CODES: &[Code] = &[
     // The kinds.
@@ -144,6 +149,7 @@ pub(crate) const CODES: &[Code] = &[
         Family::Reason,
         "The server's certificate is not trusted.",
     ),
+    row("tailscale_off", Family::Reason, "Tailscale is off."),
     row("too_large", Family::Reason, "It is too large for this."),
     row(
         "names_not_kept",
@@ -383,7 +389,8 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 21] = [
+    const REASONS: [Reason; 22] = [
+        Reason::TailscaleOff,
         Reason::NotAFolder,
         Reason::IsAFolder,
         Reason::FolderNotEmpty,
