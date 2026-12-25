@@ -5,6 +5,7 @@
 //! It is a cheap handle; clones share one engine.
 
 mod apply;
+mod feed;
 mod ops;
 mod prepare;
 
@@ -97,6 +98,15 @@ pub struct EngineConfig {
     pub temp_max_age_ms: i64,
     /// How many runs may be active at once (SPEC §6.12): two.
     pub max_runs: usize,
+    /// Whether a side whose store has a change feed is scanned from it
+    /// (SPEC §6.23).
+    pub change_feed: bool,
+    /// How old a kept listing may be before the side is listed in full
+    /// again: a week.
+    pub feed_full_every_ms: i64,
+    /// How many times a kept listing may be brought up to date by the
+    /// feed before the side is listed in full again: fifty.
+    pub feed_full_every_scans: u32,
 }
 
 impl Default for EngineConfig {
@@ -113,6 +123,9 @@ impl Default for EngineConfig {
             max_passes: 3,
             temp_max_age_ms: 24 * 60 * 60 * 1000,
             max_runs: 2,
+            change_feed: true,
+            feed_full_every_ms: 7 * 24 * 60 * 60 * 1000,
+            feed_full_every_scans: 50,
         }
     }
 }
@@ -1274,6 +1287,12 @@ impl Engine {
                 date.clone(),
             );
             let applied: Applied = applier.apply(plan, &ids).await;
+            if applied.replan || applied.failed > 0 {
+                // Something was not as the listing said. Whatever is
+                // kept of either side is not to be trusted (SPEC §6.23).
+                self.distrust(ctx.hub_location);
+                self.distrust(&prepared.target_location);
+            }
             report.done += applied.done;
             report.failed += applied.failed;
             report.skipped += applied.skipped;
