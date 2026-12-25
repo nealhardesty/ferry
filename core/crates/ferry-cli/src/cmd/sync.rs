@@ -1483,14 +1483,14 @@ mod tests {
         );
         assert_eq!(exit_of(Some(RunResult::Waiting)), EXIT_SYNC_WAITING);
 
-        // A locked vault has words too; a condition has its code alone.
+        // A locked vault has words too, and so has a condition.
         assert_eq!(
             waiting_lines("waiting for", "locked:hub"),
             "  waiting for: locked:hub\n    It is locked.\n"
         );
         assert_eq!(
             waiting_lines("cannot be planned now", "not_on_wifi"),
-            "  cannot be planned now: not_on_wifi\n"
+            "  cannot be planned now: not_on_wifi\n    Waiting for Wi-Fi.\n"
         );
     }
 }
