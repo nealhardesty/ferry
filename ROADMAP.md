@@ -256,6 +256,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-24** | Does Ferry's iCloud folder behave on a signed-in account: placeholders (stand-in files or dataless ones), Download Now, Remove Download, a coordinated read waiting for a download, both change watchers firing, kept-back versions, and a sync whose side is in it? Nothing in the core or the app has met a real account | iCloud Drive as a location (SPEC §8) | 2 | |
 | **V-25** | Does the local-network prompt appear once, with Ferry's words, when Add Connection looks for servers, and does discovery work after Allow? | Servers offered first in Add Connection | 2 | |
 | **V-26** | Why could simulator processes not open files on the external disk from 2026-12-23, so that the test runner hung until the package frameworks were moved to the internal disk? | `make ios-test` on a checkout kept on an external disk (SPEC §27) | 2 | |
+| **V-27** | Why did the app stop answering once, on 2026-12-24, after a text file inside a vault was opened at the end of a full simulator run (`testAVaultIsASyncTarget`)? It did not recur in two further full runs nor in 16 repetitions of the vault flows; no sample of the process was taken | Opening a file through a vault after a sync (SPEC §10) | 2 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
