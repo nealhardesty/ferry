@@ -12,9 +12,12 @@ The app lock is off until you switch it on in Settings. With it on, Ferry asks f
 
 ### A PIN of Ferry's own
 
-> **Note:** Arrives in a later build. This part describes how it will work.
+In Settings, Security, **Use a PIN for Ferry** replaces the passcode fallback with a PIN of 6 to 12 digits, so that someone who knows the phone's passcode still cannot open Ferry. Face ID or Touch ID still open it when they recognise you.
 
-A setting replaces the passcode fallback with a PIN of six digits or more, so that someone who knows the phone's passcode still cannot open Ferry. After five wrong tries Ferry waits a minute, and the wait doubles with each further try, up to an hour.
+- After five wrong tries Ferry waits a minute, and the wait doubles with each further try, up to an hour. Closing Ferry or restarting the phone does not shorten the wait.
+- Only the PIN changes the lock: switching it off, choosing a new PIN, or going back to the device passcode all ask for the PIN first. Face ID alone does not.
+- If the faces or fingerprints enrolled on the phone change, Ferry asks for the PIN once before it trusts them again.
+- The PIN is never stored. Ferry keeps a slow one-way hash of it in the Keychain, on this device only.
 
 There is no reset. A forgotten PIN means deleting and reinstalling Ferry, which removes its own storage and saved sign-ins and leaves your picked folders and remote stores untouched. The setup screen says so before the PIN is set.
 
@@ -25,6 +28,7 @@ There is no reset. A forgotten PIN means deleting and reinstalling Ferry, which 
 | Server passwords, keys and tokens | iOS Keychain, this device only | After the first unlock following a restart |
 | A vault's password, if you choose to keep it | iOS Keychain, behind Face ID or Touch ID | Only with you present |
 | A vault's keys | Memory only | While the vault is unlocked |
+| The hash of Ferry's PIN, if you set one | iOS Keychain, this device only | While the phone is unlocked |
 
 Secrets are never written to Ferry's database, its log or its caches, and they are not synced by iCloud Keychain or restored to another phone.
 
