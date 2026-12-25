@@ -132,6 +132,7 @@ mod error;
 mod exclusions;
 mod locations;
 mod migrate;
+mod notices;
 mod repos;
 mod retention;
 mod runs;
@@ -163,6 +164,7 @@ pub use locations::{
     Location, LocationKind, LocationMarker, LocationSpec, LocationUse, MarkerKind, Vault, VaultSpec,
 };
 pub use migrate::{OpenReport, SCHEMA_VERSION};
+pub use notices::{NewNotice, Notice, NoticeKind};
 pub use repos::{AutoSync, Repo, RepoSpec, RepoState};
 pub use retention::{PruneReport, RetentionPolicy};
 pub use runs::{
@@ -179,6 +181,6 @@ pub use transfers::{ClashPolicy, NewTransfer, Transfer, TransferKind, TransferSt
 pub use trash::{NewTrashEntry, TrashEntry, TrashSummary};
 pub use types::{
     AccountId, ConflictId, ConnectionId, ContentHash, DAY_MS, EntryKind, ExclusionId, LocationId,
-    Page, PageRequest, PairId, RepoId, RunId, RunItemId, ShareId, Side, SideState, SyncId,
-    TransferId, TrashId, UnixMillis, VaultId,
+    NoticeId, Page, PageRequest, PairId, RepoId, RunId, RunItemId, ShareId, Side, SideState,
+    SyncId, TransferId, TrashId, UnixMillis, VaultId,
 };

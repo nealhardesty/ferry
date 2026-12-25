@@ -27,6 +27,9 @@ pub struct RetentionPolicy {
     pub server_log_rows: u32,
     /// A finished job stays in the Transfers sheet this many days: 7.
     pub finished_transfer_days: u32,
+    /// A notice the app took is remembered this many days, so that the
+    /// same thing is not said twice: 30.
+    pub taken_notice_days: u32,
 }
 
 impl Default for RetentionPolicy {
@@ -38,6 +41,7 @@ impl Default for RetentionPolicy {
             listing_cache_days: 30,
             server_log_rows: SERVER_LOG_CAP,
             finished_transfer_days: 7,
+            taken_notice_days: 30,
         }
     }
 }
@@ -61,6 +65,8 @@ pub struct PruneReport {
     pub recents: u64,
     /// Finished transfers removed.
     pub transfers: u64,
+    /// Notices the app took long ago, removed.
+    pub notices: u64,
 }
 
 impl PruneReport {
@@ -134,6 +140,7 @@ impl Db {
             report.recents = crate::browse::enforce_recents_settings(tx)?;
             report.transfers =
                 crate::transfers::clear_finished(tx, Some(days(policy.finished_transfer_days)))?;
+            report.notices = crate::notices::prune(tx, days(policy.taken_notice_days))?;
             Ok(report)
         })
     }

@@ -143,6 +143,10 @@ id_type!(
     TrashId
 );
 id_type!(
+    /// A row of `notice`.
+    NoticeId
+);
+id_type!(
     /// An exclusion.
     ExclusionId
 );
