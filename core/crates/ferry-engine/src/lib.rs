@@ -26,6 +26,7 @@ pub mod event;
 pub mod filter;
 pub mod names;
 pub mod plan;
+pub mod schedule;
 pub mod trigger;
 
 pub use engine::{

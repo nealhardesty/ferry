@@ -642,6 +642,118 @@ async fn spec_6_6_a_run_can_be_cancelled_and_resumed() {
     assert_eq!(user_files(&w.hub), user_files(w.target()));
 }
 
+/// SPEC §15.1: the system's deadline is not a person's cancellation. The
+/// run it cuts off is waiting, loses nothing, and is finished by the next.
+#[tokio::test(start_paused = true)]
+async fn spec_15_1_a_run_the_deadline_cuts_off_is_waiting_and_the_next_finishes_it() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    w.first_run().await;
+    for i in 0..20 {
+        put(&w.hub, &format!("n{i:02}.txt"), &"x".repeat(200_000));
+    }
+    w.target().set_latency(std::time::Duration::from_millis(5));
+    let cancel = CancelToken::new();
+    let out_of_time = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut events = w.engine.subscribe();
+    let engine = w.engine.clone();
+    let sync = w.sync;
+    let options = RunOptions::new(ferry_db::RunTrigger::Scheduled)
+        .with_cancel(cancel.clone())
+        .with_out_of_time(out_of_time.clone());
+    let task = tokio::spawn(async move { engine.run(sync, options).await });
+    let mut finished = 0;
+    while let Ok(event) = events.recv().await {
+        if matches!(event, Event::ItemFinished { .. }) {
+            finished += 1;
+            if finished == 3 {
+                out_of_time.store(true, std::sync::atomic::Ordering::Relaxed);
+                cancel.cancel();
+                break;
+            }
+        }
+    }
+    let report = task.await.unwrap().unwrap();
+    assert_eq!(report.run.result, Some(RunResult::Waiting), "{report:?}");
+    assert_eq!(report.run.detail.as_deref(), Some("out_of_time"));
+    assert_eq!(report.run.error_code, None, "nothing failed");
+    assert_eq!(report.pairs[0].detail.as_deref(), Some("out_of_time"));
+    let there = user_files(w.target()).len();
+    assert!((3..21).contains(&there), "{there}");
+    assert!(
+        !w.target()
+            .files()
+            .keys()
+            .any(|path| path.contains(".ferry-tmp-")),
+        "a cut-off run leaves no temporary file"
+    );
+    // What it did is recorded, and the sync still owes the run.
+    assert!(report.run.counts.files_to_target >= 3);
+    let attempt = ferry_engine::schedule::Attempt::from(&report.run);
+    assert!(!attempt.settles());
+    w.target().set_latency(std::time::Duration::ZERO);
+    let report = w.run().await;
+    assert!(done(&report), "{report:?}");
+    assert_eq!(user_files(&w.hub), user_files(w.target()));
+}
+
+/// SPEC §16.3: a condition known before the run starts is the one named,
+/// and no store is asked for while every target is held by one.
+#[tokio::test]
+async fn spec_16_3_a_condition_known_beforehand_is_named_before_any_store_is_opened() {
+    use ferry_engine::trigger::{Environment, Happening};
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    w.first_run().await;
+    let mut spec = ferry_db::SyncSpec::new("Test", w.hub_location, SyncMode::TwoWay);
+    spec.conditions = Some(serde_json::json!({ "wifi_only": false, "charging": true }));
+    spec.triggers = serde_json::json!([{ "scheduled": { "every": { "minutes": 60 } } }]);
+    w.db.update_sync(w.sync, &spec, 1).unwrap();
+    let now = 1_800_000_000_000;
+    w.set_clock(now);
+
+    // On battery, with a hub that would not answer if it were asked.
+    let on_battery = Environment {
+        charging: Some(false),
+        ..Environment::default()
+    };
+    w.stores.set_down(w.hub_location, true);
+    assert_eq!(
+        w.engine.held_by(w.sync, &on_battery).unwrap(),
+        Some(ferry_engine::trigger::Unmet::NotCharging)
+    );
+    let options = RunOptions::new(ferry_db::RunTrigger::Scheduled).with_environment(on_battery);
+    let report = w.engine.run(w.sync, options).await.unwrap();
+    assert_eq!(report.run.result, Some(RunResult::Waiting), "{report:?}");
+    assert_eq!(report.run.detail.as_deref(), Some("not_charging"));
+    w.stores.set_down(w.hub_location, false);
+
+    // The run that waited settled nothing: the firing is still owed, at
+    // once, since power can be seen beforehand.
+    w.set_clock(now + 60_000);
+    let standing = w.engine.standing(w.sync, Happening::Tick, None, 0).unwrap();
+    assert_eq!(standing.due, Some(ferry_db::RunTrigger::Scheduled));
+    assert_eq!(standing.last_wait.as_deref(), Some("not_charging"));
+    assert_eq!(standing.unsettled, 1);
+    assert_eq!(
+        w.engine.due(Happening::Tick, 0).unwrap(),
+        [(w.sync, ferry_db::RunTrigger::Scheduled)]
+    );
+
+    // On power it runs, and then the schedule moves on.
+    let on_power = Environment {
+        charging: Some(true),
+        ..Environment::default()
+    };
+    assert_eq!(w.engine.held_by(w.sync, &on_power).unwrap(), None);
+    let options = RunOptions::new(ferry_db::RunTrigger::Scheduled).with_environment(on_power);
+    let report = w.engine.run(w.sync, options).await.unwrap();
+    assert!(done(&report), "{report:?}");
+    let standing = w.engine.standing(w.sync, Happening::Tick, None, 0).unwrap();
+    assert_eq!(standing.due, None);
+    assert_eq!(standing.next_fire, Some(report.run.started_at + 3_600_000));
+}
+
 /// What the user does to a sync between runs deletes on the strength of
 /// a listing too. Through a vault that skips what it cannot read each of
 /// them is refused, with the code a waiting pair has, whichever side the

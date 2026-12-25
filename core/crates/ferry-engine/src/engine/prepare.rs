@@ -15,7 +15,7 @@ use ferry_store::{
 use super::apply::{
     delete_from_trash, hash_equals, hash_file, move_file, partial_leftovers, resume_move,
 };
-use super::{Engine, PairReport, RunCtx, unopened};
+use super::{Engine, PairReport, RunCtx, pair_unmet, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::filter::{Filter, IGNORE_FILE, MARKER_FILE, is_temp_name};
@@ -23,7 +23,6 @@ use crate::names::{date_stamp, split_parent, trash_path};
 use crate::plan::{
     Compare, Excluded, Limits, PairInput, Plan, SideInput, key_of, pair_case_sensitive, plan_pair,
 };
-use crate::trigger::unmet;
 
 /// One side's listing.
 #[derive(Debug)]
@@ -195,11 +194,12 @@ impl Engine {
         let target_location = db.location(pair.target_location_id)?;
 
         // SPEC §5.4: conditions are checked for each target separately.
-        let needs_network = [ctx.hub_location, &target_location]
-            .iter()
-            .any(|l| matches!(l.kind, LocationKind::Remote));
-        if let Some(first) = unmet(&ctx.conditions, &ctx.options.environment, needs_network).first()
-        {
+        if let Some(first) = pair_unmet(
+            &ctx.conditions,
+            &ctx.options.environment,
+            ctx.hub_location,
+            &target_location,
+        ) {
             return Err(PairSetup::Ended(Box::new(PairReport::ended(
                 pair.id,
                 RunResult::Waiting,

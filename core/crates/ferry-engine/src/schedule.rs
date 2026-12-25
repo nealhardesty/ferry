@@ -1,0 +1,506 @@
+//! Where a sync stands against its triggers: what is owed, since when,
+//! whether it is overdue, and when to try again (SPEC §5.3, §15.1,
+//! §16.3).
+//!
+//! [`crate::trigger`] says when a schedule fires. This module says what
+//! that means for one sync at one moment, given how its last runs ended.
+//! It is pure: the database is read by [`crate::Engine::standing`], the
+//! clock is an argument, and the platform decides when to ask.
+//!
+//! # The rules
+//!
+//! * **A run settles a firing or it does not.** A run that ended *done*,
+//!   *done with issues*, *stopped by a guard* or *failed* settles the
+//!   schedule: the next run is the schedule's next firing. A run that
+//!   ended *waiting* (a condition was unmet, a server did not answer, the
+//!   system's time ran out), one that is still open, and one the process
+//!   died under (`interrupted`) settle nothing: the run is still owed.
+//! * **What is owed is tried again, with patience.** After a run that
+//!   settled nothing the next attempt waits [`retry_delay`]: not at all
+//!   when the reason can be seen beforehand or the time simply ran out,
+//!   five minutes doubling to an hour when a side did not answer.
+//! * **Overdue** is a scheduled run still owed [`overdue_margin`] after
+//!   its time: a quarter of the schedule's period, at least an hour and
+//!   at most six. A nightly run missed at 02:00 is overdue at 08:00.
+
+use ferry_db::{Run, RunResult, RunTrigger};
+
+use crate::trigger::{Happening, Moment, Schedule, Trigger, Triggers, next_fire};
+
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
+
+/// The detail of a run that the system's deadline cut off (SPEC §16.3).
+pub const OUT_OF_TIME: &str = "out_of_time";
+
+/// How one earlier run of a sync went: what [`standing`] needs of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    /// When it started, in Unix milliseconds.
+    pub started: i64,
+    /// When it ended. `None` while it is open.
+    pub ended: Option<i64>,
+    /// What started it.
+    pub trigger: RunTrigger,
+    /// How it ended. `None` while it is open.
+    pub result: Option<RunResult>,
+    /// The unmet condition or the guard, as a code.
+    pub detail: Option<String>,
+    /// The error code, when it failed.
+    pub code: Option<String>,
+}
+
+impl From<&Run> for Attempt {
+    fn from(run: &Run) -> Self {
+        Self {
+            started: run.started_at,
+            ended: run.ended_at,
+            trigger: run.trigger,
+            result: run.result,
+            detail: run.detail.clone(),
+            code: run.error_code.clone(),
+        }
+    }
+}
+
+impl Attempt {
+    /// Whether this run settles what its trigger asked for, so that the
+    /// schedule moves on to its next firing.
+    #[must_use]
+    pub fn settles(&self) -> bool {
+        match self.result {
+            None | Some(RunResult::Waiting) => false,
+            Some(RunResult::Failed) => self.code.as_deref() != Some(ferry_db::INTERRUPTED),
+            Some(RunResult::Done | RunResult::DoneWithIssues | RunResult::StoppedByGuard) => true,
+        }
+    }
+
+    /// The first part of the detail: `unreachable` of `unreachable:hub`.
+    fn reason(&self) -> &str {
+        let detail = self
+            .detail
+            .as_deref()
+            .or(self.code.as_deref())
+            .unwrap_or("");
+        detail.split(':').next().unwrap_or(detail)
+    }
+}
+
+/// How long to leave a sync alone after a run that settled nothing, by
+/// the reason it gave and how many such runs there have been in a row.
+///
+/// A condition that can be seen beforehand needs no delay: the run is
+/// not started while it is unmet, and should start the moment it is met.
+/// Nor does a run the system cut off. A side that does not answer is
+/// asked again after 5, 10, 20, 40 and then every 60 minutes; a locked
+/// vault after 15 minutes, since only a person can change that; a run
+/// the process died under after 5, so that a crash cannot loop.
+#[must_use]
+pub fn retry_delay(reason: &str, in_a_row: u32) -> i64 {
+    match reason {
+        "offline" | "not_on_wifi" | "wrong_wifi" | "not_charging" | "no_tailscale"
+        | "low_power" | OUT_OF_TIME => 0,
+        "locked" => 15 * MINUTE,
+        "interrupted" => 5 * MINUTE,
+        _ => {
+            let doublings = in_a_row.saturating_sub(1).min(4);
+            ((5 * MINUTE) << doublings).min(HOUR)
+        }
+    }
+}
+
+/// How long after its time a scheduled run may still be owed before the
+/// sync is overdue: a quarter of the gap to the schedule's next firing,
+/// at least an hour and at most six.
+#[must_use]
+pub fn overdue_margin(schedule: &Schedule, fired: i64, utc_offset_minutes: i32) -> i64 {
+    let period =
+        next_fire(schedule, fired, utc_offset_minutes).map_or(24 * HOUR, |next| next - fired);
+    (period / 4).clamp(HOUR, 6 * HOUR)
+}
+
+/// Where one sync stands at one moment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Standing {
+    /// The trigger that says the sync should start now, when one does
+    /// and the time to try again has come. Conditions are not looked at
+    /// here: the caller holds the run back when one is unmet.
+    pub due: Option<RunTrigger>,
+    /// The trigger that is owed, whether or not it is time to try.
+    pub owed: Option<RunTrigger>,
+    /// Since when a run has been owed: the scheduled time that passed,
+    /// or the moment a change had settled. `None` when nothing is owed.
+    pub owed_since: Option<i64>,
+    /// When the sync becomes overdue, or became so, if no run settles
+    /// its schedule first: the owed firing plus the margin, or when no
+    /// run is owed yet, the next firing plus the margin. What a platform
+    /// sets a notification for in advance, since it may be given no time
+    /// to say so when the moment comes (SPEC §15.1). `None` without a
+    /// schedule.
+    pub overdue_at: Option<i64>,
+    /// Not before this: the wait after a run that settled nothing.
+    pub retry_at: Option<i64>,
+    /// The schedule's next firing after now. `None` without a schedule.
+    pub next_fire: Option<i64>,
+    /// How many runs in a row settled nothing.
+    pub unsettled: u32,
+    /// Why the newest of them did not, as the run's detail.
+    pub last_wait: Option<String>,
+}
+
+impl Standing {
+    /// Whether the owed scheduled run is overdue at `now`.
+    #[must_use]
+    pub fn is_overdue(&self, now: i64) -> bool {
+        self.owed == Some(RunTrigger::Scheduled) && self.overdue_at.is_some_and(|at| at <= now)
+    }
+
+    /// When the core next wants to look at this sync: now when a run is
+    /// due, the retry time when one is owed, otherwise the schedule's
+    /// next firing.
+    #[must_use]
+    pub fn next_look(&self, now: i64) -> Option<i64> {
+        if self.due.is_some() {
+            return Some(now);
+        }
+        match (self.owed.is_some(), self.retry_at, self.next_fire) {
+            (true, Some(retry), _) => Some(retry.max(now)),
+            (_, _, next) => next,
+        }
+    }
+}
+
+/// Where a sync stands. `history` is its runs, newest first; a handful
+/// is enough, since only the unbroken row of unsettled runs at the front
+/// and the newest settled run are read.
+///
+/// `changed_at` is when a file in one of the sync's folders last changed
+/// by something other than the sync itself, when that is known.
+#[must_use]
+pub fn standing(
+    triggers: &Triggers,
+    history: &[Attempt],
+    happening: Happening,
+    changed_at: Option<i64>,
+    now: i64,
+    utc_offset_minutes: i32,
+) -> Standing {
+    let unsettled = history.iter().take_while(|run| !run.settles()).count();
+    let settled = history.iter().find(|run| run.settles());
+    let moment = Moment {
+        now,
+        utc_offset_minutes,
+        last_run: settled.map(|run| run.started),
+    };
+    let mut out = Standing {
+        unsettled: u32::try_from(unsettled).unwrap_or(u32::MAX),
+        ..Standing::default()
+    };
+    if let Some(newest) = history.first().filter(|run| !run.settles()) {
+        out.last_wait = newest
+            .detail
+            .clone()
+            .or_else(|| newest.code.clone())
+            .or_else(|| newest.result.is_none().then(|| "running".to_owned()));
+        // An open run is either under way or about to be closed as
+        // interrupted; either way it is not for this function to rush.
+        let from = newest.ended.unwrap_or(newest.started);
+        let reason = if newest.result.is_none() {
+            "interrupted"
+        } else {
+            newest.reason()
+        };
+        let delay = retry_delay(reason, out.unsettled);
+        if delay > 0 {
+            out.retry_at = Some(from.saturating_add(delay));
+        }
+    }
+
+    // The schedules: the earliest firing that is owed, and the next one.
+    let mut next_overdue: Option<i64> = None;
+    for trigger in &triggers.0 {
+        let Trigger::Scheduled(schedule) = trigger else {
+            continue;
+        };
+        let (owed, next) = owed_and_next(schedule, moment);
+        if let Some(fired) = owed
+            && out.owed_since.is_none_or(|since| fired < since)
+        {
+            out.owed_since = Some(fired);
+            out.owed = Some(RunTrigger::Scheduled);
+            out.overdue_at = Some(fired + overdue_margin(schedule, fired, utc_offset_minutes));
+        }
+        if let Some(next) = next {
+            if out.next_fire.is_none_or(|at| next < at) {
+                out.next_fire = Some(next);
+            }
+            let late = next + overdue_margin(schedule, next, utc_offset_minutes);
+            if next_overdue.is_none_or(|at| late < at) {
+                next_overdue = Some(late);
+            }
+        }
+    }
+    if out.owed.is_none() {
+        out.overdue_at = next_overdue;
+    }
+
+    // A change that has settled and that no settled run has seen.
+    let change = match happening {
+        Happening::Changed { at } => Some(changed_at.map_or(at, |known| known.max(at))),
+        _ => changed_at,
+    };
+    if out.owed.is_none()
+        && let Some(at) = change
+    {
+        for trigger in &triggers.0 {
+            let Trigger::OnChange { delay_secs } = trigger else {
+                continue;
+            };
+            let quiet = at.saturating_add(i64::from(*delay_secs) * 1000);
+            let seen = moment.last_run.is_some_and(|last| last >= at);
+            if !seen {
+                if quiet <= now {
+                    out.owed = Some(RunTrigger::OnChange);
+                    out.owed_since = Some(quiet);
+                } else if out.next_fire.is_none_or(|next| quiet < next) {
+                    out.next_fire = Some(quiet);
+                }
+            }
+        }
+    }
+
+    let may_try = out.retry_at.is_none_or(|at| at <= now);
+    if may_try {
+        out.due = out.owed;
+    }
+    // Opening the app asks at once, whatever went before.
+    if happening == Happening::AppOpened && triggers.0.contains(&Trigger::OnOpen) {
+        out.due = Some(RunTrigger::OnOpen);
+        if out.owed.is_none() {
+            out.owed = Some(RunTrigger::OnOpen);
+            out.owed_since = Some(now);
+        }
+    }
+    out
+}
+
+/// For one schedule: the firing that is owed, if one is, and the first
+/// firing after now.
+fn owed_and_next(schedule: &Schedule, moment: Moment) -> (Option<i64>, Option<i64>) {
+    let offset = moment.utc_offset_minutes;
+    let first = match (schedule, moment.last_run) {
+        // Never run: an interval is owed at once (SPEC §5.3).
+        (Schedule::Every { .. }, None) => Some(moment.now),
+        // Never run: a time of day that passed within the hour is still
+        // owed; an older one was never this sync's to keep.
+        (_, None) => next_fire(schedule, moment.now - 24 * HOUR, offset)
+            .filter(|at| *at <= moment.now && moment.now - at < HOUR),
+        (_, Some(last)) => next_fire(schedule, last, offset),
+    };
+    let owed = first.filter(|at| *at <= moment.now);
+    let next = match (schedule, owed) {
+        // An interval counts from the last run, so its next firing is
+        // not known until the owed run has started.
+        (Schedule::Every { .. }, Some(_)) => None,
+        (Schedule::Every { .. }, None) => first,
+        _ => next_fire(schedule, moment.now, offset),
+    };
+    (owed, next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T0: i64 = 1_800_000_000_000; // 2027-01-15 08:00:00 UTC
+
+    fn every(minutes: u32) -> Triggers {
+        Triggers(vec![Trigger::Scheduled(Schedule::Every { minutes })])
+    }
+
+    fn nightly() -> Triggers {
+        Triggers(vec![Trigger::Scheduled(Schedule::Daily {
+            hour: 2,
+            minute: 0,
+        })])
+    }
+
+    fn ran(started: i64, result: RunResult, detail: Option<&str>) -> Attempt {
+        Attempt {
+            started,
+            ended: Some(started + 1000),
+            trigger: RunTrigger::Scheduled,
+            result: Some(result),
+            detail: detail.map(str::to_owned),
+            code: (result == RunResult::Failed).then(|| detail.unwrap_or("x").to_owned()),
+        }
+    }
+
+    fn at(triggers: &Triggers, history: &[Attempt], now: i64) -> Standing {
+        standing(triggers, history, Happening::Tick, None, now, 0)
+    }
+
+    #[test]
+    fn an_interval_never_run_is_due_at_once_and_then_counts_from_the_last_settled_run() {
+        let hourly = every(60);
+        let first = at(&hourly, &[], T0);
+        assert_eq!(first.due, Some(RunTrigger::Scheduled));
+        assert_eq!(first.owed_since, Some(T0));
+
+        let done = [ran(T0, RunResult::Done, None)];
+        let soon = at(&hourly, &done, T0 + 30 * MINUTE);
+        assert_eq!(soon.due, None);
+        assert_eq!(soon.owed_since, None);
+        assert_eq!(soon.next_fire, Some(T0 + HOUR));
+        assert_eq!(soon.next_look(T0 + 30 * MINUTE), Some(T0 + HOUR));
+
+        let later = at(&hourly, &done, T0 + HOUR);
+        assert_eq!(later.due, Some(RunTrigger::Scheduled));
+        assert_eq!(later.owed_since, Some(T0 + HOUR));
+    }
+
+    #[test]
+    fn a_run_that_waited_leaves_the_firing_owed() {
+        let hourly = every(60);
+        let history = [
+            ran(T0 + HOUR, RunResult::Waiting, Some("not_on_wifi")),
+            ran(T0, RunResult::Done, None),
+        ];
+        let now = T0 + HOUR + 10 * MINUTE;
+        let s = at(&hourly, &history, now);
+        assert_eq!(s.owed_since, Some(T0 + HOUR), "still the same firing");
+        assert_eq!(
+            s.due,
+            Some(RunTrigger::Scheduled),
+            "no delay for a condition"
+        );
+        assert_eq!(s.unsettled, 1);
+        assert_eq!(s.last_wait.as_deref(), Some("not_on_wifi"));
+    }
+
+    #[test]
+    fn a_server_that_does_not_answer_is_asked_again_with_growing_patience() {
+        let hourly = every(60);
+        let mut history = vec![ran(T0, RunResult::Done, None)];
+        let mut now = T0 + HOUR;
+        let mut waits = Vec::new();
+        for _ in 0..6 {
+            history.insert(0, ran(now, RunResult::Waiting, Some("unreachable:target")));
+            let s = at(&hourly, &history, now + 2000);
+            assert_eq!(s.due, None, "not at once");
+            assert_eq!(s.owed, Some(RunTrigger::Scheduled));
+            let retry = s.retry_at.unwrap();
+            waits.push((retry - now - 1000) / MINUTE);
+            assert_eq!(s.next_look(now + 2000), Some(retry));
+            now = retry;
+            assert_eq!(at(&hourly, &history, now).due, Some(RunTrigger::Scheduled));
+        }
+        assert_eq!(waits, [5, 10, 20, 40, 60, 60]);
+    }
+
+    #[test]
+    fn a_cut_off_run_is_due_again_at_once_and_an_interrupted_one_after_a_pause() {
+        let hourly = every(60);
+        let cut = [ran(T0, RunResult::Waiting, Some(OUT_OF_TIME))];
+        assert_eq!(
+            at(&hourly, &cut, T0 + 2000).due,
+            Some(RunTrigger::Scheduled)
+        );
+
+        let mut died = ran(T0, RunResult::Failed, Some("interrupted"));
+        died.code = Some("interrupted".into());
+        let s = at(&hourly, &[died.clone()], T0 + 2000);
+        assert_eq!(s.due, None);
+        assert_eq!(s.retry_at, Some(T0 + 1000 + 5 * MINUTE));
+
+        // A run that failed for a reason of its own settles the firing.
+        let failed = [ran(T0, RunResult::Failed, Some("auth"))];
+        assert_eq!(at(&hourly, &failed, T0 + 2000).owed, None);
+    }
+
+    #[test]
+    fn a_nightly_run_is_overdue_six_hours_after_its_time() {
+        let two = T0 - 6 * HOUR + 24 * HOUR; // 02:00 the next day
+        let history = [ran(T0, RunResult::Done, None)];
+        let before = at(&nightly(), &history, two - MINUTE);
+        assert_eq!(before.owed, None);
+        assert_eq!(before.next_fire, Some(two));
+        assert_eq!(before.overdue_at, Some(two + 6 * HOUR), "known in advance");
+        assert!(!before.is_overdue(two + 7 * HOUR), "nothing is owed yet");
+
+        let owed = at(&nightly(), &history, two + HOUR);
+        assert_eq!(owed.owed_since, Some(two));
+        assert_eq!(owed.overdue_at, Some(two + 6 * HOUR));
+        assert!(!owed.is_overdue(two + HOUR));
+        assert!(owed.is_overdue(two + 6 * HOUR));
+        assert_eq!(owed.next_fire, Some(two + 24 * HOUR));
+    }
+
+    #[test]
+    fn the_margin_is_a_quarter_of_the_period_between_one_hour_and_six() {
+        let m = |minutes| overdue_margin(&Schedule::Every { minutes }, T0, 0) / MINUTE;
+        assert_eq!(m(15), 60);
+        assert_eq!(m(60), 60);
+        assert_eq!(m(8 * 60), 120);
+        assert_eq!(m(24 * 60), 360);
+        let weekly = Schedule::Cron {
+            expr: "0 3 * * 1".into(),
+        };
+        assert_eq!(overdue_margin(&weekly, T0, 0), 6 * HOUR);
+    }
+
+    #[test]
+    fn a_nightly_sync_never_run_owes_only_a_time_within_the_hour() {
+        let two = T0 - 6 * HOUR;
+        assert_eq!(
+            at(&nightly(), &[], T0).owed,
+            None,
+            "six hours ago is not owed"
+        );
+        let just = at(&nightly(), &[], two + 10 * MINUTE);
+        assert_eq!(just.due, Some(RunTrigger::Scheduled));
+        assert_eq!(just.owed_since, Some(two));
+    }
+
+    #[test]
+    fn a_change_is_owed_once_it_is_quiet_and_until_a_settled_run_has_seen_it() {
+        let on_change = Triggers(vec![Trigger::OnChange { delay_secs: 5 }]);
+        let changed = Some(T0);
+        let early = standing(&on_change, &[], Happening::Tick, changed, T0 + 1000, 0);
+        assert_eq!(early.due, None);
+        assert_eq!(early.next_fire, Some(T0 + 5000));
+        let quiet = standing(&on_change, &[], Happening::Tick, changed, T0 + 5000, 0);
+        assert_eq!(quiet.due, Some(RunTrigger::OnChange));
+        assert_eq!(quiet.overdue_at, None, "only a schedule can be overdue");
+
+        let seen = [ran(T0 + 6000, RunResult::Done, None)];
+        let after = standing(&on_change, &seen, Happening::Tick, changed, T0 + 9000, 0);
+        assert_eq!(after.owed, None);
+        let waited = [ran(T0 + 6000, RunResult::Waiting, Some("not_on_wifi"))];
+        let still = standing(&on_change, &waited, Happening::Tick, changed, T0 + 9000, 0);
+        assert_eq!(still.due, Some(RunTrigger::OnChange));
+    }
+
+    #[test]
+    fn opening_the_app_asks_at_once_whatever_went_before() {
+        let triggers = Triggers(vec![Trigger::OnOpen, Trigger::Manual]);
+        let history = [ran(T0, RunResult::Waiting, Some("unreachable:hub"))];
+        let tick = standing(&triggers, &history, Happening::Tick, None, T0 + 2000, 0);
+        assert_eq!(tick.due, None);
+        let open = standing(
+            &triggers,
+            &history,
+            Happening::AppOpened,
+            None,
+            T0 + 2000,
+            0,
+        );
+        assert_eq!(open.due, Some(RunTrigger::OnOpen));
+        // Manual and automation alone are never due.
+        let manual = Triggers(vec![Trigger::Manual, Trigger::Automation]);
+        assert_eq!(
+            standing(&manual, &[], Happening::AppOpened, None, T0, 0),
+            Standing::default()
+        );
+    }
+}
