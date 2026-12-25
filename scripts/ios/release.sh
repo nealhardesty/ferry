@@ -11,7 +11,10 @@
 # Signing is Xcode's automatic signing (-allowProvisioningUpdates): Xcode
 # registers the App ID's capabilities, signs the export with a distribution
 # certificate that Apple holds ("cloud signing") and creates the provisioning
-# profile. There is no certificate or profile to keep as a secret. What
+# profile. There is no certificate or profile to keep as a secret. The same
+# holds for each target in the archive: the app and its share extension
+# (com.roadwaffle.ferry.share) each get an App ID and a profile, made on the
+# first signed archive, which is why the key needs the Admin role. What
 # authorises it is IOS_SIGNING:
 #
 #   key       an App Store Connect API key with the Admin role. What CI
