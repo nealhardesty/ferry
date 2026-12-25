@@ -1252,6 +1252,18 @@ Secrets are never stored in the database: a `secret_ref` column holds the name o
 
 **Ferry PIN.** A setting replaces the passcode fallback with a PIN of Ferry's own, six digits or more, so that someone who knows the phone's passcode still cannot open Ferry. Biometrics remain the quick way in. The core checks the PIN against a salted scrypt hash kept in the Keychain or Keystore; the PIN itself is never stored. After five wrong tries Ferry waits one minute, and the wait doubles with each further try, up to an hour. **There is no reset:** a forgotten PIN means deleting and reinstalling Ferry, which removes its own storage and saved sign-ins and leaves picked folders and remote stores untouched. The setup screen says so before the PIN is set.
 
+What the iOS app does, in the cases the paragraph above leaves open:
+
+- **A PIN is 6 to 12 digits**, the ten ASCII digits only.
+- **The record** is a version, the scrypt cost (N 16384, r 8, p 1), a 16-byte random salt and the 32-byte hash, kept as a Keychain generic password that is readable only while the device is unlocked and never leaves the device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). It is not in the database, so a restored backup has the setting and no record.
+- **The count of wrong tries is kept beside the record** and written *before* the PIN is checked, so ending the app in mid-check costs a try and never gains one. Closing Ferry or restarting the device does not shorten a wait. Setting the clock back restarts the wait; within one run of the app a clock that cannot be set guards it too. A right PIN, or Face ID recognising its user, forgives the count.
+- **Biometrics stay the quick way in**, with no device passcode behind them. When the set of enrolled faces or fingerprints changes, Ferry asks for the PIN once before it trusts them again.
+- **Only the PIN changes the lock.** Switching the lock off, choosing a new PIN, and going back to the device passcode each ask for the PIN first; Face ID and the device passcode do not serve. Switching the lock off removes the PIN.
+- **The setting says PIN and there is no record** (a restored backup, a Keychain that was cleared): the device passcode stands in, the setting goes back to it, and the lock screen says so once. A record found with the setting off (Ferry deleted and installed again) is removed at launch.
+- **Nothing of the app is drawn until the lock has been decided** at launch: the cover stays up while the settings are read.
+
+**The app checks the PIN, not the core** (not yet as this section first said; a question for ROADMAP §3). The core has no call for it yet. The app's check sits behind one protocol (`PinVerifier`) so that it can move; until it does, a second platform would have to repeat the rules above rather than share them.
+
 **The core's check, as built.** The core has the calls (`pin_state`, `set_pin`, `check_pin`, `remove_pin`, `forgive_pin_tries`, `discard_pin_record`) and keeps the rules above itself: 6 to 12 ASCII digits; scrypt at N 16384, r 8, p 1 with a 16-byte random salt and a 32-byte hash; the count written before the PIN is looked at; no wait for the first five wrong tries, then one minute, doubling to an hour (1, 2, 4, 8, 16, 32, 60 minutes); a try made during a wait is not looked at and is not counted; a clock set back restarts the wait, and a clock set forward within one run of the app does not end it; a right PIN forgives the count; only the PIN changes or removes the PIN. The record and the count are two entries in the platform's secret store, `app.pin` and `app.pin.tries`, which the app gives the protection named above; they are never in the database or the log. A record that cannot be read is treated as no record. `discard_pin_record` removes a record without the PIN and is refused while the app lock is on: it exists for the record a deleted and reinstalled Ferry finds at launch. What stays with the app: biometrics and when they are trusted, what happens when the setting and the record disagree, and the cover drawn at launch. Until the app calls these, the check that runs is the app's own.
 
 ### 14.4 Privacy
@@ -1345,9 +1357,16 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Device | Navigation |
 |---|---|
 | iPhone | A tab bar: Browse, Syncs, Recents. Search is in each tab's title area |
-| iPad | A sidebar with the same three places, a split view, optional two panes, several windows, drag and drop, and keyboard shortcuts |
+| iPad | The same three places as a tab bar along the top. Browse has the app's one sidebar (favourites, locations, recent folders) beside one or two panes; it opens and closes. Several windows, drag and drop, and keyboard shortcuts |
 | Android phone | A bottom bar with the same three places |
 | Android tablet | A side rail, and two panes |
+
+**One sidebar on iPad.** The three places are never a sidebar of their own: that put two sidebars side by side in Browse (0.3.0), and no system control can summon one. Browse's sidebar is the only one, in every orientation and at every Split View and Slide Over width that is wide enough for a sidebar at all; narrower than that, the iPad shows what an iPhone shows.
+
+- **It closes** by the button at its top, and the panes take the whole width. **It opens** by the same button, which is then at the leading end of the first pane's bar (and in the middle of an empty pane), by a swipe in from the leading edge, and by Control Command S, which also closes it.
+- **Each window remembers** whether its sidebar was open, across launches.
+- With two panes the sidebar behaves the same; closing it is how two panes get the room.
+- Syncs and Recents have no sidebar and use the full width.
 
 ### 16.2 Screens
 
@@ -1366,8 +1385,9 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Choose What Syncs | The sync's folder tree with a switch and a size on every folder |
 | Plan preview | What a run would do: counts by action, the list, sizes. Approve or cancel |
 | Run detail | One run's result, file by file |
-| Conflicts | Open conflicts. Each shows both versions side by side, a line comparison for text, and three choices |
-| Trash | A sync's trash by date, with restore and empty |
+| Conflicts | Open conflicts. Each shows both versions side by side, a line comparison for text, and three choices. The list gives each conflict's places, sizes, dates and choices; a conflict's own screen gives the two versions side by side (one above the other on a narrow screen) with a preview of each, which is newer, a button to open either, the line comparison when both are text, and the same three choices |
+| Issues | The files a sync cannot carry across (§6.5), each listed once with the reason, where it is, when it was first seen and what to do about it, and a way to the folder it is in. One sync's, or every sync's grouped by sync |
+| Trash | A sync's trash by date, with restore and empty: grouped by place and by the day each file went in, newest first, with Put Back for one entry or for a whole day |
 | Recents | Recently opened files and visited folders |
 | Vault sheets | Unlock; create; vault settings |
 | Repository | Branch, changed files, Sync, history, a file's changes; commit sheet; branch switcher; clone |
@@ -1510,6 +1530,8 @@ Inside a sync's target folder, excluded items sit in their normal place in the l
 - **Hidden files:** names beginning with a dot, and files flagged hidden or system on SMB. Shown dimmed. One switch in the view menu, remembered for each location, with the default (on) in Settings.
 - **Extensions are always shown.**
 - **Search** covers names under the current folder and streams results as they are found.
+- **Tree.** A folder is listed only when it is opened, 200 entries at a time with a Show More row, so the cost of a tree is the part on screen. Everything inside is sorted, and its hidden files shown, as the folder on screen is. Select chooses among the top rows only; a row at any depth has the same actions by long press as in a list. A folder that cannot be listed says so in its place, with Try Again, and the rest of the tree stands.
+- **Slideshow.** Pictures and films only; the screen says how many other files the folder holds. Swipe, or let it play: a picture stays for 2, 4, 8 or 15 seconds (4 unless changed; one setting for the app), a film plays to its end and then the next begins, and after the last comes the first. Full Screen hides everything but the picture and a tap brings the controls back. The device does not sleep while it plays.
 
 ### 17.5 Ferry's own files in a synced folder
 
@@ -1588,7 +1610,7 @@ Platform requirements in this section were checked against Apple's documentation
 
 **The extensions do not link the core.** An extension is a separate program with a small memory allowance, and a copy of the core would be built into each one.
 
-- **The share extension** copies what it is given into an inbox folder in the app group container and records where the user wants it. Ferry files it on next launch or background wake.
+- **The share extension** copies what it is given into an inbox folder in the app group container and records where the user wants it. Ferry files it on next launch or background wake. The rules are in §21.6.
 - **Widgets** read a small status file that the app writes to the app group container after every run.
 - **The database stays in the app's own Application Support folder.** Extensions never open it, because iOS ends an app that is suspended while holding a lock on a file in a shared container.
 
@@ -1611,7 +1633,11 @@ Platform requirements in this section were checked against Apple's documentation
 | Capability: Keychain Sharing | Extensions never need secrets today; reserved for the Files app location |
 | Capability: iCloud Documents | iCloud Drive |
 | Capability: Access Wi-Fi Information | The Wi-Fi name |
-| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space and user defaults |
+| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space and user defaults. The share extension's names file timestamps alone, which is all its binary imports |
+| An exported type for a drag of Ferry's own items, `com.roadwaffle.ferry.items` | Dragging files between panes and windows of Ferry (§17.4) |
+| Home Screen quick actions: Syncs, Recents, Transfers | A long press on the app's icon goes straight to one of them |
+| Multiple scenes | Several windows on iPad (§16.1) |
+| In the share extension: the share-services extension point, with an activation rule that counts what it takes (files, pictures, films, text, web links); the export-compliance key; the app group | Save to Ferry (§21.6). The extension declares no network use, no Face ID and no Keychain group: it needs none |
 
 Push notifications are not needed.
 
@@ -1696,6 +1722,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | `ITSAppUsesNonExemptEncryption` is present and `NO` | §19.7 |
 | A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
 | The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
+| The share extension is in the bundle as `PlugIns/FerryShare.appex`, with the bundle identifier `com.roadwaffle.ferry.share`, the app's version and build, an activation rule that says what it takes (never `TRUEPREDICATE`), the export-compliance answer, and a privacy manifest that covers what its own binary imports; it does not link the core; both targets' entitlements name the app group | App Store Connect refuses an extension whose version differs from its app's, and review refuses one that claims every kind of content. Without the shared group the inbox the extension writes is one the app never reads |
 | No launch argument of the test builds, no sample data and no test seed is in the binary | The stand-in core, the pretend iCloud and everything that feeds them are compiled only into Debug |
 | A background mode is declared only with the code that uses it in the binary | A mode with nothing behind it is refused by App Store review |
 | `NSUbiquitousContainers` names Ferry's iCloud container | Without it Ferry's folder does not show in the Files app or in iCloud Drive |
@@ -1852,6 +1879,12 @@ Notifications never include file names from a vault.
 ### 21.6 Other system integration
 
 - **Share extension:** Save to Ferry from any app, into any location. The extension drops files in an inbox that the app files later (§19.1).
+  - **What it takes:** files, pictures, films, text and web links, up to 100 at a time. Text becomes a `.txt` file and a link a `.webloc`; something with no name is named for what it is and the minute it was shared.
+  - **Where to:** the extension offers Decide in Ferry, the favourite folders, and the top of each location, with the place used last time already chosen. It lists what the app last wrote for it; it reads no database and reaches no store. A folder deeper than a favourite is chosen in Ferry.
+  - **Vaults are not offered**, since one can be written only while unlocked. **With the app lock on, no places are offered at all**, only Decide in Ferry: the names of a person's places are not left where the lock does not cover them.
+  - **The inbox** holds one folder for each share: the files, and a manifest saying where they go. A share is written under another name and renamed when whole, so the app never files half of one; one abandoned part-way is removed after an hour. Names from other apps are made safe as single path components, and a manifest that points outside its own folder is discarded.
+  - **Filing** happens when Ferry is in front of its user and unlocked, and at no other time. Each share goes through the transfer queue like any import (§17.1): a name already taken asks, a failure is listed in Transfers. A share with no place, with a place that no longer exists, or whose place refused it, is asked about: choose where, discard, or later. Later asks again the next time Ferry comes to the front. Nothing shared is ever dropped without the user saying so.
+  - Not built yet: filing on a background wake waits for background runs (§19.4); until then a share is filed when Ferry is next opened.
 - **Files app location** on iOS and **documents provider** on Android: Ferry's locations and unlocked vaults inside other apps' pickers. Later (ROADMAP §5).
 
 ---
@@ -1917,11 +1950,12 @@ Ferry carries its own handbook: short pages bundled with the app, shown by the M
 | Page | Covers |
 |---|---|
 | Locations and connections | Adding a server, a bucket, a Drive account or a folder; home and away addresses; what a location can and cannot do |
+| Browsing and saving to Ferry | The four views of a folder, the sidebar, panes and keys on iPad, and Save to Ferry from other apps |
 | How a sync works | Hub and targets, the modes, what a run does, why nothing is deleted on a first run |
 | What the marks mean | Every mark on a file and every sync status |
 | Leaving things out | Filters, exclusions and placeholders |
 | Nightly sync on iPhone | What iOS allows, and how to set up the automation |
-| Conflicts and trash | What keep-both does, and how to get a file back |
+| Conflicts and trash | What keep-both does, a conflict's two versions, issues, and how to get a file back |
 | Vaults | Unlocking, locking, what unaudited means, damaged files and unreadable entries |
 | The app lock | Face ID or a PIN for Ferry itself, and what it does and does not protect |
 | iCloud Drive | Ferry's folder, the rest of iCloud Drive, where each file is, downloads, iCloud's own conflicts |
@@ -1930,7 +1964,7 @@ Ferry carries its own handbook: short pages bundled with the app, shown by the M
 | Moving to another phone | Export and the QR code |
 | When something goes wrong | Each error kind, in plain words, and the diagnostic report |
 
-These thirteen are the pages the app carries today. There is no page about Browse and its file actions: that material is in "Locations and connections" and "What the marks mean". A page of its own is later work.
+These fourteen are the pages the app carries today. The file actions (copy, move, rename, delete) have no page of their own: that material is in "Locations and connections" and "What the marks mean".
 
 ### 22.6 A little whimsy
 
@@ -1965,8 +1999,12 @@ Three rules keep it in its place. An embellishment never replaces a plain statem
 | Command I | Get Info |
 | Space | Preview |
 | Command Delete | Delete |
-| Command 1 to 4 | Switch view |
+| Command 1 to 4 | Switch view: List, Icons, Tree, Slideshow |
 | Shift Command . | Show or hide hidden files |
+| Control Command S | Show or hide the sidebar |
+| Command Right, Command Left | Tree: open or close the folder in focus |
+| Option Command Left | Tree: close every folder |
+| Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
 
 ### 22.9 Languages
 
@@ -2158,6 +2196,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-25 | In SwiftUI an accessibility identifier set on a container that is not itself an element (a `ZStack`, a `Group`, a row with interactions) **replaces** the identifiers of everything inside it; the outer one wins. `folder.slideshow` on the slideshow's `Group` renamed every control over the pictures, `lock.screen` on the lock screen's `ZStack` renamed the keypad's Unlock button, and a list row's `item.<name>` renames a button inside the row. An identifier goes on a leaf (the scroll view, the heading); a control inside an identified row is found by its label | Three interface tests that could not find controls a person could see; a dump of the test runner's tree |
+| 2026-12-25 | With `.tabViewStyle(.tabBarOnly)` the iPad's bar of places along the top is not a `tabBar` to XCUITest: `app.tabBars.count` is 0, and the three places are plain buttons. And a `Button` that exists only to carry a keyboard shortcut (`opacity(0)`, `accessibilityHidden(true)`) is still in the test runner's tree, so counting "buttons that say sidebar" counts it | The iPad sidebar test, first runs |
+| 2026-12-25 | `.tabViewStyle(.sidebarAdaptable)` over a `NavigationSplitView` gives an iPad two sidebars side by side, each with its own button: the tab view's and the split view's. Nobody saw it in the simulator pictures, which were all of iPhones; the owner saw it on the first iPad that ran 0.3.0 | The owner's iPad; `apple/build/logs/sidebar-before/` |
 | 2026-12-24 | The engine's idea of "Ferry's own names" and the queue's had drifted apart: the queue hid both `.ferry-tmp-` and `.ferry-old-` names, the engine excluded only the first. A replace cut off between its two renames leaves a `.ferry-old-` file that is the only copy of the old content, and a sync would have carried it to the other side as a new hidden file. Making the engine treat it "as a temporary file" would have been worse: old temporary files are deleted at the start of a run. The two names are now defined once (`ferry_store::own`), and a backup is excluded and never cleaned | Reading `filter.rs` beside `ferry-ops/src/names.rs`; `spec_17_5_the_backup_of_a_replace_that_was_cut_off_is_never_synced_or_cleaned` |
 | 2026-12-24 | A stand-in for a cloud service has to forget content when its stand-in file goes. The first stand-in for iCloud kept "what is in the cloud" by path and brought it down at the next coordinated read, so a file that had just been written over a stand-in was overwritten by its own old content on the first read. The real service is told by the file system; a fake is told by nobody and has to look | `ferry-store/tests/cloud.rs`, `changes_to_a_file_that_is_not_downloaded_act_on_the_file_it_is`, failing with the old bytes |
 | 2026-12-24 | "This version was brought out before" cannot be told from a name unless the name is the version's own. Skipping a held-back version when its first conflict-copy name was taken left the second of two versions held for ever with a namer that only counts. A version is reported until it is marked resolved, and writing it out and marking it are one step of the platform's | The same file, `versions_the_service_held_back_come_out_as_files_beside_the_original` |

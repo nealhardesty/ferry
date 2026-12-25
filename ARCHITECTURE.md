@@ -910,7 +910,9 @@ ferry/
                               Signing.xcconfig.example;
                               Version.xcconfig (generated), Signing.xcconfig (not in git)
     Ferry/                  ● the app: App/ Core/ Services/ Features/ Shared/ Resources/
-    FerryShare/             phase 3: share extension
+    FerryShare/             ● the share extension: one screen, no core (SPEC §21.6)
+    Shared/                 ● what the app and the extension both compile: the share
+                              inbox's format, Foundation only
     FerryWidgets/           phase 3: Live Activity; phase 6: widgets
     FerryCore/              generated, not in git: Swift package around the built core
     FerryTests/  FerryUITests/   ●
@@ -989,6 +991,8 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 | The team ID | `APPLE_TEAM_ID`; or, on a laptop, `Signing.xcconfig`, which is not in git; or, failing both, looked up with the key: it is the prefix of the App ID (`scripts/ios/asc.py`). Never in a committed file: `make ios-lint` refuses one |
 | Without credentials | `UNSIGNED=1 make ios-archive` builds the release archive unsigned, which proves the build. `make ios-build DEVICE=generic` proves the device slice links. Every release target stops with the name of the variable or file it lacks |
 | Capabilities on the app ID | Today: App Groups, iCloud with iCloud Documents, and Keychain Sharing, which are the three in [`Ferry.entitlements`](apple/Ferry/Resources/Ferry.entitlements) and what automatic signing registers. Background modes are not among them and are not declared at all today: they are an `Info.plist` key, `UIBackgroundModes`, which was taken out on 2026-12-23 until phase 3 registers a background task (SPEC §19.2), and `make ios-release-check` fails a build that declares a mode nothing uses. Access Wi-Fi Information joins in phase 3 with the condition that needs it (SPEC §19.3). The list is read from the entitlements file; what Apple holds for the app ID was not read again for this row (`scripts/ios/asc.py capabilities` prints it, with the key) |
+
+**Two targets, one archive.** The app embeds the share extension (`FerryShare`, bundle identifier `com.roadwaffle.ferry.share`), and each is signed by the same automatic signing in the same `xcodebuild archive`: nothing in the scripts names a target's profile. What the first signed archive after the extension's arrival asks of the account, once: an App ID for `com.roadwaffle.ferry.share` with the App Groups capability, the existing group `group.com.roadwaffle.ferry` assigned to it, and a provisioning profile for it. With an Admin API key, `-allowProvisioningUpdates` makes the App ID and the profile; whether it also assigns the group without a visit to the developer site has not been run (a question for ROADMAP §3). `make ios-export` ends in `scripts/ios/inspect-ipa.sh`, which fails a package whose extension is missing, unsigned, signed differently from the app, at another version or build, or outside the app group; `make ios-release-check` checks the same of the unsigned build, short of signatures (SPEC §19.8). The extension's version and build come from the same `Version.xcconfig` as the app's.
 
 Export compliance is SPEC §19.7. The Android APK, its signing and Google's developer verification are SPEC §20.4.
 
