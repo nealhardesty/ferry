@@ -11,7 +11,8 @@ use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Result};
 use crate::path::RelPath;
 use crate::store::{
-    Change, ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions,
+    Change, ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
 };
 
 /// One folder of a store, presented as a whole store: every path given to
@@ -195,5 +196,9 @@ impl Store for Subtree {
 
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         self.done(self.inner.thumbnail(&self.outer(path), pixels).await)
+    }
+
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        self.done(self.inner.direct_request(&self.outer(path), what).await)
     }
 }

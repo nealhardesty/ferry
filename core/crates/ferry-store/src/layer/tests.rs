@@ -1180,6 +1180,63 @@ async fn a_subtree_of_a_folder_that_is_not_there_is_not_found() {
     assert!(sim.files().is_empty(), "looking made nothing");
 }
 
+/// ARCHITECTURE §9.4: every layer passes a direct request on, and a
+/// subtree asks for the path as the store below knows it.
+#[tokio::test]
+async fn a_direct_request_passes_through_every_layer() {
+    use crate::store::Direct;
+    let sim = SimStore::new();
+    sim.put(&p("in/a.txt"), "x").unwrap();
+    let stacked = stack(erased(&sim), &LayerConfig::default());
+    let store = Subtree::new(stacked, p("in"));
+    // A store that has no such thing says so, through them all.
+    let error = store
+        .direct_request(&p("a.txt"), Direct::Download)
+        .await
+        .unwrap_err();
+    assert_eq!(error.reason(), Some(Reason::MissingAbility));
+
+    sim.set_direct(true);
+    let get = store
+        .direct_request(&p("a.txt"), Direct::Download)
+        .await
+        .unwrap();
+    assert_eq!(get.method, "GET");
+    assert!(
+        get.url.starts_with("sim://download/in/a.txt?"),
+        "{}",
+        get.url
+    );
+    let debug = format!("{get:?}");
+    assert!(
+        !debug.contains("sim-secret") && !debug.contains("in/a.txt"),
+        "{debug}"
+    );
+    let put = store
+        .direct_request(
+            &p("new.txt"),
+            Direct::Upload {
+                size: 3,
+                modified: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        put.url.starts_with("sim://upload/in/new.txt?"),
+        "{}",
+        put.url
+    );
+    assert_eq!(
+        store
+            .direct_request(&p("absent.txt"), Direct::Download)
+            .await
+            .unwrap_err()
+            .kind(),
+        ErrorKind::NotFound
+    );
+}
+
 #[tokio::test]
 async fn a_subtree_hears_only_the_changes_inside_it() {
     let sim = SimStore::new();

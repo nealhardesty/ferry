@@ -1034,6 +1034,77 @@ async fn a_body_of_the_wrong_size_never_becomes_a_file() {
     assert!(rig.fake.named("wrong.bin").is_empty());
 }
 
+/// ARCHITECTURE §9.4, through the storage interface and its layers: the
+/// two requests a system transfer is handed for Drive, each carried out
+/// here the way the system would.
+#[tokio::test]
+async fn direct_requests_move_a_file_each_way_without_the_store() {
+    use ferry_store::{Direct, layer};
+    let rig = Rig::new().await;
+    let stacked = layer::stack(Arc::new(rig.drive.clone()), &layer::LayerConfig::drive());
+    let data = pattern(70_000);
+    let when = Timestamp::from_millis(1_700_000_000_000);
+
+    let up = stacked
+        .direct_request(
+            &p("bg/up.bin"),
+            Direct::Upload {
+                size: 70_000,
+                modified: Some(when),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(up.method, "PUT");
+    assert!(!format!("{up:?}").contains("session-"), "{up:?}");
+    assert!(
+        !up.headers
+            .iter()
+            .any(|(name, _)| name.eq_ignore_ascii_case("authorization")),
+        "the address is the permission: no token leaves with it"
+    );
+    assert!(rig.drive.try_stat(&p("bg/up.bin")).await.unwrap().is_none());
+    let mut request = reqwest::Client::new().put(&up.url);
+    for (name, value) in &up.headers {
+        request = request.header(name, value);
+    }
+    let answer = request.body(data.clone()).send().await.unwrap();
+    assert_eq!(answer.status(), 200);
+    let arrived = rig.drive.stat(&p("bg/up.bin")).await.unwrap();
+    assert_eq!(arrived.size, Some(70_000));
+    assert_eq!(arrived.modified, Some(when));
+
+    let down = stacked
+        .direct_request(&p("bg/up.bin"), Direct::Download)
+        .await
+        .unwrap();
+    assert_eq!(down.method, "GET");
+    assert!(!format!("{down:?}").contains("Bearer"), "{down:?}");
+    let mut request = reqwest::Client::new().get(&down.url);
+    for (name, value) in &down.headers {
+        request = request.header(name, value);
+    }
+    let answer = request.send().await.unwrap();
+    assert_eq!(answer.status(), 200);
+    assert_eq!(answer.bytes().await.unwrap(), data);
+
+    // What is not there, and what is not a plain file.
+    assert_eq!(
+        stacked
+            .direct_request(&p("bg/absent.bin"), Direct::Download)
+            .await
+            .unwrap_err()
+            .kind(),
+        ferry_store::ErrorKind::NotFound
+    );
+    assert!(
+        stacked
+            .direct_request(&p("bg"), Direct::Download)
+            .await
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn a_session_can_be_opened_for_the_system_to_finish() {
     // ARCHITECTURE §9.4: iOS uploads to the session's address while the

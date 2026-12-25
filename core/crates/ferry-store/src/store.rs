@@ -234,6 +234,35 @@ pub trait Store: fmt::Debug + Send + Sync + 'static {
     /// Only when the location cannot be reached at all.
     async fn probe(&self) -> Result<ProbeReport>;
 
+    /// A request that moves one file to or from this store and that
+    /// another program can carry out by itself, without this store and
+    /// without its credentials (ARCHITECTURE §9.4): what an iOS system
+    /// transfer is handed, so that the file moves while the app is
+    /// suspended.
+    ///
+    /// Nothing is transferred by this call. For an upload the caller
+    /// checks afterwards what arrived, with [`Store::stat`]: the request
+    /// itself verifies nothing. An upload made this way is for a path
+    /// that holds nothing; where the store can refuse to replace
+    /// ([`Ability::WriteIfAbsent`]) the request says so, and elsewhere the
+    /// caller accepts that it cannot.
+    ///
+    /// **The request is a permission.** Whoever holds it can do what it
+    /// says until it expires. It goes to the program that carries it out
+    /// and nowhere else: not into a log, not into a database.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` with [`Reason::MissingAbility`] on every store that
+    /// has no such thing, which is most of them, and for a file too large
+    /// for one request; `NotFound` for a download of what is not there.
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        let _ = (path, what);
+        Err(crate::error::Error::missing_ability(
+            "hand a transfer to the system",
+        ))
+    }
+
     /// A small picture of a file that the store itself keeps, no larger
     /// than `pixels` on its longest side where the store lets the size be
     /// chosen (SPEC §9.6). `None` when the store has none for this file,
@@ -416,6 +445,69 @@ impl ChangeCursor {
 impl fmt::Debug for ChangeCursor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "cursor:{}", &*self.0)
+    }
+}
+
+/// Which way a [`DirectRequest`] moves a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Direct {
+    /// From the store.
+    Download,
+    /// To the store: a file of exactly `size` bytes, to a path that holds
+    /// nothing.
+    Upload {
+        /// How many bytes will be sent.
+        size: u64,
+        /// The source file's modified time, to be kept with the file where
+        /// the store keeps one.
+        modified: Option<Timestamp>,
+    },
+}
+
+/// One HTTP request that moves one file ([`Store::direct_request`]).
+///
+/// `Debug` shows neither the address nor the headers: either may be the
+/// whole permission.
+#[derive(Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DirectRequest {
+    /// `GET` or `PUT`.
+    pub method: String,
+    /// The address.
+    pub url: String,
+    /// Headers the request must carry.
+    pub headers: Vec<(String, String)>,
+    /// How long the request stays good, counted from when it was made.
+    pub good_for: std::time::Duration,
+}
+
+impl DirectRequest {
+    /// A request.
+    #[must_use]
+    pub fn new(
+        method: impl Into<String>,
+        url: impl Into<String>,
+        headers: Vec<(String, String)>,
+        good_for: std::time::Duration,
+    ) -> Self {
+        Self {
+            method: method.into(),
+            url: url.into(),
+            headers,
+            good_for,
+        }
+    }
+}
+
+impl std::fmt::Debug for DirectRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DirectRequest")
+            .field("method", &self.method)
+            .field("url", &"[redacted]")
+            .field("headers", &self.headers.len())
+            .field("good_for", &self.good_for)
+            .finish()
     }
 }
 
@@ -723,6 +815,9 @@ impl<S: Store + ?Sized> Store for Arc<S> {
     }
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         (**self).thumbnail(path, pixels).await
+    }
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        (**self).direct_request(path, what).await
     }
 }
 
