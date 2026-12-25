@@ -95,6 +95,8 @@ final class BrowseServices {
     let core: any CoreClient
     let thumbnails: ThumbnailStore
     let transfers: TransfersModel
+    /// What the share extension left for the app (SPEC §21.6).
+    let shareInbox: ShareInboxModel
 
     /// The first pane, and on iPad an optional second (SPEC §17.4, "Two panes").
     let pane = BrowsePane()
@@ -133,6 +135,7 @@ final class BrowseServices {
         self.lastPlace = lastPlace
         thumbnails = ThumbnailStore(core: core)
         transfers = TransfersModel(core: core)
+        shareInbox = ShareInboxModel(core: core)
     }
 
     /// Begins following the core. Safe to call again.
@@ -189,11 +192,18 @@ final class BrowseServices {
             return ItemPlace(locationId: location, path: String(text[text.index(after: colon)...]))
         }
         if let folder = place("FerryBrowse") {
-            if LaunchArguments.bool("FerryIcons") {
+            // `-FerryIcons YES`, or `-FerryShow tree|slideshow`.
+            var shown: ViewKind? = LaunchArguments.bool("FerryIcons") ? .icons : nil
+            switch LaunchArguments.string("FerryShow") {
+            case "tree": shown = .tree
+            case "slideshow": shown = .slideshow
+            default: break
+            }
+            if let shown {
                 try? await core.setFolderView(
                     locationId: folder.locationId, path: folder.path,
                     settings: FolderViewSettings(
-                        view: .icons, sortKey: nil, sortDescending: nil, foldersFirst: nil, iconSize: nil,
+                        view: shown, sortKey: nil, sortDescending: nil, foldersFirst: nil, iconSize: nil,
                         showHidden: nil))
             }
             pane.show(ref(folder))
@@ -213,6 +223,12 @@ final class BrowseServices {
             open(item, among: page.items, editing: LaunchArguments.bool("FerryEdit"))
         }
         if LaunchArguments.bool("FerryTransfers") { showsTransfers = true }
+    }
+
+    /// Tells the share extension which places it may offer.
+    func publishSharePlaces(appLock: Bool) async {
+        let favourites = (try? await core.favourites()) ?? []
+        shareInbox.publish(places: places, favourites: favourites, names: locationName, appLock: appLock)
     }
 
     func location(_ id: Int64) -> LocationRecord? {
@@ -416,6 +432,31 @@ struct BrowseHost: ViewModifier {
                 }
                 .task(id: settled) {
                     if settled, LaunchArguments.keepsAcrossLaunches(.drafts) { services.offerKeptDraft() }
+                }
+                // What was shared to Ferry is filed when the app is in front
+                // of its user and unlocked, and at no other time: filing
+                // names files and places.
+                .task(id: settled) {
+                    guard settled else { return }
+                    await services.shareInbox.collect(locations: services.locations)
+                    await services.publishSharePlaces(appLock: setup?.appLock.isEnabled == true)
+                }
+                .onChange(of: setup?.appLock.isEnabled) { _, enabled in
+                    guard services.restored else { return }
+                    Task { await services.publishSharePlaces(appLock: enabled == true) }
+                }
+                .overlay(alignment: .bottom) {
+                    if let notice = services.shareInbox.notice {
+                        ShareNotice(text: notice) { services.shareInbox.notice = nil }
+                    }
+                }
+                .sheet(
+                    item: Binding(
+                        get: { settled && services.viewer == nil ? services.shareInbox.current : nil },
+                        set: { if $0 == nil { services.shareInbox.later() } })
+                ) { parcel in
+                    ShareInboxSheet(parcel: parcel)
+                        .environment(services)
                 }
                 .fullScreenCover(item: $services.viewer) { request in
                     ViewerScreen(request: request)

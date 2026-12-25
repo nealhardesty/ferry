@@ -7,6 +7,12 @@ struct DestinationRequest: Identifiable {
     var locationId: Int64
     var paths: [String]
     var move: Bool
+    /// Something from outside is being saved (shared to Ferry), not
+    /// copied from a folder: the words say so.
+    var incoming = false
+
+    var title: LocalizedStringKey { incoming ? "Save To" : move ? "Move To" : "Copy To" }
+    var action: LocalizedStringKey { incoming ? "Save Here" : move ? "Move Here" : "Copy Here" }
 
     /// Whether a folder can take the selection: not the folder it is
     /// already in (for a move), and never a folder inside itself.
@@ -70,7 +76,7 @@ struct DestinationPicker: View {
                     }
                 }
             }
-            .navigationTitle(request.move ? "Move To" : "Copy To")
+            .navigationTitle(request.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -161,7 +167,7 @@ private struct DestinationFolder: View {
                 Button {
                     choose(ref.place)
                 } label: {
-                    Text(request.move ? "Move Here" : "Copy Here")
+                    Text(request.action)
                         .font(.headline)
                         .frame(maxWidth: .infinity)
                 }
