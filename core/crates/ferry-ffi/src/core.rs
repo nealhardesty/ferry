@@ -171,6 +171,8 @@ pub(crate) struct Shared {
     pub(crate) pin: crate::pin::PinGuard,
     /// The log (`log.rs`).
     pub(crate) log: crate::log::Log,
+    /// The system's transfer session (`system_transfers.rs`).
+    pub(crate) handed: crate::system_transfers::Handed,
 }
 
 impl Shared {
@@ -271,6 +273,7 @@ impl Core {
                 background: crate::background::Background::default(),
                 pin: crate::pin::PinGuard::default(),
                 log,
+                handed: crate::system_transfers::Handed::default(),
             });
             crate::log::follow_events(&shared)?;
             crate::log::info(

@@ -282,6 +282,16 @@ pub(crate) const CODES: &[Code] = &[
         "This sync runs only while Ferry is open.",
     ),
     row(
+        "handed_over",
+        Family::Whole,
+        "The system is transferring its files.",
+    ),
+    row(
+        "transfers.system.busy",
+        Family::Whole,
+        "The system is still transferring this sync's files and could not be stopped. Try again shortly.",
+    ),
+    row(
         "retry_later",
         Family::Whole,
         "It will be tried again shortly.",

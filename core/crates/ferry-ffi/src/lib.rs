@@ -83,6 +83,7 @@ mod settings;
 mod stress;
 mod sync_runs;
 mod syncs;
+mod system_transfers;
 mod thumb_source;
 mod thumbs;
 mod vaults;
@@ -151,6 +152,10 @@ pub use crate::sync_runs::{
 pub use crate::syncs::{
     ConflictRule, SyncConditions, SyncCreated, SyncDraft, SyncMode, SyncOverview, SyncRecord,
     SyncSide, SyncTarget, SyncTrigger, SyncWarning, new_sync_draft,
+};
+pub use crate::system_transfers::{
+    HttpHeader, SystemTransferOutcome, SystemTransferRecord, SystemTransferRequest,
+    SystemTransferState, SystemTransfers,
 };
 pub use crate::thumbs::{
     StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest,

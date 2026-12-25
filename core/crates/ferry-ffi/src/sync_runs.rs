@@ -1338,6 +1338,10 @@ impl Shared {
             let _ = is_listed.await;
             // Taken out of the list however this ends, a panic included.
             let _unlist = Unlist(Arc::clone(&core), job.id());
+            // ARCHITECTURE §9.4: a run and the system never write the
+            // same sync's files at once. What the system holds is taken
+            // back first, and the run does not start until it is.
+            core.withdraw_transfers(SyncId(sync_id)).await?;
             let cancel = CancelToken::new();
             let mut events = engine.subscribe();
             let run = engine.run(SyncId(sync_id), options.with_cancel(cancel.clone()));
@@ -1910,6 +1914,10 @@ impl Core {
     pub fn run_due(&self, app_opened: bool) -> Result<Vec<Arc<SyncRun>>, FerryError> {
         let mut runs = Vec::new();
         for due in self.shared.due(app_opened)? {
+            // Its files are in the system's hands (ARCHITECTURE §9.4).
+            if self.shared.handed_over_until(SyncId(due.sync_id)).is_some() {
+                continue;
+            }
             let options = self.shared.run_options(due.trigger, Approval::Ask);
             runs.push(self.shared.spawn_run(due.sync_id, options)?);
         }

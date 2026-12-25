@@ -492,7 +492,7 @@ impl Shared {
 
     /// Whether a guard stopped the sync's last run and nobody has
     /// answered yet.
-    fn awaits_approval(&self, sync: SyncId) -> bool {
+    pub(crate) fn awaits_approval(&self, sync: SyncId) -> bool {
         self.db
             .last_run(sync)
             .ok()
@@ -924,6 +924,13 @@ impl Shared {
                 waiting.push(wait("needs_approval", None));
                 continue;
             }
+            // ARCHITECTURE §9.4: its files are in the system's hands. A
+            // run now would take them back and start them again from
+            // nothing; only a person asking is worth that.
+            if !asked && let Some(until) = self.handed_over_until(looked.sync.id) {
+                waiting.push(wait(crate::system_transfers::HANDED_OVER, Some(until)));
+                continue;
+            }
             if let Some(held) = looked.held
                 && said(looked.standing.last_wait.as_deref(), held)
             {
@@ -1267,6 +1274,7 @@ impl Shared {
             return;
         }
         if self.awaits_approval(SyncId(sync_id))
+            || self.handed_over_until(SyncId(sync_id)).is_some()
             || looked
                 .held
                 .is_some_and(|held| said(looked.standing.last_wait.as_deref(), held))
