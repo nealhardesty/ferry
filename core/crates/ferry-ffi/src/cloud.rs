@@ -398,7 +398,7 @@ impl Shared {
     }
 
     /// The service and the folder of a location iCloud keeps.
-    fn cloud_root(&self, location_id: i64) -> Option<(Arc<dyn CloudDrive>, PathBuf)> {
+    pub(crate) fn cloud_root(&self, location_id: i64) -> Option<(Arc<dyn CloudDrive>, PathBuf)> {
         let location = self.db.location(LocationId(location_id)).ok()?;
         if location.kind != LocationKind::Device {
             return None;

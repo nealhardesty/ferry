@@ -271,18 +271,44 @@ async fn check_secrets(core: &Shared, run: u64) -> Result<Option<String>, FerryE
     Ok(None)
 }
 
-/// Every store the app provided lists its root.
+/// Every store the app provided lists its root, and the iCloud service,
+/// when the app handed one over (`set_cloud_drive`), lists every folder
+/// it keeps. The note says which of the two there was, so a pass with
+/// nothing to ask is not read as a pass of iCloud.
 async fn check_stores(core: &Shared) -> Result<Option<String>, FerryError> {
     let stores = &core.services.platform_stores;
+    let mut notes = Vec::with_capacity(stores.len() + 1);
     if stores.is_empty() {
-        return Ok(Some("none provided".to_owned()));
+        notes.push("none provided".to_owned());
     }
-    let mut notes = Vec::with_capacity(stores.len());
     for store in stores {
         let entries = store.list(String::new()).await?;
         notes.push(format!("{}: {} entries", store.id(), entries.len()));
     }
+    notes.push(check_cloud(core).await?);
     Ok(Some(notes.join(", ")))
+}
+
+/// Asks the iCloud service for the items of each folder it keeps.
+async fn check_cloud(core: &Shared) -> Result<String, FerryError> {
+    if core.cloud.service().is_none() {
+        return Ok("iCloud: no service".to_owned());
+    }
+    let (mut folders, mut items) = (0_usize, 0_usize);
+    for location in core.db.locations()? {
+        let Some((service, root)) = core.cloud_root(location.id.0) else {
+            continue;
+        };
+        items += service
+            .items(root.to_string_lossy().into_owned())
+            .await?
+            .len();
+        folders += 1;
+    }
+    Ok(match folders {
+        0 => "iCloud: service in place, no folder of it added".to_owned(),
+        _ => format!("iCloud: {folders} folder(s) listed, {items} item(s)"),
+    })
 }
 
 /// How many rows a table holds.
@@ -454,7 +480,7 @@ mod tests {
         assert_eq!(checks, SelfTestCheck::ALL);
         assert_eq!(
             report.steps[3].note.as_deref(),
-            Some("test: 2 entries"),
+            Some("test: 2 entries, iCloud: no service"),
             "the store written outside the core was listed"
         );
 
