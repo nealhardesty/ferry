@@ -206,3 +206,97 @@ async fn exercise(scratch: &DriveStore) {
         }
     ));
 }
+
+/// SPEC §6.23, against Google: a store that has listed nothing (the app
+/// was started since the last sync) still hears of a file deleted in the
+/// meantime, in a way that whoever keeps a listing can use: by its path
+/// when Drive still says where the item is, by its ID alone when not.
+/// And a file changed in the meantime is reported as it now is.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "talks to Google; run with `make test-drive`"]
+async fn a_store_that_listed_nothing_hears_what_changed() {
+    let account = account();
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let scratch_name = format!("ferry-test-drive-feed-{seconds}");
+    let scratch_path = p(&scratch_name);
+    note(&format!(
+        "working only inside the folder \"{scratch_name}\" in My Drive"
+    ));
+    let warm = account.subfolder(&scratch_path).await.unwrap();
+
+    let outcome = tokio::spawn({
+        let warm = warm.clone();
+        let scratch_path = scratch_path.clone();
+        async move {
+            let gone = warm
+                .write_bytes(&p("kept/gone.txt"), Bytes::from_static(b"gone"))
+                .await
+                .unwrap();
+            let edited = warm
+                .write_bytes(&p("kept/edited.txt"), Bytes::from_static(b"before"))
+                .await
+                .unwrap();
+            let gone_id = gone.store_id.expect("Drive has stable IDs");
+            let edited_id = edited.store_id.expect("Drive has stable IDs");
+
+            // A second store on the same account, as after a restart:
+            // nothing listed, nothing remembered.
+            let cold = self::account().subfolder(&scratch_path).await.unwrap();
+            let mut cursor = cold.changes(None).await.unwrap().cursor;
+
+            warm.delete(&p("kept/gone.txt")).await.unwrap();
+            warm.write_bytes(&p("kept/edited.txt"), Bytes::from_static(b"after, longer"))
+                .await
+                .unwrap();
+
+            let mut seen = Vec::new();
+            for attempt in 0..15 {
+                let page = cold.changes(Some(&cursor)).await.unwrap();
+                assert!(!page.reset);
+                seen.extend(page.changes);
+                cursor = page.cursor;
+                let deletion = seen.iter().find_map(|change| match change {
+                    Change::Removed { path, store_id }
+                        if store_id.as_ref() == Some(&gone_id) || path == &p("kept/gone.txt") =>
+                    {
+                        Some("by its path")
+                    }
+                    Change::Gone { store_id } if store_id == &gone_id => Some("by its ID alone"),
+                    _ => None,
+                });
+                let edit = seen.iter().any(|change| {
+                    matches!(change, Change::Upserted(e)
+                        if e.path == p("kept/edited.txt")
+                            && e.store_id.as_ref() == Some(&edited_id)
+                            && e.size == Some(13))
+                });
+                if let (Some(how), true) = (deletion, edit) {
+                    note(&format!(
+                        "a store that had listed nothing was told of the deletion {how}, \
+                         and of the edit, after {attempt} waits"
+                    ));
+                    return;
+                }
+                assert!(
+                    attempt < 14,
+                    "the feed never told a cold store of both changes: {seen:?}"
+                );
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    })
+    .await;
+
+    match account.trash(&scratch_path).await {
+        Ok(()) => note(&format!("moved \"{scratch_name}\" to Drive's trash")),
+        Err(error) => note(&format!(
+            "COULD NOT TRASH \"{scratch_name}\": {error}. Remove it by hand."
+        )),
+    }
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic.into_panic());
+    }
+}

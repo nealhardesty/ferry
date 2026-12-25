@@ -1191,7 +1191,11 @@ async fn a_subtree_hears_only_the_changes_inside_it() {
     sim.put(&p("in/gone.txt"), "z").unwrap();
     store.delete(&p("gone.txt")).await.unwrap();
     let page = store.changes(Some(&start)).await.unwrap();
-    let paths: Vec<&str> = page.changes.iter().map(|c| c.path().as_str()).collect();
+    let paths: Vec<&str> = page
+        .changes
+        .iter()
+        .filter_map(|c| c.path().map(RelPath::as_str))
+        .collect();
     assert!(paths.contains(&"kept.txt"), "{paths:?}");
     assert!(paths.contains(&"gone.txt"), "{paths:?}");
     assert!(

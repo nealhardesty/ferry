@@ -433,15 +433,25 @@ pub enum Change {
         /// paired with the `Upserted` at the new path (SPEC §6.4).
         store_id: Option<StoreId>,
     },
+    /// The item with this identity is no longer in this store, and the
+    /// store cannot say where it was: it was deleted, or moved out of the
+    /// part of the store this one covers, before this store ever listed
+    /// it. Whoever keeps a listing finds the path by the identity; to
+    /// anyone else it says nothing (SPEC §6.23).
+    Gone {
+        /// Its identity.
+        store_id: StoreId,
+    },
 }
 
 impl Change {
-    /// The path the change is about.
+    /// The path the change is about, when the change names one.
     #[must_use]
-    pub fn path(&self) -> &RelPath {
+    pub fn path(&self) -> Option<&RelPath> {
         match self {
-            Self::Upserted(entry) => &entry.path,
-            Self::Removed { path, .. } => path,
+            Self::Upserted(entry) => Some(&entry.path),
+            Self::Removed { path, .. } => Some(path),
+            Self::Gone { .. } => None,
         }
     }
 }

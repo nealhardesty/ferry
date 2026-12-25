@@ -1478,6 +1478,59 @@ async fn the_change_feed_reports_what_others_did() {
     );
 }
 
+/// SPEC §6.23: Drive names a deleted item by its ID and nothing else. A
+/// store that listed the item knows where it was. One that never did
+/// (the app was started since) cannot, and passes the ID on: whoever
+/// keeps a listing finds the path. Saying nothing would be a deletion
+/// nobody ever hears of.
+#[tokio::test]
+async fn the_change_feed_names_by_id_what_went_before_this_store_saw_it() {
+    let rig = Rig::new().await;
+    let inside = rig.drive.subfolder(&p("Synced")).await.unwrap();
+    let synced = rig.fake.named("Synced")[0].id.clone();
+    let elsewhere = rig.fake.add_folder(ROOT_ID, "Elsewhere");
+    // Three files this store has never listed.
+    let purged = rig.fake.add(&synced, "purged.txt", "text/plain", b"1");
+    let moved_out = rig.fake.add(&synced, "moved-out.txt", "text/plain", b"2");
+    let trashed = rig.fake.add(&synced, "trashed.txt", "text/plain", b"3");
+    let mut cursor = inside.changes(None).await.unwrap().cursor;
+
+    rig.fake.purge(&purged);
+    rig.fake
+        .rename(&moved_out, "moved-out.txt", Some(&elsewhere));
+    rig.fake.trash(&trashed);
+
+    let changes = drain(&inside, &mut cursor).await;
+    let gone: BTreeSet<String> = changes
+        .iter()
+        .filter_map(|change| match change {
+            Change::Gone { store_id } => Some(store_id.as_str().to_owned()),
+            _ => None,
+        })
+        .collect();
+    assert!(gone.contains(&purged), "deleted for good: {changes:?}");
+    assert!(
+        gone.contains(&moved_out),
+        "moved out of the location: {changes:?}"
+    );
+    // In Drive's trash the item still says where it is, so the path is
+    // known without having listed it.
+    assert!(
+        changes.iter().any(|change| matches!(
+            change,
+            Change::Removed { path, store_id }
+                if path == &p("trashed.txt") && store_id.as_ref().is_some_and(|id| id.as_str() == trashed)
+        )),
+        "{changes:?}"
+    );
+    assert!(
+        !changes
+            .iter()
+            .any(|change| matches!(change, Change::Upserted(_))),
+        "{changes:?}"
+    );
+}
+
 #[tokio::test]
 async fn the_change_feed_is_paged_and_filtered_to_the_location() {
     let rig = Rig::with(test_config().with_page_size(2)).await;
@@ -1499,13 +1552,23 @@ async fn the_change_feed_is_paged_and_filtered_to_the_location() {
     rig.fake.add(ROOT_ID, "top.txt", "text/plain", b"t");
 
     let mut pages = 0;
+    let mut outside = 0;
     let mut paths = BTreeSet::new();
     loop {
         let page = inside.changes(Some(&cursor)).await.unwrap();
         pages += 1;
         for change in &page.changes {
-            assert!(matches!(change, Change::Upserted(_)));
-            paths.insert(change.path().to_string());
+            match change {
+                Change::Upserted(entry) => {
+                    paths.insert(entry.path.to_string());
+                }
+                // What changed elsewhere in the account has no path
+                // here. Its ID is passed on, in case it was here before
+                // (SPEC §6.23); to a listing that never held it, that
+                // says nothing.
+                Change::Gone { .. } => outside += 1,
+                other => panic!("{other:?}"),
+            }
         }
         cursor = page.cursor;
         if !page.more {
@@ -1513,6 +1576,7 @@ async fn the_change_feed_is_paged_and_filtered_to_the_location() {
         }
     }
     assert_eq!(pages, 4, "eight changes at two a page");
+    assert_eq!(outside, 3, "the three changes elsewhere");
     assert_eq!(
         paths.into_iter().collect::<Vec<_>>(),
         [
@@ -1572,7 +1636,10 @@ async fn a_folder_renamed_elsewhere_is_noticed_through_the_feed() {
     rig.fake.rename(&folder, "New Name", None);
     // Until told otherwise the store may still answer from memory...
     let changes = drain(&rig.drive, &mut cursor).await;
-    let paths: BTreeSet<String> = changes.iter().map(|c| c.path().to_string()).collect();
+    let paths: BTreeSet<String> = changes
+        .iter()
+        .filter_map(|c| c.path().map(ToString::to_string))
+        .collect();
     assert_eq!(
         paths,
         BTreeSet::from(["New Name".to_owned(), "Old Name".to_owned()])

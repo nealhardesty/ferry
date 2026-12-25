@@ -1258,6 +1258,7 @@ impl Store for DriveStore {
         let mut touched: Vec<(RelPath, String)> = Vec::new();
         let mut seen: HashSet<RelPath> = HashSet::new();
         let mut outside: HashSet<String> = HashSet::new();
+        let mut gone: Vec<String> = Vec::new();
         for change in page.changes {
             if change
                 .change_type
@@ -1280,7 +1281,7 @@ impl Store for DriveStore {
                 // known only if this store saw it; see the handoff notes.
                 _ => None,
             };
-            if let Some(was) = was {
+            if let Some(was) = was.clone() {
                 if now.as_ref() != Some(&was) {
                     self.tree().forget(&was);
                 }
@@ -1288,13 +1289,24 @@ impl Store for DriveStore {
                     touched.push((was, id.clone()));
                 }
             }
-            if let Some(now) = now
-                && seen.insert(now.clone())
-            {
-                touched.push((now, id));
+            match now {
+                Some(now) => {
+                    if seen.insert(now.clone()) {
+                        touched.push((now, id));
+                    }
+                }
+                // Gone, and this store never saw where it was (it has
+                // not listed that folder since it was opened). Whoever
+                // keeps a listing knows the path by the ID; without this
+                // the deletion would be missed (SPEC §6.23).
+                None if was.is_none() => gone.push(id),
+                None => {}
             }
         }
-        let mut changes = Vec::with_capacity(touched.len());
+        let mut changes = Vec::with_capacity(touched.len() + gone.len());
+        changes.extend(gone.into_iter().map(|id| Change::Gone {
+            store_id: StoreId::new(&id),
+        }));
         for (path, id) in touched {
             changes.push(match self.find(&path).await? {
                 Found::Item(item) => Change::Upserted(item.to_entry(path)),

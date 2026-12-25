@@ -165,11 +165,21 @@ impl Store for Subtree {
         page.changes = std::mem::take(&mut page.changes)
             .into_iter()
             .filter_map(|change| match change {
-                Change::Upserted(entry) => Self::inward(&self.root, entry).map(Change::Upserted),
+                Change::Upserted(entry) => {
+                    // Now outside the root. If it was inside before, the
+                    // inner store may not know that (it reports where an
+                    // item is, not always where it was), so the identity
+                    // is passed on: whoever keeps a listing can tell.
+                    let id = entry.store_id.clone();
+                    Self::inward(&self.root, entry)
+                        .map(Change::Upserted)
+                        .or_else(|| id.map(|store_id| Change::Gone { store_id }))
+                }
                 Change::Removed { path, store_id } => {
                     let path = path.strip_prefix(&self.root)?;
                     Some(Change::Removed { path, store_id })
                 }
+                gone @ Change::Gone { .. } => Some(gone),
             })
             .collect();
         Ok(page)
