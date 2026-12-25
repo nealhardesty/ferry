@@ -50,7 +50,7 @@ fi
 
 have cargo || die "cargo is not installed. Run make setup."
 found="$(cargo about --version 2>/dev/null || true)"
-[ -n "$found" ] || die "cargo-about is not installed. Run make setup (or: cargo install --locked cargo-about --version ^$CARGO_ABOUT_VERSION)."
+[ -n "$found" ] || die "cargo-about is not installed. Run make setup (or: cargo install --locked cargo-about --features cli --version ^$CARGO_ABOUT_VERSION)."
 # Its configuration and its JSON have changed between minor versions: the
 # one this was written against, or a later patch of it.
 version="$(first_version "$found")"
