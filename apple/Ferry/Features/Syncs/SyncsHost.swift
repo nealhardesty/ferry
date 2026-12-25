@@ -10,8 +10,11 @@ enum SyncRoute: Hashable, Sendable {
     case history(Int64)
     /// The conflict inbox: one sync's, or everyone's.
     case conflicts(Int64?)
+    /// One conflict, with both versions and the line comparison.
+    case conflict(id: Int64, syncId: Int64?)
     case trash(Int64)
-    case issues(Int64)
+    /// What a sync could not carry: one sync's, or everyone's.
+    case issues(Int64?)
     case exclusions(Int64)
 }
 
@@ -26,6 +29,7 @@ extension View {
             case .run(let runId, let syncId): RunDetailView(runId: runId, syncId: syncId)
             case .history(let id): SyncHistoryView(syncId: id)
             case .conflicts(let id): ConflictsView(syncId: id)
+            case .conflict(let id, let syncId): ConflictDetailView(conflictId: id, syncId: syncId)
             case .trash(let id): SyncTrashView(syncId: id)
             case .issues(let id): SyncIssuesView(syncId: id)
             case .exclusions(let id): SyncExclusionsView(syncId: id)
@@ -121,7 +125,8 @@ struct SyncsHost: ViewModifier {
             case "conflicts": session.launchRoute = .conflicts(id)
             case "trash": session.launchRoute = id.map { .trash($0) }
             case "history": session.launchRoute = id.map { .history($0) }
-            case "issues": session.launchRoute = id.map { .issues($0) }
+            case "issues": session.launchRoute = .issues(id)
+            case "conflict": session.launchRoute = id.map { .conflict(id: $0, syncId: nil) }
             case "exclusions": session.launchRoute = id.map { .exclusions($0) }
             case "edit": session.editing = id
             case "run":

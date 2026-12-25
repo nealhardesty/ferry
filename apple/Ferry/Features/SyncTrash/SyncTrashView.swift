@@ -32,6 +32,61 @@ final class SyncTrashModel {
 
     var isEmpty: Bool { groups.allSatisfy(\.entries.isEmpty) }
 
+    /// The entries a run put in the trash on one day, in one place.
+    struct Day: Identifiable, Equatable {
+        var pairId: Int64
+        /// The start of the day, local time.
+        var day: Date
+        var entries: [TrashRecord]
+        var id: String { "\(pairId)-\(day.timeIntervalSince1970)" }
+        var bytes: UInt64 { entries.reduce(0) { $0 + ($1.size ?? 0) } }
+    }
+
+    /// A place's trash by the day each file went in, newest first: the
+    /// trash is kept by the date of the run (SPEC §6.8), and "what did
+    /// Tuesday's run remove?" is the question it is opened with.
+    static func days(of group: Group, calendar: Calendar = .current) -> [Day] {
+        days(pairId: group.target.pairId, entries: group.entries, calendar: calendar)
+    }
+
+    static func days(pairId: Int64, entries: [TrashRecord], calendar: Calendar = .current) -> [Day] {
+        let byDay = Dictionary(grouping: entries) { entry in
+            calendar.startOfDay(for: SyncFormat.date(entry.trashedMs))
+        }
+        return byDay.keys.sorted(by: >).map { day in
+            Day(
+                pairId: pairId, day: day,
+                entries: (byDay[day] ?? []).sorted { ($0.trashedMs, $0.originalPath) > ($1.trashedMs, $1.originalPath) }
+            )
+        }
+    }
+
+    /// Puts back everything one day's runs removed from one place, one at
+    /// a time. What cannot go back (something is in its way) is counted
+    /// and stays in the trash.
+    func restore(_ day: Day) async {
+        working = true
+        defer { working = false }
+        var back = 0
+        var stayed = 0
+        for entry in day.entries {
+            do {
+                try await core.restoreTrash(pairId: entry.pairId, trashId: entry.id)
+                back += 1
+            } catch {
+                stayed += 1
+            }
+        }
+        if stayed == 0 {
+            notice = SyncFormat.inflected("^[\(back) item](inflect: true) put back where they were.")
+        } else {
+            notice = SyncFormat.inflected(
+                "^[\(back) item](inflect: true) put back. \(stayed) stayed in the trash: something is already where each was."
+            )
+        }
+        await load()
+    }
+
     func load() async {
         do {
             let sync = try await core.sync(id: syncId)
@@ -182,16 +237,32 @@ struct SyncTrashView: View {
                 )
             }
             ForEach(model.groups) { group in
-                if !group.entries.isEmpty {
+                ForEach(SyncTrashModel.days(of: group)) { day in
                     Section {
-                        ForEach(group.entries, id: \.id) { entry in
+                        ForEach(day.entries, id: \.id) { entry in
                             TrashRow(entry: entry, place: place(entry, group)) {
                                 Task { await model.restore(entry) }
                             }
                             .disabled(model.working)
                         }
+                        if day.entries.count > 1 {
+                            Button {
+                                Task { await model.restore(day) }
+                            } label: {
+                                Label(
+                                    "Put Back All ^[\(day.entries.count) Item](inflect: true) of This Day",
+                                    systemImage: "arrow.uturn.backward")
+                            }
+                            .disabled(model.working)
+                            .accessibilityIdentifier("trash.restore-day")
+                        }
                     } header: {
-                        Text(verbatim: syncs.name(of: group.target.locationId))
+                        // Place and day: "NAS · 24 December 2026 · 1.2 MB".
+                        Text(
+                            verbatim:
+                                "\(syncs.name(of: group.target.locationId)) · \(day.day.formatted(date: .long, time: .omitted)) · \(SyncFormat.bytes(day.bytes))"
+                        )
+                        .accessibilityIdentifier("trash.day")
                     }
                 }
             }

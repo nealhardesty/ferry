@@ -13,8 +13,9 @@ import FerryCore
 /// There is no second set of types to keep in step.
 ///
 /// Connections, locations, settings, diagnostics and the app lock are in
-/// `SetupCore`; vaults are in `VaultCore`; syncs are in `SyncCore`.
-protocol CoreClient: SetupCore, VaultCore, BrowseCore, SyncCore, Sendable {
+/// `SetupCore`; vaults are in `VaultCore`; syncs are in `SyncCore`; the line
+/// comparison of a conflict's two versions is in `CompareCore`.
+protocol CoreClient: SetupCore, VaultCore, BrowseCore, SyncCore, CompareCore, Sendable {
     /// The build the app linked. Needs no running core.
     var build: BuildInfo { get }
 

@@ -74,6 +74,10 @@ struct SyncsView: View {
         .accessibilityIdentifier("syncs.empty")
     }
 
+    /// The files no sync could carry, over every sync (SPEC §16.2: Issues
+    /// at the top when there are any).
+    private var totalIssues: UInt64 { syncs.syncs.reduce(0) { $0 + $1.issues } }
+
     private var list: some View {
         List {
             if syncs.openConflicts > 0 {
@@ -93,6 +97,25 @@ struct SyncsView: View {
                         }
                     }
                     .accessibilityIdentifier("syncs.conflicts")
+                }
+            }
+            if totalIssues > 0 {
+                Section {
+                    NavigationLink(value: SyncRoute.issues(nil)) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("^[\(totalIssues) file](inflect: true) Ferry could not carry across")
+                                    .font(.body.weight(.medium))
+                                Text("Each is still where it was. See why, and what to do.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "exclamationmark.circle")
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .accessibilityIdentifier("syncs.issues")
                 }
             }
             Section {
@@ -140,6 +163,7 @@ struct SyncRouteView: View {
         case .run(let runId, let syncId): RunDetailView(runId: runId, syncId: syncId)
         case .history(let id): SyncHistoryView(syncId: id)
         case .conflicts(let id): ConflictsView(syncId: id)
+        case .conflict(let id, let syncId): ConflictDetailView(conflictId: id, syncId: syncId)
         case .trash(let id): SyncTrashView(syncId: id)
         case .issues(let id): SyncIssuesView(syncId: id)
         case .exclusions(let id): SyncExclusionsView(syncId: id)

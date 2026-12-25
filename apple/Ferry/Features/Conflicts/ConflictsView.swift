@@ -74,7 +74,7 @@ struct ConflictsView: View {
                     ConflictCard(
                         conflict: conflict, names: names(conflict),
                         mode: syncs.sync(conflict.syncId)?.sync.settings.mode,
-                        busy: model.resolving == conflict.id, skipping: skipping
+                        busy: model.resolving == conflict.id, skipping: skipping, listSyncId: syncId
                     ) { choice in
                         Task {
                             await model.resolve(conflict, choice)
@@ -136,6 +136,9 @@ struct ConflictCard: View {
     /// A vault of the sync is open skipping unreadable entries: no choice
     /// can be carried out, and the core would refuse each (SPEC §10.4).
     var skipping = false
+    /// The sync the list is of, or `nil` for everyone's: where the closer
+    /// look goes back to.
+    var listSyncId: Int64?
     let choose: (ConflictChoice) -> Void
 
     var body: some View {
@@ -159,6 +162,15 @@ struct ConflictCard: View {
             HStack(alignment: .top, spacing: 12) { versions }
             VStack(alignment: .leading, spacing: 12) { versions }
         }
+
+        // Both versions with a look inside each, and for text the two
+        // compared by line (SPEC §6.7).
+        NavigationLink(value: SyncRoute.conflict(id: conflict.id, syncId: listSyncId)) {
+            Label(
+                conflict.isComparableText ? "Compare the Two Versions" : "Look at Both Versions",
+                systemImage: "rectangle.split.2x1")
+        }
+        .accessibilityIdentifier("conflicts.compare")
 
         choice(.keepHub, "Keep the One in \(names.hub)", "conflicts.keephub")
         choice(.keepTarget, "Keep the One in \(names.target)", "conflicts.keeptarget")
@@ -195,7 +207,9 @@ struct ConflictCard: View {
     }
 
     /// What the choices do, said before one is made.
-    private var consequence: String {
+    private var consequence: String { Self.consequence(conflict, names: names, mode: mode) }
+
+    static func consequence(_ conflict: ConflictRecord, names: SideNames, mode: SyncMode?) -> String {
         if conflict.isFolder {
             return String(
                 localized:
