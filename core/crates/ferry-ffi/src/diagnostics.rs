@@ -505,13 +505,15 @@ mod tests {
         let (report, config, _dir) = result.expect("the self-test runs");
         assert!(report.passed);
         for (name, folder) in config.folders() {
-            // The database lives in the support folder (ARCHITECTURE §8);
-            // everything else there would be the self-test's.
+            // The database and the log live in the support folder
+            // (ARCHITECTURE §8, §5.3); everything else there would be the
+            // self-test's.
             let left: Vec<_> = std::fs::read_dir(folder)
                 .expect("the folder exists")
                 .filter_map(Result::ok)
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
                 .filter(|file| !file.starts_with(crate::core::DATABASE_FILE))
+                .filter(|file| file != crate::log::FOLDER)
                 .collect();
             assert!(left.is_empty(), "{name} still holds {left:?}");
         }

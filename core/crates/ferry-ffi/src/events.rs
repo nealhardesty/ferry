@@ -163,6 +163,12 @@ pub enum Event {
     /// A sync was made, changed or deleted, a conflict was settled, or an
     /// exclusion changed: read the syncs again.
     SyncsChanged,
+    /// Notices wait for [`Core::take_notices`](crate::Core::take_notices):
+    /// something happened that the user should be told (SPEC §21.4).
+    NoticesWaiting {
+        /// How many wait now.
+        count: u32,
+    },
     /// A run began.
     SyncRunStarted {
         /// The run.
@@ -358,6 +364,15 @@ impl Bus {
             // An error only means nobody is listening.
             let _ = sender.send(event);
         }
+    }
+
+    /// A receiver for a reader inside the core. `None` once stopped.
+    pub(crate) fn receiver(&self) -> Option<broadcast::Receiver<Event>> {
+        self.sender
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .map(broadcast::Sender::subscribe)
     }
 
     /// Publishes [`Event::Stopped`] and closes the stream. Listeners receive

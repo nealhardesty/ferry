@@ -245,6 +245,41 @@ pub(crate) const CODES: &[Code] = &[
         Family::Whole,
         "iCloud does not have this version yet, so the copy on this device is the only one.",
     ),
+    // What a sync waits for (SPEC §16.3, §5.7).
+    row("offline", Family::Whole, "Waiting for a network."),
+    row("not_on_wifi", Family::Whole, "Waiting for Wi-Fi."),
+    row(
+        "wrong_wifi",
+        Family::Whole,
+        "Waiting for one of its Wi-Fi networks.",
+    ),
+    row("not_charging", Family::Whole, "Waiting for power."),
+    row("no_tailscale", Family::Whole, "Waiting for Tailscale."),
+    row(
+        "low_power",
+        Family::Whole,
+        "Waiting for Low Power Mode to end.",
+    ),
+    row(
+        "out_of_time",
+        Family::Whole,
+        "Paused when the system's time ran out. It carries on at the next chance.",
+    ),
+    row(
+        "needs_approval",
+        Family::Whole,
+        "It stopped to ask before changing anything. Review its plan.",
+    ),
+    row(
+        "foreground_only",
+        Family::Whole,
+        "This sync runs only while Ferry is open.",
+    ),
+    row(
+        "retry_later",
+        Family::Whole,
+        "It will be tried again shortly.",
+    ),
     row(
         "cloud.not-a-cloud-folder",
         Family::Whole,

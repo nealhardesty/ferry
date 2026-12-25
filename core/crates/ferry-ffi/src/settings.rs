@@ -77,6 +77,11 @@ const DECLARED: &[Declared] = declared![
     SYNC_MOBILE_MAX_SIZE,
     SYNC_EXCLUDE_FROM_BACKUP,
     SYNC_NOTIFY_OVERDUE,
+    NOTIFY_APPROVAL,
+    NOTIFY_CONFLICT,
+    NOTIFY_FAILED,
+    NOTIFY_LOCKED_VAULT,
+    NOTIFY_FINISHED,
     TRANSFERS_WIFI,
     TRANSFERS_MOBILE,
     TRANSFERS_ASK_ABOVE,
@@ -362,7 +367,7 @@ mod tests {
             let default = (declared.default)();
             assert!((declared.fits)(&default), "{}: {default}", declared.key);
         }
-        // SPEC §18 has 43 rows of keys in `ferry_db::keys` today. A key
+        // SPEC §18 has 48 rows of keys in `ferry_db::keys` today. A key
         // added there and not here shows up as a count that no longer
         // matches the source.
         let source = include_str!("../../ferry-db/src/settings.rs");

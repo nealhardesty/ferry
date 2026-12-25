@@ -52,9 +52,11 @@
 mod abilities;
 mod accounts;
 mod backends;
+mod background;
 mod build_info;
 mod cloud;
 mod codes;
+mod compare;
 mod connections;
 mod convert;
 mod core;
@@ -66,8 +68,10 @@ mod files;
 mod folders;
 pub mod job;
 mod locations;
+mod log;
 mod marks;
 mod ops;
+mod pin;
 mod play;
 mod registry;
 mod relocate;
@@ -87,11 +91,18 @@ mod working;
 pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
 pub use crate::accounts::{AccountDraft, AccountKind, AccountRecord, AccountState};
 pub use crate::backends::BackendInfo;
+pub use crate::background::{
+    DueRan, DueReport, DueRequest, DueRun, DueWaiting, NoticeKind, NoticeRecord, StandingState,
+    SyncStanding, WakeKind,
+};
 pub use crate::build_info::{BuildInfo, build_info};
 pub use crate::cloud::{
     CloudAccess, CloudContent, CloudDrive, CloudItem, CloudState, CloudVersion,
 };
 pub use crate::codes::{ErrorCode, TLS_UNTRUSTED, error_codes, error_words};
+pub use crate::compare::{
+    CompareStatus, DiffHunk, DiffLine, DiffLineKind, TextComparison, compare_text,
+};
 pub use crate::connections::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
     ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ServerCertificate,
@@ -115,6 +126,7 @@ pub use crate::locations::{
     LocationDraft, LocationKind, LocationRecord, LocationUse, ProbeFinding, ProbeLine, ProbeRun,
     ProbeSummary, StorageUsage,
 };
+pub use crate::log::{LogExport, LogInfo};
 pub use crate::ops::{
     BrowseItem, BrowseMode, BrowsePage, BrowseRequest, BrowseSort, BrowseSortKey, ClashChoice,
     ClashPolicy, ClashQuestion, DifferenceKind, FavouritePlace, FolderViewResolved,
@@ -123,6 +135,7 @@ pub use crate::ops::{
     TransferKind, TransferPage, TransferPhase, TransferProgress, TransferRecord, TransferReport,
     TransferState, ViewKind,
 };
+pub use crate::pin::{PinCheck, PinState};
 pub use crate::play::PlayableFile;
 pub use crate::save::SaveStream;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};

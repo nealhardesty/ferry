@@ -983,6 +983,11 @@ pub(crate) fn start(shared: &Arc<Shared>) -> Result<(), FerryError> {
                 }
                 continue;
             }
+            if let OpsEvent::FolderChanged { location, .. } = &event {
+                // A job wrote there: a change for the syncs that carry
+                // the folder (SPEC §5.3, "on change").
+                core.note_change(location.0, None);
+            }
             if let Some(event) = translate(event) {
                 core.bus.emit(event);
             }

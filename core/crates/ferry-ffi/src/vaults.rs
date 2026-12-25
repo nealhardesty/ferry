@@ -493,6 +493,8 @@ impl Shared {
     ) -> Result<VaultStatus, FerryError> {
         self.ensure_running()?;
         let password = Zeroizing::new(request.password.clone());
+        // A password is never written anywhere; this makes sure of it.
+        self.log.scrubber.remember(&password);
         let name = checked_name(&request.name)?;
         if password.is_empty() {
             return Err(FerryError::new(ErrorKind::Auth, "vault.password.empty")
@@ -604,7 +606,10 @@ impl Shared {
         self.ensure_running()?;
         let vault = self.db.vault(VaultId(vault_id))?;
         let password = match password.filter(|password| !password.is_empty()) {
-            Some(password) => Zeroizing::new(password),
+            Some(password) => {
+                self.log.scrubber.remember(&password);
+                Zeroizing::new(password)
+            }
             None => {
                 let kept = match vault.secret_ref.clone() {
                     Some(name) => self.services.secrets.get(name).await?,
