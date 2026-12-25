@@ -611,6 +611,20 @@ The Conflicts inbox compares the two versions of a text file line by line (§6.7
 - **Not everything is compared.** A file over 1 MB is *too large*; a file that is not UTF-8, or holds a zero byte, is *not text*. Both are answers, not errors, and the inbox then shows sizes and dates alone. Two files with the same bytes are *the same*, text or not.
 - **Nothing is written.** Both files are read into memory, so a file inside a vault is compared like any other and nothing of it touches the device (§10.5).
 
+### 6.23 Scanning from a change feed
+
+A store that can say what changed since a mark (Google Drive) need not be walked on every run. For a side that is a folder on such a store, and is not a vault, the engine keeps the last listing it made and brings it up to date from the feed. **The result must be the listing a walk would give, or the walk is made.**
+
+- **What is kept.** Every entry of the last listing, with the feed's mark, in the database (`scan_entry`, `scan_state`); the two change in one transaction. The mark is taken *before* a walk starts, so a change made during the walk is told again afterwards and never missed.
+- **What the feed may change by itself.** A file that is new, changed, moved or renamed, and a file that is gone. A change that names only an identity is looked up among the kept entries. A folder that is told again with the same path and identity changes nothing.
+- **What sends the engine back to a walk.** Anything else about a folder (made, moved, renamed, removed: what is below it cannot be known from the feed); a file whose folder the listing does not know; a mark the store no longer honours; more changes at once than 1,000 plus a quarter of the listing; no kept listing. So does time: a walk is made every 7 days and every 50 scans whatever the feed says, and at once if the clock has gone backwards.
+- **Nothing is removed on the feed's word alone (P1).** When a plan made from a feed listing would move anything to the trash or remove a folder, both sides are walked in full and the plan is made again; only that plan is carried out.
+- **A run that did not go cleanly distrusts what is kept.** After a run in which the plan had to be made again, or anything failed, the kept listings of both sides are dropped, and the next run walks.
+- **Ferry's own files** (the trash, temporary names) are followed loosely: a change to them never forces a walk, and they are never part of a plan.
+- An overwrite is still protected by the check of the destination made just before each file is replaced (§6.9); a listing that is behind costs a skipped file, not a lost one.
+
+⚠ V-03: proven against the simulated store and a fake Drive (a property test compares the feed listing with a walk over 300 random histories). It has met no real Drive: how late Drive's feed can be, and whether it ever omits a change, is not known. The numbers above (7 days, 50 scans, 1,000 plus a quarter) are choices, not measurements.
+
 ---
 
 ## 7. The engine's promises
@@ -780,6 +794,13 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 - **As a condition.** "Only when Tailscale is connected" is available on any sync.
 - **When it is off.** An unreachable tailnet host with Tailscale disconnected gives "Tailscale is off" and a button that opens Tailscale, not a timeout.
 - **Patience.** Tailnet hosts get longer timeouts (60 seconds without progress, against 30), since relayed connections are slower to start.
+
+**As built (phase 3, core).** The app reports the addresses of the device's VPN interfaces with the rest of the device's state (§15.4), and only those: never the mobile interface's, whose carrier may use the same range. Tailscale is *up* when one of them is in a tailnet range, *off* when the app reported and none is, and *unknown* until it reports; unknown is treated as up, so nothing is refused on a guess.
+
+- A connection whose only address is a tailnet host, with Tailscale off, is **not tried**: opening it fails at once with `store.unreachable.tailscale_off`, a sync through it waits as `tailscale_off:<side>` (§16.3), and an unattended wake does not start it until Tailscale is back, with no delay then.
+- A connection with a home address and a tailnet away address is tried at home as always. If it does not answer and Tailscale is off, the sync's standing says `tailscale_off:<side>` in place of `unreachable:<side>`.
+- Not built: the mark in Browse for which address is in use. Browsing a home-and-away connection away from home with Tailscale off ends as plain *unreachable*, after the ordinary timeouts.
+- Ferry links no Tailscale library; all of this is arithmetic on addresses.
 
 ### 8.9 Credentials
 
@@ -1346,6 +1367,17 @@ However the system wakes Ferry (a background task, a Shortcuts action, a timer w
 
 A wake with nothing due costs one read of the database and opens no store.
 
+### 15.5 Files the system transfers by itself
+
+iOS can carry out a single upload or download while Ferry is suspended, or not running at all. Ferry uses this for the one case where it pays and is safe: **a new file, between a folder on the device and S3 or Google Drive.** Everything else waits for a run. ⚠ V-07, V-08: built in the core and driven by tests through a stand-in for the system; no app calls it yet and it has run on no device.
+
+- **Which files.** Only what a run would copy *now* as a new file: the sync is on and not running, its conditions are met, no guard holds its plan and nothing waits for approval, and the path holds nothing on the receiving side. An edit, a deletion, a rename, a conflict, a folder and a file of unknown size are never handed over. The device's side must be a plain folder: not a picked folder (its access ends with the app), not one iCloud keeps, not a vault. Nor is the server's side a vault.
+- **The request.** For S3, a pre-signed address good for 12 hours; an upload carries the condition that the path be empty, where the service honours it. For Drive, an upload is a resumable session's address (a week); a download carries an access token (stated as good for 45 minutes). S3 files over 5 GiB are not handed over. The request is the only thing that leaves the core, and it is a permission: it is in no log and no database row.
+- **Done means verified.** When the system says a transfer ended, the core looks at both files, holding the pair as a run would. The file counts as in step only if the source is still the file that was planned (size, time, version) and the destination holds a file of that size, and with the same content hash where both sides give one. A download is left by the system in a temporary place; the core puts it in place itself, at a path that must still be empty, with the source's time. The record of the transfer and the snapshot row are written together, **once**: the system may report twice, or after a restart, and the second report changes nothing.
+- **Anything else is "failed", and costs nothing.** No answer, an error status, a file that changed meanwhile, a path that was taken, a request that expired: nothing is recorded, and the next run sees the two sides as they are and treats the file like any other (P1, P6).
+- **A run and the system never work on one sync at once.** Before any run of a sync starts, whatever the system still holds for it is taken back, and the run starts only when the system has said each transfer is stopped; if it cannot say so, the run is refused (`transfers.system.busy`) and nothing is touched. Scheduled, on-change and background starts do not interrupt: they leave the sync alone while the system holds its files (waiting, reason `handed_over`). A person pressing Run Now does interrupt.
+- **Limits known and accepted.** On an S3 service without conditional writes, a file created at the same path by someone else while the system uploads is replaced; the verification then records Ferry's file as in step. This is the same window a run has between its check and its write, held open for longer. A transfer the system finishes after its sync was removed is not known to the core, and its file is simply found by the next sync that looks.
+
 ---
 
 ## 16. The apps: structure and screens
@@ -1430,6 +1462,7 @@ Every sync also carries a small label, "Syncs in background" or "Syncs when open
 | `low_power` | Low Power Mode to end | Waiting for Low Power Mode to end |
 | `out_of_time` | The system to give Ferry time again: the run was cut off at a background deadline (§15.4) and carries on at the next wake | Paused, and will carry on |
 | `unreachable:hub`, `unreachable:target` | A side that does not answer | Waiting for the server to answer |
+| `tailscale_off:hub`, `tailscale_off:target` | Tailscale to be connected: the side's server is reached over the tailnet, and Tailscale is off (§8.8). Known without trying the server | Tailscale is off, with a button that opens Tailscale |
 | `locked:hub`, `locked:target` | A vault to be unlocked (§6.18) | Waiting for "Papers" to be unlocked, with Unlock on the row and on the sync's screen |
 | `locked.skipping_unreadable:hub`, `locked.skipping_unreadable:target` | A vault to be unlocked the ordinary way: it is unlocked, to skip the entries it cannot read, and no sync runs through it (§10.4, §6.20 rule 24) | Waiting for a vault to be unlocked normally; the sync's screen offers Unlock "Papers" Normally, which is the ordinary unlock |
 
@@ -2335,3 +2368,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-24 | `NSFileCoordinator` never makes two accesses with the same `purposeIdentifier` wait for each other, and that is what lets the core hold a coordinated read of a folder open while it has a file written inside it. Without a shared purpose the second access waits for the first and the listing never ends. Every coordinator Ferry makes carries one identifier; the test holds a read of a folder and then opens a write, a read, a move and a delete inside it | A unit test on a plain folder; coordination needs no iCloud. That iCloud's own daemon honours it as documented is V-24 |
 | 2026-12-24 | cargo-about reads any top-level key of `about.toml` it does not know as the name of a crate, and fails with "expected a table": a setting from a newer or older version is not ignored. `no-clearly-defined` is a command-line flag in 0.9, not a key; `--offline` does the same work | `make ios-notices`, first run |
 | 2026-12-24 | The interface test that hangs on a key (the row of 2026-12-23) hung again, on the second letter typed into the editor, and held the run for its whole thirty-minute allowance. Typing a sentence by asking the keyboard for each key was some forty questions to the keyboard's process, any of which may never be answered. The helper now looks at the keyboard once a plane, remembers where each key is, and taps those places. Whether the hang can still happen on the one look is not known: it is forty times less likely to be met | Repetition 2 of 3 of a vault flow, the machine also running Clippy; a picture of the simulator showed the editor holding one letter and the app idle |
+| 2026-12-25 | Three migrations run in one opening of an old database left it without the copy made before the second: each migration copies the file first, and the rule "keep the newest two copies" was applied after each, so the copy a schema-1 database needed to go back to schema 2 was deleted by the migration to 4. An opening now keeps every copy it made itself, and the rule applies to older ones | The schema-1 upgrade test, failing the day migration 4 was added |
+| 2026-12-25 | A pre-signed S3 `PUT` can refuse to replace: `If-None-Match: *` is signed into the address as a header the sender must then send, exactly. Without it the service answers 403 (signature), not 412. So a request handed to something else to carry out can keep "nothing is replaced by accident", where the service honours conditional writes at all | Reading the signer used (OpenDAL's S3 service, 0.60) and a test against the simulated S3 |
+| 2026-12-25 | A change feed says less than it seems to. A file removed for good, or moved out of the folder, by something that never listed it arrives as an identity with no path; a folder renamed arrives as the folder alone, not as what is below it; making the day's trash folder is itself "a folder was made". A scan from the feed that treated any of these as understood was wrong in a property test within a few hundred histories. The rule that survived: files only; anything about a folder is a walk; Ferry's own names excepted | `spec_6_23_a_listing_from_the_feed_is_the_listing_from_a_walk`, 300 seeds |
+| 2026-12-25 | The simulated store's change feed left out changes of a file's time and flags, which no test had needed. A simulation is trusted exactly as far as something compares it with itself: the walk-against-feed property test found it on its first run | The same test |

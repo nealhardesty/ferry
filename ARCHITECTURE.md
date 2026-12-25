@@ -216,10 +216,11 @@ Every store implements one interface. The engine, the browser, the server and th
 | `rename(from, to)` | Renames or moves inside the location | |
 | `copy(from, to)` | Copies inside the store without downloading | Only where the store supports it |
 | `set_modified(path, time)` | Sets the modified time | Only where the store supports it |
-| `changes(cursor)` | Returns what changed since a cursor | Only where the store has a change feed |
+| `changes(cursor)` | Returns what changed since a cursor | Only where the store has a change feed. A change is an entry at a path, a path removed, or `Gone`: an identity that is no longer here, when the store cannot say what path it had. The engine scans from it (SPEC §6.23) |
 | `usage()` | Returns space used and available | Optional |
 | `probe()` | Tests what the location can actually do | Run when a location is added |
 | `thumbnail(path, pixels)` | Returns the picture the store itself keeps of a file, or nothing | Only where the store draws them (`Abilities.thumbnails`): Google Drive. At most 1 MiB, named by its first bytes (JPEG, PNG, GIF, WebP). Every other store answers nothing without being asked, and so does a vault whatever it is kept on (SPEC §9.6) |
+| `direct_request(path, upload or download)` | Returns one HTTP request (method, address, headers, how long it is good for) that moves one file with no further credentials | Only where the store can (`MissingAbility` otherwise): S3 pre-signs; Drive opens a resumable session for an upload and gives a token-bearing request for a download; the simulated store when told to. It is a permission: its `Debug` shows none of it, and nothing stores it (§9.4) |
 
 `delete` is deliberately small. A recursive delete that fails halfway must be resumable and reportable file by file, so recursion lives in the engine and the operations queue, where the journal is.
 
@@ -450,7 +451,7 @@ Written directly against Drive's API. Sync needs file IDs, the change feed, tras
 
 - Everything is keyed on Drive's file ID. Paths are resolved through a cached tree.
 - Sign-in is the system browser sheet with PKCE and no client secret, using a client ID the user supplies (D-10, ⚠ V-03).
-- Phase 1 lists folders in full. The change feed arrives in phase 3, to make a no-change run nearly free.
+- Phase 1 lists folders in full. Since phase 3 the engine scans a Drive folder from the change feed (SPEC §6.23), which makes a no-change run one request.
 
 **As built.** `ferry_store::backend::drive`, behind the crate's `drive` feature. It speaks Drive v3 over the HTTP client and TLS setup every HTTP backend shares (§7.8), and passes the conformance suite (§7.7) against an in-process fake of Drive's API. What that does and does not prove is at the end of this section.
 
@@ -475,7 +476,7 @@ Written directly against Drive's API. Sync needs file IDs, the change feed, tras
 
 **Errors** follow §5.1. A 429, or a 403 whose reason is a rate limit, is `Quota` and retryable, carrying `Retry-After` when Drive sends one; a full Drive or a daily limit is `Quota` and not retryable. A 401 makes the connection fetch a new access token and send the request once more; a refresh token Google refuses is `Auth`, which the app answers by asking for sign-in again. Not reaching Google, or its sign-in service, is `Unreachable` and never `Auth`. 5xx is `Unreachable`. No error text carries a token, a session address or a request address.
 
-**The change feed** is implemented behind `changes(cursor)` and declared, though the engine does not use it before phase 3. A cursor is Drive's page token. Each changed item is placed by walking its parents up to the location's root, so changes elsewhere in the account are dropped, and each touched path is then resolved again, so the answer is always what the path means now: an entry, or removed. Two limits: an item deleted permanently that this store never saw is skipped, because Drive then reports only its ID; and a folder renamed elsewhere is reported as the folder's two paths, not as every path below it. A token Drive refuses comes back as `reset`, which tells the engine to scan in full.
+**The change feed** is implemented behind `changes(cursor)` and declared. A cursor is Drive's page token. Each changed item is placed by walking its parents up to the location's root, so changes elsewhere in the account are dropped, and each touched path is then resolved again, so the answer is always what the path means now: an entry, or removed. Two limits: an item that is gone, or moved out of the location, and that this store never saw is reported as `Gone` with its ID alone, because that is all Drive then says, and the engine finds it in the listing it kept; and a folder renamed elsewhere is reported as the folder's two paths, not as every path below it. A token Drive refuses comes back as `reset`, which tells the engine to scan in full.
 
 **System uploads on iOS (§9.4).** `DriveStore::open_upload` creates a resumable session for a path and returns its address, which the app hands to a background `URLSession`; the address is the permission, and needs no token. `upload_status` asks afterwards whether the file arrived.
 
@@ -501,7 +502,7 @@ As built (`ferry_store::backend::sim`, `ferry_store::testing::conformance`):
 - **Faults** strike before a call, part-way through it (after so many bytes of a write or read, so many entries of a listing, between the two halves of a rename), or after it has taken full effect, which is the lost answer that makes retrying interesting. A fault can be limited to operations and paths, let any number of calls through first, act a set number of times, and be an error or a delay.
 - **It is deterministic.** Time is a counter that moves at each change, by more than the 2-second tolerance unless a test asks otherwise. Identities and versions are counters. The same calls give the same store, byte for byte.
 - **It is cheap.** The tree is persistent: a fork or a snapshot is one pointer, and a change copies only the folders on the way to it. This is what lets thousands of generated scenarios each start from a copy.
-- **It keeps a log** of every call for tests to assert on, counts calls in flight, has a change feed with pages and expiry, a capacity that fills, and setters that stand for another device changing the store behind Ferry's back.
+- **It keeps a log** of every call for tests to assert on, counts calls in flight, has a change feed with pages and expiry (every edit is in it, a change of time or of a flag included), requests for the system to carry out when told to (`set_direct`), a capacity that fills, and setters that stand for another device changing the store behind Ferry's back.
 
 **The conformance suite** is one call, `conformance::run(&store).await.assert_passed()`. It works in its own scratch folder through the interface alone, reads the store's declared abilities, and holds the store to them in both directions, along with the error kinds of §5.1 and every rule in §6.1. The simulated store passes it with every ability switched off alone, on alone, in the shape of each real store in §6.3, and under random sets of abilities; the suite is itself tested against stores that lie. The device-folder backend passes it, and a property test drives the simulated store and a real folder with the same random calls and requires the same answers, errors and resulting tree from both. That test is what makes an engine test on the simulated store say something about a phone's own storage.
 
@@ -520,7 +521,7 @@ The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` featu
 The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app's private Application Support folder. `ferry-db` owns it: the schema, the migrations and a typed query for everything the other crates need. SQLite is compiled into the core (3.55 at schema 1), so both platforms run the same version.
 
 - **Only the app opens it.** Extensions never do, because iOS ends an app that is suspended while holding a lock on a file in a shared container. The share extension and widgets exchange small files with the app through the app group container instead (SPEC §19.1).
-- **Migrations** are numbered and forward-only, run when the database is opened, each in one transaction. Before each one the file is copied aside as `ferry.db.before-v<N>`, a whole consistent database holding the schema from before migration N; the newest two copies are kept. A failed migration changes nothing. A new, empty file is not copied.
+- **Migrations** are numbered and forward-only, run when the database is opened, each in one transaction. Before each one the file is copied aside as `ferry.db.before-v<N>`, a whole consistent database holding the schema from before migration N; the newest two copies are kept, and never fewer than one opening made: a database three schemas behind keeps all three. A failed migration changes nothing. A new, empty file is not copied.
 - **Secrets are never stored in the database.** A `secret_ref` column holds the name of a Keychain or Keystore item. A test reads the schema and fails if a text column's name suggests anything else.
 - **The schema number is its own integer** and is not the app version (SPEC §24.3). It is SQLite's `user_version`, in the file header, so it can be read before anything is known about the tables and is written in the same transaction as the migration it records. A file with a higher number than the build understands is refused untouched.
 - **The file says whose it is.** The header's `application_id` is `0x46525259` (`FRRY`). A SQLite file without it that is not empty is refused, so Ferry never migrates another program's database.
@@ -555,6 +556,8 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 | `listing_cache` | Folder last listed | Location, path, time listed, time last used, entry count, entries. Lets Browse open instantly and work offline |
 | `thumb` | Cached thumbnail | Location, path, version, size class, file name, bytes, last use |
 | `change_cursor` | Location with a change feed | Cursor, time |
+| `scan_entry`, `scan_state` | The last listing of a location with a change feed (schema 4; SPEC §6.23) | Location, path, store ID, the entry as JSON; and per location the feed's mark, when the last walk was made, and how many feed scans since. Both change in one transaction |
+| `system_transfer` | File handed to the system (schema 5; §9.4) | Sync, pair, snapshot key, source and destination path, side written to, size, the source's time and version as planned, state (prepared, handed, done, failed, withdrawn), error code, bytes reported, good-until, times. At most one live row for a pair and key. No address and no header. Ended rows go with run history |
 | `notice` | Something to tell the user once (schema 3; SPEC §21.4) | Kind, subject, sync, run, connection, vault, reason code, count, time raised, time taken. Kind and subject are unique together, which is what makes a notice happen once |
 | `setting` | Setting the user changed | Key, value as JSON, time |
 
@@ -658,6 +661,7 @@ The core calls back into the app for things only the platform can do.
 | Announcer | Advertise and browse services on the local network |
 | Platform stores | A whole store implemented by the app, presented through the storage interface (`PlatformStore`): the shape is proven with one call, and nothing uses it yet |
 | iCloud service | What only the system can do for a folder in iCloud Drive (`CloudDrive`, §7.2): say whether it keeps a folder, describe the items in one, open and close a coordinated access, start a download, evict, and write a held-back version out. Handed over after start with `set_cloud_drive`, like the thumbnail maker |
+| System transfers | The system's own transfer session (`SystemTransfers`, §9.4): take one request (`begin`), stop one and say when it is stopped (`cancel`). Handed over after start with `set_system_transfers`, in every launch, before anything is synced |
 
 The command-line tool provides the same services with desktop means: a keyring or environment variables for secrets, plain paths for folders, nothing for system transfers.
 
@@ -682,6 +686,19 @@ A second way of moving files, built only for the cases where it pays. It arrives
 - A file going into a vault is encrypted to a temporary file first, and that file is handed over.
 - When the system reports a transfer done, the core verifies it and updates the snapshot. Until then the item stays planned.
 - SMB and WebDAV never use this path.
+
+**As built in the core (phase 3; ⚠ V-07, V-08: no app calls it yet).** Three layers, each with one job:
+
+- **`ferry-store`: `direct_request`** (§6.1) makes the request. Every layer passes it through; the path translation of a subtree applies.
+- **`ferry-engine`: `handoffs` and `settle_handoff`.** `handoffs(sync, environment)` plans as a preview does and returns the copies of new files from pairs no guard holds. `settle_handoff(claim, commit)` takes the pair's locations as a run does, checks that the source is unchanged and the destination arrived (for a download, writes the bytes the system left into place, only if the path is empty), builds the snapshot row, and passes it to `commit`. It then drops both sides' kept listings (SPEC §6.23).
+- **`ferry-ffi`: `system_transfers.rs`.** `hand_over_transfers(sync, limit)` filters to a plain device folder against a connection's folder, records each transfer (`system_transfer`, §8), asks the store for the request and gives it to the app's `SystemTransfers.begin`. `system_transfer_finished(id, outcome)` settles it; the `commit` it passes ends the row and writes the snapshot in one transaction, and returns false if the row had already ended. `system_transfer_progress`, `system_transfers(sync, live_only)` and `cancel_system_transfer` are the rest.
+
+The order in the app: `set_system_transfers` at every launch, straight after `Core.start`; `hand_over_transfers` when a wake's report says a sync was left `out_of_time`, or when there is no time for a run at all; `system_transfer_finished` from the session's delegate, in whichever launch that happens; after a launch, `system_transfers(nil, live_only: true)` compared with the session's own tasks, and any the session has lost reported as finished with no status.
+
+- **Exactly once** is the database's: `end_system_transfer` changes a row only while it is live, in the transaction that writes the snapshot row.
+- **Withdrawal is at the one place every run starts** (`spawn_run`): live transfers of the sync are cancelled through the service and ended as withdrawn before the engine is called. No service, or a cancel that fails, refuses the run.
+- **Expiry.** A live transfer an hour past its good-until is cancelled and ended as failed, whenever transfers are next looked at.
+- **Not built:** the vault path (encrypting to a temporary file and handing that over); resuming a Drive session that stopped part-way; refreshing a Drive download token the system sat on for longer than it lasts (it fails, and a run carries the file).
 
 ### 9.5 The command-line build
 
@@ -735,6 +752,7 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 | Background | `run_due_until` (a `DueRun`: `id`, `expire`, `cancel`, `is_finished`, `wait`), `due_report`, `sync_standing`, `sync_standings`, `take_notices`, `notices_waiting`, `note_changed`; `SyncRun.expire` | `ferry-engine`, `ferry-db` |
 | Compare | `compare_files`, `compare_conflict`; the free function `compare_text` (SPEC §6.22) | `ferry-ffi` |
 | App lock | `pin_state`, `set_pin`, `check_pin`, `remove_pin`, `forgive_pin_tries`, `discard_pin_record` (SPEC §14.3) | `ferry-ffi` |
+| System transfers | `set_system_transfers` (the foreign trait `SystemTransfers`: `begin`, `cancel`), `hand_over_transfers`, `system_transfer_progress`, `system_transfer_finished`, `system_transfers`, `cancel_system_transfer` (§9.4) | `ferry-engine`, `ferry-store` |
 | Diagnostics | `self_test` (a `SelfTestRun`), `database_report`, `log_info`, `export_log`, `clear_log`, `log_note`; the free functions `error_codes` and `error_words` (§5.1.1) | `ferry-ffi` |
 
 **Not exported yet:** watching a folder for changes (the app watches and calls `note_changed`), Git and GitHub, the built-in server and its shares, and configuration export.
