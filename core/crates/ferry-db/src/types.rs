@@ -147,6 +147,10 @@ id_type!(
     NoticeId
 );
 id_type!(
+    /// A file handed to the system to transfer.
+    SystemTransferId
+);
+id_type!(
     /// An exclusion.
     ExclusionId
 );

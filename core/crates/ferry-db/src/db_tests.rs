@@ -40,6 +40,7 @@ const TABLES: &[&str] = &[
     "sync",
     "sync_issue",
     "sync_pair",
+    "system_transfer",
     "thumb",
     "transfer",
     "trash_entry",
@@ -787,7 +788,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
         [
             migrate::backup_path(&path, 2),
             migrate::backup_path(&path, 3),
-            migrate::backup_path(&path, 4)
+            migrate::backup_path(&path, 4),
+            migrate::backup_path(&path, 5)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());

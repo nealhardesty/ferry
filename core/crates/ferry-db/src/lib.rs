@@ -141,6 +141,7 @@ mod settings;
 mod shares;
 mod snapshot;
 mod syncs;
+mod system_transfers;
 #[cfg(test)]
 mod testutil;
 mod transfers;
@@ -179,10 +180,11 @@ pub use shares::{
 };
 pub use snapshot::{SnapshotChange, SnapshotEntry, SnapshotSummary};
 pub use syncs::{ConflictRule, Sync, SyncMode, SyncOverview, SyncPair, SyncSpec};
+pub use system_transfers::{NewSystemTransfer, SystemTransfer, SystemTransferState};
 pub use transfers::{ClashPolicy, NewTransfer, Transfer, TransferKind, TransferState};
 pub use trash::{NewTrashEntry, TrashEntry, TrashSummary};
 pub use types::{
     AccountId, ConflictId, ConnectionId, ContentHash, DAY_MS, EntryKind, ExclusionId, LocationId,
     NoticeId, Page, PageRequest, PairId, RepoId, RunId, RunItemId, ShareId, Side, SideState,
-    SyncId, TransferId, TrashId, UnixMillis, VaultId,
+    SyncId, SystemTransferId, TransferId, TrashId, UnixMillis, VaultId,
 };

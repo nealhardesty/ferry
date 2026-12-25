@@ -139,7 +139,8 @@ impl Db {
             report.server_log_rows = crate::shares::trim_server_log(tx, policy.server_log_rows)?;
             report.recents = crate::browse::enforce_recents_settings(tx)?;
             report.transfers =
-                crate::transfers::clear_finished(tx, Some(days(policy.finished_transfer_days)))?;
+                crate::transfers::clear_finished(tx, Some(days(policy.finished_transfer_days)))?
+                    + crate::system_transfers::prune(tx, days(policy.finished_transfer_days))?;
             report.notices = crate::notices::prune(tx, days(policy.taken_notice_days))?;
             Ok(report)
         })

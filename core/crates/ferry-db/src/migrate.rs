@@ -55,6 +55,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0004_scan_cache.sql"),
         rebuilds_tables: false,
     },
+    Migration {
+        version: 5,
+        name: "system_transfers",
+        sql: include_str!("migrations/0005_system_transfers.sql"),
+        rebuilds_tables: false,
+    },
 ];
 
 /// The schema number this build creates and understands.
