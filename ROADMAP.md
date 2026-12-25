@@ -26,7 +26,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | Versioning: `VERSION`, `bump-*`, `version-sync`, `changelog`, `release` | Working. No release has been tagged |
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
-| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 289 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
+| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 326 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
 | `android/` | Configuration stubs and a README. No Gradle project |
 
 ```mermaid
@@ -105,12 +105,12 @@ The first TestFlight build. The app is useful to its owner at the end of this ph
 - [x] `ferry-ops`: the transfer queue, copy, move, delete, zip browse, extract and compress, name search
 - [x] The loopback player in `ferry-serve`, so remote video and audio seek without downloading *No real player has used it yet.*
 - [x] Favourites and recents; settings; the configurable interface (theme, accent, default view)
-- [ ] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download *Partly: Ferry's own iCloud folder is a location, Swift side only, tried over a pretend container. No file coordination, change notices or conflict versions; never met a real account (V-24).*
+- [x] **iCloud Drive** as a Swift backend: Ferry's own folder, the picked rest, placeholders, Download Now and Remove Download *Built on both sides: the core's cloud store and the app's service (coordinated access, change notices, download, evict, kept-back versions). Proven only against a pretend drive; it has never met a signed-in account, so V-24 stays open. iCloud's conflict versions come out as conflict copies beside the file, not in the Conflicts inbox.*
 - [x] Syncs screen, New Sync with its three questions, sync detail, plan preview, run detail
 - [x] One-tap **Keep on This Device** and **Keep in Sync**; **Don't Sync This** with placeholders that open the source
 - [x] Triggers: manual and on open
 - [x] The target picker's three choices, with "Syncs in background" and "Syncs when open" labels (SPEC §19.6)
-- [ ] Local thumbnails from the system service; Drive's own thumbnails *Local thumbnails are built. Drive's own are not: the core has no call for them.*
+- [x] Local thumbnails from the system service; Drive's own thumbnails *Drive's own were tried against the fake Drive only; the size suffix on its thumbnail address is from documentation (V-03).*
 - [x] Welcome; the handbook's first pages; string catalogues from the first commit
 - [x] The states every list handles (SPEC §16.4), and wording by SPEC §22.4
 
@@ -232,7 +232,7 @@ The design was checked against documentation. These points can only be settled b
 |---|---|---|---|---|
 | **V-01** | Does `smb2` build and run on iOS and Android, against the home server, on the local network and over Tailscale? Does guest sign-in work? | Neither SMB library reports phone use. This is the first spike | 1 | **Partly**, 2026-12-22. Yes: it builds for iOS and the simulator and checks for Android; against Samba in a container it passes the conformance suite and guest sign-in works. Not yet: running on a phone, the home server, Tailscale, an Android build with the NDK. Checklist in `docs/handoff/smb.md` |
 | **V-02** | Does a UniFFI async core with Tokio behave inside an iOS app, and how much memory does it use? | Extensions have small limits; Apple engineers cite 20 MB for a File Provider extension | 1 | **Partly**, 2026-12-22. It runs in the simulator at 25 MB with the core started. Not measured on a device or inside an extension |
-| **V-03** | Does Google sign-in work with a user-supplied iOS-type client and a callback scheme set at run time? With an Android-type client and the custom scheme enabled? | One open-source app's guide and Google's own post disagree about the Android step | 1 | |
+| **V-03** | Does Google sign-in work with a user-supplied iOS-type client and a callback scheme set at run time? With an Android-type client and the custom scheme enabled? Does Drive's thumbnail address take the `=s<N>` size suffix as documented? | One open-source app's guide and Google's own post disagree about the Android step | 1 | |
 | **V-04** | What key does rclone use for modified time in S3 metadata? | Ferry should write the same one | 1 | 2026-12-22. `mtime`, as decimal seconds; proven both ways against rclone (SPEC §8.4) |
 | **V-05** | Do bookmarks for picked folders, external drives and the iCloud Drive root survive restarts and background runs? | Decides which folders can sync unattended | 2 | |
 | **V-06** | Can an individual developer account add other people as internal testers? Does upload with only an API key work? | Affects who can receive TestFlight builds, and CI | 2 | |
@@ -253,7 +253,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-21** | Does key-driven automatic signing work on a CI runner with an empty keychain, and do GitHub's runners carry Xcode 27? | Releases from CI rather than from the owner's Mac (ARCHITECTURE §12) | 2 | |
 | **V-22** | Does a vault answer every one of several listings asked at once just after it is unlocked? The app serialises listings per vault because the core did not (2 failures in 6 runs without, 0 in 8 with) | Browsing a vault on iPad's two panes (SPEC §10) | 2 | 2026-12-23. Yes, after a fix: a vault listing held one of the connection's request slots while asking the same connection about each entry. 300 rounds pass without the app's gate, which is removed (ARCHITECTURE §6.4) |
 | **V-23** | Can the Runestone editor be used with VoiceOver, and does dragging several rows onto another app deliver every file on a device? | The editor and drag-out for people who rely on them (SPEC §22.2) | 2 | |
-| **V-24** | Does Ferry's iCloud folder behave on a signed-in account: placeholders, Download Now, Remove Download, and a sync whose side is in it? | iCloud Drive as a location (SPEC §8) | 2 | |
+| **V-24** | Does Ferry's iCloud folder behave on a signed-in account: placeholders (stand-in files or dataless ones), Download Now, Remove Download, a coordinated read waiting for a download, both change watchers firing, kept-back versions, and a sync whose side is in it? Nothing in the core or the app has met a real account | iCloud Drive as a location (SPEC §8) | 2 | |
 | **V-25** | Does the local-network prompt appear once, with Ferry's words, when Add Connection looks for servers, and does discovery work after Allow? | Servers offered first in Add Connection | 2 | |
 | **V-26** | Why could simulator processes not open files on the external disk from 2026-12-23, so that the test runner hung until the package frameworks were moved to the internal disk? | `make ios-test` on a checkout kept on an external disk (SPEC §27) | 2 | |
 

@@ -83,7 +83,7 @@ jobs:
     # Xcode version itself is pinned in scripts/toolchain.env (IOS_CI_XCODE).
     runs-on: xcode-27
     # The hosted runner needs well over an hour for the core's four slices
-    # and the 289 unit and interface tests: a run of 2026-12-24 was cut off
+    # and the unit and interface tests (326 at the end of phase 2): a run of 2026-12-24 was cut off
     # at 60 minutes, still testing.
     timeout-minutes: 150
     steps:
