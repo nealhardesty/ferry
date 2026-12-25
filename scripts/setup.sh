@@ -4,7 +4,8 @@
 #   setup.sh core   the pinned Rust toolchain and the cargo tools the core
 #                   needs. This is what CI's Linux job runs.
 #   setup.sh all    the above, plus the iOS and Android Rust targets,
-#                   cargo-ndk and the linters.
+#                   cargo-ndk, the linters and, on a Mac, XcodeGen and
+#                   librsvg for the iOS app.
 #
 # It never installs Xcode, a JDK, the Android SDK or Docker, and never runs
 # anything with sudo: those are reported by make doctor for a person to do.
@@ -39,11 +40,11 @@ if [ "$mode" = "all" ]; then
 fi
 
 # ---- Tools -----------------------------------------------------------------
-# ensure NAME PROBE BREW_FORMULA CARGO_CRATE [CARGO_VERSION]
+# ensure NAME PROBE BREW_FORMULA CARGO_CRATE [CARGO_VERSION] [CARGO_FEATURES]
 # Installs with Homebrew where there is a formula (a download, not a build),
 # otherwise builds with cargo. An empty formula or crate means "not that way".
 ensure() {
-    local name="$1" probe="$2" formula="$3" crate="$4" version="${5:-}"
+    local name="$1" probe="$2" formula="$3" crate="$4" version="${5:-}" features="${6:-}"
     if eval "$probe" >/dev/null 2>&1; then
         note "$name: already installed"
         return 0
@@ -53,10 +54,15 @@ ensure() {
         brew install "$formula"
     elif [ -n "$crate" ]; then
         say "Building $name with cargo (this takes a few minutes)"
-        if [ -n "$version" ]; then
-            cargo install --locked "$crate" --version "^$version"
-        else
-            cargo install --locked "$crate"
+        # A crate whose program sits behind a feature installs nothing
+        # without it, and cargo still exits 0 (cargo-about, 2026-12-25): so
+        # the probe is asked again afterwards.
+        set -- cargo install --locked "$crate"
+        if [ -n "$version" ]; then set -- "$@" --version "^$version"; fi
+        if [ -n "$features" ]; then set -- "$@" --features "$features"; fi
+        "$@"
+        if ! eval "$probe" >/dev/null 2>&1; then
+            die "$name was built but is still not there: cargo installed no program for it."
         fi
     else
         warn "$name is not installed and there is no unattended way to install it here."
@@ -68,12 +74,22 @@ say "Cargo tools"
 ensure cargo-deny "cargo deny --version" cargo-deny cargo-deny
 ensure cargo-audit "cargo audit --version" cargo-audit cargo-audit
 ensure git-cliff "git-cliff --version" git-cliff git-cliff
+# The crates' licence notices in the apps (make ios-notices). Built with
+# cargo so that the version is the pinned one; Homebrew's would be whatever
+# is newest.
+ensure cargo-about "cargo about --version | grep -q ' $CARGO_ABOUT_VERSION\\.'" "" cargo-about "$CARGO_ABOUT_VERSION" cli
 
 if [ "$mode" = "all" ]; then
     ensure cargo-ndk "cargo ndk --version" "" cargo-ndk "$CARGO_NDK_VERSION"
     say "Linters"
     ensure shellcheck "shellcheck --version" shellcheck ""
     ensure actionlint "actionlint -version" actionlint ""
+    if [ "$(uname -s)" = "Darwin" ]; then
+        say "Tools for the iOS app"
+        # XcodeGen writes the Xcode project; librsvg renders the app icon.
+        ensure xcodegen "xcodegen --version" xcodegen ""
+        ensure rsvg-convert "rsvg-convert --version" librsvg ""
+    fi
 fi
 
 # ---- Generated files -------------------------------------------------------

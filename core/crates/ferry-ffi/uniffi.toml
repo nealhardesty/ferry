@@ -1,0 +1,11 @@
+# How UniFFI names what it generates for this crate (ARCHITECTURE §9).
+#
+# Swift: the generated source is compiled into the `FerryCore` module of the
+# apple/FerryCore package; the C header and module map travel inside the
+# XCFramework as `FerryCoreFFI`. `make xcframework` assembles both.
+
+[bindings.swift]
+module_name = "FerryCore"
+ffi_module_name = "FerryCoreFFI"
+ffi_module_filename = "FerryCoreFFI"
+generate_immutable_records = true

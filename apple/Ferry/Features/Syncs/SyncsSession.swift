@@ -1,0 +1,595 @@
+import FerryCore
+import Observation
+import SwiftUI
+
+/// What a sync shows as its state (SPEC §16.3). Never a bare failure for
+/// something that is only waiting.
+enum SyncStatus: Equatable, Sendable {
+    /// Switched off: it never runs.
+    case off
+    case syncing
+    /// A guard stopped the run. The plan is ready to review.
+    case needsApproval
+    /// A condition is unmet; the detail names it.
+    case waiting(String?)
+    /// It could not be carried out; the code says why.
+    case failed(String?)
+    /// The user stopped the last run.
+    case cancelled
+    /// Finished, with conflicts, skipped or failed files.
+    case issues
+    case upToDate
+    /// Never run: its first run shows its plan.
+    case notRunYet
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .off: "Off"
+        case .syncing: "Syncing"
+        case .needsApproval: "Needs approval"
+        case .waiting(let detail): SyncWaiting.words(detail)
+        case .failed: "Could not run"
+        case .cancelled: "Cancelled"
+        case .issues: "Done with issues"
+        case .upToDate: "Up to date"
+        case .notRunYet: "Not run yet"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .off: "pause.circle"
+        case .syncing: "arrow.triangle.2.circlepath"
+        case .needsApproval: "hand.raised.fill"
+        case .waiting(let detail): SyncWaiting.symbol(detail)
+        case .failed: "exclamationmark.octagon.fill"
+        case .cancelled: "stop.circle"
+        case .issues: "exclamationmark.triangle.fill"
+        case .upToDate: "checkmark.circle.fill"
+        case .notRunYet: "sparkles"
+        }
+    }
+
+    /// Colour is decoration: the symbol and the words carry it (SPEC §22.7).
+    var tint: Color {
+        switch self {
+        case .off, .cancelled, .notRunYet: .secondary
+        case .syncing: .accentColor
+        case .needsApproval, .issues: .orange
+        case .waiting: .secondary
+        case .failed: .red
+        case .upToDate: .green
+        }
+    }
+}
+
+/// How far a run has got, pieced together from the core's events.
+struct LiveRun: Equatable, Sendable {
+    enum Phase: Equatable, Sendable {
+        case scanning
+        case planned
+        case applying
+        case finished(RunResult)
+    }
+
+    struct Pair: Equatable, Sendable {
+        var phase: Phase = .scanning
+        var summary: PlanSummary?
+        var guards: [SyncGuard] = []
+        var itemsDone: UInt64 = 0
+        var itemsFailed: UInt64 = 0
+        var bytesDone: UInt64 = 0
+        var detail: String?
+
+        var itemsTotal: UInt64 { summary?.changes ?? 0 }
+        var bytesTotal: UInt64 { (summary?.bytesToTarget ?? 0) + (summary?.bytesToHub ?? 0) }
+    }
+
+    /// The file being worked on.
+    struct Item: Equatable, Sendable {
+        var id: Int64
+        var pairId: Int64
+        var path: String
+        var action: SyncAction
+        var side: SyncSide?
+        var bytes: UInt64
+        var bytesDone: UInt64 = 0
+    }
+
+    var runId: Int64
+    var syncId: Int64
+    var pairs: [Int64: Pair] = [:]
+    /// The pairs in the order they were first heard of.
+    var order: [Int64] = []
+    var items: [Int64: Item] = [:]
+    var latest: Item?
+    var conflicts = 0
+
+    var itemsDone: UInt64 { pairs.values.reduce(0) { $0 + $1.itemsDone } }
+    var itemsTotal: UInt64 { pairs.values.reduce(0) { $0 + $1.itemsTotal } }
+    var bytesTotal: UInt64 { pairs.values.reduce(0) { $0 + $1.bytesTotal } }
+    var bytesDone: UInt64 {
+        pairs.values.reduce(0) { $0 + $1.bytesDone } + items.values.reduce(0) { $0 + $1.bytesDone }
+    }
+
+    /// Between 0 and 1 once there is a plan; `nil` while scanning.
+    var fraction: Double? {
+        guard pairs.values.contains(where: { $0.summary != nil }) else { return nil }
+        if bytesTotal > 0 { return min(1, Double(bytesDone) / Double(bytesTotal)) }
+        if itemsTotal > 0 { return min(1, Double(itemsDone) / Double(itemsTotal)) }
+        return nil
+    }
+
+    var isScanning: Bool {
+        pairs.isEmpty || pairs.values.allSatisfy { $0.phase == .scanning }
+    }
+
+    mutating func pair(_ id: Int64, _ change: (inout Pair) -> Void) {
+        if pairs[id] == nil {
+            pairs[id] = Pair()
+            order.append(id)
+        }
+        if var pair = pairs[id] {
+            change(&pair)
+            pairs[id] = pair
+        }
+    }
+
+    /// Takes one event of this run. Returns false for an event of another.
+    mutating func apply(_ event: Event) {
+        switch event {
+        case .syncPairScanning(_, let pairId):
+            pair(pairId) { $0.phase = .scanning }
+        case .syncPairPlanned(_, let pairId, let summary, let guards):
+            pair(pairId) {
+                $0.phase = .planned
+                $0.summary = summary
+                $0.guards = guards
+                // A pair planned again (SPEC §6.11) starts its count again.
+                $0.itemsDone = 0
+                $0.bytesDone = 0
+            }
+        case .syncItemStarted(_, let pairId, let itemId, let path, let action, let side, let bytes):
+            let item = Item(id: itemId, pairId: pairId, path: path, action: action, side: side, bytes: bytes)
+            items[itemId] = item
+            latest = item
+            pair(pairId) { $0.phase = .applying }
+        case .syncItemProgress(_, let itemId, let bytesDone, _):
+            items[itemId]?.bytesDone = bytesDone
+            if latest?.id == itemId { latest?.bytesDone = bytesDone }
+        case .syncItemFinished(_, let pairId, let itemId, _, let state, _):
+            let bytes = items.removeValue(forKey: itemId)?.bytes ?? 0
+            pair(pairId) {
+                if state == .failed { $0.itemsFailed += 1 }
+                if state == .done {
+                    $0.itemsDone += 1
+                    $0.bytesDone += bytes
+                }
+            }
+        case .syncConflictRaised:
+            conflicts += 1
+        case .syncPairFinished(_, let pairId, let result, let detail):
+            pair(pairId) {
+                $0.phase = .finished(result)
+                $0.detail = detail
+            }
+        default:
+            break
+        }
+    }
+}
+
+extension Event {
+    /// The run a sync event belongs to.
+    var syncRunId: Int64? {
+        switch self {
+        case .syncRunStarted(let runId, _, _), .syncPairScanning(let runId, _),
+            .syncPairPlanned(let runId, _, _, _), .syncItemStarted(let runId, _, _, _, _, _, _),
+            .syncItemProgress(let runId, _, _, _), .syncItemFinished(let runId, _, _, _, _, _),
+            .syncConflictRaised(let runId, _, _, _, _), .syncPairFinished(let runId, _, _, _),
+            .syncRunFinished(let runId, _, _, _):
+            runId
+        default: nil
+        }
+    }
+}
+
+/// What the Syncs place knows above any one screen: every sync as the core
+/// has it, the runs under way with their progress, and the names of the
+/// places they join. Kept current from the core's events.
+///
+/// One is made at the root (`SyncsHost`) and read from the environment:
+///
+///     @Environment(SyncsSession.self) private var syncs
+///
+/// **Every run is started through here** (`run`, `approve`, and the app's
+/// hook `cameForward`), so that there is one place holding the handle to
+/// cancel it and one place that hears how it ended.
+@MainActor
+@Observable
+final class SyncsSession {
+    enum Phase: Equatable {
+        case loading
+        case loaded
+        case failed(FerryError)
+    }
+
+    let core: any CoreClient
+
+    private(set) var phase: Phase = .loading
+    private(set) var syncs: [SyncOverview] = []
+    private(set) var locations: [LocationRecord] = []
+    private(set) var vaults: [VaultStatus] = []
+    /// Runs under way, by sync.
+    private(set) var live: [Int64: LiveRun] = [:]
+    /// How the last run of each sync ended, for the runs this launch saw.
+    private(set) var outcomes: [Int64: RunOutcome] = [:]
+    private(set) var openConflicts: UInt64 = 0
+    /// Something a row's button could not do.
+    var problem: Problem?
+    /// A sync to open at launch, for screenshots and the interface tests.
+    var launchRoute: SyncRoute?
+    var launched = false
+    /// Whether New Sync is up, and what it starts from.
+    var showsNewSync = false
+    var newSyncStart: NewSyncStart?
+    /// The sync whose settings are being edited.
+    var editing: Int64?
+    /// An item on its way to being left out of a sync (Don't Sync This).
+    var excluding: ExcludeRequest?
+    /// Counted up as runs end: what the haptic at the root follows.
+    private(set) var runsFinished = 0
+
+    /// The handle that cancels each sync's run, whoever started the run.
+    private var handles: [Int64: any SyncRunProtocol] = [:]
+    private var runs: [Int64: Int64] = [:]
+    private var follower: Task<Void, Never>?
+    /// Wakes when the next schedule falls due while the app is open.
+    private var timer: Task<Void, Never>?
+    private var timedFor: Int64?
+    /// A schedule fell due while the app was behind its lock or in the
+    /// background: it is asked about when the app is forward again.
+    private var owed = false
+    /// The app is in front and unlocked, so a sync may start. `SyncsHost`
+    /// keeps it: **a sync never starts behind the lock screen.**
+    var isForward = true
+    private var started = false
+    private var wentBack = false
+
+    init(core: any CoreClient) {
+        self.core = core
+    }
+
+    // MARK: Life: the app's hooks (ARCHITECTURE §9.7)
+
+    /// Called once the core runs and the app is unlocked: tells the core the
+    /// time zone, starts what is due at launch, and follows events.
+    func start() async {
+        guard !started else { return }
+        started = true
+        follow()
+        await tellTimeZone()
+        await refresh()
+        await runDue()
+    }
+
+    /// The app went to the background: the next time it is active counts as
+    /// coming forward.
+    func wentToBackground() {
+        wentBack = true
+    }
+
+    /// The app is active and unlocked. On the first call this is `start`;
+    /// after a spell in the background it runs the "on open" syncs again.
+    func cameForward() async {
+        guard started else { return await start() }
+        guard wentBack || owed else { return }
+        // Only a spell in the background counts as opening the app again.
+        let opened = wentBack
+        wentBack = false
+        owed = false
+        await tellTimeZone()
+        await runDue(appOpened: opened)
+        await refresh()
+    }
+
+    /// Conflict copies and trash folders are named in local time, so the
+    /// core is told the offset before the first sync call and whenever the
+    /// time zone changes.
+    func tellTimeZone() async {
+        let minutes = Int32(TimeZone.current.secondsFromGMT() / 60)
+        try? await core.setUtcOffset(minutes: minutes)
+    }
+
+    /// Starts what is due. `appOpened`: the app has just come forward,
+    /// which is when the "on open" syncs run; without it, only schedules.
+    private func runDue(appOpened: Bool = true) async {
+        guard let due = try? await core.runDue(appOpened: appOpened) else { return }
+        // Each handle says which sync it is; its outcome is waited for.
+        for handle in due { watch(handle) }
+    }
+
+    private func follow() {
+        follower?.cancel()
+        let events = core.events()
+        follower = Task { [weak self] in
+            for await event in events {
+                await self?.apply(event)
+            }
+        }
+    }
+
+    private func apply(_ event: Event) async {
+        switch event {
+        case .syncsChanged, .missed:
+            await refresh()
+        case .definitionsChanged:
+            await reloadPlaces()
+        case .vaultLocked:
+            await reloadPlaces()
+            // Whether a sync's vault is open skipping unreadable entries
+            // is asked again whenever one locks or unlocks (SPEC §10.4).
+            if let found = try? await core.syncs() { syncs = found }
+        case .vaultUnlocked:
+            await reloadPlaces()
+            if let found = try? await core.syncs() { syncs = found }
+            await resumeWaiting()
+        case .syncRunStarted(let runId, let syncId, _):
+            runs[runId] = syncId
+            live[syncId] = LiveRun(runId: runId, syncId: syncId)
+            outcomes[syncId] = nil
+            // A run this session did not start still gets its Cancel.
+            if handles[syncId] == nil { await adoptRunning() }
+        case .syncRunFinished(let runId, let syncId, _, _):
+            runsFinished += 1
+            runs[runId] = nil
+            live[syncId] = nil
+            handles[syncId] = nil
+            await refresh()
+        default:
+            guard let runId = event.syncRunId, let syncId = runs[runId] else { return }
+            live[syncId]?.apply(event)
+        }
+    }
+
+    // MARK: Lists
+
+    func refresh() async {
+        do {
+            syncs = try await core.syncs()
+            openConflicts = (try? await core.openConflictCount(syncId: nil)) ?? 0
+            if locations.isEmpty { await reloadPlaces() }
+            phase = .loaded
+            await adoptRunning()
+            keepTime()
+        } catch {
+            if syncs.isEmpty { phase = .failed(FerryError.from(error)) }
+        }
+    }
+
+    func reloadPlaces() async {
+        if let found = try? await core.locations() { locations = found }
+        if let found = try? await core.vaults() { vaults = found }
+        tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
+    }
+
+    /// Locations a picker leaves out besides the hidden ones: a vault's
+    /// encrypted files (`PlaceVisibility`). They stay in `locations`, where
+    /// names are looked up.
+    private(set) var tuckedAway: Set<Int64> = []
+    /// The locations a side of a sync can be chosen from. `locations` also
+    /// holds the folders syncs have as sides (`hidden`, SPEC §6.21): those
+    /// are no places, and are never offered.
+    var places: [LocationRecord] { locations.filter { !$0.hidden && !tuckedAway.contains($0.id) } }
+
+    func sync(_ id: Int64) -> SyncOverview? {
+        syncs.first { $0.sync.id == id }
+    }
+
+    func location(_ id: Int64) -> LocationRecord? {
+        locations.first { $0.id == id }
+    }
+
+    /// How a side of a sync is named, on every screen: a place by its name,
+    /// a folder inside one as "NAS › Photos/2026" (`SyncPlaces.label`).
+    func name(of locationId: Int64) -> String {
+        guard let location = location(locationId) else { return String(localized: "A removed location") }
+        return SyncPlaces.label(location, among: locations)
+    }
+
+    /// The listed place a side is, or is a folder of.
+    func place(of locationId: Int64) -> LocationRecord? {
+        location(locationId).flatMap { SyncPlaces.place(of: $0, among: locations) }
+    }
+
+    /// The vault a location is the inside of, or is a folder inside.
+    func vault(inside locationId: Int64) -> VaultStatus? {
+        let inside = place(of: locationId)?.id ?? locationId
+        return vaults.first { $0.vault.locationId == inside }
+    }
+
+    /// The names of the two sides of one of a sync's pairs.
+    func names(_ sync: SyncOverview, target locationId: Int64? = nil) -> SideNames {
+        let target = locationId ?? sync.targets.first?.locationId
+        let targetName: String =
+            if locationId == nil, sync.targets.count > 1 {
+                String(localized: "\(sync.targets.count) places")
+            } else {
+                target.map(name(of:)) ?? String(localized: "nowhere yet")
+            }
+        return SideNames(hub: name(of: sync.sync.settings.hubLocationId), target: targetName)
+    }
+
+    func names(_ sync: SyncOverview, pair pairId: Int64) -> SideNames {
+        names(sync, target: sync.targets.first { $0.pairId == pairId }?.locationId)
+    }
+
+    /// The locked vault a sync is waiting for, if that is why it waits.
+    func lockedVault(of sync: SyncOverview) -> VaultStatus? {
+        let ids = [sync.sync.settings.hubLocationId] + sync.targets.map(\.locationId)
+        return ids.lazy.compactMap { self.vault(inside: $0) }.first { !$0.unlocked }
+    }
+
+    /// The first vault of a sync's that is unlocked to skip what it cannot
+    /// read. No sync runs through it until it is unlocked normally.
+    func skippingVault(of sync: SyncOverview) -> VaultStatus? {
+        let ids = [sync.sync.settings.hubLocationId] + sync.targets.map(\.locationId)
+        return ids.lazy.compactMap { self.vault(inside: $0) }.first { $0.unlocked && $0.skippingUnreadable }
+    }
+
+    func status(of sync: SyncOverview) -> SyncStatus {
+        if !sync.sync.settings.enabled { return .off }
+        if sync.running || live[sync.sync.id] != nil { return .syncing }
+        guard let last = sync.lastRun, let result = last.result else { return .notRunYet }
+        switch result {
+        case .done:
+            return sync.openConflicts > 0 || sync.issues > 0 ? .issues : .upToDate
+        case .doneWithIssues:
+            return .issues
+        case .waiting:
+            return .waiting(last.detail ?? sync.targets.compactMap(\.lastDetail).first)
+        case .stoppedByGuard:
+            return .needsApproval
+        case .failed:
+            return last.wasCancelled ? .cancelled : .failed(last.errorCode)
+        }
+    }
+
+    // MARK: Runs
+
+    /// Whether a run of this sync can be cancelled from here: it can
+    /// whenever one is under way, whoever started it.
+    func canCancel(_ syncId: Int64) -> Bool {
+        handles[syncId] != nil
+    }
+
+    /// Starts a run by hand. A first run, or one a guard stops, changes
+    /// nothing and ends as "needs approval" (SPEC §6.9).
+    @discardableResult
+    func run(_ syncId: Int64, trigger: RunTrigger = .manual) async -> RunOutcome? {
+        do {
+            let handle = try await core.startSync(id: syncId, trigger: trigger)
+            return await finish(handle)
+        } catch {
+            problem = Problem(FerryError.from(error))
+            return nil
+        }
+    }
+
+    /// Goes ahead with a run a guard stopped.
+    @discardableResult
+    func approve(runId: Int64, syncId: Int64) async throws -> RunOutcome? {
+        let handle = try await core.approveRun(runId: runId)
+        return await finish(handle)
+    }
+
+    func cancel(_ syncId: Int64) {
+        handles[syncId]?.cancel()
+    }
+
+    /// Holds a run's handle while it runs, and hears how it ended.
+    private func finish(_ handle: any SyncRunProtocol) async -> RunOutcome? {
+        let syncId = handle.syncId()
+        handles[syncId] = handle
+        let outcome = try? await handle.wait()
+        if handles[syncId] === handle { handles[syncId] = nil }
+        // The finishing event may be a moment behind the handle.
+        if let shown = live[syncId], handle.runId() == nil || shown.runId == handle.runId() { live[syncId] = nil }
+        if let outcome { outcomes[syncId] = outcome }
+        await refresh()
+        return outcome
+    }
+
+    /// Waits for a run this session did not start by hand.
+    private func watch(_ handle: any SyncRunProtocol) {
+        guard handles[handle.syncId()] == nil else { return }
+        handles[handle.syncId()] = handle
+        Task { [weak self] in await self?.finish(handle) }
+    }
+
+    /// Takes up the runs under way that this session holds no handle for:
+    /// a scheduled run, one `run_due` started, one started before this
+    /// session was. Each then shows as running, with its Cancel.
+    func adoptRunning() async {
+        for handle in await core.runningSyncs() where !handle.isFinished() {
+            let syncId = handle.syncId()
+            guard handles[syncId] == nil else { continue }
+            // Its start may have been announced before anyone listened.
+            if live[syncId] == nil, let runId = handle.runId() {
+                runs[runId] = syncId
+                live[syncId] = LiveRun(runId: runId, syncId: syncId)
+            }
+            watch(handle)
+        }
+    }
+
+    // MARK: Schedules (SPEC §5.3)
+
+    /// When a sync's schedule next asks for a run. `nil`: nobody can know
+    /// (no schedule, or switched off), and nothing is shown.
+    func nextRun(of sync: SyncOverview) -> Int64? {
+        sync.sync.settings.enabled ? sync.nextRunMs : nil
+    }
+
+    /// While the app is open, the core is asked to start what is due at the
+    /// moment the soonest schedule falls due (`run_due(false)`, "from a
+    /// timer while it is open"). Only times still ahead are waited for: a
+    /// run already owed waits for the app to come forward, so a sync whose
+    /// conditions are unmet is not asked about over and over.
+    private func keepTime() {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let soonest = syncs.compactMap { nextRun(of: $0) }.filter { $0 > now }.min()
+        guard soonest != timedFor else { return }
+        timer?.cancel()
+        timedFor = soonest
+        guard let soonest else { return }
+        timer = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(soonest - now + 500))
+            guard !Task.isCancelled, let self else { return }
+            self.timedFor = nil
+            guard self.isForward else {
+                self.owed = true
+                return
+            }
+            await self.runDue(appOpened: false)
+            await self.refresh()
+        }
+    }
+
+    /// A vault was unlocked: the syncs that were waiting for it, and that
+    /// run by themselves when Ferry opens, run now.
+    private func resumeWaiting() async {
+        await refresh()
+        for sync in syncs where sync.sync.settings.enabled && sync.sync.settings.triggers.contains(.onOpen) {
+            guard case .waiting(let detail) = status(of: sync), SyncWaiting.code(in: detail) == "locked",
+                lockedVault(of: sync) == nil, skippingVault(of: sync) == nil
+            else { continue }
+            let id = sync.sync.id
+            Task { await self.run(id, trigger: .onOpen) }
+        }
+    }
+
+    // MARK: Changing syncs
+
+    func setEnabled(_ syncId: Int64, _ enabled: Bool) async {
+        await attempt { try await self.core.setSyncEnabled(id: syncId, enabled: enabled) }
+    }
+
+    func move(from source: IndexSet, to destination: Int) async {
+        var order = syncs
+        order.move(fromOffsets: source, toOffset: destination)
+        syncs = order
+        await attempt { try await self.core.reorderSyncs(order: order.map(\.sync.id)) }
+    }
+
+    /// Does something, shows what went wrong if it did, and reads the list
+    /// again either way.
+    func attempt(_ work: @escaping () async throws -> Void) async {
+        do {
+            try await work()
+        } catch {
+            problem = Problem(FerryError.from(error))
+        }
+        await refresh()
+    }
+}

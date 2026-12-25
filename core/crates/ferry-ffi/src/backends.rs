@@ -1,0 +1,576 @@
+//! From a connection's settings to a live backend (ARCHITECTURE §7).
+//!
+//! Each network backend of `ferry-store` sits behind a cargo feature of the
+//! same name, and this crate has a feature for each. The exported API does
+//! not change with them: a connection whose backend was not built is still
+//! listed and edited, and answers `Unsupported`, code
+//! `store.backend.not-built`, when used. [`built`] says which are present.
+//!
+//! The shape of a connection's settings in the database is defined here
+//! (ARCHITECTURE §8: "JSON columns belong to the crate that reads them"):
+//! each kind's settings record, as JSON. Nothing secret is in it.
+
+use std::sync::Arc;
+
+use ferry_db::ConnectionKind as DbKind;
+use ferry_store::layer::LayerConfig;
+use ferry_store::{Abilities, RelPath, Store};
+use zeroize::Zeroizing;
+
+use crate::connections::{
+    ConnectionKind, ConnectionSettings, S3Settings, SmbSettings, WebDavSettings,
+};
+use crate::error::{ErrorKind, FerryError};
+
+/// A backend and whether this build has it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+pub struct BackendInfo {
+    /// The kind of connection.
+    pub kind: ConnectionKind,
+    /// Whether this build can use such a connection.
+    pub built: bool,
+}
+
+/// Every kind of connection, and whether this build has its backend.
+pub(crate) fn built() -> Vec<BackendInfo> {
+    vec![
+        BackendInfo {
+            kind: ConnectionKind::Smb,
+            built: cfg!(feature = "smb"),
+        },
+        BackendInfo {
+            kind: ConnectionKind::S3,
+            built: cfg!(feature = "s3"),
+        },
+        BackendInfo {
+            kind: ConnectionKind::GoogleDrive,
+            built: cfg!(feature = "drive"),
+        },
+        BackendInfo {
+            kind: ConnectionKind::WebDav,
+            built: cfg!(feature = "webdav"),
+        },
+    ]
+}
+
+/// Whether this build has the backend for `kind`.
+pub(crate) fn is_built(kind: ConnectionKind) -> bool {
+    built()
+        .iter()
+        .any(|backend| backend.kind == kind && backend.built)
+}
+
+/// The error for a backend this build lacks.
+pub(crate) fn not_built(what: &str) -> FerryError {
+    FerryError::new(ErrorKind::Unsupported, "store.backend.not-built")
+        .with_message(format!("this build of Ferry has no {what} backend"))
+}
+
+/// The error for a connection that needs a secret the secret store no
+/// longer has.
+#[cfg_attr(not(any(feature = "smb", feature = "s3")), allow(dead_code))]
+pub(crate) fn secret_missing(what: &str) -> FerryError {
+    FerryError::new(ErrorKind::Auth, "connection.secret.missing")
+        .with_message(format!("the {what} is not in the secret store"))
+}
+
+/// A stored connection's settings, typed.
+///
+/// # Errors
+///
+/// `Corrupt`, code `connection.settings.unreadable`, when the stored JSON
+/// is not this kind's settings.
+pub(crate) fn settings_of(
+    connection: &ferry_db::Connection,
+) -> Result<ConnectionSettings, FerryError> {
+    let json = connection.settings.clone();
+    let unreadable = |error: serde_json::Error| {
+        FerryError::new(ErrorKind::Corrupt, "connection.settings.unreadable").with_message(error)
+    };
+    Ok(match connection.kind {
+        DbKind::Smb => ConnectionSettings::Smb {
+            smb: serde_json::from_value(json).map_err(unreadable)?,
+        },
+        DbKind::S3 => ConnectionSettings::S3 {
+            s3: serde_json::from_value(json).map_err(unreadable)?,
+        },
+        DbKind::WebDav => ConnectionSettings::WebDav {
+            webdav: serde_json::from_value(json).map_err(unreadable)?,
+        },
+        DbKind::GoogleDrive => ConnectionSettings::GoogleDrive {
+            drive: serde_json::from_value(json).map_err(unreadable)?,
+        },
+    })
+}
+
+/// Settings as the JSON the database keeps, with the kind beside it.
+pub(crate) fn settings_json(settings: &ConnectionSettings) -> (DbKind, serde_json::Value) {
+    let (kind, json) = match settings {
+        ConnectionSettings::Smb { smb } => (DbKind::Smb, serde_json::to_value(smb)),
+        ConnectionSettings::S3 { s3 } => (DbKind::S3, serde_json::to_value(s3)),
+        ConnectionSettings::WebDav { webdav } => (DbKind::WebDav, serde_json::to_value(webdav)),
+        ConnectionSettings::GoogleDrive { drive } => {
+            (DbKind::GoogleDrive, serde_json::to_value(drive))
+        }
+    };
+    (kind, json.unwrap_or(serde_json::Value::Null))
+}
+
+/// Whether a host is reached over Tailscale (SPEC §8.8): a `.ts.net` name
+/// or an address in the tailnet ranges.
+pub(crate) fn is_tailnet_host(host: &str) -> bool {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if host.ends_with(".ts.net") {
+        return true;
+    }
+    match host.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => {
+            let [a, b, ..] = v4.octets();
+            a == 100 && (64..128).contains(&b)
+        }
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let s = v6.segments();
+            s[0] == 0xfd7a && s[1] == 0x115c && s[2] == 0xa1e0
+        }
+        Err(_) => false,
+    }
+}
+
+/// The layer settings for a connection (ARCHITECTURE §6.4): two requests at
+/// a time for Drive, a longer timeout for a host reached only over
+/// Tailscale.
+pub(crate) fn layer_config(connection: &ferry_db::Connection) -> LayerConfig {
+    match settings_of(connection) {
+        Ok(ConnectionSettings::GoogleDrive { .. }) => LayerConfig::drive(),
+        Ok(ConnectionSettings::Smb { smb }) if is_tailnet_host(&smb.host) => {
+            LayerConfig::tailscale()
+        }
+        _ => LayerConfig::default(),
+    }
+}
+
+/// Builds the backend for `settings`, rooted at `root`, declaring the
+/// abilities a probe found when there are any. Does not wrap it in the
+/// layers, and does not connect: a backend connects on first use.
+///
+/// # Errors
+///
+/// `Unsupported`, code `store.backend.not-built`; `Auth`, code
+/// `connection.secret.missing`; or the backend's own refusal of its
+/// settings.
+pub(crate) async fn open(
+    settings: &ConnectionSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    match settings {
+        ConnectionSettings::Smb { smb } => open_smb(smb, secret, root, probed),
+        ConnectionSettings::S3 { s3 } => open_s3(s3, secret, root, probed),
+        ConnectionSettings::WebDav { webdav } => open_webdav(webdav, secret, root, probed),
+        // A Drive is opened through its account (`drive.rs`), which the
+        // caller has: `Shared::open_backend`.
+        ConnectionSettings::GoogleDrive { .. } => Err(FerryError::internal(
+            "connection.drive.unexpected",
+            "a Google Drive is opened through its account",
+        )),
+    }
+}
+
+// ------------------------------------------------------------------- SMB
+
+/// Who an SMB connection signs in as.
+///
+/// `SmbCredentials::account_in` takes three strings, the domain first.
+/// They were once passed here user first, which sent the password as the
+/// user name; so the variant is built by its field names, where an order
+/// cannot be got wrong, and a test below holds each to its place.
+#[cfg(feature = "smb")]
+pub(crate) fn smb_credentials(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+) -> Result<ferry_store::backend::smb::SmbCredentials, FerryError> {
+    use crate::connections::SmbSignIn;
+    use ferry_store::backend::smb::SmbCredentials;
+
+    Ok(match smb.sign_in {
+        SmbSignIn::Guest => SmbCredentials::Guest,
+        SmbSignIn::Anonymous => SmbCredentials::Anonymous,
+        SmbSignIn::Account => {
+            let user = smb
+                .user
+                .clone()
+                .filter(|user| !user.is_empty())
+                .ok_or_else(|| {
+                    FerryError::new(ErrorKind::Auth, "connection.smb.user.missing")
+                        .with_message("an SMB account needs a user name")
+                })?;
+            let password = secret.ok_or_else(|| secret_missing("SMB password"))?;
+            SmbCredentials::Account {
+                user,
+                password: Zeroizing::new(password.as_str().to_owned()),
+                domain: smb.domain.clone().unwrap_or_default().trim().to_owned(),
+            }
+        }
+    })
+}
+
+/// The SMB client's settings for these connection settings.
+#[cfg(feature = "smb")]
+pub(crate) fn smb_config(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+) -> Result<ferry_store::backend::smb::SmbConfig, FerryError> {
+    use ferry_store::backend::smb::{SmbAddress, SmbConfig};
+
+    let credentials = smb_credentials(smb, secret)?;
+    let mut config = SmbConfig::new(smb.host.trim(), smb.share.trim())
+        .with_port(smb.port)
+        .with_root(root.clone())
+        .with_credentials(credentials);
+    if let Some(away) = smb
+        .away_host
+        .as_deref()
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+    {
+        config = config.with_away_address(SmbAddress::new(away).with_port(smb.port));
+    }
+    Ok(config)
+}
+
+#[cfg(feature = "smb")]
+fn open_smb(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    use ferry_store::backend::smb::SmbStore;
+    if smb.share.trim().is_empty() {
+        return Err(
+            FerryError::new(ErrorKind::Unsupported, "connection.smb.share.missing")
+                .with_message("choose a share on the server first"),
+        );
+    }
+    let mut store = SmbStore::new(smb_config(smb, secret, root)?);
+    if let Some(abilities) = probed {
+        store = store.with_abilities(abilities);
+    }
+    Ok(Arc::new(store))
+}
+
+#[cfg(not(feature = "smb"))]
+fn open_smb(
+    _: &SmbSettings,
+    _: Option<Zeroizing<String>>,
+    _: &RelPath,
+    _: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(not_built("SMB"))
+}
+
+// -------------------------------------------------------------------- S3
+
+/// A location's key prefix: the connection's own, then the location's root.
+#[cfg(any(feature = "s3", test))]
+pub(crate) fn s3_prefix(connection_prefix: Option<&str>, root: &RelPath) -> String {
+    let base = connection_prefix.unwrap_or("").trim_matches('/');
+    match (base.is_empty(), root.is_root()) {
+        (true, true) => String::new(),
+        (true, false) => root.as_str().to_owned(),
+        (false, true) => base.to_owned(),
+        (false, false) => format!("{base}/{root}"),
+    }
+}
+
+#[cfg(feature = "s3")]
+fn open_s3(
+    s3: &S3Settings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    use ferry_store::ProbeReport;
+    use ferry_store::backend::s3::{Addressing, S3Config, S3Store};
+
+    let secret = secret.ok_or_else(|| secret_missing("S3 secret key"))?;
+    let mut config = S3Config::new(s3.bucket.trim(), s3.access_key_id.trim(), secret.as_str())
+        .with_prefix(s3_prefix(s3.prefix.as_deref(), root))
+        .with_addressing(if s3.virtual_host_style {
+            Addressing::VirtualHost
+        } else {
+            Addressing::Path
+        });
+    if let Some(endpoint) = s3
+        .endpoint
+        .as_deref()
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+    {
+        config = config.with_endpoint(endpoint);
+    }
+    if let Some(region) = s3
+        .region
+        .as_deref()
+        .map(str::trim)
+        .filter(|r| !r.is_empty())
+    {
+        config = config.with_region(region);
+    }
+    let mut store = S3Store::new(config)?;
+    if let Some(abilities) = probed {
+        store = store.with_probed(&ProbeReport::declared(abilities));
+    }
+    Ok(Arc::new(store))
+}
+
+#[cfg(not(feature = "s3"))]
+fn open_s3(
+    _: &S3Settings,
+    _: Option<Zeroizing<String>>,
+    _: &RelPath,
+    _: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(not_built("S3"))
+}
+
+// ------------------------------------------------------------- WebDAV
+
+/// The address of a location's folder: the connection's address with the
+/// location's path added, each part percent-encoded.
+#[cfg_attr(not(feature = "webdav"), allow(dead_code))]
+fn webdav_url(base: &str, root: &RelPath) -> String {
+    let mut url = base.trim().trim_end_matches('/').to_owned();
+    for part in root.as_str().split('/').filter(|part| !part.is_empty()) {
+        url.push('/');
+        for byte in part.bytes() {
+            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                url.push(char::from(byte));
+            } else {
+                url.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    url
+}
+
+#[cfg(feature = "webdav")]
+fn open_webdav(
+    webdav: &WebDavSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    use ferry_store::ProbeReport;
+    use ferry_store::backend::net::{CertFingerprint, TlsOptions};
+    use ferry_store::backend::webdav::{WebDavConfig, WebDavStore};
+
+    let mut config = WebDavConfig::new(webdav_url(&webdav.url, root));
+    match (
+        webdav
+            .user
+            .as_deref()
+            .map(str::trim)
+            .filter(|u| !u.is_empty()),
+        secret,
+    ) {
+        (Some(user), Some(password)) => config = config.with_password(user, password.as_str()),
+        (Some(_), None) => return Err(secret_missing("WebDAV password")),
+        // A secret with no user is a bearer token (an app password some
+        // servers hand out that way).
+        (None, Some(token)) => config = config.with_bearer(token.as_str()),
+        (None, None) => {}
+    }
+    if let Some(pin) = webdav
+        .pinned_certificate
+        .as_deref()
+        .map(str::trim)
+        .filter(|pin| !pin.is_empty())
+    {
+        config = config.with_tls(TlsOptions::new().with_pinned(CertFingerprint::from_hex(pin)?));
+    }
+    let mut store = WebDavStore::new(config)?;
+    if let Some(abilities) = probed {
+        store = store.with_probed(&ProbeReport::declared(abilities));
+    }
+    Ok(Arc::new(store))
+}
+
+#[cfg(not(feature = "webdav"))]
+fn open_webdav(
+    _: &WebDavSettings,
+    _: Option<Zeroizing<String>>,
+    _: &RelPath,
+    _: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(not_built("WebDAV"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::connections::SmbSignIn;
+
+    fn smb() -> SmbSettings {
+        SmbSettings {
+            host: "nas.local".into(),
+            away_host: Some("nas.tailnet.ts.net".into()),
+            port: 445,
+            share: "media".into(),
+            user: Some("someone".into()),
+            domain: None,
+            sign_in: SmbSignIn::Account,
+        }
+    }
+
+    /// The regression test for the password sent as the user name: each
+    /// of the three strings is in its own place.
+    #[cfg(feature = "smb")]
+    #[test]
+    fn an_smb_account_is_its_user_its_password_and_its_domain_each_in_its_place() {
+        use ferry_store::backend::smb::SmbCredentials;
+        let mut settings = smb();
+        settings.domain = Some("WORKGROUP".into());
+        let secret = Some(Zeroizing::new("synthetic-password".to_owned()));
+        match smb_credentials(&settings, secret.clone()).unwrap() {
+            SmbCredentials::Account {
+                user,
+                password,
+                domain,
+                ..
+            } => {
+                assert_eq!(user, "someone");
+                assert_eq!(password.as_str(), "synthetic-password");
+                assert_eq!(domain, "WORKGROUP");
+            }
+            _ => panic!("an account signs in as an account"),
+        }
+        settings.domain = None;
+        match smb_credentials(&settings, secret).unwrap() {
+            SmbCredentials::Account {
+                user,
+                password,
+                domain,
+                ..
+            } => {
+                assert_eq!(user, "someone");
+                assert_eq!(password.as_str(), "synthetic-password");
+                assert_eq!(domain, "");
+            }
+            _ => panic!("an account signs in as an account"),
+        }
+        // No password: refused here, and nothing is sent anywhere.
+        let none = smb_credentials(&settings, None).err().unwrap();
+        assert_eq!(none.detail().code, "connection.secret.missing");
+        settings.sign_in = SmbSignIn::Guest;
+        assert!(smb_credentials(&settings, None).unwrap().is_guest());
+    }
+
+    #[test]
+    fn tailnet_hosts_are_recognised() {
+        assert!(is_tailnet_host("nas.tailnet.ts.net"));
+        assert!(is_tailnet_host("NAS.Tailnet.TS.net."));
+        assert!(is_tailnet_host("100.64.0.1"));
+        assert!(is_tailnet_host("100.127.255.254"));
+        assert!(is_tailnet_host("fd7a:115c:a1e0::1"));
+        assert!(!is_tailnet_host("100.128.0.1"));
+        assert!(!is_tailnet_host("192.168.1.2"));
+        assert!(!is_tailnet_host("nas.local"));
+    }
+
+    #[test]
+    fn a_webdav_location_is_its_connections_address_and_its_path() {
+        let root = RelPath::new("My Files/café").unwrap();
+        assert_eq!(
+            webdav_url("https://dav.example/remote.php/dav/ ", &root),
+            "https://dav.example/remote.php/dav/My%20Files/caf%C3%A9"
+        );
+        assert_eq!(
+            webdav_url("https://dav.example/", &RelPath::root()),
+            "https://dav.example"
+        );
+    }
+
+    #[test]
+    fn settings_round_trip_through_the_database_form() {
+        let settings = ConnectionSettings::Smb { smb: smb() };
+        let (kind, json) = settings_json(&settings);
+        assert_eq!(kind, DbKind::Smb);
+        assert_eq!(json["host"], "nas.local");
+        let mut spec = ferry_db::ConnectionSpec::new(kind, "NAS");
+        spec.settings = json;
+        let db = ferry_db::Db::open_in_memory().unwrap();
+        let stored = db.create_connection(&spec, 1).unwrap();
+        assert_eq!(settings_of(&stored).unwrap(), settings);
+    }
+
+    #[test]
+    fn settings_of_another_shape_are_corrupt_not_a_panic() {
+        let mut spec = ferry_db::ConnectionSpec::new(DbKind::S3, "bucket");
+        spec.settings = serde_json::json!({"host": 5});
+        let db = ferry_db::Db::open_in_memory().unwrap();
+        let stored = db.create_connection(&spec, 1).unwrap();
+        let error = settings_of(&stored).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Corrupt);
+        assert_eq!(error.detail().code, "connection.settings.unreadable");
+    }
+
+    #[test]
+    fn a_key_prefix_joins_the_connections_and_the_locations() {
+        let root = RelPath::root();
+        let sub = RelPath::new("photos/2026").unwrap();
+        assert_eq!(s3_prefix(None, &root), "");
+        assert_eq!(s3_prefix(Some("/backups/"), &root), "backups");
+        assert_eq!(s3_prefix(None, &sub), "photos/2026");
+        assert_eq!(s3_prefix(Some("backups"), &sub), "backups/photos/2026");
+    }
+
+    #[test]
+    fn a_tailnet_only_server_gets_the_longer_timeout() {
+        let db = ferry_db::Db::open_in_memory().unwrap();
+        let mut away = smb();
+        away.host = "nas.tailnet.ts.net".into();
+        let (kind, json) = settings_json(&ConnectionSettings::Smb { smb: away });
+        let mut spec = ferry_db::ConnectionSpec::new(kind, "NAS");
+        spec.settings = json;
+        let stored = db.create_connection(&spec, 1).unwrap();
+        assert_eq!(
+            layer_config(&stored).timeout,
+            LayerConfig::TAILSCALE_TIMEOUT
+        );
+    }
+
+    #[test]
+    fn the_list_of_backends_names_every_kind_once() {
+        let kinds: Vec<_> = built().into_iter().map(|b| b.kind).collect();
+        assert_eq!(kinds.len(), 4);
+        assert!(is_built(ConnectionKind::Smb) == cfg!(feature = "smb"));
+    }
+
+    #[cfg(feature = "smb")]
+    #[test]
+    fn an_smb_account_without_its_password_is_an_auth_error() {
+        let error = smb_config(&smb(), None, &RelPath::root()).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Auth);
+        assert_eq!(error.detail().code, "connection.secret.missing");
+        let mut guest = smb();
+        guest.sign_in = SmbSignIn::Guest;
+        assert!(smb_config(&guest, None, &RelPath::root()).is_ok());
+    }
+
+    #[cfg(not(feature = "smb"))]
+    #[test]
+    fn a_backend_that_was_not_built_says_so() {
+        let result = crate::runtime::block_on(open(
+            &ConnectionSettings::Smb { smb: smb() },
+            None,
+            &RelPath::root(),
+            None,
+        ));
+        let error = result.unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Unsupported);
+        assert_eq!(error.detail().code, "store.backend.not-built");
+    }
+}

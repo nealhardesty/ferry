@@ -4,7 +4,7 @@ How Ferry is built, and why it is built that way.
 
 [SPEC.md](SPEC.md) says what Ferry does; this document says how the code is arranged to do it. [ROADMAP.md](ROADMAP.md) says which phase builds each part. Section numbers here are stable and are cited from code as `ARCHITECTURE §6`; `make docs-lint` checks every citation. The marks `⚠ V-nn` and `D-nn` mean what they mean in SPEC.md: an open question in ROADMAP §3, and a settled decision in SPEC §4.
 
-**Status.** The repository holds the workspace skeleton, the build and the documents. Every crate named below exists and compiles; none has behaviour yet.
+**Status**, 2026-12-24. Phases 1 and 2 are built: every crate named below but `ferry-git` has its behaviour and its tests, and the iPhone and iPad app is built over the core. `ferry-git`, the HTTPS and WebDAV server in `ferry-serve`, background work on iOS and the whole Android app are not built; where a section describes one of them, it describes the design. ROADMAP §1 says exactly what exists.
 
 ## Contents
 
@@ -143,10 +143,12 @@ Why the graph is this shape:
 
 ### 4.1 Runtime
 
-- **One runtime.** `ferry-ffi` creates one multi-threaded Tokio runtime when the app initialises the core, and shuts it down on exit. The apps never create threads for core work. How this behaves inside an iOS app, and what it costs in memory: ⚠ V-02.
+- **One runtime.** `ferry-ffi` owns one multi-threaded Tokio runtime for the whole process: two to four worker threads, by the number of cores, and at most sixteen more for blocking file work. It is created the first time the core is used and lives until the process ends. Stopping the core cancels every task and waits for each to wind down; the idle workers stay parked, which costs nothing. The apps never create threads for core work.
+- **Exported calls do their work on that runtime.** UniFFI polls an exported `async fn` on whichever thread the caller's executor wakes it on, a Swift concurrency thread or a Kotlin dispatcher, where there is no Tokio context. So every exported call hands its work to the runtime (`runtime::run`) and only awaits the task's handle from outside. A panic in the core becomes an `Internal` error in the app instead of taking it down. This is why the functions are not exported with UniFFI's `async_runtime = "tokio"`: that runs the future on a second, single-threaded runtime of its own.
+- **In an iOS app** this works: on the iOS 27.3 simulator the app with the core running uses about 24 MB, of which the core's runtime is a small part (SPEC §27 has the measurements). On a device, and inside an extension's limit, it is not yet measured: ⚠ V-02.
 - **Cancellation.** Every long-running call returns a handle with a cancel method. Cancellation takes effect between files, and between chunks inside a transfer.
 - **Platform services.** The core cannot reach the Keychain, picked folders, system transfer sessions or network state by itself. The app supplies each as an object the core calls back into (§9.3).
-- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` will relax that for the generated UniFFI scaffolding, and only that crate may.
+- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` relaxes that for the generated UniFFI scaffolding, and only that crate may: its own lint table is the workspace's with `unsafe_code` denied, not forbidden, and the crate allows it at its root, because the macros expand to `extern "C"` functions wherever something is exported. No `unsafe` is written by hand there. `core/crates/ferry-ffi/tests/boundary_rules.rs` fails if any appears, or if the crate's lints drift from the workspace's.
 
 ---
 
@@ -171,6 +173,15 @@ Every failure the apps can see is one of these kinds, with a stable code, a retr
 | `Internal` | A bug | Logged with detail |
 
 The split between `Unreachable`/`Locked` and everything else is what lets the interface keep "waiting" apart from "failed" (SPEC §16.3). A backend that maps a timeout to the wrong kind breaks that promise, so each backend's error mapping is tested.
+
+#### 5.1.1 Codes
+
+A code is a short, stable string: `store.unreachable.timeout`, `vault.locked`, `sync.overlap`. It is what a failed item of a run or a transfer keeps as its reason, in a database row, and what a script matches. Codes are part of the public surface (SPEC §24.3): one is never renamed or given a new meaning.
+
+- **A store's failure is `store.<kind>` or `store.<kind>.<reason>`**, the kind in lower case and the reason where the backend knew one (`store.conflict.already_exists`, `store.unsupported.too_large`). A failed sync item carries the kind alone (`unreachable`, `conflict`) or one of the engine's own reasons for an item it would not or could not sync (`changed`, `trash_failed`, `link`, `duplicate_name`).
+- **One code has one meaning wherever it was raised.** A server certificate the device does not trust is `store.tls.untrusted` whichever backend met it and whichever crate carried it: the app answers that code by showing the certificate and offering to trust it (SPEC §8.7), and matches no message text. It is still of kind `Unreachable`, with the reason kept beside it.
+- **The table of codes is closed and is in the code**, `ferry-ffi/src/codes.rs`, with plain English for every row. `error_codes()` returns it and `error_words(code)` the words for one; `ferry errors` prints it. A test fails when a kind or reason a store can raise has no row.
+- **The decision on words.** An item's failure crosses as a code *and* words: `RunItemRecord.error_message` beside `error_code`. The words come from the table, not from the library that failed: a library's message is for the log (SPEC §22.4), is in no particular language, may name what a row should not, and would be stored ten thousand times when a server goes away mid-run. An app with its own translated string for a code shows that, and falls back on the core's words for a code it has no string for, so no row ever shows a bare code.
 
 ### 5.2 Events
 
@@ -206,8 +217,19 @@ Every store implements one interface. The engine, the browser, the server and th
 | `changes(cursor)` | Returns what changed since a cursor | Only where the store has a change feed |
 | `usage()` | Returns space used and available | Optional |
 | `probe()` | Tests what the location can actually do | Run when a location is added |
+| `thumbnail(path, pixels)` | Returns the picture the store itself keeps of a file, or nothing | Only where the store draws them (`Abilities.thumbnails`): Google Drive. At most 1 MiB, named by its first bytes (JPEG, PNG, GIF, WebP). Every other store answers nothing without being asked, and so does a vault whatever it is kept on (SPEC §9.6) |
 
 `delete` is deliberately small. A recursive delete that fails halfway must be resumable and reportable file by file, so recursion lives in the engine and the operations queue, where the journal is.
+
+**Rules every store keeps.** They are written out on the `Store` trait in `ferry-store`, and the conformance suite (§7.7) checks each one.
+
+- `write`, `rename`, `copy` and `create_dir` create missing parent folders, so a caller never has to know whether a store has real folders.
+- Nothing is replaced by accident. `rename` and `copy` refuse a destination that exists. Only `write` replaces, and only a file.
+- A missing path is `NotFound`. The wrong kind of thing is `Conflict` with a reason (`NotAFolder`, `IsAFolder`, `FolderNotEmpty`, `AlreadyExists`, `VersionMismatch`). An operation the store lacks is `Unsupported` with the reason `MissingAbility`. A body that is not the promised size is `Corrupt`.
+- Looking below a file or a link is `NotFound`; making something there is `Conflict`.
+- `stat` answers at the path it was asked for. Only a listing shows a name as it was written.
+- `write` returns the entry `stat` would return at that moment, so the engine records size, time, version and identity without a second round trip.
+- On a store without empty folders, a folder exists exactly while something is below it: `create_dir` succeeds and creates nothing, and listing a folder with nothing below it is `NotFound`. The root always lists.
 
 ### 6.2 Entry
 
@@ -224,6 +246,8 @@ Every listing and `stat` returns the same record.
 | `hash` | A content hash and its algorithm, only when the store supplies it without reading the file |
 | `hidden`, `read_only` | Flags, where the store has them |
 
+In code the record is `Entry`. It is built with `Entry::file`, `Entry::folder` and `with_` methods and is marked non-exhaustive, so a field can be added without breaking a backend. A path is a `RelPath`: always well formed (no leading slash, no `.` or `..`, so it cannot climb out of its location), kept exactly as written, and compared through `RelPath::key`, which gives the NFC form and, for a store that ignores case, the case-folded form (SPEC §3). A time is a `Timestamp` in UTC milliseconds, with the 2-second tolerance as `Timestamp::same_as`.
+
 ### 6.3 What each store can do
 
 **The engine chooses its method from these flags and never from the store's name.** "Probed" means it varies by server or volume, so Ferry tests it when the location is added and stores the answer.
@@ -231,11 +255,11 @@ Every listing and `stat` returns the same record.
 | Ability | Device | SMB | S3 | Google Drive | WebDAV |
 |---|---|---|---|---|---|
 | Set modified time | Yes | Yes | No | Yes | Probed |
-| Version tag | No | No | Yes (ETag) | Yes | Usually (ETag) |
+| Version tag | No | No | Yes (ETag) | Yes (head revision) | Usually (ETag) |
 | Content hash without reading | No | No | Sometimes | Yes (MD5) | Rarely |
-| Stable ID | Yes | Yes (⚠ V-17) | No | Yes | No |
+| Stable ID | Yes | Probed (⚠ V-17) | No | Yes | No |
 | Rename in one step | Yes | Yes | No: copy then delete | Yes | Yes |
-| Copy inside the store | Yes | Later | Yes | Yes | Yes |
+| Copy inside the store | Yes | Probed | Yes | Yes | Yes |
 | Change feed | While Ferry runs | Later | No | Yes | No |
 | Empty folders | Yes | Yes | No | Yes | Yes |
 | Case-sensitive names | Probed | Probed | Yes | Yes, and allows duplicates | Probed |
@@ -245,16 +269,65 @@ A vault inherits the abilities of the location under it, with two changes: it ne
 
 This table is why S3 and WebDAV, which cannot set times, still sync correctly: each side is compared with its own snapshot record (SPEC §6.1), so a store only has to be consistent with itself.
 
+**The flags in code.** `Abilities` is a set of `Ability` flags, the step of the store's modified times in milliseconds, and its name rules (SPEC §6.5). The rows of the table are `SetModified`, `VersionTags`, `ContentHash`, `StableIds`, `AtomicRename`, `Copy`, `ChangeFeed`, `EmptyFolders`, `CaseSensitive` and `AtomicWrites`. The code needs eight more to say everything the engine asks:
+
+| Flag | Says |
+|---|---|
+| `Write` | The location accepts writes at all. Off for a read-only share |
+| `ModifiedTimes` | Entries carry a modified time |
+| `Rename` | `rename` can be called. `AtomicRename` says it is one step; S3 has the first and not the second |
+| `NormalizationSensitive` | Composed and decomposed Unicode forms are different names here |
+| `WriteIfAbsent`, `WriteIfVersion` | `write` honours a precondition: nothing there, or the version expected |
+| `RangeReads` | `read` honours a byte range without fetching the whole file |
+| `Usage` | `usage` reports numbers |
+
+**`Abilities.partial_listings` is a field beside the flags, and not an ability.** It is true when this store's listings may leave out entries that are there. One store sets it today: a vault unlocked to skip the entries it cannot read (SPEC §10.4), and with it a folder of that vault used as a side (SPEC §6.21).
+
+| | An ability | `partial_listings` |
+|---|---|---|
+| Says | What the store can do | How this handle was opened |
+| Declared by | The backend, then corrected by the probe | Nobody: `Abilities::all()` and `Abilities::none()` leave it off, and `with_partial_listings` sets it |
+| Kept with the location | Yes | No. It ends when the vault is locked or unlocked the ordinary way |
+| Through a layer or a vault | The two sets are intersected: what both have | Kept if either has it (`intersect`), so no wrapper can lose it |
+| The engine's use | Chooses a method | Refuses to run: the pair ends *waiting* with `locked.skipping_unreadable:hub` or `:target`, before anything is read, cleared or planned (SPEC §6.20 rule 24, SPEC §16.3) |
+
+It rides with the abilities because that is what every layer already passes on and what the engine already asks of each side when it opens it. An entry left out of a listing looks deleted, and the planner cannot tell the difference; the store can, so the store says so. At the boundary (§9.7) the same fact of the vault is `VaultStatus.skipping_unreadable`.
+
+**`Abilities.thumbnails` is the second field beside the flags**: the store keeps pictures of its files and `thumbnail` is worth calling. Like `partial_listings` it is not an `Ability`: it is not probed, not kept with the location and not a row of the table, because the engine never chooses a method by it; only Browse asks. Unlike `partial_listings` it is lost through any wrapper that does not pass it on by name: `intersect` always clears it, the four layers and `Subtree` forward the call and so keep the store's own answer, and a vault declares it off and answers nothing, so no arrangement of stores can hand a vault's row a picture its store drew.
+
+Three flags rest on another: `SetModified` on `ModifiedTimes`, `WriteIfVersion` on `VersionTags`, `AtomicRename` on `Rename`. **A declaration must be right in both directions.** A store that claims an ability it lacks sends the engine down a path that fails; one that hides an ability it has makes the engine do work it need not, and is just as much a lie about which method is in use. The conformance suite fails both.
+
+**The probe is written once.** `probe::run` tests any store through the interface alone, inside a scratch folder `.ferry-probe-<id>` at the root that it removes: it writes a file and looks at what the entry carries, asks for the same name in another case and another Unicode form, sets a time and reads it back to find the step, renames, copies, makes an empty folder, reads a range, tries both preconditions, and writes one name of each kind SPEC §6.5 lists to see which the store refuses or silently changes. To learn whether a half-written file is visible it holds a write open after the first chunk and looks. A location that refuses writes is reported as read-only, not as an error. Whether a rename is one step cannot be seen from outside, so that flag stays as declared.
+
 ### 6.4 Layers
 
 Each backend is wrapped in the same four layers, in this order from the outside in.
 
 1. **Name rules.** Rejects names the store cannot hold. SPEC §6.5 gives the rules; Ferry never rewrites a name to make it fit.
-2. **Concurrency limit.** A cap on parallel requests per connection: 4 by default, 2 for Drive.
+2. **Concurrency limit.** A cap on parallel requests per connection: 4 by default, 2 for Drive. A connection never waits for itself (below).
 3. **Retry.** Repeats safe operations on transient errors with backoff. Writes are retried only when they can be restarted from the beginning.
 4. **Timeout.** 30 seconds without progress fails the request; 60 seconds for hosts reached over Tailscale.
 
 Layers are written once and tested against the simulated store (§7.7), so a new backend gets them for nothing.
+
+A fifth, `layer::Subtree`, is not part of the stack and is applied where it is wanted: it presents one folder of a store as a store of its own. Every path going in is put under the folder and every path coming out has it taken off; an entry outside the folder never appears. It is how a folder inside a vault is one side of a sync (SPEC §6.21): the vault's unlocked handle with `Subtree` around it, so the folder is exactly as locked as the vault. Its abilities, change feed and usage are the store's own; the identity marker and the sync's trash are files inside the folder like any others.
+
+What each layer does at the edges, as built (`ferry_store::layer`; `layer::stack` applies all four):
+
+- **Names** checks only what would be *created*: a write, a new folder, the destination of a rename or copy. A file that already has a bad name can still be listed, read, renamed away and deleted. The refusal carries the exact rule broken, so the engine can report it once.
+- **The limit** belongs to a connection, not a location: every location stacked from the same `LayerConfig` shares its slots. An open listing or download holds its slot until it is finished or dropped. The limit sits outside the retries, so a request that is backing off keeps its slot and a struggling server is not handed more work. **Nobody waits for themselves.** A caller that holds a slot and asks the same connection for another can wait for ever once every slot is held that way, and no timeout ends it, because the timeout is inside the limit. Two rules make that impossible. A request made *while another request of the same connection is being driven* rides on that request's slot: the read a write's body makes, which is every copy within one connection. And when requests are waiting and nothing on the connection has moved for two seconds (`layer::STALL`: no request finished, no listing or read delivered anything, no write took a byte), one waiting request is let through over the limit, and again every two seconds while nothing moves. A busy connection never looks like that, so the cap holds whenever it matters; `ConcurrencyLimit::let_through` counts how often it gave way, and a test holds the vault to zero. Code above the layers should still not hold a listing or a read open while asking the same store for something else: read it to the end, then ask (`ferry-vault`'s `list` does, SPEC §27, 2026-12-23).
+- **Retry** goes by the error's own retryable flag (`Unreachable` and `Quota` by default; a full disk says no). Four attempts, waiting about 0.5, 1 and 2 seconds, each shortened by up to a fifth at random, and never shorter than the wait a server asked for. A write is repeated only when its `Body` can be produced again. A read that breaks part-way is resumed from the byte it reached, where the store has ranged reads. When a repeated `delete` finds the path gone, or a repeated `rename` finds the source gone and the destination there, the earlier attempt did the work and its answer was lost: that is success. A repeated `copy` or guarded `write` that finds its destination taken is reported as the `Conflict` it is, because nothing at this level can tell a lost answer from someone else's file; the engine looks again.
+- **Timeout** measures progress, not duration. A plain call must answer within the allowance; a listing or read must open within it and then deliver each next item within it; a write must keep taking bytes from its body. A timeout is `Unreachable`, so it is retried and then shown as waiting. One gap is known: a copy inside the store gives no sign of progress, so a server that takes longer than the allowance to copy a very large object is cut off.
+
+### 6.5 How the interface is written
+
+- **Async methods are boxed futures, through `async-trait`.** The interface is used as `Arc<dyn Store>`: the engine holds two stores of unknown type, a vault wraps any store, and each layer wraps any store. Rust's own `async fn` in traits cannot be used behind `dyn`, so each method returns a boxed `Send` future. The cost is one allocation per call, beside a network round trip or a system call.
+- **Listings and content are streams that own their state**, so they can move into tasks and through layers without borrowing the store. Backends fetch lazily; a caller that has seen enough drops the stream.
+- **A write takes a `Body`** that knows whether it can be produced again: bytes in memory and a reopenable source can, a one-shot stream cannot. That is the fact the retry layer needs.
+- **Cancellation is dropping.** Dropping a call or a stream stops the work behind it. A `CancelToken` turns a cancel request from another thread into exactly that, and yields `Cancelled`. The only thing a dropped write may leave is a partial file, and only where the store declares its writes are not atomic.
+- **Errors carry a kind, a finer reason, a retryable flag, an optional wait and an optional path** (§5.1). The message is for the log.
+- **A backend written in Swift** (§7.2) does not implement this trait across the binding. `ferry-ffi` declares a callback interface with paged listings and chunked reads, and a small Rust adapter presents it as a `Store`. Streams do not cross the binding; pages do. Not built yet.
+- **A backend does not retry, limit, time out or police names.** The layers do. A backend declares its abilities, maps its errors, and passes the suite.
 
 ---
 
@@ -266,7 +339,7 @@ Library facts in this section were checked against each project's documentation 
 |---|---|---|
 | Device folders | Rust standard library, with native calls for picked folders | 1 |
 | iCloud Drive | A Swift backend in the app | 2 |
-| SMB | [`smb2`](https://github.com/vdavid/smb2) 0.44 first, [`smb`](https://docs.rs/crate/smb/latest) 0.13 as fallback | 1 |
+| SMB | [`smb2`](https://github.com/vdavid/smb2) 0.44 (§7.3 says why not [`smb`](https://docs.rs/crate/smb/latest)) | 1 |
 | S3 and compatibles | [OpenDAL](https://opendal.apache.org/docs/rust/opendal/services/index.html) 0.60 | 1 |
 | Google Drive | A direct client for Drive's own API | 1 |
 | WebDAV | OpenDAL 0.60 | 3 |
@@ -280,27 +353,94 @@ OpenDAL supplies S3 and WebDAV. SMB, Google Drive and iCloud Drive each have the
 - A folder picked on iOS is held as a bookmark in the `location` table. The app resolves it and opens an access window around each operation, through the folder-access service (§9.3). For folders owned by another provider the final move into place goes through the system's file coordinator, called from the core through the app.
 - File-system events are a hint to start an on-change run. Every run still scans; events alone are never trusted.
 
+As built (`ferry_store::backend::device`):
+
+- **It declares what a local folder really does.** A write is not atomic: the file appears empty and fills, and a failed or cancelled write leaves what had arrived. The engine therefore always uses a temporary name here (SPEC §6.6); the rename that finishes it is one step. No version tags, no content hashes, and no change feed: events are a hint, so `changes` is unsupported.
+- **Identity** is the device number and file number, in hexadecimal, for files and folders alike, so a renamed folder is followed too (SPEC §6.4).
+- **What varies is probed.** `DeviceStore::new` declares the platform's usual answer (names matched without case or Unicode form on Apple systems, exactly elsewhere); `probed()` tests the folder itself, which matters for SD cards and USB drives.
+- **Links are reported and never followed.** Every folder on the way to a path is checked not to be a link, and files are opened with no-follow, so a link inside a location cannot lead a sync out of it. The root itself may be reached through a link.
+- **Nothing is overwritten by a rename or a copy.** Rename uses the system's exclusive form (`renameat2` with no-replace on Linux and Android, `renamex_np` on Apple systems) and falls back to looking first where the file system lacks it. A copy creates its destination exclusively, copies inside the kernel where it can, and carries the source's modified time.
+- **Writes are flushed to the device** before they return, so that an item the journal marks done survives a power cut. Tests turn this off.
+- **Usage** is the volume's, from `statvfs`, not the folder's.
+- **The folder-access service** (§9.3) is the `FolderAccess` trait: the backend opens it before every operation and holds it until the operation, or the stream it returned, is finished. The move through the file coordinator is not built.
+- Names that are not UTF-8 cannot be paths in Ferry and are left out of listings. They cannot occur on Apple's file systems.
+
 ### 7.2 iCloud Drive
 
-A backend **written in Swift inside the app** and presented to the core through the storage interface. iCloud needs system calls that the Rust standard library does not have: file coordination, the metadata query that reports placeholders and upload state, and the calls that download and evict a file. The core sees an ordinary store whose entries carry true sizes and dates for files that are not downloaded.
+iCloud needs system calls that the Rust standard library does not have: file coordination, the metadata query that reports placeholders and upload state, the calls that download and evict a file, and file versions. The core sees an ordinary store whose entries carry true sizes and dates for files that are not downloaded.
 
-This is the pattern for any future store that only the platform can reach. Photos (ROADMAP §4) would be a second Swift backend of the same kind.
+The first design was a whole backend written in Swift (`PlatformStore`, §9.3, which still has only its one proving call). **What is built divides the work the other way**, because the rules that keep a sync safe are the ones that most need the core's tests: the files are read and written by the device backend (§7.1), in Rust, and the app supplies only what the platform alone can do, as one small service.
+
+- **`ferry_store::backend::device::CloudStore`** is a `DeviceStore` and a `CloudFiles`. It is a store like any other: it passes the conformance suite (§7.7), alone and behind the four layers.
+- **`CloudFiles`** is seven calls on absolute paths: `items(folder)` and `item(path)` (what the service knows of each item: real name, size and time of its content, whether the content is on the device, whether it has gone up, versions held back as conflicts); `begin(intent, path, other)`, which opens a coordinated access and returns a guard, and for a read returns only when the content is on the device; `start_download`, `evict`; and `keep_version(path, version, save_as)`, which writes a held-back version out as a new file and marks it resolved.
+- **Every operation is inside an access.** A read's guard lives in the stream it returns. A listing is a coordinated read of the folder.
+- **A stand-in on disk is never an entry.** A file named `.<name>.icloud` is replaced in a listing by the item the service describes under `<name>`; `stat` of a name with nothing under it looks for the stand-in before saying `NotFound`. A stand-in the service does not describe is `Unreachable` and retryable, for the listing and for the `stat`: the planner must never see that file as absent (SPEC §8.2 has the rules; SPEC §7, P1). Where the system keeps a file that is not downloaded under its own name with its metadata intact, there is no stand-in and the device backend's own listing is already right; both forms are handled, and which one current systems use is ⚠ V-24.
+- **Changes reach through a stand-in**: delete removes it, rename renames it, write replaces it and removes it; a precondition of "nothing there" sees it.
+- **Held-back versions** come out during a listing, best effort, named by a function the caller supplies. `ferry-store` cannot name a conflict copy (the engine does, §4), so `ferry-ffi` hands it `ferry_engine::names::conflict_name`.
+- **The declared abilities are the device folder's.** Writes are not atomic there, so the engine uses its temporary name inside the folder and iCloud may start uploading it. Staging outside the folder and moving in under coordination is not built.
+- **`ferry_store::testing::cloud::FakeCloud`** is the service for tests, over a real folder: it takes content off the device and leaves the stand-in, brings it back at a coordinated read, can be offline, can decline to describe a stand-in, holds versions back, and logs every access. The store's, the engine's and the boundary's tests all run against it. It is what an app's implementation is written against; nothing here has met iCloud.
+- **At the boundary** (§9.3, §9.7) the service is the foreign trait `CloudDrive`, handed over with `Core.set_cloud_drive`. A device location is opened as a `CloudStore` when the service says it covers the location's folder, with a timeout of fifteen minutes in place of thirty seconds, since a download comes before a read's first byte. There is no separate kind of location to add.
+
+This is the pattern for any future store whose files are files but whose rules are the platform's. A store that only the platform can reach at all, such as Photos (ROADMAP §4), would still be a `PlatformStore`.
 
 ### 7.3 SMB
 
-SMB is the first technical risk to retire (⚠ V-01).
+The [`smb2`](https://github.com/vdavid/smb2) crate (0.44), behind the `smb` cargo feature of `ferry-store`. Pure Rust, no unsafe code, SMB 2.0.2 to 3.1.1 and nothing older.
 
-- The established libraries are awkward: libsmbclient is GPL, and libsmb2 is LGPL, which complicates App Store builds. The two pure-Rust clients avoid that. Both are young; neither claims iOS or Android support.
-- `smb2` supports signing, encryption and automatic reconnection and is used by a Mac file manager; its author says it is largely AI-written.
-- The phase 1 spike runs both against the home NAS from a phone, locally and over Tailscale, before anything is built on either. libsmb2 is the last resort, behind the same interface.
-- Discovery is not this crate's job. Bonjour browsing goes through the platform's own API on each platform (§9.3). On iOS a Rust mDNS library would need a multicast entitlement that Apple grants case by case.
+**The spike.** libsmbclient is GPL and libsmb2 is LGPL, which complicates App Store builds, so the two pure-Rust clients were tried first. Both were run through the same harness on 2026-12-22 against Samba 4.23 in a container, and cross-compiled:
+
+| | `smb2` 0.44.0 | `smb` 0.13.0 |
+|---|---|---|
+| Licence, minimum Rust | MIT or Apache-2.0, 1.90 | MIT, 1.93 |
+| Crates it brings (its own lock file) | 75 | 293 |
+| `cargo deny` with Ferry's rules | Passes | Passes |
+| `cargo audit` | Clean | **Fails**: RUSTSEC-2023-0071 (`rsa`, through `sspi`), and an unmaintained crate |
+| Builds for `aarch64-apple-ios` and `-ios-sim`; checks for `aarch64-linux-android` | Yes | Yes |
+| Signs in at SMB 3.1.1, signed, AES-GCM encrypted | Yes | Yes |
+| A wrong password | Reported as a failed sign-in | Reported as "message not signed": cannot be told from a broken server |
+| Guest | With no account and as `Guest` | Only as a user named `GUEST` |
+| Listing a server's shares | Yes | **Fails against Samba** (the server refuses its RPC bind) |
+| After the connection drops | Dials again; in-flight calls fail cleanly | **Stays dead**; a new client must be built |
+| Index number and volume serial | Yes | Yes |
+| List, stat, ranged read, write, rename, delete, set time, attributes | Yes | Yes |
+
+**Decision: `smb2`.** `smb` fails `make core-audit` by itself, cannot list shares on the most common server, and leaves reconnection and telling a wrong password apart to the caller. It is not kept as a fallback: a second client that cannot pass the audit is not one Ferry could ship. libsmb2 was not needed and is not linked. `smb2` is young and its author says it is largely AI-written; what Ferry relies on is therefore held by tests against a real server rather than by trust.
+
+**What the spike did not do** is run on a phone, against the NAS, or over Tailscale: it had Samba on the loopback address and a cross-compiler. That is what remains of ⚠ V-01, and [`docs/handoff/smb.md`](docs/handoff/smb.md) has the checklist.
+
+As built (`ferry_store::backend::smb`):
+
+- **One connection per store, shared by its clones**, carrying many requests at once. A location's listings, reads and writes interleave on it; the concurrency limit of §6.4 decides how many.
+- **Signing is always on for an account**; the library refuses a server that will not sign. **Encryption has three settings** (SPEC §8.3): when offered (the default, which tries an encrypted session first and falls back to a signed one only when the server cannot encrypt), required, and only when the server demands it. The session reports which it got, and the probe notes it.
+- **A guest session is never mistaken for an account.** Many servers answer a failed sign-in with a guest session. The library refuses that, and Ferry reports `Auth`, so a mistyped user name cannot quietly show the guest's view. A guest who is refused a share is also `Auth`, so the app asks for credentials. Guest sessions are unsigned and unencrypted: the protocol gives them no key.
+- **No retries here; the retry layer does that** (§6.4). A call that meets a dead connection fails as `Unreachable` and marks it; the next call dials again, the home address first and then the away one (SPEC §8.8), starting with whichever answered last time. Callers queued behind a dial that failed are given its answer rather than each waiting out a timeout.
+- **Timeouts suit the link.** Connecting allows 10 seconds, and each request 30 without an answer; an address inside a tailnet (100.64.0.0/10, `fd7a:115c:a1e0::/48`, or a `.ts.net` name) gets 20 and 60. The library probes a quiet server and gives a request up to six times its allowance while the probes are answered, so a NAS that is slow under a large write is not cut off; a server that answers nothing is given up at the allowance.
+- **Names are refused, not mapped.** The library would write `?` as a private-use character, as macOS does. Ferry never rewrites a name (SPEC §6.5), so a name SMB cannot carry is refused before it reaches the library, with the rule it breaks. A name a Mac did write that way is listed exactly as stored.
+- **Stable IDs** are the volume serial and the file's index number, in hexadecimal. A server that reports no index number gives entries with no ID. The probe decides whether the location has them.
+- **A write is not atomic** (the engine uses a temporary name, SPEC §6.6). Missing folders are made first; the modified time is set on the open handle before it closes, so no second request can miss; "only if absent" is the server's own exclusive create.
+- **A read is ranged requests of 1 MB, four in flight**, so a seek costs one request and memory does not grow with the file. The handle is given back with the last piece rather than when the caller drops the stream.
+- **A file deleted while open is only marked.** It goes when its last handle closes, and until then its folder is "not empty". Ferry counts its own closes and waits for them before a change, and deleting a folder waits up to five seconds for files that are only on their way out.
+- **Copy is done by the server**, after the destination has been claimed with an exclusive create, and carries the source's time.
+- **Hidden and read-only flags** are read into every entry and set with `SmbStore::set_flags`. A name beginning with a dot is hidden whatever the flag says (SPEC §17.4).
+- **`list_shares`** lists a server's disk shares, without the administrative ones.
+- **Not built:** change notices (SPEC §8.3, later), DFS referrals (off), Kerberos, compression (off) and multichannel.
+
+The tests need a server: `make test-smb` runs them against the Samba containers or, given `FERRY_TEST_SMB_*`, against a NAS. They cover the conformance suite (on a share, through the layers, on a server held to SMB 2.1, and on a read-only share), each failure by kind, guest access, the three encryption settings, stable IDs across rename and reconnection, a connection that is cut or goes quiet, and a transfer cut in the middle.
+
+Discovery is not this crate's job. Bonjour browsing goes through the platform's own API on each platform (§9.3). On iOS a Rust mDNS library would need a multicast entitlement that Apple grants case by case.
 
 ### 7.4 S3
 
-OpenDAL's S3 service. Two things Ferry adds on top:
+OpenDAL's S3 service (`opendal-core` and `opendal-service-s3` 0.60, not the `opendal` facade), behind the `s3` cargo feature of `ferry-store`. OpenDAL signs requests, reads listings and errors, and runs multipart uploads. Ferry hands it the HTTP client of §7.8 and adds:
 
-- **Rename** is reported as unsupported by OpenDAL on S3. Ferry implements it as copy then delete.
-- **Pre-signed addresses** for system transfers on iOS (§9.4), so no secret leaves the core.
+- **A tree.** A folder exists while a key lies below it. The checks a file system makes for free are made by asking: a write below a file, a write onto a folder and a listing of a file are refused. A write therefore costs the upload, one listing, one `HEAD` afterwards for the entry, and one `HEAD` per parent folder not checked in the last minute.
+- **Rename**, which OpenDAL reports as unsupported on S3: copy, then delete. For a folder every object is copied before any is deleted, and a failed copy undoes the rest, so the source is never left partial.
+- **Pre-signed addresses** for system transfers on iOS (§9.4), so no secret leaves the core: `S3Store::presign_get` and `presign_put`, computed locally, valid for at most a week, a `PUT` for at most 5 GiB.
+- **The source file's time in user metadata** under rclone's key (SPEC §8.4), through `S3Store::write_with_source_time`, since S3 cannot set an object's own time and the interface's `modified` option is refused by a store that cannot.
+- **Errors by meaning** (§5.1), read from the service's error code, with one extra request when a refused `HEAD` did not say why.
+- **A probe that tries conditional writes**, which vary by service, and declares them only if both a refusal and an acceptance were seen.
+
+Nothing is read from the device's environment: no `~/.aws`, no instance metadata. Proven against rclone's S3 server only; ROADMAP §2 lists the real services still to be tried.
 
 ### 7.5 Google Drive
 
@@ -310,59 +450,150 @@ Written directly against Drive's API. Sync needs file IDs, the change feed, tras
 - Sign-in is the system browser sheet with PKCE and no client secret, using a client ID the user supplies (D-10, ⚠ V-03).
 - Phase 1 lists folders in full. The change feed arrives in phase 3, to make a no-change run nearly free.
 
+**As built.** `ferry_store::backend::drive`, behind the crate's `drive` feature. It speaks Drive v3 over the HTTP client and TLS setup every HTTP backend shares (§7.8), and passes the conformance suite (§7.7) against an in-process fake of Drive's API. What that does and does not prove is at the end of this section.
+
+| Part | What it is |
+|---|---|
+| `DriveConnection` | One account: the HTTP client, the sign-in, the addresses. Built from an `OAuthConfig` (the user's client ID) and a `TokenStore`. Cheap to clone; every location in the account shares one |
+| `DriveStore` | One location: a connection and a root, which is My Drive or a folder ID. `subfolder(path)` makes a store rooted lower down. Implements `Store` |
+| `oauth` | The sign-in for an installed app: `OAuthClient::begin` gives the address to open and the PKCE verifier to keep, `AuthorizationRequest::code_from_redirect` checks the redirect belongs to that request, `Authorizer::complete_sign_in` exchanges the code. Refresh, revoke and sign-out are here too |
+| `TokenStore` | Three methods, `load`, `save`, `clear`, for the refresh token. The apps implement it over the Keychain and Keystore; the core never writes a token anywhere itself. Access tokens stay in memory |
+
+**Paths.** A path is resolved folder by folder with a search by parent and name. Folder IDs are remembered for five minutes by default (`DriveConfig::with_folder_cache`); the last step, the item itself, is always asked of Drive, so a stat never answers from memory. Every listing and walk fills the memory, and the change feed corrects it. A folder renamed by another app inside the five minutes can make the old path answer for that long; a rename or delete through Ferry clears it at once.
+
+**Duplicate names.** Drive lets two items in one folder share a name, and a path can mean only one of them. The choice is the same every time and is made in one function: a folder before a file, before a shortcut, before a Google document; of folders the **oldest created**; of files the newest modified. Folders go by creation and not by modification because a folder's modified time moves whenever something inside it changes, so "newest" would send one path to a different tree from one run to the next. `list` and `walk` return the chosen item for each name; `DriveStore::list_items` returns every item with the others marked, which is what Browse shows and what sync reports (SPEC §8.5). Drive's search by name ignores case, so results are filtered to the exact name here.
+
+**What a path cannot say.** A name containing `/`, or that is `.` or `..`, has no path. Such an item is left out of `list` and `walk` and appears in `list_items`. It still counts when asking whether a folder is empty, so a folder holding only such items is never trashed as empty.
+
+**Listing.** `files.list` with `q` by parent, `fields` cut to what is read, and up to 1,000 items a page. A folder is read to its last page before its first entry is handed out, since which item a name means is not known until then. A page that is empty but carries a next-page token is not the end; every loop follows the token. `walk` goes level by level and asks for up to 50 folders' children in one request (`'a' in parents or 'b' in parents …`); when such a request returns nothing for several folders it asks each folder singly, in case a server does not honour the form.
+
+**Writing.** Up to 5 MB goes in one `multipart/related` request. Anything larger, or of unknown length, opens a resumable session and is sent in pieces of 8 MiB (a multiple of the 256 KiB Drive requires). The bytes are streamed from the source while the request is being sent, so the timeout layer sees progress (§6.4). When a piece fails, the store asks the session how much arrived (`Content-Range: bytes */total`) and carries on from there, keeping only the unconfirmed tail of the body in memory, so even a body that can be read only once survives a dropped connection. After three attempts without progress the write fails as `Unreachable`. A session Drive no longer knows (404 or 410) is a retryable failure, and the retry layer starts the write again when the body can be produced again. The last bytes are held back until the source has ended, so a body shorter or longer than announced never becomes a file (`SizeMismatch`). Drive's MD5 is compared with the MD5 of what was sent. A write to an existing path updates that file by ID and keeps its ID. A new file's MIME type is guessed from its extension so Drive's own apps can preview it. `WriteIfAbsent` and `WriteIfVersion` are not declared: Drive v3 has no conditional request, and a check before the write would be a promise the store cannot keep.
+
+**The rest.** A rename, a move, or both, is one `files.update` (`name`, `addParents`, `removeParents`) and keeps the file ID. `copy` is `files.copy` with the source's modified time sent in the same request, since a copy is otherwise stamped with the time it was made. `delete` sets `trashed`; `files.delete` is not called anywhere in the backend, and the fake counts permanent deletions so every test can assert there were none. The version tag is `headRevisionId`, which changes only with content, and falls back to `version`. The hash is `md5Checksum`. `usage` is `about.storageQuota`, whose `usage` counts Mail and Photos too, since that is what decides whether an upload fits.
+
+**Errors** follow §5.1. A 429, or a 403 whose reason is a rate limit, is `Quota` and retryable, carrying `Retry-After` when Drive sends one; a full Drive or a daily limit is `Quota` and not retryable. A 401 makes the connection fetch a new access token and send the request once more; a refresh token Google refuses is `Auth`, which the app answers by asking for sign-in again. Not reaching Google, or its sign-in service, is `Unreachable` and never `Auth`. 5xx is `Unreachable`. No error text carries a token, a session address or a request address.
+
+**The change feed** is implemented behind `changes(cursor)` and declared, though the engine does not use it before phase 3. A cursor is Drive's page token. Each changed item is placed by walking its parents up to the location's root, so changes elsewhere in the account are dropped, and each touched path is then resolved again, so the answer is always what the path means now: an entry, or removed. Two limits: an item deleted permanently that this store never saw is skipped, because Drive then reports only its ID; and a folder renamed elsewhere is reported as the folder's two paths, not as every path below it. A token Drive refuses comes back as `reset`, which tells the engine to scan in full.
+
+**System uploads on iOS (§9.4).** `DriveStore::open_upload` creates a resumable session for a path and returns its address, which the app hands to a background `URLSession`; the address is the permission, and needs no token. `upload_status` asks afterwards whether the file arrived.
+
+**Sign-in details.** The scope is `https://www.googleapis.com/auth/drive`. The redirect on iOS is the client ID reversed, `com.googleusercontent.apps.<id>:/oauth2redirect`, with one slash. `Redirect::Loopback` is the form for a Desktop-type client, which is the only type Google lets redirect to `127.0.0.1`: `make drive-login` uses it, and it is the fallback of SPEC §8.5. A client secret is sent only when one was configured. The scopes granted are read from the answer, because Google's consent page lets the user untick Drive; a sign-in without Drive is refused and nothing is stored.
+
+**What is proven, and what is not.** The tests (`make drive-test`) run the backend against a fake Drive written from Google's documentation, and against scripted answers in the documented shapes. They prove the client against this project's reading of the API. Nothing here has yet met Google: `make test-drive` is written and has never been run with an account, and no sign-in has been completed on a phone. ⚠ V-03
+
 ### 7.6 WebDAV
 
-OpenDAL's WebDAV service, in phase 3. Abilities vary by server, so `probe()` matters most here.
+A client of Ferry's own on `reqwest` and `quick-xml`, behind the `webdav` cargo feature, and not OpenDAL's WebDAV service. What makes WebDAV usable for sync is what a general client leaves out: Digest sign-in, setting a modified time (`X-OC-Mtime`, `PROPPATCH`), `MOVE` and `COPY` that refuse to overwrite, raw properties, and trying things to see what one server does. The protocol is small enough that owning the client costs less than working around one.
+
+Abilities vary by server, so `probe()` matters most here. Declared before a probe: what the protocol gives every server (listing with times and ETags, ranged reads, move, copy, empty folders) and what Ferry's own temporary-name upload gives (a write that appears only when complete, and "only if nothing is there"). Found by the probe: whether a modified time can be set, whether space is reported, whether names differ by case or Unicode form.
+
+Requests that carry a WebDAV verb never follow a redirect. Proven against rclone's WebDAV server only, which offers Basic and not Digest; Digest is tested against the examples in RFC 7616 and RFC 2617 and against a server in the test suite that checks the response. ROADMAP §2 lists the real servers still to be tried.
 
 ### 7.7 The simulated store
 
 An in-memory backend that exists for tests and is the first backend built. Its abilities can be switched one by one (no modified times, no rename, case-blind names, no empty folders), and it can fail on command: mid-write, or after any number of operations. The property tests of the planner and every layer in §6.4 run against it. A real backend is correct when it passes the same conformance suite the simulated store defines.
 
+As built (`ferry_store::backend::sim`, `ferry_store::testing::conformance`):
+
+- **Every ability switches on its own**, all eighteen of §6.3, and the store then behaves that way: without atomic writes a half-written file is there to see; without one-step rename both names exist for a moment; without empty folders a folder goes with its last file.
+- **Faults** strike before a call, part-way through it (after so many bytes of a write or read, so many entries of a listing, between the two halves of a rename), or after it has taken full effect, which is the lost answer that makes retrying interesting. A fault can be limited to operations and paths, let any number of calls through first, act a set number of times, and be an error or a delay.
+- **It is deterministic.** Time is a counter that moves at each change, by more than the 2-second tolerance unless a test asks otherwise. Identities and versions are counters. The same calls give the same store, byte for byte.
+- **It is cheap.** The tree is persistent: a fork or a snapshot is one pointer, and a change copies only the folders on the way to it. This is what lets thousands of generated scenarios each start from a copy.
+- **It keeps a log** of every call for tests to assert on, counts calls in flight, has a change feed with pages and expiry, a capacity that fills, and setters that stand for another device changing the store behind Ferry's back.
+
+**The conformance suite** is one call, `conformance::run(&store).await.assert_passed()`. It works in its own scratch folder through the interface alone, reads the store's declared abilities, and holds the store to them in both directions, along with the error kinds of §5.1 and every rule in §6.1. The simulated store passes it with every ability switched off alone, on alone, in the shape of each real store in §6.3, and under random sets of abilities; the suite is itself tested against stores that lie. The device-folder backend passes it, and a property test drives the simulated store and a real folder with the same random calls and requires the same answers, errors and resulting tree from both. That test is what makes an engine test on the simulated store say something about a phone's own storage.
+
 ### 7.8 Certificates
 
 Connections to public services are checked against a root list compiled into the app. A home server with its own certificate is trusted by showing its fingerprint on first connection and pinning it once the user accepts.
+
+`ferry_store::backend::net` is the one place this is set up, for every backend that speaks HTTP: a `reqwest` client on rustls (no OpenSSL), with `webpki-roots` compiled in, any authorities the user added (`TlsOptions::with_extra_root_pem`), or one pinned certificate by SHA-256 fingerprint (`with_pinned`), which is then the only certificate accepted, whatever its name or dates. `fetch_certificate(url)` completes a handshake without trusting anyone, to show the fingerprint before the user decides. A certificate that is not trusted is a permission error and is not retried; every other failure to reach a server is `Unreachable`.
+
+The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` feature selects. It builds C with the platform compiler; that it cross-compiles for iOS and Android inside `make ios-core` and `make android-core` has not been tried with these backends switched on.
 
 ---
 
 ## 8. Data model
 
-The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app's private Application Support folder.
+The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app's private Application Support folder. `ferry-db` owns it: the schema, the migrations and a typed query for everything the other crates need. SQLite is compiled into the core (3.55 at schema 1), so both platforms run the same version.
 
 - **Only the app opens it.** Extensions never do, because iOS ends an app that is suspended while holding a lock on a file in a shared container. The share extension and widgets exchange small files with the app through the app group container instead (SPEC §19.1).
-- **Migrations** are numbered and forward-only, run at start-up. The file is copied aside before each one.
-- **Secrets are never stored in the database.** A `secret_ref` column holds the name of a Keychain or Keystore item.
-- The schema number is its own integer and is not the app version (SPEC §24.3).
+- **Migrations** are numbered and forward-only, run when the database is opened, each in one transaction. Before each one the file is copied aside as `ferry.db.before-v<N>`, a whole consistent database holding the schema from before migration N; the newest two copies are kept. A failed migration changes nothing. A new, empty file is not copied.
+- **Secrets are never stored in the database.** A `secret_ref` column holds the name of a Keychain or Keystore item. A test reads the schema and fails if a text column's name suggests anything else.
+- **The schema number is its own integer** and is not the app version (SPEC §24.3). It is SQLite's `user_version`, in the file header, so it can be read before anything is known about the tables and is written in the same transaction as the migration it records. A file with a higher number than the build understands is refused untouched.
+- **The file says whose it is.** The header's `application_id` is `0x46525259` (`FRRY`). A SQLite file without it that is not empty is refused, so Ferry never migrates another program's database.
+- **`ferry-db` has no clock.** Every call that records a time takes it as an argument, in Unix milliseconds, so the engine can be tested on a simulated clock.
+
+**Conventions.** Times are Unix milliseconds, UTC. Paths are relative to their location's root, `/`-separated, with no leading or trailing slash; the root is the empty string. The database compares paths as bytes, so the engine settles the Unicode form and letter case of a snapshot key (SPEC §6.5). Enumerations are short lower-case text with no `CHECK` constraint, so a new value never needs a table rebuild; the Rust types refuse a value they do not know. Every table is `STRICT`.
 
 | Table | One row per | Main columns |
 |---|---|---|
-| `meta` | Key | Schema version, device ID, device name |
-| `account` | Signed-in account | Kind (Google, GitHub), display name, `secret_ref`, scopes |
-| `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, home address, away address, last success, state |
-| `location` | Root folder | Connection, root path, platform bookmark, vault it belongs to, probed abilities, identity marker |
-| `vault` | Vault | Location of the encrypted files, name, lock policy, `secret_ref` if the password is kept |
-| `sync` | Sync | Name, hub location, mode, conflict rule, trigger, conditions, filter text, guard percentage, trash days, enabled |
-| `sync_pair` | Hub and one target | Sync, target location, position, enabled, last run, last result |
-| `snapshot_entry` | File or folder in a pair | Pair, path, kind, then for each side: size, modified, version, store ID; an optional hash; time synced |
-| `run` | Sync run | Sync, trigger, start, end, result, counts, bytes, error code |
-| `run_item` | Planned action in a run | Run, pair, path, action, state, bytes, error code, temporary name |
-| `conflict` | Unresolved or resolved conflict | Pair, path, kind, both sides' details, name of the kept copy, state, resolution |
-| `trash_entry` | File moved to a sync's trash | Pair, side, original path, trash path, size, run, expiry |
-| `exclusion` | Item left out of a sync by hand | Sync, pair or all pairs, path, kind, stable ID, whether copies were kept |
-| `transfer` | Manual copy, move, delete or archive job | Source, destination, state, bytes done, bytes total, error |
-| `repo` | Git working copy | Location, remote address, account, branch, auto-sync policy, last sync |
-| `share` | Web share | Location, path, name in the address, kind, access, `secret_ref`, upload, WebDAV, hidden files, home flag, enabled, expiry |
-| `server_log` | Request served | Time, remote address, share, method, path, status, bytes. Capped at 1,000 rows |
-| `favourite` | Pinned folder or file | Location, path, name, position |
+| `meta` | Key | Device ID (random, made with the database), creation time |
+| `account` | Signed-in account | Kind (Google, GitHub), display name, login, `secret_ref`, scopes, state |
+| `connection` | Server or bucket | Kind, name, settings as JSON, `secret_ref`, account, home address, away address, last success, state and its error code |
+| `location` | Root folder | Kind (device, iCloud, remote, vault), name, connection, root path, platform bookmark, vault it is the inside of, probed abilities as JSON, identity marker and its kind, and from schema 2: hidden, the location it is a folder of and the path there (SPEC §6.21) |
+| `vault` | Vault | Location of the encrypted files, name, lock-after time, keep-password and unattended switches, `secret_ref` if the password is kept |
+| `sync` | Sync | Name, hub location, mode, conflict rule, triggers as JSON, conditions as JSON, filter text, `.git` opt-in, size and age limits, guard percentage, trash days, trash switch, enabled, needs-preview flag, position |
+| `sync_pair` | Hub and one target | Sync, target location, position, enabled, when the snapshot was established, the two identity markers it was taken against, last run, last result and its detail, last success |
+| `snapshot_entry` | File or folder in a pair | Pair, path, kind, then for each side: size, modified, version, store ID; an optional hash and its algorithm; time synced |
+| `run` | Sync run | Sync, trigger, start, end, result, detail, error code, counts of files each way, trashed, renamed, conflicts, skipped and failed, bytes each way, whether its items were pruned |
+| `run_pair` | Pair in a run (schema 2) | Run, pair, position, the pair's own result and detail, the guards that stopped it and the numbers of its plan as JSON, counts of items done, failed and skipped, conflicts, open conflicts, issues |
+| `run_item` | Planned action in a run | Run, pair, position in the plan, path, a rename's old path, action, side written to, state, bytes planned and done, attempts, error code, detail, temporary name, start and finish |
+| `sync_issue` | File a sync cannot handle (SPEC §6.5) | Pair, path, reason code, side, detail, first and last seen, last run |
+| `conflict` | Unresolved or resolved conflict | Pair, path, kind, both sides' details, path of the kept copy, state, resolution, run, times raised, updated and resolved |
+| `trash_entry` | File moved to a sync's trash | Pair, side, original path, trash path, kind, size, run, time trashed, expiry |
+| `exclusion` | Item left out of a sync by hand | Sync, pair or all pairs, hub path, kind, stable ID, whether copies were kept |
+| `transfer` | Manual copy, move, delete or archive job | Kind, source location and paths, destination location and path, state, clash answer, bytes and files done and total, error code and path, times |
+| `repo` | Git working copy | Location, remote address, account, `secret_ref`, branch, auto-sync policy and schedule, author and message overrides, state, last sync and result |
+| `share` | Web share | Location, path, file or folder, name in the address, kind, access, `secret_ref`, upload, WebDAV, hidden files, home flag, enabled, expiry |
+| `server_log` | Request served | Time, remote address, share and its name, method, path, status, bytes. Capped at 1,000 rows |
+| `favourite` | Pinned folder or file | Location, path, kind, name, position |
 | `recent` | Opened folder or file | Location, path, kind, time. Capped by a setting |
-| `folder_view` | Folder with remembered view settings | Location, path, view, sort order, hidden-files switch |
-| `listing_cache` | Folder last listed | Location, path, time, entries. Lets Browse open instantly and work offline |
-| `thumb` | Cached thumbnail | Location, path, version, size class, file name, last use |
+| `folder_view` | Folder with remembered view settings | Location, path, view, sort key and direction, folders first, icon size, hidden-files switch |
+| `listing_cache` | Folder last listed | Location, path, time listed, time last used, entry count, entries. Lets Browse open instantly and work offline |
+| `thumb` | Cached thumbnail | Location, path, version, size class, file name, bytes, last use |
 | `change_cursor` | Location with a change feed | Cursor, time |
-| `setting` | Setting | Key, value as JSON |
+| `setting` | Setting the user changed | Key, value as JSON, time |
 
-**Retention.** Run items are kept for the last 50 runs of each sync; resolved conflicts for 30 days; the listing cache for 30 days since last use. The thumbnail files and the listing cache can be deleted at any time without loss.
+**What the columns mean, where it had to be decided.**
 
-**The one transaction that matters.** The snapshot row for a path is written in the same transaction that marks its `run_item` done (SPEC §6.6). That single rule is what makes interruption safe (P4): after a crash, every completed action is in the snapshot and every incomplete one is not, so the next run simply plans again.
+- **First run.** A pair's `snapshot_since` is empty until the engine declares the snapshot trustworthy at the end of a first run. Empty means the next run is a first run (SPEC §6.10), however many rows an interrupted first run has written. An empty snapshot is a different thing: two empty folders that have been synced have a snapshot with no rows.
+- **Identity markers** (SPEC §6.19). The marker belongs to the location: one `.ferry-id` at a root however many syncs use it. Each pair separately records the two marker values its snapshot was taken against. Before a run the engine compares what it reads at each root with the pair's record; a difference discards that pair's snapshot and leaves other pairs to judge their own.
+- **A snapshot row has one hash.** At the moment of syncing the content is the same on both sides.
+- **A run is open while its end time is empty.** Its counts are computed from its items in the transaction that ends it, so a history line stays true after its items are pruned. A run that ends as stopped by a guard, or as waiting, keeps its items as planned, and is opened again to apply them. At start-up every run still open is ended as failed with the code `interrupted`.
+- **A run item's action and side** are the vocabulary of SPEC §6.2: copy, trash, delete, rename, create folder, remove folder, record, forget, conflict, skip; the side is the one written to. States are planned, running, done, failed, skipped. The temporary name is kept from the start of a transfer until the item is done or the file is known to be gone.
+- **One open conflict per path per pair.** A run that meets the conflict again updates the same row.
+- **An excluded path is never in the snapshot.** Adding an exclusion removes its rows, and for a folder everything below it, in the same transaction.
+- **`needs_preview`** on a sync is set when it is made, reset, or its mode, hub or targets change (SPEC §6.10 and SPEC §6.18), and cleared by the engine when a previewed plan is approved.
+- **Changing a folder discards a snapshot** (SPEC §6.18) inside the transaction that changes it: a new hub discards every pair's, a new target that pair's.
+- **Deleting.** A definition that others are built on cannot be deleted from under them: an account with connections, a connection with locations, a location a sync or vault uses. Deleting a sync or a pair removes its snapshot, runs, conflicts, trash records, exclusions and issues with it and touches no file. Deleting a location takes its favourites, recents, views, cached listings, thumbnail records, shares, transfers and repository record. Records that named a run which has since been pruned keep their rows and lose the link.
+- **A side that is a folder inside a location is a location** (SPEC §6.21), since schema 2. A sync joins locations, a pair's snapshot is keyed by paths below its two roots, and the marker, the trash and the overlap check all hang on a root; a side that was "a location and a path" would put a prefix into every one of them. So the folder gets a row of its own whose root is the folder: a device location with the joined path, a remote one on the same connection, or a vault location on the same vault whose root is the path inside it. The row is `hidden`, names its parent and the path there, and takes the parent's probed abilities. Deleting the parent deletes its hidden rows with it, and is refused while a sync uses one. What this costs: the apps must leave hidden rows out of every list of places and show such a side as its parent and path, and a call that lists "the locations" returns both kinds. The cleaner model is a `root` column on `sync.hub` and on `sync_pair` beside the location, with the engine opening `Subtree` of the location's store (§6.4), and no hidden rows at all; it is a rebuild of two tables and a change to every query that reads a side, and was left for a schema change that has another reason to rebuild them.
+- **`run_pair` is a run's result target by target** (SPEC §6.11), written when the pair's pass ends and replaced if the run's extra pass visits the pair again. `run` keeps the one result for the whole run and `sync_pair` each target's latest; this is what lets a history line of last week say which target waited. It goes with its run.
+- **JSON columns belong to the crate that reads them.** Connection settings and probed abilities are the storage layer's; triggers and conditions are the engine's. The database stores them whole.
+- **Settings store only what the user changed.** Each key is declared once in `ferry-db` with its type and default (SPEC §18). The device name is a setting, not a `meta` row, because settings travel in an export.
+
+**Retention.** `Db::prune` applies all of it, at start-up and after each run.
+
+| Kept | For |
+|---|---|
+| Run items | The last 50 ended runs of each sync |
+| Run history lines | The last 1,000 runs of each sync |
+| Resolved conflicts | 30 days |
+| The listing cache | 30 days since last use |
+| The request log | 1,000 rows, enforced as each row is written |
+| Recents | The numbers in Settings, enforced as each is recorded |
+| Finished transfers | 7 days |
+| Thumbnails | Least recently used go first when the cache passes its size limit |
+
+Open runs, open conflicts, snapshot rows and trash records are never pruned. The thumbnail files and the listing cache can be deleted at any time without loss.
+
+**The one transaction that matters.** The snapshot row for a path is written in the same transaction that marks its `run_item` done (SPEC §6.6). That single rule is what makes interruption safe (P4): after a crash, every completed action is in the snapshot and every incomplete one is not, so the next run simply plans again. The interface makes the rule hard to break: the only call that marks an item done, `Db::complete_item`, takes the item's outcome, which carries the snapshot change along with any trash records and conflict, and applies it to the item's own pair. A test kills a process inside the transaction and finds neither half.
+
+**Sharing it between threads.** The handle is cloned freely. Inside are one writing connection behind a mutex, so writers queue instead of failing as busy, and a small pool of read-only connections that never wait for the writer. Calls are plain blocking functions. From asynchronous code a call that touches a row or a page is made directly; one proportional to a whole snapshot goes through the runtime's blocking pool.
+
+**Durability.** Connections use `synchronous = NORMAL`. A committed transaction survives the app being killed at any instant. Losing power can drop the last few commits, each one whole, and the next run then looks at those files again and finds the sides equal.
+
+**Measured** on 2026-12-22, on a Mac with an M4 Pro and its internal disk, release build, two pairs of 100,000 files in one database (`cargo test -p ferry-db --release --test bench -- --nocapture`): loading a pair's snapshot 36 ms; recording 100,000 rows in one transaction 146 ms; journalling a 100,000-action plan 130 ms; completing an item, with its snapshot row, 20 microseconds each, so two seconds for a run that changes every file; deleting the sync 125 ms; the file 48 MB. **No phone has run this yet**; these numbers say the database is not where a 100,000-file sync spends its time, and nothing about a phone's disk.
 
 Identity markers, which protect a snapshot from being applied to the wrong folder, are specified in SPEC §6.19.
 
@@ -374,7 +605,7 @@ Identity markers, which protect a snapshot from being applied to the wrong folde
 
 ### 9.1 Rules
 
-- Every call is asynchronous: `async` in Swift, `suspend` in Kotlin.
+- Every call that can wait is asynchronous: `async` in Swift, `suspend` in Kotlin. The few that only read or set something in memory are plain functions: subscribing, cancelling, reporting the environment.
 - Records are plain values. Nothing on the app side holds a pointer into core state except opaque handles.
 - **File content does not cross the boundary.** The core reads and writes files by path; the app passes paths. The exception is small reads under 1 MB, for the editor and previews.
 - Long lists are paged.
@@ -399,6 +630,18 @@ Identity markers, which protect a snapshot from being applied to the wrong folde
 | Settings | Get, set, export configuration, import configuration |
 | Diagnostics | Export the log, database statistics, run a self-test |
 
+**Browse and Operations are `ferry-ops`.** Its crate documentation has a table with the call behind every item of those two rows; `ferry-ffi` wraps them and adds nothing. What the wrapper must know:
+
+- **One object, `Ops`,** made from the database, a way to open the store of a location (`Stores`), and the app's folders (`Config`). `start()` is called once after launch, inside the runtime: it marks jobs that were running as interrupted and sweeps the working-copy and thumbnail folders. `shutdown()` before suspension stops running jobs and marks them interrupted.
+- **One event stream** (`subscribe()`): job changed, job progress (at most ten a second for each job), an item failed, a name clash needs an answer, the queue's totals, a folder changed, a cached listing was checked, a file being opened got further. A subscriber that falls 4,096 events behind is told how many it missed and should ask again for what it shows.
+- **Queued operations return the job at once**; everything after that arrives as events. Rename, new folder and new file are immediate and return the new item.
+- **The merged list is one call with an overlay.** The engine says what it knows about a folder (marks, and placeholders for what is elsewhere); `ferry-ffi` passes that to `list` as plain data. `ferry-ops` never calls the engine (§4).
+- **Errors are one record**: the kind of §5.1, a stable code (`conflict.already_exists`), the path, the location, whether a retry can help, and a message for the log. A cancelled call is an error of kind `Cancelled`.
+- **Content crosses as paths.** `open_file` gives a path in app storage (or the file's own path on the device); thumbnails are files in the cache folder. The exceptions are files up to 1 MB (`read_small`, `write_small`, `new_file`) and vault thumbnails, which are bytes because they may not touch the disk.
+- **Thumbnails are made outside.** `ferry-ffi` installs one `ThumbnailProvider` that sends a request to the system thumbnail service (device files) or to Drive's thumbnail link; the core schedules, caches and evicts. Dropping a `thumbnail` call cancels it.
+- **The network decides the width.** `set_files_at_once(4)` on Wi-Fi, `2` on mobile data (SPEC §23), whenever the environment is reported.
+- **Archives are the `zip` crate** (MIT) with DEFLATE through `flate2`'s pure-Rust backend, bridged to the asynchronous stores on the blocking pool: reading through ranged reads, writing as a stream that is the body of one store write.
+
 ### 9.3 What the apps provide
 
 The core calls back into the app for things only the platform can do.
@@ -410,9 +653,21 @@ The core calls back into the app for things only the platform can do.
 | System transfers | Take an upload or download request and run it while the app is suspended; report back when woken |
 | Environment | Pushed by the app whenever it changes: network type, Wi-Fi name, power, Low Power Mode, Tailscale addresses, free space |
 | Announcer | Advertise and browse services on the local network |
-| Platform stores | A whole store implemented by the app, presented through the storage interface: iCloud Drive today (§7.2) |
+| Platform stores | A whole store implemented by the app, presented through the storage interface (`PlatformStore`): the shape is proven with one call, and nothing uses it yet |
+| iCloud service | What only the system can do for a folder in iCloud Drive (`CloudDrive`, §7.2): say whether it keeps a folder, describe the items in one, open and close a coordinated access, start a download, evict, and write a held-back version out. Handed over after start with `set_cloud_drive`, like the thumbnail maker |
 
 The command-line tool provides the same services with desktop means: a keyring or environment variables for secrets, plain paths for folders, nothing for system transfers.
+
+**The iCloud service on iOS** (`apple/Ferry/Services/ICloud/`; SPEC §8.2; ⚠ V-24, it has met no iCloud account):
+
+- **An access is a thread.** The core opens an access, works with plain file calls, and closes it later, perhaps from another thread: a read holds its access to its last byte. `NSFileCoordinator` grants an access only for the length of a block. So each access is a small thread that sits inside the coordinator's block, hands the core a number, and waits to be let go (`CoordinatedAccesses`). A task cancelled while its access waits cancels the coordinator; one granted in the moment it was cancelled is given straight back.
+- **One purpose identifier** on every coordinator Ferry makes. The system never makes two accesses of one purpose wait for each other, so the core cannot deadlock against itself when it writes inside a folder it is listing. The order of Ferry's own reads and writes is the core's business; coordination is about the other process.
+- **A folder is read without asking for its contents; a file is read whole.** A coordinated read of a folder is for listing and brings nothing down. A coordinated read of a file is granted when its content is on the device. A write over a file asks to replace and never to merge, which would download what is about to be written over.
+- **Facts, then a record.** What the system says of an item (URL resource values, a stand-in on disk, the metadata query's percentages) is gathered into `CloudFacts`, and one small function turns that into the `CloudItem` the core is told. The rules of SPEC §8.2 live in that function, where they are tested without an account.
+- **`covers` is arithmetic**: a folder is iCloud's when `Mobile Documents` is in its path. The core asks before anything of iCloud has been asked, and often.
+- **Two watchers.** `NSMetadataQuery` for Ferry's own container, which also carries progress; an `NSFilePresenter` for each picked folder, which implements only the notices and so never holds another process up. Both feed one batcher, which tells the core's `cloud_changed` a third of a second after the last notice, with each path spelt both as `/var/…` and as `/private/var/…`, since the core matches by text.
+- **The order at start**: `Core.start`, then `set_cloud_drive`, and only then is the core handed to the rest of the app, so nothing can list a folder or run a sync before the service is in place.
+- **A pretend iCloud** (`PretendCloudDrive`, debug builds, `-FerryICloud pretend`) implements the same `CloudDrive` over a plain folder with `.name.icloud` stand-ins, downloads that take a moment, files marked as not uploaded and versions held back, through the real coordinator. The unit and interface tests drive the real core through it. It proves the app and the core against the documentation, not against iCloud.
 
 ### 9.4 System transfers on iOS
 
@@ -429,9 +684,87 @@ A second way of moving files, built only for the cases where it pays. It arrives
 
 `ferry-cli` uses the same interface as the apps. Its commands mirror the groups in §9.2: `ferry sync run`, `ferry sync plan`, `ferry ls`, `ferry vault unlock`, `ferry serve`, `ferry config export`. Its commands and flags are part of the public surface (SPEC §24.3).
 
-Each command lives in its own file, `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in one table, so several people can add commands without editing the same lines.
+Each command lives in its own file, `core/crates/ferry-cli/src/cmd/<name>.rs`, registered in one table, so several people can add commands without editing the same lines. The table drives the parser, the help and the completion scripts. The crate depends on `ferry-ffi` and on nothing else of the core. SPEC §24.6 lists the commands as built.
 
 It exists for three reasons: it is the test harness for the engine, it is a desktop tool from the first release, and it keeps the boundary honest, since anything the apps need the tool needs too.
+
+### 9.6 How the boundary is written
+
+`ferry-ffi` uses UniFFI's proc-macros; there is no interface file. Five patterns cover every call, and each is shown once in the crate, in the module named. A new call copies one of them.
+
+| Pattern | Where | How |
+|---|---|---|
+| An async call | `core.rs` | `#[uniffi::export] async fn` on an object. The body is `runtime::run(async move { … }).await`, so the work runs on the core's runtime (§4.1) |
+| The typed error | `error.rs` | `FerryError`, one variant per kind of §5.1, each carrying an `ErrorDetail`: a stable dotted code, the retryable flag, the path, and the library's text for Details. Every exported call returns `Result<_, FerryError>`. `kind()` and `detail()` are exported too |
+| The event stream | `events.rs` | A trait exported with `#[uniffi::export(foreign)]`, `EventListener`, with one method. `Core::subscribe` takes it and returns an `EventSubscription`; dropping that cancels it, so the app keeps it. The core calls the listener from its own threads, in order. A listener that falls behind is not waited for: the oldest events are dropped and it receives `Missed` with the count, meaning "read the current state again" |
+| A cancellable run | `job.rs` | The call returns an object at once, with `cancel()` and an async `wait()`. It is built on `Job<T>`: one task, one cancellation token that is a child of the core's, one result any number of callers can wait for. UniFFI has no generics, so each kind of run exports its own small handle type |
+| A service the app provides | `services.rs` | An `#[async_trait]` trait exported with `#[uniffi::export(foreign)]`, taking owned arguments and returning `Result<_, FerryError>`. The app implements it as a class; the core awaits it. An error the app throws that is not a `FerryError` arrives as `Internal`, code `app.service.unexpected`, through `From<UnexpectedUniFFICallbackError>` |
+
+Records, enums and objects carry `#[derive(uniffi::Record)]`, `Enum` or `Object`; a record may hold a service (`Services` holds the secret store). Methods on records and errors are exported with `#[uniffi::export] impl`.
+
+Names are chosen with both languages in mind. Two are not the obvious ones: `DeviceEnvironment`, because `Environment` is SwiftUI's, and `EventSubscription`, because `Subscription` is Combine's and SwiftUI re-exports it.
+
+**For Swift**, `make xcframework` builds the crate as a static library for each slice (`cargo rustc --crate-type staticlib`, so an ordinary build of the workspace does not pay for it), runs the binding generator built from the same UniFFI against that library, and assembles `apple/FerryCore/`: the generated `FerryCore.swift`, compiled in Swift 6 mode, over `FerryCoreFFI.xcframework`, which holds the library, the C header and its module map. The app depends on that package and on nothing else of the core. `core/crates/ferry-ffi/uniffi.toml` fixes the module names.
+
+**The proof that it works** is the app's test target: `apple/FerryTests/BoundaryTests.swift` starts the real core and has it call a secret store and a whole store written in Swift, throws typed and untyped errors from Swift through Rust and back, follows events, and cancels a run.
+
+### 9.7 The boundary as built
+
+What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method of the one object, `Core`, unless it says otherwise. IDs cross as 64-bit integers; times as Unix milliseconds; records are plain values that also serialise to JSON, which is what `ferry --json` prints.
+
+| Group | Calls | From |
+|---|---|---|
+| Lifecycle | `Core.start`, `stop`, `is_stopped`, `config`, `start_report`, `subscribe`, `report_environment`, `environment`, `report_app_lock`, `is_app_locked`, `prepare_for_suspend`; the free function `build_info` | `ferry-ffi` |
+| Connections | `backends`, `connections`, `connection`, `add_connection`, `update_connection`, `remove_connection`, `test_connection`, `test_connection_draft`, `test_connection_edit`, `connection_shares`, `fetch_certificate`; `accounts`, `add_account`, `remove_account` | `ferry-store`, `ferry-db` |
+| Google Drive | `drive_callback_scheme` (free), `begin_drive_sign_in`, `complete_drive_sign_in`, `cancel_drive_sign_in`, `drive_sign_out`, `drive_needs_sign_in`, `drive_account_info` | `ferry-store` |
+| Locations | `locations`, `location`, `add_location`, `rename_location`, `location_use`, `remove_location`, `probe_location`, `location_usage`, `location_bookmark`, `update_location_bookmark`, `add_sync_folder`, `sync_folders` | `ferry-store`, `ferry-db` |
+| Vaults | `vault_notices` (free), `detect_vault`, `create_vault`, `add_vault`, `vaults`, `vault`, `unlock_vault`, `lock_vault`, `lock_all_vaults`, `update_vault`, `remove_vault`, `location_skips_unreadable` | `ferry-vault` |
+| Files, at once | `list`, `stat`, `read_range`, `write_small`, `create_folder`, `rename`, `download`, `upload`, `copy`, `delete` | `ferry-store` |
+| Browse | `browse`, `folder_view`, `set_folder_view`, `set_show_hidden`, `note_recent`, `recents`, `remove_recent`, `clear_recents`, `favourites`, `add_favourite`, `remove_favourite`, `reorder_favourites`, `search` (a `SearchRun`: `next_batch`, `cancel`), `measure`, `checksum`, `set_thumbnail_maker`, `thumbnail`, `store_thumbnail`, `store_has_thumbnails`, `thumbnail_cache_bytes`, `clear_thumbnails`, `is_favourite` | `ferry-ops` |
+| Operations | `queue_copy`, `queue_move`, `queue_delete`, `queue_duplicate`, `queue_verify`, `queue_compress`, `queue_extract`, `queue_import`, `transfers`, `transfer`, `transfer_report`, `queue_summary`, `pause_transfer`, `resume_transfer`, `cancel_transfer`, `answer_clash`, `remove_transfer`, `clear_finished_transfers` | `ferry-ops` |
+| Open and edit | `open_file` (an `OpenFileJob`), `working_copies`, `working_copy`, `save_working_copy`, `discard_working_copy`, `read_small`, `save_small`, `begin_save` (a `SaveStream`: `changed`, `written`, `piece_limit`, `write`, `commit`, `abort`), `new_file`, `is_writable`, `list_archive`, `open_archive_entry` | `ferry-ops` |
+| Syncs | `new_sync_draft` (free), `set_utc_offset_minutes`, `syncs`, `sync`, `check_sync_folders`, `add_sync`, `update_sync`, `set_sync_enabled`, `reorder_syncs`, `reset_sync`, `remove_sync`, `add_sync_target`, `remove_sync_target`, `set_sync_target_enabled`, `exclusions`, `exclude`, `include`, `merged_listing` | `ferry-engine`, `ferry-db` |
+| Runs | `preview_sync` (a `SyncPreview`: `pairs`, `items`, `is_empty`), `start_sync`, `start_sync_approved`, `approve_run`, `pending_approval`, `pending_approval_detail` (each run a `SyncRun`: `id`, `sync_id`, `run_id`, `trigger`, `cancel`, `is_cancelled`, `is_finished`, `wait`), `running_syncs`, `due_syncs`, `run_due`, `next_sync_run`, `sync_runs`, `sync_run`, `sync_run_pairs`, `sync_run_items`, `sync_run_progress`, `sync_issues` | `ferry-engine`, `ferry-db` |
+| Conflicts and trash | `conflicts`, `conflict`, `open_conflict_count`, `resolve_conflict`, `sync_trash`, `sync_trash_summary`, `restore_trash`, `empty_sync_trash` | `ferry-engine`, `ferry-db` |
+| Server | `play_address`, `play_renew`, `play_release`, `play_recover` | `ferry-serve` |
+| Settings | `settings`, `setting_json`, `set_setting_json`, `setting_bool`, `setting_int`, `setting_text` and their `set_` forms, `reset_setting` | `ferry-db` |
+| iCloud Drive | `set_cloud_drive` (takes the app's `CloudDrive`), `is_cloud_location`, `cloud_status`, `cloud_download`, `cloud_evict`, `cloud_changed` | `ferry-store` |
+| Diagnostics | `self_test` (a `SelfTestRun`), `database_report`; the free functions `error_codes` and `error_words` (§5.1.1) | `ferry-ffi` |
+
+**Not exported yet:** Background (the scheduler that would call `run_due` while the app is closed; triggers and conditions are stored and `due_syncs` reads them, but only "on open" has a caller), watching a folder for changes, Git and GitHub, the built-in server and its shares, configuration export and the log export.
+
+What the screens should know:
+
+- **A vault is a location.** Creating or adding a vault makes a second location, the vault's inside (`VaultInfo.location_id`), and every call that takes a location takes that one: `browse`, `queue_copy`, `play_address`, and in time a sync's target. Locked, it answers `Locked` with code `vault.locked`. `create_vault` and every `VaultInfo` carry the notices to show, the unaudited one first (SPEC §10.6); `vault_notices` returns them without a vault.
+- **Two sets of file calls.** The ones named "at once" act on a path and return when done, or return a `FileJob` to cancel and wait for; the command-line tool uses them. The `queue_` calls return a `TransferRecord` at once and report through events; the queue survives a restart, runs two jobs at a time, and asks about name clashes with `TransferNeedsAnswer`. Screens use the queue.
+- **Nothing that names a file inside a vault is written to the device** (SPEC §10.5). `ferry-ops` caches listings in the database, so `browse` does not go through it for a vault: rows come from the store, or from memory for a minute. One view serves all of a vault's folders; only a vault's root can be a favourite (`browse.vault.not-kept` otherwise); places in a vault are never recents; its thumbnails cross as bytes; and when it locks, its finished jobs leave the queue's list. A job into or out of a vault keeps its paths in memory and stores a row with none (`ferry-ops`, `Stores::keeps_names_private`); after a restart such a job is listed as failed with code `names_not_kept` and cannot be resumed. A sync is the exception SPEC §10.5 states: its snapshot names what it tracks.
+- **Every list is paged**: `ListRequest.cursor` and `EntryPage.next` for the calls at once, `offset` and `next_offset` for `browse`, `after` and `next` for `transfers`.
+- **Events** (`Event`): `EnvironmentChanged`, `AppLockChanged`, `SelfTestProgress`, `DefinitionsChanged`, `ConnectionStateChanged`, `SettingChanged`, `VaultUnlocked`, `VaultLocked`, `FileProgress`, `TransferChanged`, `TransferProgress`, `TransferItemFailed`, `TransferNeedsAnswer`, `QueueProgress`, `FolderChanged`, `ListingRefreshed`, `ListingRefreshFailed`, `OpenProgress`, `SyncsChanged`, `SyncRunStarted`, `SyncPairScanning`, `SyncPairPlanned`, `SyncItemStarted`, `SyncItemProgress`, `SyncItemFinished`, `SyncConflictRaised`, `SyncPairFinished`, `SyncRunFinished`, `Missed`, `Stopped`. After `FolderChanged`, list the folder again; nothing else is needed.
+- **Whatever writes into a folder drops what is kept about it and then says `FolderChanged`**, in that order, so `browse` with `cache_then_refresh` straight after the event is the truth. The queue does it for every folder a job wrote into, when the job ends however it ends (done, failed or cancelled); the file calls that act at once do it; and a sync's run does it for both sides. The engine does not send one event per file: it gathers the folders an applied plan wrote into and says them a few times a run and once at its end, each folder once, at most 256 a time (`ferry_engine::Event::FoldersChanged`); past that it says "everything" for the side, which crosses the boundary as dropped listings and `Missed`. They arrive before `SyncRunFinished`. **A folder is announced by every place it is known by** (`ferry-ffi`, `folders.rs`): a side that is a folder inside a location (§8) is announced as the hidden location and its path *and* as the parent location and the path there, and a write through the parent is announced to the hidden location too, since a screen is open on one and a sync's views on the other. A listing being read while its folder is dropped is not kept, in the database's cache or in a vault's in-memory one, so an older answer cannot replace a newer one.
+- **Ferry's own files** (SPEC §17.5). `BrowseItem.is_ferry_internal` marks `.ferry-id` and `.ferry-trash` at the top of a side that a sync uses, and everything in that trash; every file call that would change one answers `Conflict`, code `files.ferry-own`. Both are decided in `ferry-ffi` (`folders.rs`) from the names and the syncs in the database, with no request to a store. `rename_location` and `remove_location` answer `Conflict`, code `location.hidden`, for a hidden location; the sweep and the removal of a sync or vault are what remove one.
+- **Secrets** are kept by the app's secret store under names the core chooses: `connection.<id>.secret`, `vault.<id>.password`, `account.<id>.token`, and `account.<id>.client` for a Google account's client ID, which the user supplies at run time (D-10). The database holds none, and a test reads every column to prove it.
+- **The app lock** (`report_app_lock(true)`) locks every vault, forgets every listing held in memory, and ends every loopback address.
+- **Backends are Cargo features** of `ferry-ffi`: `smb`, `s3`, `webdav` and `drive` are on by default and are what the apps link. `backends` says at run time which were built.
+- **A sync's first run, and any run a guard stops, changes nothing and waits.** `start_sync` returns a `SyncRun`; its `wait` gives a `RunOutcome` whose `needs_approval` is true and whose pairs carry the guards (`SyncGuard`, with a code, the numbers and a sentence). Show `preview_sync`, then call `approve_run` with the run's ID. The stopped run and its guards are kept in `sync-approvals.json` beside the database, so approval survives a restart and approves that plan only. `start_sync_approved` skips the question and is for the command-line tool's `--yes`.
+- **Call `set_utc_offset_minutes` before the first sync call**, and again when the time zone changes: conflict copies, trash folders and daily schedules are in local time, and the engine is built on first use with the offset it is given.
+- **Call `run_due(true)` at launch and when the app comes forward.** It starts every enabled sync whose triggers and conditions say now, and returns their handles. `due_syncs` is the same question without the runs.
+- **A locked vault makes a sync wait.** The run's result is `Waiting` and the pair's detail starts `locked`; nothing is recorded as failed.
+- **A vault unlocked to skip unreadable entries says so in four places** (SPEC §10.4): `VaultStatus.skipping_unreadable` for the vault, `location_skips_unreadable(location)` for its inside or a folder of it, `SyncOverview.skipping_unreadable` for a sync with a side there, and `ConflictRecord.skipping_unreadable` for an open conflict of such a sync. All four are answered from memory. While it holds, a run of that sync waits with `locked.skipping_unreadable:hub` or `:target`, and `resolve_conflict`, `empty_sync_trash`, `remove_sync` with `empty_trash`, and `exclude` with `remove_copies` answer `Locked`, code `sync.locked.skipping_unreadable`, having changed nothing: the app disables those controls from the records and says why. `exclude` without `remove_copies`, `include` and `restore_trash` are not refused. `VaultUnlocked` and `VaultLocked` are when to ask again.
+- **A damaged row can only be deleted** (SPEC §10.4). `BrowseItem.is_damaged` (kind `Other`) is the answer to "what may be done with this row": `queue_copy`, `queue_move`, `queue_duplicate`, `queue_compress`, `download`, `copy` and `open_file` refuse it as `Corrupt`, code `store.corrupt.damaged`, for which `error_words` has a sentence; in a queued job it is that item's failure (`TransferReport.failures`) and the other items are done, and a `copy` of a folder holding one lists it in `FileReport.skipped` with the reason `damaged`. `queue_delete` and `delete` work.
+- **A search hit is a row.** Each `SearchHit.item` carries the `mark`, `is_favourite`, `is_ferry_internal` and `is_damaged` that `browse` gives the same file in its folder; the app filters hits by the test it uses for a list. `BrowsePage.hidden_ferry_own` is how many of `hidden_count` are Ferry's own, for a count a person reads.
+- **A store's own thumbnail comes first, and never through a vault** (SPEC §9.6). `thumbnail` on a Drive location answers with Drive's picture and does not call the app's maker; when Drive has none it goes on as for any server. `store_thumbnail(location, path, large)` is the same question asked directly, uncached, answering `None` for "make one another way"; `store_has_thumbnails(location)` says whether it is worth asking. Both are always `None` and `false` for the inside of a vault, and `Locked` when it is locked or the app is.
+- **iCloud Drive is a device location plus a service** (§7.2, SPEC §8.2). The app implements `CloudDrive` (`covers`, `items`, `item`, `begin_access`, `end_access`, `start_download`, `evict`, `keep_version`; every path absolute) and calls `set_cloud_drive` once after `start`, before any folder is shown or any sync runs: until then a folder in iCloud is read as a plain folder, in which a file that is not downloaded looks deleted. From then on `is_cloud_location` is true for a device location the service covers; its rows carry `BrowseItem.cloud` (`content`: `Downloaded`, `NotDownloaded` or `Downloading`; `uploaded`, `uploading`, `percent`, `error`); `cloud_download` and `cloud_evict` are Download Now and Remove Download, the second refused with `Conflict`, code `cloud.not-uploaded`, while iCloud lacks the file as it is; `cloud_status` asks about one item; and `cloud_changed(paths)` is what the app's watcher calls with the absolute paths iCloud changed, after which each folder showing one says `FolderChanged`. `end_access` is called exactly once for each `begin_access` that returned, possibly from another thread and long after, when the read's last byte has gone. A file in such a location is never opened in place: `open_file` fetches a working copy. Calls on a location iCloud does not keep answer `Unsupported`, code `cloud.not-a-cloud-folder`.
+- **`browse` of a sync target shows the sync.** A conflict is marked `Conflict`; what the user chose to keep off this device and what has not arrived yet are placeholder rows (`NotOnThisDevice`, `WaitingToDownload`) whose `source` is the hub's copy. Every other row of a side, a hub's included, is marked from the last run's record with no call to a store: `Synced`, `WaitingToUpload`, in a mirror's target `WaitingToDownload`, and `Skipped` for what the filter leaves out (SPEC §17.2). Each row also says `is_favourite`. `merged_listing` is the same list for one pair, unpaged.
+- **A run can be cancelled by a screen that did not start it.** Every handle names its sync and, once the engine has opened it, its run; `running_syncs` returns the handles of everything running now, whoever started it (`run_due` included), and `cancel` on any of them stops that run.
+- **Why a run is waiting for approval is a record, not a new run.** `pending_approval_detail` returns the stopped run with each target's guards and their numbers (`SyncGuard`: files to remove, out of how many, the percentage; bytes needed and free), read from `run_pair`. `sync_run_pairs` gives the same per-target outcome for any run in the history.
+- **`SyncOverview.next_run_ms`** is when the sync's schedule next asks for a run, and `None` where nobody can know (SPEC §5.3). A time not in the future means the run is owed.
+- **A side that is a folder is asked for, then used like a location.** `add_sync_folder(location, path, create)` returns a `LocationRecord` with `hidden` set, `parent_location_id` and `parent_path`; its `id` goes into the `SyncDraft`. `locations` returns hidden ones too: a list of places filters on `hidden`, and a sync's side that is hidden is shown as its parent's name and `parent_path` (§8).
+- **An edited file of any size is saved with `begin_save`**: `write` pieces of at most `piece_limit`, then `commit`, which answers with the same `SaveResult` as `save_small`. `changed()` is known at once. It writes nothing to the device and is the way to save a file inside a vault (SPEC §9.3). `save_small` stays for small files; `save_working_copy` for files edited on disk.
+- **`queue_import`** takes full paths the app can read for as long as the job may run, and is otherwise a queued copy: kind `Upload`, no source location.
+- **A remote picture's thumbnail is made from what the core fetched.** For a file that is not on the device `ThumbnailRequest` carries a `local_path` to a temporary copy of the picture or of the preview inside it, or for a vault `source_bytes` in memory; both `None` means the core fetched nothing and the answer is a type icon (SPEC §9.6).
+- **The engine has no restore from trash.** `restore_trash` is done here: the entry is renamed back to where it was, refused with `Conflict` when something is there now, and the next run sees it as a new file.
+- **Google sign-in is two calls around a browser.** `begin_drive_sign_in` returns the address to open and, for `DriveRedirect::ReversedClientId`, the callback scheme to wait for; `complete_drive_sign_in` takes the address the browser came back to, checks it answers that request, and returns the account, named for its address. A Drive connection is then an ordinary connection with that `account_id`. V-03 is still open: this has met a stand-in for Google and not Google.
+- **The app's container can move.** At start the core compares its documents and support folders with where they were last time and rewrites the path of every device location that was inside them, so "On My iPhone" and a vault kept in it survive an update. A folder picked elsewhere is the app's to resolve: `location_bookmark` returns the handle it stored, `update_location_bookmark` replaces it, and the path with it, when the platform says it is stale.
 
 ---
 
@@ -515,8 +848,11 @@ Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scrip
 | Rust | 1.100.0, pinned in `rust-toolchain.toml`. The core must build with 1.95 or later | The floor is set by OpenDAL 0.60 |
 | Rust targets, iOS | `aarch64-apple-ios`, `aarch64-apple-ios-sim` | Device and simulator on Apple silicon |
 | Rust targets, Android | `aarch64-linux-android`, `x86_64-linux-android` | Phones and tablets; emulators. 32-bit devices are left out |
-| UniFFI | 0.33, pinned exactly | The generator and the library must match |
-| Xcode | 26 or later to upload; 27 or later expected to build, since the deployment target is iOS 27.0 (SPEC §27) | Apple has required Xcode 26 and the iOS 26 SDK for uploads since April 2026 |
+| UniFFI | 0.33.0, pinned exactly (`=0.33.0`) | The generator and the library must match, so the generator is a binary of `ferry-ffi` itself, built from the same crate |
+| Xcode | 27 or later, with an iOS 27 simulator runtime: the deployment target is iOS 27.0 (SPEC §27). CI selects 27.3 | Apple has required Xcode 26 and the iOS 26 SDK for uploads since April 2026 |
+| XcodeGen | 2.42 or later | Writes `apple/Ferry.xcodeproj` from `apple/project.yml` (§11.2) |
+| librsvg | Current | `rsvg-convert` renders the app icon from `docs/design/icon.svg` |
+| `swift-format` | The one in Xcode | `make ios-lint`, `make ios-fmt` |
 | Android Gradle Plugin | 8.5.1 or later | Needed for 16 KB page alignment when packaging |
 | Android NDK | r28 or later, pinned | Aligns native libraries to 16 KB by default |
 | JDK | 17 or later | For Gradle |
@@ -524,6 +860,7 @@ Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scrip
 | JNA | 5.12 or later | Required by UniFFI's Kotlin bindings |
 | `cargo-deny`, `cargo-audit` | Current | Licence and vulnerability checks |
 | `git-cliff` | 2 | Writes the changelog from commit messages |
+| `cargo-about` | 0.9 | Writes the licence notices of the core's crates for the app (§14). `make setup` builds it with cargo at this version; `make ios-notices` refuses any other |
 | GitHub CLI | Current | Creates releases |
 | `shellcheck`, `actionlint`, Python 3 | Current | Lint the scripts and workflows; check the documents |
 | Docker | Current | The local test stores (§13.2) |
@@ -558,15 +895,17 @@ ferry/
       ferry-cli/            ● command-line build
     tests/                  ● architecture rules; scenario and store tests from phase 1
     fixtures/               ● test vaults and sample trees (phase 1)
-  apple/                    ● Config/ only
-    Ferry.xcodeproj         phase 2
-    Config/                 ● ExportOptions.plist, Signing.xcconfig.example;
+  apple/                    ● the app shell; its features are phase 2
+    project.yml             ● the Xcode project, as XcodeGen reads it
+    Ferry.xcodeproj         generated from project.yml, not in git
+    Config/                 ● Base, Debug and Release.xcconfig; ExportOptions.plist;
+                              Signing.xcconfig.example;
                               Version.xcconfig (generated), Signing.xcconfig (not in git)
-    Ferry/                  phase 2: the app
+    Ferry/                  ● the app: App/ Core/ Services/ Features/ Shared/ Resources/
     FerryShare/             phase 3: share extension
     FerryWidgets/           phase 3: Live Activity; phase 6: widgets
     FerryCore/              generated, not in git: Swift package around the built core
-    FerryTests/  FerryUITests/
+    FerryTests/  FerryUITests/   ●
   android/                  ● a README only
     settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     phase 4
     version.properties      generated, not in git
@@ -577,6 +916,8 @@ ferry/
 ```
 
 **Generated files are never committed.** A clean checkout builds with `make setup` followed by `make build`.
+
+**The Xcode project is one of them.** `apple/project.yml` names the targets and the folders their sources come from, and `make ios-project` has XcodeGen write `Ferry.xcodeproj` from it. A project file is the hardest thing in a repository to merge, and several people add files to the app at once; with a generated project, adding a Swift file to a folder is the whole change. Build settings live in `apple/Config/*.xcconfig`, never in the project. The presence of `project.yml` is what tells the Makefile and CI that the iOS app exists. `apple/README.md` describes how the app's sources are organised.
 
 ### 11.3 The Makefile
 
@@ -596,7 +937,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | General | `help` `doctor` `setup` `setup-core` `build` `test` `lint` `fmt` `check` `clean` `version` `ci-plan` |
 | Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
-| iOS | `ios-build` `ios-run` `ios-test` `ios-lint` `ios-archive` `ios-export` `ios-upload` `ios-release` |
+| iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
 | Android | `android-build` `android-run` `android-test` `android-connected-test` `android-lint` `android-release` `android-verify` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
@@ -634,11 +975,12 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 | Testers | Internal testers only to begin with: up to 100 people who are members of the developer team in App Store Connect, 30 devices each. Internal builds need no review (⚠ V-06) |
 | External testers | Up to 10,000 by email or public link. The first build needs Apple's beta review. Not planned yet |
 | Expiry | A build stops working for testers 90 days after upload. A scheduled CI job re-uploads the latest release every 60 days so the installed app never expires |
-| Build | `xcodebuild archive`, then `xcodebuild -exportArchive` with [`ExportOptions.plist`](apple/Config/ExportOptions.plist): method `app-store-connect`, and Xcode's rewriting of the build number switched off |
-| Upload | `xcrun altool --upload-package` with an App Store Connect API key. Uploading straight from the export step with only an API key is reported as unreliable. Apple's Transporter app is the manual fallback (⚠ V-06) |
-| Signing in CI | Manual signing: one distribution certificate, and one provisioning profile each for the app, the share extension and the widgets, loaded into a temporary keychain from CI secrets |
-| Signing on a laptop | Xcode's automatic signing. The team ID sits in `Signing.xcconfig`, which is not in git |
-| Capabilities on the app ID | App Groups, iCloud with iCloud Documents, Access Wi-Fi Information, Keychain Sharing, Background Modes |
+| Build | `make ios-archive` runs `xcodebuild archive` on the release configuration, with the core built for the device at `opt-level = "s"` and full link-time optimisation. `make ios-export` runs `xcodebuild -exportArchive` with [`ExportOptions.plist`](apple/Config/ExportOptions.plist): method `app-store-connect`, and Xcode's rewriting of the build number switched off. The team ID is added to a copy of that file for the run; the committed file carries none |
+| Upload | `make ios-upload` runs `xcrun altool --upload-package <ipa> --api-key <id> --api-issuer <id> --p8-file-path <key>`, the form Xcode 27's `altool` documents. `make ios-validate` asks the same service whether it would accept the package and uploads nothing. Apple's Transporter app is the manual fallback (⚠ V-06) |
+| Signing | Xcode's automatic signing, the same in CI and on a laptop, authorised by an App Store Connect API key with the Admin role: `-allowProvisioningUpdates` with `-authenticationKeyPath`, `-authenticationKeyID` and `-authenticationKeyIssuerID`, on the archive and on the export. Xcode registers the App ID's capabilities, signs the export with a distribution certificate that Apple holds ("cloud signing"), and creates the provisioning profile. There is no certificate or profile to store, renew or leak. `IOS_SIGNING=account` uses the account signed in to Xcode instead, for a laptop with no key. Proven on a Mac, where it produced a package that App Store Connect validated; not yet run on a CI runner, which starts with an empty keychain (⚠ V-06) |
+| The team ID | `APPLE_TEAM_ID`; or, on a laptop, `Signing.xcconfig`, which is not in git; or, failing both, looked up with the key: it is the prefix of the App ID (`scripts/ios/asc.py`). Never in a committed file: `make ios-lint` refuses one |
+| Without credentials | `UNSIGNED=1 make ios-archive` builds the release archive unsigned, which proves the build. `make ios-build DEVICE=generic` proves the device slice links. Every release target stops with the name of the variable or file it lacks |
+| Capabilities on the app ID | Today: App Groups, iCloud with iCloud Documents, and Keychain Sharing, which are the three in [`Ferry.entitlements`](apple/Ferry/Resources/Ferry.entitlements) and what automatic signing registers. Background modes are not among them and are not declared at all today: they are an `Info.plist` key, `UIBackgroundModes`, which was taken out on 2026-12-23 until phase 3 registers a background task (SPEC §19.2), and `make ios-release-check` fails a build that declares a mode nothing uses. Access Wi-Fi Information joins in phase 3 with the condition that needs it (SPEC §19.3). The list is read from the entitlements file; what Apple holds for the app ID was not read again for this row (`scripts/ios/asc.py capabilities` prints it, with the key) |
 
 Export compliance is SPEC §19.7. The Android APK, its signing and Google's developer verification are SPEC §20.4.
 
@@ -648,27 +990,30 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 
 | Workflow | Runs on | Jobs |
 |---|---|---|
-| `ci.yml` | Every pull request and every push to the main branch | Repository on Linux: `make lint` without the Rust parts. Core on Linux: `make core-lint core-test core-deny core-audit core-doc`. Android on Linux: `make android-build android-test android-lint`. iOS on a Mac runner with a pinned Xcode: `make ios-build ios-test ios-lint` |
+| `ci.yml` | Every pull request and every push to the main branch | Repository on Linux: `make lint` without the Rust parts. Core on Linux: `make core-lint core-test core-deny core-audit core-doc`. Android on Linux: `make android-build android-test android-lint`. iOS on the `xcode-27` runner image with Xcode 27.3 selected: `make ios-build ios-test ios-lint`, then `make ios-build DEVICE=generic` |
 | `release.yml` | A pushed tag starting with `v` | `make check`; then `make android-release android-verify`, the attestation step and `make github-release`; and `make ios-release` |
 | `nightly.yml` | Every night | `make core-audit`; `make test-scenarios` with a fresh seed; `make stores-up test-stores`. A failure opens an issue with the seed |
 | `testflight-refresh.yml` | Every 60 days | Rebuilds the latest tag with a new build number and runs `make ios-release` |
 
 **Every step is a Makefile target**, with four exceptions that only the CI service can do: checking out the code, installing the pinned toolchains, restoring caches, and creating the attestation.
 
-**Jobs for parts that do not exist yet do not run.** Each workflow starts with a `plan` job that runs `make ci-plan`, which reports which parts of the tree exist (`ios`, `android`, `scenarios`, `stores`). The platform jobs are conditional on its output. Nothing in a workflow needs editing when the iOS project or the Android project lands: the job starts running the day the directory appears.
+**Jobs for parts that do not exist yet do not run.** Each workflow starts with a `plan` job that runs `make ci-plan`, which reports which parts of the tree exist (`ios`, `android`, `scenarios`, `stores`). The platform jobs are conditional on its output. The iOS job runs because `apple/project.yml` exists; the Android job starts the day `android/settings.gradle.kts` appears, with no edit to a workflow.
+
+**The iOS jobs need Xcode 27**, because the deployment target is iOS 27.0, and GitHub's `macos-latest` is macOS 26 with Xcode 26. They run on the image labelled `xcode-27` and select the version in `scripts/toolchain.env` (`IOS_CI_XCODE`); if the image does not carry it, the job fails saying so and lists what is installed. The label is too new for `actionlint` and is declared in `.github/actionlint.yaml`.
 
 ### 12.4 Secrets
 
 | Secret | Used by |
 |---|---|
-| App Store Connect API key, key ID and issuer ID | `ios-upload` |
-| iOS distribution certificate and its password | `ios-archive` |
-| iOS provisioning profiles | `ios-archive` |
+| `APP_STORE_CONNECT_API_KEY_BASE64` (the `.p8` file, base64), `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` | `ios-archive`, `ios-export` (signing) and `ios-upload` |
+| `APPLE_TEAM_ID`, optional | `ios-archive`, `ios-export`. Looked up with the key when absent. Not a credential, but it identifies the account, so it is not committed (SPEC §25) |
 | Android keystore, its password, key alias and key password | `android-release` |
 
 - Release jobs run in a protected environment, `release`, that only tags pushed by the owner can use. Pull requests from forks never see a secret.
 - No Google or GitHub client secret exists to store. The Google client ID is entered by each user. The GitHub client ID is public by design.
 - A full clone is fetched in release jobs, because the build number is the commit count.
+- There is no iOS certificate or provisioning profile among the secrets: signing is automatic and Apple holds the distribution certificate (§12.2).
+- On a laptop the same values may sit in `~/.config/ferry/dev.env` and the key in `~/.appstoreconnect/private_keys/`; `scripts/ios/release.sh` reads both and prints neither.
 
 ---
 
@@ -693,22 +1038,60 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 
 ### 13.1 The promises as tests
 
-The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is a pair of folder trees, a sync's settings, and a sequence of edits and interruptions, all generated from a seed. A failure prints its seed; `make test-scenarios SEED=<n>` replays it exactly. The nightly workflow runs with a fresh seed and opens an issue carrying the seed when it fails.
+The nine promises of SPEC §7 are the properties the generated tests assert after every run. A scenario is one to three targets around a hub, each store with its own randomly chosen abilities, a sync's settings, and several rounds of edits on every side, all generated from a seed. A failure prints its seed; `make test-scenarios ONLY=<n>` replays that one history, printing every run. The nightly workflow runs `make test-scenarios SEED=<n>` with a fresh seed and opens an issue carrying it when it fails; the same `SEED` and `COUNT` play the same histories. A history that once failed is kept, with the cut that broke it, in `ONCE_FAILED` in `scenarios.rs`: every `cargo test` replays each at that cut, and `make test-scenarios` at every cut.
 
-Because planning is pure (§1), most of this runs without touching a disk. The simulated store covers the rest: P4, interruption is safe, is tested by failing after every possible number of operations and running again.
+Because planning is pure (§1), most of this runs without touching a disk. The simulated store covers the rest. All of it lives in `core/crates/ferry-engine/tests`:
+
+| File | What it holds |
+|---|---|
+| `plan_tables.rs` | One test for each row of each table and each rule of SPEC §6, named for its section (`spec_6_2_row_07_…`). The planner alone |
+| `engine.rs` | Whole runs against simulated stores, one behaviour each, named the same way |
+| `scenarios.rs` | The generated histories. After every run: P1 (every content that was there is in place, in a conflict copy or in trash), P5, P6, P7 and P8 against the stores themselves; P9 by running unapproved first (a stopped run changed nothing; a run that went ahead stayed under the threshold); then runs until one has nothing to do, for P3 and P2. One run in each history is cut short, by an outage of one store or by killing the engine at a store call, and the end state is compared with the same history uninterrupted (P4). For short histories this is done at **every** store call of the run, three ways: killed before the call, killed after it took effect, and an outage from it on |
+| `model.rs` | SPEC §6.2's table written a second time as a plain model over file contents, sharing no code with the planner. After every run the stores and each side's trash must hold exactly what the model says. And symmetry: a two-way sync ends the same whichever folder is called the hub |
+| `bench.rs` | The measures of SPEC §23 at 100,000 files (`make core-bench`), ignored in a normal test run |
+
+`cargo test` plays a bounded subset in seconds (60 histories, 3 cut everywhere, 400 against the model). `make test-scenarios` plays 2,000 by default in a release build; `COUNT=` or `SECONDS=` sets the length.
+
+The engine is killed in these tests by a wrapper around the simulated store that stops answering at a chosen call, after which the engine's future is dropped and a new engine is opened over the same database and stores: what a process death leaves.
 
 ### 13.2 Local test stores
 
-`make stores-up` starts three containers on the loopback address with throwaway credentials: an S3 server and a WebDAV server (both rclone) and an SMB server (Samba). `scripts/stores/env.sh` exports their settings as `FERRY_TEST_*` variables for `make test-stores`.
+`make stores-up` starts four servers in containers (`scripts/stores/compose.yml`) on the loopback address, on high ports, with throwaway credentials that are published in that file on purpose. It needs a running Docker; data lives in named volumes and `make stores-down` deletes it.
 
-They are conveniences, not the measure of compatibility. rclone's S3 server is a small subset of S3, and Samba is one SMB server among several. ROADMAP §2 lists the real services each backend must also be proven against, starting with the home NAS for SMB.
+| Server | Image | Address | What it offers |
+|---|---|---|---|
+| S3 | rclone `serve s3` | `http://127.0.0.1:19000` | One bucket, `ferry-test` |
+| WebDAV | rclone `serve webdav` | `http://127.0.0.1:18080` | Basic sign-in |
+| SMB | Samba | `127.0.0.1`, port 11445 | The share `ferry`; the same folder again read-only (`ferry-ro`) and with encryption required (`ferry-enc`); and `ferry-guest`, which admits guests |
+| SMB, old | Samba held to SMB 2.1 | `127.0.0.1`, port 11446 | The `ferry` share with no encryption and the older signing, as an old NAS serves it |
+
+`scripts/stores/env.sh` prints their settings as `FERRY_TEST_*` exports, and the test scripts read them from it, so nothing has to be set by hand.
+
+**The tests live with the backend**, one file for each in `core/crates/ferry-store/tests/`: `s3.rs`, `webdav.rs`, `smb.rs`, `drive.rs`. Each backend is a cargo feature of `ferry-store` that the workspace build leaves off. Every test that needs a server is ignored in a plain `cargo test`, so `make core-test` passes with no container; the targets below switch the feature on and run them.
+
+| Target | Runs | Needs |
+|---|---|---|
+| `test-stores` | `s3.rs`, `webdav.rs` and `smb.rs` against the containers, one test at a time. `BACKENDS="s3 webdav"` runs some of them. A server that does not answer fails the run, naming itself, before any test starts | `make stores-up` |
+| `test-smb` | `smb.rs` alone: against the two Samba containers, or against a server of your own named by `FERRY_TEST_SMB_HOST` and `FERRY_TEST_SMB_SHARE`. With a server of your own, the tests that want a read-only, encrypted or guest share or an SMB 2 server run only if their own variable is set, and say so when it is not | `make stores-up`, or a server |
+| `smb-test` | The SMB backend's unit and documentation tests | Nothing |
+| `drive-test` | The Drive backend against a fake Drive written for the purpose (`tests/drive/`): no account and no network | Nothing |
+| `test-drive` | `drive.rs` against a real test account, by hand, after `make drive-login`. With no client or no sign-in it tests nothing and says so loudly, naming what is missing (§13.4) | A Desktop-type Google client and a sign-in (SPEC §8.5) |
+
+No container stands in for Google Drive: none exists. Its fake is in the test suite, and the real service is `make test-drive`.
+
+They are conveniences, not the measure of compatibility. rclone's S3 server is a small subset of S3, its WebDAV server offers Basic sign-in and not Digest, and Samba is one SMB server among several. ROADMAP §2 lists the real services each backend must also be proven against, starting with the home NAS for SMB.
 
 ### 13.3 Vault tests
 
-- Fixture vaults made by the official desktop, iOS and Android apps are checked into `core/fixtures/` with a published test password. They cover both ciphers, long names, deep trees, empty files and files of exactly one chunk.
-- Each fixture is read and compared with its known plain contents.
-- Vaults written by Ferry are read back by a second implementation, the `oxcrypt` crate, used as a test-only dependency.
-- The manual gate before phase 3 ships: the official apps open and modify a vault Ferry wrote, and Ferry reads the result (⚠ V-10).
+- **Published vectors** for every primitive as Ferry uses it: RFC 3394 (key wrap), RFC 7914 (scrypt), RFC 5297 and the 147 Wycheproof AES-SIV vectors (names), RFC 7515 and RFC 4231 (the settings token), NIST SP 800-38A (AES-CTR).
+- **Fixture vaults made by the official Cryptomator command-line tool** are checked into `core/fixtures/vaults/` with a published test password, one per cipher. They cover long names, deep trees, an empty file, files of one byte, one chunk less one, exactly one chunk, one chunk and one, two chunks and several, an empty folder, and names in several scripts. Each has a note saying which tool and version made it and when, and a manifest of sizes and SHA-256 hashes. `core/fixtures/vaults/make-official.sh` makes them (`make vault-fixtures`). The tool has no option for the older cipher, so for that fixture the script re-signs the settings with OpenSSL, never with Ferry, and the official tool then writes every file; the fixture's note says so. Fixtures from the desktop, iOS and Android apps are still to be added by a person.
+- **Each fixture is read and compared** with its manifest: every path, every size as listed and as read, every hash, and ranged reads against slices.
+- **The official tool reads what Ferry writes** (`make vault-official`, ignored without the tool): Ferry creates a vault with each cipher and fills it; the official tool opens it with the password, lists exactly those names in every folder and returns exactly those bytes; it then adds, overwrites and deletes; and Ferry reads the result. This is the half of V-10 a machine can run.
+- **A second implementation written by someone else is not in place.** The plan was the `oxcrypt` crate as a test-only dependency. It is not on crates.io and `deny.toml` refuses git sources (SPEC §27), so using it is a decision for `deny.toml`, not something a test may arrange around.
+- **The store layer passes the store conformance suite** (§7.7) over the simulated store, with both ciphers, over a store without empty folders, and over a store with no abilities but writing. A model test applies random runs of writes, folder creations, deletes and renames to a vault and to a plain store and requires the same answers and the same tree, with no encrypted file left over.
+- **Damage is typed.** A flipped bit anywhere in a header or chunk, swapped or repeated chunks, a chunk or header from another file, a cut inside a chunk, appended bytes, a changed or moved encrypted name, a wrong `name.c9s`, a damaged folder pointer, settings signed with other keys: each is `Corrupt`, and no byte that failed to authenticate is ever returned. A wrong password is `Auth`; another format is `Unsupported`.
+- **Interruptions.** Each multi-step change (create a folder, rename or delete a long name, delete a folder) is run with every one of its inner calls failed in turn; after each, the entry is whole or invisible, and the change can be done again.
+- The manual gate before phase 3 ships: the official desktop, iOS and Android apps open and modify a vault Ferry wrote, and Ferry reads the result (⚠ V-10).
 
 ### 13.4 Tests that cannot run
 
@@ -718,25 +1101,32 @@ A test that needs something absent (a container, a sign-in, a device) **skips lo
 
 ## 14. Dependencies
 
-The chosen parts. Versions were checked on 2026-12-22. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`.
+The chosen parts. Versions were checked on 2026-12-22, and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `git2` and `octocrab` (phase 5), `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
 
 | Concern | Choice | Licence |
 |---|---|---|
 | Bindings | UniFFI 0.33 | MPL-2.0 |
 | Async runtime | Tokio | MIT |
-| S3, WebDAV and more | Apache OpenDAL 0.60 | Apache-2.0 |
-| SMB | `smb2` 0.44, with `smb` 0.13 as fallback | MIT or Apache-2.0 |
+| S3 | Apache OpenDAL 0.60, taken as its parts (`opendal-core`, the S3 service, the `reqwest` transport, the Tokio executor) and not through the `opendal` facade (§7.4) | Apache-2.0 |
+| WebDAV and Google Drive clients | Ferry's own (§7.6, §7.5) on `reqwest` 0.13, with `quick-xml` 0.42 for WebDAV | MIT or Apache-2.0; `quick-xml` MIT |
+| Zip archives | `zip` 9 with DEFLATE only, through `flate2`'s pure-Rust backend (SPEC §9.1) | MIT; `flate2` MIT or Apache-2.0 |
+| SMB | `smb2` 0.44 | MIT or Apache-2.0 |
 | Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
 | Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
 | Git | `git2` 0.22 over libgit2 | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
 | GitHub | `octocrab` | MIT or Apache-2.0 |
-| Web server | `axum` 0.8, `hyper` 1 | MIT |
+| Web server | `hyper` 1 with `hyper-util`, `http` and `http-body`, used directly: the loopback player (SPEC §9.5) speaks HTTP/1.1 through them. They are the versions `reqwest` already brings, so the core carries one HTTP stack. No router framework: `axum` was the first plan and was not taken, because the addresses of SPEC §12.2 are a handful of fixed prefixes | MIT; `http` MIT or Apache-2.0 |
 | TLS and certificates | `rustls` 0.23, `rcgen` 0.14 | Apache-2.0, MIT or ISC |
 | WebDAV server | `dav-server` 0.12 | Apache-2.0 |
 | Configuration export | `age` | MIT or Apache-2.0 |
 | Database | SQLite | Public domain |
-| iOS editor | Runestone | MIT |
+| iOS editor | Runestone 0.5.2, pinned exactly in `apple/project.yml`; it brings tree-sitter 0.20.9 | MIT |
+| iOS editor's grammars | TreeSitterLanguages 0.1.10, pinned exactly: Bash, C, C++, CSS, Go, HTML, Java, JavaScript, JSON, Markdown, Python, Rust, Swift, TOML, TypeScript, YAML. SQL and Ruby are left out for their size (25 MB and 14 MB of generated source) | MIT, each grammar checked; some highlighting queries come from nvim-treesitter, Apache-2.0 |
 | Android editor | Sora Editor | LGPL 2.1 (SPEC §22.2) |
+
+**Swift packages** are the same kind of decision as crates: a name, an exact version (`exactVersion` in `apple/project.yml`, never a range), a licence and a reason, in the table above. The two there are the only ones. Runestone was chosen over writing an editor because line numbers, a gutter, structural colouring and a find bar over a five-megabyte file are a year of work that already exists under MIT; it is used through one file (`Features/Editor/CodeTextView.swift`), and the languages through another (`EditorLanguages.swift`), so replacing it touches two files. Their notices ship in the app (`Resources/Acknowledgements.txt`, shown in About), and `make ios-release-check` fails if they are missing: a package added to `project.yml` adds its notice there. The crates' notices do not ship yet.
+
+**The notices ship in the app.** Most of these licences ask that their text go wherever the binary goes, and the app links some 250 crates. `make ios-notices` (`scripts/ios/notices.sh`, run before every build of the app) has cargo-about read `core/Cargo.lock` for exactly what `ferry-ffi` links on the two iOS targets, without build or development dependencies, and writes `apple/Ferry/Resources/CoreAcknowledgements.json`: each crate with its version, the licence chosen where it offered several, where its source is, and its licence's text, each distinct text once. The file is generated and not in git. [`core/about.toml`](core/about.toml) says which licences may appear, MIT first where a crate offers a choice; it must list exactly what `deny.toml` allows, and the script fails when the two differ, so a licence is still decided in one place. The script also fails on a crate with no text, an empty text, a licence of the GPL family, or an MPL-2.0 crate with no source address: MPL-2.0 (UniFFI's runtime) asks that whoever receives the binary be told where the source is, and the screen says so beside the link. Settings, About, Acknowledgements shows them, one row a crate, searchable by name or licence, after the hand-written notices of the two Swift packages. `make ios-release-check` refuses a bundle without the file or with a half-made one (SPEC §19.8). The Android app will need the same file from the same script.
 
 Nothing in the list is GPL without an exception, so the project can take any licence; it takes Apache-2.0 (D-11). The policy is in SPEC §14.5 and is enforced by [`deny.toml`](deny.toml): a licence is allowed by being listed, so a new one is a decision someone makes on purpose.
 
@@ -744,7 +1134,8 @@ Nothing in the list is GPL without an exception, so the project can take any lic
 
 | Risk | Mitigation |
 |---|---|
-| Pure-Rust SMB is unproven on phones | Device spike first; a second Rust client; libsmb2 as a last resort, all behind one interface (⚠ V-01) |
+| Pure-Rust SMB is unproven on phones | `smb2` builds for iOS and passes every test against Samba (§7.3); it has still to run on a phone against the NAS (⚠ V-01). The `smb` crate was tried and ruled out, so the fallback is libsmb2, behind the same interface |
+| One young library carries SMB | Everything Ferry needs of it is pinned by tests that run against a real server (`make test-smb`), so an upgrade that changes behaviour fails loudly |
 | libgit2 with TLS is awkward to cross-compile | HTTPS only at first; build spike is the first task of phase 5 (⚠ V-13) |
 | UniFFI changes between releases | Pin the version; keep the boundary small |
 

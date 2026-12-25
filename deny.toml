@@ -43,7 +43,13 @@ allow = [
 #   { crate = "libgit2-sys", allow = ["GPL-2.0-only WITH GCC-exception-2.0"] }
 # libgit2 is GPLv2 with a linking exception that permits use in an app under
 # any licence (SPEC §11.1). That entry arrives with ferry-git in phase 5.
-exceptions = []
+exceptions = [
+    # The root certificates compiled into the app (ARCHITECTURE §7.8) are
+    # Mozilla's list, which is data, published under a permissive data
+    # licence: it asks only that the licence text travel with the data and
+    # places no condition on the program. Allowed for this crate alone.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
 
 [licenses.private]
 # The workspace's own crates are unpublished and Apache-2.0.

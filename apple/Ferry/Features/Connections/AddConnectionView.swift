@@ -1,0 +1,212 @@
+import FerryCore
+import SwiftUI
+
+/// Add Connection (SPEC §16.2): choose a kind, fill its form, test, and the
+/// first location on it is made. Servers found on the network are offered
+/// first (SPEC §8.3): one tap opens the form with the address filled in.
+/// Then a folder on this device, which needs no server at all.
+struct AddConnectionView: View {
+    @Environment(SetupSession.self) private var setup
+    @Environment(\.dismiss) private var dismiss
+    @State private var picksFolder = false
+    @State private var problem: Problem?
+    @State private var finder: ServerFinderModel?
+    @State private var found: DiscoveredServer?
+    /// Called when a location has been added, with it.
+    var onAdded: (LocationRecord) -> Void = { _ in }
+
+    private static let kinds: [ConnectionKind] = [.smb, .s3, .webDav, .googleDrive]
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let finder {
+                    Section {
+                        FoundServers(model: finder, prefix: "connection.add") { server in
+                            found = server
+                        }
+                    } header: {
+                        Text("On this network")
+                    } footer: {
+                        FoundServersFooter(model: finder)
+                    }
+                }
+
+                Section {
+                    Button {
+                        picksFolder = true
+                    } label: {
+                        KindRow(
+                            symbol: "folder", tint: .blue, title: "A Folder on This Device",
+                            blurb: "Any folder in Files: another app's, iCloud Drive, a USB drive.")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("connection.kind.folder")
+                    // Ferry's own folder in iCloud Drive (SPEC §8.2): no
+                    // picking, and offered once.
+                    if setup.iCloudFolder == nil {
+                        Button {
+                            Task {
+                                do {
+                                    let location = try await setup.addICloudFolder()
+                                    onAdded(location)
+                                    dismiss()
+                                } catch {
+                                    problem = Problem(
+                                        "Ferry could not reach iCloud Drive.",
+                                        advice:
+                                            "Check that this device is signed in to iCloud and that iCloud Drive is on, then try again.",
+                                        error: FerryError.from(error))
+                                }
+                            }
+                        } label: {
+                            KindRow(
+                                symbol: "icloud", tint: .cyan, title: "iCloud Drive",
+                                blurb:
+                                    "Ferry's own folder in iCloud Drive. It appears in the Files app and on your other devices.",
+                                note: setup.iCloudAvailable
+                                    ? nil : "Sign in to iCloud in Settings and turn on iCloud Drive to use this.")
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!setup.iCloudAvailable)
+                        .accessibilityIdentifier("connection.kind.icloud")
+                    }
+                } header: {
+                    Text("On this device")
+                }
+
+                Section {
+                    ForEach(Self.kinds, id: \.self) { kind in
+                        NavigationLink(value: kind) {
+                            KindRow(
+                                symbol: kind.symbol, tint: tint(kind), title: kind.title, blurb: kind.blurb,
+                                note: setup.isBuilt(kind) ? nil : "Arrives in a later build")
+                        }
+                        .accessibilityIdentifier("connection.kind.\(identifier(kind))")
+                    }
+                } header: {
+                    Text("Servers and cloud storage")
+                } footer: {
+                    Text("Passwords and keys are kept in this device's Keychain and nowhere else.")
+                }
+
+                Section {
+                    HandbookLink(.connections)
+                }
+            }
+            .navigationTitle("Add Location")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                        .accessibilityIdentifier("connection.add.cancel")
+                }
+            }
+            .onAppear {
+                if finder == nil {
+                    finder = ServerFinderModel(discovery: setup.services.discovery, defaults: setup.services.defaults)
+                }
+                finder?.appear()
+            }
+            .onDisappear { finder?.stop() }
+            .navigationDestination(item: $found) { server in
+                ConnectionFormView(model: formModel(for: server)) { _, location in
+                    if let location { onAdded(location) }
+                    dismiss()
+                }
+            }
+            .navigationDestination(for: ConnectionKind.self) { kind in
+                if kind == .googleDrive {
+                    DriveSetupView(session: setup) { location in
+                        onAdded(location)
+                        dismiss()
+                    }
+                } else {
+                    ConnectionFormView(model: ConnectionFormModel(session: setup, kind: kind)) { _, location in
+                        if let location { onAdded(location) }
+                        dismiss()
+                    }
+                }
+            }
+            .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
+                switch result {
+                case .success(let url):
+                    Task {
+                        do {
+                            let location = try await setup.addPickedFolder(url)
+                            onAdded(location)
+                            dismiss()
+                        } catch {
+                            problem = Problem(FerryError.from(error))
+                        }
+                    }
+                case .failure:
+                    break
+                }
+            }
+            .problemAlert($problem)
+        }
+    }
+
+    /// The SMB form with a found server's name and address filled in.
+    private func formModel(for server: DiscoveredServer) -> ConnectionFormModel {
+        let model = ConnectionFormModel(session: setup, kind: .smb)
+        model.use(server)
+        return model
+    }
+
+    private func tint(_ kind: ConnectionKind) -> Color {
+        switch kind {
+        case .smb: .indigo
+        case .s3: .orange
+        case .webDav: .teal
+        case .googleDrive: .green
+        }
+    }
+
+    private func identifier(_ kind: ConnectionKind) -> String {
+        switch kind {
+        case .smb: "smb"
+        case .s3: "s3"
+        case .webDav: "webdav"
+        case .googleDrive: "drive"
+        }
+    }
+}
+
+/// One kind of place in the Add Location list.
+private struct KindRow: View {
+    let symbol: String
+    let tint: Color
+    let title: LocalizedStringResource
+    let blurb: LocalizedStringResource
+    var note: LocalizedStringResource?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            SymbolBadge(symbol: symbol, tint: tint, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(.primary)
+                Text(blurb)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let note {
+                    Text(note)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 2)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+#if DEBUG
+    #Preview {
+        SetupPreview { _ in AddConnectionView() }
+    }
+#endif

@@ -1,0 +1,14 @@
+// Release: what `make ios-archive` uses.
+#include "Base.xcconfig"
+
+SWIFT_OPTIMIZATION_LEVEL = -O
+SWIFT_COMPILATION_MODE = wholemodule
+GCC_OPTIMIZATION_LEVEL = s
+ONLY_ACTIVE_ARCH = NO
+ENABLE_TESTABILITY = NO
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+VALIDATE_PRODUCT = YES
+// The Rust library keeps the symbols UniFFI's metadata needs; the linker
+// drops everything the app does not reach.
+DEAD_CODE_STRIPPING = YES
+STRIP_INSTALLED_PRODUCT = YES

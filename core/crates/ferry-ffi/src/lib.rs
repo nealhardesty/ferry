@@ -24,98 +24,134 @@
 //! sessions or network state by itself. The app supplies each as an object
 //! the core calls back into (ARCHITECTURE §9.3).
 //!
-//! Today this crate holds one real thing: the build's identity, which the
-//! command-line tool prints and the apps will show on their About screens.
+//! # How to add to the boundary
+//!
+//! The five patterns every call follows are each shown once, in the module
+//! that owns them. Copy the pattern; do not invent a sixth.
+//!
+//! | Pattern | Where | In one line |
+//! |---|---|---|
+//! | An async call | [`Core`] | `#[uniffi::export] async fn`, with the work moved onto the core's runtime by [`runtime::run`] |
+//! | The typed error | [`FerryError`] | One variant per kind of ARCHITECTURE §5.1; every exported call returns `Result<_, FerryError>` |
+//! | The event stream | [`events`] | The app hands over one [`EventListener`]; the core calls it from its own threads |
+//! | A cancellable run | [`job`] | Return an object with `cancel()` and an async `wait()`; build it on [`job::Job`] |
+//! | A service the app provides | [`services`] | An `#[async_trait]` trait exported with `#[uniffi::export(foreign)]` |
+//!
+//! # Unsafe code
+//!
+//! The workspace forbids `unsafe`. This crate alone relaxes that, and only
+//! for what the UniFFI macros generate (ARCHITECTURE §4.1): no `unsafe` is
+//! written by hand here, and `tests/boundary_rules.rs` fails if any appears.
 
-use std::fmt;
+// The UniFFI macros expand to `extern "C"` functions in every module that
+// exports something, so the allowance has to be crate-wide.
+#![allow(unsafe_code)]
+// Tests may unwrap; code a user can reach may not (SPEC §22.4).
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
-// The crates below are the core. They are named here so the dependency
-// graph in ARCHITECTURE §4 is real from the first commit, before any of
-// them has an API to call.
-use ferry_db as _;
-use ferry_engine as _;
-use ferry_git as _;
-use ferry_ops as _;
-use ferry_serve as _;
-use ferry_store as _;
-use ferry_vault as _;
-
-/// The identity of a build: what the About screen and `ferry --version` show.
-///
-/// The format is fixed by SPEC §24: version, build number in parentheses,
-/// short commit, as in `0.3.0-beta.2 (412) a1b2c3d`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BuildInfo {
-    /// The full semantic version, from the `VERSION` file.
-    pub version: &'static str,
-    /// The build number: the count of commits on the main branch.
-    /// `None` when the crate was built by bare `cargo` instead of `make`.
-    pub build: Option<&'static str>,
-    /// The short commit hash. `None` when built by bare `cargo`.
-    pub commit: Option<&'static str>,
-}
-
-impl BuildInfo {
-    /// The identity of the build this code was compiled into.
-    ///
-    /// `make` exports `FERRY_BUILD` and `FERRY_COMMIT`; a bare `cargo build`
-    /// leaves them unset and the output says so instead of guessing.
-    #[must_use]
-    pub const fn current() -> Self {
-        Self {
-            version: env!("CARGO_PKG_VERSION"),
-            build: option_env!("FERRY_BUILD"),
-            commit: option_env!("FERRY_COMMIT"),
-        }
-    }
-
-    /// Whether this is a pre-release build, such as `0.3.0-beta.2`.
-    #[must_use]
-    pub fn is_prerelease(&self) -> bool {
-        self.version.contains('-')
-    }
-}
-
-impl fmt::Display for BuildInfo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} ({}) {}",
-            self.version,
-            self.build.filter(|b| !b.is_empty()).unwrap_or("dev"),
-            self.commit.filter(|c| !c.is_empty()).unwrap_or("unknown"),
-        )
-    }
-}
-
+mod abilities;
+mod accounts;
+mod backends;
+mod build_info;
+mod cloud;
+mod codes;
+mod connections;
+mod convert;
+mod core;
+mod diagnostics;
+mod drive;
+mod error;
+pub mod events;
+mod files;
+mod folders;
+pub mod job;
+mod locations;
+mod marks;
+mod ops;
+mod play;
+mod registry;
+mod relocate;
+pub mod runtime;
+mod save;
+pub mod services;
+mod settings;
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod stress;
+mod sync_runs;
+mod syncs;
+mod thumb_source;
+mod thumbs;
+mod vaults;
+mod working;
 
-    #[test]
-    fn displays_in_the_about_screen_format() {
-        let info = BuildInfo {
-            version: "0.3.0-beta.2",
-            build: Some("412"),
-            commit: Some("a1b2c3d"),
-        };
-        assert_eq!(info.to_string(), "0.3.0-beta.2 (412) a1b2c3d");
-        assert!(info.is_prerelease());
-    }
+pub use crate::abilities::{LocationAbilities, NameLimits, StoreAbility};
+pub use crate::accounts::{AccountDraft, AccountKind, AccountRecord, AccountState};
+pub use crate::backends::BackendInfo;
+pub use crate::build_info::{BuildInfo, build_info};
+pub use crate::cloud::{
+    CloudAccess, CloudContent, CloudDrive, CloudItem, CloudState, CloudVersion,
+};
+pub use crate::codes::{ErrorCode, TLS_UNTRUSTED, error_codes, error_words};
+pub use crate::connections::{
+    ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
+    ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ServerCertificate,
+    ShareInfo, SmbSettings, SmbSignIn, WebDavSettings,
+};
+pub use crate::core::{Core, CoreConfig, DeviceEnvironment, NetworkKind, StartReport, Tuning};
+pub use crate::diagnostics::{
+    DatabaseReport, SelfTestCheck, SelfTestOptions, SelfTestReport, SelfTestRun, SelfTestStep,
+    TableRows,
+};
+pub use crate::drive::{
+    DriveAccountInfo, DriveRedirect, DriveSignIn, DriveSignInDraft, drive_callback_scheme,
+};
+pub use crate::error::{ErrorDetail, ErrorKind, FerryError};
+pub use crate::events::{Definition, Event, EventListener, EventSubscription};
+pub use crate::files::{
+    EntryKind, EntryPage, FileEntry, FileJob, FileProgress, FileReport, ListRequest, SMALL_LIMIT,
+    SkippedEntry, SortKey,
+};
+pub use crate::locations::{
+    LocationDraft, LocationKind, LocationRecord, LocationUse, ProbeFinding, ProbeLine, ProbeRun,
+    ProbeSummary, StorageUsage,
+};
+pub use crate::ops::{
+    BrowseItem, BrowseMode, BrowsePage, BrowseRequest, BrowseSort, BrowseSortKey, ClashChoice,
+    ClashPolicy, ClashQuestion, DifferenceKind, FavouritePlace, FolderViewResolved,
+    FolderViewSettings, IconSize, ItemKind, ItemMark, ItemPlace, QueueSummary, RecentPlace,
+    SearchBatch, SearchHit, SearchRun, SelectionSize, TransferDifference, TransferFailure,
+    TransferKind, TransferPage, TransferPhase, TransferProgress, TransferRecord, TransferReport,
+    TransferState, ViewKind,
+};
+pub use crate::play::PlayableFile;
+pub use crate::save::SaveStream;
+pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
+pub use crate::settings::SettingRecord;
+pub use crate::sync_runs::{
+    ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
+    ConflictVersion, DueSync, ExcludeOutcome, ExclusionRecord, IssuePage, MergedListing, MergedRow,
+    PairOutcome, PairPlan, PendingApproval, PendingGuard, PlanItemRecord, PlanPage, PlanSummary,
+    RunCounts, RunItemPage, RunItemRecord, RunOutcome, RunPage, RunProgress, RunRecord, RunResult,
+    RunTrigger, SyncAction, SyncGuard, SyncIssue, SyncItemState, SyncPresence, SyncPreview,
+    SyncRun, TrashPage, TrashRecord, TrashSummary,
+};
+pub use crate::syncs::{
+    ConflictRule, SyncConditions, SyncCreated, SyncDraft, SyncMode, SyncOverview, SyncRecord,
+    SyncSide, SyncTarget, SyncTrigger, SyncWarning, new_sync_draft,
+};
+pub use crate::thumbs::{
+    StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest,
+};
+pub use crate::vaults::{
+    LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,
+    VaultNotice, VaultRecord, VaultSettings, VaultStatus, vault_notices,
+};
+pub use crate::working::{
+    ArchivePage, FileVersion, OpenFileJob, SaveMode, SaveResult, SmallFile, WorkingCopy,
+};
 
-    #[test]
-    fn says_so_when_built_outside_make() {
-        let info = BuildInfo {
-            version: "1.0.0",
-            build: None,
-            commit: Some(""),
-        };
-        assert_eq!(info.to_string(), "1.0.0 (dev) unknown");
-        assert!(!info.is_prerelease());
-    }
+// The crates below are the core. Those not yet called from here are named
+// so the dependency graph in ARCHITECTURE §4 stays real.
+use ferry_git as _;
 
-    #[test]
-    fn current_version_is_the_workspace_version() {
-        assert_eq!(BuildInfo::current().version, env!("CARGO_PKG_VERSION"));
-    }
-}
+uniffi::setup_scaffolding!();

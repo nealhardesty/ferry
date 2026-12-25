@@ -1,0 +1,1496 @@
+//! `ferry sync`: make, plan, run, approve and inspect syncs (SPEC §5,
+//! SPEC §6, SPEC §24.6).
+//!
+//! A sync has a hub and one or more targets, each a location; a vault is
+//! a location, so `--to Papers` syncs into a vault. A run that would
+//! delete a lot, or is the sync's first, stops before changing anything
+//! and shows why: `ferry sync approve` then goes ahead.
+//!
+//! The exit status says how a run ended, because scripts need to tell
+//! "nothing to worry about" from "look at this": done, done with issues,
+//! stopped by a guard, waiting, failed.
+
+use std::sync::Arc;
+
+use ferry_ffi::{
+    ConflictChoice, ConflictRecord, ConflictRule, Core, ErrorKind, Event, EventListener,
+    LocationKind, LocationRecord, PairOutcome, PairPlan, PendingGuard, PlanItemRecord, RunOutcome,
+    RunRecord, RunResult, RunTrigger, SyncAction, SyncCreated, SyncDraft, SyncMode, SyncOverview,
+    SyncRun, SyncSide, SyncTrigger, new_sync_draft,
+};
+use serde::Serialize;
+
+use crate::app::App;
+use crate::args::{Args, Flag};
+use crate::fail::{
+    EXIT_SYNC_FAILED, EXIT_SYNC_ISSUES, EXIT_SYNC_STOPPED, EXIT_SYNC_WAITING, Failure,
+};
+use crate::out::Out;
+use crate::{Command, action, out};
+
+const MODE: Flag = Flag::value(
+    "mode",
+    "MODE",
+    "two-way (the default), mirror (targets become the hub) or add-only (never deletes)",
+);
+const CONFLICTS: Flag = Flag::value(
+    "conflicts",
+    "RULE",
+    "keep-both (the default), newest, hub or target",
+);
+const ON: Flag = Flag::value(
+    "on",
+    "TRIGGERS",
+    "how it starts, comma-separated: manual, open, change, every:30, daily:03:30",
+);
+const GUARD: Flag = Flag::value(
+    "guard",
+    "PERCENT",
+    "stop and ask before a run removes more than this share of the files",
+);
+const TRASH_DAYS: Flag = Flag::value("trash-days", "DAYS", "how long trash is kept");
+const NO_TRASH: Flag = Flag::switch("no-trash", "delete for good what a run removes or replaces");
+const FILTER_FILE: Flag = Flag::value(
+    "filter-file",
+    "FILE",
+    "patterns to leave out, in .gitignore syntax",
+);
+const NAME: Flag = Flag::value("name", "NAME", "a new name");
+
+const ADD: &[Flag] = &[
+    Flag::value(
+        "hub",
+        "LOCATION[:FOLDER]",
+        "the hub: the source, or the centre",
+    ),
+    Flag::value(
+        "to",
+        "LOCATIONS",
+        "the targets, comma-separated, each LOCATION or LOCATION:FOLDER",
+    ),
+    MODE,
+    CONFLICTS,
+    ON,
+    GUARD,
+    TRASH_DAYS,
+    NO_TRASH,
+    FILTER_FILE,
+    Flag::switch("include-git", "sync .git folders too"),
+];
+const SET: &[Flag] = &[
+    NAME,
+    MODE,
+    CONFLICTS,
+    ON,
+    GUARD,
+    TRASH_DAYS,
+    NO_TRASH,
+    FILTER_FILE,
+    Flag::switch("enable", "let it run"),
+    Flag::switch("disable", "never run it"),
+    Flag::value(
+        "add-target",
+        "LOCATION[:FOLDER]",
+        "add a target: a location, or a folder inside one",
+    ),
+    Flag::value(
+        "remove-target",
+        "LOCATION",
+        "take a target out; its files stay",
+    ),
+];
+const PLAN: &[Flag] = &[
+    Flag::switch("all", "every item, the bookkeeping included"),
+    Flag::value(
+        "limit",
+        "N",
+        "show at most this many items for each target (200)",
+    ),
+];
+const RUN: &[Flag] = &[Flag::switch(
+    "yes",
+    "stop at no guard: approve whatever the plan is, unseen",
+)];
+const HISTORY: &[Flag] = &[
+    Flag::value("limit", "N", "at most this many runs (20)"),
+    Flag::value("run", "ID", "show one run's items instead"),
+    Flag::switch(
+        "targets",
+        "with --run: how the run ended for each target, instead of its items",
+    ),
+];
+const LIST_CONFLICTS: &[Flag] = &[Flag::switch("all", "the settled ones too")];
+const RESOLVE: &[Flag] = &[Flag::value("keep", "WHICH", "hub, target or both")];
+const TRASH: &[Flag] = &[
+    Flag::value("restore", "ID", "put one entry back where it was"),
+    Flag::switch("empty", "delete everything in the sync's trash, for good"),
+];
+const EXCLUDE: &[Flag] = &[
+    Flag::switch("folder", "the path is a folder"),
+    Flag::value("target", "LOCATION", "for this target only"),
+    Flag::switch(
+        "remove-copies",
+        "delete the targets' copies, without trash; the hub keeps its own",
+    ),
+];
+const REMOVE: &[Flag] = &[Flag::switch(
+    "empty-trash",
+    "also delete what its runs moved to trash",
+)];
+const DUE: &[Flag] = &[
+    Flag::switch("opened", "as if the app had just been opened"),
+    Flag::switch("run", "run them"),
+];
+
+pub(crate) const COMMAND: Command = Command {
+    name: "sync",
+    summary: "make, plan, run, approve and inspect syncs",
+    about: "A sync keeps a hub and its targets the same, by the mode it was made with:\n  \
+            ferry sync add Photos --hub Phone --to NAS,Papers --mode mirror\n  \
+            ferry sync plan Photos        what a run would do, and why; changes nothing\n  \
+            ferry sync run Photos         run it\n  \
+            ferry sync approve Photos     go ahead with a run that stopped to ask\n\n\
+            A first run deletes nothing, and stops to show its plan. So does a run that\n\
+            would remove more files than the sync's guard allows, or that finds a side\n\
+            empty or swapped for another folder. Nothing has changed when it stops.\n\n\
+            A target can be a vault: name the vault. It is unlocked for the run with its\n\
+            kept password, or by asking.\n\n\
+            'ferry sync run' exits 0 when done, 20 when done with issues (a conflict, a\n\
+            skipped or failed file), 21 when a guard stopped it, 22 when it is waiting (a\n\
+            store out of reach, a condition unmet, a vault that is locked) and 23 when it\n\
+            failed. A run that waits says what for.",
+    actions: &[
+        action!(
+            "add",
+            "<name> --hub <location>[:<folder>] --to <location>[:<folder>][,…]",
+            "create a sync",
+            ADD,
+            add
+        ),
+        action!("list", "", "list the syncs", &[], list),
+        action!("show", "<sync>", "show one sync", &[], show),
+        action!(
+            "set",
+            "<sync>",
+            "change a sync, its targets, or switch it off",
+            SET,
+            set
+        ),
+        action!(
+            "plan",
+            "<sync>",
+            "show what a run would do, and do nothing",
+            PLAN,
+            plan
+        ),
+        action!("run", "<sync>", "run a sync", RUN, run),
+        action!(
+            "approve",
+            "<sync>",
+            "go ahead with the run a guard stopped",
+            &[],
+            approve
+        ),
+        action!(
+            "status",
+            "[<sync>]",
+            "show the last run of each sync",
+            &[],
+            status
+        ),
+        action!(
+            "history",
+            "<sync>",
+            "list a sync's runs, or one run's items",
+            HISTORY,
+            history
+        ),
+        action!(
+            "conflicts",
+            "[<sync>]",
+            "list conflicts waiting for an answer",
+            LIST_CONFLICTS,
+            conflicts
+        ),
+        action!(
+            "resolve",
+            "<conflict> --keep hub|target|both",
+            "settle a conflict",
+            RESOLVE,
+            resolve
+        ),
+        action!(
+            "trash",
+            "<sync>",
+            "list what a sync's runs moved to trash; restore or empty it",
+            TRASH,
+            trash
+        ),
+        action!(
+            "exclude",
+            "<sync> <path>",
+            "leave a file or folder out of a sync",
+            EXCLUDE,
+            exclude
+        ),
+        action!(
+            "include",
+            "<sync> <path>",
+            "take back what was left out",
+            &[],
+            include
+        ),
+        action!(
+            "reset",
+            "<sync>",
+            "forget what a sync knows: its next run is a first run",
+            &[],
+            reset
+        ),
+        action!(
+            "remove",
+            "<sync>",
+            "delete a sync; no file is touched",
+            REMOVE,
+            remove
+        ),
+        action!(
+            "due",
+            "",
+            "list the syncs whose schedule says they should run now",
+            DUE,
+            due
+        ),
+    ],
+};
+
+// ---------------------------------------------------------------- words
+
+const fn mode_word(mode: SyncMode) -> &'static str {
+    match mode {
+        SyncMode::Mirror => "mirror",
+        SyncMode::TwoWay => "two-way",
+        SyncMode::AddOnly => "add-only",
+    }
+}
+
+fn mode_of(text: &str) -> Result<SyncMode, Failure> {
+    Ok(match text {
+        "mirror" => SyncMode::Mirror,
+        "two-way" | "two_way" | "twoway" => SyncMode::TwoWay,
+        "add-only" | "add_only" | "addonly" => SyncMode::AddOnly,
+        other => {
+            return Err(Failure::usage(format!(
+                "--mode {other}: two-way, mirror or add-only"
+            )));
+        }
+    })
+}
+
+fn rule_of(text: &str) -> Result<ConflictRule, Failure> {
+    Ok(match text {
+        "keep-both" | "both" => ConflictRule::KeepBoth,
+        "newest" => ConflictRule::NewestWins,
+        "hub" => ConflictRule::HubWins,
+        "target" => ConflictRule::TargetWins,
+        other => {
+            return Err(Failure::usage(format!(
+                "--conflicts {other}: keep-both, newest, hub or target"
+            )));
+        }
+    })
+}
+
+const fn rule_word(rule: ConflictRule) -> &'static str {
+    match rule {
+        ConflictRule::KeepBoth => "keep both",
+        ConflictRule::NewestWins => "newest wins",
+        ConflictRule::HubWins => "hub wins",
+        ConflictRule::TargetWins => "target wins",
+    }
+}
+
+fn triggers_of(text: &str) -> Result<Vec<SyncTrigger>, Failure> {
+    let bad = |part: &str| {
+        Failure::usage(format!(
+            "--on {part}: manual, open, change, every:MINUTES or daily:HH:MM"
+        ))
+    };
+    text.split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            Ok(match part.split_once(':') {
+                None => match part {
+                    "manual" => SyncTrigger::Manual,
+                    "open" => SyncTrigger::OnOpen,
+                    "change" => SyncTrigger::OnChange { delay_secs: 5 },
+                    _ => return Err(bad(part)),
+                },
+                Some(("every", minutes)) => SyncTrigger::Every {
+                    minutes: minutes.parse().map_err(|_| bad(part))?,
+                },
+                Some(("daily", time)) => {
+                    let (hour, minute) = time.split_once(':').ok_or_else(|| bad(part))?;
+                    SyncTrigger::Daily {
+                        hour: hour.parse().map_err(|_| bad(part))?,
+                        minute: minute.parse().map_err(|_| bad(part))?,
+                    }
+                }
+                Some(("cron", expr)) => SyncTrigger::Cron {
+                    expr: expr.to_owned(),
+                },
+                Some(_) => return Err(bad(part)),
+            })
+        })
+        .collect()
+}
+
+fn trigger_word(trigger: &SyncTrigger) -> String {
+    match trigger {
+        SyncTrigger::Manual => "manual".to_owned(),
+        SyncTrigger::OnOpen => "open".to_owned(),
+        SyncTrigger::OnChange { .. } => "change".to_owned(),
+        SyncTrigger::Every { minutes } => format!("every:{minutes}"),
+        SyncTrigger::Daily { hour, minute } => format!("daily:{hour:02}:{minute:02}"),
+        SyncTrigger::Cron { expr } => format!("cron:{expr}"),
+        SyncTrigger::Automation => "automation".to_owned(),
+    }
+}
+
+const fn result_word(result: Option<RunResult>) -> &'static str {
+    match result {
+        None => "running",
+        Some(RunResult::Done) => "done",
+        Some(RunResult::DoneWithIssues) => "done with issues",
+        Some(RunResult::Waiting) => "waiting",
+        Some(RunResult::StoppedByGuard) => "stopped by a guard",
+        Some(RunResult::Failed) => "failed",
+    }
+}
+
+const fn action_word(action: SyncAction) -> &'static str {
+    match action {
+        SyncAction::Copy => "copy",
+        SyncAction::Trash => "trash",
+        SyncAction::Delete => "delete",
+        SyncAction::Rename => "rename",
+        SyncAction::CreateDir => "mkdir",
+        SyncAction::RemoveDir => "rmdir",
+        SyncAction::Record => "record",
+        SyncAction::Forget => "forget",
+        SyncAction::Conflict => "conflict",
+        SyncAction::Skip => "skip",
+    }
+}
+
+/// `BothChanged` as "both changed".
+fn words(name: &str) -> String {
+    let mut text = String::new();
+    for letter in name.chars() {
+        if letter.is_uppercase() && !text.is_empty() {
+            text.push(' ');
+        }
+        text.extend(letter.to_lowercase());
+    }
+    text
+}
+
+const fn side_word(side: Option<SyncSide>) -> &'static str {
+    match side {
+        Some(SyncSide::Hub) => "→ hub",
+        Some(SyncSide::Target) => "→ target",
+        None => "",
+    }
+}
+
+/// Applies the flags `add` and `set` share to a draft.
+fn apply(draft: &mut SyncDraft, args: &Args) -> Result<(), Failure> {
+    if let Some(mode) = args.value("mode") {
+        draft.mode = mode_of(mode)?;
+    }
+    if let Some(rule) = args.value("conflicts") {
+        draft.conflict_rule = rule_of(rule)?;
+    }
+    if let Some(on) = args.value("on") {
+        draft.triggers = triggers_of(on)?;
+    }
+    if let Some(percent) = args.number::<u8>("guard")? {
+        draft.guard_percent = percent;
+    }
+    if let Some(days) = args.number::<u32>("trash-days")? {
+        draft.trash_days = days;
+    }
+    if args.has("no-trash") {
+        draft.use_trash = false;
+    }
+    if let Some(file) = args.value("filter-file") {
+        let path = std::path::Path::new(file);
+        draft.filter_text = std::fs::read_to_string(path)
+            .map_err(|error| Failure::io("cli.sync.filter-file", path, &error))?;
+    }
+    Ok(())
+}
+
+// ----------------------------------------------------------- definitions
+
+/// A sync with the names of its locations, for people and for JSON.
+#[derive(Serialize)]
+struct Shown {
+    #[serde(flatten)]
+    overview: SyncOverview,
+    hub: String,
+    targets_named: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    waiting_for_approval: Option<RunRecord>,
+    /// Why that run stopped: each guard with its numbers (SPEC §6.9).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stopped_by: Vec<PendingGuard>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    warnings: Vec<String>,
+}
+
+/// A side's name: a location's, or for a folder inside one (SPEC §6.21)
+/// the location's and the folder's path, as the side was given.
+async fn name_of(core: &Core, location_id: i64) -> String {
+    let Ok(location) = core.location(location_id).await else {
+        return format!("#{location_id}");
+    };
+    if let (Some(parent), Some(path)) = (location.parent_location_id, &location.parent_path)
+        && let Ok(parent) = core.location(parent).await
+    {
+        return format!("{}:{path}", parent.name);
+    }
+    location.name
+}
+
+/// A side a sync already has, as it is shown: a location's name or
+/// number, or `<location>:<folder>`.
+async fn existing_side(app: &App, text: &str) -> Result<LocationRecord, Failure> {
+    if let Ok(location) = app.location(text).await {
+        return Ok(location);
+    }
+    let target = app.address(text).await?;
+    let core = app.core().await?;
+    core.sync_folders(target.location.id)
+        .await?
+        .into_iter()
+        .find(|folder| folder.parent_path.as_deref() == Some(target.path.as_str()))
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorKind::NotFound,
+                "cli.sync.no-such-side",
+                format!("no sync has {text} as a side"),
+            )
+        })
+}
+
+/// One side of a sync from the command line: a location, or
+/// `<location>:<folder>` for a folder inside one, a vault's inside
+/// included. `create`: make the folder when it is not there, as a target's
+/// may be; a hub's must exist.
+async fn side(app: &App, text: &str, create: bool) -> Result<i64, Failure> {
+    // A whole location needs nothing opened; a folder inside a vault is
+    // looked for, so the vault is unlocked first.
+    let whole = app.address(text).await?;
+    if whole.path.is_empty() {
+        return Ok(whole.location.id);
+    }
+    let target = app.target(text).await?;
+    let core = app.core().await?;
+    Ok(core
+        .add_sync_folder(target.location.id, target.path.clone(), create)
+        .await?
+        .id)
+}
+
+async fn shown(core: &Core, overview: SyncOverview) -> Result<Shown, Failure> {
+    let hub = name_of(core, overview.sync.settings.hub_location_id).await;
+    let mut targets_named = Vec::new();
+    for target in &overview.targets {
+        targets_named.push(name_of(core, target.location_id).await);
+    }
+    let stopped = core.pending_approval_detail(overview.sync.id).await?;
+    let (waiting_for_approval, stopped_by) = match stopped {
+        Some(stopped) => (Some(stopped.run), stopped.guards),
+        None => (None, Vec::new()),
+    };
+    Ok(Shown {
+        overview,
+        hub,
+        targets_named,
+        waiting_for_approval,
+        stopped_by,
+        warnings: Vec::new(),
+    })
+}
+
+fn describe(shown: &Shown) -> String {
+    let sync = &shown.overview.sync;
+    let settings = &sync.settings;
+    let mut text = format!("sync      {} (#{})\n", settings.name, sync.id);
+    text.push_str(&format!("mode      {}\n", mode_word(settings.mode)));
+    text.push_str(&format!("hub       {}\n", shown.hub));
+    for (target, name) in shown.overview.targets.iter().zip(&shown.targets_named) {
+        let state = match (target.enabled, target.first_run, target.last_result) {
+            (false, _, _) => "off".to_owned(),
+            (true, true, _) => "not yet synced".to_owned(),
+            (true, false, result) => format!(
+                "{}{}",
+                result_word(result),
+                target
+                    .last_run_ms
+                    .map_or_else(String::new, |at| format!(", {}", out::time(at)))
+            ),
+        };
+        text.push_str(&format!("target    {name}  ({state})\n"));
+    }
+    text.push_str(&format!(
+        "conflicts {}\n",
+        rule_word(settings.conflict_rule)
+    ));
+    text.push_str(&format!(
+        "starts    {}\n",
+        settings
+            .triggers
+            .iter()
+            .map(trigger_word)
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    text.push_str(&format!(
+        "guard     asks before removing more than {}% of the files\n",
+        settings.guard_percent
+    ));
+    text.push_str(&if settings.use_trash {
+        format!("trash     kept {} days\n", settings.trash_days)
+    } else {
+        "trash     off: what a run removes is gone\n".to_owned()
+    });
+    if !settings.enabled {
+        text.push_str("state     switched off\n");
+    }
+    if shown.overview.open_conflicts > 0 {
+        text.push_str(&format!(
+            "inbox     {} conflict(s): ferry sync conflicts {}\n",
+            shown.overview.open_conflicts, settings.name
+        ));
+    }
+    if shown.overview.issues > 0 {
+        text.push_str(&format!(
+            "issues    {} file(s) it cannot handle\n",
+            shown.overview.issues
+        ));
+    }
+    if let Some(run) = &shown.waiting_for_approval {
+        text.push_str(&format!(
+            "waiting   run #{} stopped to ask: ferry sync approve {}\n",
+            run.id, settings.name
+        ));
+        for stopped in &shown.stopped_by {
+            text.push_str(&format!("          ! {}\n", stopped.guard.message));
+        }
+    }
+    if let Some(next) = shown.overview.next_run_ms {
+        text.push_str(&format!("next run  {} UTC\n", out::time(next)));
+    }
+    for warning in &shown.warnings {
+        text.push_str(&format!("note      {warning}\n"));
+    }
+    text
+}
+
+async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let name = args.next("<name>")?;
+    args.done()?;
+    let core = app.core().await?;
+    let hub = side(&app, args.required("hub")?, false).await?;
+    let mut targets = Vec::new();
+    for target in args.required("to")?.split(',').map(str::trim) {
+        if !target.is_empty() {
+            targets.push(side(&app, target, true).await?);
+        }
+    }
+    if targets.is_empty() {
+        return Err(Failure::usage("--to needs at least one location"));
+    }
+    let mut draft = new_sync_draft(name, hub, targets, SyncMode::TwoWay);
+    draft.include_git = args.has("include-git");
+    apply(&mut draft, &args)?;
+    let SyncCreated { sync, warnings } = core.add_sync(draft).await?;
+    let mut shown = shown(&core, sync).await?;
+    for warning in warnings {
+        shown.warnings.push(format!(
+            "its folders overlap with those of sync #{} at {}",
+            warning.sync_id,
+            name_of(&core, warning.location_id).await
+        ));
+    }
+    app.out.result(&shown, |shown| {
+        format!(
+            "{}\nIts first run deletes nothing and shows its plan: ferry sync run {}\n",
+            describe(shown),
+            shown.overview.sync.settings.name
+        )
+    });
+    Ok(())
+}
+
+async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
+    args.done()?;
+    let core = app.core().await?;
+    let mut all = Vec::new();
+    for overview in core.syncs().await? {
+        all.push(shown(&core, overview).await?);
+    }
+    app.out.result(&all, |all| {
+        if all.is_empty() {
+            return "No syncs yet. 'ferry sync add' makes one.".to_owned();
+        }
+        let rows: Vec<Vec<String>> = all
+            .iter()
+            .map(|shown| {
+                let sync = &shown.overview.sync;
+                vec![
+                    format!("#{}", sync.id),
+                    sync.settings.name.clone(),
+                    mode_word(sync.settings.mode).to_owned(),
+                    format!("{} → {}", shown.hub, shown.targets_named.join(", ")),
+                    last_word(shown),
+                ]
+            })
+            .collect();
+        out::table(&["", "NAME", "MODE", "FOLDERS", "LAST RUN"], &rows)
+    });
+    Ok(())
+}
+
+fn last_word(shown: &Shown) -> String {
+    if !shown.overview.sync.settings.enabled {
+        return "switched off".to_owned();
+    }
+    if shown.waiting_for_approval.is_some() {
+        return "stopped by a guard: waiting for approval".to_owned();
+    }
+    shown.overview.last_run.as_ref().map_or_else(
+        || "never run".to_owned(),
+        |run| format!("{}, {}", result_word(run.result), out::time(run.started_ms)),
+    )
+}
+
+async fn show(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    let shown = shown(&core, sync).await?;
+    app.out.result(&shown, describe);
+    Ok(())
+}
+
+async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    let id = sync.sync.id;
+    let mut draft = sync.sync.settings.clone();
+    if let Some(name) = args.value("name") {
+        name.clone_into(&mut draft.name);
+    }
+    apply(&mut draft, &args)?;
+    match (args.has("enable"), args.has("disable")) {
+        (true, true) => return Err(Failure::usage("--enable and --disable: choose one")),
+        (true, false) => draft.enabled = true,
+        (false, true) => draft.enabled = false,
+        (false, false) => {}
+    }
+    if draft != sync.sync.settings {
+        core.update_sync(id, draft).await?;
+    }
+    if let Some(target) = args.value("add-target") {
+        let location = side(&app, target, true).await?;
+        core.add_sync_target(id, location).await?;
+    }
+    if let Some(target) = args.value("remove-target") {
+        let location = existing_side(&app, target).await?;
+        let pair = sync
+            .targets
+            .iter()
+            .find(|pair| pair.location_id == location.id)
+            .ok_or_else(|| {
+                Failure::new(
+                    ErrorKind::NotFound,
+                    "cli.sync.no-such-target",
+                    format!("\"{}\" is not a target of this sync", location.name),
+                )
+            })?;
+        core.remove_sync_target(pair.pair_id).await?;
+    }
+    let shown = shown(&core, core.sync(id).await?).await?;
+    app.out.result(&shown, describe);
+    Ok(())
+}
+
+async fn reset(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    core.reset_sync(sync.sync.id).await?;
+    let shown = shown(&core, core.sync(sync.sync.id).await?).await?;
+    app.out.result(&shown, |shown| {
+        format!(
+            "\"{}\" has forgotten what it knew. No file was touched; its next run is a first \
+             run, which deletes nothing.",
+            shown.overview.sync.settings.name
+        )
+    });
+    Ok(())
+}
+
+async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    let empty = args.has("empty-trash");
+    if empty {
+        unlock_for(&app, &sync).await?;
+    }
+    core.remove_sync(sync.sync.id, empty).await?;
+    app.out.result(&sync, |sync| {
+        format!(
+            "Removed the sync \"{}\". Its files are where they were, on every side.",
+            sync.sync.settings.name
+        )
+    });
+    Ok(())
+}
+
+// ----------------------------------------------------------------- runs
+
+/// Unlocks every vault a sync touches, so that a run does not wait for a
+/// password nobody is asked for.
+async fn unlock_for(app: &App, sync: &SyncOverview) -> Result<(), Failure> {
+    let core = app.core().await?;
+    let mut locations = vec![sync.sync.settings.hub_location_id];
+    locations.extend(
+        sync.targets
+            .iter()
+            .filter(|target| target.enabled)
+            .map(|target| target.location_id),
+    );
+    for id in locations {
+        let location = core.location(id).await?;
+        if location.kind == LocationKind::Vault
+            && let Some(vault) = location.vault_id
+        {
+            app.unlock(vault).await?;
+        }
+    }
+    Ok(())
+}
+
+/// What `plan` prints.
+#[derive(Serialize)]
+struct PlanShown {
+    sync_id: i64,
+    nothing_to_do: bool,
+    targets: Vec<PlanTarget>,
+}
+
+#[derive(Serialize)]
+struct PlanTarget {
+    target: String,
+    #[serde(flatten)]
+    plan: PairPlan,
+    items: Vec<PlanItemRecord>,
+    items_not_shown: u32,
+}
+
+fn guard_lines(guards: &[ferry_ffi::SyncGuard]) -> String {
+    guards
+        .iter()
+        .map(|guard| format!("  ! {}\n", guard.message))
+        .collect()
+}
+
+/// Why a run or a target is waiting: the code its record carries, and
+/// under it the words for the code where the table has them (`ferry
+/// errors`). A sync through a vault that was unlocked to skip unreadable
+/// entries is the case that needs the words: nothing is out of reach, and
+/// the run is refused so that a skipped file is not taken for a deleted
+/// one (SPEC §10.4).
+fn waiting_lines(what: &str, detail: &str) -> String {
+    let mut text = format!("  {what}: {detail}\n");
+    if let Some(words) = ferry_ffi::error_words(detail.to_owned()) {
+        text.push_str(&format!("    {words}\n"));
+    }
+    text
+}
+
+fn describe_plan(shown: &PlanShown) -> String {
+    let mut text = String::new();
+    for target in &shown.targets {
+        text.push_str(&format!("target {}\n", target.target));
+        if let Some(waiting) = &target.plan.waiting {
+            text.push_str(&waiting_lines("cannot be planned now", waiting));
+            continue;
+        }
+        let summary = &target.plan.summary;
+        if target.plan.changes == 0 {
+            text.push_str("  nothing to do\n");
+        } else {
+            text.push_str(&format!(
+                "  {} to the target ({}), {} to the hub ({}), {} removed on the target, {} on \
+                 the hub, {} renamed, {} conflict(s)\n",
+                summary.copy_to_target,
+                out::size(summary.bytes_to_target),
+                summary.copy_to_hub,
+                out::size(summary.bytes_to_hub),
+                summary.removes_on_target,
+                summary.removes_on_hub,
+                summary.renames,
+                summary.conflicts
+            ));
+        }
+        text.push_str(&guard_lines(&target.plan.guards));
+        let rows: Vec<Vec<String>> = target
+            .items
+            .iter()
+            .map(|item| {
+                vec![
+                    format!("  {}", action_word(item.action)),
+                    side_word(item.side).to_owned(),
+                    item.path.clone(),
+                    item.reason.clone(),
+                ]
+            })
+            .collect();
+        if !rows.is_empty() {
+            text.push_str(&out::table(&["  DO", "", "PATH", "WHY"], &rows));
+        }
+        if target.items_not_shown > 0 {
+            text.push_str(&format!(
+                "  … and {} more (--limit)\n",
+                target.items_not_shown
+            ));
+        }
+    }
+    text
+}
+
+async fn plan(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let limit = args.number::<u32>("limit")?.unwrap_or(200).max(1);
+    let core = app.core().await?;
+    unlock_for(&app, &sync).await?;
+    let preview = core.preview_sync(sync.sync.id).await?;
+    let mut targets = Vec::new();
+    for plan in preview.pairs() {
+        let page = preview.items(plan.pair_id, 0, limit, !args.has("all"));
+        targets.push(PlanTarget {
+            target: name_of(&core, plan.location_id).await,
+            items_not_shown: page
+                .total
+                .saturating_sub(u32::try_from(page.items.len()).unwrap_or(u32::MAX)),
+            items: page.items,
+            plan,
+        });
+    }
+    let shown = PlanShown {
+        sync_id: sync.sync.id,
+        nothing_to_do: preview.is_empty(),
+        targets,
+    };
+    app.out.result(&shown, describe_plan);
+    Ok(())
+}
+
+/// What `run` and `approve` print.
+#[derive(Serialize)]
+struct RunShown {
+    sync: String,
+    #[serde(flatten)]
+    outcome: RunOutcome,
+    /// The command's exit status, which says the same as `run.result`.
+    exit: u8,
+}
+
+const fn exit_of(result: Option<RunResult>) -> u8 {
+    match result {
+        Some(RunResult::Done) => 0,
+        Some(RunResult::DoneWithIssues) => EXIT_SYNC_ISSUES,
+        Some(RunResult::StoppedByGuard) => EXIT_SYNC_STOPPED,
+        Some(RunResult::Waiting) => EXIT_SYNC_WAITING,
+        Some(RunResult::Failed) | None => EXIT_SYNC_FAILED,
+    }
+}
+
+fn describe_run(shown: &RunShown) -> String {
+    let run = &shown.outcome.run;
+    let counts = &run.counts;
+    let mut text = format!(
+        "{}: {} (run #{})\n",
+        shown.sync,
+        result_word(run.result),
+        run.id
+    );
+    if let Some(code) = &run.error_code {
+        text.push_str(&format!("  why: {code}\n"));
+    }
+    if run.result == Some(RunResult::Waiting)
+        && let Some(detail) = &run.detail
+    {
+        text.push_str(&waiting_lines("waiting for", detail));
+    }
+    // One target can wait while the run as a whole went ahead.
+    for pair in &shown.outcome.pairs {
+        if pair.result == RunResult::Waiting
+            && run.result != Some(RunResult::Waiting)
+            && let Some(detail) = &pair.detail
+        {
+            text.push_str(&waiting_lines("one target is waiting for", detail));
+        }
+    }
+    if counts.files_to_target + counts.files_to_hub + counts.trashed + counts.renamed > 0 {
+        text.push_str(&format!(
+            "  {} to targets ({}), {} to the hub ({}), {} to trash, {} renamed\n",
+            counts.files_to_target,
+            out::size(counts.bytes_to_target),
+            counts.files_to_hub,
+            out::size(counts.bytes_to_hub),
+            counts.trashed,
+            counts.renamed
+        ));
+    }
+    if counts.conflicts + counts.skipped + counts.failed > 0 {
+        text.push_str(&format!(
+            "  {} conflict(s), {} skipped, {} failed: ferry sync history {} --run {}\n",
+            counts.conflicts, counts.skipped, counts.failed, shown.sync, run.id
+        ));
+    }
+    for pair in &shown.outcome.pairs {
+        text.push_str(&guard_lines(&pair.guards));
+    }
+    if shown.outcome.needs_approval {
+        text.push_str(&format!(
+            "Nothing was changed. See the plan with 'ferry sync plan {0}', then 'ferry sync \
+             approve {0}'.\n",
+            shown.sync
+        ));
+    }
+    text
+}
+
+/// Shows a run's items as they finish, on a terminal.
+struct Following {
+    out: Out,
+}
+
+impl EventListener for Following {
+    fn on_event(&self, event: Event) {
+        match event {
+            Event::SyncPairScanning { .. } => self.out.progress("looking at both sides"),
+            Event::SyncItemStarted { action, path, .. } => {
+                self.out
+                    .progress(&format!("{} {path}", action_word(action)));
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn finish_run(app: &App, name: &str, run: Arc<SyncRun>) -> Result<(), Failure> {
+    let core = app.core().await?;
+    let subscription = core.subscribe(Arc::new(Following { out: app.out }))?;
+    let outcome = run.wait().await;
+    subscription.cancel();
+    app.out.progress_done();
+    let outcome = outcome?;
+    let exit = exit_of(outcome.run.result);
+    let shown = RunShown {
+        sync: name.to_owned(),
+        outcome,
+        exit,
+    };
+    app.out.result(&shown, describe_run);
+    if exit == 0 {
+        Ok(())
+    } else {
+        Err(Failure::Quiet(exit))
+    }
+}
+
+async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    unlock_for(&app, &sync).await?;
+    let id = sync.sync.id;
+    let started = if args.has("yes") {
+        core.start_sync_approved(id, RunTrigger::Manual)?
+    } else {
+        core.start_sync(id, RunTrigger::Manual)?
+    };
+    finish_run(&app, &sync.sync.settings.name, started).await
+}
+
+async fn approve(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    let name = &sync.sync.settings.name;
+    let Some(stopped) = core.pending_approval(sync.sync.id).await? else {
+        return Err(Failure::new(
+            ErrorKind::Conflict,
+            "sync.not_stopped",
+            format!("\"{name}\" has no run waiting for approval; 'ferry sync run {name}' runs it"),
+        ));
+    };
+    unlock_for(&app, &sync).await?;
+    finish_run(&app, name, core.approve_run(stopped.id)?).await
+}
+
+async fn status(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let only = args.maybe();
+    args.done()?;
+    let core = app.core().await?;
+    let mut all = Vec::new();
+    match only {
+        Some(name) => all.push(shown(&core, app.sync(&name).await?).await?),
+        None => {
+            for overview in core.syncs().await? {
+                all.push(shown(&core, overview).await?);
+            }
+        }
+    }
+    app.out.result(&all, |all| {
+        if all.is_empty() {
+            return "No syncs yet.".to_owned();
+        }
+        let rows: Vec<Vec<String>> = all
+            .iter()
+            .map(|shown| {
+                vec![
+                    shown.overview.sync.settings.name.clone(),
+                    last_word(shown),
+                    shown.overview.open_conflicts.to_string(),
+                    shown.overview.issues.to_string(),
+                ]
+            })
+            .collect();
+        out::table(&["NAME", "LAST RUN", "CONFLICTS", "ISSUES"], &rows)
+    });
+    Ok(())
+}
+
+async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    if args.has("targets") {
+        let Some(run) = args.number::<i64>("run")? else {
+            return Err(Failure::usage("--targets needs a run: --run ID"));
+        };
+        // Kept with the run (SPEC §6.11): one line a target, in order.
+        let pairs = core.sync_run_pairs(run).await?;
+        let mut names = Vec::new();
+        for pair in &pairs {
+            let location = sync
+                .targets
+                .iter()
+                .find(|target| target.pair_id == pair.pair_id)
+                .map(|target| target.location_id);
+            names.push(match location {
+                Some(location) => name_of(&core, location).await,
+                None => format!("pair #{}", pair.pair_id),
+            });
+        }
+        app.out.result(&pairs, |pairs: &Vec<PairOutcome>| {
+            if pairs.is_empty() {
+                return "Nothing was kept for that run's targets.".to_owned();
+            }
+            let rows: Vec<Vec<String>> = pairs
+                .iter()
+                .zip(&names)
+                .map(|(pair, name)| {
+                    vec![
+                        name.clone(),
+                        result_word(Some(pair.result)).to_owned(),
+                        pair.done.to_string(),
+                        pair.failed.to_string(),
+                        pair.conflicts.to_string(),
+                        pair.guards
+                            .iter()
+                            .map(|guard| guard.message.clone())
+                            .chain(pair.detail.clone())
+                            .collect::<Vec<_>>()
+                            .join("; "),
+                    ]
+                })
+                .collect();
+            out::table(
+                &["TARGET", "RESULT", "DONE>", "FAILED>", "CONFLICTS>", "WHY"],
+                &rows,
+            )
+        });
+        return Ok(());
+    }
+    if let Some(run) = args.number::<i64>("run")? {
+        let mut items = Vec::new();
+        let mut after = None;
+        loop {
+            let page = core.sync_run_items(run, None, None, after, 500).await?;
+            items.extend(page.items);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+        app.out.result(&items, |items| {
+            let rows: Vec<Vec<String>> = items
+                .iter()
+                .map(|item| {
+                    vec![
+                        action_word(item.action).to_owned(),
+                        side_word(item.side).to_owned(),
+                        item.path.clone(),
+                        words(&format!("{:?}", item.state)),
+                        item.error_message
+                            .clone()
+                            .or_else(|| item.error_code.clone())
+                            .unwrap_or_default(),
+                    ]
+                })
+                .collect();
+            out::table(&["DID", "", "PATH", "STATE", "WHY"], &rows)
+        });
+        return Ok(());
+    }
+    let limit = args.number::<u32>("limit")?.unwrap_or(20);
+    let runs = core.sync_runs(sync.sync.id, None, limit).await?.runs;
+    app.out.result(&runs, |runs| {
+        if runs.is_empty() {
+            return "It has never run.".to_owned();
+        }
+        let rows: Vec<Vec<String>> = runs
+            .iter()
+            .map(|run| {
+                vec![
+                    format!("#{}", run.id),
+                    out::time(run.started_ms),
+                    result_word(run.result).to_owned(),
+                    format!(
+                        "{}↓ {}↑ {} trashed",
+                        run.counts.files_to_target, run.counts.files_to_hub, run.counts.trashed
+                    ),
+                    run.detail.clone().unwrap_or_default(),
+                ]
+            })
+            .collect();
+        out::table(&["RUN", "STARTED", "RESULT", "FILES", "DETAIL"], &rows)
+    });
+    Ok(())
+}
+
+// ------------------------------------------------- conflicts and trash
+
+async fn conflicts(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let only = args.maybe();
+    args.done()?;
+    let core = app.core().await?;
+    let sync = match only {
+        Some(name) => Some(app.sync(&name).await?.sync.id),
+        None => None,
+    };
+    let mut all: Vec<ConflictRecord> = Vec::new();
+    let mut after = None;
+    loop {
+        let page = core.conflicts(sync, !args.has("all"), after, 500).await?;
+        all.extend(page.conflicts);
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    app.out.result(&all, |all| {
+        if all.is_empty() {
+            return "No conflicts are waiting.".to_owned();
+        }
+        let rows: Vec<Vec<String>> = all
+            .iter()
+            .map(|conflict| {
+                vec![
+                    format!("#{}", conflict.id),
+                    conflict.path.clone(),
+                    words(&format!("{:?}", conflict.kind)),
+                    if conflict.open {
+                        "open".to_owned()
+                    } else {
+                        conflict
+                            .resolution
+                            .map_or_else(|| "settled".to_owned(), |how| words(&format!("{how:?}")))
+                    },
+                    conflict.kept_copy.clone().unwrap_or_default(),
+                ]
+            })
+            .collect();
+        format!(
+            "{}Settle one with: ferry sync resolve <number> --keep hub|target|both\n",
+            out::table(&["", "PATH", "KIND", "STATE", "COPY KEPT AS"], &rows)
+        )
+    });
+    Ok(())
+}
+
+async fn resolve(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let text = args.next("<conflict>")?;
+    args.done()?;
+    let id: i64 = text.trim_start_matches('#').parse().map_err(|_| {
+        Failure::usage(format!(
+            "{text}: a conflict's number, as 'ferry sync conflicts' lists it"
+        ))
+    })?;
+    let choice = match args.required("keep")? {
+        "hub" => ConflictChoice::KeepHub,
+        "target" => ConflictChoice::KeepTarget,
+        "both" => ConflictChoice::KeepBoth,
+        other => {
+            return Err(Failure::usage(format!(
+                "--keep {other}: hub, target or both"
+            )));
+        }
+    };
+    let core = app.core().await?;
+    let conflict = core.conflict(id).await?;
+    unlock_for(&app, &core.sync(conflict.sync_id).await?).await?;
+    let settled = core.resolve_conflict(id, choice).await?;
+    let after = core.conflict(id).await?;
+    app.out.result(&after, |after| {
+        if settled {
+            format!("Settled: {}", after.path)
+        } else {
+            format!(
+                "{} changed while it waited, so it is still open. Run the sync and look again.",
+                after.path
+            )
+        }
+    });
+    if settled {
+        Ok(())
+    } else {
+        Err(Failure::Quiet(EXIT_SYNC_ISSUES))
+    }
+}
+
+async fn trash(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    args.done()?;
+    let core = app.core().await?;
+    if args.has("empty") {
+        unlock_for(&app, &sync).await?;
+        let removed = core.empty_sync_trash(sync.sync.id).await?;
+        app.out
+            .result(&serde_json::json!({ "removed": removed }), |_| {
+                format!("Deleted {removed} entries from trash, for good.")
+            });
+        return Ok(());
+    }
+    let mut all = Vec::new();
+    for target in &sync.targets {
+        let mut after = None;
+        loop {
+            let page = core.sync_trash(target.pair_id, after, 500).await?;
+            all.extend(page.entries);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => break,
+            }
+        }
+    }
+    if let Some(id) = args.number::<i64>("restore")? {
+        let entry = all.iter().find(|entry| entry.id == id).ok_or_else(|| {
+            Failure::new(
+                ErrorKind::NotFound,
+                "sync.trash.gone",
+                format!("#{id} is not in this sync's trash"),
+            )
+        })?;
+        unlock_for(&app, &sync).await?;
+        core.restore_trash(entry.pair_id, id).await?;
+        app.out
+            .result(entry, |entry| format!("Put back: {}", entry.original_path));
+        return Ok(());
+    }
+    app.out.result(&all, |all| {
+        if all.is_empty() {
+            return "The trash is empty.".to_owned();
+        }
+        let rows: Vec<Vec<String>> = all
+            .iter()
+            .map(|entry| {
+                vec![
+                    format!("#{}", entry.id),
+                    match entry.side {
+                        SyncSide::Hub => "hub".to_owned(),
+                        SyncSide::Target => "target".to_owned(),
+                    },
+                    entry.original_path.clone(),
+                    entry.size.map(out::size).unwrap_or_default(),
+                    out::time(entry.trashed_ms),
+                ]
+            })
+            .collect();
+        out::table(&["", "SIDE", "WAS AT", "SIZE", "TRASHED"], &rows)
+    });
+    Ok(())
+}
+
+async fn exclude(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    let path = args.next("<path>")?;
+    args.done()?;
+    let core = app.core().await?;
+    let pair = match args.value("target") {
+        None => None,
+        Some(target) => {
+            let location = existing_side(&app, target).await?;
+            Some(
+                sync.targets
+                    .iter()
+                    .find(|pair| pair.location_id == location.id)
+                    .map(|pair| pair.pair_id)
+                    .ok_or_else(|| {
+                        Failure::new(
+                            ErrorKind::NotFound,
+                            "cli.sync.no-such-target",
+                            format!("\"{}\" is not a target of this sync", location.name),
+                        )
+                    })?,
+            )
+        }
+    };
+    unlock_for(&app, &sync).await?;
+    let outcome = core
+        .exclude(
+            sync.sync.id,
+            pair,
+            path.trim_matches('/').to_owned(),
+            args.has("folder") || path.ends_with('/'),
+            args.has("remove-copies"),
+        )
+        .await?;
+    app.out.result(&outcome, |outcome| {
+        let mut text = format!("Left out of the sync: {}\n", path.trim_matches('/'));
+        if outcome.removed > 0 {
+            text.push_str(&format!(
+                "Removed {} copies from the targets, freeing {}.\n",
+                outcome.removed,
+                out::size(outcome.freed)
+            ));
+        }
+        for kept in &outcome.kept {
+            text.push_str(&format!(
+                "Kept, because it holds changes of its own: {kept}\n"
+            ));
+        }
+        text
+    });
+    Ok(())
+}
+
+async fn include(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let sync = app.sync(&args.next("<sync>")?).await?;
+    let path = args.next("<path>")?;
+    args.done()?;
+    let core = app.core().await?;
+    let wanted = path.trim_matches('/');
+    let found: Vec<_> = core
+        .exclusions(sync.sync.id)
+        .await?
+        .into_iter()
+        .filter(|exclusion| exclusion.path == wanted)
+        .collect();
+    if found.is_empty() {
+        return Err(Failure::new(
+            ErrorKind::NotFound,
+            "cli.sync.not-excluded",
+            format!("\"{wanted}\" is not left out of this sync"),
+        ));
+    }
+    for exclusion in &found {
+        core.include(exclusion.id).await?;
+    }
+    app.out.result(&found, |_| {
+        format!("Back in the sync: {wanted}. The next run brings it.")
+    });
+    Ok(())
+}
+
+async fn due(app: Arc<App>, args: Args) -> Result<(), Failure> {
+    args.done()?;
+    let core = app.core().await?;
+    let found = core.due_syncs(args.has("opened")).await?;
+    if !args.has("run") {
+        let mut named = Vec::new();
+        for due in &found {
+            named.push(core.sync(due.sync_id).await?.sync.settings.name);
+        }
+        app.out.result(&found, |_| {
+            if named.is_empty() {
+                "No sync is due.".to_owned()
+            } else {
+                format!("Due: {}", named.join(", "))
+            }
+        });
+        return Ok(());
+    }
+    let mut worst = 0;
+    for due in found {
+        let sync = core.sync(due.sync_id).await?;
+        unlock_for(&app, &sync).await?;
+        let started = core.start_sync(due.sync_id, due.trigger)?;
+        match finish_run(&app, &sync.sync.settings.name, started).await {
+            Ok(()) => {}
+            Err(Failure::Quiet(status)) => worst = worst.max(status),
+            Err(other) => return Err(other),
+        }
+    }
+    if worst == 0 {
+        Ok(())
+    } else {
+        Err(Failure::Quiet(worst))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_waiting_run_says_what_for_in_code_and_in_words() {
+        // A vault unlocked to skip unreadable entries: the run is refused
+        // and says why (SPEC §10.4), with the exit status of any wait.
+        let lines = waiting_lines("waiting for", "locked.skipping_unreadable:target");
+        let mut lines = lines.lines();
+        assert_eq!(
+            lines.next(),
+            Some("  waiting for: locked.skipping_unreadable:target")
+        );
+        let words = lines.next().expect("words under the code");
+        assert!(
+            words.contains("skip") && words.contains("Unlock"),
+            "{words}"
+        );
+        assert_eq!(exit_of(Some(RunResult::Waiting)), EXIT_SYNC_WAITING);
+
+        // A locked vault has words too; a condition has its code alone.
+        assert_eq!(
+            waiting_lines("waiting for", "locked:hub"),
+            "  waiting for: locked:hub\n    It is locked.\n"
+        );
+        assert_eq!(
+            waiting_lines("cannot be planned now", "not_on_wifi"),
+            "  cannot be planned now: not_on_wifi\n"
+        );
+    }
+}

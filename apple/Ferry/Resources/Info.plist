@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app's declarations (SPEC §19.2). Each key is here because a feature
+  needs it; the comment beside a group says which. Keys for features that
+  have not arrived are added by the work that brings them:
+    document types and the exported configuration type (configuration
+    export, phase 4), the `ferry` link scheme (phase 3), the background
+    modes and task identifiers (scheduled sync, phase 3), location (the
+    named-network condition, phase 3) and camera (moving to another phone,
+    phase 6).
+  Not here on purpose: a photo library usage string (Add from Photos uses
+  the system's picker, which runs outside the app and needs no permission),
+  and a URL scheme for Google's sign-in (the browser sheet is given the
+  scheme at run time, SPEC §8.5).
+-->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Ferry</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<!-- Both come from VERSION through make version-sync (SPEC §24.1). -->
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+
+	<!-- Export compliance (SPEC §19.7). Ferry encrypts with standard,
+	     published algorithms that are not the system's own (AES-GCM,
+	     AES-CTR with HMAC, AES-SIV, scrypt and TLS, from Rust libraries).
+	     Apple asks for no documentation for that unless the app is sold on
+	     the App Store in France, and it is not (TestFlight only). So: NO,
+	     and a build is not held for an answer. Change this, and file the
+	     French declaration, before any App Store release that includes
+	     France. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+
+	<!-- Ferry's Documents folder appears in the Files app under On My
+	     iPhone, and other apps edit its files in place (SPEC §19.6). -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+
+	<!-- Ferry's folder appears in iCloud Drive (SPEC §8.2). -->
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.roadwaffle.ferry</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Ferry</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
+
+	<!-- Finding SMB servers on the local network (SPEC §8.3). The built-in
+	     server's own service types join this list in phase 6. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Ferry looks for file servers on your network and connects to the ones you add.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_smb._tcp</string>
+	</array>
+
+	<!-- The app lock, and unlocking a vault whose password is kept
+	     (SPEC §14.3, §10.5). -->
+	<key>NSFaceIDUsageDescription</key>
+	<string>Ferry uses Face ID to unlock the app and your vaults.</string>
+
+	<!-- Scheduled sync (SPEC §19.4) arrives in phase 3, and brings with it
+	     UIBackgroundModes (fetch, processing) and
+	     BGTaskSchedulerPermittedIdentifiers: com.roadwaffle.ferry.refresh,
+	     com.roadwaffle.ferry.sync and com.roadwaffle.ferry.sync.now. They
+	     are not declared while nothing registers a task: the system and App
+	     Review both flag a background mode an app never uses. -->
+
+	<!-- Rows dragged inside Ferry: between panes, onto a folder, onto a place
+	     in the sidebar (SPEC §16.1, §17.4). Another app is given the file itself. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.roadwaffle.ferry.items</string>
+			<key>UTTypeDescription</key>
+			<string>Ferry items</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
+
+	<!-- A long press on the icon (SPEC §19.2, "Declared so far"): each opens Ferry at a place.
+	     English only in version 1.0 (SPEC §22.9). Handled in
+	     App/QuickActions.swift. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.roadwaffle.ferry.open.syncs</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Syncs</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.triangle.2.circlepath</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.roadwaffle.ferry.open.recents</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Recents</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>clock</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.roadwaffle.ferry.open.transfers</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Transfers</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.up.arrow.down.circle</string>
+		</dict>
+	</array>
+
+	<!-- Several windows on iPad (SPEC §16.1). -->
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>FerryMark</string>
+		<key>UIImageRespectsSafeAreaInsets</key>
+		<true/>
+	</dict>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>

@@ -103,6 +103,18 @@ if [ "$(uname -s)" = "Darwin" ]; then
     for t in $IOS_RUST_TARGETS; do
         check "$t" 2 - "$(grep -qx "$t" <<<"$installed_targets" && echo yes)" "make setup"
     done
+    check xcodegen 2 "$XCODEGEN_MIN" "$(have xcodegen && version_of xcodegen --version)" "make setup. Writes apple/Ferry.xcodeproj"
+    check rsvg-convert 2 - "$(have rsvg-convert && version_of rsvg-convert --version)" "make setup. Renders the app icon"
+    check swift-format 2 - "$(xcrun --find swift-format >/dev/null 2>&1 && echo yes)" "ships with Xcode. Used by make ios-lint"
+    # The app cannot be installed on a simulator older than its deployment
+    # target, and Xcode does not always come with its own runtime (SPEC §27).
+    sim_runtime="$(xcrun simctl list runtimes 2>/dev/null | sed -n 's/^iOS \([0-9][0-9.]*\) .*/\1/p' | sort -t. -k1,1n -k2,2n | tail -n 1)"
+    check "iOS simulator" 2 "$IOS_DEPLOYMENT_TARGET" "$sim_runtime" "xcodebuild -downloadPlatform iOS (about 9 GB)"
+    if [ -f "$ROOT/apple/Config/Signing.xcconfig" ]; then
+        row ok "Signing.xcconfig" "present" "" ""
+    else
+        row warn "Signing.xcconfig" "-" "" "only needed to sign: copy apple/Config/Signing.xcconfig.example (make ios-archive)"
+    fi
 else
     row later "Xcode" "-" "" "the iOS app can only be built on a Mac"
 fi

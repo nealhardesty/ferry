@@ -8,6 +8,10 @@
 #   S3      http://127.0.0.1:19000   bucket ferry-test   key ferry / ferry-test-secret
 #   WebDAV  http://127.0.0.1:18080   user ferry / ferry-test-secret
 #   SMB     127.0.0.1 port 11445     share "ferry"       user ferry / ferry-test-secret
+#           the same folder again as "ferry-ro" (read-only) and "ferry-enc"
+#           (encryption required), and "ferry-guest", which admits guests
+#   SMB 2   127.0.0.1 port 11446     the same "ferry" share from a server
+#           held to SMB 2.1: no encryption, older signing, as an old NAS
 #
 # These are conveniences for a build machine, not the measure of
 # compatibility: rclone's S3 server is a small subset of S3, and Samba is
@@ -19,11 +23,12 @@ name: ferry-stores
 services:
   init:
     image: alpine:3.22
-    command: ["sh", "-c", "mkdir -p /s3/ferry-test /dav /smb && chmod -R 0777 /s3 /dav /smb"]
+    command: ["sh", "-c", "mkdir -p /s3/ferry-test /dav /smb /smb-guest && chmod -R 0777 /s3 /dav /smb /smb-guest"]
     volumes:
       - s3:/s3
       - dav:/dav
       - smb:/smb
+      - smb-guest:/smb-guest
 
   s3:
     image: rclone/rclone:1
@@ -37,6 +42,10 @@ services:
       - --addr=:9000
       - --auth-key=ferry,ferry-test-secret
       - --vfs-cache-mode=writes
+      # rclone otherwise finds "é" (one code point) when asked for "é" (two)
+      # but stores both as separate files, which no real S3 service does and
+      # which neither value of the normalisation ability describes.
+      - --no-unicode-normalization
     ports:
       - "127.0.0.1:19000:9000"
     volumes:
@@ -60,6 +69,8 @@ services:
       - --user=ferry
       - --pass=ferry-test-secret
       - --etag-hash=auto
+      # As for S3 above: names are kept and found byte for byte.
+      - --no-unicode-normalization
     ports:
       - "127.0.0.1:18080:8080"
     volumes:
@@ -70,6 +81,11 @@ services:
       timeout: 2s
       retries: 30
 
+  # Samba, with four views for the SMB backend's tests (ARCHITECTURE §7.3):
+  # the share itself; the same folder read-only; the same folder with
+  # encryption demanded; and a separate folder that admits guests. A failed
+  # sign-in is mapped to guest (the image's default, and many a NAS's), which
+  # is exactly the case in which a wrong password must still be an error.
   smb:
     image: ghcr.io/servercontainers/samba:latest
     depends_on:
@@ -83,8 +99,38 @@ services:
       ACCOUNT_ferry: "ferry-test-secret"
       UID_ferry: "1000"
       SAMBA_VOLUME_CONFIG_ferry: "[ferry]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry"
+      SAMBA_VOLUME_CONFIG_ferryro: "[ferry-ro]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = yes; browseable = yes; force user = ferry"
+      SAMBA_VOLUME_CONFIG_ferryenc: "[ferry-enc]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry; smb encrypt = required"
+      SAMBA_VOLUME_CONFIG_ferryguest: "[ferry-guest]; path=/shares/guest; guest ok = yes; read only = no; browseable = yes; force user = ferry"
     ports:
       - "127.0.0.1:11445:445"
+    volumes:
+      - smb:/shares/ferry
+      - smb-guest:/shares/guest
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "445"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # The same share from a server that speaks nothing newer than SMB 2.1, as
+  # an old NAS does: no encryption to offer, and HMAC-SHA256 signing.
+  smb-old:
+    image: ghcr.io/servercontainers/samba:latest
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    environment:
+      SAMBA_CONF_LOG_LEVEL: "1"
+      AVAHI_DISABLE: "1"
+      WSDD2_DISABLE: "1"
+      NETBIOS_DISABLE: "1"
+      ACCOUNT_ferry: "ferry-test-secret"
+      UID_ferry: "1000"
+      SAMBA_GLOBAL_CONFIG_server_SPACE_max_SPACE_protocol: "SMB2_10"
+      SAMBA_VOLUME_CONFIG_ferry: "[ferry]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry"
+    ports:
+      - "127.0.0.1:11446:445"
     volumes:
       - smb:/shares/ferry
     healthcheck:
@@ -97,3 +143,4 @@ volumes:
   s3:
   dav:
   smb:
+  smb-guest:

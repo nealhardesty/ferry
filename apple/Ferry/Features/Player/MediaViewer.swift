@@ -1,0 +1,91 @@
+import AVKit
+import FerryCore
+import SwiftUI
+
+/// Video and audio (SPEC §22.1): the system player, fed by the core's
+/// loopback server, so a film on a server or inside a vault plays and
+/// seeks without being downloaded (SPEC §9.5).
+struct MediaViewer: View {
+    @Environment(BrowseServices.self) private var services
+    @Environment(\.scenePhase) private var scenePhase
+    let context: ViewerContext
+
+    @State private var session: PlaybackSession?
+
+    var body: some View {
+        Group {
+            if let session {
+                switch session.state {
+                case .failed(let error):
+                    ErrorState(title: "Could not play “\(context.item.name)”", error: error) {
+                        Task { await session.open() }
+                    }
+                case .preparing, .ready:
+                    SystemPlayer(player: session.player)
+                        .ignoresSafeArea(edges: .bottom)
+                        .overlay {
+                            if FileKind(context.item) == .audio {
+                                AudioPlate(name: context.item.name)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .overlay {
+                            if session.state == .preparing { ProgressView().controlSize(.large) }
+                        }
+                }
+            } else {
+                ProgressView()
+            }
+        }
+        .task {
+            // Sound plays whatever the ring switch says, as a player's should.
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            let made = PlaybackSession(item: context.item, core: services.core)
+            session = made
+            await made.open()
+        }
+        .onDisappear {
+            let closing = session
+            session = nil
+            Task { await closing?.close() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, let session { Task { await session.returnedToForeground() } }
+        }
+    }
+}
+
+private struct SystemPlayer: UIViewControllerRepresentable {
+    let player: AVPlayer
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let controller = AVPlayerViewController()
+        controller.player = player
+        controller.allowsPictureInPicturePlayback = true
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+        if controller.player !== player { controller.player = player }
+    }
+}
+
+/// Something to look at while a sound plays.
+private struct AudioPlate: View {
+    let name: String
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "waveform")
+                .font(.system(size: 72, weight: .light))
+                .foregroundStyle(.white.opacity(0.85))
+                .accessibilityHidden(true)
+            Text(verbatim: FileNames.split(name).stem)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .offset(y: -40)
+    }
+}

@@ -18,6 +18,26 @@ core-lint: ## Format check and Clippy with warnings as errors
 	@$(CARGO) fmt $(CARGO_MANIFEST) --all -- --check
 	$(call say,Running Clippy)
 	@$(CARGO) clippy $(CARGO_MANIFEST) --workspace --all-targets --locked -- -D warnings
+	@$(MAKE) --no-print-directory core-lint-features
+
+# The workspace build above has every backend on, because the API crate's
+# defaults are every backend and Cargo builds one set of features for all
+# members. So the code that stands in for a backend that was not built, and
+# a backend built without its neighbours, is checked here: the store and
+# the API with no backend, then with each alone (ARCHITECTURE §7.8).
+# BACKEND_FEATURES="s3 drive" checks some.
+BACKEND_FEATURES ?= smb s3 webdav drive
+
+.PHONY: core-lint-features
+core-lint-features: ## Clippy on the store and the API with no backend, then with each alone
+	$(call say,Running Clippy with no backend built)
+	@$(CARGO) clippy $(CARGO_MANIFEST) -p ferry-store -p ferry-ffi --all-targets --locked \
+		--no-default-features -- -D warnings
+	@for feature in $(BACKEND_FEATURES); do \
+		printf '%s\n' "==> Running Clippy with only the $$feature backend"; \
+		$(CARGO) clippy $(CARGO_MANIFEST) -p ferry-store -p ferry-ffi --all-targets --locked \
+			--no-default-features --features "ferry-ffi/$$feature" -- -D warnings || exit 1; \
+	done
 
 .PHONY: core-fmt
 core-fmt:
@@ -34,8 +54,9 @@ core-audit: ## Known-vulnerability check
 	@cd $(CORE) && $(CARGO) audit --deny warnings
 
 .PHONY: core-bench
-core-bench: ## Planner benchmarks against the performance targets
-	$(call pending,1,the planner benchmarks (SPEC §23 gives the targets))
+core-bench: ## Planner benchmarks against the performance targets (FILES=100000)
+	$(call say,Measuring the planner against SPEC §23)
+	@CARGO="$(CARGO)" $(if $(FILES),FERRY_BENCH_FILES=$(FILES)) $(SCRIPTS)/engine/bench.sh
 
 .PHONY: core-doc
 core-doc: ## Builds the API documentation
@@ -54,8 +75,15 @@ cli-install: ## Installs the command-line tool on this machine
 	@$(CARGO) install --path $(CORE)/crates/ferry-cli --locked
 
 .PHONY: test-scenarios
-test-scenarios: ## The long randomised sync run, reproducible with SEED
-	$(call pending,1,the randomised sync scenarios (the nine promises in SPEC §7))
+test-scenarios: ## The long randomised sync run: SEED=n starts it at seed n; ONLY=n replays one history; COUNT=n or SECONDS=n sets its length
+	$(call say,Checking the nine promises over generated histories)
+	@CARGO="$(CARGO)" \
+	 $(if $(SEED),FERRY_SCENARIO_BASE=$(SEED)) \
+	 $(if $(ONLY),FERRY_SCENARIO_SEED=$(ONLY)) \
+	 $(if $(COUNT),FERRY_SCENARIO_COUNT=$(COUNT)) \
+	 $(if $(SECONDS),FERRY_SCENARIO_SECONDS=$(SECONDS)) \
+	 $(if $(EXHAUSTIVE),FERRY_SCENARIO_EXHAUSTIVE=$(EXHAUSTIVE)) \
+	 $(SCRIPTS)/engine/scenarios.sh
 
 STORES_COMPOSE := docker compose -p ferry-stores -f $(SCRIPTS)/stores/compose.yml
 
@@ -70,9 +98,10 @@ stores-down: ## Stops the test stores and deletes their data
 	@$(STORES_COMPOSE) down --volumes --remove-orphans
 
 .PHONY: test-stores
-test-stores: ## Integration tests against those servers
-	$(call pending,1,integration tests against the containers started by stores-up)
+test-stores: ## Integration tests against those servers (BACKENDS="s3 webdav" for some)
+	$(call say,Testing the storage backends against the test stores)
+	@$(SCRIPTS)/stores/test.sh $(BACKENDS)
 
 .PHONY: test-drive
-test-drive: ## Google Drive tests against a test account, run by hand
-	$(call pending,1,the Google Drive tests (they need a sign-in and are never run by CI))
+test-drive: ## Google Drive tests against a test account, run by hand (see drive-login)
+	@$(SCRIPTS)/drive/test.sh

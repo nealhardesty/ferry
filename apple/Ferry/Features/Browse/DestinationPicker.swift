@@ -1,0 +1,199 @@
+import FerryCore
+import SwiftUI
+
+/// A copy or a move that needs somewhere to go.
+struct DestinationRequest: Identifiable {
+    let id = UUID()
+    var locationId: Int64
+    var paths: [String]
+    var move: Bool
+
+    /// Whether a folder can take the selection: not the folder it is
+    /// already in (for a move), and never a folder inside itself.
+    func allows(_ destination: ItemPlace) -> Bool {
+        guard destination.locationId == locationId else { return true }
+        return !paths.contains { path in
+            destination.path == path || destination.path.hasPrefix(path + "/")
+                || (move && FileNames.parent(of: path) == destination.path)
+        }
+    }
+}
+
+/// The folder picker for Copy and Move (SPEC §17.1): favourites first,
+/// then every location, then down through folders.
+struct DestinationPicker: View {
+    @Environment(BrowseServices.self) private var services
+    @Environment(\.dismiss) private var dismiss
+    let request: DestinationRequest
+    let choose: (ItemPlace) -> Void
+
+    @State private var path: [FolderRef] = []
+    @State private var favourites: [FavouritePlace] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                let folders = favourites.filter(\.isFolder)
+                if !folders.isEmpty {
+                    Section("Favourites") {
+                        ForEach(folders, id: \.id) { favourite in
+                            NavigationLink(
+                                value: services.ref(ItemPlace(locationId: favourite.locationId, path: favourite.path))
+                            ) {
+                                Label {
+                                    VStack(alignment: .leading) {
+                                        Text(verbatim: favourite.name)
+                                        Text(verbatim: services.locationName(favourite.locationId))
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("Locations") {
+                    ForEach(services.places, id: \.id) { location in
+                        NavigationLink(value: FolderRef(locationId: location.id, path: "", locationName: location.name))
+                        {
+                            Label {
+                                Text(verbatim: location.name)
+                            } icon: {
+                                Image(
+                                    systemName: PlaceSymbol.name(
+                                        for: location, vault: services.vault(inside: location.id)))
+                            }
+                        }
+                        .accessibilityIdentifier("destination.location.\(location.name)")
+                    }
+                }
+            }
+            .navigationTitle(request.move ? "Move To" : "Copy To")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .navigationDestination(for: FolderRef.self) { ref in
+                DestinationFolder(ref: ref, request: request) { place in
+                    choose(place)
+                    dismiss()
+                }
+            }
+        }
+        .task { favourites = (try? await services.core.favourites()) ?? [] }
+        .accessibilityIdentifier("destination.picker")
+    }
+}
+
+/// One folder inside the picker: its sub-folders, a New Folder button, and
+/// the button that chooses it.
+private struct DestinationFolder: View {
+    @Environment(BrowseServices.self) private var services
+    let ref: FolderRef
+    let request: DestinationRequest
+    let choose: (ItemPlace) -> Void
+
+    @State private var holder = Holder()
+    @State private var naming: NameRequest?
+
+    @MainActor
+    final class Holder {
+        var model: FolderModel?
+    }
+
+    var body: some View {
+        let model = holder.model ?? make()
+        Group {
+            switch model.phase {
+            case .loading:
+                LoadingState()
+            case .locked:
+                LockedVaultState(ref: ref)
+            case .failed(let error):
+                ErrorState(title: "Could not open “\(ref.title)”", error: error) {
+                    Task { await model.load(.refresh) }
+                }
+            case .loaded:
+                List {
+                    ForEach(model.items, id: \.path) { item in
+                        if item.kind == .folder {
+                            NavigationLink(value: ref.child(item.name)) {
+                                Label {
+                                    Text(verbatim: item.name)
+                                } icon: {
+                                    Image(systemName: "folder.fill")
+                                }
+                            }
+                            .accessibilityIdentifier("destination.folder.\(item.name)")
+                        } else {
+                            // Files are shown, dimmed, so the folder is recognisable.
+                            Label {
+                                Text(verbatim: item.name)
+                            } icon: {
+                                Image(systemName: FileKind(item).symbol)
+                            }
+                            .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                .overlay {
+                    if model.items.isEmpty {
+                        ContentUnavailableView("Empty Folder", systemImage: "folder")
+                    }
+                }
+            }
+        }
+        .navigationTitle(Text(verbatim: ref.title))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    naming = NameRequest(purpose: .newFolder)
+                } label: {
+                    Label("New Folder", systemImage: "folder.badge.plus")
+                }
+                .disabled(model.phase != .loaded)
+            }
+            ToolbarItem(placement: .bottomBar) {
+                Button {
+                    choose(ref.place)
+                } label: {
+                    Text(request.move ? "Move Here" : "Copy Here")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.phase != .loaded || !request.allows(ref.place))
+                .accessibilityIdentifier("destination.choose")
+            }
+        }
+        .sheet(item: $naming) { naming in
+            NameSheet(request: naming, taken: model.names) { name in
+                await model.newFolder(named: name)
+            }
+        }
+        .task { await model.appear() }
+        .onDisappear { model.disappear() }
+    }
+
+    private func make() -> FolderModel {
+        let model = FolderModel(ref: ref, core: services.core)
+        holder.model = model
+        return model
+    }
+}
+
+/// The symbol of a place, by what it is.
+enum PlaceSymbol {
+    static func name(for location: LocationRecord, vault: VaultStatus?) -> String {
+        switch location.kind {
+        case .device: location.deviceSymbol
+        case .iCloud: "icloud"
+        case .remote: "server.rack"
+        case .vault: vault?.unlocked == true ? "lock.open.fill" : "lock.fill"
+        }
+    }
+}

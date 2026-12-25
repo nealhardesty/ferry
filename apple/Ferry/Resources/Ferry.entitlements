@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The app's capabilities (SPEC §19.2). The App ID must carry the same ones
+  (ARCHITECTURE §12.2); automatic signing registers them.
+  Access Wi-Fi Information joins in phase 3, with the named-network
+  condition that needs it (SPEC §19.3).
+-->
+<plist version="1.0">
+<dict>
+	<!-- The share inbox and the widget status file (SPEC §19.1). -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.roadwaffle.ferry</string>
+	</array>
+	<!-- iCloud Drive: Ferry's own folder (SPEC §8.2). -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.roadwaffle.ferry</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudDocuments</string>
+	</array>
+	<key>com.apple.developer.ubiquity-container-identifiers</key>
+	<array>
+		<string>iCloud.com.roadwaffle.ferry</string>
+	</array>
+	<!-- Reserved for the Files app location; extensions need no secrets
+	     today (SPEC §19.2). -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.roadwaffle.ferry</string>
+	</array>
+</dict>
+</plist>

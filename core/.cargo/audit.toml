@@ -1,0 +1,18 @@
+# What `make core-audit` (cargo-audit) is allowed to pass over. Every entry
+# says why, and what would end it. An entry is a decision: add one only when
+# the crate cannot reach anything Ferry ships.
+
+[advisories]
+ignore = [
+    # basic-toml is unmaintained (no vulnerability is reported in it).
+    # It is here only through askama_derive, a procedural macro that reads
+    # its own configuration file while uniffi_bindgen is being compiled:
+    #   basic-toml <- askama_derive <- askama <- uniffi_bindgen <- uniffi
+    # uniffi_bindgen is behind ferry-ffi's `bindgen` feature, which only the
+    # two binding generators (`make bindings-swift`, `make bindings-kotlin`)
+    # switch on. It runs on the developer's machine at build time, parses no
+    # file from outside this repository, and no code of it is in the library
+    # the apps link or in the `ferry` command.
+    # Remove when UniFFI moves to an askama that no longer uses it.
+    "RUSTSEC-2026-0374",
+]

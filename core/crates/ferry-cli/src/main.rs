@@ -1,166 +1,478 @@
 //! `ferry`: the command-line build of the core.
 //!
-//! It runs the same syncs as the apps, over the same API (`ferry-ffi`), on
-//! a Mac or a Linux box. It is also the test harness: the engine is proven
-//! here, against local folders and containers, before anything touches a
-//! phone (ROADMAP §2, phase 1).
+//! It works on the same locations, vaults and syncs as the apps, over the
+//! same API (`ferry-ffi`) and nothing else, on a Mac or a Linux box. It is
+//! also the test harness: what the core does is proven here, against local
+//! folders and containers, before anything touches a phone (ROADMAP §2).
 //!
-//! The commands and flags are part of Ferry's public surface (SPEC §24):
-//! removing one, or changing what it means, is a major version.
+//! The commands, their flags, the JSON they print with `--json` and the
+//! exit statuses are part of Ferry's public surface (SPEC §24.3): removing
+//! one, or changing what it means, is a major version.
 //!
-//! Each command becomes its own file, `src/cmd/<name>.rs`, registered in
-//! the table below, so several people can add commands without editing the
-//! same lines (AGENTS.md). Today the table only says when each arrives.
+//! Each command is its own file, `src/cmd/<name>.rs`, registered in
+//! [`COMMANDS`] below, so several people can add commands without editing
+//! the same lines (AGENTS.md). The table drives parsing, help and the
+//! shell completions, so the three cannot disagree.
 
-// A command-line tool's whole job is writing to the terminal.
-#![allow(clippy::print_stdout, clippy::print_stderr)]
+// The lints are relaxed for tests only: a test may unwrap.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod app;
+mod args;
+mod cmd;
+mod fail;
+mod out;
+mod prompt;
+mod secrets;
+
+use std::future::Future;
+use std::pin::Pin;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use ferry_ffi::BuildInfo;
 
-/// A command the tool will have, and the phase it arrives in.
-struct Planned {
-    name: &'static str,
-    phase: u8,
-    summary: &'static str,
+use crate::app::App;
+use crate::args::{Args, Flag, GLOBAL};
+use crate::fail::Failure;
+use crate::out::Out;
+
+/// What a command returns while it runs.
+pub(crate) type Run = Pin<Box<dyn Future<Output = Result<(), Failure>>>>;
+
+/// One thing the tool does: `ferry vault create`, `ferry ls`.
+pub(crate) struct Action {
+    /// The word after the command's name. Empty when the command has no
+    /// second word (`ferry ls`).
+    pub name: &'static str,
+    /// Its arguments, as help shows them.
+    pub usage: &'static str,
+    /// One line for help.
+    pub summary: &'static str,
+    /// The flags it takes, beside the global ones.
+    pub flags: &'static [Flag],
+    /// The code.
+    pub run: fn(Arc<App>, Args) -> Run,
 }
 
-/// The command groups of ARCHITECTURE §9.5, in the order `--help` lists them.
-const PLANNED: &[Planned] = &[
-    Planned {
-        name: "sync",
-        phase: 1,
-        summary: "plan, run, approve and inspect syncs",
-    },
-    Planned {
-        name: "ls",
-        phase: 1,
-        summary: "list a folder in any location",
-    },
-    Planned {
-        name: "connection",
-        phase: 1,
-        summary: "add, test and remove connections",
-    },
-    Planned {
-        name: "vault",
-        phase: 1,
-        summary: "unlock, lock and inspect Cryptomator vaults",
-    },
-    Planned {
-        name: "config",
-        phase: 4,
-        summary: "export and import the configuration",
-    },
-    Planned {
-        name: "git",
-        phase: 5,
-        summary: "clone a repository and run its one-button sync",
-    },
-    Planned {
-        name: "serve",
-        phase: 6,
-        summary: "serve locations over HTTPS and WebDAV",
-    },
+/// A command: one file in `src/cmd`.
+pub(crate) struct Command {
+    /// Its name.
+    pub name: &'static str,
+    /// One line for the list of commands.
+    pub summary: &'static str,
+    /// More, shown under `ferry help <command>`.
+    pub about: &'static str,
+    /// What it does. One action with an empty name, or several with names.
+    pub actions: &'static [Action],
+}
+
+/// Writes one [`Action`]: `action!("create", "<name> --in <location>",
+/// "create a vault", FLAGS, create)`.
+macro_rules! action {
+    ($name:expr, $usage:expr, $summary:expr, $flags:expr, $run:path) => {
+        $crate::Action {
+            name: $name,
+            usage: $usage,
+            summary: $summary,
+            flags: $flags,
+            run: |app, args| Box::pin($run(app, args)),
+        }
+    };
+}
+pub(crate) use action;
+
+/// Every command, in the order help lists them. **To add one: write
+/// `src/cmd/<name>.rs` with a `COMMAND`, name the module in `cmd/mod.rs`,
+/// and add one line here.**
+pub(crate) const COMMANDS: &[&Command] = &[
+    &cmd::doctor::COMMAND,
+    &cmd::account::COMMAND,
+    &cmd::drive::COMMAND,
+    &cmd::connection::COMMAND,
+    &cmd::location::COMMAND,
+    &cmd::vault::COMMAND,
+    &cmd::ls::COMMAND,
+    &cmd::stat::COMMAND,
+    &cmd::cat::COMMAND,
+    &cmd::put::COMMAND,
+    &cmd::import::COMMAND,
+    &cmd::save::COMMAND,
+    &cmd::get::COMMAND,
+    &cmd::cp::COMMAND,
+    &cmd::mkdir::COMMAND,
+    &cmd::mv::COMMAND,
+    &cmd::rm::COMMAND,
+    &cmd::sync::COMMAND,
+    &cmd::play_url::COMMAND,
+    &cmd::settings::COMMAND,
+    &cmd::errors::COMMAND,
+    &cmd::completions::COMMAND,
 ];
 
-/// Exit status for "you asked for something this build cannot do".
-const EXIT_USAGE: u8 = 2;
+fn version() -> String {
+    format!("ferry {}\n", BuildInfo::current())
+}
+
+fn flag_lines(flags: &[Flag]) -> String {
+    let mut out = String::new();
+    for flag in flags {
+        let mut left = match flag.short {
+            Some(short) => format!("  -{short}, --{}", flag.name),
+            None => format!("      --{}", flag.name),
+        };
+        if let Some(value) = flag.value {
+            left.push(' ');
+            left.push_str(value);
+        }
+        out.push_str(&format!("{left:<28} {}\n", flag.help));
+    }
+    out
+}
 
 fn help() -> String {
     let mut out = format!(
-        "ferry {}\nSync-first file manager: the command-line build of the Ferry core.\n\n\
-         Usage: ferry <command> [options]\n       ferry --version | --help\n\nCommands:\n",
-        BuildInfo::current()
+        "{}Sync-first file manager: the command-line build of the Ferry core.\n\n\
+         Usage: ferry <command> [arguments] [flags]\n       \
+         ferry help <command>\n\nCommands:\n",
+        version()
     );
-    for p in PLANNED {
-        out.push_str(&format!(
-            "  {:<12} {} (arrives in phase {})\n",
-            p.name, p.summary, p.phase
-        ));
+    for command in COMMANDS {
+        out.push_str(&format!("  {:<12} {}\n", command.name, command.summary));
     }
+    out.push_str("  help         this, or 'ferry help <command>', or 'ferry help exit-codes'\n");
+    out.push_str("\nFlags every command takes:\n");
+    out.push_str(&flag_lines(GLOBAL));
     out.push_str(
-        "\nNo command is built yet. This binary exists so the build, the version\n\
-         plumbing and the release pipeline are real from the first commit.\n\
-         See ROADMAP.md for what arrives when.\n",
+        "\nA place is written <location>:<path>, the location by its name or its number:\n  \
+         ferry ls Papers:taxes/2026\n\n\
+         A password is asked for on the terminal, or read from FERRY_VAULT_PASSWORD, or\n\
+         from standard input with --password-stdin. It is never an argument: an argument\n\
+         is visible to everyone on the machine.\n",
     );
     out
 }
 
-/// Runs the tool. Returns the exit status and what to print, split by stream.
-fn run(args: &[String]) -> (u8, String, String) {
-    let Some(first) = args.first().map(String::as_str) else {
-        return (0, help(), String::new());
+fn help_for(command: &Command) -> String {
+    let mut out = format!("ferry {}: {}\n\n", command.name, command.summary);
+    if !command.about.is_empty() {
+        out.push_str(command.about.trim_end());
+        out.push_str("\n\n");
+    }
+    out.push_str("Usage:\n");
+    for action in command.actions {
+        let mut line = format!("  ferry {}", command.name);
+        for part in [action.name, action.usage] {
+            if !part.is_empty() {
+                line.push(' ');
+                line.push_str(part);
+            }
+        }
+        out.push_str(&format!("{line}\n      {}\n", action.summary));
+        if !action.flags.is_empty() {
+            for flag_line in flag_lines(action.flags).lines() {
+                out.push_str(&format!("  {flag_line}\n"));
+            }
+        }
+    }
+    out.push_str("\nFlags every command takes:\n");
+    out.push_str(&flag_lines(GLOBAL));
+    out
+}
+
+fn exit_codes() -> String {
+    let mut out = String::from("Exit statuses:\n");
+    for (status, meaning) in fail::EXIT_TABLE {
+        out.push_str(&format!("  {status:>3}  {meaning}\n"));
+    }
+    out
+}
+
+fn find_command(name: &str) -> Result<&'static Command, Failure> {
+    COMMANDS
+        .iter()
+        .copied()
+        .find(|command| command.name == name)
+        .ok_or_else(|| Failure::usage(format!("'{name}' is not a ferry command")))
+}
+
+/// What a command line asks for.
+enum Asked {
+    /// Text to print, and nothing else to do.
+    Text(String),
+    /// An action to run.
+    Run(&'static Action, Args),
+}
+
+/// Reads a command line as far as knowing what to run.
+fn read(raw: &[String]) -> Result<Asked, Failure> {
+    // Global flags may come before the command's name.
+    let split = raw
+        .iter()
+        .position(|word| !word.starts_with('-'))
+        .unwrap_or(raw.len());
+    let (before, after) = raw.split_at(split);
+    let mut wants_version = false;
+    let before: Vec<String> = before
+        .iter()
+        .filter(|word| {
+            let version = matches!(word.as_str(), "--version" | "-V");
+            wants_version |= version;
+            !version
+        })
+        .cloned()
+        .collect();
+    // A global flag that takes a value would swallow the command's name
+    // here, so those are written `--data-dir=DIR` before the command, or
+    // anywhere after it. Say so instead of misreading.
+    for word in &before {
+        let name = word.trim_start_matches('-');
+        if GLOBAL
+            .iter()
+            .any(|flag| flag.name == name && flag.value.is_some())
+        {
+            return Err(Failure::usage(format!(
+                "before the command, write {word}=VALUE; or give {word} VALUE after it"
+            )));
+        }
+    }
+    let early = Args::parse(&before, &[])?;
+    if wants_version {
+        return Ok(Asked::Text(version()));
+    }
+    let Some((name, rest)) = after.split_first() else {
+        return Ok(Asked::Text(help()));
     };
-    match first {
-        "--version" | "-V" | "version" => (
-            0,
-            format!("ferry {}\n", BuildInfo::current()),
-            String::new(),
-        ),
-        "--help" | "-h" | "help" => (0, help(), String::new()),
-        name => match PLANNED.iter().find(|p| p.name == name) {
-            Some(p) => (
-                EXIT_USAGE,
-                String::new(),
-                format!(
-                    "ferry: '{}' is not built yet. It arrives in phase {}. See ROADMAP.md.\n",
-                    p.name, p.phase
-                ),
-            ),
-            None => (
-                EXIT_USAGE,
-                String::new(),
-                format!("ferry: '{name}' is not a ferry command. Try 'ferry --help'.\n"),
-            ),
-        },
+    match name.as_str() {
+        "version" => return Ok(Asked::Text(version())),
+        "help" => {
+            let text = match rest.first().map(String::as_str) {
+                None => help(),
+                Some("exit-codes") => exit_codes(),
+                Some(topic) => help_for(find_command(topic)?),
+            };
+            return Ok(Asked::Text(text));
+        }
+        _ => {}
+    }
+    let command = find_command(name)?;
+    // The action is the next word when the command has named actions.
+    let named = command.actions.iter().any(|action| !action.name.is_empty());
+    let (action, rest) = if named {
+        let word = rest.iter().position(|word| !word.starts_with('-'));
+        match word {
+            Some(at) => {
+                let action = command
+                    .actions
+                    .iter()
+                    .find(|action| action.name == rest[at])
+                    .ok_or_else(|| {
+                        Failure::usage(format!(
+                            "'{}' is not something 'ferry {}' does: {}",
+                            rest[at],
+                            command.name,
+                            action_names(command)
+                        ))
+                    })?;
+                let mut rest = rest.to_vec();
+                rest.remove(at);
+                (action, rest)
+            }
+            None if rest.iter().any(|word| word == "--help" || word == "-h") => {
+                return Ok(Asked::Text(help_for(command)));
+            }
+            None => {
+                return Err(Failure::usage(format!(
+                    "'ferry {}' needs to be told what to do: {}",
+                    command.name,
+                    action_names(command)
+                )));
+            }
+        }
+    } else {
+        (&command.actions[0], rest.to_vec())
+    };
+    let mut args = Args::parse(&rest, action.flags)?;
+    args.inherit(early);
+    if args.has("help") {
+        return Ok(Asked::Text(help_for(command)));
+    }
+    Ok(Asked::Run(action, args))
+}
+
+fn action_names(command: &Command) -> String {
+    command
+        .actions
+        .iter()
+        .map(|action| action.name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Runs the tool and returns its exit status.
+fn run(raw: &[String]) -> u8 {
+    // Enough to report a failure in the right form before the line is
+    // fully read.
+    let json = raw
+        .iter()
+        .take_while(|word| *word != "--")
+        .any(|word| word == "--json");
+    let asked = match read(raw) {
+        Ok(read) => read,
+        Err(failure) => {
+            Out::new(json).failure(&failure);
+            return failure.exit();
+        }
+    };
+    let (action, args) = match asked {
+        Asked::Text(text) => {
+            Out::new(json).text(&text);
+            return 0;
+        }
+        Asked::Run(action, args) => (action, args),
+    };
+    let app = match App::new(&args) {
+        Ok(app) => Arc::new(app),
+        Err(failure) => {
+            Out::new(json).failure(&failure);
+            return failure.exit();
+        }
+    };
+    let out = app.out;
+    let running = Arc::clone(&app);
+    let outcome = ferry_ffi::runtime::block_on(async move {
+        let result = (action.run)(Arc::clone(&running), args).await;
+        running.finish().await;
+        Ok(result)
+    });
+    let result = match outcome {
+        Ok(result) => result,
+        Err(error) => Err(Failure::Core(error)),
+    };
+    match result {
+        Ok(()) => 0,
+        Err(failure) => {
+            out.failure(&failure);
+            failure.exit()
+        }
     }
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (status, out, err) = run(&args);
-    print!("{out}");
-    eprint!("{err}");
-    ExitCode::from(status)
+    ExitCode::from(run(&args))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn args(list: &[&str]) -> Vec<String> {
-        list.iter().map(|s| (*s).to_owned()).collect()
+    fn words(list: &[&str]) -> Vec<String> {
+        list.iter().map(|word| (*word).to_owned()).collect()
+    }
+
+    fn text_of(line: &[&str]) -> String {
+        match read(&words(line)) {
+            Ok(Asked::Text(text)) => text,
+            Ok(Asked::Run(..)) => panic!("{line:?} would run something"),
+            Err(failure) => panic!("{line:?}: {}", failure.text()),
+        }
     }
 
     #[test]
     fn version_prints_the_build_identity() {
-        let (status, out, err) = run(&args(&["--version"]));
-        assert_eq!(status, 0);
-        assert!(out.starts_with(&format!("ferry {}", env!("CARGO_PKG_VERSION"))));
-        assert!(err.is_empty());
+        for line in [&["--version"][..], &["-V"], &["version"]] {
+            assert!(text_of(line).starts_with(&format!("ferry {}", env!("CARGO_PKG_VERSION"))));
+        }
     }
 
     #[test]
-    fn no_arguments_prints_help() {
-        let (status, out, _) = run(&[]);
-        assert_eq!(status, 0);
-        assert!(out.contains("Usage: ferry"));
+    fn help_lists_every_command_and_every_command_has_help() {
+        let all = text_of(&[]);
+        assert_eq!(all, text_of(&["help"]));
+        for command in COMMANDS {
+            assert!(
+                all.contains(&format!("  {:<12} ", command.name)),
+                "{}",
+                command.name
+            );
+            let own = text_of(&["help", command.name]);
+            assert_eq!(own, text_of(&[command.name, "--help"]));
+            for action in command.actions {
+                assert!(own.contains(action.summary));
+                for flag in action.flags {
+                    assert!(own.contains(&format!("--{}", flag.name)));
+                }
+            }
+        }
+        assert!(text_of(&["help", "exit-codes"]).contains(" 11  locked"));
     }
 
     #[test]
-    fn a_planned_command_fails_and_says_when_it_arrives() {
-        let (status, out, err) = run(&args(&["sync", "run"]));
-        assert_eq!(status, EXIT_USAGE);
-        assert!(out.is_empty());
-        assert!(err.contains("arrives in phase 1"));
+    fn the_table_is_well_formed() {
+        let mut names = std::collections::BTreeSet::new();
+        for command in COMMANDS {
+            assert!(
+                names.insert(command.name),
+                "{} is listed twice",
+                command.name
+            );
+            assert!(!command.actions.is_empty());
+            let unnamed = command.actions.iter().filter(|a| a.name.is_empty()).count();
+            assert!(
+                unnamed == 0 || command.actions.len() == 1,
+                "{}: one unnamed action, or only named ones",
+                command.name
+            );
+            for action in command.actions {
+                let mut seen = std::collections::BTreeSet::new();
+                let mut shorts = std::collections::BTreeSet::new();
+                for flag in action.flags.iter().chain(GLOBAL) {
+                    assert!(
+                        seen.insert(flag.name),
+                        "{} {}: --{} twice",
+                        command.name,
+                        action.name,
+                        flag.name
+                    );
+                    if let Some(short) = flag.short {
+                        assert!(shorts.insert(short), "{}: -{short} twice", command.name);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
-    fn an_unknown_command_fails_without_pretending() {
-        let (status, _, err) = run(&args(&["teleport"]));
-        assert_eq!(status, EXIT_USAGE);
-        assert!(err.contains("not a ferry command"));
+    fn a_wrong_command_line_is_a_usage_failure() {
+        for line in [
+            &["teleport"][..],
+            &["vault"],
+            &["vault", "explode"],
+            &["ls", "--nope"],
+            &["--data-dir", "/x", "ls"],
+            &["help", "teleport"],
+        ] {
+            match read(&words(line)) {
+                Err(failure) => assert_eq!(failure.exit(), 2, "{line:?}"),
+                Ok(_) => panic!("{line:?} was accepted"),
+            }
+        }
+    }
+
+    #[test]
+    fn global_flags_are_read_on_either_side_of_the_command() {
+        for line in [
+            &["--json", "--data-dir=/d", "vault", "list"][..],
+            &["vault", "--json", "list", "--data-dir", "/d"],
+            &["vault", "list", "--data-dir=/d", "--json"],
+        ] {
+            let Ok(Asked::Run(action, args)) = read(&words(line)) else {
+                panic!("{line:?} was not read as a command");
+            };
+            assert_eq!(action.name, "list");
+            assert!(args.has("json"), "{line:?}");
+            assert_eq!(args.value("data-dir"), Some("/d"), "{line:?}");
+        }
     }
 }

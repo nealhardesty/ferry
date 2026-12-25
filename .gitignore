@@ -43,6 +43,10 @@ xcuserdata/
 *.dSYM
 DerivedData/
 /apple/build/
+# Generated from apple/project.yml by make ios-project (ARCHITECTURE §11.2)
+/apple/Ferry.xcodeproj/
+# Rendered from docs/design/icon.svg by make ios-assets
+/apple/Ferry/Resources/Assets.xcassets/**/*.png
 .swiftpm/
 
 # ---- Android / Gradle -------------------------------------------------------

@@ -11,6 +11,8 @@ Test stores are up (loopback only, throwaway credentials):
   S3      http://127.0.0.1:19000   bucket ferry-test   key ferry   secret ferry-test-secret   path-style
   WebDAV  http://127.0.0.1:18080   user ferry          password ferry-test-secret
   SMB     127.0.0.1:11445          share ferry         user ferry  password ferry-test-secret
+                                   also ferry-ro (read-only), ferry-enc (encrypted), ferry-guest (guests)
+  SMB 2   127.0.0.1:11446          share ferry         the same folder from a server held to SMB 2.1
 
   eval "$(scripts/stores/env.sh)"   exports these as FERRY_TEST_* variables
   make stores-down                  stops them and deletes their data

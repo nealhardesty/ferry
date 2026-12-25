@@ -1,0 +1,116 @@
+import FerryCore
+import SwiftUI
+
+/// The states every list handles (SPEC §16.4), as views any list can use.
+
+/// Nothing is cached and the answer has not come yet: the one place a
+/// blank spinner is allowed.
+struct LoadingState: View {
+    var title: LocalizedStringResource = "Loading"
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+                .controlSize(.large)
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("list.loading")
+    }
+}
+
+/// What failed, what to do next, the code under Details, and a way to try
+/// again (SPEC §16.4, "Error"; §22.4).
+struct ErrorState: View {
+    /// What was being done, in words: "Could not open Photos".
+    let title: LocalizedStringResource
+    let error: FerryError
+    var retry: (() -> Void)?
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol)
+            }
+        } description: {
+            Text(error.headline)
+            Text(error.advice)
+            ErrorDetails(error: error)
+                .padding(.top, 4)
+        } actions: {
+            if let retry {
+                Button("Try Again", action: retry)
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("list.retry")
+            }
+        }
+        .accessibilityIdentifier("list.error")
+    }
+
+    private var symbol: String {
+        switch error.kind() {
+        case .unreachable: "wifi.exclamationmark"
+        case .auth: "person.crop.circle.badge.exclamationmark"
+        case .permission: "hand.raised"
+        case .notFound: "questionmark.folder"
+        default: "exclamationmark.triangle"
+        }
+    }
+}
+
+/// A line across the top of a list that says why it is not fresh: the
+/// reason an offline folder is shown from the cache (SPEC §16.4).
+struct ListBanner: View {
+    let symbol: String
+    let text: LocalizedStringResource
+    var detail: LocalizedStringResource?
+    var actionTitle: LocalizedStringResource?
+    var action: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                if let detail {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if let actionTitle, let action {
+                Button(action: action) { Text(actionTitle) }
+                    .font(.subheadline.weight(.medium))
+                    .buttonStyle(.borderless)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.thinMaterial, in: .rect(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension FerryError {
+    /// Why a folder is being shown from the cache, as a banner says it
+    /// (SPEC §16.4, "Offline": no network, Tailscale off, server not
+    /// answering).
+    var offlineReason: LocalizedStringResource {
+        switch kind() {
+        case .unreachable: "The server is not answering. Showing what was here last time."
+        case .auth: "The sign-in was not accepted. Showing what was here last time."
+        case .locked: "This is locked. Showing nothing new."
+        default: "This could not be refreshed. Showing what was here last time."
+        }
+    }
+}

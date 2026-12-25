@@ -1,0 +1,127 @@
+import Darwin
+import XCTest
+
+/// A server added from Add Location and browsed, end to end over the **real
+/// core** and the local test stores (`make stores-up`): WebDAV on 18080, S3
+/// on 19000, SMB on 11445. Each test is skipped, saying so, when its store
+/// is not running. The credentials are the published test ones of
+/// `scripts/stores/env.sh`; they open nothing but those containers.
+final class StoresFlowTests: FlowTestCase {
+    private static let secret = "ferry-test-secret"
+
+    private func listening(on port: UInt16) -> Bool {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        return withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+            }
+        }
+    }
+
+    private func addLocation(kind: String) -> XCUIApplication {
+        let app = launch(["-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySheet", "add-connection"])
+        tap(app, "connection.kind.\(kind)", "the kind of server")
+        return app
+    }
+
+    /// Test, then Add, then the location's folder in Browse.
+    private func testAndAdd(_ app: XCUIApplication, named name: String) {
+        type(app, "connection.form.name", name, "the name")
+        reach(app, "connection.form.test", "Test Connection").tap()
+        _ = reach(app, "connection.report.ok", "the passed test")
+        attach(app, "\(name)-tested")
+        let add = wait(app, "connection.form.save", "Add")
+        waitFor(add, "isEnabled == true", "a connection that passed its test cannot be added")
+        add.tap()
+    }
+
+    /// In the new location: a folder is made, seen, and removed again, so
+    /// the store is left as it was found.
+    private func makeAndRemoveAFolder(_ app: XCUIApplication, in location: String, keepsEmptyFolders: Bool = true) {
+        goToBrowseHome(app)
+        tap(app, "home.location.\(location)", "the new location")
+        wait(app, "folder.menu", "the folder's menu")
+        let name = "ui-test-\(Int(Date().timeIntervalSince1970))"
+        tap(app, "folder.menu", "the folder's menu")
+        button(app, "New Folder").tap()
+        let field = wait(app, "name.field", "the name field")
+        waitForKeyboard(app)
+        field.typeText(name)
+        waitFor(field, "value == '\(name)'", "the name was not typed as given")
+        tap(app, "name.confirm", "the button that makes the folder")
+        if !keepsEmptyFolders {
+            // The new folder opens, saying why it is not listed yet; a
+            // file put in it brings it into being.
+            wait(app, "folder.empty", "the new folder, opened because the store would not list it")
+            attach(app, "\(location)-new-folder")
+            newTextFile(app, named: "Note", saying: "In a bucket.")
+            wait(app, "item.Note.txt", "the file in the new folder")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        let row = reach(app, "item.\(name)", "the new folder, listed by the server")
+        attach(app, "\(location)-browsed")
+        pressForMenu(app, row)
+        button(app, "Delete").tap()
+        XCTAssertTrue(
+            app.staticTexts["Delete “\(name)”?"].firstMatch.waitForExistence(timeout: FlowTestCase.patience),
+            "nothing asked before deleting")
+        let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Delete"))
+        buttons.element(boundBy: buttons.count - 1).tap()
+        waitGone(row, "the deleted folder")
+    }
+
+    func testAWebDAVServerIsAddedAndBrowsed() throws {
+        try XCTSkipUnless(listening(on: 18080), "SKIPPED: no WebDAV server on 127.0.0.1:18080. Run make stores-up.")
+        let app = addLocation(kind: "webdav")
+        type(app, "connection.webdav.url", "http://127.0.0.1:18080", "the address")
+        type(app, "connection.webdav.user", "ferry", "the user name")
+        type(app, "connection.webdav.password", Self.secret, "the password")
+        // An address that is not encrypted is said to be, before anything is sent.
+        _ = reach(app, "connection.webdav.http-warning", "the warning about http://")
+        testAndAdd(app, named: "Test WebDAV")
+        // And asked about once more before the password is kept for it.
+        button(app, "Save Anyway").tap()
+        waitGone(element(app, "connection.form.save"), "the form")
+        makeAndRemoveAFolder(app, in: "Test WebDAV")
+    }
+
+    func testAnS3BucketIsAddedAndBrowsed() throws {
+        try XCTSkipUnless(listening(on: 19000), "SKIPPED: no S3 server on 127.0.0.1:19000. Run make stores-up.")
+        let app = addLocation(kind: "s3")
+        type(app, "connection.s3.endpoint", "http://127.0.0.1:19000", "the endpoint")
+        type(app, "connection.s3.region", "us-east-1", "the region")
+        type(app, "connection.s3.bucket", "ferry-test", "the bucket")
+        type(app, "connection.s3.access-key", "ferry", "the access key")
+        type(app, "connection.s3.secret", Self.secret, "the secret key")
+        testAndAdd(app, named: "Test S3")
+        waitGone(element(app, "connection.form.save"), "the form")
+        // S3 has no folders of its own: one exists while something is in it (SPEC §8).
+        makeAndRemoveAFolder(app, in: "Test S3", keepsEmptyFolders: false)
+    }
+
+    func testAnSMBShareIsAddedAndBrowsed() throws {
+        try XCTSkipUnless(listening(on: 11445), "SKIPPED: no SMB server on 127.0.0.1:11445. Run make stores-up.")
+        let app = addLocation(kind: "smb")
+        type(app, "connection.smb.host", "127.0.0.1", "the address")
+        retype(app, "connection.smb.port", "11445", "the port")
+        type(app, "connection.smb.user", "ferry", "the user name")
+        type(app, "connection.smb.password", Self.secret, "the password")
+        type(app, "connection.form.name", "Test SMB", "the name")
+        reach(app, "connection.form.test", "Test Connection").tap()
+        // The server lists its shares; one is chosen, and the test passes with it.
+        reach(app, "connection.smb.share.ferry", "the share the server offered").tap()
+        _ = reach(app, "connection.report.ok", "the passed test")
+        attach(app, "Test SMB-tested")
+        let add = wait(app, "connection.form.save", "Add")
+        waitFor(add, "isEnabled == true", "a connection that passed its test cannot be added")
+        add.tap()
+        waitGone(element(app, "connection.form.save"), "the form")
+        makeAndRemoveAFolder(app, in: "Test SMB")
+    }
+}

@@ -1,0 +1,74 @@
+#if DEBUG
+    import FerryCore
+    import Foundation
+
+    /// Real folders with real files for the interface tests of the sync
+    /// screens over the real core. An interface test cannot write into the
+    /// app's container, so a debug build does it for the test, at launch:
+    ///
+    ///     -FerrySyncSeed fresh   removes what an earlier test left, then makes
+    ///                            Documents/ferry-ui-sync/{From,To} with fifteen files in
+    ///                            From, and a location for each
+    ///     -FerrySyncSeed stray   the same, and one file in To that From does not have: a
+    ///                            mirror's first run leaves it as a conflict to settle
+    ///     -FerrySyncSeed thin    deletes all but one of From's files (more than 25% and
+    ///                            more than 10, SPEC §6.9), so the
+    ///                            next run trips the mass-change guard
+    ///
+    /// Nothing here is in a release build, and a person never sets it.
+    @MainActor
+    enum SyncTestSeed {
+        static let from = "UI Test From"
+        static let to = "UI Test To"
+        static let syncPrefix = "UI Test"
+        private static let folder = "ferry-ui-sync"
+        private static var applied = false
+
+        static func apply(core: any CoreClient) async {
+            guard !applied, let step = UserDefaults.standard.string(forKey: "FerrySyncSeed") else { return }
+            applied = true
+            do {
+                let documents = URL(fileURLWithPath: try await core.folders().documentsDir)
+                let root = documents.appendingPathComponent(folder)
+                let files = FileManager.default
+                switch step {
+                case "fresh", "stray":
+                    for sync in try await core.syncs() where sync.sync.settings.name.hasPrefix(syncPrefix) {
+                        try? await core.removeSync(id: sync.sync.id, emptyTrash: true)
+                    }
+                    for location in try await core.locations() where [from, to].contains(location.name) {
+                        try? await core.removeLocation(id: location.id)
+                    }
+                    try? files.removeItem(at: root)
+                    try files.createDirectory(
+                        at: root.appendingPathComponent("From/Letters"), withIntermediateDirectories: true)
+                    for index in 1...14 {
+                        try Data("Letter \(index), written for a test.\n".utf8)
+                            .write(to: root.appendingPathComponent("From/Letters/Letter \(index).txt"))
+                    }
+                    try Data("What this folder is for.\n".utf8).write(
+                        to: root.appendingPathComponent("From/Readme.txt"))
+                    for name in ["From", "To"] {
+                        _ = try await core.addLocation(
+                            draft: LocationDraft(
+                                name: name == "From" ? from : to, connectionId: nil,
+                                path: root.appendingPathComponent(name).path, bookmark: nil, createFolder: true,
+                                probe: true))
+                    }
+                    if step == "stray" {
+                        try Data("Left behind in the second folder.\n".utf8).write(
+                            to: root.appendingPathComponent("To/Stray note.txt"))
+                    }
+                case "thin":
+                    for index in 1...14 {
+                        try? files.removeItem(at: root.appendingPathComponent("From/Letters/Letter \(index).txt"))
+                    }
+                default:
+                    break
+                }
+            } catch {
+                print("ferry: the sync test seed failed: \(error)")
+            }
+        }
+    }
+#endif

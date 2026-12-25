@@ -1,0 +1,1658 @@
+//! Generated histories, and the nine promises of SPEC §7 after every run.
+//!
+//! A scenario is everything that follows from one seed: a sync's mode and
+//! conflict rule, what each store can do, a tree of files, and several
+//! rounds of edits on every side, each followed by a run. After **every**
+//! run, finished or cut short, the promises are checked against the
+//! stores themselves, not against anything the engine reports.
+//!
+//! A failure prints its seed. `make test-scenarios ONLY=<n>` plays that
+//! one history again, exactly.
+//!
+//! | Variable | Meaning |
+//! |---|---|
+//! | `FERRY_SCENARIO_SEED` | Play this one seed, cut at every store call (`make test-scenarios ONLY=n`) |
+//! | `FERRY_SCENARIO_COUNT` | How many seeds (default 60) |
+//! | `FERRY_SCENARIO_BASE` | The first seed (default 1; `make test-scenarios SEED=n`) |
+//! | `FERRY_SCENARIO_SECONDS` | Keep going for this long instead of a count |
+//! | `FERRY_SCENARIO_CUT` | With a seed: play one cut, not all (`crash:57:after`, `crash:57:before`, `outage:1:12`) |
+//! | `FERRY_SCENARIO_ITEMS` | With a seed: print every item of every run, not only those that did not finish |
+
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    clippy::too_many_lines,
+    clippy::cast_possible_truncation
+)]
+
+mod common;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
+
+use common::{Setup, World, is_internal, p};
+use ferry_db::{ConflictRule, ExclusionId, RunResult, SyncMode};
+use ferry_engine::plan::key_of;
+use ferry_engine::trigger::Environment;
+use ferry_engine::{RunOptions, RunReport};
+use ferry_store::backend::sim::{SimItem, SimStore};
+use ferry_store::{Abilities, Ability, Bytes, EntryKind, Error as StoreError, RelPath, Store};
+
+// ---- a small generator ------------------------------------------------------
+
+/// SplitMix64: small, fast, and the same on every machine.
+#[derive(Clone, Debug)]
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03)
+    }
+
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        if n == 0 {
+            0
+        } else {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    fn chance(&mut self, percent: u64) -> bool {
+        self.next() % 100 < percent
+    }
+
+    fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
+        &items[self.below(items.len())]
+    }
+}
+
+const POOL: &[&str] = &[
+    "a.txt",
+    "b.txt",
+    "c.md",
+    "notes.txt",
+    "d1/a.txt",
+    "d1/b.txt",
+    "d1/sub/c.txt",
+    "d1/sub/d.txt",
+    "d2/e.bin",
+    "d2/f.bin",
+    "d2/deep/er/g.txt",
+    "Docs/r.txt",
+    "docs/s.txt",
+    "caf\u{e9}.txt",
+    "x.log",
+    "d1/y.log",
+    "skipdir/z.txt",
+    "d2/.DS_Store",
+    "thing",
+    "thing/inner.txt",
+];
+const FOLDERS: &[&str] = &["d1", "d1/sub", "d2", "big", "thing", "Docs", "d2/deep"];
+const EMPTY_FOLDERS: &[&str] = &["empty1", "d1/empty2", "d2/hollow"];
+const EXCLUDABLE: &[(&str, bool)] = &[
+    ("d1", true),
+    ("d2", true),
+    ("notes.txt", false),
+    ("d1/sub", true),
+    ("big", true),
+];
+const FILTER: &str = "*.log\nskipdir/\n";
+
+/// What one seed decides before anything happens.
+#[derive(Clone, Debug)]
+struct Shape {
+    seed: u64,
+    mode: SyncMode,
+    rule: ConflictRule,
+    hub: Abilities,
+    targets: Vec<Abilities>,
+    filter: bool,
+    rounds: usize,
+}
+
+fn abilities(rng: &mut Rng) -> Abilities {
+    let mut a = Abilities::all();
+    if rng.chance(45) {
+        // Half the stores are plain: everything a good server does.
+        return a;
+    }
+    for (ability, percent) in [
+        (Ability::AtomicWrites, 45),
+        (Ability::ContentHash, 45),
+        (Ability::StableIds, 45),
+        (Ability::VersionTags, 45),
+        (Ability::Rename, 20),
+        (Ability::Copy, 40),
+        (Ability::SetModified, 35),
+        (Ability::WriteIfAbsent, 50),
+        (Ability::WriteIfVersion, 50),
+        (Ability::EmptyFolders, 30),
+        (Ability::CaseSensitive, 15),
+        (Ability::Usage, 30),
+    ] {
+        if rng.chance(percent) {
+            a = a.without(ability);
+        }
+    }
+    a
+}
+
+impl Shape {
+    fn of(seed: u64) -> Self {
+        let mut rng = Rng::new(seed);
+        let mode = *rng.pick(&[
+            SyncMode::TwoWay,
+            SyncMode::TwoWay,
+            SyncMode::TwoWay,
+            SyncMode::Mirror,
+            SyncMode::AddOnly,
+        ]);
+        let rule = *rng.pick(&[
+            ConflictRule::KeepBoth,
+            ConflictRule::KeepBoth,
+            ConflictRule::NewestWins,
+            ConflictRule::HubWins,
+            ConflictRule::TargetWins,
+        ]);
+        let hub = abilities(&mut rng);
+        let n = match rng.below(10) {
+            0..=6 => 1,
+            7..=8 => 2,
+            _ => 3,
+        };
+        let targets = (0..n).map(|_| abilities(&mut rng)).collect();
+        Self {
+            seed,
+            mode,
+            rule,
+            hub,
+            targets,
+            filter: rng.chance(50),
+            rounds: 3 + rng.below(4),
+        }
+    }
+}
+
+// ---- how a run is cut short ---------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cut {
+    /// Store `side` (0 is the hub) stops answering after this many calls.
+    Outage { side: usize, calls: u64 },
+    /// The app is killed at this store call; `after` says whether the call
+    /// took effect first.
+    Crash { calls: i64, after: bool },
+    /// Not cut at all: the run a cut one is compared with. It is started
+    /// the way the cut one is, with everything approved, so that the two
+    /// differ in the cut and in nothing else.
+    Never,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Interrupt {
+    round: usize,
+    cut: Cut,
+}
+
+// ---- looking at a store -----------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct View {
+    /// The user's files: everything outside Ferry's own names.
+    user: BTreeMap<String, Bytes>,
+    /// The contents in this side's trash.
+    trash: Vec<Bytes>,
+    tree: BTreeMap<RelPath, SimItem>,
+}
+
+fn view(store: &SimStore) -> View {
+    let mut user = BTreeMap::new();
+    let mut trash = Vec::new();
+    for (path, content) in store.files() {
+        if path.starts_with(".ferry-trash/") {
+            trash.push(content);
+        } else if !is_internal(&path) {
+            user.insert(path, content);
+        }
+    }
+    trash.sort();
+    View {
+        user,
+        trash,
+        tree: store.tree(),
+    }
+}
+
+impl View {
+    fn contents(&self) -> BTreeSet<&Bytes> {
+        self.user.values().chain(self.trash.iter()).collect()
+    }
+}
+
+fn filtered(path: &str) -> bool {
+    path.split('/').any(|name| name == ".DS_Store")
+        || path.ends_with(".log")
+        || path == "skipdir"
+        || path.starts_with("skipdir/")
+}
+
+/// The whole state the driver keeps beside the world.
+struct Driver {
+    shape: Shape,
+    w: World,
+    mode: SyncMode,
+    /// Whether each pair's next run is expected to be a first run.
+    first: Vec<bool>,
+    excluded: Vec<(String, bool, ExclusionId)>,
+    counter: u64,
+    stats: Stats,
+    trace: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Stats {
+    runs: u64,
+    interrupted: u64,
+    stopped: u64,
+    p2_checked: u64,
+    p3_checked: u64,
+    p4_checked: u64,
+    p9_bounded: u64,
+    conflicts: u64,
+    items: u64,
+    /// Conflicts in the last round played. Not summed.
+    round_conflicts: u64,
+    /// Cut runs whose end state was not compared (several targets in
+    /// conflict with each other; see `check_p4`).
+    p4_order: u64,
+    /// Cut runs with several targets whose end state was compared
+    /// everywhere but below two colliding names that were both new to a
+    /// target, which the two histories gave it in different orders.
+    p4_collisions: u64,
+}
+
+impl Stats {
+    fn add(&mut self, other: &Self) {
+        self.runs += other.runs;
+        self.interrupted += other.interrupted;
+        self.stopped += other.stopped;
+        self.p2_checked += other.p2_checked;
+        self.p3_checked += other.p3_checked;
+        self.p4_checked += other.p4_checked;
+        self.p9_bounded += other.p9_bounded;
+        self.conflicts += other.conflicts;
+        self.items += other.items;
+        self.p4_order += other.p4_order;
+        self.p4_collisions += other.p4_collisions;
+    }
+}
+
+macro_rules! fail {
+    ($d:expr, $round:expr, $($arg:tt)*) => {
+        panic!(
+            "\n\nseed {} round {} ({:?}, {:?}, {} target(s)): {}\n\nreplay: make test-scenarios ONLY={}\n",
+            $d.shape.seed,
+            $round,
+            $d.mode,
+            $d.shape.rule,
+            $d.shape.targets.len(),
+            format!($($arg)*),
+            $d.shape.seed
+        )
+    };
+}
+
+impl Driver {
+    fn new(shape: &Shape) -> Self {
+        let mut setup = Setup::new(shape.mode).rule(shape.rule).hub(shape.hub);
+        setup.targets.clone_from(&shape.targets);
+        if shape.filter {
+            setup = setup.filter(FILTER);
+        }
+        let w = setup.build();
+        // Every store has its own clock, and no two agree: two files
+        // written "at the same moment" on two devices would be matched by
+        // size and time on a first run (SPEC §6.10), which is the
+        // specification's rule and not what these histories are about.
+        for (i, target) in w.targets.iter().enumerate() {
+            target.advance_clock(2_500 + 10_000_000 * (i as i64 + 1));
+        }
+        Self {
+            mode: shape.mode,
+            first: vec![true; shape.targets.len()],
+            shape: shape.clone(),
+            w,
+            excluded: Vec::new(),
+            counter: 0,
+            stats: Stats::default(),
+            trace: std::env::var("FERRY_SCENARIO_SEED").is_ok()
+                || std::env::var("FERRY_SCENARIO_TRACE").is_ok(),
+        }
+    }
+
+    fn stores(&self) -> Vec<&SimStore> {
+        std::iter::once(&self.w.hub)
+            .chain(&self.w.targets)
+            .collect()
+    }
+
+    fn views(&self) -> Vec<View> {
+        self.stores().into_iter().map(view).collect()
+    }
+
+    fn is_excluded(&self, path: &str) -> bool {
+        self.excluded.iter().any(|(root, folder, _)| {
+            path == root || (*folder && path.starts_with(&format!("{root}/")))
+        })
+    }
+
+    /// A path the sync must never touch (P7).
+    fn protected(&self, path: &str) -> bool {
+        self.is_excluded(path) || (self.shape.filter && filtered(path)) || {
+            // The built-in list applies with or without the sync's own.
+            path.split('/').any(|name| name == ".DS_Store")
+        }
+    }
+
+    fn in_scope(&self, path: &str) -> bool {
+        !self.protected(path)
+    }
+
+    fn content(&mut self, rng: &mut Rng) -> Vec<u8> {
+        self.counter += 1;
+        let base = format!("{}:{}:", self.shape.seed, self.counter);
+        if rng.chance(25) {
+            // A fixed length, so that sizes sometimes match across edits.
+            format!("{base:=<28}").into_bytes()
+        } else {
+            let pad = rng.below(14);
+            format!("{base}{}", "x".repeat(pad)).into_bytes()
+        }
+    }
+
+    // ---- edits ---------------------------------------------------------------
+
+    fn user_paths(&self, store: &SimStore) -> Vec<String> {
+        store
+            .files()
+            .into_keys()
+            .filter(|path| !is_internal(path))
+            .collect()
+    }
+
+    async fn edit(&mut self, store: &SimStore, rng: &mut Rng) {
+        match rng.below(100) {
+            0..=44 => {
+                let path = *rng.pick(POOL);
+                let content = self.content(rng);
+                if store.put(&p(path), content.clone()).is_err() && rng.chance(40) {
+                    // Something of the other kind is in the way: a file
+                    // where a folder is wanted, or the reverse.
+                    let mut at = Some(p(path));
+                    while let Some(here) = at {
+                        if store
+                            .tree()
+                            .get(&here)
+                            .is_some_and(|i| i.kind != EntryKind::Folder)
+                            || here.as_str() == path
+                        {
+                            store.remove(&here);
+                        }
+                        at = here.parent().filter(|parent| !parent.is_root());
+                    }
+                    let _ = store.put(&p(path), content);
+                }
+            }
+            45..=59 => {
+                let paths = self.user_paths(store);
+                if !paths.is_empty() {
+                    store.remove(&p(rng.pick(&paths)));
+                }
+            }
+            60..=71 => {
+                let paths: Vec<String> = self
+                    .user_paths(store)
+                    .into_iter()
+                    .filter(|path| !self.protected(path))
+                    .collect();
+                let to = *rng.pick(POOL);
+                if !paths.is_empty() && !self.protected(to) {
+                    let from = rng.pick(&paths).clone();
+                    let to = p(to);
+                    if !store.tree().contains_key(&to) {
+                        if let Some(parent) = to.parent().filter(|parent| !parent.is_root()) {
+                            let _ = store.mkdir(&parent);
+                        }
+                        let _ = store.rename(&p(&from), &to).await;
+                    }
+                }
+            }
+            72..=77 => {
+                store.remove(&p(rng.pick(FOLDERS)));
+            }
+            78..=82 => {
+                let _ = store.mkdir(&p(rng.pick(EMPTY_FOLDERS)));
+            }
+            83..=89 => {
+                // Many files at once, which is what trips a guard.
+                let have: Vec<String> = self
+                    .user_paths(store)
+                    .into_iter()
+                    .filter(|path| path.starts_with("big/"))
+                    .collect();
+                if have.is_empty() {
+                    for i in 0..(12 + rng.below(20)) {
+                        let content = self.content(rng);
+                        let _ = store.put(&p(&format!("big/f{i:02}.dat")), content);
+                    }
+                } else if rng.chance(50) {
+                    for path in &have {
+                        if rng.chance(80) {
+                            store.remove(&p(path));
+                        }
+                    }
+                } else {
+                    for path in &have {
+                        if rng.chance(70) {
+                            let content = self.content(rng);
+                            let _ = store.put(&p(path), content);
+                        }
+                    }
+                }
+            }
+            90..=93 => {
+                // A failed write elsewhere: a file suddenly empty.
+                let paths = self.user_paths(store);
+                if !paths.is_empty() {
+                    let _ = store.put(&p(rng.pick(&paths)), Vec::new());
+                }
+            }
+            94..=95 => {
+                let _ = store.add_link(&p(rng.pick(&["link1", "d1/link2"])));
+            }
+            _ => {
+                // Touched: a new time, the same bytes.
+                let paths = self.user_paths(store);
+                if !paths.is_empty() {
+                    let at = store.now().plus_millis(60_000);
+                    store.touch(&p(rng.pick(&paths)), at);
+                }
+            }
+        }
+    }
+
+    async fn edits(&mut self, round: usize, rng: &mut Rng) {
+        let stores: Vec<SimStore> = self.stores().into_iter().cloned().collect();
+        for (index, store) in stores.iter().enumerate() {
+            let n = if round == 0 {
+                4 + rng.below(12)
+            } else if rng.chance(20) {
+                0
+            } else {
+                1 + rng.below(6)
+            };
+            // Time passes between runs, so an edit is never within the
+            // two-second tolerance of the version before it.
+            store.advance_clock(600_000);
+            for _ in 0..n {
+                self.edit(store, rng).await;
+            }
+            let _ = index;
+        }
+        if rng.chance(15) {
+            // The same edit made on both sides (SPEC §6.2, row 6).
+            let path = *rng.pick(POOL);
+            let content = self.content(rng);
+            let other = 1 + rng.below(stores.len() - 1);
+            let _ = stores[0].put(&p(path), content.clone());
+            let _ = stores[other].put(&p(path), content);
+        }
+    }
+
+    /// What the user does to the sync itself between runs.
+    async fn meddle(&mut self, round: usize, rng: &mut Rng) {
+        if round == 0 {
+            return;
+        }
+        let w = &self.w;
+        if rng.chance(6) {
+            w.engine.reset_sync(w.sync).unwrap();
+            self.first.iter_mut().for_each(|f| *f = true);
+            self.note(round, "reset");
+        }
+        if rng.chance(5) {
+            // The folder is not the one it was: its marker is gone.
+            let side = rng.below(self.stores().len());
+            self.stores()[side].remove(&p(".ferry-id"));
+            if side == 0 {
+                self.first.iter_mut().for_each(|f| *f = true);
+            } else {
+                self.first[side - 1] = true;
+            }
+            self.note(round, &format!("marker lost on side {side}"));
+        }
+        if rng.chance(5) {
+            let mut spec = w.db.sync(w.sync).unwrap().spec;
+            let mode = *rng.pick(&[SyncMode::TwoWay, SyncMode::Mirror, SyncMode::AddOnly]);
+            spec.mode = mode;
+            w.db.update_sync(w.sync, &spec, 7).unwrap();
+            self.mode = mode;
+            self.note(round, &format!("mode is now {mode:?}"));
+        }
+        if rng.chance(10) && self.excluded.is_empty() {
+            let (path, folder) = *rng.pick(EXCLUDABLE);
+            let remove = rng.chance(50);
+            let before = self.views();
+            let report = self
+                .w
+                .engine
+                .exclude(self.w.sync, None, path, folder, remove)
+                .await
+                .unwrap();
+            let after = self.views();
+            // SPEC §6.15: nothing happens on the hub, ever.
+            if before[0] != after[0] {
+                fail!(self, round, "excluding {path} changed the hub");
+            }
+            for (i, (b, a)) in before.iter().zip(&after).enumerate().skip(1) {
+                let hub: BTreeSet<&Bytes> = before[0].user.values().collect();
+                for (file, content) in &b.user {
+                    match a.user.get(file) {
+                        Some(now) if now == content => {}
+                        Some(_) => {
+                            fail!(self, round, "excluding {path} rewrote {file} on target {i}")
+                        }
+                        None => {
+                            let inside = file == path || file.starts_with(&format!("{path}/"));
+                            if !remove || !inside {
+                                fail!(self, round, "excluding {path} removed {file} on target {i}");
+                            }
+                            if !hub.contains(content) {
+                                fail!(
+                                    self,
+                                    round,
+                                    "excluding {path} removed {file} from target {i}, \
+                                     whose content the hub does not hold"
+                                );
+                            }
+                        }
+                    }
+                }
+                if a.trash != b.trash {
+                    fail!(
+                        self,
+                        round,
+                        "excluding {path} touched the trash of target {i}"
+                    );
+                }
+            }
+            self.excluded
+                .push((path.to_owned(), folder, report.exclusions[0].id));
+            self.note(round, &format!("excluded {path} (remove copies: {remove})"));
+        } else if rng.chance(25) && !self.excluded.is_empty() {
+            let (path, _, id) = self.excluded.remove(0);
+            self.w.engine.include(id).unwrap();
+            self.note(round, &format!("included {path} again"));
+        }
+    }
+
+    fn note(&self, round: usize, what: &str) {
+        if self.trace {
+            println!("  round {round}: {what}");
+        }
+    }
+
+    // ---- the promises ------------------------------------------------------------
+
+    /// Checks everything that must hold across one run, finished or not.
+    fn check_run(
+        &mut self,
+        round: usize,
+        what: &str,
+        before: &[View],
+        after: &[View],
+        first: &[bool],
+    ) {
+        // P1: nothing is lost. Every content a side held is still on that
+        // side: in place, in a conflict copy, or in its trash.
+        for (i, (b, a)) in before.iter().zip(after).enumerate() {
+            let now = a.contents();
+            for (path, content) in &b.user {
+                if !now.contains(content) {
+                    fail!(
+                        self,
+                        round,
+                        "P1 ({what}): side {i} lost the content of {path}: {:?}",
+                        String::from_utf8_lossy(content)
+                    );
+                }
+            }
+            for content in &b.trash {
+                if !now.contains(content) {
+                    fail!(
+                        self,
+                        round,
+                        "P1 ({what}): side {i} lost something from its trash"
+                    );
+                }
+            }
+        }
+        // P5: mirror and add-only never change the hub.
+        if self.mode != SyncMode::TwoWay {
+            if before[0].user != after[0].user {
+                let diff: Vec<&String> = before[0]
+                    .user
+                    .keys()
+                    .chain(after[0].user.keys())
+                    .filter(|k| before[0].user.get(*k) != after[0].user.get(*k))
+                    .collect();
+                fail!(self, round, "P5 ({what}): the hub changed at {diff:?}");
+            }
+            if before[0].trash != after[0].trash {
+                fail!(self, round, "P5 ({what}): the hub's trash changed");
+            }
+            let folders = |v: &View| -> Vec<RelPath> {
+                v.tree
+                    .iter()
+                    .filter(|(path, item)| {
+                        item.kind == EntryKind::Folder && !is_internal(path.as_str())
+                    })
+                    .map(|(path, _)| path.clone())
+                    .collect()
+            };
+            if folders(&before[0]) != folders(&after[0]) {
+                fail!(self, round, "P5 ({what}): the hub's folders changed");
+            }
+        }
+        self.check_p6(round, what, before, after);
+        // P7: excluded and filtered paths are never touched, on either side.
+        for (i, (b, a)) in before.iter().zip(after).enumerate() {
+            for (path, item) in &b.tree {
+                if item.kind == EntryKind::File
+                    && self.protected(path.as_str())
+                    && a.tree.get(path) != Some(item)
+                {
+                    fail!(self, round, "P7 ({what}): side {i} touched {path}");
+                }
+            }
+            for (path, item) in &a.tree {
+                if item.kind == EntryKind::File
+                    && self.protected(path.as_str())
+                    && !b.tree.contains_key(path)
+                {
+                    fail!(self, round, "P7 ({what}): side {i} gained {path}");
+                }
+            }
+        }
+        if what != "outage" && what != "crash" {
+            self.check_p8(round, what, before, after, first);
+        }
+    }
+
+    /// P6: add-only never deletes.
+    fn check_p6(&mut self, round: usize, what: &str, before: &[View], after: &[View]) {
+        if self.mode != SyncMode::AddOnly {
+            return;
+        }
+        for (i, (b, a)) in before.iter().zip(after).enumerate().skip(1) {
+            // A file is where it was, or (a conflict that keeps both)
+            // renamed beside itself with its content whole.
+            for (path, content) in &b.user {
+                if a.tree.contains_key(&p(path)) || a.user.values().any(|now| now == content) {
+                    continue;
+                }
+                // A run killed while replacing a file (add-only does
+                // replace, SPEC §6.2 row 1), or whose store goes away at
+                // that moment, may stop between the old file going to
+                // trash and the new one landing, where the store has no
+                // atomic way to swap them (SPEC §6.20, 18). The old one is in
+                // trash; the next run puts the new one there, and that is
+                // checked once it has resumed.
+                if (what == "crash" || what == "outage") && a.trash.contains(content) {
+                    continue;
+                }
+                fail!(self, round, "P6 ({what}): {path} is gone from target {i}");
+            }
+        }
+    }
+
+    fn check_p8(
+        &mut self,
+        round: usize,
+        what: &str,
+        before: &[View],
+        after: &[View],
+        first: &[bool],
+    ) {
+        // P8: a first run never deletes. Every file that was there is
+        // still there, or was renamed as a conflict copy, in which case its
+        // content is still among the side's files and not in its trash.
+        let survives = |i: usize, path: &RelPath, item: &SimItem| {
+            item.kind != EntryKind::File
+                || after[i].tree.contains_key(path)
+                || item
+                    .content
+                    .as_ref()
+                    .is_some_and(|c| after[i].user.values().any(|now| now == c))
+        };
+        for (pair, is_first) in first.iter().enumerate() {
+            if !*is_first {
+                continue;
+            }
+            let side = pair + 1;
+            for (path, item) in &before[side].tree {
+                if !is_internal(path.as_str()) && !survives(side, path, item) {
+                    fail!(
+                        self,
+                        round,
+                        "P8 ({what}): a first run removed {path} from target {side}"
+                    );
+                }
+            }
+        }
+        if first.iter().all(|f| *f) {
+            for (path, item) in &before[0].tree {
+                if !is_internal(path.as_str()) && !survives(0, path, item) {
+                    fail!(
+                        self,
+                        round,
+                        "P8 ({what}): a first run removed {path} from the hub"
+                    );
+                }
+            }
+        }
+    }
+
+    /// P9 for a run nobody approved that went ahead: it stayed under the
+    /// threshold on every side.
+    fn check_bounds(&mut self, round: usize, before: &[View], after: &[View], report: &RunReport) {
+        let percent = 25_usize;
+        let lost = |i: usize| -> (usize, usize) {
+            let now: BTreeSet<&Bytes> = after[i].user.values().collect();
+            let scope: Vec<&Bytes> = before[i]
+                .user
+                .iter()
+                .filter(|(path, _)| self.in_scope(path))
+                .map(|(_, content)| content)
+                .collect();
+            let gone = scope.iter().filter(|c| !now.contains(*c)).count();
+            (gone, scope.len())
+        };
+        let allowed = |files: usize, passes: u32| -> usize {
+            (10.max(files * percent / 100) + 1) * passes.max(1) as usize
+        };
+        let mut hub_allowed = 0;
+        for (pair, pair_report) in report.pairs.iter().enumerate() {
+            let (gone, files) = lost(pair + 1);
+            let limit = allowed(files, pair_report.passes);
+            if gone > limit {
+                fail!(
+                    self,
+                    round,
+                    "P9: an unapproved run removed or replaced {gone} of {files} files \
+                     on target {} (limit {limit})",
+                    pair + 1
+                );
+            }
+            hub_allowed += allowed(before[0].user.len(), pair_report.passes);
+        }
+        let (gone, files) = lost(0);
+        if gone > hub_allowed {
+            fail!(
+                self,
+                round,
+                "P9: an unapproved run removed or replaced {gone} of {files} files on the hub \
+                 (limit {hub_allowed})"
+            );
+        }
+        self.stats.p9_bounded += 1;
+    }
+
+    fn finished(report: &RunReport) -> bool {
+        matches!(
+            report.run.result,
+            Some(RunResult::Done | RunResult::DoneWithIssues)
+        )
+    }
+
+    fn quiet(report: &RunReport) -> bool {
+        Self::finished(report)
+            && report
+                .pairs
+                .iter()
+                .all(|pair| pair.summary.changes == 0 && pair.failed == 0)
+    }
+
+    fn after_report(&mut self, report: &RunReport) {
+        self.stats.runs += 1;
+        self.stats.conflicts += report.pairs.iter().map(|p| p.conflicts).sum::<u64>();
+        self.stats.round_conflicts += report.pairs.iter().map(|p| p.conflicts).sum::<u64>();
+        self.stats.items += report.pairs.iter().map(|p| p.done).sum::<u64>();
+        // A pair's first run is over once its snapshot is established
+        // (SPEC §6.10), which a pass with failed items also does, and
+        // which the pair's result alone does not show: a pair that
+        // finished and then could not be reached for its extra pass
+        // (SPEC §6.11) ends the run waiting.
+        for (i, pair) in report.pairs.iter().enumerate() {
+            let established = !self.w.db.pair(pair.pair).unwrap().is_first_run();
+            if established || matches!(pair.result, RunResult::Done | RunResult::DoneWithIssues) {
+                self.first[i] = false;
+            }
+        }
+    }
+
+    /// The names that have lost a name collision (SPEC §6.5), as the
+    /// sync's Issues list has them now: which target's pair, and the name
+    /// as it is spelled.
+    fn collisions(&self) -> BTreeSet<(usize, String)> {
+        self.w
+            .db
+            .issues(self.w.sync, ferry_db::PageRequest::first(1000))
+            .unwrap()
+            .items
+            .into_iter()
+            .filter(|issue| issue.code == "case_collision" || issue.code == "unicode_collision")
+            .map(|issue| {
+                let pair = self.w.pairs.iter().position(|id| *id == issue.pair_id);
+                (pair.unwrap(), issue.path)
+            })
+            .collect()
+    }
+
+    /// Prints a run and what it did, when a seed is being replayed.
+    fn trace_report(&self, report: &RunReport) {
+        if self.trace {
+            println!(
+                "    run {:?} -> {:?} {:?}",
+                report.run.id,
+                report.run.result,
+                report
+                    .pairs
+                    .iter()
+                    .map(|p| (p.result, p.passes, p.done, p.failed, p.skipped, p.conflicts))
+                    .collect::<Vec<_>>()
+            );
+            let items = self
+                .w
+                .db
+                .run_items(
+                    report.run.id,
+                    ferry_db::ItemFilter::default(),
+                    ferry_db::PageRequest::first(1000),
+                )
+                .unwrap()
+                .items;
+            for item in items {
+                if item.state != ferry_db::ItemState::Done
+                    || std::env::var("FERRY_SCENARIO_ITEMS").is_ok()
+                {
+                    println!(
+                        "      {:?} {:?} {:?} {} {:?} {:?}",
+                        item.state, item.action, item.side, item.path, item.error_code, item.detail
+                    );
+                }
+            }
+        }
+    }
+
+    /// One run with the checks around it.
+    async fn run_checked(&mut self, round: usize, what: &str, options: RunOptions) -> RunReport {
+        let before = self.views();
+        let first = self.first.clone();
+        let report = self.w.engine.run(self.w.sync, options).await.unwrap();
+        let after = self.views();
+        self.trace_report(&report);
+        // A pair that was planned more than once in this run (SPEC §6.11's
+        // extra pass) finished its first run at the first pass; what
+        // followed was an ordinary run from the snapshot just made.
+        let first: Vec<bool> = first
+            .iter()
+            .zip(&report.pairs)
+            .map(|(first, pair)| *first && pair.passes <= 1)
+            .collect();
+        self.check_run(round, what, &before, &after, &first);
+        if !self.w.db.open_runs().unwrap().is_empty() {
+            fail!(self, round, "{what}: a run was left open");
+        }
+        self.after_report(&report);
+        report
+    }
+
+    /// Plays one round: edits, a run (perhaps cut short), and runs until
+    /// nothing is left to do. Returns the user's files on every side.
+    async fn round(&mut self, round: usize, cut: Option<Cut>) -> Vec<BTreeMap<String, Bytes>> {
+        let mut rng = Rng::new(self.shape.seed ^ ((round as u64 + 1) << 40));
+        self.stats.round_conflicts = 0;
+        self.w
+            .set_clock(common::T0 + 3_600_000 * (round as i64 + 1));
+        self.meddle(round, &mut rng).await;
+        self.edits(round, &mut rng).await;
+        if self.trace {
+            println!("round {round}: first={:?} cut={cut:?}", self.first);
+            for (i, v) in self.views().iter().enumerate() {
+                println!("  side {i}: {:?}", v.user.keys().collect::<Vec<_>>());
+                if std::env::var("FERRY_SCENARIO_ITEMS").is_ok() {
+                    for (path, content) in &v.user {
+                        println!("    {path}: {:?}", String::from_utf8_lossy(content));
+                    }
+                }
+            }
+        }
+
+        match cut {
+            None => {
+                // Unattended first: a guard must stop it, or it must stay
+                // under the threshold (P9).
+                let before = self.views();
+                let mut report = self
+                    .run_checked(round, "unapproved", RunOptions::manual())
+                    .await;
+                if report.run.result == Some(RunResult::StoppedByGuard) {
+                    self.stats.stopped += 1;
+                    let after = self.views();
+                    for (i, (b, a)) in before.iter().zip(&after).enumerate() {
+                        if b.user != a.user || b.trash != a.trash {
+                            fail!(self, round, "P9: a run stopped by a guard changed side {i}");
+                        }
+                    }
+                    let mut tries = 0;
+                    while report.run.result == Some(RunResult::StoppedByGuard) {
+                        tries += 1;
+                        let options = if tries > 3 {
+                            RunOptions::manual().approve_everything()
+                        } else {
+                            RunOptions::manual().with_approval(report.approval())
+                        };
+                        report = self.run_checked(round, "approved", options).await;
+                        if tries > 5 {
+                            fail!(self, round, "the run keeps stopping: {report:?}");
+                        }
+                    }
+                } else {
+                    if Self::finished(&report) {
+                        let after = self.views();
+                        self.check_bounds(round, &before, &after, &report);
+                    }
+                    // With several targets a pair may be held by a guard
+                    // on the plan made again after an earlier pair changed
+                    // the hub, while the others finished.
+                    let held = |r: &RunReport| {
+                        r.pairs
+                            .iter()
+                            .any(|pair| pair.result == RunResult::StoppedByGuard)
+                    };
+                    if held(&report) {
+                        self.stats.stopped += 1;
+                        report = self
+                            .w
+                            .engine
+                            .approve(&report, RunOptions::manual())
+                            .await
+                            .unwrap();
+                        self.after_report(&report);
+                    }
+                }
+                self.settle(round, report, false).await;
+            }
+            Some(Cut::Never) => {
+                let report = self
+                    .run_checked(round, "approved", RunOptions::manual().approve_everything())
+                    .await;
+                self.settle(round, report, true).await;
+            }
+            Some(cut) => {
+                self.stats.interrupted += 1;
+                let options = RunOptions::manual().approve_everything();
+                let before_cut = self.views();
+                let first_cut = self.first.clone();
+                match cut {
+                    Cut::Outage { side, calls } => {
+                        let store = self.stores()[side].clone();
+                        store.fail_after(calls, StoreError::unreachable("the network went away"));
+                        let report = self.run_checked(round, "outage", options).await;
+                        store.clear_faults();
+                        let _ = report;
+                    }
+                    Cut::Never => {}
+                    Cut::Crash { calls, after } => {
+                        let before = self.views();
+                        // With several targets a killed run may already
+                        // have been in its extra pass, which is no first
+                        // run; nothing here can tell, so P8 is checked for
+                        // a killed run only when there is one target.
+                        let single = self.shape.targets.len() == 1;
+                        let first: Vec<bool> = self.first.iter().map(|f| *f && single).collect();
+                        self.w.gate.arm(calls, after);
+                        let outcome = {
+                            let run = self.w.engine.run(self.w.sync, options);
+                            tokio::pin!(run);
+                            tokio::select! {
+                                biased;
+                                report = &mut run => Some(report.unwrap()),
+                                () = self.w.gate.tripped() => None,
+                            }
+                        };
+                        // The process is gone; a new one starts.
+                        self.w.restart();
+                        let after = self.views();
+                        self.check_run(round, "crash", &before, &after, &first);
+                        if !self.w.db.open_runs().unwrap().is_empty() {
+                            fail!(self, round, "recovery left a run open");
+                        }
+                        if let Some(report) = outcome {
+                            self.trace_report(&report);
+                            self.after_report(&report);
+                        }
+                        // The killed run may have finished a pair's first
+                        // run before it died. The database and the markers
+                        // say whether it did.
+                        for i in 0..self.first.len() {
+                            let pair = self.w.db.pair(self.w.pairs[i]).unwrap();
+                            let marked = |s: &SimStore| s.get(&p(".ferry-id")).is_some();
+                            let still_first = pair.is_first_run()
+                                || !marked(&self.w.hub)
+                                || !marked(&self.w.targets[i]);
+                            self.first[i] = self.first[i] && still_first;
+                        }
+                    }
+                }
+                let report = self
+                    .run_checked(round, "resumed", RunOptions::manual().approve_everything())
+                    .await;
+                // P8 across the cut: a first run that was stopped half-way
+                // through replacing a file has it in trash for a moment;
+                // once resumed, everything that was there is there.
+                let after = self.views();
+                self.check_p6(round, "cut and resumed", &before_cut, &after);
+                if self.shape.targets.len() == 1 && report.pairs[0].passes <= 1 {
+                    self.check_p8(round, "cut and resumed", &before_cut, &after, &first_cut);
+                }
+                self.settle(round, report, true).await;
+            }
+        }
+        if self.trace {
+            for (i, v) in self.views().iter().enumerate() {
+                println!("  round {round} ends, side {i}:");
+                for (path, content) in &v.user {
+                    println!("    {path}: {:?}", String::from_utf8_lossy(content));
+                }
+            }
+        }
+        self.views().into_iter().map(|v| v.user).collect()
+    }
+
+    /// Runs until a run has nothing to do, then checks P2 and P3.
+    async fn settle(&mut self, round: usize, mut report: RunReport, was_cut: bool) {
+        // With several targets, SPEC §6.11 allows one extra pass and no
+        // more, so a second run may still carry a change onward.
+        let allowed = if was_cut || self.shape.targets.len() > 1 {
+            5
+        } else {
+            1
+        };
+        let mut runs = 0;
+        loop {
+            // P3: a second run does nothing.
+            let before = self.views();
+            let next = self
+                .run_checked(round, "again", RunOptions::manual().approve_everything())
+                .await;
+            runs += 1;
+            let unchanged = before == self.views();
+            if Self::quiet(&next) && unchanged {
+                if runs == 1 && Self::finished(&report) {
+                    self.stats.p3_checked += 1;
+                }
+                report = next;
+                break;
+            }
+            if runs >= allowed {
+                let diff: Vec<String> = before
+                    .iter()
+                    .zip(self.views())
+                    .enumerate()
+                    .filter(|(_, (b, a))| *b != a)
+                    .map(|(i, (b, a))| {
+                        format!(
+                            "side {i}: {:?} -> {:?}",
+                            b.user.keys().collect::<Vec<_>>(),
+                            a.user.keys().collect::<Vec<_>>()
+                        )
+                    })
+                    .collect();
+                fail!(
+                    self,
+                    round,
+                    "P3: run {runs} after a finished run still had work to do: {:?}\n{diff:?}\nfirst: {report:?}",
+                    next.pairs
+                );
+            }
+            report = next;
+        }
+        // The preview agrees: nothing planned.
+        let preview = self
+            .w
+            .engine
+            .preview(self.w.sync, &Environment::default())
+            .await
+            .unwrap();
+        for pair in &preview {
+            match &pair.plan {
+                Ok(plan) if plan.is_noop() => {}
+                other => fail!(
+                    self,
+                    round,
+                    "P3: the preview still plans something: {other:?}"
+                ),
+            }
+        }
+        // No temporary file survives a finished run.
+        for (i, store) in self.stores().into_iter().enumerate() {
+            if let Some(path) = store.files().keys().find(|p| p.contains(".ferry-tmp-")) {
+                fail!(
+                    self,
+                    round,
+                    "side {i} still holds the temporary file {path}"
+                );
+            }
+        }
+        // Every trash record points at a file that is there.
+        for (i, pair) in self.w.pairs.clone().into_iter().enumerate() {
+            for entry in self.w.trash(pair) {
+                let store = match entry.side {
+                    ferry_db::Side::Hub => &self.w.hub,
+                    ferry_db::Side::Target => &self.w.targets[i],
+                };
+                if store.get(&p(&entry.trash_path)).is_none() {
+                    fail!(
+                        self,
+                        round,
+                        "the trash record {} of pair {i} points at nothing",
+                        entry.trash_path
+                    );
+                }
+            }
+        }
+        // P2: two-way converges. After a run with no conflicts and no
+        // skipped files, both sides are identical.
+        if self.mode == SyncMode::TwoWay && report.run.result == Some(RunResult::Done) {
+            let views = self.views();
+            for i in 1..views.len() {
+                let case = self.shape.hub.has(Ability::CaseSensitive)
+                    && self.shape.targets[i - 1].has(Ability::CaseSensitive);
+                let scope = |v: &View| -> BTreeMap<String, Bytes> {
+                    v.user
+                        .iter()
+                        .filter(|(path, _)| self.in_scope(path))
+                        .map(|(path, content)| (key_of(&p(path), case), content.clone()))
+                        .collect()
+                };
+                let (hub, target) = (scope(&views[0]), scope(&views[i]));
+                if hub != target {
+                    let diff: Vec<&String> = hub
+                        .keys()
+                        .chain(target.keys())
+                        .filter(|k| hub.get(*k) != target.get(*k))
+                        .collect();
+                    fail!(self, round, "P2: the hub and target {i} differ at {diff:?}");
+                }
+                // The snapshot says what is there, no more and no less.
+                let rows: BTreeSet<String> = self
+                    .w
+                    .db
+                    .load_snapshot(self.w.pairs[i - 1])
+                    .unwrap()
+                    .into_iter()
+                    .filter(|row| row.kind == ferry_db::EntryKind::File)
+                    .map(|row| row.path)
+                    .collect();
+                let files: BTreeSet<String> = hub.into_keys().collect();
+                if rows != files {
+                    let diff: Vec<&String> = rows.symmetric_difference(&files).collect();
+                    fail!(
+                        self,
+                        round,
+                        "the snapshot of pair {i} is out of step at {diff:?}"
+                    );
+                }
+            }
+            self.stats.p2_checked += 1;
+        }
+    }
+}
+
+/// Plays a whole history. With an interruption, stops after that round.
+async fn play(shape: &Shape, interrupt: Option<Interrupt>) -> Played {
+    let mut driver = Driver::new(shape);
+    let mut states = Vec::new();
+    for round in 0..shape.rounds {
+        let cut = interrupt.filter(|i| i.round == round).map(|i| i.cut);
+        states.push(driver.round(round, cut).await);
+        if interrupt.is_some_and(|i| i.round == round) {
+            break;
+        }
+    }
+    Played {
+        states,
+        stats: driver.stats,
+        collisions: driver.collisions(),
+    }
+}
+
+/// What a history came to.
+struct Played {
+    /// The user's files on every side, after each round played.
+    states: Vec<Vec<BTreeMap<String, Bytes>>>,
+    stats: Stats,
+    /// The names that had lost a name collision (SPEC §6.5) when the last
+    /// round played ended: the target, and the name as spelled.
+    collisions: BTreeSet<(usize, String)>,
+}
+
+/// The keys at which two histories gave a target different names out of
+/// several that collide: both report a collision there, and not of the
+/// same names.
+///
+/// A name a target already holds keeps its place (SPEC §6.5), so two
+/// histories that reach the same files report the same collisions. They
+/// can differ in one way only. When two colliding names are both new to
+/// a target, it is given the first in sort order if its pair meets them
+/// together, and whichever it met first if a kill and a second start put
+/// a meeting between their arrivals (SPEC §6.20, 22; the test
+/// `spec_6_20_of_two_new_colliding_names_the_one_a_target_gets_depends_on_the_order`
+/// in `engine.rs` plays both by hand). Then each history reports the
+/// name the other one kept.
+fn given_differently(
+    whole: &BTreeSet<(usize, String)>,
+    cut: &BTreeSet<(usize, String)>,
+) -> BTreeSet<String> {
+    let by_key = |set: &BTreeSet<(usize, String)>| -> BTreeMap<(usize, String), BTreeSet<String>> {
+        let mut map: BTreeMap<(usize, String), BTreeSet<String>> = BTreeMap::new();
+        for (pair, path) in set {
+            map.entry((*pair, key_of(&p(path), false)))
+                .or_default()
+                .insert(path.clone());
+        }
+        map
+    };
+    let (whole, cut) = (by_key(whole), by_key(cut));
+    whole
+        .iter()
+        .filter(|(at, names)| cut.get(*at).is_some_and(|other| other != *names))
+        .map(|((_, key), _)| key.clone())
+        .collect()
+}
+
+/// Whether `key` is one of `roots` or below one.
+fn under(roots: &BTreeSet<String>, key: &str) -> bool {
+    roots.iter().any(|root| {
+        key == root
+            || key
+                .strip_prefix(root.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// How many store calls the first run of a round makes, uninterrupted.
+async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
+    let mut driver = Driver::new(shape);
+    for r in 0..round {
+        driver.round(r, None).await;
+    }
+    // The same preparation the round itself would do, then one run.
+    let mut rng = Rng::new(shape.seed ^ ((round as u64 + 1) << 40));
+    driver
+        .w
+        .set_clock(common::T0 + 3_600_000 * (round as i64 + 1));
+    driver.meddle(round, &mut rng).await;
+    driver.edits(round, &mut rng).await;
+    let before = driver.w.gate.calls();
+    driver
+        .w
+        .engine
+        .run(driver.w.sync, RunOptions::manual().approve_everything())
+        .await
+        .unwrap();
+    driver.w.gate.calls() - before
+}
+
+/// P4: stopping after any action and running again reaches the same end
+/// state as never having stopped.
+async fn check_p4(shape: &Shape, whole: &Played, interrupt: Interrupt) -> Stats {
+    let cut = play(shape, Some(interrupt)).await;
+    let (cut_states, mut stats) = (cut.states, cut.stats);
+    let (clean, whole_conflicts) = (&whole.states, whole.stats.round_conflicts);
+    let round = interrupt.round;
+    // With several targets, the pairs meet the hub one after another, and
+    // where two targets disagree about a file the outcome depends on the
+    // order (SPEC §6.11). An outage of one target leaves that pair
+    // waiting while the others run; a kill part-way through a later pair
+    // has the earlier pairs meet a half-changed hub when the run resumes.
+    // Either way the order is another, and a conflict between targets may
+    // fall another way (SPEC §6.20, 22). Every promise was still checked
+    // along the way; "the same end state" is compared only where the
+    // order cannot matter: one target, or a kill in a round without
+    // conflicts.
+    if shape.targets.len() > 1
+        && (matches!(interrupt.cut, Cut::Outage { .. })
+            || whole_conflicts > 0
+            || stats.round_conflicts > 0)
+    {
+        stats.p4_order += 1;
+        return stats;
+    }
+    let (expected, got) = (&clean[round], &cut_states[round]);
+    // A name collision (SPEC §6.5) raises no conflict, and the name a
+    // target already holds keeps its place whatever the order, so what
+    // lies below a collision is compared like everything else (seed 2689
+    // is what the older rule, first in sort order, made of it). One case
+    // is left out, and only with several targets: two colliding names
+    // both new to a target, which the two histories gave it in different
+    // orders. See `given_differently`.
+    let unordered: BTreeSet<String> = if shape.targets.len() > 1 {
+        given_differently(&whole.collisions, &cut.collisions)
+    } else {
+        BTreeSet::new()
+    };
+    // Where a side ignores case, which spelling a new folder gets depends
+    // on what was there when it was made (SPEC §6.20, 4): `Docs` or
+    // `docs` is one folder to such a pair, and is compared as one.
+    let cased = shape.hub.has(Ability::CaseSensitive)
+        && shape.targets.iter().all(|t| t.has(Ability::CaseSensitive));
+    let fold = |files: &BTreeMap<String, Bytes>| -> BTreeMap<String, Bytes> {
+        files
+            .iter()
+            .filter(|(path, _)| !under(&unordered, &key_of(&p(path), false)))
+            .map(|(path, content)| (key_of(&p(path), cased), content.clone()))
+            .collect()
+    };
+    if !unordered.is_empty() {
+        stats.p4_collisions += 1;
+    }
+    for (i, (a, b)) in expected.iter().zip(got).enumerate() {
+        let (a, b) = (&fold(a), &fold(b));
+        if a != b {
+            let diff: Vec<String> = a
+                .keys()
+                .chain(b.keys())
+                .filter(|k| a.get(*k) != b.get(*k))
+                .map(|k| {
+                    format!(
+                        "{k}: uninterrupted {:?}, interrupted {:?}",
+                        a.get(k).map(|c| String::from_utf8_lossy(c).into_owned()),
+                        b.get(k).map(|c| String::from_utf8_lossy(c).into_owned())
+                    )
+                })
+                .collect();
+            panic!(
+                "\n\nseed {} round {round}: P4: after {:?}, side {i} ends differently:\n  {}\n\n\
+                 replay: make test-scenarios ONLY={}\n",
+                shape.seed,
+                interrupt.cut,
+                diff.join("\n  "),
+                shape.seed
+            );
+        }
+    }
+    stats.p4_checked += 1;
+    stats
+}
+
+/// One seed: the history uninterrupted, then again cut short at a point
+/// the seed chooses, by an outage and by a kill.
+async fn scenario(seed: u64, exhaustive: bool) -> Stats {
+    scenario_cut(seed, exhaustive, &[]).await
+}
+
+/// As [`scenario`], and with `pinned` not empty and `exhaustive` false,
+/// cut at exactly those points.
+async fn scenario_cut(seed: u64, exhaustive: bool, pinned: &[Cut]) -> Stats {
+    let shape = Shape::of(seed);
+    let mut stats = play(&shape, None).await.stats;
+    let mut rng = Rng::new(seed ^ 0xC0FFEE);
+    let round = rng.below(shape.rounds);
+    let calls = calls_of_round(&shape, round).await;
+    let sides = shape.targets.len() + 1;
+    // What the cut runs are compared with: the same history, with the
+    // chosen round's run started the same way and left to finish.
+    let never = Interrupt {
+        round,
+        cut: Cut::Never,
+    };
+    let whole = play(&shape, Some(never)).await;
+    stats.add(&whole.stats);
+    let cuts: Vec<Cut> = if let Some(cut) = one_cut() {
+        vec![cut]
+    } else if !exhaustive && !pinned.is_empty() {
+        pinned.to_vec()
+    } else if exhaustive {
+        // Every possible number of operations, both ways of dying.
+        (0..=calls)
+            .flat_map(|n| {
+                [
+                    Cut::Crash {
+                        calls: n,
+                        after: false,
+                    },
+                    Cut::Crash {
+                        calls: n,
+                        after: true,
+                    },
+                    Cut::Outage {
+                        side: (n as usize) % sides,
+                        calls: n as u64,
+                    },
+                ]
+            })
+            .collect()
+    } else {
+        let at = |rng: &mut Rng| rng.below(calls.max(1) as usize + 1) as i64;
+        vec![
+            Cut::Crash {
+                calls: at(&mut rng),
+                after: rng.chance(50),
+            },
+            Cut::Crash {
+                calls: at(&mut rng),
+                after: rng.chance(50),
+            },
+            Cut::Outage {
+                side: rng.below(sides),
+                calls: at(&mut rng) as u64,
+            },
+        ]
+    };
+    for cut in cuts {
+        let cut = Interrupt { round, cut };
+        stats.add(&check_p4(&shape, &whole, cut).await);
+    }
+    stats
+}
+
+/// `FERRY_SCENARIO_CUT`: the one cut to play when a seed is replayed, as
+/// `crash:<calls>:before`, `crash:<calls>:after` or
+/// `outage:<side>:<calls>`, in place of every cut there is.
+fn one_cut() -> Option<Cut> {
+    let text = std::env::var("FERRY_SCENARIO_CUT").ok()?;
+    let parts: Vec<&str> = text.split(':').collect();
+    match parts.as_slice() {
+        ["crash", calls, when] => Some(Cut::Crash {
+            calls: calls.parse().ok()?,
+            after: *when == "after",
+        }),
+        ["outage", side, calls] => Some(Cut::Outage {
+            side: side.parse().ok()?,
+            calls: calls.parse().ok()?,
+        }),
+        _ => None,
+    }
+}
+
+fn env_u64(name: &str) -> Option<u64> {
+    std::env::var(name).ok().and_then(|v| v.parse().ok())
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    // One thread, so that a seed plays the same way every time.
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
+    println!(
+        "{what}: {seeds} seeds, {} runs ({} cut short, {} stopped by a guard), {} items applied, \
+         {} conflicts; checked P2 {} times, P3 {}, P4 {} (and {} cut runs with several targets \
+         in conflict, where only the promises were checked, not the end state; {} of the P4 \
+         checks left out what lies below two colliding names that were both new to a target \
+         and reached it in another order), \
+         P9 bound {}; {:.1}s",
+        stats.runs,
+        stats.interrupted,
+        stats.stopped,
+        stats.items,
+        stats.conflicts,
+        stats.p2_checked,
+        stats.p3_checked,
+        stats.p4_checked,
+        stats.p4_order,
+        stats.p4_collisions,
+        stats.p9_bounded,
+        started.elapsed().as_secs_f64()
+    );
+}
+
+/// The nine promises over generated histories. The bounded subset every
+/// `cargo test` runs; `make test-scenarios` runs it for longer.
+#[test]
+fn the_promises_hold_over_generated_histories() {
+    let started = Instant::now();
+    let rt = runtime();
+    let mut total = Stats::default();
+    if let Some(seed) = env_u64("FERRY_SCENARIO_SEED") {
+        println!("seed {seed}: {:?}", Shape::of(seed));
+        total.add(&rt.block_on(scenario(seed, true)));
+        report("replayed", 1, &total, started);
+        return;
+    }
+    let base = env_u64("FERRY_SCENARIO_BASE").unwrap_or(1);
+    let seconds = env_u64("FERRY_SCENARIO_SECONDS");
+    let count = env_u64("FERRY_SCENARIO_COUNT").unwrap_or(60);
+    let mut seeds = 0;
+    loop {
+        let seed = base + seeds;
+        match seconds {
+            Some(limit) if started.elapsed() >= Duration::from_secs(limit) => break,
+            None if seeds >= count => break,
+            _ => {}
+        }
+        total.add(&rt.block_on(scenario(seed, false)));
+        seeds += 1;
+    }
+    report("scenarios", seeds, &total, started);
+    println!(
+        "seeds {base}..{} (replay one with: make test-scenarios ONLY=<n>)",
+        base + seeds
+    );
+    assert!(total.p2_checked > 0 && total.p3_checked > 0 && total.p4_checked > 0);
+}
+
+/// Histories that once broke a promise, with the cut that did it. Every
+/// `cargo test` plays each at that cut; `make test-scenarios` plays each
+/// cut at every store call.
+const ONCE_FAILED: &[(u64, Cut, &str)] = &[
+    (
+        2689,
+        Cut::Crash {
+            calls: 57,
+            after: true,
+        },
+        "three targets, one of which ignores case: `Docs/` reaches the hub from the third \
+         while `docs/s.txt` changes on the second. Under the rule of the time, first in sort \
+         order, which version the first held under the name it stopped following depended on \
+         the order the pairs met the hub. Now the name it holds keeps its place, and the end \
+         states are compared there again (SPEC §6.5; §6.20, 22)",
+    ),
+    (
+        1_798_045_758,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "a file put where a synced folder was; the run was killed after the folder's file \
+         reached trash and before its row was dropped, and the next run took the emptied \
+         folder for one that still held something and kept both (SPEC §6.20, 10)",
+    ),
+];
+
+/// The seeds in [`ONCE_FAILED`] still hold.
+#[test]
+fn histories_that_once_failed_still_hold() {
+    if env_u64("FERRY_SCENARIO_SEED").is_some() {
+        return;
+    }
+    let started = Instant::now();
+    let rt = runtime();
+    let everywhere = env_u64("FERRY_SCENARIO_EXHAUSTIVE").is_some();
+    let mut total = Stats::default();
+    for (seed, cut, _why) in ONCE_FAILED {
+        total.add(&rt.block_on(scenario_cut(*seed, everywhere, &[*cut])));
+    }
+    report(
+        "histories that once failed",
+        ONCE_FAILED.len() as u64,
+        &total,
+        started,
+    );
+    assert!(total.p4_checked >= ONCE_FAILED.len() as u64);
+}
+
+/// P4, exhaustively: a run cut after every possible number of store
+/// calls, by a kill before the call, a kill after it, and an outage.
+///
+/// `cargo test` does this for a few short histories; `make test-scenarios`
+/// for more and longer ones (`FERRY_SCENARIO_EXHAUSTIVE`, and
+/// `FERRY_SCENARIO_MAX_CALLS` for the longest run it will cut everywhere).
+#[test]
+fn interruption_is_safe_at_every_possible_point() {
+    let started = Instant::now();
+    let rt = runtime();
+    let mut total = Stats::default();
+    if env_u64("FERRY_SCENARIO_SEED").is_some() {
+        return;
+    }
+    let base = env_u64("FERRY_SCENARIO_BASE").unwrap_or(1) + 1000;
+    let count = env_u64("FERRY_SCENARIO_EXHAUSTIVE").unwrap_or(3);
+    let max_calls = env_u64("FERRY_SCENARIO_MAX_CALLS").unwrap_or(60) as i64;
+    let mut seed = base;
+    let mut done = 0;
+    let mut seeds = Vec::new();
+    while done < count && seed < base + 10_000 {
+        // A history whose chosen run is longer than the limit is left
+        // for the long run.
+        let shape = Shape::of(seed);
+        let round = Rng::new(seed ^ 0xC0FFEE).below(shape.rounds);
+        let calls = rt.block_on(calls_of_round(&shape, round));
+        if calls <= max_calls {
+            total.add(&rt.block_on(scenario(seed, true)));
+            seeds.push(seed);
+            done += 1;
+        }
+        seed += 1;
+    }
+    report("exhaustive interruption", done, &total, started);
+    println!("seeds {seeds:?}");
+    assert!(total.p4_checked > 0);
+}

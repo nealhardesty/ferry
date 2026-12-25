@@ -21,6 +21,8 @@
 //! Reading arrives in phase 1; writing and creating in phase 3, behind a
 //! round-trip gate with the official apps (ROADMAP §2).
 
-// Named so the dependency graph in ARCHITECTURE §4 is real from the first
-// commit, before there is an API to call.
-use ferry_store as _;
+pub mod format;
+mod store;
+
+pub use format::{CipherCombo, CreateOptions, ScryptParams, VaultConfig};
+pub use store::{MAX_NAME_BYTES, Undecryptable, VaultKind, VaultOptions, VaultStore};

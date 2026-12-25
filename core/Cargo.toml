@@ -10,7 +10,7 @@ members = ["crates/*", "tests"]
 default-members = ["crates/*", "tests"]
 
 [workspace.package]
-version = "0.1.0-alpha.0" # ferry:version (written by make version-sync)
+version = "0.3.0" # ferry:version (written by make version-sync)
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -22,6 +22,79 @@ publish = false
 # parts and their versions are listed in ARCHITECTURE §14. Every addition
 # must pass `make core-deny` (licences) and `make core-audit`.
 [workspace.dependencies]
+# ferry-db (ARCHITECTURE §8): SQLite compiled in, typed records, JSON columns.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache", "fallible_uint"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+# ferry-store (ARCHITECTURE §6): the interface, layers and device folders.
+async-trait = "0.1.92"
+bytes = "1.12"
+futures-core = "0.3.34"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+rustix = { version = "1.1", features = ["fs"] }
+tokio = { version = "1.55", default-features = false }
+unicode-normalization = "0.1.26"
+# ferry-ffi (ARCHITECTURE §9): the boundary. UniFFI's generator and library
+# must match exactly, so the version is pinned with "=" (ARCHITECTURE §11.1).
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
+tokio-util = { version = "0.7.20", default-features = false }
+# ferry-vault (SPEC §10, §14.5): RustCrypto primitives only; Ferry writes no
+# cipher of its own.
+aes = { version = "0.9.4", features = ["zeroize"] }
+aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+aes-kw = { version = "0.3.1", default-features = false }
+aes-siv = { version = "0.8.0", default-features = false, features = ["alloc"] }
+ctr = { version = "0.10.1", features = ["zeroize"] }
+data-encoding = "2.11"
+getrandom = "0.4.4"
+hmac = "0.13.0"
+scrypt = { version = "0.12.0", default-features = false }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+subtle = "2.6"
+zeroize = "1.9"
+# ferry-engine (SPEC §6.1): MD5 is what Drive and S3 supply as a content
+# hash; the engine hashes a device file with it to avoid a false conflict.
+md-5 = "0.11.0"
+# ferry-store's SMB backend (ARCHITECTURE §7.3): a pure-Rust SMB 2/3 client,
+# chosen over the `smb` crate by the phase 1 spike.
+smb2 = "0.44.0"
+# ferry-store's S3 and WebDAV backends (ARCHITECTURE §7.4, §7.6, §7.8).
+# OpenDAL is taken as its parts and not through the `opendal` facade, whose
+# default features bring every layer and register services before `main`.
+# The HTTP client and TLS are reqwest over rustls; no OpenSSL anywhere.
+opendal-core = { version = "0.60.0", default-features = false, features = ["reqsign-rustcrypto"] }
+opendal-executor-tokio = { version = "0.60.0", default-features = false }
+opendal-http-transport-reqwest = { version = "0.60.0", default-features = false }
+opendal-service-s3 = { version = "0.60.0", default-features = false }
+reqwest = { version = "0.13.5", default-features = false, features = ["form", "http2", "json", "query", "rustls", "stream"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+webpki-roots = "1.0.12"
+percent-encoding = "2.3.2"
+quick-xml = { version = "0.42.0", default-features = false }
+# ferry-ops (SPEC §9.1): zip archives. The `zip` crate (MIT) reads and writes
+# the container; only DEFLATE is switched on, through flate2's pure-Rust
+# backend, so nothing here links C and no other codec comes along.
+zip = { version = "9.2", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
+# ferry-serve (SPEC §9.5, §12): the loopback player speaks HTTP/1.1 through
+# hyper directly. These are the versions reqwest already brings in, so the
+# core still carries one HTTP stack; no router framework is needed for the
+# handful of fixed address prefixes in SPEC §12.2.
+http = "1.6"
+http-body = "1.1"
+httpdate = "1.0.4"
+hyper = { version = "1.13", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+# Tests only.
+# ferry-engine's benchmark (SPEC §23): an allocator that counts, so that the
+# memory of a run is read as bytes the engine holds and not as pages the
+# system has not taken back. Only the benchmark binary links it.
+cap = { version = "0.1.2", features = ["stats"] }
+proptest = { version = "1.12", default-features = false, features = ["std"] }
+tempfile = "3.27"
+wiremock = "0.6.5"
 
 [workspace.lints.rust]
 # ferry-ffi will need to relax this for the generated UniFFI scaffolding,

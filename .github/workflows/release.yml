@@ -26,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ios: ${{ steps.plan.outputs.ios }}
+      ios_xcode: ${{ steps.plan.outputs.ios_xcode }}
       android: ${{ steps.plan.outputs.android }}
     steps:
       - uses: actions/checkout@v7
@@ -88,21 +89,35 @@ jobs:
     name: TestFlight build
     needs: [plan, check]
     if: needs.plan.outputs.ios == 'true'
-    runs-on: macos-latest
+    # The image with Xcode 27: see the iOS job in ci.yml.
+    runs-on: xcode-27
+    timeout-minutes: 90
     environment: release
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Select Xcode ${{ needs.plan.outputs.ios_xcode }}
+        env:
+          XCODE_VERSION: ${{ needs.plan.outputs.ios_xcode }}
+        run: |
+          app="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ ! -d "$app" ]; then
+            echo "::error::This runner image has no Xcode ${XCODE_VERSION}. Ferry's deployment target is iOS 27.0 and needs Xcode 27 (SPEC §27). Installed: $(echo /Applications/Xcode*.app)"
+            exit 1
+          fi
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
       - run: make setup
+      # Automatic signing, authorised by the App Store Connect API key: there
+      # is no certificate or profile to store (ARCHITECTURE §12.2, §12.4).
       - run: make ios-release
         env:
+          # Optional: without it the team is looked up with the key.
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APP_STORE_CONNECT_API_KEY_BASE64: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
           APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          IOS_DISTRIBUTION_CERTIFICATE_BASE64: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILES_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILES_BASE64 }}
 
   github-release:
     name: GitHub Release

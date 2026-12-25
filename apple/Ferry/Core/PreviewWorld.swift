@@ -1,0 +1,593 @@
+#if DEBUG
+    import FerryCore
+    import Foundation
+    import Synchronization
+
+    /// The world behind `PreviewCore`: a few locations of made-up files, a
+    /// transfer queue that really moves them, and the events the core would
+    /// send while it does. All in memory, and the same at every launch.
+    ///
+    /// Previews, unit tests and the interface tests run against it, so every
+    /// screen of Browse can be seen and driven with no store, no network and
+    /// no disk. What a test wants to go wrong it arranges first:
+    ///
+    ///     let core = PreviewCore()
+    ///     core.world.fail(ItemPlace(locationId: 2, path: "Films"), with: .previewUnreachable)
+    ///     core.world.pace = .zero        // jobs finish as fast as they can
+    final class PreviewWorld: Sendable {
+        /// One file or folder.
+        struct Node: Sendable {
+            var kind: ItemKind
+            var size: UInt64?
+            var modifiedMs: Int64
+            var content: Data?
+            var version = 1
+        }
+
+        /// One job of the queue, with what is still to do.
+        struct Job: Sendable {
+            var record: Draft
+            var steps: [Step] = []
+            var next = 0
+            var rule: ClashPolicy
+            var wantsPause = false
+            var failures: [TransferFailure] = []
+            var created: ItemPlace?
+            var answer: CheckedContinuation<(ClashChoice, Bool), Never>?
+        }
+
+        /// One thing a job does to one item.
+        struct Step: Sendable {
+            enum Action: Sendable {
+                case makeFolder
+                case copyFile
+                case remove
+                case write(Data?)
+            }
+
+            var action: Action
+            var from: ItemPlace?
+            var to: ItemPlace?
+            var bytes: UInt64 = 0
+        }
+
+        struct State: Sendable {
+            var files: [Int64: [String: Node]] = [:]
+            var views: [ItemPlace: FolderViewSettings] = [:]
+            var showHidden: [Int64: Bool] = [:]
+            var favourites: [FavouritePlace] = []
+            /// Rows that stand for something kept elsewhere (SPEC §6.9): the
+            /// mark each wears and where the real thing is.
+            var placeholders: [ItemPlace: Placeholder] = [:]
+            /// Files of a vault whose content is cut short (SPEC §10.4).
+            var damaged: Set<ItemPlace> = []
+            /// Where a file's content is, for a folder iCloud keeps
+            /// (SPEC §8.2). A location with any entry is a cloud location.
+            var cloud: [ItemPlace: CloudState] = [:]
+            /// Locations whose store makes pictures of its own files.
+            var storeThumbnails: Set<Int64> = []
+            var recents: [RecentPlace] = []
+            var jobs: [Int64: Job] = [:]
+            var reports: [Int64: TransferReport] = [:]
+            var faults: [ItemPlace: FerryError] = [:]
+            var offline: Set<Int64> = []
+            /// Locations that take no writes: Archive, a bucket kept as it is.
+            var readOnly: Set<Int64> = [4]
+            var vaults: Set<Int64> = [3, 7]
+            var locked: Set<Int64> = [3]
+            var nextID: Int64 = 100
+            var nextRegistration: UInt64 = 1
+            var clock: Int64 = PreviewData.now
+            var pace: Duration = .milliseconds(140)
+            var listDelay: Duration = .zero
+        }
+
+        let hub = EventHub()
+        let state: Mutex<State>
+
+        init() {
+            var seeded = State()
+            PreviewSeed.fill(&seeded)
+            state = Mutex(seeded)
+        }
+
+        // MARK: Arranging things
+
+        /// How long each step of a job takes. Zero in unit tests.
+        var pace: Duration {
+            get { state.withLock { $0.pace } }
+            set { state.withLock { $0.pace = newValue } }
+        }
+
+        /// How long a listing takes, to see the loading state.
+        var listDelay: Duration {
+            get { state.withLock { $0.listDelay } }
+            set { state.withLock { $0.listDelay = newValue } }
+        }
+
+        /// Makes listing a folder fail, as a store would.
+        func fail(_ place: ItemPlace, with error: FerryError?) {
+            state.withLock { $0.faults[place] = error }
+        }
+
+        /// Takes a location off the network: its cached folders still list,
+        /// with the reason beside them (SPEC §16.4, "Offline").
+        func setOffline(_ offline: Bool, location: Int64) {
+            state.withLock { state in
+                if offline { state.offline.insert(location) } else { state.offline.remove(location) }
+            }
+        }
+
+        /// Which locations are the insides of vaults, and which of those are
+        /// locked. `PreviewCore` passes on what `PreviewSetup` knows.
+        func setVaults(_ vaults: Set<Int64>, locked: Set<Int64>) {
+            state.withLock { state in
+                state.vaults = vaults
+                state.locked = locked
+            }
+        }
+
+        func isVault(_ location: Int64) -> Bool {
+            state.withLock { $0.vaults.contains(location) }
+        }
+
+        /// Changes a file behind the app's back, as another device would.
+        func touch(_ place: ItemPlace, content: Data) {
+            state.withLock { state in
+                let now = Self.tick(&state)
+                guard var node = state.files[place.locationId]?[place.path] else { return }
+                node.content = content
+                node.size = UInt64(content.count)
+                node.modifiedMs = now
+                node.version += 1
+                state.files[place.locationId]?[place.path] = node
+            }
+        }
+
+        func node(_ place: ItemPlace) -> Node? {
+            state.withLock { $0.files[place.locationId]?[place.path] }
+        }
+
+        func names(in folder: ItemPlace) -> [String] {
+            state.withLock { Self.children(of: folder, in: $0).map(\.name) }.sorted()
+        }
+
+        func send(_ event: Event) {
+            hub.onEvent(event: event)
+        }
+
+        // MARK: Reading
+
+        func browse(_ request: BrowseRequest) async throws -> BrowsePage {
+            let delay = listDelay
+            if delay > .zero { try await Task.sleep(for: delay) }
+            return try state.withLock { state in
+                let place = ItemPlace(locationId: request.locationId, path: request.path)
+                try Self.check(place, in: state)
+                let view = Self.resolvedView(place, in: state)
+                let sort = request.sort ?? view.sort
+                let showHidden = request.showHidden ?? view.showHidden
+                let all = Self.children(of: place, in: state)
+                let shown = all.filter { showHidden || !$0.hidden }
+                let ownHidden = all.count { $0.hidden && $0.isFerryInternal && !showHidden }
+                let sorted = Self.sorted(shown, by: sort)
+                let start = min(Int(request.offset), sorted.count)
+                let end = min(start + Int(max(request.limit, 1)), sorted.count)
+                let offline = state.offline.contains(request.locationId)
+                return BrowsePage(
+                    locationId: request.locationId, path: request.path, items: Array(sorted[start..<end]),
+                    total: UInt32(sorted.count), offset: UInt32(start),
+                    nextOffset: end < sorted.count ? UInt32(end) : nil,
+                    hiddenCount: UInt32(all.count - shown.count), hiddenFerryOwn: UInt32(ownHidden),
+                    listedMs: state.clock, fromCache: offline,
+                    refreshing: false, refreshError: offline ? .previewUnreachable : nil,
+                    view: FolderViewResolved(
+                        view: view.view, sort: sort, iconSize: view.iconSize, showHidden: showHidden))
+            }
+        }
+
+        func stat(_ place: ItemPlace) throws -> FileEntry {
+            try state.withLock { state in
+                try Self.checkLocked(place.locationId, in: state)
+                guard let node = state.files[place.locationId]?[place.path] else {
+                    throw FerryError.previewNotFound(place.path)
+                }
+                return Self.entry(place.path, node)
+            }
+        }
+
+        func content(_ place: ItemPlace) throws -> Data {
+            let (node, name) = try state.withLock { state -> (Node, String) in
+                try Self.checkLocked(place.locationId, in: state)
+                guard let node = state.files[place.locationId]?[place.path], node.kind == .file else {
+                    throw FerryError.previewNotFound(place.path)
+                }
+                if state.damaged.contains(place) { throw Self.damagedError(place.path) }
+                return (node, FileNames.name(of: place.path))
+            }
+            return node.content ?? PreviewContent.data(named: name)
+        }
+
+        func measure(locationId: Int64, paths: [String]) -> SelectionSize {
+            state.withLock { state in
+                var files: UInt64 = 0
+                var folders: UInt64 = 0
+                var bytes: UInt64 = 0
+                for (path, node) in state.files[locationId] ?? [:]
+                where paths.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
+                    if node.kind == .folder { folders += 1 } else { files += 1 }
+                    bytes += node.size ?? 0
+                }
+                return SelectionSize(files: files, folders: folders, bytes: bytes)
+            }
+        }
+
+        func search(locationId: Int64, path: String, query: String, includeHidden: Bool) throws -> [BrowseItem] {
+            try state.withLock { state in
+                try Self.checkLocked(locationId, in: state)
+                let needle = query.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                let prefix = path.isEmpty ? "" : path + "/"
+                return (state.files[locationId] ?? [:])
+                    .filter { $0.key.hasPrefix(prefix) }
+                    .map { path, node in
+                        let favourite = state.favourites.contains { $0.locationId == locationId && $0.path == path }
+                        return Self.dressed(Self.item(locationId, path, node, favourite: favourite), in: state)
+                    }
+                    .filter { item in
+                        (includeHidden || !item.hidden)
+                            && item.name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+                                .contains(needle)
+                    }
+                    .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+            }
+        }
+
+        // MARK: Views, favourites, recents
+
+        func folderView(_ place: ItemPlace) -> FolderViewSettings {
+            state.withLock {
+                $0.views[place]
+                    ?? FolderViewSettings(
+                        view: nil, sortKey: nil, sortDescending: nil, foldersFirst: nil, iconSize: nil, showHidden: nil)
+            }
+        }
+
+        func setFolderView(_ place: ItemPlace, _ settings: FolderViewSettings) {
+            state.withLock { $0.views[place] = settings }
+        }
+
+        func setShowHidden(_ show: Bool, location: Int64) {
+            state.withLock { $0.showHidden[location] = show }
+        }
+
+        func favourites() -> [FavouritePlace] {
+            state.withLock { $0.favourites }
+        }
+
+        func addFavourite(_ place: ItemPlace) throws -> FavouritePlace {
+            try state.withLock { state in
+                if let already = state.favourites.first(where: {
+                    $0.locationId == place.locationId && $0.path == place.path
+                }) {
+                    return already
+                }
+                if state.vaults.contains(place.locationId), !place.path.isEmpty {
+                    // Only a vault's root can be a favourite (ARCHITECTURE §9.7).
+                    throw FerryError.Unsupported(
+                        detail: ErrorDetail(
+                            code: "browse.vault.not-kept", retryable: false, path: place.path, message: nil))
+                }
+                let node = state.files[place.locationId]?[place.path]
+                state.nextID += 1
+                let made = FavouritePlace(
+                    id: state.nextID, locationId: place.locationId, path: place.path,
+                    isFolder: node.map { $0.kind == .folder } ?? true,
+                    name: place.path.isEmpty ? PreviewSeed.name(of: place.locationId) : FileNames.name(of: place.path))
+                state.favourites.append(made)
+                return made
+            }
+        }
+
+        func removeFavourite(_ place: ItemPlace) -> Bool {
+            state.withLock { state in
+                let before = state.favourites.count
+                state.favourites.removeAll { $0.locationId == place.locationId && $0.path == place.path }
+                return state.favourites.count != before
+            }
+        }
+
+        func reorderFavourites(_ order: [Int64]) {
+            state.withLock { state in
+                let byID = Dictionary(uniqueKeysWithValues: state.favourites.map { ($0.id, $0) })
+                let named = order.compactMap { byID[$0] }
+                state.favourites = named + state.favourites.filter { !order.contains($0.id) }
+            }
+        }
+
+        func recents(folders: Bool?, limit: UInt32) -> [RecentPlace] {
+            state.withLock { state in
+                Array(state.recents.filter { folders == nil || $0.isFolder == folders }.prefix(Int(limit)))
+            }
+        }
+
+        func noteRecent(_ place: ItemPlace, isFolder: Bool) {
+            // Places in a vault are never recents (ARCHITECTURE §9.7).
+            state.withLock { state in
+                guard !state.vaults.contains(place.locationId) else { return }
+                let now = Self.tick(&state)
+                state.recents.removeAll { $0.locationId == place.locationId && $0.path == place.path }
+                state.recents.insert(
+                    RecentPlace(locationId: place.locationId, path: place.path, isFolder: isFolder, openedMs: now),
+                    at: 0)
+            }
+        }
+
+        func removeRecent(_ place: ItemPlace) -> Bool {
+            state.withLock { state in
+                let before = state.recents.count
+                state.recents.removeAll { $0.locationId == place.locationId && $0.path == place.path }
+                return state.recents.count != before
+            }
+        }
+
+        func clearRecents() {
+            state.withLock { $0.recents = [] }
+        }
+
+        // MARK: Changing things at once
+
+        func createFolder(_ place: ItemPlace) throws -> FileEntry {
+            try put(place, Node(kind: .folder, size: nil, modifiedMs: 0), replace: false)
+        }
+
+        func write(_ place: ItemPlace, content: Data, replace: Bool) throws -> FileEntry {
+            try put(
+                place, Node(kind: .file, size: UInt64(content.count), modifiedMs: 0, content: content), replace: replace
+            )
+        }
+
+        private func put(_ place: ItemPlace, _ new: Node, replace: Bool) throws -> FileEntry {
+            let entry = try state.withLock { state -> FileEntry in
+                try Self.checkLocked(place.locationId, in: state)
+                var node = new
+                if let old = state.files[place.locationId]?[place.path] {
+                    guard replace, old.kind == new.kind else { throw FerryError.previewExists(place.path) }
+                    node.version = old.version + 1
+                }
+                node.modifiedMs = Self.tick(&state)
+                state.files[place.locationId, default: [:]][place.path] = node
+                return Self.entry(place.path, node)
+            }
+            send(.folderChanged(locationId: place.locationId, path: FileNames.parent(of: place.path)))
+            return entry
+        }
+
+        func rename(locationId: Int64, from: String, to: String) throws -> FileEntry {
+            let entry = try state.withLock { state -> FileEntry in
+                try Self.checkLocked(locationId, in: state)
+                guard var files = state.files[locationId], let node = files[from] else {
+                    throw FerryError.previewNotFound(from)
+                }
+                // A change of case only is a rename, never a clash (SPEC §9.1).
+                if files[to] != nil, from.lowercased() != to.lowercased() { throw FerryError.previewExists(to) }
+                for (path, child) in files where path == from || path.hasPrefix(from + "/") {
+                    files[path] = nil
+                    files[to + path.dropFirst(from.count)] = child
+                }
+                state.files[locationId] = files
+                return Self.entry(to, node)
+            }
+            send(.folderChanged(locationId: locationId, path: FileNames.parent(of: from)))
+            return entry
+        }
+
+        func nextRegistration() -> UInt64 {
+            state.withLock { state in
+                state.nextRegistration += 1
+                return state.nextRegistration
+            }
+        }
+
+        // MARK: Helpers over the state
+
+        static func tick(_ state: inout State) -> Int64 {
+            state.clock += 1000
+            return state.clock
+        }
+
+        static func check(_ place: ItemPlace, in state: State) throws {
+            try checkLocked(place.locationId, in: state)
+            if let fault = state.faults[place] { throw fault }
+            let files = state.files[place.locationId]
+            if files == nil { throw FerryError.previewNotFound(place.path) }
+            if !place.path.isEmpty, files?[place.path]?.kind != .folder {
+                throw FerryError.previewNotFound(place.path)
+            }
+        }
+
+        static func checkLocked(_ location: Int64, in state: State) throws {
+            if state.locked.contains(location) {
+                throw FerryError.Locked(
+                    detail: ErrorDetail(code: "vault.locked", retryable: true, path: nil, message: nil))
+            }
+        }
+
+        static func children(of folder: ItemPlace, in state: State) -> [BrowseItem] {
+            let prefix = folder.path.isEmpty ? "" : folder.path + "/"
+            return (state.files[folder.locationId] ?? [:]).compactMap { path, node in
+                guard path.hasPrefix(prefix), !path.dropFirst(prefix.count).contains("/") else { return nil }
+                let favourite = state.favourites.contains { $0.locationId == folder.locationId && $0.path == path }
+                let row = item(folder.locationId, path, node, favourite: favourite)
+                return dressed(row, in: state)
+            }
+        }
+
+        /// A row with what it wears: a mark and what it stands for, damage,
+        /// where iCloud has it. Listings and search hits alike (SPEC §17.5).
+        static func dressed(_ row: BrowseItem, in state: State) -> BrowseItem {
+            let place = ItemPlace(locationId: row.locationId, path: row.path)
+            let stands = state.placeholders[place]
+            let damaged = state.damaged.contains(place)
+            let cloud = state.cloud[place]
+            if stands == nil, !damaged, cloud == nil { return row }
+            return BrowseItem(
+                locationId: row.locationId, path: row.path, name: row.name, kind: row.kind,
+                // No size is known for a file cut short.
+                size: damaged ? nil : row.size,
+                modifiedMs: row.modifiedMs, version: row.version, storeId: row.storeId, hidden: row.hidden,
+                readOnly: row.readOnly, extension: row.extension, mark: stands?.mark, source: stands?.source,
+                isFavourite: row.isFavourite, isFerryInternal: row.isFerryInternal, isDamaged: damaged,
+                cloud: cloud)
+        }
+
+        /// What a placeholder row wears and stands for.
+        struct Placeholder: Sendable {
+            let mark: ItemMark
+            let source: ItemPlace?
+        }
+
+        /// Makes a row a placeholder for something kept elsewhere, as the
+        /// core does for what Don't Sync This left out (SPEC §6.9).
+        func setPlaceholder(_ place: ItemPlace, mark: ItemMark = .notOnThisDevice, source: ItemPlace?) {
+            state.withLock { $0.placeholders[place] = Placeholder(mark: mark, source: source) }
+        }
+
+        // MARK: Damaged files, iCloud, pictures from the store
+
+        /// Makes a file one whose content is cut short, as a vault reports
+        /// it (SPEC §10.4): listed, never read.
+        func setDamaged(_ place: ItemPlace, _ damaged: Bool = true) {
+            state.withLock { state in
+                if damaged { state.damaged.insert(place) } else { state.damaged.remove(place) }
+            }
+        }
+
+        func isDamaged(_ place: ItemPlace) -> Bool {
+            state.withLock { $0.damaged.contains(place) }
+        }
+
+        static func damagedError(_ path: String) -> FerryError {
+            .Corrupt(detail: ErrorDetail(code: "store.corrupt.damaged", retryable: false, path: path, message: nil))
+        }
+
+        /// Says where a file's content is, as iCloud would (SPEC §8.2).
+        func setCloud(_ place: ItemPlace, _ cloud: CloudState?) {
+            state.withLock { $0.cloud[place] = cloud }
+            send(.folderChanged(locationId: place.locationId, path: FileNames.parent(of: place.path)))
+        }
+
+        func setStoreThumbnails(_ has: Bool, location: Int64) {
+            state.withLock { state in
+                if has { state.storeThumbnails.insert(location) } else { state.storeThumbnails.remove(location) }
+            }
+        }
+
+        func hasStoreThumbnails(_ location: Int64) -> Bool {
+            state.withLock { $0.storeThumbnails.contains(location) && !$0.vaults.contains(location) }
+        }
+
+        private static let notACloudFolder = FerryError.Unsupported(
+            detail: ErrorDetail(code: "cloud.not-a-cloud-folder", retryable: false, path: nil, message: nil))
+
+        func cloudStatus(_ place: ItemPlace) throws -> CloudItem? {
+            try state.withLock { state in
+                guard state.cloud.keys.contains(where: { $0.locationId == place.locationId }) else {
+                    throw Self.notACloudFolder
+                }
+                guard let node = state.files[place.locationId]?[place.path] else { return nil }
+                let cloud =
+                    state.cloud[place]
+                    ?? CloudState(content: .downloaded, uploaded: true, uploading: false, percent: nil, error: nil)
+                return CloudItem(
+                    name: FileNames.name(of: place.path), isFolder: node.kind == .folder, size: node.size,
+                    modifiedMs: node.modifiedMs, content: cloud.content, uploaded: cloud.uploaded,
+                    uploading: cloud.uploading, percent: cloud.percent, conflicts: [], error: cloud.error)
+            }
+        }
+
+        /// Download Now: the content is here at once.
+        func cloudDownload(_ place: ItemPlace) throws {
+            guard try cloudStatus(place) != nil else { throw FerryError.previewNotFound(place.path) }
+            let here = CloudState(content: .downloaded, uploaded: true, uploading: false, percent: nil, error: nil)
+            setCloud(place, here)
+        }
+
+        func cloudEvict(_ place: ItemPlace) throws {
+            guard let now = try cloudStatus(place) else { throw FerryError.previewNotFound(place.path) }
+            guard now.uploaded, !now.uploading else {
+                throw FerryError.Conflict(
+                    detail: ErrorDetail(code: "cloud.not-uploaded", retryable: true, path: place.path, message: nil))
+            }
+            setCloud(
+                place, CloudState(content: .notDownloaded, uploaded: true, uploading: false, percent: nil, error: nil))
+        }
+
+        static func item(_ location: Int64, _ path: String, _ node: Node, favourite: Bool = false) -> BrowseItem {
+            let name = FileNames.name(of: path)
+            return BrowseItem(
+                locationId: location, path: path, name: name, kind: node.kind, size: node.size,
+                modifiedMs: node.modifiedMs, version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."),
+                readOnly: false, extension: node.kind == .folder ? "" : FileNames.extension(of: name), mark: nil,
+                source: nil, isFavourite: favourite,
+                // As the core marks them in a folder a sync uses (SPEC §17.5).
+                isFerryInternal: name == ".ferry-id" || name == ".ferry-trash")
+        }
+
+        static func entry(_ path: String, _ node: Node) -> FileEntry {
+            let name = FileNames.name(of: path)
+            let kind: EntryKind = node.kind == .folder ? .folder : .file
+            return FileEntry(
+                name: name, path: path, kind: kind, size: node.size, modifiedMs: node.modifiedMs,
+                version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."), readOnly: false)
+        }
+
+        static func resolvedView(_ place: ItemPlace, in state: State) -> FolderViewResolved {
+            let own = state.views[place]
+            return FolderViewResolved(
+                view: own?.view ?? .list,
+                sort: BrowseSort(
+                    key: own?.sortKey ?? .name, descending: own?.sortDescending ?? false,
+                    foldersFirst: own?.foldersFirst ?? true),
+                iconSize: own?.iconSize ?? .medium,
+                showHidden: own?.showHidden ?? state.showHidden[place.locationId] ?? true)
+        }
+
+        static func sorted(_ items: [BrowseItem], by sort: BrowseSort) -> [BrowseItem] {
+            func byName(_ a: BrowseItem, _ b: BrowseItem) -> Bool {
+                a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+            func ascending(_ a: BrowseItem, _ b: BrowseItem) -> Bool {
+                switch sort.key {
+                case .name: return byName(a, b)
+                case .date:
+                    let x = a.modifiedMs ?? 0
+                    let y = b.modifiedMs ?? 0
+                    return x == y ? byName(a, b) : x < y
+                case .size:
+                    let x = a.size ?? 0
+                    let y = b.size ?? 0
+                    return x == y ? byName(a, b) : x < y
+                case .kind: return a.extension == b.extension ? byName(a, b) : a.extension < b.extension
+                }
+            }
+            return items.sorted { a, b in
+                if sort.foldersFirst, (a.kind == .folder) != (b.kind == .folder) { return a.kind == .folder }
+                return sort.descending ? ascending(b, a) : ascending(a, b)
+            }
+        }
+    }
+
+    extension FerryError {
+        static let previewUnreachable = FerryError.Unreachable(
+            detail: ErrorDetail(
+                code: "store.unreachable", retryable: true, path: nil, message: "connection timed out after 10 s"))
+
+        static func previewNotFound(_ path: String) -> FerryError {
+            .NotFound(detail: ErrorDetail(code: "store.not_found", retryable: false, path: path, message: nil))
+        }
+
+        static func previewExists(_ path: String) -> FerryError {
+            .Conflict(detail: ErrorDetail(code: "conflict.already_exists", retryable: false, path: path, message: nil))
+        }
+    }
+#endif
