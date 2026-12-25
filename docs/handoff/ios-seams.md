@@ -117,4 +117,16 @@ hung a run for its thirty-minute allowance; the helper now looks at the keyboard
 
 The skipped test is the one that pins a server's own certificate: it needs a self-signed https
 server on 127.0.0.1:18443, which `make stores-up` does not start (docs/handoff/ios-setup.md). As before.
-The final gate's counts are in the supervisor's report for this work.
+
+**The gate at the last code commit** (`make lint ios-lint ios-build ios-test`, iPhone 18 Pro):
+lint, ios-lint and ios-build passed. `ios-test`, first time: 324 passed, 2 failed, 1 skipped.
+Both failures were the vault flows, the last class of a 53-minute run: the app stopped answering
+after a text file inside a vault was tapped ("Timed out while evaluating UI query" waiting for
+`viewer.text`), and the next test could not terminate it. `ios-test` again on the same commit:
+**326 passed, 0 failed, 1 skipped**. The vault flows alone, `TIMES=3`, between the two: 6 of 6.
+
+That hang is **not explained**. No sample of the app was caught while it hung (the second run
+was sampled every 20 seconds and did not hang). It may be this Mac (V-26, the simulator and the
+external disk) or a real, rare deadlock on opening a vault file after a sync. Whoever sees
+`viewer.text` time out in `testAVaultIsASyncTarget` again should run `sample` on the app's
+process before anything else.
