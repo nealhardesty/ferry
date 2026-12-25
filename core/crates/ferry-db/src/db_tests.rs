@@ -31,6 +31,8 @@ const TABLES: &[&str] = &[
     "run",
     "run_item",
     "run_pair",
+    "scan_entry",
+    "scan_state",
     "server_log",
     "setting",
     "share",
@@ -332,7 +334,7 @@ fn a_failed_migration_changes_nothing_and_leaves_its_copy() {
 }
 
 #[test]
-fn only_the_newest_copies_are_kept() {
+fn only_the_newest_copies_are_kept_and_never_fewer_than_one_open_took() {
     let dir = TempDir::new("backups");
     let path = dir.path().join("ferry.db");
     drop(Db::open(&path).unwrap());
@@ -344,15 +346,28 @@ fn only_the_newest_copies_are_kept() {
             rebuilds_tables: false,
         })
         .collect();
-    let options = OpenOptions {
+    let options = || OpenOptions {
         backups_kept: 2,
         ..OpenOptions::default()
     };
-    drop(Db::open_migrating(&path, options, &with_later(&later)).unwrap());
-    let kept: Vec<bool> = (1..=4)
-        .map(|i| migrate::backup_path(&path, SCHEMA_VERSION + i).exists())
-        .collect();
-    assert_eq!(kept, [false, false, true, true]);
+    let kept = |path: &std::path::Path| -> Vec<bool> {
+        (1..=4)
+            .map(|i| migrate::backup_path(path, SCHEMA_VERSION + i).exists())
+            .collect()
+    };
+    // Two builds, two migrations each: the newest two copies stay.
+    drop(Db::open_migrating(&path, options(), &with_later(&later[..2])).unwrap());
+    assert_eq!(kept(&path), [true, true, false, false]);
+    drop(Db::open_migrating(&path, options(), &with_later(&later)).unwrap());
+    assert_eq!(kept(&path), [false, false, true, true]);
+
+    // One build that brings a file up by four migrations at once keeps all
+    // four: the first is the file as the last build left it, and dropping
+    // it would leave only states that no build ever ran with.
+    let path = dir.path().join("at-once.db");
+    drop(Db::open(&path).unwrap());
+    drop(Db::open_migrating(&path, options(), &with_later(&later)).unwrap());
+    assert_eq!(kept(&path), [true, true, true, true]);
 }
 
 #[test]
@@ -771,7 +786,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
         report.backups,
         [
             migrate::backup_path(&path, 2),
-            migrate::backup_path(&path, 3)
+            migrate::backup_path(&path, 3),
+            migrate::backup_path(&path, 4)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());

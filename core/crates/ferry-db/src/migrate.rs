@@ -49,6 +49,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0003_notices.sql"),
         rebuilds_tables: false,
     },
+    Migration {
+        version: 4,
+        name: "scan_cache",
+        sql: include_str!("migrations/0004_scan_cache.sql"),
+        rebuilds_tables: false,
+    },
 ];
 
 /// The schema number this build creates and understands.
@@ -133,7 +139,7 @@ pub(crate) fn run(
     if let Some(path) = db_path
         && !report.backups.is_empty()
     {
-        drop_old_backups(path, newest, backups_kept);
+        drop_old_backups(path, newest, backups_kept, before);
     }
     Ok(report)
 }
@@ -188,11 +194,14 @@ fn copy_aside(conn: &Connection, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Keeps the newest `keep` copies. Failing to remove an old one is not an
-/// error: it costs disk space, not correctness.
-fn drop_old_backups(db: &Path, newest: u32, keep: usize) {
+/// Keeps the newest `keep` copies, and every copy this open took: when a
+/// file is brought up by several migrations at once, the copy from before
+/// the first of them is the file as its last build left it, and is the
+/// one worth most. Failing to remove an old one is not an error: it costs
+/// disk space, not correctness.
+fn drop_old_backups(db: &Path, newest: u32, keep: usize, before: u32) {
     let keep = u32::try_from(keep).unwrap_or(u32::MAX);
-    for version in 2..=newest.saturating_sub(keep) {
+    for version in 2..=newest.saturating_sub(keep).min(before) {
         let _ = std::fs::remove_file(backup_path(db, version));
     }
 }

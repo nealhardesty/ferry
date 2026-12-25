@@ -136,6 +136,7 @@ mod notices;
 mod repos;
 mod retention;
 mod runs;
+mod scan;
 mod settings;
 mod shares;
 mod snapshot;
@@ -171,6 +172,7 @@ pub use runs::{
     INTERRUPTED, ItemAction, ItemFilter, ItemOutcome, ItemState, NewRunItem, Run, RunCounts,
     RunItem, RunPair, RunProgress, RunResult, RunTrigger,
 };
+pub use scan::{ScanRow, ScanState};
 pub use settings::{Setting, keys};
 pub use shares::{
     NewServerLogEntry, SERVER_LOG_CAP, ServerLogEntry, Share, ShareAccess, ShareKind, ShareSpec,
