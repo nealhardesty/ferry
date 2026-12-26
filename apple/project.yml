@@ -52,7 +52,11 @@ targets:
     platform: iOS
     sources:
       - path: Ferry
+      # The share inbox's format, compiled into the app and the extension.
+      - path: Shared
     dependencies:
+      # Embedded in the app's PlugIns folder.
+      - target: FerryShare
       - package: FerryCore
       - package: Runestone
       # One product for each language the editor colours
@@ -130,15 +134,35 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Ferry
 
-  # Phase 3 adds FerryShare (com.roadwaffle.ferry.share) and FerryWidgets
-  # (com.roadwaffle.ferry.widgets) here, as app-extension targets embedded in
-  # Ferry. Neither links FerryCore (SPEC §19.1).
+  # Save to Ferry (SPEC §19.1, §21.6): the share extension. It does not link
+  # FerryCore: an extension has a small memory allowance, and it only copies
+  # what it is given into the inbox in the app group container.
+  FerryShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FerryShare
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.roadwaffle.ferry.share
+        PRODUCT_NAME: FerryShare
+        INFOPLIST_FILE: FerryShare/Info.plist
+        CODE_SIGN_ENTITLEMENTS: FerryShare/FerryShare.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        # Only what an extension may call.
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+
+  # Phase 3 also adds FerryWidgets (com.roadwaffle.ferry.widgets) here, as an
+  # app-extension target embedded in Ferry. It does not link FerryCore either.
 
 schemes:
   Ferry:
     build:
       targets:
         Ferry: all
+        FerryShare: all
         FerryTests: [test]
         FerryUITests: [test]
     run:

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The share extension's one capability (SPEC §19.2): the app group, whose
+  container holds the inbox. No Keychain group and no iCloud: the extension
+  needs no secret and reaches no store.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.roadwaffle.ferry</string>
+	</array>
+</dict>
+</plist>

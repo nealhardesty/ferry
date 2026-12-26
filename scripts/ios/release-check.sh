@@ -167,6 +167,7 @@ leftovers=0
 for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerrySheet \
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
+    FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
     PreviewWorld PreviewSetup PreviewSyncs 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
         bad "the release binary holds '$word', which belongs to debug builds only"
@@ -175,6 +176,59 @@ for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed 
 done
 [ "$leftovers" = 0 ] && good "no test launch arguments, stand-in core or sample files in the binary"
 if grep -q 'XCTest' "$work/undefined"; then bad "the binary links XCTest"; fi
+
+# ---- The share extension (SPEC §19.1, §21.6) -------------------------------------
+appex="$app/PlugIns/FerryShare.appex"
+if [ -d "$appex" ] && [ -f "$appex/FerryShare" ]; then
+    xplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$appex/Info.plist" 2>/dev/null || true; }
+    good "share extension is embedded (PlugIns/FerryShare.appex)"
+    [ "$(xplist CFBundleIdentifier)" = "$FERRY_BUNDLE_ID.share" ] ||
+        bad "the share extension's bundle identifier is '$(xplist CFBundleIdentifier)', not $FERRY_BUNDLE_ID.share"
+    # App Store Connect refuses an extension whose version or build is not its app's.
+    if [ "$(xplist CFBundleShortVersionString)" = "$(plist CFBundleShortVersionString)" ] &&
+        [ "$(xplist CFBundleVersion)" = "$(plist CFBundleVersion)" ]; then
+        good "the extension has the app's version and build"
+    else
+        bad "the extension is $(xplist CFBundleShortVersionString) ($(xplist CFBundleVersion)); the app is $(plist CFBundleShortVersionString) ($(plist CFBundleVersion))"
+    fi
+    [ "$(xplist NSExtension:NSExtensionPointIdentifier)" = "com.apple.share-services" ] ||
+        bad "the extension is not a share extension"
+    rule="$(xplist NSExtension:NSExtensionAttributes:NSExtensionActivationRule)"
+    if grep -q 'TRUEPREDICATE' <<<"$rule" || [ -z "$rule" ]; then
+        bad "the share extension's activation rule is missing or TRUEPREDICATE: App Store review refuses it"
+    else
+        good "the share extension says what it accepts"
+    fi
+    [ "$(xplist ITSAppUsesNonExemptEncryption)" = "false" ] ||
+        bad "the share extension lacks ITSAppUsesNonExemptEncryption NO"
+    [ -f "$appex/PrivacyInfo.xcprivacy" ] || bad "the share extension has no privacy manifest (SPEC §19.2: one in each target)"
+    # The extension never links the core (ARCHITECTURE §10): it has a small
+    # memory allowance, and two programs must not open one database.
+    nm -u "$appex/FerryShare" >"$work/appex-undefined" 2>/dev/null || true
+    strings -a "$appex/FerryShare" >"$work/appex-words"
+    if grep -q 'uniffi_ferry\|ferry_ffi' "$work/appex-undefined" "$work/appex-words"; then
+        bad "the share extension links the core"
+    else
+        good "the share extension does not link the core ($(($(wc -c <"$appex/FerryShare") / 1024)) KB)"
+    fi
+    /usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes" "$appex/PrivacyInfo.xcprivacy" >"$work/appex-declared" 2>/dev/null || true
+    xneeds() {
+        if grep -Eq "$2" "$work/appex-undefined" && ! grep -q "NSPrivacyAccessedAPICategory$1" "$work/appex-declared"; then
+            bad "the share extension uses a $1 API and its privacy manifest does not declare it"
+        fi
+    }
+    xneeds FileTimestamp '_(stat|lstat|fstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist)$'
+    xneeds DiskSpace '_(statfs|statvfs|fstatfs|fstatvfs)$'
+    xneeds UserDefaults 'NSUserDefaults'
+    xneeds SystemBootTime '_mach_absolute_time$'
+    # The app group is in both targets' entitlements, in the source: an
+    # unsigned build carries none to look at.
+    for f in "$APPLE/Ferry/Resources/Ferry.entitlements" "$APPLE/FerryShare/FerryShare.entitlements"; do
+        grep -q "group.$FERRY_BUNDLE_ID" "$f" || bad "${f#"$ROOT"/} does not name the app group"
+    done
+else
+    bad "the share extension is not in the bundle (PlugIns/FerryShare.appex)"
+fi
 
 echo "    Executable:    $(($(wc -c <"$binary") / 1024)) KB"
 [ "$failed" = 0 ] || die "this build is not fit to release. See above."

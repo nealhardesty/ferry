@@ -9,6 +9,7 @@ import Foundation
 /// The order here is the order of the list.
 enum HandbookTopic: String, CaseIterable, Identifiable, Sendable {
     case connections
+    case browse
     case sync
     case marks
     case leavingOut = "leaving-out"
@@ -28,6 +29,7 @@ enum HandbookTopic: String, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .connections: "externaldrive.connected.to.line.below"
+        case .browse: "folder"
         case .sync: "arrow.triangle.2.circlepath"
         case .marks: "checkmark.seal"
         case .leavingOut: "line.3.horizontal.decrease.circle"

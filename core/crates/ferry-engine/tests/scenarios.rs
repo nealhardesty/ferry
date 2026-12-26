@@ -119,6 +119,11 @@ struct Shape {
     targets: Vec<Abilities>,
     filter: bool,
     rounds: usize,
+    /// Every third seed: the locations are remote ones, so a side whose
+    /// store has a change feed is scanned from it (SPEC §6.23), and every
+    /// promise is checked with that in play. Decided from the seed alone,
+    /// so the other seeds play exactly as they did before this existed.
+    remote: bool,
 }
 
 fn abilities(rng: &mut Rng) -> Abilities {
@@ -180,6 +185,7 @@ impl Shape {
             targets,
             filter: rng.chance(50),
             rounds: 3 + rng.below(4),
+            remote: seed.is_multiple_of(3),
         }
     }
 }
@@ -316,6 +322,7 @@ macro_rules! fail {
 impl Driver {
     fn new(shape: &Shape) -> Self {
         let mut setup = Setup::new(shape.mode).rule(shape.rule).hub(shape.hub);
+        setup.remote = shape.remote;
         setup.targets.clone_from(&shape.targets);
         if shape.filter {
             setup = setup.filter(FILTER);

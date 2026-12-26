@@ -884,6 +884,9 @@ impl Tree {
         match Self::dir_mut(&mut self.root, &keys).and_then(|dir| dir.children.get_mut(&key)) {
             Some(node) => {
                 change(node);
+                // An edit from outside is a change like any other: a
+                // store with a feed reports it.
+                self.note(FeedItem::Upserted(path.clone()));
                 true
             }
             None => false,

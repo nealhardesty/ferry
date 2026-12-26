@@ -153,6 +153,10 @@ pub enum Reason {
     ///
     /// [`Entry::damaged`]: crate::Entry::damaged
     Damaged,
+    /// `Unreachable`: the host is reached only over Tailscale, and the
+    /// device reports that Tailscale is not connected (SPEC §8.8). Said
+    /// at once, without trying: the answer would be a timeout.
+    TailscaleOff,
 }
 
 impl Reason {
@@ -176,6 +180,7 @@ impl Reason {
             Self::NotRestartable => "not_restartable",
             Self::Injected => "injected",
             Self::UntrustedCertificate => "untrusted_certificate",
+            Self::TailscaleOff => "tailscale_off",
         }
     }
 }
@@ -656,6 +661,7 @@ mod tests {
             Reason::Injected,
             Reason::UntrustedCertificate,
             Reason::Damaged,
+            Reason::TailscaleOff,
             Reason::Name(NameViolation::ForbiddenCharacter),
             Reason::Name(NameViolation::ControlCharacter),
             Reason::Name(NameViolation::TrailingDot),

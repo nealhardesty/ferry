@@ -1289,7 +1289,7 @@ async fn the_change_feed_pages_pairs_renames_and_resets() {
         "a rename is a removal and an arrival of one identity"
     );
     assert!(
-        all.iter().any(|c| c.path() == &p("outside")),
+        all.iter().any(|c| c.path() == Some(&p("outside"))),
         "edits from outside are in the feed"
     );
     assert!(

@@ -753,6 +753,10 @@
         func finished() { state.withLock { $0.finished = true } }
 
         func cancel() { state.withLock { $0.cancelled = true } }
+        /// The core's way to stop a run whose time is up (unattended
+        /// sync). The app does not call it yet; the stand-in stops as it
+        /// does for a cancel.
+        func expire() { cancel() }
         func id() -> UInt64 { UInt64(run) }
         func runId() -> Int64? { run }
         func syncId() -> Int64 { sync }

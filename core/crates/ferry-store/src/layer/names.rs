@@ -9,7 +9,10 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Reason, Result};
 use crate::path::RelPath;
-use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions};
+use crate::store::{
+    ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
+};
 
 /// Refuses to create a name the store cannot hold.
 ///
@@ -105,5 +108,12 @@ impl Store for Names {
     }
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         self.inner.thumbnail(path, pixels).await
+    }
+
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        if matches!(what, Direct::Upload { .. }) {
+            self.check(path)?;
+        }
+        self.inner.direct_request(path, what).await
     }
 }

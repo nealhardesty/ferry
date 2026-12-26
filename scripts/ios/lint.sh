@@ -17,7 +17,7 @@ set -euo pipefail
 
 mode="${1:-check}"
 cd "$ROOT"
-sources="apple/Ferry apple/FerryTests apple/FerryUITests"
+sources="apple/Ferry apple/FerryShare apple/Shared apple/FerryTests apple/FerryUITests"
 
 swift_format() {
     if have xcrun && xcrun --find swift-format >/dev/null 2>&1; then
@@ -66,7 +66,8 @@ LIST
 
 say "Checking property lists and the string catalogue"
 for f in apple/Ferry/Resources/Info.plist apple/Ferry/Resources/Ferry.entitlements \
-    apple/Ferry/Resources/PrivacyInfo.xcprivacy apple/Config/ExportOptions.plist; do
+    apple/Ferry/Resources/PrivacyInfo.xcprivacy apple/Config/ExportOptions.plist \
+    apple/FerryShare/Info.plist apple/FerryShare/FerryShare.entitlements apple/FerryShare/PrivacyInfo.xcprivacy; do
     if ! python3 -c 'import plistlib, sys; plistlib.load(open(sys.argv[1], "rb"))' "$f"; then
         echo "$f does not parse" >&2
         failed=1

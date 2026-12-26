@@ -72,8 +72,8 @@ use crate::error::{Error, ErrorKind, Reason, Result};
 use crate::path::RelPath;
 use crate::probe;
 use crate::store::{
-    ChangeCursor, ChangePage, Precondition, ProbeCheck, ProbeOutcome, ProbeReport, Store, StoreExt,
-    Usage, WriteOptions,
+    ChangeCursor, ChangePage, Direct, DirectRequest, Precondition, ProbeCheck, ProbeOutcome,
+    ProbeReport, Store, StoreExt, Usage, WriteOptions,
 };
 
 pub use config::{Addressing, S3Config};
@@ -88,6 +88,12 @@ pub const MAX_SINGLE_PUT_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 /// The longest a pre-signed address can live: a week, the limit of the
 /// signature format.
 pub const MAX_PRESIGN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// How long the address of a system transfer stays good
+/// ([`Store::direct_request`], ARCHITECTURE §9.4): twelve hours. Long
+/// enough for the system to get round to a transfer overnight, short
+/// enough that an address that leaked is soon worth nothing.
+pub const DIRECT_REQUEST_LIFE: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// How long the store remembers that a key is not an object, so that a run
 /// writing many files into one folder asks about that folder once.
@@ -682,6 +688,22 @@ impl S3Store {
         size: Option<u64>,
         source_modified: Option<Timestamp>,
     ) -> Result<Presigned> {
+        self.presign_put_with(path, expires, size, source_modified, false)
+            .await
+    }
+
+    /// [`presign_put`](Self::presign_put), and with `only_if_absent` the
+    /// request carries `If-None-Match: *`: a service that honours
+    /// conditional writes then refuses it (412) when the path already
+    /// holds an object, and replaces nothing.
+    async fn presign_put_with(
+        &self,
+        path: &RelPath,
+        expires: Duration,
+        size: Option<u64>,
+        source_modified: Option<Timestamp>,
+        only_if_absent: bool,
+    ) -> Result<Presigned> {
         self.presignable(path, expires)?;
         if size.is_some_and(|size| size > MAX_SINGLE_PUT_BYTES) {
             return Err(Error::unsupported(
@@ -689,7 +711,10 @@ impl S3Store {
             )
             .with_path(path));
         }
-        let mut opts = options::WriteOptions::default();
+        let mut opts = options::WriteOptions {
+            if_not_exists: only_if_absent,
+            ..options::WriteOptions::default()
+        };
         if let Some(time) = source_modified {
             opts.user_metadata = Some(HashMap::from([(
                 mtime::MTIME_KEY.to_owned(),
@@ -1247,6 +1272,37 @@ impl Store for S3Store {
 
     async fn usage(&self) -> Result<Usage> {
         Err(Error::missing_ability("report usage"))
+    }
+
+    /// A pre-signed address (ARCHITECTURE §9.4), good for
+    /// [`DIRECT_REQUEST_LIFE`]. An upload carries `If-None-Match: *` where
+    /// the service honours conditional writes, so that it cannot replace
+    /// a file that appeared at the path after it was planned.
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        let signed = match what {
+            Direct::Download => self.presign_get(path, DIRECT_REQUEST_LIFE).await?,
+            Direct::Upload { size, modified } => {
+                self.presign_put_with(
+                    path,
+                    DIRECT_REQUEST_LIFE,
+                    Some(size),
+                    modified,
+                    self.abilities.has(Ability::WriteIfAbsent),
+                )
+                .await?
+            }
+            #[allow(
+                unreachable_patterns,
+                reason = "the enum is non-exhaustive for callers"
+            )]
+            _ => return Err(Error::missing_ability("hand this transfer to the system")),
+        };
+        Ok(DirectRequest::new(
+            signed.method,
+            signed.url,
+            signed.headers,
+            DIRECT_REQUEST_LIFE,
+        ))
     }
 
     /// The generic probe, run with conditional writes switched on so that

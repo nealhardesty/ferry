@@ -101,7 +101,8 @@ final class SyncsFlowTests: FlowTestCase {
 
     func testAStoppedRunIsReviewedAndApproved() throws {
         let app = preview(["-FerrySyncs", "list"])
-        tap(app, "syncs.review.Documents", "Review on the stopped sync")
+        // Below the lines for conflicts and issues: brought into view first.
+        scrollAndTap(app, "syncs.review.Documents", "Review on the stopped sync")
         let stop = wait(app, "plan.guard.too_many_deletes", "the guard, in words")
         XCTAssertTrue(stop.label.contains("38"), "the guard does not say how many: \(stop.label)")
         XCTAssertTrue(stop.label.contains("NAS"), "the guard does not name the side: \(stop.label)")
@@ -121,7 +122,9 @@ final class SyncsFlowTests: FlowTestCase {
         // Keep the one in the target: the first enabled choice for a stray file in a mirror.
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: FlowTestCase.patience))
-        keep.tap()
+        // The card is taller by a line now (Compare the Two Versions), and
+        // this choice can sit at the edge of the tab bar: brought clear of it.
+        reach(app, keep, "Keep the One in the target").tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: FlowTestCase.patience), "the conflict is still open")
         scrollTo(app, "conflicts.settled", "the settled list")
     }

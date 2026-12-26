@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use ferry_db::{ConflictId, ExclusionId, PageRequest, PairId, RunId, SyncId};
 use ferry_engine::plan::{Action, Guard, Plan, PlanItem};
-use ferry_engine::trigger::{Environment, Happening, Network};
+use ferry_engine::trigger::{Environment, Network};
 use ferry_engine::{Approval, PairPreview, Presence, RunOptions, RunReport};
 use ferry_store::{CancelToken, RelPath};
 use serde::{Deserialize, Serialize};
@@ -510,6 +510,8 @@ pub struct SyncRun {
     trigger: RunTrigger,
     /// The run's row. Zero until the engine has made it.
     run_id: Arc<AtomicI64>,
+    /// Set when it is the system's deadline that stops the run.
+    out_of_time: Arc<std::sync::atomic::AtomicBool>,
 }
 
 #[uniffi::export]
@@ -548,6 +550,17 @@ impl SyncRun {
     /// Asks the run to stop. It stops at its next check: between files,
     /// and between chunks inside a transfer.
     pub fn cancel(&self) {
+        self.job.cancel();
+    }
+
+    /// The system is taking the time away (SPEC §15.1): what the
+    /// expiration handler of a background or continued-processing task
+    /// calls. The run stops as for `cancel`, and ends *waiting* with the
+    /// detail `out_of_time`, not as cancelled: nothing is wrong, what it
+    /// finished is kept, and its sync is still owed the rest.
+    pub fn expire(&self) {
+        self.out_of_time
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         self.job.cancel();
     }
 
@@ -1282,12 +1295,12 @@ pub(crate) fn environment(device: &DeviceEnvironment) -> Environment {
         network,
         charging: known.then_some(device.on_power),
         low_power: known.then_some(device.low_power_mode),
-        tailscale: known.then_some(!device.tailscale_addresses.is_empty()),
+        tailscale: known.then_some(crate::backends::tailscale_up(&device.tailscale_addresses)),
     }
 }
 
 impl Shared {
-    fn run_options(&self, trigger: RunTrigger, approval: Approval) -> RunOptions {
+    pub(crate) fn run_options(&self, trigger: RunTrigger, approval: Approval) -> RunOptions {
         let device = self
             .environment
             .lock()
@@ -1298,7 +1311,7 @@ impl Shared {
             .with_approval(approval)
     }
 
-    fn spawn_run(
+    pub(crate) fn spawn_run(
         self: &Arc<Self>,
         sync_id: i64,
         options: RunOptions,
@@ -1314,6 +1327,7 @@ impl Shared {
             );
         }
         let trigger = RunTrigger::from(options.trigger);
+        let out_of_time = Arc::clone(&options.out_of_time);
         let run_id = Arc::new(AtomicI64::new(0));
         let core = Arc::clone(self);
         let seen = Arc::clone(&run_id);
@@ -1324,6 +1338,10 @@ impl Shared {
             let _ = is_listed.await;
             // Taken out of the list however this ends, a panic included.
             let _unlist = Unlist(Arc::clone(&core), job.id());
+            // ARCHITECTURE §9.4: a run and the system never write the
+            // same sync's files at once. What the system holds is taken
+            // back first, and the run does not start until it is.
+            core.withdraw_transfers(SyncId(sync_id)).await?;
             let cancel = CancelToken::new();
             let mut events = engine.subscribe();
             let run = engine.run(SyncId(sync_id), options.with_cancel(cancel.clone()));
@@ -1359,6 +1377,15 @@ impl Shared {
             // Whatever the events said, this is the run it was.
             seen.store(outcome.run.id, Ordering::Relaxed);
             remember_outcome(&core, sync_id, &outcome);
+            core.run_ended(
+                sync_id,
+                outcome.run.started_ms,
+                matches!(
+                    outcome.run.result,
+                    Some(RunResult::Done | RunResult::DoneWithIssues)
+                ),
+            );
+            core.after_run(sync_id, trigger, &outcome);
             Ok(outcome)
         })?;
         let run = Arc::new(SyncRun {
@@ -1366,6 +1393,7 @@ impl Shared {
             sync_id,
             trigger,
             run_id,
+            out_of_time,
         });
         self.syncs
             .running
@@ -1886,7 +1914,8 @@ impl Core {
     pub fn run_due(&self, app_opened: bool) -> Result<Vec<Arc<SyncRun>>, FerryError> {
         let mut runs = Vec::new();
         for due in self.shared.due(app_opened)? {
-            if self.shared.is_running(due.sync_id) {
+            // Its files are in the system's hands (ARCHITECTURE §9.4).
+            if self.shared.handed_over_until(SyncId(due.sync_id)).is_some() {
                 continue;
             }
             let options = self.shared.run_options(due.trigger, Approval::Ask);
@@ -2365,28 +2394,17 @@ impl Core {
 }
 
 impl Shared {
+    /// What should start now: [`Core::run_due_until`]'s own choice, so
+    /// that a sync a condition holds back, one that waits for approval
+    /// and one already running are left alone here too.
     fn due(self: &Arc<Self>, app_opened: bool) -> Result<Vec<DueSync>, FerryError> {
-        let happening = if app_opened {
-            Happening::AppOpened
-        } else {
-            Happening::Tick
-        };
-        let offset = self
-            .syncs
-            .utc_offset
-            .load(std::sync::atomic::Ordering::Relaxed);
-        Ok(self
-            .engine()?
-            .due(happening, offset)?
-            .into_iter()
-            .map(|(sync, trigger)| DueSync {
-                sync_id: sync.0,
-                trigger: trigger.into(),
-            })
-            .collect())
+        self.due_now(app_opened)
     }
 
-    fn conflict_record(&self, conflict: ferry_db::Conflict) -> Result<ConflictRecord, FerryError> {
+    pub(crate) fn conflict_record(
+        &self,
+        conflict: ferry_db::Conflict,
+    ) -> Result<ConflictRecord, FerryError> {
         let pair = self.db.pair(conflict.pair_id)?;
         let sync = self.db.sync(conflict.sync_id)?;
         let version = |state: &ferry_db::SideState| ConflictVersion {

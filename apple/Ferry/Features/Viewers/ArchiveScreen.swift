@@ -65,6 +65,7 @@ struct ArchiveScreen: View {
             // In an iPad pane there is no navigation bar (see `PaneChrome`).
             if paneChrome.inline {
                 HStack(spacing: 16) {
+                    SidebarButton()
                     Button {
                         if !pane.path.isEmpty { pane.path.removeLast() }
                     } label: {

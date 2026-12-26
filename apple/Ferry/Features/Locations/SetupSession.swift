@@ -83,7 +83,8 @@ final class SetupSession {
         self.services = services
         let settings = SettingsStore(core: core)
         self.settings = settings
-        self.appLock = AppLockModel(core: core, settings: settings, authenticator: services.authenticator)
+        self.appLock = AppLockModel(
+            core: core, settings: settings, authenticator: services.authenticator, verifier: services.pin)
     }
 
     // MARK: Lists
@@ -124,12 +125,14 @@ final class SetupSession {
         guard !started else { return }
         started = true
         follow()
-        await refresh()
+        // The lock first: until it is decided the app's content is covered
+        // (`SetupChrome`), so nothing else is waited for before it.
         await settings.load()
+        await appLock.start()
+        await refresh()
         await reopenFolders()
         await reopenICloud()
         await loadVaultStorage()
-        await appLock.start()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
             showsWelcome = true
         }

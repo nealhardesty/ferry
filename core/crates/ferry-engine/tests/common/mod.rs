@@ -229,6 +229,9 @@ pub struct Setup {
     pub use_trash: bool,
     pub guard_percent: u8,
     pub filter: String,
+    /// Every location is a folder on a connection, not on this device:
+    /// the kind whose change feed the engine uses (SPEC §6.23).
+    pub remote: bool,
 }
 
 fn engine_config(clock: &Arc<TestClock>) -> EngineConfig {
@@ -249,7 +252,13 @@ impl Setup {
             use_trash: true,
             guard_percent: 25,
             filter: String::new(),
+            remote: false,
         }
+    }
+
+    pub fn remote(mut self) -> Self {
+        self.remote = true;
+        self
     }
 
     pub fn rule(mut self, rule: ConflictRule) -> Self {
@@ -322,8 +331,24 @@ impl World {
             hub.now().as_millis().max(T0) + 60_000,
         )));
         let stores = Arc::new(SimStores::default());
+        let spec_of = |name: String, root: String| -> LocationSpec {
+            if setup.remote {
+                let connection = db
+                    .create_connection(
+                        &ferry_db::ConnectionSpec::new(
+                            ferry_db::ConnectionKind::GoogleDrive,
+                            name.clone(),
+                        ),
+                        1,
+                    )
+                    .unwrap();
+                LocationSpec::remote(name, connection.id, root)
+            } else {
+                LocationSpec::device(name, root)
+            }
+        };
         let hub_location = db
-            .create_location(&LocationSpec::device("Hub", "/hub"), 1)
+            .create_location(&spec_of("Hub".to_owned(), "/hub".to_owned()), 1)
             .unwrap();
         let gate = Arc::new(Gate::default());
         let gated = |inner: &SimStore| -> Arc<dyn Store> {
@@ -338,10 +363,7 @@ impl World {
         for (i, abilities) in setup.targets.iter().enumerate() {
             let store = SimStore::with_abilities(*abilities);
             let location = db
-                .create_location(
-                    &LocationSpec::device(format!("Target{i}"), format!("/target{i}")),
-                    1,
-                )
+                .create_location(&spec_of(format!("Target{i}"), format!("/target{i}")), 1)
                 .unwrap();
             stores.add(location.id, gated(&store));
             targets.push(store);

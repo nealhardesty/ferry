@@ -143,6 +143,14 @@ id_type!(
     TrashId
 );
 id_type!(
+    /// A row of `notice`.
+    NoticeId
+);
+id_type!(
+    /// A file handed to the system to transfer.
+    SystemTransferId
+);
+id_type!(
     /// An exclusion.
     ExclusionId
 );

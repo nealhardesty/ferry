@@ -214,6 +214,15 @@ impl Shared {
                 }
                 return Ok(vault);
             }
+            // SPEC §8.8: a host reached only over Tailscale, with
+            // Tailscale off, is not tried. The answer would be a timeout
+            // a minute long; this one names the cause.
+            if self.tailscale_off_for(&location) == Some(backends::Tailnet::Only) {
+                return Err(ferry_store::Error::unreachable("Tailscale is off")
+                    .with_reason(ferry_store::Reason::TailscaleOff)
+                    .with_retryable(false)
+                    .into());
+            }
             if let Some(store) = locked(&self.registry.stores).get(&location_id) {
                 return Ok(Arc::clone(store));
             }
@@ -223,6 +232,34 @@ impl Shared {
             let mut stores = locked(&self.registry.stores);
             Ok(Arc::clone(stores.entry(location_id).or_insert(store)))
         })
+    }
+
+    /// How much of a location's connection is out of reach because
+    /// Tailscale is off (SPEC §8.8): `None` when Tailscale is up, when
+    /// the app has not reported the device's state, or when the
+    /// connection has no tailnet address.
+    pub(crate) fn tailscale_off_for(&self, location: &Location) -> Option<backends::Tailnet> {
+        if location.kind != LocationKind::Remote {
+            return None;
+        }
+        {
+            let device = self
+                .environment
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Nothing reported yet: nothing is known, so nothing is
+            // refused (the command line never reports).
+            if device.network == crate::core::NetworkKind::Unknown
+                || backends::tailscale_up(&device.tailscale_addresses)
+            {
+                return None;
+            }
+        }
+        let connection = self.db.connection(location.connection_id?).ok()?;
+        match backends::tailnet_of(&connection) {
+            backends::Tailnet::No => None,
+            some => Some(some),
+        }
     }
 
     /// Builds the store of a location that is not the inside of a vault.

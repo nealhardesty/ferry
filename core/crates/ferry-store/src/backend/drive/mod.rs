@@ -73,8 +73,8 @@ use crate::entry::{Entry, StoreId, Timestamp};
 use crate::error::{Error, ErrorKind, Reason, Result};
 use crate::path::RelPath;
 use crate::store::{
-    Change, ChangeCursor, ChangePage, Precondition, ProbeReport, Store, Thumbnail, Usage,
-    WriteOptions,
+    Change, ChangeCursor, ChangePage, Direct, DirectRequest, Precondition, ProbeReport, Store,
+    Thumbnail, Usage, WriteOptions,
 };
 
 pub use self::api::DriveKind;
@@ -1258,6 +1258,7 @@ impl Store for DriveStore {
         let mut touched: Vec<(RelPath, String)> = Vec::new();
         let mut seen: HashSet<RelPath> = HashSet::new();
         let mut outside: HashSet<String> = HashSet::new();
+        let mut gone: Vec<String> = Vec::new();
         for change in page.changes {
             if change
                 .change_type
@@ -1280,7 +1281,7 @@ impl Store for DriveStore {
                 // known only if this store saw it; see the handoff notes.
                 _ => None,
             };
-            if let Some(was) = was {
+            if let Some(was) = was.clone() {
                 if now.as_ref() != Some(&was) {
                     self.tree().forget(&was);
                 }
@@ -1288,13 +1289,24 @@ impl Store for DriveStore {
                     touched.push((was, id.clone()));
                 }
             }
-            if let Some(now) = now
-                && seen.insert(now.clone())
-            {
-                touched.push((now, id));
+            match now {
+                Some(now) => {
+                    if seen.insert(now.clone()) {
+                        touched.push((now, id));
+                    }
+                }
+                // Gone, and this store never saw where it was (it has
+                // not listed that folder since it was opened). Whoever
+                // keeps a listing knows the path by the ID; without this
+                // the deletion would be missed (SPEC §6.23).
+                None if was.is_none() => gone.push(id),
+                None => {}
             }
         }
-        let mut changes = Vec::with_capacity(touched.len());
+        let mut changes = Vec::with_capacity(touched.len() + gone.len());
+        changes.extend(gone.into_iter().map(|id| Change::Gone {
+            store_id: StoreId::new(&id),
+        }));
         for (path, id) in touched {
             changes.push(match self.find(&path).await? {
                 Found::Item(item) => Change::Upserted(item.to_entry(path)),
@@ -1324,6 +1336,61 @@ impl Store for DriveStore {
     /// for when wanted, fetched once and bounded. Google documents have
     /// one too, which is the only picture of them there is. A folder and a
     /// shortcut have none.
+    /// ARCHITECTURE §9.4. An upload is a resumable session: its address
+    /// is the permission, needs no token and is good for a week; the
+    /// file it makes is a new one, so it replaces nothing. A download
+    /// carries an access token, which Google lets live about an hour: a
+    /// transfer the system delays longer fails and is handed over again.
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        match what {
+            Direct::Upload { size, modified } => {
+                let session = self.open_upload(path, size, modified).await?;
+                // The whole file in one request. The length is the
+                // uploader's to state; the range says this is all of it.
+                let range = match size.checked_sub(1) {
+                    Some(last) => format!("bytes 0-{last}/{size}"),
+                    None => "bytes */0".to_owned(),
+                };
+                Ok(DirectRequest::new(
+                    "PUT",
+                    session.address(),
+                    vec![("Content-Range".to_owned(), range)],
+                    Duration::from_secs(7 * 24 * 60 * 60),
+                ))
+            }
+            Direct::Download => {
+                let item = self.require(path).await.map_err(|e| e.or_path(path))?;
+                if !matches!(item.kind(), DriveKind::File) {
+                    return Err(
+                        Error::missing_ability("hand over anything but a plain file")
+                            .with_path(path),
+                    );
+                }
+                let url = self
+                    .inner
+                    .connection
+                    .api_url(&format!("files/{}", item.id), &[("alt", "media")])?;
+                let token = self.inner.connection.token().await?;
+                Ok(DirectRequest::new(
+                    "GET",
+                    url.to_string(),
+                    vec![(
+                        "Authorization".to_owned(),
+                        format!("Bearer {}", token.expose()),
+                    )],
+                    // Stated short of the hour: the token may already be
+                    // part-way through its life.
+                    Duration::from_secs(45 * 60),
+                ))
+            }
+            #[allow(
+                unreachable_patterns,
+                reason = "the enum is non-exhaustive for callers"
+            )]
+            _ => Err(Error::missing_ability("hand this transfer to the system")),
+        }
+    }
+
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         let item = self.require(path).await.map_err(|e| e.or_path(path))?;
         if !matches!(item.kind(), DriveKind::File | DriveKind::GoogleDocument) {

@@ -46,3 +46,25 @@ grep -q "group.$FERRY_BUNDLE_ID" <<<"$(ent com.apple.security.application-groups
 grep -q "iCloud.$FERRY_BUNDLE_ID" <<<"$(ent com.apple.developer.icloud-container-identifiers)" ||
     die "the package lacks the iCloud container entitlement."
 [ -f "$app/embedded.mobileprovision" ] || die "the package has no provisioning profile."
+
+# The share extension (SPEC §19.1): signed the same way, in the same app
+# group as the app (or the inbox it writes is one the app never reads), and
+# at the app's version and build (App Store Connect refuses any other).
+appex="$app/PlugIns/FerryShare.appex"
+[ -d "$appex" ] || die "the package has no share extension (PlugIns/FerryShare.appex)."
+xplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$appex/Info.plist" 2>/dev/null || true; }
+codesign --verify --strict "$appex" || die "the share extension's signature does not verify."
+xkind="$(codesign -dvv "$appex" 2>&1 | sed -n 's/^Authority=\([^:]*\):.*/\1/p' | head -n 1)"
+codesign -d --entitlements - --xml "$appex" 2>/dev/null >"$work/appex-entitlements.plist" || true
+xent() { /usr/libexec/PlistBuddy -c "Print :$1" "$work/appex-entitlements.plist" 2>/dev/null || true; }
+echo "    Extension:     $(xplist CFBundleIdentifier) $(xplist CFBundleShortVersionString) ($(xplist CFBundleVersion)), signed with ${xkind:-unknown}"
+[ "$(xplist CFBundleIdentifier)" = "$FERRY_BUNDLE_ID.share" ] ||
+    die "the share extension's bundle identifier is '$(xplist CFBundleIdentifier)', not $FERRY_BUNDLE_ID.share."
+[ "$(xplist CFBundleShortVersionString)" = "$(plist CFBundleShortVersionString)" ] &&
+    [ "$(xplist CFBundleVersion)" = "$(plist CFBundleVersion)" ] ||
+    die "the share extension's version or build differs from the app's."
+[ "$xkind" = "$kind" ] || die "the share extension is signed with '${xkind:-nothing}', the app with '$kind'."
+[ "$(xent get-task-allow)" != "true" ] || die "the share extension allows debugging (get-task-allow)."
+grep -q "group.$FERRY_BUNDLE_ID" <<<"$(xent com.apple.security.application-groups)" ||
+    die "the share extension lacks the app group entitlement: it could not reach the inbox."
+[ -f "$appex/embedded.mobileprovision" ] || die "the share extension has no provisioning profile."

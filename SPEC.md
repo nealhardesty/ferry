@@ -186,7 +186,7 @@ A sync can have several triggers.
 |---|---|
 | **Manual** | Pull to refresh on the folder, the Sync button, or Run Now |
 | **On open** | Runs when the app comes to the foreground |
-| **On change** | Runs a few seconds after a file is saved in Ferry; polls remote change feeds while the app is active. File-system events are a hint only: every run still scans |
+| **On change** | Runs a few seconds after a file is saved in Ferry; polls remote change feeds while the app is active. File-system events are a hint only: every run still scans. The exact rule is §5.7 |
 | **Scheduled** | Every 15 minutes up to daily at a set time, such as nightly at 02:00. What each operating system actually permits is §15 |
 | **Automation** | A Shortcuts action on iOS, or a request from an automation app on Android (§21) |
 
@@ -236,6 +236,55 @@ A run ends in exactly one of five results: **done**, **done with issues**, **wai
 ### 5.6 History
 
 Every run writes one plain line, such as "Nightly NAS: 14 down, 2 up, 1 conflict, 38 s", with the per-file detail one tap deeper. Run items are kept for the last 50 runs of each sync.
+
+### 5.7 What is owed
+
+A trigger that fires makes a run **owed**. The run stays owed until a run of that sync *settles* it, and everything Ferry says about a sync that should have run (due, waiting, overdue) is read from that one fact. The core keeps the rule; the apps only report what the device is doing and ask.
+
+**What settles.** A run that ended done, done with issues, stopped by a guard, or failed settles what was owed: it was tried, and its result says what to do next. A run that ended **waiting** does not, and neither does one that never ended or one that failed with `interrupted` (the app was closed under it): the run is still owed.
+
+| Trigger | Owed when |
+|---|---|
+| Scheduled, every N minutes | N minutes after the start of the last settling run; at once for a sync that has never run |
+| Scheduled, daily or cron | The latest scheduled time is later than the start of the last settling run. One run settles every firing that was missed: a week of missed nights is one run, not seven |
+| On open | The app came to the foreground and the sync has not settled since |
+| On change | A change was reported in one of the sync's folders and has been quiet for the trigger's delay |
+| Manual, automation | Never by itself: when asked |
+
+**On change, exactly.** A change is: a file written, renamed, moved or deleted through Ferry in a folder of the sync; another sync's run writing there; or the app saying that a folder watcher or a provider reported something (`note_changed`, and `cloud_changed` for iCloud Drive). The core waits until the sync's folders have been quiet for the delay and then runs the sync itself; while the app is suspended nothing runs, and the change is remembered until the next wake in the same process. A sync's own writes are not a change to itself, so it cannot keep itself running; they are a change to any other sync that shares the folder. A watcher that reports what a sync's own run just wrote costs one further run, which finds nothing to do and writes nothing, and so ends there. A change that arrives while the sync is running is not lost: the sync runs once more when the run ends.
+
+**Trying again.** A run that is still owed is tried again when it can succeed, not on every wake:
+
+| The last attempt ended waiting for | Tried again |
+|---|---|
+| A condition of §5.4 (`offline`, `not_on_wifi`, `wrong_wifi`, `not_charging`, `no_tailscale`, `low_power`) | As soon as the device reports the condition met. Until then the sync is listed as waiting for it, **no store is opened and no further run is recorded**: one waiting run in the history, not one for each time the system woke Ferry |
+| Time (`out_of_time`, §15.4) | At the next wake |
+| A locked vault | After 15 minutes, or at once when the vault is unlocked by hand and the sync is run |
+| A side that does not answer, or anything else | After 5, 10, 20 and 40 minutes, then hourly |
+| Nothing: the run was `interrupted` | After 5 minutes |
+
+Opening the app, Run Now and a Shortcuts action that names the sync do not wait for any of these.
+
+**A sync stopped by a guard is not run again unattended.** Its plan waits for approval (§6.9). The next firing does not produce a second stopped run; the sync is listed as needing approval until somebody approves or cancels the plan, or runs it by hand.
+
+**Overdue.** A scheduled run is overdue when it has been owed for longer than a margin: a quarter of the time to the schedule's next firing, and never less than one hour or more than six. A nightly 02:00 sync is overdue at 08:00; an hourly one an hour after it was owed. The moment is known in advance (`SyncStanding.overdue_at_ms`), which is what lets the app schedule the notification of §21.4 before it is suspended and withdraw it when the sync runs. Overdue is a fact about the schedule and is shown beside the reason when one is known: "Overdue, waiting for power" tells the truth where "Overdue" alone would blame the system.
+
+### 5.8 Standing
+
+A sync's **standing** is what it is doing about its triggers now, as one value. The first row that applies wins.
+
+| Standing | When | The app shows (§16.3) |
+|---|---|---|
+| `off` | The sync is switched off | Off |
+| `running` | A run is under way | Syncing |
+| `needs_approval` | Its newest run was stopped by a guard and the plan still waits | Needs approval |
+| `waiting` | A run is owed and what holds it is known, by its code | Waiting, with the condition named; with "Overdue" as well when it is |
+| `overdue` | A scheduled run is overdue and nothing is known to hold it: the system gave Ferry no time | Overdue, with Run Now |
+| `due` | A run is owed and will start at the next chance | Due |
+| `scheduled` | Nothing is owed, and the schedule's next firing is known | The result of the last run, and the next run's time |
+| `idle` | Nothing is owed and nothing is scheduled | The result of the last run |
+
+Standing also says whether the sync can run with the app closed. It cannot when it has no scheduled, on-change or automation trigger (`no_trigger`), or when a side is a picked folder (`picked_folder`, §19.6), and then the label reads "Syncs when open" and a background wake leaves it alone with the reason `foreground_only`.
 
 ---
 
@@ -551,6 +600,31 @@ A side of a sync is a folder. It need not be the top of a place the user added: 
 
 How it is built, and why a side is not simply "a location and a path", is ARCHITECTURE §8.
 
+### 6.22 Comparing two versions
+
+The Conflicts inbox compares the two versions of a text file line by line (§6.7), and the same comparison is there for any two files (`ferry diff`).
+
+- **Left is the hub's version and right is the target's.** When a conflict was settled by keeping both, the right side is the conflict copy. A line only on the left is *removed*, one only on the right is *added*, and the rest are *unchanged*; each carries its line number on each side.
+- **Hunks.** Changes are given with a number of unchanged lines around them, three unless asked otherwise, and changes whose surroundings meet are one hunk. The numbers of lines added and removed are for the whole file.
+- **It is the shortest list of changes** between the two lists of lines, unless the two are more than 1,500 changes apart: then what both begin with and end with is unchanged and everything between is given as one replacement, and the comparison says so (`coarse`).
+- **Line endings count, and are named.** A file that differs only in its line endings, or in whether its last line has one, is different, and the comparison says that this is the only difference, so the screen can say "only the line endings differ" in place of a page of lines that look the same.
+- **Not everything is compared.** A file over 1 MB is *too large*; a file that is not UTF-8, or holds a zero byte, is *not text*. Both are answers, not errors, and the inbox then shows sizes and dates alone. Two files with the same bytes are *the same*, text or not.
+- **Nothing is written.** Both files are read into memory, so a file inside a vault is compared like any other and nothing of it touches the device (§10.5).
+
+### 6.23 Scanning from a change feed
+
+A store that can say what changed since a mark (Google Drive) need not be walked on every run. For a side that is a folder on such a store, and is not a vault, the engine keeps the last listing it made and brings it up to date from the feed. **The result must be the listing a walk would give, or the walk is made.**
+
+- **What is kept.** Every entry of the last listing, with the feed's mark, in the database (`scan_entry`, `scan_state`); the two change in one transaction. The mark is taken *before* a walk starts, so a change made during the walk is told again afterwards and never missed.
+- **What the feed may change by itself.** A file that is new, changed, moved or renamed, and a file that is gone. A change that names only an identity is looked up among the kept entries. A folder that is told again with the same path and identity changes nothing.
+- **What sends the engine back to a walk.** Anything else about a folder (made, moved, renamed, removed: what is below it cannot be known from the feed); a file whose folder the listing does not know; a mark the store no longer honours; more changes at once than 1,000 plus a quarter of the listing; no kept listing. So does time: a walk is made every 7 days and every 50 scans whatever the feed says, and at once if the clock has gone backwards.
+- **Nothing is removed on the feed's word alone (P1).** When a plan made from a feed listing would move anything to the trash or remove a folder, both sides are walked in full and the plan is made again; only that plan is carried out.
+- **A run that did not go cleanly distrusts what is kept.** After a run in which the plan had to be made again, or anything failed, the kept listings of both sides are dropped, and the next run walks.
+- **Ferry's own files** (the trash, temporary names) are followed loosely: a change to them never forces a walk, and they are never part of a plan.
+- An overwrite is still protected by the check of the destination made just before each file is replaced (§6.9); a listing that is behind costs a skipped file, not a lost one.
+
+⚠ V-03: proven against the simulated store and a fake Drive (a property test compares the feed listing with a walk over 300 random histories). It has met no real Drive: how late Drive's feed can be, and whether it ever omits a change, is not known. The numbers above (7 days, 50 scans, 1,000 plus a quarter) are choices, not measurements.
+
 ---
 
 ## 7. The engine's promises
@@ -720,6 +794,13 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 - **As a condition.** "Only when Tailscale is connected" is available on any sync.
 - **When it is off.** An unreachable tailnet host with Tailscale disconnected gives "Tailscale is off" and a button that opens Tailscale, not a timeout.
 - **Patience.** Tailnet hosts get longer timeouts (60 seconds without progress, against 30), since relayed connections are slower to start.
+
+**As built (phase 3, core).** The app reports the addresses of the device's VPN interfaces with the rest of the device's state (§15.4), and only those: never the mobile interface's, whose carrier may use the same range. Tailscale is *up* when one of them is in a tailnet range, *off* when the app reported and none is, and *unknown* until it reports; unknown is treated as up, so nothing is refused on a guess.
+
+- A connection whose only address is a tailnet host, with Tailscale off, is **not tried**: opening it fails at once with `store.unreachable.tailscale_off`, a sync through it waits as `tailscale_off:<side>` (§16.3), and an unattended wake does not start it until Tailscale is back, with no delay then.
+- A connection with a home address and a tailnet away address is tried at home as always. If it does not answer and Tailscale is off, the sync's standing says `tailscale_off:<side>` in place of `unreachable:<side>`.
+- Not built: the mark in Browse for which address is in use. Browsing a home-and-away connection away from home with Tailscale off ends as plain *unreachable*, after the ordinary timeouts.
+- Ferry links no Tailscale library; all of this is arithmetic on addresses.
 
 ### 8.9 Credentials
 
@@ -1192,6 +1273,20 @@ Secrets are never stored in the database: a `secret_ref` column holds the name o
 
 **Ferry PIN.** A setting replaces the passcode fallback with a PIN of Ferry's own, six digits or more, so that someone who knows the phone's passcode still cannot open Ferry. Biometrics remain the quick way in. The core checks the PIN against a salted scrypt hash kept in the Keychain or Keystore; the PIN itself is never stored. After five wrong tries Ferry waits one minute, and the wait doubles with each further try, up to an hour. **There is no reset:** a forgotten PIN means deleting and reinstalling Ferry, which removes its own storage and saved sign-ins and leaves picked folders and remote stores untouched. The setup screen says so before the PIN is set.
 
+What the iOS app does, in the cases the paragraph above leaves open:
+
+- **A PIN is 6 to 12 digits**, the ten ASCII digits only.
+- **The record** is a version, the scrypt cost (N 16384, r 8, p 1), a 16-byte random salt and the 32-byte hash, kept as a Keychain generic password that is readable only while the device is unlocked and never leaves the device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). It is not in the database, so a restored backup has the setting and no record.
+- **The count of wrong tries is kept beside the record** and written *before* the PIN is checked, so ending the app in mid-check costs a try and never gains one. Closing Ferry or restarting the device does not shorten a wait. Setting the clock back restarts the wait; within one run of the app a clock that cannot be set guards it too. A right PIN, or Face ID recognising its user, forgives the count.
+- **Biometrics stay the quick way in**, with no device passcode behind them. When the set of enrolled faces or fingerprints changes, Ferry asks for the PIN once before it trusts them again.
+- **Only the PIN changes the lock.** Switching the lock off, choosing a new PIN, and going back to the device passcode each ask for the PIN first; Face ID and the device passcode do not serve. Switching the lock off removes the PIN.
+- **The setting says PIN and there is no record** (a restored backup, a Keychain that was cleared): the device passcode stands in, the setting goes back to it, and the lock screen says so once. A record found with the setting off (Ferry deleted and installed again) is removed at launch.
+- **Nothing of the app is drawn until the lock has been decided** at launch: the cover stays up while the settings are read.
+
+**The app checks the PIN, not the core** (not yet as this section first said; a question for ROADMAP §3). The core has no call for it yet. The app's check sits behind one protocol (`PinVerifier`) so that it can move; until it does, a second platform would have to repeat the rules above rather than share them.
+
+**The core's check, as built.** The core has the calls (`pin_state`, `set_pin`, `check_pin`, `remove_pin`, `forgive_pin_tries`, `discard_pin_record`) and keeps the rules above itself: 6 to 12 ASCII digits; scrypt at N 16384, r 8, p 1 with a 16-byte random salt and a 32-byte hash; the count written before the PIN is looked at; no wait for the first five wrong tries, then one minute, doubling to an hour (1, 2, 4, 8, 16, 32, 60 minutes); a try made during a wait is not looked at and is not counted; a clock set back restarts the wait, and a clock set forward within one run of the app does not end it; a right PIN forgives the count; only the PIN changes or removes the PIN. The record and the count are two entries in the platform's secret store, `app.pin` and `app.pin.tries`, which the app gives the protection named above; they are never in the database or the log. A record that cannot be read is treated as no record. `discard_pin_record` removes a record without the PIN and is refused while the app lock is on: it exists for the record a deleted and reinstalled Ferry finds at launch. What stays with the app: biometrics and when they are trusted, what happens when the setting and the record disagree, and the cover drawn at launch. Until the app calls these, the check that runs is the app's own.
+
 ### 14.4 Privacy
 
 - No analytics, no crash reporting service, no advertising, no account.
@@ -1205,6 +1300,16 @@ Secrets are never stored in the database: a `secret_ref` column holds the name o
 - Known vulnerabilities are checked in CI (`make core-audit`).
 - The cryptography comes from maintained libraries: RustCrypto for vaults, `rustls` for TLS, `age` for exports. **Ferry writes no cipher of its own.**
 - Ferry's vault implementation is unaudited, and says so (§10.6).
+
+### 14.6 The log
+
+The core keeps a log so that a problem can be reported: a rotating text file in Ferry's own support folder, never in a synced folder and never sent anywhere. Diagnostics exports it to a file the user chooses to share, and can clear it.
+
+- **Bounded.** Ten files of 2 MB at most, 20 MB in all, and nothing older than seven days.
+- **What a line is.** A time in UTC, a level, an area and a message: `2027-01-15T08:00:00.123Z info sync: run 14 of sync 3 (scheduled) ended done`. Things are named by their number (sync 3, vault 1, location 7), never by the name a person gave them.
+- **Never in it, at any level:** credentials, passwords, tokens, signed addresses, vault keys, the content of any file, and the name or path of anything inside a vault (§10.5).
+- **Paths are written only at the Detailed level** (the Log detail setting, §18): the path of each file a sync moves or fails on, within its location, outside a vault only. At Normal the log holds no path and no file name: results, counts, codes and numbers.
+- **Two guards, because one mistake should not be enough.** Nothing that writes to the log is given a secret to write. And every line passes a scrubber first: it knows every secret that has gone into or come out of the secret store and every password handed to the core in this process, and replaces any of them with `[redacted]`; and it replaces whatever follows a credential-shaped marker (`Authorization:`, `password=`, `X-Amz-Signature=`, `upload_id=`, `access_token` and the like) whether it knows the value or not. A test gives the core secrets, makes it log them on purpose, and reads the files.
 
 ---
 
@@ -1251,6 +1356,28 @@ Reliability on Android depends on exempting Ferry from battery optimisation. The
 | Nightly | Most nights; dependable with a Shortcuts automation | Yes |
 | Named Wi-Fi, charging and Tailscale conditions | Yes | Yes |
 
+### 15.4 One wake
+
+However the system wakes Ferry (a background task, a Shortcuts action, a timer while the app is open), the app does the same three things: tells the core the device's state (network, Wi-Fi name, power, Low Power Mode, Tailscale addresses) and the time zone, asks the core to **run what is due until a deadline**, and waits for the report. The core decides everything else.
+
+- **Order.** Syncs that are owed a run are started longest owed first, two at a time. A sync held by a condition, awaiting approval, already running, not yet due for another try (§5.7) or unable to run in the background (§5.8) is not started; it is listed in the report with its reason.
+- **The deadline.** The app passes the time by which the system wants the work finished. The core keeps back a tenth of the window, between half a second and three seconds, to stop cleanly, and starts no run with less than four seconds left. With no deadline it runs until everything due has been tried.
+- **Stopping.** When the deadline comes, or the system's expiration handler says so sooner (`expire`), every run is cut off at once. A transfer under way stops; what had finished is in the snapshot; a temporary file is removed or left to be resumed. The run ends as **waiting**, detail `out_of_time`, not as failed: nothing went wrong, and the next wake carries on from the snapshot (P6). Promise P1 does not depend on the stop being clean, and the scenario tests cut runs at every operation.
+- **The report** names each run started and how it ended, each sync left waiting and why, whether the wake was cut off, how many notices wait (§21.4), and **when to ask to be woken next**: the earliest of an owed run's next try and the next scheduled firing, with whether that work wants power and a network. The app passes this to the system as the earliest begin time of its next background task.
+
+A wake with nothing due costs one read of the database and opens no store.
+
+### 15.5 Files the system transfers by itself
+
+iOS can carry out a single upload or download while Ferry is suspended, or not running at all. Ferry uses this for the one case where it pays and is safe: **a new file, between a folder on the device and S3 or Google Drive.** Everything else waits for a run. ⚠ V-07, V-08: built in the core and driven by tests through a stand-in for the system; no app calls it yet and it has run on no device.
+
+- **Which files.** Only what a run would copy *now* as a new file: the sync is on and not running, its conditions are met, no guard holds its plan and nothing waits for approval, and the path holds nothing on the receiving side. An edit, a deletion, a rename, a conflict, a folder and a file of unknown size are never handed over. The device's side must be a plain folder: not a picked folder (its access ends with the app), not one iCloud keeps, not a vault. Nor is the server's side a vault.
+- **The request.** For S3, a pre-signed address good for 12 hours; an upload carries the condition that the path be empty, where the service honours it. For Drive, an upload is a resumable session's address (a week); a download carries an access token (stated as good for 45 minutes). S3 files over 5 GiB are not handed over. The request is the only thing that leaves the core, and it is a permission: it is in no log and no database row.
+- **Done means verified.** When the system says a transfer ended, the core looks at both files, holding the pair as a run would. The file counts as in step only if the source is still the file that was planned (size, time, version) and the destination holds a file of that size, and with the same content hash where both sides give one. A download is left by the system in a temporary place; the core puts it in place itself, at a path that must still be empty, with the source's time. The record of the transfer and the snapshot row are written together, **once**: the system may report twice, or after a restart, and the second report changes nothing.
+- **Anything else is "failed", and costs nothing.** No answer, an error status, a file that changed meanwhile, a path that was taken, a request that expired: nothing is recorded, and the next run sees the two sides as they are and treats the file like any other (P1, P6).
+- **A run and the system never work on one sync at once.** Before any run of a sync starts, whatever the system still holds for it is taken back, and the run starts only when the system has said each transfer is stopped; if it cannot say so, the run is refused (`transfers.system.busy`) and nothing is touched. Scheduled, on-change and background starts do not interrupt: they leave the sync alone while the system holds its files (waiting, reason `handed_over`). A person pressing Run Now does interrupt.
+- **Limits known and accepted.** On an S3 service without conditional writes, a file created at the same path by someone else while the system uploads is replaced; the verification then records Ferry's file as in step. This is the same window a run has between its check and its write, held open for longer. A transfer the system finishes after its sync was removed is not known to the core, and its file is simply found by the next sync that looks.
+
 ---
 
 ## 16. The apps: structure and screens
@@ -1262,9 +1389,16 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Device | Navigation |
 |---|---|
 | iPhone | A tab bar: Browse, Syncs, Recents. Search is in each tab's title area |
-| iPad | A sidebar with the same three places, a split view, optional two panes, several windows, drag and drop, and keyboard shortcuts |
+| iPad | The same three places as a tab bar along the top. Browse has the app's one sidebar (favourites, locations, recent folders) beside one or two panes; it opens and closes. Several windows, drag and drop, and keyboard shortcuts |
 | Android phone | A bottom bar with the same three places |
 | Android tablet | A side rail, and two panes |
+
+**One sidebar on iPad.** The three places are never a sidebar of their own: that put two sidebars side by side in Browse (0.3.0), and no system control can summon one. Browse's sidebar is the only one, in every orientation and at every Split View and Slide Over width that is wide enough for a sidebar at all; narrower than that, the iPad shows what an iPhone shows.
+
+- **It closes** by the button at its top, and the panes take the whole width. **It opens** by the same button, which is then at the leading end of the first pane's bar (and in the middle of an empty pane), by a swipe in from the leading edge, and by Control Command S, which also closes it.
+- **Each window remembers** whether its sidebar was open, across launches.
+- With two panes the sidebar behaves the same; closing it is how two panes get the room.
+- Syncs and Recents have no sidebar and use the full width.
 
 ### 16.2 Screens
 
@@ -1283,8 +1417,9 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Choose What Syncs | The sync's folder tree with a switch and a size on every folder |
 | Plan preview | What a run would do: counts by action, the list, sizes. Approve or cancel |
 | Run detail | One run's result, file by file |
-| Conflicts | Open conflicts. Each shows both versions side by side, a line comparison for text, and three choices |
-| Trash | A sync's trash by date, with restore and empty |
+| Conflicts | Open conflicts. Each shows both versions side by side, a line comparison for text, and three choices. The list gives each conflict's places, sizes, dates and choices; a conflict's own screen gives the two versions side by side (one above the other on a narrow screen) with a preview of each, which is newer, a button to open either, the line comparison when both are text, and the same three choices |
+| Issues | The files a sync cannot carry across (§6.5), each listed once with the reason, where it is, when it was first seen and what to do about it, and a way to the folder it is in. One sync's, or every sync's grouped by sync |
+| Trash | A sync's trash by date, with restore and empty: grouped by place and by the day each file went in, newest first, with Put Back for one entry or for a whole day |
 | Recents | Recently opened files and visited folders |
 | Vault sheets | Unlock; create; vault settings |
 | Repository | Branch, changed files, Sync, history, a file's changes; commit sheet; branch switcher; clone |
@@ -1310,7 +1445,7 @@ A sync shows one of these, **never a bare failure for something that is only wai
 | Done with issues | Finished, with skipped or failed files listed under Issues |
 | Waiting | A condition is not met. The condition is named: Wi-Fi, power, Tailscale, the server, a locked vault, a vault unlocked to skip unreadable entries (§10.4) |
 | Needs approval | A guard stopped the run. The plan is ready to review |
-| Overdue | A scheduled run has not been given time by the system. Shown with Run Now |
+| Overdue | A scheduled run has been owed for longer than its margin (§5.7). Shown with Run Now, and with what it waits for when that is known |
 | Failed | The run could not proceed: sign-in rejected, store full, or an internal error |
 
 Every sync also carries a small label, "Syncs in background" or "Syncs when open", so the difference is never a surprise (§19.6).
@@ -1325,7 +1460,9 @@ Every sync also carries a small label, "Syncs in background" or "Syncs when open
 | `not_charging` | Power | Waiting for power |
 | `no_tailscale` | Tailscale | Waiting for Tailscale |
 | `low_power` | Low Power Mode to end | Waiting for Low Power Mode to end |
+| `out_of_time` | The system to give Ferry time again: the run was cut off at a background deadline (§15.4) and carries on at the next wake | Paused, and will carry on |
 | `unreachable:hub`, `unreachable:target` | A side that does not answer | Waiting for the server to answer |
+| `tailscale_off:hub`, `tailscale_off:target` | Tailscale to be connected: the side's server is reached over the tailnet, and Tailscale is off (§8.8). Known without trying the server | Tailscale is off, with a button that opens Tailscale |
 | `locked:hub`, `locked:target` | A vault to be unlocked (§6.18) | Waiting for "Papers" to be unlocked, with Unlock on the row and on the sync's screen |
 | `locked.skipping_unreadable:hub`, `locked.skipping_unreadable:target` | A vault to be unlocked the ordinary way: it is unlocked, to skip the entries it cannot read, and no sync runs through it (§10.4, §6.20 rule 24) | Waiting for a vault to be unlocked normally; the sync's screen offers Unlock "Papers" Normally, which is the ordinary unlock |
 
@@ -1426,6 +1563,8 @@ Inside a sync's target folder, excluded items sit in their normal place in the l
 - **Hidden files:** names beginning with a dot, and files flagged hidden or system on SMB. Shown dimmed. One switch in the view menu, remembered for each location, with the default (on) in Settings.
 - **Extensions are always shown.**
 - **Search** covers names under the current folder and streams results as they are found.
+- **Tree.** A folder is listed only when it is opened, 200 entries at a time with a Show More row, so the cost of a tree is the part on screen. Everything inside is sorted, and its hidden files shown, as the folder on screen is. Select chooses among the top rows only; a row at any depth has the same actions by long press as in a list. A folder that cannot be listed says so in its place, with Try Again, and the rest of the tree stands.
+- **Slideshow.** Pictures and films only; the screen says how many other files the folder holds. Swipe, or let it play: a picture stays for 2, 4, 8 or 15 seconds (4 unless changed; one setting for the app), a film plays to its end and then the next begins, and after the last comes the first. Full Screen hides everything but the picture and a tap brings the controls back. The device does not sleep while it plays.
 
 ### 17.5 Ferry's own files in a synced folder
 
@@ -1464,6 +1603,8 @@ Every setting lives in the core's database and travels in a configuration export
 | Sync defaults | Size limit on mobile data | Off |
 | Sync defaults | Leave synced copies out of the device backup | On |
 | Sync defaults | Tell me when a scheduled sync is overdue | On |
+| Notifications | A run needs approval; a conflict was raised; a run failed or a connection needs sign-in; a sync is waiting for a locked vault | On, each (`notify.needs_approval`, `notify.conflict`, `notify.run_failed`, `notify.locked_vault`) |
+| Notifications | A run finished normally | Off (`notify.run_finished`) |
 | Transfers | Transfers at once | 4 on Wi-Fi, 2 on mobile data |
 | Transfers | Ask before large transfers on mobile data | Above 100 MB |
 | Security | App lock; lock after | Off; immediately |
@@ -1481,7 +1622,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Accounts | Google client ID; GitHub sign-in | Empty |
 | Automation | Let other apps start syncs (Android) | Off |
 | Updates | Check GitHub for a new version (Android) | Off |
-| Diagnostics | Log detail | Normal. Not shown in the app until the core keeps a log (§16.2) |
+| Diagnostics | Log detail | Normal. Detailed adds the path of each file a sync touches, outside a vault only (§14.6) |
 
 A new sync made with Keep on This Device uses mirror mode with the same default triggers and conditions.
 
@@ -1502,7 +1643,7 @@ Platform requirements in this section were checked against Apple's documentation
 
 **The extensions do not link the core.** An extension is a separate program with a small memory allowance, and a copy of the core would be built into each one.
 
-- **The share extension** copies what it is given into an inbox folder in the app group container and records where the user wants it. Ferry files it on next launch or background wake.
+- **The share extension** copies what it is given into an inbox folder in the app group container and records where the user wants it. Ferry files it on next launch or background wake. The rules are in §21.6.
 - **Widgets** read a small status file that the app writes to the app group container after every run.
 - **The database stays in the app's own Application Support folder.** Extensions never open it, because iOS ends an app that is suspended while holding a lock on a file in a shared container.
 
@@ -1525,7 +1666,11 @@ Platform requirements in this section were checked against Apple's documentation
 | Capability: Keychain Sharing | Extensions never need secrets today; reserved for the Files app location |
 | Capability: iCloud Documents | iCloud Drive |
 | Capability: Access Wi-Fi Information | The Wi-Fi name |
-| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space and user defaults |
+| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space and user defaults. The share extension's names file timestamps alone, which is all its binary imports |
+| An exported type for a drag of Ferry's own items, `com.roadwaffle.ferry.items` | Dragging files between panes and windows of Ferry (§17.4) |
+| Home Screen quick actions: Syncs, Recents, Transfers | A long press on the app's icon goes straight to one of them |
+| Multiple scenes | Several windows on iPad (§16.1) |
+| In the share extension: the share-services extension point, with an activation rule that counts what it takes (files, pictures, films, text, web links); the export-compliance key; the app group | Save to Ferry (§21.6). The extension declares no network use, no Face ID and no Keychain group: it needs none |
 
 Push notifications are not needed.
 
@@ -1610,6 +1755,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | `ITSAppUsesNonExemptEncryption` is present and `NO` | §19.7 |
 | A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
 | The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
+| The share extension is in the bundle as `PlugIns/FerryShare.appex`, with the bundle identifier `com.roadwaffle.ferry.share`, the app's version and build, an activation rule that says what it takes (never `TRUEPREDICATE`), the export-compliance answer, and a privacy manifest that covers what its own binary imports; it does not link the core; both targets' entitlements name the app group | App Store Connect refuses an extension whose version differs from its app's, and review refuses one that claims every kind of content. Without the shared group the inbox the extension writes is one the app never reads |
 | No launch argument of the test builds, no sample data and no test seed is in the binary | The stand-in core, the pretend iCloud and everything that feeds them are compiled only into Debug |
 | A background mode is declared only with the code that uses it in the binary | A mode with nothing behind it is refused by App Store review |
 | `NSUbiquitousContainers` names Ferry's iCloud container | Without it Ferry's folder does not show in the Files app or in iCloud Drive |
@@ -1736,6 +1882,24 @@ Apps such as Tasker send Ferry a request by name: run a sync, start sharing, sto
 
 Notifications never include file names from a vault.
 
+**Who decides.** The core decides that there is something to say and says it once; the app owns the words, the buttons and the system's permission. What the core hands over is a **notice**: its kind, the sync (with its name), the run, the connection or vault it is about, a reason code and a count. A notice carries no file name at all, from a vault or otherwise.
+
+| Notice | Raised when | Once per |
+|---|---|---|
+| `overdue` | A scheduled run becomes overdue (§5.7). Its detail is what the sync waits for, when that is known | Firing owed |
+| `needs_approval` | An unattended run was stopped by a guard. Detail: the guards' codes, with commas between (`first_run,needs_preview`) | Run |
+| `conflict` | An unattended run raised conflicts. Count: how many | Run |
+| `run_failed` | An unattended run failed. Detail: the error code | Sync, code and day |
+| `needs_sign_in` | An unattended run failed because an account's sign-in was refused. Raised in place of `run_failed`, with the connection | Sync and day |
+| `locked_vault` | An unattended run ended waiting for a locked vault | Sync and day |
+| `run_finished` | An unattended run ended done or done with issues, and moved something. Count: files moved | Run |
+
+- **Unattended** means the run's trigger was scheduled, on change or automation. A run somebody started by hand, or that ran because they opened the app, raises no notice: its result is on the screen in front of them.
+- **At most once, across restarts.** Notices are rows in the database. `take_notices` hands over the ones not yet taken and marks them taken in the same transaction, so a notice is given to the app once, whether the app was running when it was raised or was started a day later. The core says when there is one to take (the `NoticesWaiting` event, and the count in every wake's report). A taken notice is kept for 30 days so that it cannot be raised again, and then removed.
+- **Each has a stable identifier,** `<kind>.<subject>`, which the app uses as the system notification's identifier, so the system replaces rather than repeats.
+- **Overdue is the one notice the app can post without being woken.** It is exactly the case in which Ferry was given no time, so the core may not be running to raise it. The standing of a scheduled sync says in advance when it will be overdue and under which identifier; the app schedules a local notification for that moment and replaces it whenever the standing changes. If the core is running when the moment comes it raises the notice under the same identifier, and the system shows one. An overdue notice nobody has taken is withdrawn when the sync runs.
+- **Each has its setting** (§18). Switching one off stops the notice being raised; it does not change what the sync's row shows.
+
 ### 21.5 Widgets and live progress
 
 | Surface | Shows | Phase |
@@ -1748,6 +1912,12 @@ Notifications never include file names from a vault.
 ### 21.6 Other system integration
 
 - **Share extension:** Save to Ferry from any app, into any location. The extension drops files in an inbox that the app files later (§19.1).
+  - **What it takes:** files, pictures, films, text and web links, up to 100 at a time. Text becomes a `.txt` file and a link a `.webloc`; something with no name is named for what it is and the minute it was shared.
+  - **Where to:** the extension offers Decide in Ferry, the favourite folders, and the top of each location, with the place used last time already chosen. It lists what the app last wrote for it; it reads no database and reaches no store. A folder deeper than a favourite is chosen in Ferry.
+  - **Vaults are not offered**, since one can be written only while unlocked. **With the app lock on, no places are offered at all**, only Decide in Ferry: the names of a person's places are not left where the lock does not cover them.
+  - **The inbox** holds one folder for each share: the files, and a manifest saying where they go. A share is written under another name and renamed when whole, so the app never files half of one; one abandoned part-way is removed after an hour. Names from other apps are made safe as single path components, and a manifest that points outside its own folder is discarded.
+  - **Filing** happens when Ferry is in front of its user and unlocked, and at no other time. Each share goes through the transfer queue like any import (§17.1): a name already taken asks, a failure is listed in Transfers. A share with no place, with a place that no longer exists, or whose place refused it, is asked about: choose where, discard, or later. Later asks again the next time Ferry comes to the front. Nothing shared is ever dropped without the user saying so.
+  - Not built yet: filing on a background wake waits for background runs (§19.4); until then a share is filed when Ferry is next opened.
 - **Files app location** on iOS and **documents provider** on Android: Ferry's locations and unlocked vaults inside other apps' pickers. Later (ROADMAP §5).
 
 ---
@@ -1813,11 +1983,12 @@ Ferry carries its own handbook: short pages bundled with the app, shown by the M
 | Page | Covers |
 |---|---|
 | Locations and connections | Adding a server, a bucket, a Drive account or a folder; home and away addresses; what a location can and cannot do |
+| Browsing and saving to Ferry | The four views of a folder, the sidebar, panes and keys on iPad, and Save to Ferry from other apps |
 | How a sync works | Hub and targets, the modes, what a run does, why nothing is deleted on a first run |
 | What the marks mean | Every mark on a file and every sync status |
 | Leaving things out | Filters, exclusions and placeholders |
 | Nightly sync on iPhone | What iOS allows, and how to set up the automation |
-| Conflicts and trash | What keep-both does, and how to get a file back |
+| Conflicts and trash | What keep-both does, a conflict's two versions, issues, and how to get a file back |
 | Vaults | Unlocking, locking, what unaudited means, damaged files and unreadable entries |
 | The app lock | Face ID or a PIN for Ferry itself, and what it does and does not protect |
 | iCloud Drive | Ferry's folder, the rest of iCloud Drive, where each file is, downloads, iCloud's own conflicts |
@@ -1826,7 +1997,7 @@ Ferry carries its own handbook: short pages bundled with the app, shown by the M
 | Moving to another phone | Export and the QR code |
 | When something goes wrong | Each error kind, in plain words, and the diagnostic report |
 
-These thirteen are the pages the app carries today. There is no page about Browse and its file actions: that material is in "Locations and connections" and "What the marks mean". A page of its own is later work.
+These fourteen are the pages the app carries today. The file actions (copy, move, rename, delete) have no page of their own: that material is in "Locations and connections" and "What the marks mean".
 
 ### 22.6 A little whimsy
 
@@ -1861,8 +2032,12 @@ Three rules keep it in its place. An embellishment never replaces a plain statem
 | Command I | Get Info |
 | Space | Preview |
 | Command Delete | Delete |
-| Command 1 to 4 | Switch view |
+| Command 1 to 4 | Switch view: List, Icons, Tree, Slideshow |
 | Shift Command . | Show or hide hidden files |
+| Control Command S | Show or hide the sidebar |
+| Command Right, Command Left | Tree: open or close the folder in focus |
+| Option Command Left | Tree: close every folder |
+| Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
 
 ### 22.9 Languages
 
@@ -1967,6 +2142,8 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
 | `ferry sync add\|list\|show\|set\|plan\|run\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
+| `ferry due list\|run\|notices` | `list`: where every sync stands (§5.8) and what a wake would run. `run` does what the app does when the system wakes it (§15.4): runs what is owed, longest owed first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
+| `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
 | `ferry completions bash\|zsh\|fish` | A completion script |
 
 - **A place is `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
@@ -1997,6 +2174,8 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 21 | Stopped by a guard | Nothing was changed. `ferry sync plan` shows why; `ferry sync approve` goes ahead. `ferry sync run --yes` approves unseen |
 | 22 | Waiting | A store out of reach, a condition not met, or a vault that is locked (in the app, also one unlocked to skip unreadable entries, §10.4). Not a failure: the next run carries on |
 | 23 | Failed | The run could not be carried out |
+
+`ferry due run` answers with the worst of its runs, and 0 when nothing was due. `ferry diff` answers 24 when the two files differ, or were not compared because one is too large or not text.
 
 - **A side of a sync may be a folder inside a location**: `ferry sync add Photos --hub Phone:Photos/2024 --to NAS:Backups/Phone`, and likewise `--add-target` and `--remove-target` (§6.21). A hub's folder must exist; a target's is made. `ferry location list` leaves such folders out; `--all` lists them.
 - **`ferry sync show` says why a run is waiting for approval**, each guard on a line, and when the next scheduled run is. `ferry sync history <sync> --run <id> --targets` shows how that run ended for each target.
@@ -2050,6 +2229,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-25 | In SwiftUI an accessibility identifier set on a container that is not itself an element (a `ZStack`, a `Group`, a row with interactions) **replaces** the identifiers of everything inside it; the outer one wins. `folder.slideshow` on the slideshow's `Group` renamed every control over the pictures, `lock.screen` on the lock screen's `ZStack` renamed the keypad's Unlock button, and a list row's `item.<name>` renames a button inside the row. An identifier goes on a leaf (the scroll view, the heading); a control inside an identified row is found by its label | Three interface tests that could not find controls a person could see; a dump of the test runner's tree |
+| 2026-12-25 | With `.tabViewStyle(.tabBarOnly)` the iPad's bar of places along the top is not a `tabBar` to XCUITest: `app.tabBars.count` is 0, and the three places are plain buttons. And a `Button` that exists only to carry a keyboard shortcut (`opacity(0)`, `accessibilityHidden(true)`) is still in the test runner's tree, so counting "buttons that say sidebar" counts it | The iPad sidebar test, first runs |
+| 2026-12-25 | `.tabViewStyle(.sidebarAdaptable)` over a `NavigationSplitView` gives an iPad two sidebars side by side, each with its own button: the tab view's and the split view's. Nobody saw it in the simulator pictures, which were all of iPhones; the owner saw it on the first iPad that ran 0.3.0 | The owner's iPad; `apple/build/logs/sidebar-before/` |
 | 2026-12-24 | The engine's idea of "Ferry's own names" and the queue's had drifted apart: the queue hid both `.ferry-tmp-` and `.ferry-old-` names, the engine excluded only the first. A replace cut off between its two renames leaves a `.ferry-old-` file that is the only copy of the old content, and a sync would have carried it to the other side as a new hidden file. Making the engine treat it "as a temporary file" would have been worse: old temporary files are deleted at the start of a run. The two names are now defined once (`ferry_store::own`), and a backup is excluded and never cleaned | Reading `filter.rs` beside `ferry-ops/src/names.rs`; `spec_17_5_the_backup_of_a_replace_that_was_cut_off_is_never_synced_or_cleaned` |
 | 2026-12-24 | A stand-in for a cloud service has to forget content when its stand-in file goes. The first stand-in for iCloud kept "what is in the cloud" by path and brought it down at the next coordinated read, so a file that had just been written over a stand-in was overwritten by its own old content on the first read. The real service is told by the file system; a fake is told by nobody and has to look | `ferry-store/tests/cloud.rs`, `changes_to_a_file_that_is_not_downloaded_act_on_the_file_it_is`, failing with the old bytes |
 | 2026-12-24 | "This version was brought out before" cannot be told from a name unless the name is the version's own. Skipping a held-back version when its first conflict-copy name was taken left the second of two versions held for ever with a namer that only counts. A version is reported until it is marked resolved, and writing it out and marking it are one step of the platform's | The same file, `versions_the_service_held_back_come_out_as_files_beside_the_original` |
@@ -2186,3 +2368,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-24 | `NSFileCoordinator` never makes two accesses with the same `purposeIdentifier` wait for each other, and that is what lets the core hold a coordinated read of a folder open while it has a file written inside it. Without a shared purpose the second access waits for the first and the listing never ends. Every coordinator Ferry makes carries one identifier; the test holds a read of a folder and then opens a write, a read, a move and a delete inside it | A unit test on a plain folder; coordination needs no iCloud. That iCloud's own daemon honours it as documented is V-24 |
 | 2026-12-24 | cargo-about reads any top-level key of `about.toml` it does not know as the name of a crate, and fails with "expected a table": a setting from a newer or older version is not ignored. `no-clearly-defined` is a command-line flag in 0.9, not a key; `--offline` does the same work | `make ios-notices`, first run |
 | 2026-12-24 | The interface test that hangs on a key (the row of 2026-12-23) hung again, on the second letter typed into the editor, and held the run for its whole thirty-minute allowance. Typing a sentence by asking the keyboard for each key was some forty questions to the keyboard's process, any of which may never be answered. The helper now looks at the keyboard once a plane, remembers where each key is, and taps those places. Whether the hang can still happen on the one look is not known: it is forty times less likely to be met | Repetition 2 of 3 of a vault flow, the machine also running Clippy; a picture of the simulator showed the editor holding one letter and the app idle |
+| 2026-12-25 | Three migrations run in one opening of an old database left it without the copy made before the second: each migration copies the file first, and the rule "keep the newest two copies" was applied after each, so the copy a schema-1 database needed to go back to schema 2 was deleted by the migration to 4. An opening now keeps every copy it made itself, and the rule applies to older ones | The schema-1 upgrade test, failing the day migration 4 was added |
+| 2026-12-25 | A pre-signed S3 `PUT` can refuse to replace: `If-None-Match: *` is signed into the address as a header the sender must then send, exactly. Without it the service answers 403 (signature), not 412. So a request handed to something else to carry out can keep "nothing is replaced by accident", where the service honours conditional writes at all | Reading the signer used (OpenDAL's S3 service, 0.60) and a test against the simulated S3 |
+| 2026-12-25 | A change feed says less than it seems to. A file removed for good, or moved out of the folder, by something that never listed it arrives as an identity with no path; a folder renamed arrives as the folder alone, not as what is below it; making the day's trash folder is itself "a folder was made". A scan from the feed that treated any of these as understood was wrong in a property test within a few hundred histories. The rule that survived: files only; anything about a folder is a walk; Ferry's own names excepted | `spec_6_23_a_listing_from_the_feed_is_the_listing_from_a_walk`, 300 seeds |
+| 2026-12-25 | The simulated store's change feed left out changes of a file's time and flags, which no test had needed. A simulation is trusted exactly as far as something compares it with itself: the walk-against-feed property test found it on its first run | The same test |

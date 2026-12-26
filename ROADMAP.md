@@ -257,6 +257,11 @@ The design was checked against documentation. These points can only be settled b
 | **V-25** | Does the local-network prompt appear once, with Ferry's words, when Add Connection looks for servers, and does discovery work after Allow? | Servers offered first in Add Connection | 2 | |
 | **V-26** | Why could simulator processes not open files on the external disk from 2026-12-23, so that the test runner hung until the package frameworks were moved to the internal disk? | `make ios-test` on a checkout kept on an external disk (SPEC §27) | 2 | |
 | **V-27** | Why did the app stop answering once, on 2026-12-24, after a text file inside a vault was opened at the end of a full simulator run (`testAVaultIsASyncTarget`)? It did not recur in two further full runs nor in 16 repetitions of the vault flows; no sample of the process was taken | Opening a file through a vault after a sync (SPEC §10) | 2 | |
+| **V-28** | Is a Ferry PIN checked by the app (a scrypt record in the Keychain), not the core, strong enough: is the record unreadable while the device is locked, and does the system's biometric prompt fall back to the PIN as built? | App lock (SPEC §14.3) | 3 | |
+| **V-29** | Does Save to Ferry work as an extension: opened from another app's share sheet, loading large items within the extension's memory, and filed by the app on its next activation? Filing on a background wake is not built | The share extension (SPEC §21.6) | 3 | |
+| **V-30** | Does automatic signing register the extension's App ID and assign the app group to it, so that a signed build of both targets shares the container? | The first signed archive with the extension | 3 | |
+| **V-31** | Does Drive's change feed, against Google itself, report every change promptly and completely enough for the rules of SPEC §6.23? | A no-change run that is nearly free | 3 | |
+| **V-32** | Does a background transfer session carry the core's prepared requests as given (headers, a 412 on a taken name, Drive's session upload), and does a Drive download token outlive the system's delay? | System transfers (SPEC §15.5) | 3 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 

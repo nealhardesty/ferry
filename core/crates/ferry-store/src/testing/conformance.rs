@@ -2128,6 +2128,7 @@ async fn change_feed_reports_changes(ctx: &Ctx<'_>) -> Check {
             match change {
                 Change::Upserted(entry) => upserted.insert(entry.path.clone()),
                 Change::Removed { path, .. } => removed.insert(path.clone()),
+                Change::Gone { .. } => false,
             };
         }
         cursor = page.cursor;

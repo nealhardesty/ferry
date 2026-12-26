@@ -523,3 +523,40 @@ fn a_sync_never_takes_a_file_that_is_not_downloaded_for_a_deletion() {
     })
     .unwrap();
 }
+
+#[test]
+fn the_self_test_asks_icloud_for_each_folder_it_keeps_and_says_when_it_asked_nothing() {
+    use crate::diagnostics::{SelfTestCheck, SelfTestOptions};
+    let (core, dir) = started();
+    let drive = dir.path().join("Mobile Documents/Ferry");
+    write(&drive, "a.txt", b"a");
+    write(&drive, "b.txt", b"b");
+    let service = Service::new(&dir.path().join("Mobile Documents"));
+    crate::runtime::block_on(async {
+        let note = |core: Arc<Core>| async move {
+            let report = core.self_test(SelfTestOptions::default())?.wait().await?;
+            let step = report
+                .steps
+                .into_iter()
+                .find(|step| step.check == SelfTestCheck::PlatformStores)
+                .expect("the step is there");
+            Ok::<_, FerryError>((step.note.unwrap_or_default(), step.failure))
+        };
+        assert_eq!(
+            note(core.clone()).await?.0,
+            "none provided, iCloud: no service"
+        );
+        core.set_cloud_drive(service.clone());
+        assert_eq!(
+            note(core.clone()).await?.0,
+            "none provided, iCloud: service in place, no folder of it added"
+        );
+        core.add_location(device_draft("iCloud", &drive, false))
+            .await?;
+        let (said, failure) = note(core.clone()).await?;
+        assert_eq!(said, "none provided, iCloud: 1 folder(s) listed, 2 item(s)");
+        assert!(failure.is_none());
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}

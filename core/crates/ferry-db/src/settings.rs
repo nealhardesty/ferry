@@ -146,6 +146,27 @@ pub mod keys {
         /// Sync defaults: tell me when a scheduled sync is overdue.
         SYNC_NOTIFY_OVERDUE: bool = "sync.notify_overdue", true
     );
+    setting!(
+        /// Notifications: a run needs approval (SPEC §21.4).
+        NOTIFY_APPROVAL: bool = "notify.needs_approval", true
+    );
+    setting!(
+        /// Notifications: a conflict was raised.
+        NOTIFY_CONFLICT: bool = "notify.conflict", true
+    );
+    setting!(
+        /// Notifications: a run failed, or a connection needs sign-in.
+        NOTIFY_FAILED: bool = "notify.run_failed", true
+    );
+    setting!(
+        /// Notifications: a sync is waiting for a locked vault, at most
+        /// once a day.
+        NOTIFY_LOCKED_VAULT: bool = "notify.locked_vault", true
+    );
+    setting!(
+        /// Notifications: a run finished normally.
+        NOTIFY_FINISHED: bool = "notify.run_finished", false
+    );
 
     setting!(
         /// Transfers: how many at once on Wi-Fi.
@@ -602,6 +623,11 @@ mod tests {
             SYNC_MOBILE_MAX_SIZE,
             SYNC_EXCLUDE_FROM_BACKUP,
             SYNC_NOTIFY_OVERDUE,
+            NOTIFY_APPROVAL,
+            NOTIFY_CONFLICT,
+            NOTIFY_FAILED,
+            NOTIFY_LOCKED_VAULT,
+            NOTIFY_FINISHED,
             TRANSFERS_WIFI,
             TRANSFERS_MOBILE,
             TRANSFERS_ASK_ABOVE,
@@ -629,7 +655,7 @@ mod tests {
             UPDATES_CHECK,
             LOG_DETAIL,
         );
-        assert_eq!(seen.len(), 43);
+        assert_eq!(seen.len(), 48);
     }
 
     #[test]
