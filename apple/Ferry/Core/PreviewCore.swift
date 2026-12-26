@@ -1,5 +1,6 @@
 #if DEBUG
     import FerryCore
+    import Foundation
 
     /// A stand-in for the core, for previews and tests: no Rust, no disk, and
     /// answers that are the same every time.
@@ -19,6 +20,8 @@
         let world = PreviewWorld()
         /// The syncs, their runs, conflicts and trash (PreviewSyncs.swift).
         let syncWorld = PreviewSyncs()
+        /// What is due, standings, notices and the log (`PreviewCore+Background.swift`).
+        let background = PreviewBackground()
         private var hub: EventHub { world.hub }
 
         init(
@@ -39,11 +42,36 @@
                         SelfTestStep(check: .folders, failure: nil, note: "4 folders", millis: 3),
                         SelfTestStep(check: .secrets, failure: nil, note: nil, millis: 5),
                         SelfTestStep(
-                            check: .platformStores, failure: nil, note: "none provided", millis: 0),
+                            check: .platformStores, failure: nil,
+                            note: "none provided, iCloud: 1 folder(s) listed, 4 item(s)", millis: 1),
                     ],
                     passed: true,
                     millis: 10
                 )
+            Self.applyLaunchStandings(to: background)
+        }
+
+        /// `-FerryPreviewStandings late`: the sample's first sync is
+        /// overdue with nothing to blame but iOS, its fifth waits because
+        /// Tailscale is off, and a wake has one sync due. The states a
+        /// simulator cannot be made to reach by waiting.
+        private static func applyLaunchStandings(to background: PreviewBackground) {
+            guard LaunchArguments.string("FerryPreviewStandings") == "late" else { return }
+            let now = PreviewSyncs.now
+            func standing(_ id: Int64, _ state: StandingState, overdue: Bool, waitingFor: String?) -> SyncStanding {
+                SyncStanding(
+                    syncId: id, state: state, trigger: .scheduled, owedSinceMs: now - 9 * 3_600_000,
+                    overdueAtMs: now - 3 * 3_600_000, overdue: overdue,
+                    overdueNotice: "overdue.sync:\(id):owed:\(now - 9 * 3_600_000)", waitingFor: waitingFor,
+                    retryAtMs: nil, nextRunMs: now + 15 * 3_600_000, runsInBackground: true, foregroundReason: nil)
+            }
+            background.change { state in
+                state.standings[1] = standing(1, .overdue, overdue: true, waitingFor: nil)
+                state.standings[5] = standing(5, .waiting, overdue: false, waitingFor: "tailscale_off:target")
+                state.due = [1]
+                state.nextWakeMs = Int64(Date().timeIntervalSince1970 * 1000) + 3_600_000
+                state.wantsNetwork = true
+            }
         }
 
         func start() async throws {
@@ -85,6 +113,9 @@
     enum PreviewData {
         /// 2026-12-22 12:00 UTC, so that previews do not change by the day.
         static let now: Int64 = 1_797_940_800_000
+
+        /// Ferry's own folder, named as this kind of device names it.
+        static var deviceFolder: String { DeviceFolderName.current }
 
         static func location(
             id: Int64, name: String, kind: LocationKind, path: String, connection: Int64? = nil,

@@ -15,6 +15,8 @@ enum SettingsRoute: Hashable, Sendable {
     case security
     case files
     case handbook
+    case notifications
+    case backgroundRuns
 }
 
 /// The screen a route names.
@@ -34,6 +36,8 @@ struct SettingsRouteView: View {
         case .appearance: AppearanceSettingsView()
         case .security: SecuritySettingsView()
         case .files: FilesSettingsView()
+        case .notifications: NotificationSettingsView()
+        case .backgroundRuns: BackgroundRunsView()
         case .handbook: HandbookView()
         }
     }
@@ -92,6 +96,10 @@ struct SettingsView: View {
                         row("Files and Transfers", "arrow.up.arrow.down", .orange)
                     }
                     .accessibilityIdentifier("settings.files")
+                    NavigationLink(value: SettingsRoute.notifications) {
+                        row("Notifications", "bell.badge", .pink)
+                    }
+                    .accessibilityIdentifier("settings.notifications")
                 }
 
                 Section {

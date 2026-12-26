@@ -59,6 +59,14 @@ struct SyncsHost: ViewModifier {
         func session(for core: any CoreClient) -> SyncsSession {
             if let session { return session }
             let made = SyncsSession(core: core)
+            // The app's own session, not a preview's: what it learns of
+            // the syncs drives the next background wake, the overdue
+            // notices and the badge (SPEC §19.4, §21.4).
+            if AppRuntime.isLive(core) {
+                made.afterRefresh = { standings, names in
+                    AppRuntime.shared.syncsChanged(standings: standings, names: names)
+                }
+            }
             session = made
             return made
         }
@@ -76,6 +84,7 @@ struct SyncsHost: ViewModifier {
         @ViewBuilder var content: Content
         @Environment(\.scenePhase) private var scenePhase
         @Environment(SetupSession.self) private var setup: SetupSession?
+        @Environment(BrowseServices.self) private var browse: BrowseServices?
         @Environment(AppModel.self) private var model
 
         /// The core runs, the app is in front, and nothing is locked.
@@ -98,15 +107,81 @@ struct SyncsHost: ViewModifier {
                     #endif
                     await session.cameForward()
                     applyLaunchArguments()
+                    go(AppRouter.shared.pending)
+                    #if DEBUG
+                        await wakeIfAsked()
+                    #endif
                 }
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .background { session.wentToBackground() }
+                    guard phase == .background else { return }
+                    session.wentToBackground()
+                    // While there is still time: ask the system for the
+                    // next wake (SPEC §19.4).
+                    if AppRuntime.isLive(model.core) { AppRuntime.shared.enteredBackground() }
+                }
+                .onChange(of: AppRouter.shared.pending) { _, destination in
+                    if ready { go(destination) }
                 }
                 .sensoryFeedback(.success, trigger: session.runsFinished)
                 .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
                     Task { await session.tellTimeZone() }
                 }
         }
+
+        /// Goes where a notification, a link or a Shortcuts action asked,
+        /// once the app is in front and unlocked: never behind the lock.
+        private func go(_ destination: AppDestination?) {
+            guard let destination else { return }
+            AppRouter.shared.pending = nil
+            switch destination {
+            case .syncs:
+                model.place = .syncs
+            case .sync(let id):
+                model.showsSettings = false
+                model.place = .syncs
+                session.launchRoute = .detail(id)
+            case .askToRun(let id):
+                model.showsSettings = false
+                model.place = .syncs
+                session.launchRoute = .detail(id)
+                session.asksToRun = id
+            case .preview(let id):
+                model.showsSettings = false
+                model.place = .syncs
+                session.launchRoute = .preview(id)
+            case .conflicts(let id):
+                model.showsSettings = false
+                model.place = .syncs
+                session.launchRoute = .conflicts(id)
+            case .connection(let id):
+                model.settingsPath = [.connection(id)]
+                model.showsSettings = true
+            case .unlockVault(let id):
+                setup?.present(.unlock(vaultId: id))
+            case .folder(let locationId, let path):
+                model.showsSettings = false
+                model.place = .browse
+                browse?.pane.show(
+                    FolderRef(locationId: locationId, path: path, locationName: session.name(of: locationId)))
+            case .backgroundRuns:
+                model.settingsPath = [.diagnostics, .backgroundRuns]
+                model.showsSettings = true
+            }
+        }
+
+        #if DEBUG
+            /// `-FerryWake refresh|processing|shortcut|notification`: runs
+            /// one wake at launch exactly as the system's background task
+            /// would, since a test cannot make the system start one.
+            private func wakeIfAsked() async {
+                guard let name = LaunchArguments.string("FerryWake"), let source = WakeSource(rawValue: name),
+                    !session.woke
+                else { return }
+                session.woke = true
+                await AppRuntime.shared.wakeNow(source)
+                await session.refresh()
+            }
+        #endif
 
         /// `-FerrySyncs list|new|<id>|preview:<id>|conflicts|trash:<id>|run:<id>`
         /// opens the Syncs place on that screen, for `make ios-screenshot`
