@@ -9,11 +9,15 @@ import Foundation
 /// The order here is the order of the list.
 enum HandbookTopic: String, CaseIterable, Identifiable, Sendable {
     case connections
+    case tailscale
     case browse
     case sync
     case marks
     case leavingOut = "leaving-out"
     case nightly
+    case background
+    case notifications
+    case shortcuts
     case conflicts
     case vaults
     case icloud
@@ -34,6 +38,10 @@ enum HandbookTopic: String, CaseIterable, Identifiable, Sendable {
         case .marks: "checkmark.seal"
         case .leavingOut: "line.3.horizontal.decrease.circle"
         case .nightly: "moon.stars"
+        case .background: "clock.arrow.2.circlepath"
+        case .notifications: "bell.badge"
+        case .shortcuts: "square.stack.3d.up"
+        case .tailscale: "network"
         case .conflicts: "doc.on.doc"
         case .vaults: "lock.shield"
         case .icloud: "icloud"

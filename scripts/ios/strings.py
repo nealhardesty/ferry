@@ -24,10 +24,11 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # One catalogue for each target that shows text: the app, and the share
-# extension, which is a program of its own with a bundle of its own.
+# and widget extensions, each a program of its own with a bundle of its own.
 CATALOGS = [
     ("Ferry", os.path.join(ROOT, "apple", "Ferry", "Resources", "Localizable.xcstrings")),
     ("FerryShare", os.path.join(ROOT, "apple", "FerryShare", "Localizable.xcstrings")),
+    ("FerryWidgets", os.path.join(ROOT, "apple", "FerryWidgets", "Localizable.xcstrings")),
 ]
 DERIVED = os.path.join(os.environ.get("IOS_BUILD_DIR") or os.path.join(ROOT, "apple", "build"), "DerivedData")
 
