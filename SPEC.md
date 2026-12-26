@@ -194,6 +194,8 @@ Cron expressions are not in the interface. They are available from the command-l
 
 **The next run.** A sync with a scheduled trigger knows when its schedule next asks for a run, and shows it. An interval counts from the last run, and one that has never run is owed at once; a time of day is the next such time. A time that is not in the future means the run is owed and starts the next time the system lets Ferry work (§15), so the interface says "due" and not a time in the past. A sync with no schedule has no next run to show: opening the app, a change and a person come when they come. A sync that is switched off has none.
 
+**As built on iOS (phase 3).** A sync's form has a section *When*: Sync When Ferry Opens, Sync When Files Change, On a Schedule (off; every 15 or 30 minutes, every 1, 2, 3, 6 or 12 hours; every day at a time), and Run From Shortcuts' "Run What Is Due", which is the automation trigger. A sync with more than one schedule, set from the command line, keeps the others as they are and says so. Under the section the form says in words what iOS will and will not do with the choice, and, the first time a sync is set to run with nobody there, offers to allow notifications (§21.4); it asks for nothing before that. *On change* on iOS is two things: the core runs the sync after a save made in Ferry, and while Ferry is open the app watches the sync's folders that are in Ferry's own storage (a file presenter on each, reported to the core half a second after the last event) for changes made by the Files app or another app. A folder picked from another app, a folder iCloud keeps and a server are not watched; they are looked at when the sync next runs.
+
 ### 5.4 Conditions
 
 Conditions apply to any trigger, and are checked **for each target separately**:
@@ -802,6 +804,8 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 - Not built: the mark in Browse for which address is in use. Browsing a home-and-away connection away from home with Tailscale off ends as plain *unreachable*, after the ordinary timeouts.
 - Ferry links no Tailscale library; all of this is arithmetic on addresses.
 
+**As built (phase 3, iOS app).** The app reads the device's interfaces itself (`getifaddrs`) and reports the addresses of those that are up and are VPN interfaces by name (`utun`, `ipsec`, `ppp`, `tun`, `tap`), each time the network changes and before every wake. A connection is marked by how it uses the tailnet: *Over Tailscale* when its only address is a tailnet host, *Tailscale when away* when it has an away address that is one, and, for the first kind while Tailscale is off, **Tailscale is off**, in Browse beside the connection and on the connection's screen. Nothing says "off" while the state is unknown. Which of two addresses is in use at this moment is not shown: the core does not report it. A sync that waits as `tailscale_off` (§16.3) shows a button, Open Tailscale, which opens `tailscale://`; if nothing answers, the words under it say to open Tailscale from the Home Screen. Ferry declares no query for that scheme and does not ask whether Tailscale is installed. That the scheme opens Tailscale has not been tried on a device. Only an SMB connection has an away address.
+
 ### 8.9 Credentials
 
 Passwords, tokens and keys are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
@@ -1335,6 +1339,13 @@ Two design consequences:
 
 **The app never pretends.** Each sync shows when it last ran and why a scheduled run did not: waiting for Wi-Fi, waiting for power, or not given time by iOS. If a sync has not run for longer than its schedule allows, it shows as Overdue and a notification offers to run it now.
 
+**As built (phase 3, iOS).** All five mechanisms of the table are in the app; none has yet run on a phone, so every "iOS allows" above is still Apple's word and not Ferry's (⚠ V-07, V-08).
+
+- **Asking.** While any sync has a schedule or is owed a run, Ferry keeps one background refresh request and one background processing request with iOS, both with the earliest time the core named (§15.4); the processing request asks for a network and for power when the core says the work wants them. It asks again at the end of every wake, when Ferry goes to the background, and whenever a sync is made, changed or removed. When nothing is scheduled or owed, both requests are withdrawn. Ferry asks for both because either may be the one iOS grants.
+- **A wake** is §15.4 whichever task it is. A refresh, and a Run Now pressed on a notification, tell the core a deadline of 25 seconds; a processing task and a Shortcuts action name none and rely on the system's expiration handler, which cuts the runs off (`expire`). Afterwards the app takes the core's notices (§21.4), files what the share extension left (§21.6), hands eligible files of syncs left `out_of_time` to the system (§15.5), asks for the next wake, and records the wake.
+- **Background Runs** (Settings › Diagnostics) is the record: for each wake, what woke Ferry (refresh, processing, a Shortcuts action, a notification, the button on that screen), when, for how long, the allowance, the network and power at the time, each sync that ran and how it ended, each that waited and why, whether iOS cut it short, and what was asked of iOS next. The newest 400 are kept, on the device only. The screen also says whether Background App Refresh is on for Ferry, lists the requests iOS now holds, and has a button that runs a wake exactly as a background task would. Its text can be shared; it names syncs and holds no path, address or file name.
+- **Sync Now** in the app asks for a continued processing task (identifier `com.roadwaffle.ferry.sync.now.<sync id>`), reports the run's progress to it, and shows a Live Activity (§21.5). If iOS refuses the task the run goes on as before, for as long as the app is given.
+
 ### 15.2 Android
 
 | Mechanism | What Android allows | Ferry uses it for |
@@ -1369,7 +1380,7 @@ A wake with nothing due costs one read of the database and opens no store.
 
 ### 15.5 Files the system transfers by itself
 
-iOS can carry out a single upload or download while Ferry is suspended, or not running at all. Ferry uses this for the one case where it pays and is safe: **a new file, between a folder on the device and S3 or Google Drive.** Everything else waits for a run. ⚠ V-07, V-08: built in the core and driven by tests through a stand-in for the system; no app calls it yet and it has run on no device.
+iOS can carry out a single upload or download while Ferry is suspended, or not running at all. Ferry uses this for the one case where it pays and is safe: **a new file, between a folder on the device and S3 or Google Drive.** Everything else waits for a run. ⚠ V-07, V-08, V-32: built in the core and in the iOS app; it has run on no device. In a simulator the app's session code has carried a file the core handed over to a local S3 server, through a session of the ordinary kind (the last paragraph of this section).
 
 - **Which files.** Only what a run would copy *now* as a new file: the sync is on and not running, its conditions are met, no guard holds its plan and nothing waits for approval, and the path holds nothing on the receiving side. An edit, a deletion, a rename, a conflict, a folder and a file of unknown size are never handed over. The device's side must be a plain folder: not a picked folder (its access ends with the app), not one iCloud keeps, not a vault. Nor is the server's side a vault.
 - **The request.** For S3, a pre-signed address good for 12 hours; an upload carries the condition that the path be empty, where the service honours it. For Drive, an upload is a resumable session's address (a week); a download carries an access token (stated as good for 45 minutes). S3 files over 5 GiB are not handed over. The request is the only thing that leaves the core, and it is a permission: it is in no log and no database row.
@@ -1377,6 +1388,10 @@ iOS can carry out a single upload or download while Ferry is suspended, or not r
 - **Anything else is "failed", and costs nothing.** No answer, an error status, a file that changed meanwhile, a path that was taken, a request that expired: nothing is recorded, and the next run sees the two sides as they are and treats the file like any other (P1, P6).
 - **A run and the system never work on one sync at once.** Before any run of a sync starts, whatever the system still holds for it is taken back, and the run starts only when the system has said each transfer is stopped; if it cannot say so, the run is refused (`transfers.system.busy`) and nothing is touched. Scheduled, on-change and background starts do not interrupt: they leave the sync alone while the system holds its files (waiting, reason `handed_over`). A person pressing Run Now does interrupt.
 - **Limits known and accepted.** On an S3 service without conditional writes, a file created at the same path by someone else while the system uploads is replaced; the verification then records Ferry's file as in step. This is the same window a run has between its check and its write, held open for longer. A transfer the system finishes after its sync was removed is not known to the core, and its file is simply found by the next sync that looks.
+
+**As built in the iOS app (phase 3).** One background `URLSession`, identifier `com.roadwaffle.ferry.transfers`, made at every launch straight after the core starts. An upload is an upload task from the file; the request is sent exactly as the core gave it, and its address and headers are in no log, as the core's are not. Each task carries the transfer's number, which is all a later launch needs to report it. A download is moved out of the system's temporary place inside the delegate call, to a staging folder in Application Support, and its path is given to the core only for a 2xx answer; what a server sends with a refusal is deleted. The core is told of each end **once**, and not of an end it asked for by cancelling. After a launch the app compares what the core believes the system holds with the session's own tasks and reports the lost ones with no status. When iOS relaunches Ferry for the session's events, the system's completion handler is called only after every end has been told to the core. A transfer handed over on Wi-Fi does not move to mobile data; one handed over on mobile data may use it. Files are handed over at the end of a wake that left a sync `out_of_time`, eight at most after a refresh and sixty-four after any other wake.
+
+Proven: with a fake session, the rules of this paragraph (unit tests); with a real `URLSession` of the default configuration in a simulator, that a real S3 server accepts the core's request as sent, that the bytes arrive and that the core verifies and records them. Not proven: the background configuration, a relaunch for its events, Drive, and anything on a device (⚠ V-32).
 
 ---
 
@@ -1469,6 +1484,8 @@ Every sync also carries a small label, "Syncs in background" or "Syncs when open
 The first six are conditions known before a run starts (§5.4), and the first that is unmet is the one named. The others are found by opening each side, and name the side after a colon. A code is read from its first part, so whatever knows only `locked` shows a vault to unlock, which is right for the last row too; the finer reason is what lets the words say that the vault is open and why the sync still waits. `VaultStatus.skipping_unreadable` says the same of the vault itself, and the vault's row reads "Unlocked, skipping unreadable entries". `error_words` (ARCHITECTURE §5.1.1) has a sentence for the last three, side included, which the command-line tool prints under the code (§24.6); it has none for the six conditions, whose words are the app's.
 
 **As built in phase 2**, the app shows Up to date, Syncing, Done with issues, Waiting, Needs approval and Failed from this table (Failed under the words "Could not run"), and three more that the table does not have: *Not run yet* for a sync with no run, *Cancelled* for a run the user stopped, and *Off* for a sync that is switched off. Overdue is not shown: nothing runs a sync while Ferry is closed, so nothing can be late (phase 3). For the same reason no sync is labelled "Syncs in background" yet. The label reads "Syncs when open" for a sync with the on-open trigger, "Runs on a schedule" for one with only a schedule, which the command-line tool alone can set and which runs when it falls due while Ferry is open, and "Runs when you start it" otherwise. The app never unlocks a vault to skip unreadable entries (it always passes `skip_unreadable: false`), so in the app the last row can only be met when something else unlocked the vault that way; its words and its button are tested as words and have not been used against such a vault.
+
+**As built in phase 3 (iOS).** The row is made from the core's standing (§5.8), not from the last run alone. *Overdue* is shown, with Run Now on the row and on the sync's screen, and with what the sync waits for when the core knows; with nothing to blame the sync's screen says that iOS has not given Ferry time, and what makes that likelier (leaving Ferry in the app switcher, Background App Refresh, power overnight, a Shortcuts automation). A sync that is owed a run and not yet late reads *Due*. Three more reasons a sync waits have words: `handed_over` ("iOS is finishing its transfers"), `retry_later` ("Will try again", with the time) and `foreground_only` (with the core's reason). The label is now one of: *Syncs in background* (a schedule or on-change, and the core says the sync can run in the background), *Syncs when open* (the same triggers on a sync the core says cannot, or on-open alone), *Runs from Shortcuts*, and *Runs when you start it*. The sync's screen has a section that says when it runs, when its schedule next asks for a run ("Due" for a time not in the future), and under which conditions.
 
 ### 16.4 States every list handles
 
@@ -1645,6 +1662,7 @@ Platform requirements in this section were checked against Apple's documentation
 
 - **The share extension** copies what it is given into an inbox folder in the app group container and records where the user wants it. Ferry files it on next launch or background wake. The rules are in §21.6.
 - **Widgets** read a small status file that the app writes to the app group container after every run.
+  As built in phase 3 the target holds the Live Activity alone (§21.5) and reads no file: the app gives the activity its state. Its bundle identifier is `com.roadwaffle.ferry.widgets`.
 - **The database stays in the app's own Application Support folder.** Extensions never open it, because iOS ends an app that is suspended while holding a lock on a file in a shared container.
 
 ### 19.2 Declarations
@@ -1674,13 +1692,17 @@ Platform requirements in this section were checked against Apple's documentation
 
 Push notifications are not needed.
 
-**Declared so far**, read from `apple/Ferry/Resources/Info.plist` and `Ferry.entitlements` on 2026-12-24: the local network description and the `_smb._tcp` service type; the Face ID description, which arrived with the app lock and the kept vault password; file sharing and open in place; the export-compliance key; the public iCloud container; the three capabilities App Groups, Keychain Sharing and iCloud Documents; and the privacy manifest. Three keys are declared that the table does not list: an exported type, `com.roadwaffle.ferry.items`, for rows dragged inside Ferry (§17.4), which is not the configuration file's type; three quick actions on the app's icon, which open Syncs, Recents and Transfers; and several windows on iPad (§16.1).
+**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the `_smb._tcp` service type; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
 
-**Not declared yet.** The background modes and the permitted task identifiers were declared by the first app shell and were taken out on 2026-12-23: nothing registers a background task before phase 3, and the system and App Review both question a background mode an app never uses. They return with scheduled sync, under the identifiers of §19.4, and `make ios-release-check` fails a build that declares a background mode with no `BGTaskScheduler` behind it. The rest arrive with the features that need them, because a usage description for something the app cannot yet do is a reason for review to reject it: location, the camera, document types, the exported type for the configuration file, the link scheme, and Access Wi-Fi Information.
+**Deliberately not declared.** Push (no `aps-environment`, no `remote-notification` mode): every notification and every Live Activity update is made on the device. Time Sensitive notifications. An always-location description. `LSApplicationQueriesSchemes`: Ferry opens `tailscale://` without asking first (§8.8).
+
+**Not declared yet**, because a usage description for something the app cannot yet do is a reason for review to reject it: the camera, document types, and the exported type for the configuration file.
 
 ### 19.3 Reading the Wi-Fi name
 
 iOS gives an app the current network's name only if the app holds the Wi-Fi entitlement and the user has granted precise location. Ferry asks for location only when the user adds a named-network condition, and says why. Whether the name can be read during a background run is unconfirmed (⚠ V-09). The dependable alternative needs no permission at all: a Shortcuts automation that runs a sync when the phone joins a chosen network.
+
+**As built (phase 3).** The permission is asked for on one screen only, the sync's list of named networks, from a button under words that say what it is for; adding a name by typing needs no permission. Ferry asks for location while in use, never always, and reads no position: it holds a location manager only to learn the answer. With permission refused, or Precise Location off, that screen and the sync's row say "Ferry cannot tell which Wi-Fi it is on"; the app reports the network as Wi-Fi with no name, and the core holds a sync with named networks as `wrong_wifi` (§16.3) rather than guess. The name is read when the network changes and before each wake.
 
 ### 19.4 Background work
 
@@ -1688,10 +1710,12 @@ iOS gives an app the current network's name only if the app holds the Wi-Fi enti
 |---|---|---|
 | Background refresh | `com.roadwaffle.ferry.refresh` | About 30 seconds: check change feeds, run small syncs |
 | Background processing | `com.roadwaffle.ferry.sync` | Minutes, usually overnight on power: the scheduled runs. Requests network, and power when the sync asks for it |
-| Continued processing | `com.roadwaffle.ferry.sync.now` | A run the user started carries on after leaving the app, with a Live Activity |
-| System transfer session | One session | S3 and Drive transfers that finish while Ferry is suspended |
+| Continued processing | `com.roadwaffle.ferry.sync.now.<sync id>`, permitted as `com.roadwaffle.ferry.sync.now.*` | A run the user started carries on after leaving the app, with a Live Activity |
+| System transfer session | One session, `com.roadwaffle.ferry.transfers` | S3 and Drive transfers that finish while Ferry is suspended |
 
 On each wake the app asks the core what is due and runs it until the system's deadline. The core stops cleanly when told; the next wake continues from the journal.
+
+The three task identifiers are registered once, before the app finishes launching, as iOS requires. What the app asks and when is §15.1; the handler of each is the one wake of §15.4. A continued processing request is submitted with the strategy that fails at once when iOS cannot start it now, since a queued one would start a run the person is no longer waiting for.
 
 ### 19.5 File protection
 
@@ -1756,8 +1780,13 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
 | The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
 | The share extension is in the bundle as `PlugIns/FerryShare.appex`, with the bundle identifier `com.roadwaffle.ferry.share`, the app's version and build, an activation rule that says what it takes (never `TRUEPREDICATE`), the export-compliance answer, and a privacy manifest that covers what its own binary imports; it does not link the core; both targets' entitlements name the app group | App Store Connect refuses an extension whose version differs from its app's, and review refuses one that claims every kind of content. Without the shared group the inbox the extension writes is one the app never reads |
-| No launch argument of the test builds, no sample data and no test seed is in the binary | The stand-in core, the pretend iCloud and everything that feeds them are compiled only into Debug |
+| No launch argument of the test builds, no sample data, no test seed and no recording stand-in for the system (notifications, background tasks, Live Activities) is in the binary | The stand-in core, the pretend iCloud and everything that feeds them are compiled only into Debug |
 | A background mode is declared only with the code that uses it in the binary | A mode with nothing behind it is refused by App Store review |
+| The background modes are `fetch` and `processing`; the three task identifiers of §19.4 are permitted, and the binary names each | iOS refuses a request under an identifier that is not listed, and says so only when the request is made |
+| The location when-in-use description is present, no always-location description is, and the app's entitlements name Access Wi-Fi Information | §19.3. Asking for location without the description ends the app |
+| `NSSupportsLiveActivities` is `YES`; the link scheme `ferry` is declared; `Metadata.appintents` is in the bundle | The Live Activity, its tap, and Ferry's actions in Shortcuts |
+| No push entitlement or mode, and no `LSApplicationQueriesSchemes` | §19.2: deliberately not declared |
+| The widget extension is in the bundle as `PlugIns/FerryWidgets.appex`, with the bundle identifier `com.roadwaffle.ferry.widgets`, the app's version and build, the WidgetKit extension point, the export-compliance answer and a privacy manifest that covers what its binary imports; it does not link the core; its entitlements name the app group and no push | The same reasons as the share extension's |
 | `NSUbiquitousContainers` names Ferry's iCloud container | Without it Ferry's folder does not show in the Files app or in iCloud Drive |
 | `Acknowledgements.txt`, the notices of the editor's Swift packages, is in the bundle | Their licences require the notice wherever the binary goes |
 | `CoreAcknowledgements.json`, the notices of the core's Rust crates, is in the bundle and whole: every crate has a licence text, no text is empty, no licence is of the GPL family, a crate that is always linked (`tokio`) is listed, and each crate under MPL-2.0 names where its source is | The same, for some 250 crates. The file is generated (`make ios-notices`, ARCHITECTURE §14) and not in git, so a build could be made without it; an empty or half-made one is as bad as none |
@@ -1853,6 +1882,24 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 
 Apple lists time of day, charger and Wi-Fi among the automation triggers that can run without asking. The nightly sync guide in the app builds one: at a set time, or when the charger is connected, run Run Sync.
 
+**As built (phase 3).**
+
+| Action | Takes | Gives back |
+|---|---|---|
+| Run Sync | A sync, picked from a list | The sync's name; an outcome to branch on, one of *ran*, *nothing to do*, *waiting*, *needs approval*, *failed*; whether it had issues; files copied; conflicts; the reason code when waiting or failed; one sentence |
+| Run What Is Due | Nothing | How many syncs ran, waited, failed and stopped to ask; one sentence |
+| Get Sync Status | A sync | The state its row shows, as a code and as words; the last run, its result, and the next run; open conflicts and issues; one sentence |
+| Lock Vault; Lock All Vaults | A vault; nothing | Done; how many were locked |
+| Unlock Vault | A vault | Opens Ferry on that vault's unlock |
+| Save to Ferry | Files, and a favourite folder | How many were taken. They go through the share inbox (§21.6), so they are filed at once when Ferry can and at its next wake when not |
+| Open Folder | A favourite folder | Opens Ferry there |
+
+- **Run Sync runs that one sync now, as an automation run, whatever its schedule.** Its conditions still apply (§5.4), and a sync they hold comes back as *waiting* with the reason. **Run What Is Due** is one wake (§15.4): everything owed, and every sync with Run From Shortcuts switched on. Both are in Background Runs.
+- Both are the long-running form of action and can be cancelled from Shortcuts, which stops the runs cleanly. How long iOS lets them work has not been measured (⚠ V-08).
+- **Not offered.** Start Sharing and Stop Sharing, until there is a server to start. "All" as a choice inside Lock Vault: Lock All Vaults is its own action. A favourite inside a vault, for Save to Ferry and Open Folder: an action must not be a way round a lock.
+- **App Shortcuts**, usable by voice and from Spotlight with no setting up: Run What Is Due, Run Sync, Get Sync Status, Lock All Vaults.
+- The guide is the handbook page *A nightly sync*, and `docs/guides/nightly-sync-ios.md`.
+
 ### 21.2 Automation on Android
 
 Apps such as Tasker send Ferry a request by name: run a sync, start sharing, stop sharing. Ferry ignores them unless the user has switched on Let Other Apps Start Syncs.
@@ -1867,6 +1914,8 @@ Apps such as Tasker send Ferry a request by name: run a sync, start sharing, sto
 | `ferry://import#<address and key>` | Starts a move from another phone |
 
 **A link only navigates.** Anything that changes files or settings asks first, because a link can come from anywhere.
+
+**As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Run or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`.
 
 ### 21.4 Notifications
 
@@ -1900,6 +1949,16 @@ Notifications never include file names from a vault.
 - **Overdue is the one notice the app can post without being woken.** It is exactly the case in which Ferry was given no time, so the core may not be running to raise it. The standing of a scheduled sync says in advance when it will be overdue and under which identifier; the app schedules a local notification for that moment and replaces it whenever the standing changes. If the core is running when the moment comes it raises the notice under the same identifier, and the system shows one. An overdue notice nobody has taken is withdrawn when the sync runs.
 - **Each has its setting** (§18). Switching one off stops the notice being raised; it does not change what the sync's row shows.
 
+**As built in the iOS app (phase 3).**
+
+- **Permission is asked once, when it first matters:** when a sync is first given a schedule, on-change or the Shortcuts trigger, from a row in its form, and from Settings › Notifications. Never at launch. Refused, the row says so and offers the system's settings; nothing else changes, and the sync's row still shows everything a notification would have said.
+- **Notices are taken whether or not notifications are allowed,** so that none is shown late, days after it was true.
+- **The buttons** are those of the table. Run Now runs the sync without opening Ferry, as one wake with a 25-second deadline; the others open Ferry at the sync's plan, its conflicts, the sync, the connection, or the vault's unlock. Tapping the notification itself opens the same place.
+- **Overdue** is set ahead of time as described above. If the core raises it while the one set ahead has already been shown, it is not shown again.
+- **The badge** on Ferry's icon is the number of syncs that have stopped to ask, plus the conflicts not yet settled. It is set after every wake and whenever the syncs are read, and is zero when nothing needs the person.
+- **Never in a notification:** a file name, a path, a server's address. A vault's name is used, in "waiting for … to be unlocked".
+- Nothing is Time Sensitive, and nothing comes through a server.
+
 ### 21.5 Widgets and live progress
 
 | Surface | Shows | Phase |
@@ -1908,6 +1967,16 @@ Notifications never include file names from a vault.
 | Small widget | One sync: status, last run, Run Now | 6 |
 | Medium widget | All syncs with their status | 6 |
 | Lock Screen widget (iOS) | The number of open issues and conflicts | 6 |
+
+**The Live Activity as built (phase 3, iOS).** One per sync, for a run somebody started: Run Now, Sync Now, approving a plan, or a Shortcuts action. A scheduled or on-change run in the background shows none; its result is a notice if it earns one (§21.4).
+
+- **It shows** the sync's name, what the run is doing (checking, copying, finishing), files done of files in the plan, a progress bar, the number of conflicts, and **Stop**. On the Dynamic Island: the name and the count, or the percentage alone when small.
+- **It ends with the truth:** done and how many files, done with issues, waiting and for what, stopped to ask you, stopped, or could not run. An end that went well is kept on the Lock Screen for five minutes, any other for an hour, or until dismissed.
+- **It is never stale.** Every update carries a lease of two minutes, renewed every half minute while Ferry runs. If Ferry is suspended or ended, the lease passes and the activity says so itself ("Ferry has stopped reporting. Open it to see where the sync is.") and takes its Stop button away, since there may be nothing to stop. At the next launch every activity whose run is no longer going is ended with what the history says of that run.
+- **Stop** is an action that runs in the app and cancels the run as the Stop button there does.
+- **No push.** The app updates the activity directly. The extension holds no core and opens no database.
+- With Live Activities switched off for Ferry, the run goes on without one.
+- Not established on a device: whether iOS shows its own progress display for the continued processing task (§15.1) beside this one, and how the two look together.
 
 ### 21.6 Other system integration
 
@@ -2229,6 +2298,10 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-26 | Swift 6.4.4 crashes, with no error message, compiling a class that implements `NSFilePresenter`'s `accommodatePresentedSubitemDeletion(at:)` in its `async throws` form: the crash is in the thunk made for Objective-C. `xcodebuild` reports only "the following command failed" for the file. The completion-handler form of the same requirement compiles | `apple/Ferry/Services/Background/FolderWatchers.swift`; found by reading the whole build log for "Stack dump" |
+| 2026-12-26 | A type in the app named like one of the core's generated types shadows it everywhere in the app module, and the error appears somewhere else: an `enum RunOutcome` made for Shortcuts gave "`PreviewSyncRun` does not conform to `SyncRunProtocol`", whose `wait()` returns the core's `RunOutcome`. New app types take names the binding does not have | The first build with the Shortcuts actions |
+| 2026-12-26 | macOS `sed` has no `\b`: `sed -i '' 's/\bName\b/Other/g'` changes nothing and reports nothing. `perl -pi -e` does what was meant | A rename that silently did not happen |
+| 2026-12-26 | A pre-signed S3 `PUT` made by the core is accepted by a real S3 server when another program sends it: an upload task of `URLSession`, from a file, with exactly the headers given. The core then finds the file and records it as in step, and the next run copies nothing | `SystemTransferLiveTests` against the local S3 container, in a simulator, with a session of the default configuration (not the background one) |
 | 2026-12-25 | In SwiftUI an accessibility identifier set on a container that is not itself an element (a `ZStack`, a `Group`, a row with interactions) **replaces** the identifiers of everything inside it; the outer one wins. `folder.slideshow` on the slideshow's `Group` renamed every control over the pictures, `lock.screen` on the lock screen's `ZStack` renamed the keypad's Unlock button, and a list row's `item.<name>` renames a button inside the row. An identifier goes on a leaf (the scroll view, the heading); a control inside an identified row is found by its label | Three interface tests that could not find controls a person could see; a dump of the test runner's tree |
 | 2026-12-25 | With `.tabViewStyle(.tabBarOnly)` the iPad's bar of places along the top is not a `tabBar` to XCUITest: `app.tabBars.count` is 0, and the three places are plain buttons. And a `Button` that exists only to carry a keyboard shortcut (`opacity(0)`, `accessibilityHidden(true)`) is still in the test runner's tree, so counting "buttons that say sidebar" counts it | The iPad sidebar test, first runs |
 | 2026-12-25 | `.tabViewStyle(.sidebarAdaptable)` over a `NavigationSplitView` gives an iPad two sidebars side by side, each with its own button: the tab view's and the split view's. Nobody saw it in the simulator pictures, which were all of iPhones; the owner saw it on the first iPad that ran 0.3.0 | The owner's iPad; `apple/build/logs/sidebar-before/` |

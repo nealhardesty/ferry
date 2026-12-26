@@ -792,6 +792,27 @@ What the screens should know:
 - **Google sign-in is two calls around a browser.** `begin_drive_sign_in` returns the address to open and, for `DriveRedirect::ReversedClientId`, the callback scheme to wait for; `complete_drive_sign_in` takes the address the browser came back to, checks it answers that request, and returns the account, named for its address. A Drive connection is then an ordinary connection with that `account_id`. V-03 is still open: this has met a stand-in for Google and not Google.
 - **The app's container can move.** At start the core compares its documents and support folders with where they were last time and rewrites the path of every device location that was inside them, so "On My iPhone" and a vault kept in it survive an update. A folder picked elsewhere is the app's to resolve: `location_bookmark` returns the handle it stored, `update_location_bookmark` replaces it, and the path with it, when the platform says it is stale.
 
+### 9.8 Unattended sync in the iOS app
+
+How the app keeps §9.1 while doing everything SPEC §15.1 lists: the core decides, the app carries. Each part is a plain type behind a protocol with the system on the far side, so a unit test drives the whole of it with no simulator.
+
+| Part | Files (`apple/Ferry/…`) | The system behind a protocol | What it never does |
+|---|---|---|---|
+| One runtime | `App/AppRuntime.swift` | | It is made once per process, whether a window, a background task, a notification's button or a Shortcuts action started it, and holds the one core. A second core in one process would be a second opener of the database |
+| A wake | `Services/Background/WakeSession.swift` | | Decide what is due. It reports the device, calls `run_due_until`, takes notices, files the share inbox, hands files over, asks for the next wake, writes the record. `expire()` is the system's expiration handler |
+| Asking iOS | `Services/Background/BackgroundScheduler.swift`, `BackgroundTasks.swift` | `TaskScheduling` | Choose a time: the earliest begin date is the core's `next_wake_ms` |
+| The record | `Services/Background/BackgroundRunLog.swift` | A file in Application Support | Hold a path, an address or a file name |
+| The device's state | `Services/Background/EnvironmentMonitor.swift`, `Tailnet.swift`, `WifiAccess.swift` | `NWPathMonitor`, `getifaddrs`, `NEHotspotNetwork`, the battery | Decide whether a condition is met |
+| Changes in folders | `Services/Background/FolderWatchers.swift` | `NSFilePresenter` | Run a sync: it calls `note_changed` and the core applies the delay |
+| Notifications | `Services/Notifications/Notifier.swift`, `LocalNotice.swift`, `NotificationCentre.swift` | `NotificationCentre` | Decide that there is something to say, except the overdue notice set ahead (SPEC §21.4) |
+| System transfers | `Services/Transfers/TransferCoordinator.swift`, `SystemTransferService.swift` | `TransferBackend`, `TransferSink` | Log or keep a request |
+| Shortcuts | `Services/Intents/FerryIntents.swift`, `IntentActions.swift` | `IntentHost` gives the intents their core | Open a second core: an action run in the app's process uses the runtime's |
+| The Live Activity | `Services/Activity/SyncActivityCentre.swift`, `ContinuedRuns.swift`; `apple/SharedActivity/`; `apple/FerryWidgets/` | `ActivityPresenting` | Link the core into the extension. `SharedActivity` is compiled into both targets and holds the attributes, the words and the Stop action, whose body runs in the app |
+
+- **A background task's whole handler is callable.** `BackgroundTasks` only adapts `BGTask` to `WakeSession.run(source:)` and `expire()`; `-FerryWake <source>` in a debug build and the button in Background Runs call the same function.
+- **The stand-ins are debug-only** (`RecordingTaskScheduler`, `RecordingNotificationCentre`, `RecordingActivities`, `PreviewBackground`), and `make ios-release-check` fails a release binary that holds their names.
+- **The transfer session in a test process** is of the default configuration, not the background one: a test process is not relaunched by the system and makes many cores. Everything above the `URLSession` is the same code (SPEC §15.5 says what that proves).
+
 ---
 
 ## 10. Platform storage
