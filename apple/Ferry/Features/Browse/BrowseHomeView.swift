@@ -75,6 +75,8 @@ final class BrowseHomeModel {
 struct BrowseHomeView: View {
     @Environment(BrowseServices.self) private var services
     @Environment(\.browseSetup) private var setup
+    /// For the device's circumstances: whether Tailscale is connected.
+    @Environment(AppModel.self) private var app: AppModel?
     /// The pane a tapped place opens in.
     let pane: BrowsePane
     /// In a sidebar the current place is marked.
@@ -236,8 +238,15 @@ struct BrowseHomeView: View {
         case .vault:
             return vault?.unlocked == true ? String(localized: "Vault, unlocked") : String(localized: "Vault, locked")
         case .remote:
-            let name = location.connectionId.flatMap { model.connections[$0]?.name } ?? ""
-            return model.isUnreachable(location) ? String(localized: "\(name) · Not answering") : name
+            let connection = location.connectionId.flatMap { model.connections[$0] }
+            let name = connection?.name ?? ""
+            // A tailnet connection is marked, and "Tailscale is off" is
+            // said in place of "not answering" when that is why (SPEC §8.8).
+            let up = Tailnet.isUp(app?.environment)
+            let use = connection.map { TailnetUse($0.settings) } ?? .none
+            if use == .only, up == false { return String(localized: "\(name) · Tailscale is off") }
+            if model.isUnreachable(location) { return String(localized: "\(name) · Not answering") }
+            return use.mark(up: up).map { "\(name) · \($0)" } ?? name
         }
     }
 
