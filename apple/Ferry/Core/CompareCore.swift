@@ -26,27 +26,39 @@ struct LineComparison: Equatable, Sendable {
         var text: String
     }
 
+    /// Whether there is a comparison at all (SPEC §6.22). The other two
+    /// are answers, not failures: the screen says which and offers each
+    /// version to open.
+    enum Answer: Equatable, Sendable {
+        case compared
+        /// A version is over the size the core compares (1 MB).
+        case tooLarge
+        /// A version is not text, whatever its name says.
+        case notText
+    }
+
     var lines: [Line]
     /// Whether a version was too long to compare whole: the comparison
     /// covers its beginning.
     var truncated = false
+    var answer: Answer = .compared
+    /// The versions differ only in how their lines end.
+    var onlyLineEndings = false
+    /// The files were long and different enough that the core compared
+    /// them in blocks: right, but not the smallest set of changes.
+    var coarse = false
 
     var onlyInHub: Int { lines.count { $0.kind == .onlyInHub } }
     var onlyInTarget: Int { lines.count { $0.kind == .onlyInTarget } }
-    var isIdentical: Bool { !truncated && lines.allSatisfy { $0.kind == .same } }
+    var isIdentical: Bool { answer == .compared && !truncated && lines.allSatisfy { $0.kind == .same } }
 }
 
 /// What the Conflicts inbox asks for a text file in conflict.
 ///
-/// **The seam for the core's line comparison.** The core is to work the
-/// comparison out (it reads both versions where they are, a vault's inside
-/// included, without bringing either to the device whole). Until the app
-/// adopts that call, `LiveCore` answers "not built" and the conflict's
-/// screen says the comparison arrives in a later build; `PreviewCore`
-/// compares its own sample texts, which is what the screen is built and
-/// tested against. To wire the live one: forward this one method in
-/// `LiveCore+Compare.swift` and map the core's records onto
-/// `LineComparison`. Nothing else changes.
+/// The core works the comparison out (SPEC §6.22): it reads both versions
+/// where they are, a vault's inside included, without bringing either to
+/// the device whole. `LiveCore` maps the core's records onto
+/// `LineComparison`; `PreviewCore` compares its own sample texts.
 protocol CompareCore: Sendable {
     /// The two versions of a conflict's file, compared by line. Refused
     /// with `Unsupported` when the file is not text or is too large.

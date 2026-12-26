@@ -62,12 +62,32 @@ struct LineComparisonView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            summary
-            if comparison.isIdentical {
-                Label("The two versions have the same text.", systemImage: "equal.circle")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("compare.identical")
+            if comparison.answer == .compared { summary }
+            if comparison.answer == .tooLarge {
+                Label(
+                    "These versions are too large to compare line by line (over 1 MB). Open each to read it.",
+                    systemImage: "doc.text.magnifyingglass"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("compare.too-large")
+            } else if comparison.answer == .notText {
+                Label(
+                    "One of these versions is not text, so there are no lines to compare. Open each to see it.",
+                    systemImage: "doc.questionmark"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("compare.not-text")
+            } else if comparison.isIdentical {
+                Label(
+                    comparison.onlyLineEndings
+                        ? "The two versions have the same text. They differ only in how their lines end."
+                        : "The two versions have the same text.", systemImage: "equal.circle"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("compare.identical")
             } else {
                 if sideBySide {
                     HStack(spacing: 8) {
@@ -103,6 +123,14 @@ struct LineComparisonView: View {
                 }
                 .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 10, style: .continuous))
                 .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            }
+            if comparison.coarse {
+                Text(
+                    "These versions differ a great deal. They were compared in blocks, so more lines may be marked than changed."
+                )
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("compare.coarse")
             }
             if comparison.truncated {
                 Text("These files are long. Only the beginning of each was compared.")
