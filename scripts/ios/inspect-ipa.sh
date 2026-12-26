@@ -68,3 +68,28 @@ echo "    Extension:     $(xplist CFBundleIdentifier) $(xplist CFBundleShortVers
 grep -q "group.$FERRY_BUNDLE_ID" <<<"$(xent com.apple.security.application-groups)" ||
     die "the share extension lacks the app group entitlement: it could not reach the inbox."
 [ -f "$appex/embedded.mobileprovision" ] || die "the share extension has no provisioning profile."
+
+# The widget extension (SPEC §19.1, §21.5): signed the same way, in the same
+# app group, at the app's version and build.
+widgets="$app/PlugIns/FerryWidgets.appex"
+[ -d "$widgets" ] || die "the package has no widget extension (PlugIns/FerryWidgets.appex)."
+wplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$widgets/Info.plist" 2>/dev/null || true; }
+codesign --verify --strict "$widgets" || die "the widget extension's signature does not verify."
+wkind="$(codesign -dvv "$widgets" 2>&1 | sed -n 's/^Authority=\([^:]*\):.*/\1/p' | head -n 1)"
+codesign -d --entitlements - --xml "$widgets" 2>/dev/null >"$work/widgets-entitlements.plist" || true
+went() { /usr/libexec/PlistBuddy -c "Print :$1" "$work/widgets-entitlements.plist" 2>/dev/null || true; }
+echo "    Extension:     $(wplist CFBundleIdentifier) $(wplist CFBundleShortVersionString) ($(wplist CFBundleVersion)), signed with ${wkind:-unknown}"
+[ "$(wplist CFBundleIdentifier)" = "$FERRY_BUNDLE_ID.widgets" ] ||
+    die "the widget extension's bundle identifier is '$(wplist CFBundleIdentifier)', not $FERRY_BUNDLE_ID.widgets."
+[ "$(wplist CFBundleShortVersionString)" = "$(plist CFBundleShortVersionString)" ] &&
+    [ "$(wplist CFBundleVersion)" = "$(plist CFBundleVersion)" ] ||
+    die "the widget extension's version or build differs from the app's."
+[ "$wkind" = "$kind" ] || die "the widget extension is signed with '${wkind:-nothing}', the app with '$kind'."
+[ "$(went get-task-allow)" != "true" ] || die "the widget extension allows debugging (get-task-allow)."
+grep -q "group.$FERRY_BUNDLE_ID" <<<"$(went com.apple.security.application-groups)" ||
+    die "the widget extension lacks the app group entitlement."
+[ -f "$widgets/embedded.mobileprovision" ] || die "the widget extension has no provisioning profile."
+# Access Wi-Fi Information (SPEC §19.3): in the app's signature, or the
+# named-network condition can never read a name.
+[ "$(ent com.apple.developer.networking.wifi-info)" = "true" ] ||
+    die "the package lacks the Access Wi-Fi Information entitlement (SPEC §19.3)."
