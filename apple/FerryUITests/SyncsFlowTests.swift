@@ -122,7 +122,9 @@ final class SyncsFlowTests: FlowTestCase {
         // Keep the one in the target: the first enabled choice for a stray file in a mirror.
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: FlowTestCase.patience))
-        keep.tap()
+        // The card is taller by a line now (Compare the Two Versions), and
+        // this choice can sit at the edge of the tab bar: brought clear of it.
+        reach(app, keep, "Keep the One in the target").tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: FlowTestCase.patience), "the conflict is still open")
         scrollTo(app, "conflicts.settled", "the settled list")
     }
