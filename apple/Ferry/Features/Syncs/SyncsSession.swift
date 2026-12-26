@@ -240,6 +240,12 @@ final class SyncsSession {
     /// says (SPEC §5.8): waiting and for what, overdue, due, when next, and
     /// whether it can run with Ferry closed.
     private(set) var standings: [Int64: SyncStanding] = [:]
+    /// How many times the standings have been asked for (`refreshStandings`).
+    @ObservationIgnored private var standingsAsked = 0
+    /// The runs whose end this session has already heard from their
+    /// handles: the event saying one of them started may still be on its
+    /// way, and must not show it as running again.
+    @ObservationIgnored private var ended: [Int64] = []
     /// Called when the syncs or their standings have been read again:
     /// the next background wake, the overdue notices and the badge follow
     /// from them (`AppRuntime`). Not set in a preview or a unit test.
@@ -368,6 +374,7 @@ final class SyncsSession {
             if let found = try? await core.syncs() { syncs = found }
             await resumeWaiting()
         case .syncRunStarted(let runId, let syncId, _):
+            guard !ended.contains(runId) else { return }
             runs[runId] = syncId
             live[syncId] = LiveRun(runId: runId, syncId: syncId)
             outcomes[syncId] = nil
@@ -403,7 +410,13 @@ final class SyncsSession {
 
     /// Reads every sync's standing again: one database read a sync.
     func refreshStandings() async {
-        guard let found = try? await core.syncStandings() else { return }
+        // Several things ask at once (an event, a run ending, a change of
+        // circumstances), and the answers come back in any order: only the
+        // answer to the latest question is shown, or an older one, read
+        // before a run ended, would put "needs approval" back.
+        standingsAsked += 1
+        let asked = standingsAsked
+        guard let found = try? await core.syncStandings(), asked == standingsAsked else { return }
         standings = Dictionary(found.map { ($0.syncId, $0) }, uniquingKeysWith: { first, _ in first })
         let request = DueRequest.wake(.timer, deadline: nil, inBackground: false)
         nextWakeMs = (try? await core.dueReport(request: request))?.nextWakeMs
@@ -579,6 +592,10 @@ final class SyncsSession {
         // The finishing event may be a moment behind the handle.
         if let shown = live[syncId], handle.runId() == nil || shown.runId == handle.runId() { live[syncId] = nil }
         if let outcome { outcomes[syncId] = outcome }
+        if let runId = handle.runId() {
+            ended.append(runId)
+            if ended.count > 32 { ended.removeFirst(ended.count - 32) }
+        }
         await refresh()
         return outcome
     }
