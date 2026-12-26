@@ -138,10 +138,13 @@ final class AccessibilityAuditTests: FlowTestCase {
     private func pass(over app: XCUIApplication, on screen: String, sheet: Bool) throws -> [String] {
         var found: [String] = []
         try app.performAccessibilityAudit(for: Self.audited) { issue in
-            if Self.isSystems(issue) { return true }
             // An element that has gone since the audit saw it cannot be
             // asked for its name: asking fails the test.
-            let element = issue.element.flatMap { $0.exists ? $0 : nil }
+            // Nor is looking first enough: a line that counts bytes was
+            // there when looked for and gone when asked (a whole run failed
+            // on it, 2026-12-26). A snapshot throws where asking fails.
+            let element = issue.element.flatMap { try? $0.snapshot() }
+            if Self.isSystems(issue, element) { return true }
             let what = element.map { "\($0.elementType.rawValue) “\($0.label)” [\($0.identifier)]" } ?? "no element"
             let line = "\(screen): \(Self.name(issue.auditType)): \(issue.compactDescription): \(what)"
             // Noted, not failed on (see `contrast` below):
@@ -176,8 +179,10 @@ final class AccessibilityAuditTests: FlowTestCase {
     ]
 
     /// Findings about the system's own controls, which the app does not draw.
-    private static func isSystems(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        guard let element = issue.element else { return false }
+    private static func isSystems(
+        _ issue: XCUIAccessibilityAuditIssue, _ element: (any XCUIElementSnapshot)?
+    ) -> Bool {
+        guard let element else { return false }
         // The keyboard, and the tab bar's own glass buttons.
         if element.elementType == .key || element.elementType == .keyboard { return true }
         // The system's search field cuts its own prompt short at the largest sizes.
