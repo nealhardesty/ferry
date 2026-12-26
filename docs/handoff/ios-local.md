@@ -29,6 +29,43 @@ Launch arguments added (debug builds only; all in `release-check.sh`'s list):
 `-FerryShareInbox sample` (one shared note with no place, in a folder of its own),
 `-FerrySidebar open|closed`, `-FerrySyncs conflict:<id>` and `-FerrySyncs issues` (all syncs).
 
+## What was run (2026-12-25 and 26)
+
+- **The gate, `make ios-lint ios-build ios-test` on iPhone 18 Pro, at `f488ce6`: 375 passed,
+  0 failed, 2 skipped, 5080 s** (about 85 minutes, of which the core's rebuild and the app's
+  build were about 20). Before this work: 326 passed, 1 skipped, about 53 minutes. The two skips:
+  the iPad sidebar test off an iPad, and the one that was skipped before.
+- The gate was run five times in all. The four before each failed one or two tests, each a
+  different one, each fixed and then repeated: the slideshow's hit areas and a Review button
+  below the screen (`27da981`); two unit tests overtaken by the core (`06d312d`); a tap beside
+  the tab bar (`da8c3f9`, then 5 of 5); the audit asking a vanished element its name
+  (`f488ce6`, then 3 of 3).
+- `make lint`: passed at `06d312d` (398 s) and again at the end.
+- `make ios-release-check`: passed (453 s), and again at `f488ce6`. Both targets; the extension is embedded, carries the
+  app's version and build, and does not link the core (533 KB).
+- `make ios-build DEVICE=generic`: passed (333 s), and again at `f488ce6`.
+- Whole interface suite on iPhone 18 Pro Max: 51 passed, 1 failed, 1 skipped (4124 s). The failure
+  was the accessibility audit on the conflict screen (a compared line measured as a button, one
+  point tall); fixed in `06d312d`, and `AccessibilityAuditTests` then passed three times over on
+  the Pro Max (3 tests, 2105 s). The whole suite was not run again on the Pro Max after the fix.
+- Repetitions, iPhone 18 Pro, `TIMES=3`: `FerryTests`, `LocalFlowTests`, `AppLockFlowTests`,
+  `SyncsFlowTests/testAStoppedRunIsReviewedAndApproved`, `AccessibilityAuditTests`: 332 passed,
+  0 failed, 2 skipped, each three times (4183 s).
+- Repetitions, iPad Pro 11-inch (M5), `TIMES=3`: `LocalFlowTests`: 5 passed, 0 failed, each three
+  times (1092 s). `AppLockFlowTests` passed once on the iPad in the run before.
+
+Pictures: `apple/build/logs/sidebar-before/ipad-light/` (the two sidebars, landscape and
+portrait) and `apple/build/logs/sidebar-after/ipad-light/` (one sidebar open and closed in both
+orientations, Syncs at full width, and the new screens). Not in git.
+
+Adapted to the core while it moved: `PreviewSyncRun.expire()` (the run's protocol gained it);
+`BoundaryTests` expects the self-test's store row to begin "swift: 2 entries" (the core now adds
+what iCloud answered); `ICloudTests.openDownloads` waits for the last access to be given back
+(it failed once in four whole runs: the folder was still listing).
+
+`SetupCore.setAppPin` and its stand-in are still declared and no longer called: the PIN is the
+app's (`StoredPinVerifier`). Remove them when the core's PIN call is decided.
+
 ## Seams for the next iOS agent
 
 - **Line comparison.** `CompareCore.compareConflict(_:)` is the whole seam. The live side is one
@@ -92,6 +129,11 @@ the group.
   the three buttons are found by name. `FlowTestCase.go(_:to:)` already falls back to that.
 - **Buttons that only carry a keyboard shortcut** (`.opacity(0)`, `accessibilityHidden`) are
   still in the test runner's tree.
+- **The system's swipe from the edge does not reliably open a sidebar that is closed** with
+  `columnVisibility = .detailOnly` and the system's toggle removed: in a test it worked in some
+  runs and not others. `PaneArea` has a ten-point strip of its own that takes the swipe.
+- **A view with a label and no trait is measured as a control** by the accessibility audit on
+  some devices (the comparison's lines on the Pro Max, not the Pro): `.isStaticText` settles it.
 - **Builds on this disk were slow on 2026-12-25**: `codesign` of the debug app took over three
   minutes reading files (`apple/build/logs/codesign-hang-sample.txt`), and each `make ios-test`
   first rebuilt the core while another agent was editing it. One attempt failed inside
