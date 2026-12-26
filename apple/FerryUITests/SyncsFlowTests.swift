@@ -101,7 +101,8 @@ final class SyncsFlowTests: FlowTestCase {
 
     func testAStoppedRunIsReviewedAndApproved() throws {
         let app = preview(["-FerrySyncs", "list"])
-        tap(app, "syncs.review.Documents", "Review on the stopped sync")
+        // Below the lines for conflicts and issues: brought into view first.
+        scrollAndTap(app, "syncs.review.Documents", "Review on the stopped sync")
         let stop = wait(app, "plan.guard.too_many_deletes", "the guard, in words")
         XCTAssertTrue(stop.label.contains("38"), "the guard does not say how many: \(stop.label)")
         XCTAssertTrue(stop.label.contains("NAS"), "the guard does not name the side: \(stop.label)")

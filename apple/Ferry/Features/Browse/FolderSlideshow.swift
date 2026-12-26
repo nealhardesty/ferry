@@ -127,6 +127,10 @@ struct FolderSlideshow: View {
         // Said, and still there when the controls are not.
         .accessibilityLabel(Text("Slideshow"))
         .accessibilityValue(Text("\(here + 1) of \(media.count)"))
+        // On the pictures, before the controls are laid over them: set
+        // on the whole, the actions would be given to each control too.
+        .accessibilityAction(named: Text("Next")) { step(1, in: media) }
+        .accessibilityAction(named: Text("Previous")) { step(-1, in: media) }
         .scrollIndicators(.hidden)
         .background(.black.opacity(immersed ? 1 : 0))
         .ignoresSafeArea(edges: immersed ? .all : [])
@@ -178,8 +182,6 @@ struct FolderSlideshow: View {
             if playing, FileKind(item) == .video { step(1, in: media) }
         }
         .background { shortcuts(media) }
-        .accessibilityAction(named: Text("Next")) { step(1, in: media) }
-        .accessibilityAction(named: Text("Previous")) { step(-1, in: media) }
     }
 
     private struct Hold: Equatable {
@@ -206,11 +208,13 @@ struct FolderSlideshow: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .accessibilityIdentifier("slideshow.name")
-            HStack(spacing: 18) {
+            HStack(spacing: 4) {
                 Button {
                     step(-1, in: media)
                 } label: {
                     Label("Previous", systemImage: "backward.end.fill")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .accessibilityIdentifier("slideshow.previous")
                 Button {
@@ -229,6 +233,8 @@ struct FolderSlideshow: View {
                     step(1, in: media)
                 } label: {
                     Label("Next", systemImage: "forward.end.fill")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .accessibilityIdentifier("slideshow.next")
                 Text("\(here + 1) of \(media.count)")
@@ -243,6 +249,8 @@ struct FolderSlideshow: View {
                     }
                 } label: {
                     Label("Full Screen", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .accessibilityIdentifier("slideshow.full-screen")
                 Menu {
@@ -258,6 +266,8 @@ struct FolderSlideshow: View {
                     }
                 } label: {
                     Label("Slideshow Options", systemImage: "timer")
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(.rect)
                 }
                 .accessibilityIdentifier("slideshow.options")
             }
