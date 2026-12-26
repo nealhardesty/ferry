@@ -11,6 +11,40 @@ struct NewSyncStart: Equatable, Sendable {
     var name: String?
 }
 
+/// The schedule a sync's form can set (SPEC §5.3, "Scheduled"): every so
+/// many minutes, fifteen at the least, or once a day at a local time. A
+/// cron expression is the command line's; the form keeps one it finds.
+enum SyncSchedule: Hashable, Sendable {
+    case none
+    case every(minutes: Int)
+    case daily(hour: Int, minute: Int)
+
+    /// The intervals the form offers.
+    static let intervals = [15, 30, 60, 120, 180, 360, 720]
+
+    var trigger: SyncTrigger? {
+        switch self {
+        case .none: nil
+        case .every(let minutes): .every(minutes: UInt32(clamping: max(15, minutes)))
+        case .daily(let hour, let minute):
+            .daily(hour: UInt8(clamping: min(23, max(0, hour))), minute: UInt8(clamping: min(59, max(0, minute))))
+        }
+    }
+
+    init(_ trigger: SyncTrigger) {
+        switch trigger {
+        case .every(let minutes): self = .every(minutes: Int(minutes))
+        case .daily(let hour, let minute): self = .daily(hour: Int(hour), minute: Int(minute))
+        default: self = .none
+        }
+    }
+
+    var isDaily: Bool {
+        if case .daily = self { return true }
+        return false
+    }
+}
+
 /// A sync as it is made or edited: the three questions of SPEC §16.2 (what,
 /// where to, how) and the options behind Advanced, checked as they change.
 @MainActor
@@ -27,9 +61,17 @@ final class SyncFormModel {
     var targets: [Int64] = []
     var mode: SyncMode = .twoWay
     var conflictRule: ConflictRule = .keepBoth
-    /// Runs each time Ferry opens (SPEC §5.3, "On open"). The only trigger
-    /// besides by hand that has a caller in this build.
+    /// Runs each time Ferry opens (SPEC §5.3, "On open").
     var runsOnOpen = true
+    /// Runs a few seconds after a file in one of its folders changes
+    /// (SPEC §5.7, "On change").
+    var runsOnChange = false
+    var changeDelaySecs = 5
+    /// Its schedule, when it has one.
+    var schedule: SyncSchedule = .none
+    /// Runs when Shortcuts runs Run What Is Due (SPEC §21.1): the
+    /// automation trigger.
+    var runsFromShortcuts = false
     /// Use this sync's own conditions and not the default in Settings.
     var ownConditions = false
     var conditions = SyncConditions(
@@ -80,7 +122,22 @@ final class SyncFormModel {
         mode = settings.mode
         conflictRule = settings.conflictRule
         runsOnOpen = settings.triggers.contains(.onOpen)
-        keptTriggers = settings.triggers.filter { $0 != .onOpen && $0 != .manual }
+        runsFromShortcuts = settings.triggers.contains(.automation)
+        for trigger in settings.triggers {
+            switch trigger {
+            case .manual, .onOpen, .automation:
+                continue
+            case .onChange(let delay):
+                runsOnChange = true
+                changeDelaySecs = Int(delay)
+            case .every, .daily:
+                // The form shows one schedule; a second, which only the
+                // command line can add, is kept as it is.
+                if schedule == .none { schedule = SyncSchedule(trigger) } else { keptTriggers.append(trigger) }
+            case .cron:
+                keptTriggers.append(trigger)
+            }
+        }
         if let own = settings.conditions {
             ownConditions = true
             conditions = own
@@ -100,8 +157,60 @@ final class SyncFormModel {
     }
 
     /// Triggers stored on the sync that the form cannot show or change: a
-    /// schedule. It runs when due while Ferry is open (`SyncsSession`).
+    /// cron expression, or a second schedule. They are kept as they are.
     var hasUnrunTriggers: Bool { !keptTriggers.isEmpty }
+
+    /// Whether the sync, as the form stands, would run with nobody there:
+    /// the moment to ask about notifications (SPEC §22.3).
+    var runsUnattended: Bool { schedule != .none || runsOnChange || runsFromShortcuts || !keptTriggers.isEmpty }
+
+    /// The triggers as the form stands, in a fixed order.
+    var triggers: [SyncTrigger] {
+        var triggers: [SyncTrigger] = [.manual]
+        if runsOnOpen { triggers.append(.onOpen) }
+        if runsOnChange { triggers.append(.onChange(delaySecs: UInt32(clamping: max(1, changeDelaySecs)))) }
+        if let scheduled = schedule.trigger { triggers.append(scheduled) }
+        if runsFromShortcuts { triggers.append(.automation) }
+        return triggers + keptTriggers
+    }
+
+    /// The time of a daily schedule as a date today, for the time picker.
+    var dailyTime: Date {
+        get {
+            guard case .daily(let hour, let minute) = schedule else { return Self.time(hour: 2, minute: 0) }
+            return Self.time(hour: hour, minute: minute)
+        }
+        set {
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: newValue)
+            schedule = .daily(hour: parts.hour ?? 2, minute: parts.minute ?? 0)
+        }
+    }
+
+    static func time(hour: Int, minute: Int) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+    }
+
+    // MARK: Named Wi-Fi networks (SPEC §5.4)
+
+    /// Adds a network's name to the condition. Names are compared exactly,
+    /// as iOS spells them, so only surrounding space is trimmed.
+    func addWifiName(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !conditions.wifiNames.contains(trimmed) else { return }
+        setWifiNames(conditions.wifiNames + [trimmed])
+    }
+
+    func removeWifiName(_ name: String) {
+        setWifiNames(conditions.wifiNames.filter { $0 != name })
+    }
+
+    private func setWifiNames(_ names: [String]) {
+        let old = conditions
+        conditions = SyncConditions(
+            // Naming a network is a Wi-Fi condition by itself.
+            wifiOnly: names.isEmpty ? old.wifiOnly : true, wifiNames: names, charging: old.charging,
+            tailscale: old.tailscale, notLowPower: old.notLowPower)
+    }
 
     var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -154,9 +263,6 @@ final class SyncFormModel {
     }
 
     var draft: SyncDraft {
-        var triggers: [SyncTrigger] = [.manual]
-        if runsOnOpen { triggers.append(.onOpen) }
-        triggers += keptTriggers
         return SyncDraft(
             name: trimmedName, hubLocationId: hub ?? 0, targetLocationIds: targets, mode: mode,
             conflictRule: conflictRule, triggers: triggers, conditions: ownConditions ? conditions : nil,
