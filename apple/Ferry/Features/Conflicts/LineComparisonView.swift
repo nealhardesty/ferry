@@ -153,6 +153,9 @@ struct LineComparisonView: View {
         .background(tint(line.kind))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken(line)))
+        // Text to be read, not something to press: without the trait the
+        // accessibility audit measures a line of a file as a button.
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier(identifier(line.kind))
     }
 
@@ -165,6 +168,9 @@ struct LineComparisonView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: spoken(line)))
+        // Text to be read, not something to press: without the trait the
+        // accessibility audit measures a line of a file as a button.
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier(identifier(line.kind))
     }
 

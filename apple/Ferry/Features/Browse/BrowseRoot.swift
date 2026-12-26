@@ -144,6 +144,23 @@ private struct PaneArea: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .leading) {
+            // A swipe in from the leading edge brings the sidebar back
+            // (SPEC §16.1). The system's own does so only some of the
+            // time once the column is closed for good, so this strip
+            // makes it certain. Narrow: the bar's buttons begin beyond it.
+            if let showSidebar {
+                Color.clear
+                    .frame(width: 10)
+                    .contentShape(.rect)
+                    .gesture(
+                        DragGesture(minimumDistance: 12).onEnded { drag in
+                            if drag.translation.width > 40, abs(drag.translation.height) < 80 { showSidebar() }
+                        }
+                    )
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 

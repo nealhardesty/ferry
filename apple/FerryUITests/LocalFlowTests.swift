@@ -91,8 +91,9 @@ final class LocalFlowTests: FlowTestCase {
             // A swipe in from the leading edge brings it back too.
             let window = app.windows.firstMatch
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
+                .withOffset(CGVector(dx: 4, dy: 0))
                 .press(
-                    forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)))
+                    forDuration: 0.1, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.5)))
             waitHittable(hide, "the sidebar, opened by a swipe from the edge, \(name)")
             pressSidebarKeys(app, until: show, "Show Sidebar after a second Control Command S, \(name)")
             pressSidebarKeys(app, until: hide, "the sidebar, opened by Control Command S, \(name)")

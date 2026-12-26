@@ -163,7 +163,9 @@ struct BoundaryTests {
         // Rust awaited Swift's async methods: set, get, delete, get.
         #expect(secrets.calls == 4)
         // Rust listed a store that exists only in Swift.
-        #expect(report.steps.last?.note == "swift: 2 entries")
+        // The row goes on to say what iCloud answered (874f0db): this
+        // test has no iCloud, and that part is the core's to word.
+        #expect(report.steps.last?.note?.hasPrefix("swift: 2 entries") == true)
         #expect(report.build == buildInfo())
 
         await cleanUp(core, root)
