@@ -54,9 +54,13 @@ targets:
       - path: Ferry
       # The share inbox's format, compiled into the app and the extension.
       - path: Shared
+      # The Live Activity's attributes and its Stop action, compiled into
+      # the app and the widget extension.
+      - path: SharedActivity
     dependencies:
       # Embedded in the app's PlugIns folder.
       - target: FerryShare
+      - target: FerryWidgets
       - package: FerryCore
       - package: Runestone
       # One product for each language the editor colours
@@ -154,8 +158,24 @@ targets:
         APPLICATION_EXTENSION_API_ONLY: YES
         SKIP_INSTALL: YES
 
-  # Phase 3 also adds FerryWidgets (com.roadwaffle.ferry.widgets) here, as an
-  # app-extension target embedded in Ferry. It does not link FerryCore either.
+  # The widget extension (SPEC §19.1, §21.5): today the Live Activity of a
+  # running sync. It does not link FerryCore either: it draws what the app
+  # hands it.
+  FerryWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: FerryWidgets
+      - path: SharedActivity
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.roadwaffle.ferry.widgets
+        PRODUCT_NAME: FerryWidgets
+        INFOPLIST_FILE: FerryWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: FerryWidgets/FerryWidgets.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
 
 schemes:
   Ferry:
@@ -163,6 +183,7 @@ schemes:
       targets:
         Ferry: all
         FerryShare: all
+        FerryWidgets: all
         FerryTests: [test]
         FerryUITests: [test]
     run:
