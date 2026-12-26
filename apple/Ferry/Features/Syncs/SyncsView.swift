@@ -143,7 +143,7 @@ struct SyncsView: View {
                 }
             } footer: {
                 Text(
-                    "Syncs marked “Syncs when open” run each time you open Ferry. This build does not run syncs while Ferry is closed."
+                    "Syncs marked “Syncs in background” also run while Ferry is closed, when iOS gives it time. The others run when you open Ferry, or when you start them."
                 )
             }
         }

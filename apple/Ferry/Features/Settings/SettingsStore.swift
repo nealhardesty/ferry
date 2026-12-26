@@ -15,6 +15,13 @@ extension SettingKey where Value == Bool {
     static let embellishments = SettingKey(name: "appearance.embellishments", fallback: true)
     static let appLock = SettingKey(name: "security.app_lock", fallback: false)
     static let recentsEnabled = SettingKey(name: "recents.enabled", fallback: true)
+    // Which notices become notifications (SPEC §18, §21.4).
+    static let notifyOverdue = SettingKey(name: "sync.notify_overdue", fallback: true)
+    static let notifyNeedsApproval = SettingKey(name: "notify.needs_approval", fallback: true)
+    static let notifyConflict = SettingKey(name: "notify.conflict", fallback: true)
+    static let notifyRunFailed = SettingKey(name: "notify.run_failed", fallback: true)
+    static let notifyLockedVault = SettingKey(name: "notify.locked_vault", fallback: true)
+    static let notifyRunFinished = SettingKey(name: "notify.run_finished", fallback: false)
     /// The app's own: list the locations Browse leaves out (`PlaceVisibility`).
     static let showStorageLocations = SettingKey(name: PlaceVisibility.showAllKey, fallback: false)
 }
