@@ -14,18 +14,38 @@ import Synchronization
 /// *expire*, so it ends waiting with `out_of_time`, keeps what it copied,
 /// and is owed the rest (SPEC §15.4).
 enum ContinuedRuns {
-    /// Registers the handler. Unlike the two wake tasks this may be done
-    /// at any time, but launch is where the others are.
+    /// The core the handlers follow runs in, and the identifiers a handler
+    /// has been registered for in this process.
+    private static let state = Mutex<(core: (any CoreClient)?, registered: Set<String>)>((nil, []))
+
+    /// Says which core the runs are in. Nothing is registered yet: the
+    /// permitted identifier is a pattern (`….sync.now.*`), and a handler is
+    /// registered for each whole identifier the first time it is asked for.
+    /// The system stops the app, with an assertion, when a request is
+    /// submitted under an identifier nothing was registered for, and a
+    /// handler registered for the pattern itself does not count (SPEC §27,
+    /// 2026-12-26).
     static func register(core: any CoreClient) {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: BackgroundTaskID.continuedWildcard, using: nil) { task in
-            guard let task = task as? BGContinuedProcessingTask,
-                let syncId = Int64(task.identifier.dropFirst(BackgroundTaskID.continuedPrefix.count + 1))
-            else {
-                task.setTaskCompleted(success: false)
-                return
+        state.withLock { $0.core = core }
+    }
+
+    /// Registers the handler for one sync's identifier, once. False when
+    /// there is no core to follow or the system would not take it; then
+    /// nothing may be submitted.
+    private static func registered(_ identifier: String, syncId: Int64) -> Bool {
+        state.withLock { state in
+            if state.registered.contains(identifier) { return true }
+            guard let core = state.core else { return false }
+            let taken = BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+                guard let task = task as? BGContinuedProcessingTask else {
+                    task.setTaskCompleted(success: false)
+                    return
+                }
+                let box = Unchecked(task)
+                Task { await follow(box, syncId: syncId, core: core) }
             }
-            let box = Unchecked(task)
-            Task { await follow(box, syncId: syncId, core: core) }
+            if taken { state.registered.insert(identifier) }
+            return taken
         }
     }
 
@@ -33,8 +53,10 @@ enum ContinuedRuns {
     /// system refuses when Ferry is not in front, or when it has no room;
     /// either way the run goes on as it would have without.
     static func ask(syncId: Int64, name: String) async {
+        let identifier = BackgroundTaskID.continued(syncId: syncId)
+        guard registered(identifier, syncId: syncId) else { return }
         let request = BGContinuedProcessingTaskRequest(
-            identifier: BackgroundTaskID.continued(syncId: syncId),
+            identifier: identifier,
             title: String(localized: "Syncing “\(name)”"),
             subtitle: String(localized: "Comparing the two sides"))
         // Now or not at all: a run that has ended needs no task later.
