@@ -9,6 +9,12 @@ class FlowTestCase: XCTestCase {
     /// several times slower than a laptop, and a first launch slower again.
     static let patience: TimeInterval = 40
 
+    /// Ferry's own folder, as this kind of device names it: "On My
+    /// iPhone", or "On My iPad" on an iPad.
+    static let deviceFolder =
+        (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? "").hasPrefix("iPad")
+        ? "On My iPad" : "On My iPhone"
+
     override func setUp() {
         continueAfterFailure = false
     }

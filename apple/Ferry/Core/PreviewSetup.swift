@@ -92,7 +92,9 @@
             case .fresh:
                 break
             case .firstLocation:
-                state.locations = [PreviewData.location(id: 1, name: "On My iPhone", kind: .device, path: documents)]
+                state.locations = [
+                    PreviewData.location(id: 1, name: PreviewData.deviceFolder, kind: .device, path: documents)
+                ]
                 state.settings["general.device_name"] = "\"My iPhone\""
             case .populated:
                 Self.populate(&state, documents: documents)
@@ -142,7 +144,7 @@
             ]
             state.secrets = [1: "sample", 2: "sample", 3: "sample"]
             state.locations = [
-                PreviewData.location(id: 1, name: "On My iPhone", kind: .device, path: documents),
+                PreviewData.location(id: 1, name: PreviewData.deviceFolder, kind: .device, path: documents),
                 PreviewData.location(id: 2, name: "NAS", kind: .remote, path: "files", connection: 1),
                 PreviewData.location(id: 4, name: "Archive", kind: .remote, path: "", connection: 2),
                 PreviewData.location(id: 5, name: "Nextcloud", kind: .remote, path: "", connection: 3),

@@ -11,7 +11,7 @@ struct HandbookLibrary: Sendable {
     static let filePrefix = "handbook-"
 
     /// The pages bundled with the app.
-    static let shared = HandbookLibrary(bundle: .main)
+    static let shared = HandbookLibrary(bundle: .main, pad: DeviceFolderName.isPad)
 
     /// Every page, in the order of `HandbookTopic`.
     let pages: [HandbookPage]
@@ -22,14 +22,19 @@ struct HandbookLibrary: Sendable {
     }
 
     /// The pages in a bundle. A file that cannot be read is left out.
-    init(bundle: Bundle) {
+    /// `pad`: the pages are written with the iPhone's name for Ferry's own
+    /// folder, and an iPad reads its own (`DeviceFolderName`).
+    init(bundle: Bundle, pad: Bool = false) {
         let files = bundle.urls(forResourcesWithExtension: "md", subdirectory: nil) ?? []
         var pages: [HandbookPage] = []
         for file in files {
             let stem = file.deletingPathExtension().lastPathComponent
             guard stem.hasPrefix(Self.filePrefix) else { continue }
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            pages.append(HandbookPage(id: String(stem.dropFirst(Self.filePrefix.count)), markdown: text))
+            pages.append(
+                HandbookPage(
+                    id: String(stem.dropFirst(Self.filePrefix.count)),
+                    markdown: DeviceFolderName.fitted(text, pad: pad)))
         }
         self.pages = Self.ordered(pages)
     }

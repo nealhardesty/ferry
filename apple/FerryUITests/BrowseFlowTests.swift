@@ -10,7 +10,7 @@ final class BrowseFlowTests: FlowTestCase {
 
     func testBrowsingIntoFoldersAndBack() throws {
         let app = preview()
-        tap(app, "home.location.On My iPhone", "the device's location")
+        tap(app, "home.location.\(Self.deviceFolder)", "the device's location")
         wait(app, "item.Photos", "the Photos folder")
         // Hidden files are shown unless switched off (SPEC §17.4).
         XCTAssertTrue(element(app, "item..tidewatch").exists, "the hidden file is not listed")

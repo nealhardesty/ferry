@@ -132,10 +132,10 @@ final class SyncsFlowTests: FlowTestCase {
     func testANewSyncRefusesAFolderInsideTheOther() throws {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub", "the first question")
-        tap(app, "syncpicker.location.On My iPhone", "the device's location")
+        tap(app, "syncpicker.location.\(Self.deviceFolder)", "the device's location")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         tap(app, "newsync.target", "the second question")
-        tap(app, "syncpicker.location.On My iPhone", "the device's location, again")
+        tap(app, "syncpicker.location.\(Self.deviceFolder)", "the device's location, again")
         tap(app, "syncpicker.folder.Notes", "a folder inside it")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         wait(app, "newsync.overlap", "the overlap refusal")
@@ -146,17 +146,17 @@ final class SyncsFlowTests: FlowTestCase {
     func testAFolderInsideAPlaceIsASideNamedByItsPlace() throws {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub", "the first question")
-        tap(app, "syncpicker.location.On My iPhone", "the device's location")
+        tap(app, "syncpicker.location.\(Self.deviceFolder)", "the device's location")
         tap(app, "syncpicker.folder.Notes", "a folder inside it")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         // The side is the place and the path to the folder, and the sync
         // is offered the folder's name.
         let hub = wait(app, "newsync.hub", "what to sync, chosen")
-        waitFor(hub, "label CONTAINS 'On My iPhone › Notes'", "the side is not named by its place and folder")
+        waitFor(hub, "label CONTAINS '\(Self.deviceFolder) › Notes'", "the side is not named by its place and folder")
         tap(app, "newsync.target", "the second question")
         // The folder is no place of its own: the picker does not offer it.
         wait(app, "syncpicker.location.Archive", "another place")
-        XCTAssertFalse(element(app, "syncpicker.location.On My iPhone/Notes").exists)
+        XCTAssertFalse(element(app, "syncpicker.location.\(Self.deviceFolder)/Notes").exists)
         tap(app, "syncpicker.location.Archive", "another place")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         XCTAssertFalse(element(app, "newsync.overlap").exists)
