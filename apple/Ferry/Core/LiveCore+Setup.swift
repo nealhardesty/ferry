@@ -165,15 +165,7 @@ extension LiveCore {
 
     // MARK: Seams: not exported by the core yet (ARCHITECTURE §9.7)
 
-    func exportLog() async throws -> URL {
-        throw NotBuilt.error("log.export")
-    }
-
     func exportConfiguration(passphrase: String?) async throws -> URL {
         throw NotBuilt.error("configuration.export")
-    }
-
-    func setAppPin(_ pin: String?) async throws {
-        throw NotBuilt.error("app-lock.pin")
     }
 }

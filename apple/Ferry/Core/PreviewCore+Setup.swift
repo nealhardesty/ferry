@@ -459,16 +459,8 @@
 
         // MARK: Seams. In a preview they work, so the screens can be seen.
 
-        func exportLog() async throws -> URL {
-            throw NotBuilt.error("log.export")
-        }
-
         func exportConfiguration(passphrase: String?) async throws -> URL {
             throw NotBuilt.error("configuration.export")
-        }
-
-        func setAppPin(_ pin: String?) async throws {
-            throw NotBuilt.error("app-lock.pin")
         }
 
         // MARK: What a test finds

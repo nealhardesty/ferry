@@ -11,10 +11,11 @@ import Foundation
 /// `PreviewCore+Setup.swift` answers from `PreviewSetup`, a small world of
 /// connections, locations, vaults and settings held in memory.
 ///
-/// The group at the end are **seams**: the core does not export them yet
-/// (ARCHITECTURE §9.7, "Not exported yet"). `LiveCore` answers each with
+/// The one call at the end is a **seam**: the core does not export it yet
+/// (ARCHITECTURE §9.7, "Not exported yet"). `LiveCore` answers it with
 /// `Unsupported` and a code under `app.not-built.`, which the screens show
-/// in words ("Google Drive arrives in a later build").
+/// in words. The log's calls are in `BackgroundCore`; Ferry's PIN is checked
+/// by the app (`PinVerifier`, SPEC §14.3).
 protocol SetupCore: Sendable {
     // MARK: Connections (SPEC §8)
 
@@ -106,13 +107,8 @@ protocol SetupCore: Sendable {
 
     // MARK: Seams: not exported by the core yet
 
-    /// Writes the log to a file for the share sheet. Not built.
-    func exportLog() async throws -> URL
     /// Writes the configuration export (SPEC §13). Not built.
     func exportConfiguration(passphrase: String?) async throws -> URL
-    /// Sets or clears Ferry's own PIN (SPEC §14.3). Not built: the core is
-    /// to keep the salted hash, and has no call for it yet.
-    func setAppPin(_ pin: String?) async throws
 }
 
 /// A feature the core does not export yet, as the typed error the screens
