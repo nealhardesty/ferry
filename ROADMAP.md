@@ -267,6 +267,8 @@ The design was checked against documentation. These points can only be settled b
 | **V-33** | Does a continued processing task keep a Sync Now going after the app is left, does iOS show its own progress beside the Live Activity, and does an activity started by a Shortcuts action in the background appear? | Sync Now that finishes (SPEC §19) | 3 | |
 | **V-34** | Do file presenters report changes made by Files and other apps promptly enough for on-change triggers, and does a notification's Run Now get the 25 seconds asked for? | On-change triggers and notification actions | 3 | |
 | **V-35** | Does `tailscale://` open the Tailscale app with no query declaration? | The "Tailscale is off" button (SPEC §8.8) | 3 | |
+| **V-36** | Do the Google setup wizard's steps and console addresses match what Google shows a real account, in both paths (only my own Drive; more than one account), and does sign-in with the resulting client work? | The Set Up Google Drive wizard (SPEC §8) | 3 | |
+| **V-37** | Does `shareddocuments://` open the Files app at Ferry's folder on a device as it does in the simulator, and does On My iPhone › Ferry show there and in other apps' pickers? | Show in Files; where synced files are (SPEC §19.6) | 3 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
