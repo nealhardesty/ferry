@@ -57,14 +57,21 @@ impl From<ferry_db::ConnectionKind> for ConnectionKind {
 
 /// What is known about reaching a connection. Unreachable is waiting, not
 /// failed (SPEC §16.3).
+///
+/// It follows real use (SPEC §8.10): every request made through the
+/// connection keeps it, not only [`Core::test_connection`]. A failure that
+/// says nothing about the connection (a missing path, a refusal on one
+/// folder) leaves it as it was.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
-    /// Never tried.
+    /// Never reached: nothing has been asked of it yet, by a test or by
+    /// use. Not a fault.
     Unknown,
-    /// The last attempt worked.
+    /// The last request it was sent was answered, whether a test, a
+    /// listing, a transfer or a sync run made it.
     Ok,
-    /// The last attempt could not reach it. Waiting, not failed.
+    /// The last request could not reach it. Waiting, not failed.
     Unreachable,
     /// Its credentials were refused.
     NeedsSignIn,
@@ -291,7 +298,10 @@ pub struct ConnectionRecord {
     pub state: ConnectionState,
     /// The error code behind the state, such as `store.unreachable`.
     pub state_code: Option<String>,
-    /// When it last answered, in Unix milliseconds.
+    /// When it last answered, in Unix milliseconds: `None` until it has
+    /// been reached. Kept by real use as the state is, and written at
+    /// most every five minutes while requests keep succeeding, so it can
+    /// be that much behind (SPEC §8.10).
     pub last_success_ms: Option<i64>,
     /// Whether this build has the backend for it.
     pub backend_built: bool,
@@ -788,19 +798,10 @@ impl Shared {
     /// Records what a test of a saved connection found, and says so.
     fn record_state(&self, id: i64, report: &ConnectionReport) {
         let code = report.failure.as_ref().map(|error| error.detail().code);
-        let before = self.db.connection(ConnectionId(id)).map(|c| c.state);
-        let written = self.db.set_connection_state(
-            ConnectionId(id),
-            report.state.to_db(),
-            code.as_deref(),
-            now_ms(),
-        );
-        if written.is_ok() && before.ok() != Some(report.state.to_db()) {
-            self.bus.emit(Event::ConnectionStateChanged {
-                connection_id: id,
-                state: report.state,
-            });
-        }
+        // The same record real use keeps (`reach.rs`, SPEC §8.10): a test
+        // that failed for a reason that says nothing about the connection
+        // does not take away what is known.
+        self.note_connection(id, report.state.to_db(), code.as_deref(), true);
     }
 }
 

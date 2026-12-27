@@ -1279,3 +1279,145 @@ async fn a_subtree_of_a_stacked_store_conforms() {
         "nothing leaked out of the folder"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Watching how requests end (SPEC §8.10).
+// ---------------------------------------------------------------------------
+
+/// Counts what it is told, and keeps the kinds of the failures.
+#[derive(Debug, Default)]
+struct Tally {
+    reached: AtomicUsize,
+    failed: std::sync::Mutex<Vec<ErrorKind>>,
+}
+
+impl Tally {
+    fn reached(&self) -> usize {
+        self.reached.load(Ordering::SeqCst)
+    }
+    fn failed(&self) -> Vec<ErrorKind> {
+        self.failed.lock().unwrap().clone()
+    }
+}
+
+impl Watcher for Tally {
+    fn reached(&self) {
+        self.reached.fetch_add(1, Ordering::SeqCst);
+    }
+    fn failed(&self, error: &Error) {
+        self.failed.lock().unwrap().push(error.kind());
+    }
+}
+
+fn watched(sim: &SimStore) -> (Watch, Arc<Tally>) {
+    let tally = Arc::new(Tally::default());
+    (Watch::new(erased(sim), tally.clone()), tally)
+}
+
+#[tokio::test]
+async fn a_watcher_hears_each_plain_call_that_was_answered() {
+    let sim = SimStore::new();
+    let (store, tally) = watched(&sim);
+    store.write_bytes(&p("a.txt"), "x".into()).await.unwrap();
+    store.stat(&p("a.txt")).await.unwrap();
+    store.create_dir(&p("d")).await.unwrap();
+    store.rename(&p("a.txt"), &p("d/a.txt")).await.unwrap();
+    store.delete(&p("d/a.txt")).await.unwrap();
+    assert_eq!(tally.reached(), 5);
+    assert!(tally.failed().is_empty());
+    // Declared abilities are not a request.
+    let _ = store.abilities();
+    assert_eq!(tally.reached(), 5);
+}
+
+#[tokio::test]
+async fn a_listing_or_a_read_counts_once_and_only_when_something_came_back() {
+    let sim = SimStore::new();
+    for n in 0..5 {
+        sim.put(&p(&format!("f{n}.txt")), "content").unwrap();
+    }
+    sim.mkdir(&p("empty")).unwrap();
+    let (store, tally) = watched(&sim);
+
+    let mut listing = store.list(&RelPath::root()).await.unwrap();
+    assert_eq!(tally.reached(), 0, "opening proves nothing");
+    listing.next().await.unwrap().unwrap();
+    assert_eq!(tally.reached(), 1);
+    while listing.next().await.is_some() {}
+    assert_eq!(tally.reached(), 1, "once for the whole listing");
+
+    assert!(store.list_all(&p("empty")).await.unwrap().is_empty());
+    assert_eq!(tally.reached(), 2, "an empty folder was still an answer");
+
+    sim.set_chunk_size(2);
+    assert_eq!(store.read_all(&p("f0.txt")).await.unwrap(), "content");
+    assert_eq!(tally.reached(), 3, "once for the whole read");
+    store.walk_all(&RelPath::root()).await.unwrap();
+    assert_eq!(tally.reached(), 4);
+    assert!(tally.failed().is_empty());
+}
+
+#[tokio::test]
+async fn a_watcher_hears_every_failure_with_its_kind() {
+    let sim = SimStore::new();
+    sim.put(&p("a.txt"), "content").unwrap();
+    let (store, tally) = watched(&sim);
+
+    store.stat(&p("missing")).await.unwrap_err();
+    sim.inject(Fault::fail(injected(ErrorKind::Auth)).on(Op::List).once());
+    assert!(store.list(&RelPath::root()).await.is_err());
+    sim.inject(Fault::transient().on(Op::Write).once());
+    store
+        .write_bytes(&p("b.txt"), "x".into())
+        .await
+        .unwrap_err();
+    assert_eq!(
+        tally.failed(),
+        [ErrorKind::NotFound, ErrorKind::Auth, ErrorKind::Unreachable]
+    );
+    assert_eq!(tally.reached(), 0);
+
+    // A failure in the middle of a read is heard too, after the start
+    // that was reached.
+    sim.set_chunk_size(2);
+    sim.inject(
+        Fault::fail(injected(ErrorKind::Unreachable))
+            .on(Op::Read)
+            .when(When::Mid(4))
+            .once(),
+    );
+    let read = store.read(&p("a.txt"), None).await.unwrap();
+    assert!(collect_bytes(read).await.is_err());
+    assert_eq!(tally.reached(), 1);
+    assert_eq!(tally.failed().len(), 4);
+}
+
+#[tokio::test]
+async fn answers_a_backend_gives_without_asking_are_not_counted() {
+    let sim = SimStore::new();
+    sim.put(&p("a.jpg"), "picture").unwrap();
+    let (store, tally) = watched(&sim);
+    assert!(store.thumbnail(&p("a.jpg"), 64).await.unwrap().is_none());
+    assert_eq!(tally.reached(), 0, "no picture is what is said unasked");
+    sim.set_thumbnail(&p("a.jpg"), Bytes::from_static(&[0xFF, 0xD8, 0xFF, 0x00]));
+    assert!(store.thumbnail(&p("a.jpg"), 64).await.unwrap().is_some());
+    assert_eq!(tally.reached(), 1);
+    sim.set_direct(true);
+    let _ = store
+        .direct_request(&p("a.jpg"), crate::Direct::Download)
+        .await;
+    assert_eq!(tally.reached(), 1, "signing an address asks nothing");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_watched_stack_conforms() {
+    let sim = SimStore::new();
+    let (tally, inner) = (
+        Arc::new(Tally::default()),
+        stack(erased(&sim), &LayerConfig::default()),
+    );
+    let store = Watch::new(inner, tally.clone());
+    let report = conformance::run(&store).await;
+    assert!(report.is_ok(), "{report}");
+    assert!(tally.reached() > 0);
+}

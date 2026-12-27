@@ -108,7 +108,7 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
 
 const fn state_name(state: ConnectionState) -> &'static str {
     match state {
-        ConnectionState::Unknown => "not tried",
+        ConnectionState::Unknown => "not used yet",
         ConnectionState::Ok => "ok",
         ConnectionState::Unreachable => "unreachable",
         ConnectionState::NeedsSignIn => "needs sign-in",

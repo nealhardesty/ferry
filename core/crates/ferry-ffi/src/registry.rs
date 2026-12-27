@@ -69,6 +69,13 @@ pub(crate) struct Registry {
     /// Stores put in place of a location's own: the simulated store in
     /// tests, and a store the app provides (ARCHITECTURE §7.2).
     attached: Mutex<HashMap<i64, Arc<dyn Store>>>,
+    /// Backends put in place of the one a remote location's connection
+    /// would open, by location. Unlike an attached store, a stand-in is
+    /// wrapped as the real backend would be: the four layers, and the
+    /// watch that keeps the connection's state (`reach.rs`).
+    stand_ins: Mutex<HashMap<i64, Arc<dyn Store>>>,
+    /// What is known about reaching each connection (`reach.rs`).
+    pub(crate) reach: crate::reach::Reach,
 }
 
 impl std::fmt::Debug for Registry {
@@ -89,11 +96,21 @@ impl Registry {
         locked(&self.stores).remove(&id);
     }
 
+    /// Puts `backend` in place of the backend a remote location would
+    /// open, under the layers and the watch of its connection. For tests:
+    /// a simulated server behind a real connection.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn stand_in(&self, id: i64, backend: Arc<dyn Store>) {
+        locked(&self.stand_ins).insert(id, backend);
+        locked(&self.stores).remove(&id);
+    }
+
     /// Forgets the live store of one location, so the next use builds it
     /// again from the database.
     pub(crate) fn forget_location(&self, id: i64) {
         locked(&self.stores).remove(&id);
         locked(&self.attached).remove(&id);
+        locked(&self.stand_ins).remove(&id);
     }
 
     /// Drops the store built for a location, so the next use builds it
@@ -112,6 +129,7 @@ impl Registry {
     /// Forgets everything built from one connection.
     pub(crate) fn forget_connection(&self, id: i64, locations: &[i64]) {
         locked(&self.layers).remove(&id);
+        self.reach.forget(id);
         let mut stores = locked(&self.stores);
         for location in locations {
             stores.remove(location);
@@ -124,6 +142,8 @@ impl Registry {
         locked(&self.layers).clear();
         locked(&self.vaults).clear();
         locked(&self.attached).clear();
+        locked(&self.stand_ins).clear();
+        self.reach.clear();
     }
 
     /// The handle of a vault, if it has been unlocked since the core
@@ -218,6 +238,16 @@ impl Shared {
             // Tailscale off, is not tried. The answer would be a timeout
             // a minute long; this one names the cause.
             if self.tailscale_off_for(&location) == Some(backends::Tailnet::Only) {
+                // Not tried, and known why: the connection is waiting
+                // (SPEC §8.10).
+                if let Some(connection) = location.connection_id {
+                    self.note_connection(
+                        connection.0,
+                        ferry_db::ConnectionState::Unreachable,
+                        Some(crate::codes::TAILSCALE_OFF),
+                        false,
+                    );
+                }
                 return Err(ferry_store::Error::unreachable("Tailscale is off")
                     .with_reason(ferry_store::Reason::TailscaleOff)
                     .with_retryable(false)
@@ -283,17 +313,21 @@ impl Shared {
                     )
                 })?;
                 let connection = self.db.connection(connection_id)?;
-                let secret = self.connection_secret(&connection).await?;
-                let root = crate::convert::rel_path(&location.root_path)?;
-                let settings = backends::settings_of(&connection)?;
-                let account = connection.account_id.map(|id| id.0);
-                let backend = self
-                    .open_backend(&settings, secret, account, &root, probed)
-                    .await?;
-                Ok(layer::stack(
-                    backend,
-                    &self.registry.layers_for(&connection),
-                ))
+                let stand_in = locked(&self.registry.stand_ins)
+                    .get(&location.id.0)
+                    .cloned();
+                let backend = match stand_in {
+                    Some(backend) => backend,
+                    None => self
+                        .backend_of(&connection, location, probed)
+                        .await
+                        // A password the secret store has lost, a Drive
+                        // sign-in that cannot be renewed: said by opening,
+                        // before any request (SPEC §8.10).
+                        .inspect_err(|error| self.note_failure(connection_id.0, error))?,
+                };
+                let stacked = layer::stack(backend, &self.registry.layers_for(&connection));
+                Ok(self.watched(connection_id.0, stacked))
             }
             LocationKind::ICloud => Err(backends::not_built("iCloud Drive")),
             LocationKind::Vault => Err(FerryError::internal(
@@ -301,6 +335,21 @@ impl Shared {
                 "the inside of a vault is opened through its vault",
             )),
         }
+    }
+
+    /// The backend of a remote location, from its connection as saved.
+    async fn backend_of(
+        &self,
+        connection: &ferry_db::Connection,
+        location: &Location,
+        probed: Option<Abilities>,
+    ) -> Result<Arc<dyn Store>, FerryError> {
+        let secret = self.connection_secret(connection).await?;
+        let root = crate::convert::rel_path(&location.root_path)?;
+        let settings = backends::settings_of(connection)?;
+        let account = connection.account_id.map(|id| id.0);
+        self.open_backend(&settings, secret, account, &root, probed)
+            .await
     }
 
     /// The backend for a connection's settings: a Drive through its

@@ -83,7 +83,9 @@ pub enum Event {
         what: Definition,
     },
     /// What is known about reaching a connection changed
-    /// (SPEC §16.3: unreachable is waiting, not failed).
+    /// (SPEC §16.3: unreachable is waiting, not failed). Published once
+    /// for each change, whether a test or real use found it (SPEC §8.10),
+    /// and not when only the time of last success is refreshed.
     ConnectionStateChanged {
         /// The connection.
         connection_id: i64,
