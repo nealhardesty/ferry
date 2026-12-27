@@ -318,10 +318,9 @@ impl From<&Guard> for SyncGuard {
             Guard::FirstRunConflicts { conflicts } => {
                 out.conflicts = Some(*conflicts);
                 out.message = format!(
-                    "This first run found {} that {} on the two sides. That can mean a wrong \
-                     folder. Nothing is deleted; look at the plan, then approve.",
-                    files(*conflicts),
-                    if *conflicts == 1 { "differs" } else { "differ" }
+                    "The two folders disagree about {}: this first run would raise a conflict \
+                     for each. That can mean a wrong folder. Look at the plan, then approve.",
+                    files(*conflicts)
                 );
             }
             Guard::UnrelatedFolders { to_hub, to_target } => {

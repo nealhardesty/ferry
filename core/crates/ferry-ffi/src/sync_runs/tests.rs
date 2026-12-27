@@ -1148,7 +1148,10 @@ fn a_new_sync_runs_at_once_unless_its_first_run_is_risky_or_it_is_set_to_review_
             (guard.code.as_str(), guard.conflicts),
             ("first_run_conflicts", Some(1))
         );
-        assert!(guard.message.contains("1 file that differs"), "{guard:?}");
+        assert!(
+            guard.message.contains("disagree about 1 file:"),
+            "{guard:?}"
+        );
         assert!(!c.join("docs/one.txt").exists(), "nothing was changed");
         let waiting = core.pending_approval_detail(sync).await?.unwrap();
         assert_eq!(waiting.guards[0].guard, *guard);

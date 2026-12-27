@@ -281,7 +281,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "first_run_conflicts",
         Family::Whole,
-        "Its first run found files that differ on the two sides. Review its plan.",
+        "Its first run found files the two folders disagree about. Review its plan.",
     ),
     row(
         "unrelated_folders",

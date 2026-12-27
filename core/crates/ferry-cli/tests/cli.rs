@@ -1280,9 +1280,9 @@ fn a_new_sync_runs_without_asking_unless_its_first_run_is_risky_or_reviewed() {
     assert_eq!(stopped["pairs"][0]["guards"][0]["conflicts"], 1);
     assert!(!bench.path("c/docs/one.txt").exists());
     let shown = bench.run(&["sync", "show", "Other"]).ok().out;
-    assert!(shown.contains("1 file that differs"), "{shown}");
+    assert!(shown.contains("disagree about 1 file:"), "{shown}");
     let words = bench.run(&["errors", "first_run_conflicts"]).ok().out;
-    assert!(words.contains("differ"), "{words}");
+    assert!(words.contains("disagree"), "{words}");
 
     // Made to review its first run, a sync into an empty folder waits
     // too; told not to, it goes ahead.

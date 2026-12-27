@@ -583,7 +583,7 @@ fn describe(shown: &Shown) -> String {
         text.push_str("first run shows its plan and waits (--review-first-run)\n");
     } else if shown.overview.targets.iter().any(|t| t.first_run) {
         text.push_str(
-            "first run goes ahead unless files differ or the folders have nothing in common\n",
+            "first run goes ahead unless the folders disagree about a file or share none\n",
         );
     }
     text.push_str(&if settings.use_trash {
