@@ -67,6 +67,16 @@ make test-scenarios COUNT=300
 
 The generated histories (`tests/scenarios.rs`) run every round unapproved first. New there: `check_first_unasked` checks, against the stores, that a first run which went ahead raised no conflict and moved, replaced or trashed nothing that was on the target (or the hub, when every pair's run was a first run); every fifth seed (`seed % 5 == 4`) sets `review_first_run`, and there no first run may go ahead. The summary line counts both.
 
+## Checked, at commit 3dcd645
+
+| Target | Result |
+|---|---|
+| `make core-lint` | passed |
+| `make core-test` | 1,369 passed, 0 failed, 51 ignored (benchmarks, and tests that need a server, a sign-in or the official Cryptomator tool) |
+| `make core-doc` | passed |
+| `make docs-lint` | passed on a clean export of the commit. In the shared checkout it failed on two marks, V-36 and V-37, in another agent's uncommitted SPEC text |
+| `make test-scenarios COUNT=300` | passed, seeds from 1798394317: 11,427 runs; 196 first runs went ahead unasked and were checked to have only added, 1,706 stopped to ask. With every store call cut (12 seeds, 19,185 runs): 669 and 4,105 |
+
 ## Decisions made here, and why
 
 - **Any conflict asks, resolved or not.** A standing rule (hub wins, newest wins) settles a first-run conflict by replacing a file. That is the one way a first run changes a file that exists, so it is the line.
