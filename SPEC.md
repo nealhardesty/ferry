@@ -845,6 +845,38 @@ Ferry relies on the system Tailscale app and does not embed its own (ROADMAP §6
 
 Passwords, tokens and keys are stored in the iOS Keychain and Android Keystore. The core receives them from the app at the moment of use and never writes them to its database or its logs. An exported configuration includes them only when the user asks, encrypted with a passphrase (§13).
 
+### 8.10 What is known about a connection
+
+Each connection carries one of four states, and the time it last answered.
+
+| State | Meaning | Shown as |
+|---|---|---|
+| `unknown` | Never reached: nothing has been asked of it yet, by a test or by use. Not a fault | *Not used yet* |
+| `ok` | The last request sent through it was answered | *Connected*, with how long ago |
+| `unreachable` | The last request could not reach it. Waiting, not failed (§16.3) | *Can't reach it*; **Tailscale is off** when the code is `store.unreachable.tailscale_off` (§8.8) |
+| `needs_sign_in` | Its credentials were refused, or the Keychain no longer has them | *Needs sign-in*, with Sign In (§16.4) |
+
+**The state follows real use.** It is not the result of the last press of Test: every request Ferry makes through a connection keeps it. Browsing a folder, reading or writing a file, a sync run's scan and its transfers, the probe when a location is added, and the test itself all count the same.
+
+| What happened | What is recorded |
+|---|---|
+| The server answered: a call succeeded, or a listing or a read delivered something or ended cleanly | `ok`, and the time |
+| A failure of kind `auth` | `needs_sign_in`, with the error's code |
+| A failure of kind `unreachable`, after the retries (ARCHITECTURE §6.4) | `unreachable`, with the error's code |
+| A connection reached only over Tailscale, with Tailscale off, was asked for (§8.8) | `unreachable`, code `store.unreachable.tailscale_off`. It was not tried |
+| Any other failure: a missing path, a refusal on one folder, a conflict, a full store, a cancelled request | Nothing. It says nothing about the connection |
+| A test that failed for such a reason | Nothing, if anything was known. Over `unknown`, the code is kept (`store.backend.not-built`) |
+
+- A connection that has been added and never asked anything stays `unknown`. Opening its store asks the server nothing.
+- One failure is enough to change the state and one answer is enough to change it back. Nothing is averaged or delayed: the state is what the last request found.
+- The time it last answered is kept when the state stops being `ok`, so "last connected yesterday" can be said of a server that is away.
+- The database is written when the state or its code changes, and otherwise at most once in five minutes per connection while requests keep succeeding, so the time shown can be up to five minutes behind. A test a person asked for always writes its time.
+- Recording never fails or slows the request it describes. If it cannot be written, the request is answered as it would have been.
+- `ConnectionStateChanged` (ARCHITECTURE §9.7) is published once for each change of state, whatever caused it, and not when only the time is refreshed.
+- Changing a connection's settings does not reset its state: the next request does.
+
+**As built (core).** `ferry-ffi/src/reach.rs`, with `ferry_store::layer::Watch` around every store the registry builds for a remote location. Proven with a simulated server behind a real connection: a browse, a sync run, a refused sign-in and its recovery, a server that does not answer, Tailscale off, each unrelated kind of failure, the count of writes, and one event per change. Not run against a real server: that each backend's own failures arrive as `auth` and `unreachable` where they should is each backend's test (ARCHITECTURE §7), and nothing here adds to it.
+
 ---
 
 ## 9. File operations
