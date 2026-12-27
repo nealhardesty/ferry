@@ -144,7 +144,7 @@ All nineteen choices are settled and nothing is open. Each has a number so that 
 
 | | Decision | Choice | Why | Alternative not taken |
 |---|---|---|---|---|
-| **D-10** | Google Drive sign-in | Your own Google client ID, pasted into settings | No security assessment, no weekly expiry, nothing shared to revoke | `drive.file` only: no setup, but sees only Ferry's own files |
+| **D-10** | Google Drive sign-in | Your own Google client ID, made by following a wizard that opens each of Google's pages and takes the ID itself (§8.5) | No security assessment, no weekly expiry, nothing shared to revoke | `drive.file` only: no setup, but sees only Ferry's own files |
 | **D-11** | Licence and repository | Apache-2.0, public from the first commit | Compatible with every chosen part; no secrets exist to hide; public repositories get free CI | Private until 1.0 |
 | **D-12** | Name | Ferry | Short, and it says what the app does. Store and trademark availability is still unchecked (ROADMAP §9) | Portage, Skiff, Tether |
 | **D-13** | Bundle and package identifier | `com.roadwaffle.ferry` on both platforms | The Google client IDs, the iCloud folder, the app group and the Android registration are all tied to it | An identifier built on a GitHub username |
@@ -704,6 +704,8 @@ Every store sits behind one storage interface in the core (ARCHITECTURE §6). Th
 - A folder picked on iOS is held as a bookmark. The app resolves it and opens an access window around each operation. For folders owned by another provider, the final move into place goes through the system's file coordinator.
 - Android folders that only another app's document provider can reach are later work.
 - Which device folders can sync unattended on iOS is §19.6.
+- **Ferry's own folder is always a location (after 0.4.0).** At every launch, if the app's `Documents` is not a location it is added as On My iPhone or On My iPad, unless the person removed it on purpose. Through 0.4.0 it was a choice on Welcome; skipped, Locations was empty, and the way to "a folder on this device" led through the system's picker to a picked folder over the same storage (§19.6). Removing it says what it is and that no file is touched; the removal is remembered, and Add Location then offers *On My iPhone (Ferry's Own Folder)* to bring it back in one tap.
+- **A picked folder is named as the Files app names it** (the URL's localized name): an app's own folder is the app's name, and `Documents` only on disk. A folder further inside another app's folder is *App › Folder* when the app's name can be read. The name stays editable. A location that still has exactly the name `Documents` and is the top of an app's folder is renamed once at launch; any other name is taken to be chosen and is left.
 
 ### 8.2 iCloud Drive
 
@@ -784,6 +786,7 @@ Ferry reaches SMB with its own client and **never through a share mounted by the
 | Client ID | Supplied by the user (D-10), one per platform. On iOS an iOS-type client for the bundle ID `com.roadwaffle.ferry`. On Android an Android-type client for the same package name and the published fingerprint of the release signing certificate, with the custom address scheme enabled in the client's advanced settings. ⚠ V-03 |
 | Sign-in | The system browser sheet on each platform, with PKCE and no client secret. The code-on-another-device flow cannot grant this scope |
 | Consent screen | Must be published as in production, without verification. Left in testing, sign-in expires every 7 days. Unverified apps show a warning to click through and are limited to 100 users |
+| Set Up Google Drive | A wizard, not a field to paste into: see below |
 | Fallback | A desktop-type client with an optional secret field, for cases where the above fails. Untested on phones. It is also the only type Google lets sign in from a terminal, which is what `make test-drive` uses |
 | Identity | Everything is keyed on Drive's file ID. Paths are resolved through a cached tree |
 | Change detection | Size plus the MD5 that Drive holds for every binary file |
@@ -801,6 +804,26 @@ Ferry reaches SMB with its own client and **never through a share mounted by the
 | Consent declined in part | Google's consent page lets the user untick Drive. Ferry then treats the sign-in as not done and says why |
 
 The client ID lives in the Keychain or Keystore and never in the repository (§25). `docs/guides/google-client-id.md` walks through creating one.
+
+**Set Up Google Drive (D-10, as built on iOS, 2026-12-27).** Add Location, Google Drive opens a wizard whose whole purpose is that nothing is typed and no page of Google's has to be found.
+
+| Part | What it does |
+|---|---|
+| Why | Two sentences: Ferry needs a client ID of your own, it takes about three minutes, it is free. The longer reason is one tap away |
+| Whose Drive | *Only my own*: Google's Personal mode, two steps, nothing to publish, nothing that expires, and only the account that makes the client can ever sign in. *More than one account*: six steps (project, Drive API, sign-in screen, scope, publish, client). The first is the default ⚠ V-36 |
+| Steps | Numbered. Each has **one** button that opens the exact page in the system browser, a line or two saying what to choose there, and a Copy button for anything that would be typed (the bundle ID, the app name, the scope). Coming back to Ferry ticks the step and opens the next; a tick can be taken back. The ticks outlive the app being closed |
+| The addresses | One table in the code (`GoogleConsole`), each with the page of Google's documentation it was read from, and the date they were last checked. The guide (`docs/guides/google-client-id.md`) is the only other place they are written |
+| Publish | On the longer way the 7-day expiry of a sign-in screen left in Testing is said at that step, in the step, with what to press |
+| Handing over the ID | Every honest route, and the ID is recognised inside whatever comes with it: the system's paste button (a bare ID, the reversed "iOS URL scheme", or any text holding one); the property list Google offers (`CLIENT_ID`, or `REVERSED_CLIENT_ID`) through the file picker, through Open in Ferry, or shared to Save to Ferry; a `ferry://google-client?id=…` link (§21.3); and a QR code of that link or of the bare ID, read by Ferry's scanner or by the Camera app. A field to type into remains |
+| Shown | With its middle hidden and the project number whole: `123456789012-abcd…wxyz.apps.googleusercontent.com` |
+| Test | **Sign In to Google and Test** signs in, adds the Drive as a location and lists its top folder. It ends at **Drive connected**, with how many things were seen, or at what exactly is wrong |
+| Faults | Told apart as far as Google tells them apart, each with the step that mends it: an unknown or deleted client; a client of the wrong type or for another bundle ID; Personal mode and another account; an Internal audience; an administrator's policy; a sign-in that has expired; the Drive API not switched on; Drive left unticked. When Google refuses on its own page Ferry is told only that the sheet closed: the wizard then lists what those pages say and what each means (Testing with no test user among them) |
+
+- **Ferry cannot make the client.** Google has no call that creates an ordinary OAuth client, and forbids its sign-in in an app's own web view. The wizard says so.
+- **A client ID that arrives from outside changes nothing.** A link, a scanned code, an opened or shared file only open the wizard with the ID shown. It is kept (in the Keychain) and used only when the person presses the button.
+- **The ID is never in the database, the log, the diagnostic report or a notification.** Tests and pictures use a made-up one.
+- **A shared file that is a client ID is not filed.** Shared to Save to Ferry with no place chosen, the parcel is read, handed to the wizard and removed. With a place chosen it is also saved there, as asked.
+- A computer has a page for the QR code and the link, `docs/guides/google-client-link.html`: one file that loads and sends nothing. `make ios-client-link-check` has macOS read its codes back.
 
 ### 8.6 WebDAV
 
@@ -1114,6 +1137,23 @@ When a vault locks, its listings, thumbnails and loopback addresses go at once, 
 - **The vault screens state that Ferry's implementation is unaudited**, where vaults are created.
 - Sharing an unlocked vault over the built-in server gives a laptop a decrypted view without installing Cryptomator, and the share stops when the vault locks.
 
+**A vault met while browsing (after 0.4.0).** Through 0.4.0 a vault was noticed only at the top of a location, when the location was added or its detail screen was opened; a vault further down had to be made a location of its own first. Now any folder of any location is recognised as a vault when it is opened.
+
+| The folder's listing holds | The folder says, at its top | And offers |
+|---|---|---|
+| `vault.cryptomator`, `masterkey.cryptomator` and the folder `d` | **This folder is a Cryptomator vault** | **Unlock** |
+| `masterkey.cryptomator` and `d`, no `vault.cryptomator` | A vault of an older format: open it once in Cryptomator | Nothing |
+| `vault.cryptomator` and only one of the other two | A vault with a part missing, naming the part | Nothing: Ferry does not guess |
+| The same three, and the vault is already in Ferry | **This folder is a vault in Ferry**, with its name | **Open**, or **Unlock and Open** |
+| One of the names among other things | Nothing: a file that merely has the name is not a vault | |
+
+- **The signs are read from the listing the screen already has.** Entering a folder costs no request it did not cost before. The settings file is read, and the vault looked at properly (`detect_vault`), only when Unlock is tapped.
+- **Unlock is one flow**: the folder becomes a hidden location of its own (the same kind a sync's folder is, §6.21; nothing is created on the storage), the vault is added there under the folder's name, and the unlock sheet of §10.3 asks for the password, with its offer to keep it behind Face ID. Unlocked, the vault's inside is shown in place of the encrypted names.
+- **A wrong password adds nothing.** The sheet says so in its own words; if it is closed with the vault still locked, the vault this flow added is taken out of Ferry again. The encrypted files are never touched either way, and the password is never shown or written to a log.
+- **In the listing above**, a folder known to be a vault carries the vault's mark: known because the vault is in Ferry, or because the folder was opened and seen to be one since the app started. Nothing is asked of the storage to find out. A probe per visible row (one existence check of `‹folder›/vault.cryptomator`) was considered and left out: it is one request per row on S3, Drive and SMB alike, for something opening the folder says for nothing.
+- A vault opened this way is a vault like any other: skip-unreadable, damaged rows, lock-after and its use as a side of a sync are unchanged. Add Existing Vault in Settings remains, for a vault at the top of a location, and its text points here for one further down.
+- No change to the core was needed: `add_sync_folder`, `detect_vault` and `add_vault` already compose.
+
 ### 10.7 Phasing
 
 1. **Read (phase 1).** Unlock, list, read and mirror down. Tested against vaults made by the official command-line tool, including long names and both cipher choices. Fixtures from the official desktop and mobile apps are still to be added; they need a person.
@@ -1411,7 +1451,7 @@ Two design consequences:
 - **Asking.** While any sync has a schedule or is owed a run, Ferry keeps one background refresh request and one background processing request with iOS, both with the earliest time the core named (§15.4); the processing request asks for a network and for power when the core says the work wants them. It asks again at the end of every wake, when Ferry goes to the background, and whenever a sync is made, changed or removed. When nothing is scheduled or owed, both requests are withdrawn. Ferry asks for both because either may be the one iOS grants.
 - **A wake** is §15.4 whichever task it is. A refresh, and a Run Now pressed on a notification, tell the core a deadline of 25 seconds; a processing task and a Shortcuts action name none and rely on the system's expiration handler, which cuts the runs off (`expire`). Afterwards the app takes the core's notices (§21.4), files what the share extension left (§21.6), hands eligible files of syncs left `out_of_time` to the system (§15.5), asks for the next wake, and records the wake.
 - **Background Runs** (Settings › Diagnostics) is the record: for each wake, what woke Ferry (refresh, processing, a Shortcuts action, a notification, the button on that screen), when, for how long, the allowance, the network and power at the time, each sync that ran and how it ended, each that waited and why, whether iOS cut it short, and what was asked of iOS next. The newest 400 are kept, on the device only. The screen also says whether Background App Refresh is on for Ferry, lists the requests iOS now holds, and has a button that runs a wake exactly as a background task would. Its text can be shared; it names syncs and holds no path, address or file name.
-- **Sync Now** in the app asks for a continued processing task (identifier `com.roadwaffle.ferry.sync.now.<sync id>`), reports the run's progress to it, and shows a Live Activity (§21.5). If iOS refuses the task the run goes on as before, for as long as the app is given.
+- **Sync Now** in the app shows a Live Activity (§21.5) and, when Ferry leaves the screen with the run still going, asks for a continued processing task (identifier `com.roadwaffle.ferry.sync.now.<sync id>`) and reports the run's progress to it. Through 0.4.0 the task was asked for as the run began; its display covered the top of the screen while the app was in use (§16.1, the status strip; unverified on a device, a ROADMAP §3 row is asked for). If iOS refuses the task the run goes on as before, for as long as the app is given.
 
 ### 15.2 Android
 
@@ -1470,31 +1510,65 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 
 | Device | Navigation |
 |---|---|
-| iPhone | A tab bar: Browse, Syncs, Recents. Search is in each tab's title area |
-| iPad | The same three places as a tab bar along the top. Browse has the app's one sidebar (favourites, locations, recent folders) beside one or two panes; it opens and closes. Several windows, drag and drop, and keyboard shortcuts |
+| iPhone | A tab bar: Browse, Syncs, Recents, and Settings set apart at its end. Search is in each tab's title area |
+| iPad | One sidebar that holds everything (Syncs and each sync, Recents, favourites, locations) beside the place it shows; it opens and closes. No tab bar. Several windows, drag and drop, and keyboard shortcuts |
 | Android phone | A bottom bar with the same three places |
 | Android tablet | A side rail, and two panes |
 
-**One sidebar on iPad.** The three places are never a sidebar of their own: that put two sidebars side by side in Browse (0.3.0), and no system control can summon one. Browse's sidebar is the only one, in every orientation and at every Split View and Slide Over width that is wide enough for a sidebar at all; narrower than that, the iPad shows what an iPhone shows.
+**One sidebar on iPad, and everything in it (after 0.4.0).** There is no tab bar on an iPad at full width. 0.3.0 had two sidebars side by side in Browse; 0.4.0 had one sidebar under a tab bar along the top; now the sidebar is the only navigation, in every orientation and at every Split View width that is wide enough for a sidebar at all. Narrower than that (Slide Over, a third of the screen), the iPad shows what an iPhone shows: the tab bar and its stacks. No system control can summon a second sidebar.
 
-- **It closes** by the button at its top, and the panes take the whole width. **It opens** by the same button, which is then at the leading end of the first pane's bar (and in the middle of an empty pane), by a swipe in from the leading edge, and by Control Command S, which also closes it.
-- **Each window remembers** whether its sidebar was open, across launches.
+| In the sidebar | Tapping it |
+|---|---|
+| **Syncs**, with one line about all of them ("2 need a look") and a count when any needs a look | The Syncs screen, at the full width beside the sidebar |
+| Each sync beneath it, with its status mark and one button: run, stop, or review a run that stopped to ask. The list folds away | The sync's own screen. The button acts without leaving where you are |
+| New Sync | The New Sync sheet |
+| **Recents** | The Recents screen, at full width |
+| Favourites, Locations, and the sections Browse home has | The folder, in one or two panes |
+
+- **Where you are is marked** in the sidebar: the place, the sync, or the location and favourite a pane shows.
+- **It closes** by the button at its top, and the content takes the whole width. **It opens** by the same button, which is then at the leading end of the content's top bar on every screen (and in the middle of an empty pane), by a swipe in from the leading edge, and by Control Command S, which also closes it.
+- **Each window remembers** whether its sidebar was open, which place it showed, and whether the list of syncs was folded, across launches.
 - With two panes the sidebar behaves the same; closing it is how two panes get the room.
-- Syncs and Recents have no sidebar and use the full width.
+- Settings and the alerts button are in the bar at the top of the sidebar.
+- Option Command 1, 2 and 3 go to Browse, Syncs and Recents (§22.8).
+
+**The status strip (after 0.4.0).** What is syncing is said in one line at the foot of the window. Nothing Ferry draws, and nothing it asks the system to draw while it is in front, comes down over the top of the screen.
+
+| Where | The strip is |
+|---|---|
+| iPhone, and an iPad window with a tab bar | The tab bar's accessory (`tabViewBottomAccessory`): docked above the bar by the system, which moves it with the bar and keeps it clear of the keyboard |
+| iPad, sidebar open | The foot of the sidebar |
+| iPad, sidebar closed | A pill at the bottom-leading corner, in an inset: the content's last row scrolls above it |
+
+- **One line**: the mark, *Syncing Photos · 34 of 120*, a stop button, and a thin line of progress along the bottom edge. Several runs at once are *Syncing 3 folders* with what they have done between them; their stops are in the sheet.
+- **A tap opens Syncing Now**: each run with its progress and Stop, and Show All Syncs.
+- **The mark is a small ferry crossing a waterline**, as far across as the run is along, and back and forth while how far there is to go is not known. With Reduce Motion it does not move, and the line of progress says it alone.
+- **Endings are quiet.** For three seconds: *Photos: synced 12 files*, *Photos: nothing to sync*, or the reason it is waiting. A run that needs the person (*Photos is waiting for you. Nothing was changed*, *Photos needs a look*) stays until it is tapped, which opens that sync.
+- **VoiceOver** is told when a run starts and how it ends, at low priority and without the focus moving.
+- **The Syncs entry shows activity**: its icon in the tab bar and in the sidebar changes while anything runs. Its badge counts only what needs the person: runs waiting for approval, and conflicts.
+- **A folder shows its own sync**: under the path bar of a folder a sync carries, *Syncing…*, *Synced 5 minutes ago*, *Sync is waiting for you* or *Not synced yet*; and on the row of a folder that is a sync's side, a turning mark while that sync runs.
+- **The system's own progress display is not asked for while Ferry is in front.** The continued processing task (§15.1) brings a system display down over the top of the screen. Through 0.4.0 Ferry asked for it when the run began, with the app in front, so it covered the very controls in use. It is now asked for when Ferry is leaving the screen (the scene goes inactive) with a run a person started still going. Unverified on a device (a ROADMAP §3 row is asked for): whether iOS grants the task at that moment has not been tried on a device; if it does not, such a run has only the ordinary time after leaving, as it did whenever iOS refused the task.
+- Transfers never used a banner: their ring in the folder's bar is unchanged.
+
+**Settings is in the tab bar (after 0.4.0).** Wherever there is a tab bar (iPhone, and an iPad window too narrow for the sidebar), the gear is its last item, set apart from the three places the way the system sets a search tab apart (`Tab(role: .prominent)`, new in iOS 27). No screen's top bar carries a gear, which leaves each bar to its own controls.
+
+- **It is not a place.** Tapping it presents the Settings sheet over the place that was showing. That place stays selected, and closing Settings returns to it: nobody lands on an empty page.
+- Every other way into Settings is unchanged: a link, a quick action, a notification, a screen that sends the person to one of its pages.
+- The alerts button stays in Browse's top bar, where it was.
 
 ### 16.2 Screens
 
 | Screen | Holds |
 |---|---|
 | Browse home | Favourites (in an order you set; they also appear first in every copy, move and sync-target picker), Locations with reachability and Tailscale marks, recent folders. Add Connection |
-| Folder | The file list in the chosen view; a path bar that copies the full path on long press; view, sort and select controls; search; a New menu. Banners for offline, serving, and a sync in progress |
+| Folder | The file list in the chosen view; a path bar that copies the full path on long press; view, sort and select controls; search; a New menu. Banners for offline, serving, and a sync in progress. A folder whose listing has the signs of a Cryptomator vault says so at its top and offers Unlock (§10.6); a folder a sync carries says how its sync stands (§16.1); the "…" menu and a long press on a folder offer one-tap sync (below) |
 | Viewer | One file, by type. Swipe to the next file. Slideshow for media |
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
 | Add Connection | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first |
 | Connection detail | Addresses, sign-in, test, shares on the server, remove |
 | Syncs | Each sync with its last result, next run and Run Now. Conflicts and Issues at the top when there are any |
-| New Sync | Three questions: from where, to where, how often. Advanced holds the rest: mode, conditions, filters, conflict rule, with defaults already chosen |
+| New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind More Options or on the sync's screen afterwards. See below |
 | Sync detail | Status, Run Now, Preview, history, issues, trash, exclusions, Reset, edit, delete |
 | Choose What Syncs | The sync's folder tree with a switch and a size on every folder |
 | Plan preview | What a run would do: counts by action, the list, sizes. Approve or cancel |
@@ -1515,6 +1589,39 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Welcome | Three steps on first launch (§22.3) |
 | Lock | Shown when the app lock applies |
 | Help | The built-in handbook, with search. About, with version, build and licences |
+
+**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve.
+
+| Thing | Answer already given |
+|---|---|
+| Name | Made from the two folders: "Photos and NAS"; "Photos" when both are called that or the other is a private folder made for the sync |
+| Mode | Two-way |
+| When | When Ferry opens and when files change, and whenever it is started by hand. No schedule. The app's conditions |
+| Review the first run | Off (§6.10) |
+
+- **Tapping a place takes all of it.** A second button on its row goes inside, for a folder further down, with the picker's own New Folder.
+- **A chosen side folds to one row** with Change. A second target is Add Another Place.
+- **More Options** is one pushed screen: name, mode, when, and every option the sync's Edit screen has, the first-run switch among them.
+- **Start Syncing saves the sync, closes the sheet, shows the sync's own screen and starts the run**, so the run is seen from its first moment. If the run stops to ask, its plan is shown at once, with the reason in words and numbers (§6.9).
+- An overlap that cannot be (a folder with itself) is said under the second side and Start is unavailable.
+
+**One tap (after 0.4.0).** A folder's menu in Browse, both the "…" menu of the folder on screen and a long press on a folder's row, syncs that folder with no form at all when Ferry already knows where this person syncs to.
+
+| The folder | The menu offers | One tap |
+|---|---|---|
+| Is a side of a sync | **Sync Now**, with how the sync stands beneath it (*Up to date · 5 minutes ago*, *Waiting for you*); **Stop Sync** while it runs. Then **Sync to Another Place…** | Runs the sync from where the person is. Only a run that stops to ask takes them to its question |
+| Is inside a side of a sync | **Sync Now**, *Part of "‹sync›"* | Runs that sync |
+| Is on a server, and Ferry's own folder is a location | **Sync to On My iPhone** (or iPad), then **Sync to Another Place…** | Makes the sync and starts it |
+| Is on this device, and a destination is known | **Sync to ‹destination›**, then **Sync to Another Place…** | Makes the sync and starts it |
+| Anything else that can be a side | **Sync This Folder…** | New Sync with this side filled in (above): two more taps |
+| Cannot be a side | The reason, in the item's place, unavailable: a locked vault, a folder Ferry keeps for itself (`.ferry`), a folder that already holds another sync's side (§6.12) | Nothing |
+
+- **The destination** is a place and a folder in it: the one chosen in Settings › One-Tap Sync ("Default sync destination"), or, with nothing chosen there, where the last sync made in New Sync went (its second folder's place and the folder that holds it). A folder on a server always comes down to Ferry's own folder, which the Files app shows (§19.6). A vault's inside is never sent anywhere by one tap.
+- **The other side is `‹destination›/‹this folder's name›`**: made if it is not there, used if it is. The sync is two-way, runs when Ferry opens and when files change, and is named after the folder.
+- **One tap never starts a dangerous run.** A folder of that name that already holds different files, or files with nothing in common, is exactly the case the first-run rule asks about (§6.10): the run stops before changing anything and its question is shown. One tap is refused, and New Sync offered instead, where the result would put a folder into itself, or into or over another sync's side.
+- **What it did is said at the foot of the screen**: *Syncing Photos to NAS › Photos*, with **Options** (the sync's settings) and **Cancel**, for eight seconds. Cancel stops the run and removes the sync it just made; what was already copied stays where it is, and the notice says so.
+- Command R runs the sync that carries the folder on screen (§22.8).
+- Taps from "this folder" to "it is syncing": nine in 0.4.0 (five screens, ending at a plan to approve), three in New Sync, two from a folder's menu with nothing known, **one** with a destination known.
 
 ### 16.3 Sync status as shown
 
@@ -1602,12 +1709,15 @@ Actions appear in three places with the same names: a long-press menu, the selec
 | Get Info | One item | Size, dates, kind, full path with copy, sync state, and a checksum on request |
 | Add to Favourites | Folders and files | |
 | Keep on This Device | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
-| Keep in Sync | Remote folders | The same, two-way |
+| Sync Now · Stop Sync | A folder a sync carries | Runs that sync, or stops it; says how the sync stands (§16.2, One tap) |
+| Sync to ‹destination› | A folder no sync carries, when where to is known | Makes a sync with a folder of the same name there and starts it: one tap (§16.2) |
+| Sync This Folder… · Sync to Another Place… | Any folder | New Sync (§16.2) with this folder as its first side: the other side and Start are all that is left. Through 0.4.0 this was Keep in Sync and was offered for remote folders only |
 | Don't Sync This | Items inside a sync | Excludes the item and asks whether to remove or keep the copies. Shows the space removing would free |
 | Sync This Again | Excluded items | Includes the item again |
 | Share on Network | Folders and files | Creates a web share |
 | Download Now, Remove Download | iCloud items | |
 | Copy Link | Any item | A Ferry link to the item (§21.3) |
+| Show in Files | A folder or file the Files app shows: in Ferry's own folder or its iCloud folder | Opens the Files app at Ferry's folder (§19.6). Not offered for a private folder, a vault or a server. Also on a location's row, a sync's place and in Get Info |
 
 ### 17.2 Marks on a file
 
@@ -1739,10 +1849,10 @@ Platform requirements in this section were checked against Apple's documentation
 | Local network usage description, and the Bonjour service types Ferry browses and announces | SMB discovery and the built-in server |
 | Face ID usage description | App lock and vault unlock |
 | Location when-in-use description | Reading the Wi-Fi name, for the named-network condition only |
-| Camera usage description | Scanning the QR code when moving to another phone |
+| Camera usage description | Scanning the QR code of a Google client ID (§8.5), and when moving to another phone |
 | Background modes: fetch and processing; the permitted task identifiers | Scheduled sync |
 | File sharing enabled, and open documents in place | Ferry's folders appear in the Files app |
-| Document types: any file and folder | Ferry appears under Open In |
+| Document types: any file and folder | Ferry appears under Open In. Today one type only, a property list, as an alternate handler: the file Google offers for a client ID (§8.5) |
 | An exported type for Ferry's configuration file | Opening an export imports it |
 | A link scheme, `ferry` | Links into the app |
 | The export-compliance key | §19.7 |
@@ -1763,7 +1873,9 @@ Push notifications are not needed.
 
 **Deliberately not declared.** Push (no `aps-environment`, no `remote-notification` mode): every notification and every Live Activity update is made on the device. Time Sensitive notifications. An always-location description. `LSApplicationQueriesSchemes`: Ferry opens `tailscale://` without asking first (§8.8).
 
-**Not declared yet**, because a usage description for something the app cannot yet do is a reason for review to reject it: the camera, document types, and the exported type for the configuration file.
+**Added on 2026-12-27**, with the Google Drive wizard (§8.5): `NSCameraUsageDescription`, asked for when Scan a QR Code is pressed and not before; and `CFBundleDocumentTypes` with the single type `com.apple.property-list`, role Viewer, rank Alternate. A property list opened in Ferry is read for a client ID and for nothing else; one that holds none is said to hold none. No new link scheme (the `ferry` scheme gained a host, §21.3) and still no `LSApplicationQueriesSchemes`: the wizard opens Google's pages in the system browser without asking what is installed.
+
+**Not declared yet**, because a usage description for something the app cannot yet do is a reason for review to reject it: document types for any file and folder, and the exported type for the configuration file.
 
 ### 19.3 Reading the Wi-Fi name
 
@@ -1804,10 +1916,32 @@ An iPhone has no shared disk. An app can read and write its own storage at any t
 The target picker groups these into three plain choices, each with its consequence in one line:
 
 - **In Ferry (recommended).** Syncs in the background. Visible in Files.
-- **Private in Ferry.** Syncs in the background. Hidden from Files and other apps.
+- **Hidden from other apps** (called Private in Ferry through 0.4.0). Syncs in the background. Not in the Files app, and no other app can open what is in it.
 - **Another folder.** A picked folder in iCloud Drive or in another app. Syncs while Ferry is open. Ferry's own iCloud folder is the exception and can sync unattended.
 
 A "Why?" link beside the picker opens a one-screen explanation.
+
+**Visible is the default, hidden is the exception (2026-12-27, the owner's report resolved).** The owner's synced folder "says Private in Ferry", and a file put in Ferry's own folder did show in Files: nothing was misplaced, the choice was misread. So:
+
+- New Sync, a folder's Sync menu and one-tap sync put the device side in `Documents`. The hidden place is one row under **More Choices on This Device**, named **Hidden from Other Apps**, with the line *Only Ferry can see these files. They are NOT in the Files app.* shown where it is chosen. Choosing it asks nothing more.
+- A hidden location says *Hidden from other apps · not in Files* with the crossed-out eye at the top of its folders, in Get Info, on its screen in Settings and under it on a sync's screen. A visible one says *In the Files app: On My iPhone › Ferry › ‹folder›*.
+- **Show in Files (Move to On My iPhone)**, in a hidden location's menu in Browse, on its screen and on the sync's screen, moves `Application Support/Private/‹name›` to `Documents/‹name›` (a rename on one volume; a free name, *‹name› 2*, on a clash), then gives the location its new path with `update_location_bookmark`. The location keeps its number, so every sync keeps what it knows: the next run is not a first run and, the files being the same, copies nothing (proved against the real core, `SyncsLiveTests.shownAndHidden`). It is refused while a sync that uses the location runs; if the core refuses the path the folder is put back. It ends by saying where the folder now is. **Hide from Other Apps** is the same move the other way, offered on a location that is a folder at the top of `Documents`. No core change was needed.
+
+**The interface does not get in the way (the owner's rule, 2026-12-27).** Every action is where the person already is. An action that is offered is never then refused: it does the thing, with its consequences in one clear question, or it is shown unavailable with the reason beside it. Confirmation is for what is dangerous or cannot be undone. **Removing never dead-ends:** Remove is on a location's row in Browse (long press, swipe), in the folder menu at its top, and near the top of its screen in Settings; on a connection's and a vault's screen likewise. When syncs, vaults or other locations depend on what is removed, the one question names them (*2 syncs use it: Photos, Documents. They will be removed too.*), says once that no file is deleted anywhere, and its button says what it does (*Remove Location and 2 Syncs*). The app then removes dependents first: a running sync is stopped and waited for, syncs go with their trash kept, then vaults, then a sync's hidden folders, the location, and last the connection. Through 0.4.0 the core's `location.in-use` and `connection.in-use` refusals were shown as errors at the end of Settings › Locations › the location › Remove.
+
+**A duplicate that already exists** (made through 0.4.0, the owner's own case): a picked-folder location whose path is, or is inside, the app's `Documents`. Nothing is rewritten without being asked. Wherever it is shown, on its own screen and under it on a sync's screen, a note says that it is Ferry's own folder added a second time and that as a picked folder it syncs only while Ferry is open, with one button: **Use On My iPhone Instead**. That gives each sync that used it the built-in location at the same folder (`update_sync`), then removes the duplicate. The core keeps what it knows of a pair by its two locations, so each such sync's next run is a first run: the folders hold what they held, so it matches everything, copies and deletes nothing, and asks only if they disagree (§6.10). Its line of where it is says the truth meanwhile: *In the Files app: On My iPhone › Ferry › …*.
+
+**Where a location is on disk** is said on its screen in Settings and, without any name, on each device location's line of the diagnostic report: *in Ferry's own folder (the Files app shows it)*, *in Ferry's Application Support (hidden from the Files app)*, *in an app container's own folder that is not Ferry's present one*, *in the Files app's own storage, outside any app*, and whether the folder is there now. It is there so that an install whose files are not where the Files app looks can be told apart from one whose files are.
+
+**Ferry's own folder, picked the long way round (after 0.4.0).** Add Location › A Folder on This Device shows the system's picker, and the picker shows Ferry's folder under On My iPhone like any other app's. Picking it, or a folder inside it, adds nothing: a second location over it would be a picked folder, synced only while Ferry is open, over files Ferry can sync at any time. The path is compared with the app's own `Documents` (and with its iCloud folder, when that is a location), Ferry says in one line that the folder is already here as On My iPhone, and offers to show it there.
+
+**"On this device" must never be ambiguous (2026-12-27).** The owner synced a folder to the phone, looked for it in another app, and it was not there. Ferry's own folder was checked on the iOS 27.3 simulator and is where this section says: the app's `Documents`, shown by the Files app as On My iPhone › Ferry (`UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`), and a sync into it was found there by an interface test that drives the Files app (`FilesAppTests`). Exactly one choice Ferry offers for a device-side folder is outside `Documents`: **Private in Ferry**, in `Library/Application Support/Private/<name>`. In 0.4.0 it was the first row of the picker's "New on this device" group, described in six words, and there was no row at all for a *new* folder that other apps could see. So:
+
+- **The folder other apps can see comes first.** New Sync's second list begins with **A New Folder in Ferry**: a folder made in `Documents`, named after the first folder (numbered if the name is taken), with its place in the Files app spelt out in the row. Private in Ferry follows it and says in its own row that it is not in the Files app and that other apps cannot open it.
+- **Every folder says where it is.** A sync's screen has a line under each of its places; Get Info has "Where it is". The words, by kind: *In the Files app: On My iPhone › Ferry › Photos. Other apps can open and save here.* · *In the Files app: iCloud Drive › Ferry › …* · *Only in Ferry. It is not in the Files app, and other apps cannot open it.* · *A folder you picked …* · *Inside a vault …*. The private one is drawn as a caution.
+- **Show in Files** (§17.1) is offered for a folder the Files app shows, and for no other.
+- **A sync that has copied nothing says so**: "Waiting for you: nothing has been copied yet" on its row, "Nothing has been copied here yet" under its place. A first run parked for approval looked exactly like files gone missing.
+- A private folder is not moved for the person: its sync would have to be told, and a mirror could not tell a move from a deletion. The handbook says how to bring one into view (a new sync into A New Folder in Ferry, or a copy in Browse).
 
 | Limit of picked folders | What Ferry does |
 |---|---|
@@ -1853,6 +1987,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | The location when-in-use description is present, no always-location description is, and the app's entitlements name Access Wi-Fi Information | §19.3. Asking for location without the description ends the app |
 | `NSSupportsLiveActivities` is `YES`; the link scheme `ferry` is declared; `Metadata.appintents` is in the bundle | The Live Activity, its tap, and Ferry's actions in Shortcuts |
 | No push entitlement or mode, and no `LSApplicationQueriesSchemes` | §19.2: deliberately not declared |
+| The camera description is present; the document types are the property list alone, as an alternate handler; the binary answers `ferry://google-client`; nothing in the binary has the shape of a Google client ID | §8.5. Scanning without the description ends the app; a document type Ferry cannot open is a reason for review to refuse it; and a client ID is never part of the app (D-10) |
 | The widget extension is in the bundle as `PlugIns/FerryWidgets.appex`, with the bundle identifier `com.roadwaffle.ferry.widgets`, the app's version and build, the WidgetKit extension point, the export-compliance answer and a privacy manifest that covers what its binary imports; it does not link the core; its entitlements name the app group and no push | The same reasons as the share extension's |
 | `NSUbiquitousContainers` names Ferry's iCloud container | Without it Ferry's folder does not show in the Files app or in iCloud Drive |
 | `Acknowledgements.txt`, the notices of the editor's Swift packages, is in the bundle | Their licences require the notice wherever the binary goes |
@@ -1979,10 +2114,11 @@ Apps such as Tasker send Ferry a request by name: run a sync, start sharing, sto
 | `ferry://sync/<id>` | Opens a sync |
 | `ferry://sync/<id>/run` | Opens the sync and asks before running it |
 | `ferry://import#<address and key>` | Starts a move from another phone |
+| `ferry://google-client?id=<client ID>` | Opens the Google Drive wizard with the client ID shown (§8.5) |
 
 **A link only navigates.** Anything that changes files or settings asks first, because a link can come from anywhere.
 
-**As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Run or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`.
+**As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Run or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`. `ferry://google-client` (after 0.4.0) opens Add Location at Google Drive with the ID shown, masked; nothing is kept or signed in until the button there is pressed, and a link whose `id` is not shaped like a client ID does nothing. A property list opened in Ferry from another app goes the same way.
 
 ### 21.4 Notifications
 
@@ -2003,7 +2139,7 @@ Notifications never include file names from a vault.
 | Notice | Raised when | Once per |
 |---|---|---|
 | `overdue` | A scheduled run becomes overdue (§5.7). Its detail is what the sync waits for, when that is known | Firing owed |
-| `needs_approval` | An unattended run was stopped by a guard. Detail: the guards' codes, with commas between (`first_run,needs_preview`) | Run |
+| `needs_approval` | An unattended run was stopped by a guard. Detail: the guards' codes, with commas between (`first_run_conflicts,too_many_deletes`) | Run |
 | `conflict` | An unattended run raised conflicts. Count: how many | Run |
 | `run_failed` | An unattended run failed. Detail: the error code | Sync, code and day |
 | `needs_sign_in` | An unattended run failed because an account's sign-in was refused. Raised in place of `run_failed`, with the connection | Sync and day |
@@ -2100,7 +2236,7 @@ Sora Editor's licence obliges Ferry to let users replace that library. On Androi
 Welcome is three steps, and nothing else is asked at launch:
 
 1. One screen that says what Ferry does and asks for a device name.
-2. Add a first connection, or skip.
+2. Where your files are. Ferry's own folder is already a location (§8.1) and the step says so: where the Files app shows it, and that it is the one place on this device Ferry can sync with the app closed. The choices are about adding what is elsewhere: another folder, a server or cloud account, iCloud Drive. Or skip.
 3. On iOS, an offer to connect iCloud Drive.
 
 **Each permission is requested at the moment it is first needed, after one sentence that says what it is for.** A refused permission disables only the feature that needs it, and that feature's screen says how to grant it later.
@@ -2171,6 +2307,7 @@ Three rules keep it in its place. An embellishment never replaces a plain statem
 | Command 1 to 4 | Switch view: List, Icons, Tree, Slideshow |
 | Shift Command . | Show or hide hidden files |
 | Control Command S | Show or hide the sidebar |
+| Option Command 1, 2, 3 | Go to Browse, Syncs, Recents (Command 1 to 4 are the folder's views) |
 | Command Right, Command Left | Tree: open or close the folder in focus |
 | Option Command Left | Tree: close every folder |
 | Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
@@ -2331,7 +2468,7 @@ The repository is public from the first commit (D-11). `make secrets-check` and 
 | Never committed | Where it lives instead |
 |---|---|
 | Passwords, tokens, access keys of any real service | The Keychain or Keystore on a device; a keyring or environment variables for the command-line tool |
-| Google client IDs | Entered by each user in Settings (D-10) |
+| Google client IDs | Made and handed over by each user in the Google Drive wizard (D-10, §8.5) |
 | The Android release keystore and its passwords | Offline, and encoded as a CI secret |
 | The iOS distribution certificate, provisioning profiles and App Store Connect API key | CI secrets |
 | `apple/Config/Signing.xcconfig` (the team ID) | Each developer's machine. `Signing.xcconfig.example` shows the form |
@@ -2516,3 +2653,10 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-25 | A pre-signed S3 `PUT` can refuse to replace: `If-None-Match: *` is signed into the address as a header the sender must then send, exactly. Without it the service answers 403 (signature), not 412. So a request handed to something else to carry out can keep "nothing is replaced by accident", where the service honours conditional writes at all | Reading the signer used (OpenDAL's S3 service, 0.60) and a test against the simulated S3 |
 | 2026-12-25 | A change feed says less than it seems to. A file removed for good, or moved out of the folder, by something that never listed it arrives as an identity with no path; a folder renamed arrives as the folder alone, not as what is below it; making the day's trash folder is itself "a folder was made". A scan from the feed that treated any of these as understood was wrong in a property test within a few hundred histories. The rule that survived: files only; anything about a folder is a walk; Ferry's own names excepted | `spec_6_23_a_listing_from_the_feed_is_the_listing_from_a_walk`, 300 seeds |
 | 2026-12-25 | The simulated store's change feed left out changes of a file's time and flags, which no test had needed. A simulation is trusted exactly as far as something compares it with itself: the walk-against-feed property test found it on its first run | The same test |
+| 2026-12-27 | "On this device" was three places and the app said which only in a six-word caption. A folder synced to **Private in Ferry** is in `Library/Application Support/Private`, which no other app and not the Files app can see, by design; the owner expected it under On My iPhone and it "was not there". The fault was the picker, not the path: the private folder was the first choice offered for a new device folder and there was no row for a new visible one. Checked on the iOS 27.3 simulator: `Documents` shows in Files as On My iPhone › Ferry, and a sync into it was read back there by a test (§19.6) |
+| 2026-12-27 | `shareddocuments://<absolute path>` opens the Files app with no query scheme declared. On the iOS 27.3 simulator a **folder's** path, whether Ferry's `Documents` or a folder inside it, opens Files at On My iPhone with Ferry's folder in view and goes no further in; a **file's** path shows the file under Recents. So Show in Files gets a person to Ferry's folder, and the words beside it give the rest of the way. Not tried on a device ⚠ V-37 |
+| 2026-12-27 | SwiftUI on iOS 27 has a second tab role, `.prominent`, beside `.search`: the tab is drawn apart at the bar's trailing end. With the `TabView`'s selection held by a binding whose setter refuses that value and presents a sheet instead, the tab is a button: nothing is selected and no empty page is shown. Found by reading the SDK's interface file, which is where to look before believing that a control can do only what last year's could |
+| 2026-12-27 | A `TabView` with `.tabBarOnly` and `.toolbar(.hidden, for: .tabBar)` works as the detail of a `NavigationSplitView`: each tab keeps its own stack and its state, and nothing of a tab bar is drawn. That is how the iPad's one sidebar switches between the panes, Syncs and Recents without rebuilding any of them (§16.1) |
+| 2026-12-27 | `String(localized:)` leaves "^[3 file](inflect: true)" in the text as written; only an attributed string works the agreement out. Three new sentences were written that way before the existing helper (`SyncFormat.inflected`) was noticed. A unit test that looks for "^[" in the result is cheap |
+| 2026-12-27 | A background shell command that ends in `tail` reports `tail`'s exit status: a build that failed with xcodebuild's 65 was announced as "exit code 0". The log is the witness, or the command must keep `$?` before it pipes |
+| 2026-12-27 | Two simulators can share a name. `xcrun simctl list` held an "iPad Pro 11-inch (M5)" on iOS 26.5 beside the one on 27.3, and a script that took the first match booted the old one and failed to install ("Requires a Newer Version of iPadOS"). `scripts/ios/sim.sh` chooses by name and system; anything by hand should go through it |
