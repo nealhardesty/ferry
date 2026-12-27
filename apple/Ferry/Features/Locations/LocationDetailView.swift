@@ -13,7 +13,8 @@ struct LocationDetailView: View {
     @State private var use: LocationUse?
     @State private var detection: VaultDetection?
     @State private var problem: Problem?
-    @State private var confirmsRemove = false
+    /// Where Ferry's own folders are, to say where this one is beside them.
+    @State private var folders: CoreConfig?
     @State private var picksAgain = false
     @State private var sheet: SetupSheet?
     @State private var notice: LocalizedStringResource?
@@ -33,6 +34,7 @@ struct LocationDetailView: View {
         .problemAlert($problem)
         .setupSheets($sheet)
         .task(id: setup.vaults.count) { await load() }
+        .task { folders = try? await setup.core.folders() }
         .onAppear { name = record?.name ?? "" }
     }
 
@@ -70,6 +72,19 @@ struct LocationDetailView: View {
                     .accessibilityIdentifier("location.detail.name")
             }
 
+            // Near the top, never below a scroll, and never refused: what
+            // uses the location is removed with it, in one question.
+            Section {
+                if record.kind == .vault, let vault = setup.vaults.first(where: { $0.vault.locationId == record.id }) {
+                    RemoveFromFerryButton(subject: .vault(vault.vault.id), title: "Remove Vault from Ferry…") {
+                        dismiss()
+                    }
+                } else {
+                    RemoveFromFerryButton(subject: .location(record.id), title: "Remove Location…") { dismiss() }
+                }
+            } footer: {
+                Text("Removing only makes Ferry forget. No file is touched.")
+            }
             Section("Where it is") {
                 LabeledContent("Kind") { Text(kind(record)) }
                 if let connection {
@@ -77,7 +92,7 @@ struct LocationDetailView: View {
                         LabeledContent("On") {
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text(verbatim: connection.name)
-                                ConnectionStateLabel(state: connection.state)
+                                ConnectionStateLabel(state: connection.state, connection: connection)
                             }
                         }
                     }
@@ -89,6 +104,33 @@ struct LocationDetailView: View {
                             .font(.footnote.monospaced())
                             .multilineTextAlignment(.trailing)
                             .textSelection(.enabled)
+                    }
+                }
+                if record.kind == .device || record.kind == .iCloud {
+                    // In words: where it is and who else can see it, and
+                    // the way to it in the Files app when there is one.
+                    let place = PlaceWhere.of(record)
+                    Label {
+                        Text(verbatim: place.sentence)
+                    } icon: {
+                        Image(systemName: place.symbol)
+                    }
+                    .font(.subheadline)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("location.detail.where")
+                    ShowInFilesButton(location: record)
+                    FolderVisibilityButton(location: record)
+                    if let folders {
+                        LabeledContent("On disk") {
+                            Text(
+                                verbatim: DiskPlace.describe(
+                                    path: record.path, documents: folders.documentsDir, support: folders.supportDir)
+                                    + ", " + DiskPlace.state(path: record.path)
+                            )
+                            .font(.footnote)
+                            .multilineTextAlignment(.trailing)
+                        }
+                        .accessibilityIdentifier("location.detail.ondisk")
                     }
                 }
                 if let abilities = record.abilities, !abilities.isWritable() {
@@ -118,26 +160,13 @@ struct LocationDetailView: View {
                 vaultSection(record)
             }
 
-            Section {
-                Button(role: .destructive) {
-                    confirmsRemove = true
-                } label: {
-                    Label("Remove Location…", systemImage: "minus.circle")
-                }
-                .disabled(use?.removable == false || record.kind == .vault)
-                .accessibilityIdentifier("location.detail.remove")
-            } footer: {
-                removeFooter(record)
-            }
         }
-        .confirmationDialog("Remove \(record.name)?", isPresented: $confirmsRemove, titleVisibility: .visible) {
-            Button("Remove Location", role: .destructive) {
-                Task { await remove() }
-            }
-            .accessibilityIdentifier("location.detail.remove.confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Ferry forgets this location, its favourites and its recent items. No file is touched.")
+        .safeAreaInset(edge: .top, spacing: 0) {
+            // Ferry's own folder, there a second time as a picked folder.
+            OwnFolderDuplicateNote(locationId: record.id)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.bar)
         }
         .fileImporter(isPresented: $picksAgain, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
@@ -175,28 +204,6 @@ struct LocationDetailView: View {
             }
         } header: {
             Text("Vault")
-        }
-    }
-
-    @ViewBuilder
-    private func removeFooter(_ record: LocationRecord) -> some View {
-        if record.kind == .vault {
-            Text("This is the inside of a vault. Remove the vault instead.")
-        } else if let use, !use.removable {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("In use, so it cannot be removed yet:")
-                if use.vaults > 0 { Text("^[\(use.vaults) vault](inflect: true) keeps its files here.") }
-                if use.syncsAsHub + use.syncTargets > 0 {
-                    Text("^[\(use.syncsAsHub + use.syncTargets) sync](inflect: true) uses it.")
-                }
-            }
-            .accessibilityIdentifier("location.detail.in-use")
-        } else if let use, use.favourites + use.shares + use.repos > 0 {
-            Text(
-                "Removing it also removes ^[\(use.favourites) favourite](inflect: true) in it. No file is touched."
-            )
-        } else {
-            Text("Removing a location only makes Ferry forget it. No file is touched.")
         }
     }
 
@@ -245,20 +252,6 @@ struct LocationDetailView: View {
             await setup.refresh()
         } catch {
             problem = Problem(FerryError.from(error))
-        }
-    }
-
-    private func remove() async {
-        do {
-            try await setup.removeLocation(locationId)
-            dismiss()
-        } catch {
-            let error = FerryError.from(error)
-            problem =
-                error.detail().code == "location.in-use"
-                ? Problem("Something still uses this location.", advice: "Remove the vault or sync that uses it first.")
-                : Problem(error)
-            use = try? await setup.core.locationUse(id: locationId)
         }
     }
 }

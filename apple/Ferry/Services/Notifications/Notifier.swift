@@ -114,6 +114,12 @@ enum AppDestination: Equatable, Sendable {
     /// A favourite folder, or any folder, in Browse.
     case folder(locationId: Int64, path: String)
     case backgroundRuns
+    /// The Google Drive wizard, with a client ID that arrived from
+    /// outside: a link, a QR code read by the Camera app, a file opened in
+    /// Ferry or shared to it (SPEC §8.5). Shown there, never used unasked.
+    case driveSetup(GoogleClientID)
+    /// A file was opened in Ferry as a client ID and holds none.
+    case noClientID
 }
 
 /// Carries a destination to the interface, which may not exist yet when it

@@ -167,6 +167,14 @@ enum NoticeWords {
         if codes.contains("no_space") {
             return String(localized: "There is not enough room for this run. \(nothing)")
         }
+        if codes.contains("first_run_conflicts") {
+            return String(
+                localized: "Its two folders disagree about some files, so its first run stopped to ask. \(nothing)")
+        }
+        if codes.contains("unrelated_folders") {
+            return String(
+                localized: "Its two folders have nothing in common, so it asks before merging them. \(nothing)")
+        }
         if codes.contains("first_run") {
             return String(localized: "Its first run is ready to review. A first run never deletes. \(nothing)")
         }

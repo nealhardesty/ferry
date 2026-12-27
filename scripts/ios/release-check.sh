@@ -151,6 +151,32 @@ if grep -q 'ferry' <<<"$(plist 'CFBundleURLTypes:0:CFBundleURLSchemes')"; then
 else
     bad "CFBundleURLTypes does not declare the ferry scheme: the Live Activity's tap would go nowhere"
 fi
+# The Google Drive wizard (SPEC §8.5): the camera for a QR code, the one
+# document type, and the link that carries a client ID.
+if [ -n "$(plist NSCameraUsageDescription)" ]; then
+    good "NSCameraUsageDescription"
+else
+    bad "NSCameraUsageDescription is missing: Scan a QR Code in the Google Drive wizard would end the app"
+fi
+doc_types="$(plist 'CFBundleDocumentTypes:0:LSItemContentTypes')"
+if grep -q 'com.apple.property-list' <<<"$doc_types" && ! has 'CFBundleDocumentTypes:1'; then
+    good "one document type, a property list, as an alternate handler"
+else
+    bad "CFBundleDocumentTypes must hold the property list alone (SPEC §19.2): a type Ferry cannot open is a reason for review to refuse it"
+fi
+[ "$(plist 'CFBundleDocumentTypes:0:LSHandlerRank')" = "Alternate" ] ||
+    bad "the property list type must be an Alternate handler: Ferry is nobody's default for it"
+if grep -Fq 'google-client' "$work/words"; then
+    good "the binary answers ferry://google-client"
+else
+    bad "the binary never names the google-client link (SPEC §21.3)"
+fi
+# A client ID is never part of the app (D-10, SPEC §25).
+if grep -Eq '[0-9]{6,}-[0-9a-z]{32}\.apps\.googleusercontent\.com' "$work/words"; then
+    bad "the binary holds something with the shape of a Google client ID"
+else
+    good "no Google client ID is in the binary"
+fi
 if has LSApplicationQueriesSchemes; then
     bad "LSApplicationQueriesSchemes is declared: Ferry asks about no other app's scheme (SPEC §8.8)"
 fi
@@ -219,7 +245,7 @@ fi
 # ---- Nothing of a debug build -----------------------------------------------------
 # The tests' launch arguments, the stand-in core and its sample files.
 leftovers=0
-for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerrySheet \
+for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerryOpenURL FerryQuickDestination FerrySheet \
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
     FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \

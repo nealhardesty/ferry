@@ -64,7 +64,8 @@ final class SyncFormModel {
     /// Runs each time Ferry opens (SPEC §5.3, "On open").
     var runsOnOpen = true
     /// Runs a few seconds after a file in one of its folders changes
-    /// (SPEC §5.7, "On change").
+    /// (SPEC §5.7, "On change"). On for a new sync: a sync that waits to
+    /// be told is not what "keep these the same" asks for.
     var runsOnChange = false
     var changeDelaySecs = 5
     /// Its schedule, when it has one.
@@ -83,6 +84,9 @@ final class SyncFormModel {
     var guardPercent = 25
     var useTrash = true
     var trashDays = 30
+    /// Show the first run's plan and wait for a yes before it applies
+    /// (SPEC §6.10, D-19). Off: a first run that is not risky goes ahead.
+    var reviewFirstRun = false
 
     /// The hub and a target are one folder, or one inside the other: the
     /// sync cannot be saved (SPEC §6.12).
@@ -102,6 +106,7 @@ final class SyncFormModel {
     init(core: any CoreClient, start: NewSyncStart? = nil) {
         self.core = core
         editing = nil
+        runsOnChange = true
         hub = start?.hub
         if let target = start?.target { targets = [target] }
         if let mode = start?.mode { self.mode = mode }
@@ -151,6 +156,7 @@ final class SyncFormModel {
         guardPercent = Int(settings.guardPercent)
         useTrash = settings.useTrash
         trashDays = Int(settings.trashDays)
+        reviewFirstRun = settings.reviewFirstRun
         enabled = settings.enabled
         oldestModifiedMs = settings.oldestModifiedMs
         mobileMaxSize = settings.mobileMaxSize
@@ -224,6 +230,18 @@ final class SyncFormModel {
         name = locationName
     }
 
+    /// Names a new sync after its two folders, until a name is typed
+    /// (`SyncPlaces.suggestedName(hub:target:)`).
+    func suggestName(among locations: [LocationRecord]) {
+        guard !nameIsOwn, editing == nil else { return }
+        let hubSide = hub.flatMap { id in locations.first { $0.id == id } }
+        let targetSide = targets.first.flatMap { id in locations.first { $0.id == id } }
+        guard let suggested = SyncPlaces.suggestedName(hub: hubSide, target: targetSide, among: locations) else {
+            return
+        }
+        name = suggested
+    }
+
     func setHub(_ id: Int64) async {
         hub = id
         targets.removeAll { $0 == id }
@@ -269,11 +287,13 @@ final class SyncFormModel {
             filterText: filterText, includeGit: includeGit,
             maxFileSize: limitsSize ? UInt64(maxSizeMB) * 1_000_000 : nil, oldestModifiedMs: oldestModifiedMs,
             mobileMaxSize: mobileMaxSize, guardPercent: UInt8(clamping: guardPercent),
-            trashDays: UInt32(clamping: trashDays), useTrash: useTrash, enabled: enabled)
+            trashDays: UInt32(clamping: trashDays), useTrash: useTrash, enabled: enabled,
+            reviewFirstRun: reviewFirstRun)
     }
 
-    /// Saves. A new sync has run nothing yet: its first run shows its plan
-    /// and waits (SPEC §6.10).
+    /// Saves. A new sync has run nothing yet; whoever made it starts it
+    /// (`SyncsSession.showAndRun`), and its first run goes ahead unless it
+    /// is risky or the sync asks to review it (SPEC §6.10, D-19).
     func save() async -> SyncOverview? {
         guard canSave else { return nil }
         saving = true

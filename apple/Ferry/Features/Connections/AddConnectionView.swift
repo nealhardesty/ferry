@@ -38,10 +38,38 @@ struct AddConnectionView: View {
                     } label: {
                         KindRow(
                             symbol: "folder", tint: .blue, title: "A Folder on This Device",
-                            blurb: "Any folder in Files: another app's, iCloud Drive, a USB drive.")
+                            blurb: "Any folder in Files: another app's, iCloud Drive, a USB drive.",
+                            note: setup.ownFolderIsMissing
+                                ? nil
+                                : "\(SetupSession.ownFolderName) › Ferry is already in Ferry. A folder picked from another app syncs only while Ferry is open."
+                        )
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("connection.kind.folder")
+                    // Ferry's own folder, taken out of the list on purpose
+                    // at some time: one tap brings it back.
+                    if setup.ownFolderIsMissing {
+                        Button {
+                            Task {
+                                do {
+                                    let location = try await setup.addOwnFolder()
+                                    onAdded(location)
+                                    dismiss()
+                                } catch {
+                                    problem = Problem(FerryError.from(error))
+                                }
+                            }
+                        } label: {
+                            KindRow(
+                                symbol: DeviceFolderName.isPad ? "ipad" : "iphone", tint: .blue,
+                                title: "\(SetupSession.ownFolderName) (Ferry's Own Folder)",
+                                blurb:
+                                    "In the Files app under Ferry. The one place here Ferry can sync with the app closed."
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("connection.kind.own")
+                    }
                     // Ferry's own folder in iCloud Drive (SPEC §8.2): no
                     // picking, and offered once.
                     if setup.iCloudFolder == nil {

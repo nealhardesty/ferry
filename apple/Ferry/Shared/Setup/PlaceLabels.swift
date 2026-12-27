@@ -45,9 +45,9 @@ extension ConnectionState {
     /// not failed (SPEC §16.3).
     var title: LocalizedStringResource {
         switch self {
-        case .unknown: "Not tested yet"
+        case .unknown: "Not used yet"
         case .ok: "Connected"
-        case .unreachable: "Not answering"
+        case .unreachable: "Can't reach it"
         case .needsSignIn: "Needs sign-in"
         }
     }
@@ -75,13 +75,31 @@ extension ConnectionState {
 /// (SPEC §22.7).
 struct ConnectionStateLabel: View {
     let state: ConnectionState
+    /// The whole record, when there is one: how long ago it answered, and
+    /// why it does not (SPEC §8.10).
+    var connection: ConnectionRecord?
+
+    /// What is said: "Connected · 5 minutes ago", "Tailscale is off".
+    static func words(_ state: ConnectionState, code: String?, lastSuccessMs: Int64?, now: Date = .now) -> String {
+        if state == .unreachable, code == "store.unreachable.tailscale_off" {
+            return String(localized: "Tailscale is off")
+        }
+        let title = String(localized: state.title)
+        guard state == .ok, let lastSuccessMs else { return title }
+        let then = Date(timeIntervalSince1970: TimeInterval(lastSuccessMs) / 1000)
+        // The time may be five minutes behind: nothing finer is said.
+        guard now.timeIntervalSince(then) >= 60 else { return title }
+        return title + " · " + then.formatted(.relative(presentation: .named))
+    }
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: state.symbol)
                 .foregroundStyle(state.tint)
                 .accessibilityHidden(true)
-            Text(state.title)
+            Text(
+                verbatim: Self.words(
+                    state, code: connection?.stateCode, lastSuccessMs: connection?.lastSuccessMs))
         }
         .font(.subheadline)
         .foregroundStyle(.secondary)

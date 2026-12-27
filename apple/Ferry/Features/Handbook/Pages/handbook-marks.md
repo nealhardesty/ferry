@@ -46,7 +46,7 @@ A sync shows one of these, and never a bare failure for something that is only w
 
 | Status | Meaning |
 |---|---|
-| Not run yet | It has no run so far. Its first run shows its plan and deletes nothing |
+| Not run yet | It has no run so far. Its first run deletes nothing, and asks only if the two folders disagree |
 | Up to date | The last run finished and nothing has been reported since |
 | Syncing | A run is in progress |
 | Done with issues | Finished, with conflicts to decide or with skipped or failed files listed under Issues |
@@ -85,6 +85,6 @@ Every sync also carries a small label, so it is never a surprise when it runs.
 ## Marks on a location
 
 - A lock on a vault means it is locked. Tap it to unlock.
-- **Not answering** beside a location means its server cannot be reached right now. Ferry shows what was there last time and tries again when it can.
+- **Can't reach it** beside a location means its server cannot be reached right now. Ferry shows what was there last time and tries again when it can.
 - **Needs sign-in** means the sign-in was refused. Open the connection and sign in again.
 - **Needs to be chosen again** means iOS has taken back the permission for a picked folder. Choose the folder again; nothing in it was changed.

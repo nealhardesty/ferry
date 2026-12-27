@@ -24,6 +24,18 @@ struct FerryApp: App {
                 .onOpenURL { url in
                     if let destination = FerryLink.destination(for: url) { AppRouter.shared.go(destination) }
                 }
+                #if DEBUG
+                    // `-FerryOpenURL <link>`: a link as another app would
+                    // open it, for the interface tests, which cannot tap
+                    // one in another app. A person never sets it.
+                    .task {
+                        if let link = LaunchArguments.string("FerryOpenURL").flatMap(URL.init(string:)),
+                            let destination = FerryLink.destination(for: link)
+                        {
+                            AppRouter.shared.go(destination)
+                        }
+                    }
+                #endif
         }
     }
 }

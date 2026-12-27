@@ -95,10 +95,26 @@ struct SyncsHost: ViewModifier {
         var body: some View {
             @Bindable var session = session
             content
+                .overlay(alignment: .bottom) { QuickSyncBanner().environment(session) }
                 .sheet(item: $session.excluding) { request in
                     DontSyncThisSheet(request: request)
                         .environment(session)
                 }
+                // Over the whole app, and not on the Syncs screen: the
+                // iPad's sidebar and a folder's menu in Browse ask for
+                // them while that screen is not showing (SPEC §16.1).
+                .sheet(isPresented: $session.showsNewSync) {
+                    NewSyncView(start: session.newSyncStart)
+                        .environment(session)
+                }
+                .sheet(
+                    item: Binding(
+                        get: { session.editing.map(EditTarget.init) }, set: { session.editing = $0?.id })
+                ) { target in
+                    SyncEditView(syncId: target.id)
+                        .environment(session)
+                }
+                .problemAlert($session.problem)
                 .task(id: ready) {
                     session.isForward = ready
                     guard ready else { return }
@@ -112,7 +128,14 @@ struct SyncsHost: ViewModifier {
                         await wakeIfAsked()
                     #endif
                 }
-                .onChange(of: scenePhase) { _, phase in
+                .onChange(of: scenePhase) { old, phase in
+                    // Leaving the screen with a run under way: now is when
+                    // the system's continued task is asked for, and not
+                    // at the run's start, where its display covered the
+                    // top of the screen (SPEC §15.1).
+                    if old == .active, phase == .inactive, AppRuntime.isLive(model.core) {
+                        Task { await ContinuedRuns.leaving() }
+                    }
                     guard phase == .background else { return }
                     session.wentToBackground()
                     // While there is still time: ask the system for the
@@ -126,6 +149,10 @@ struct SyncsHost: ViewModifier {
                 .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
                     Task { await session.tellTimeZone() }
                 }
+        }
+
+        private struct EditTarget: Identifiable {
+            let id: Int64
         }
 
         /// Goes where a notification, a link or a Shortcuts action asked,
@@ -166,6 +193,18 @@ struct SyncsHost: ViewModifier {
             case .backgroundRuns:
                 model.settingsPath = [.diagnostics, .backgroundRuns]
                 model.showsSettings = true
+            case .driveSetup(let clientID):
+                // The wizard takes it from the inbox when it is on screen,
+                // which it may already be.
+                DriveClientInbox.shared.pending = clientID
+                model.showsSettings = false
+                if setup?.sheet != .addConnection, setup?.sheet != .driveSetup { setup?.present(.driveSetup) }
+            case .noClientID:
+                session.problem = Problem(
+                    "That file holds no Google client ID.",
+                    advice:
+                        "Ferry opens a property list only to read a Google client ID from it. Choose the file Google offered for your iOS client."
+                )
             }
         }
 

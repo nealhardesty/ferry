@@ -18,6 +18,8 @@ enum SetupSheet: Identifiable, Hashable, Sendable {
     case vault(vaultId: Int64)
     /// Locations, connections and vaults, to manage them.
     case places
+    /// Set Up Google Drive, straight at the wizard: a client ID arrived.
+    case driveSetup
 
     var id: String {
         switch self {
@@ -28,6 +30,7 @@ enum SetupSheet: Identifiable, Hashable, Sendable {
         case .addVault(let id): "add-vault-\(id ?? 0)"
         case .vault(let id): "vault-\(id)"
         case .places: "places"
+        case .driveSetup: "drive-setup"
         }
     }
 }
@@ -74,6 +77,17 @@ final class SetupSession {
     /// made or unlocked from a setup screen and the user chose Open. Browse
     /// takes it and sets it back to `nil`.
     var openRequest: Int64?
+    /// A folder of Ferry's own was picked in the system's picker: no
+    /// second location is made of it, and this says where it already is
+    /// (SPEC §19.6).
+    var ownFolderPicked: OwnFolderPicked?
+
+    struct OwnFolderPicked: Equatable, Sendable {
+        var locationId: Int64
+        var locationName: String
+        /// The folder inside it that was picked; "" for all of it.
+        var path: String
+    }
 
     private var eventTask: Task<Void, Never>?
     private var started = false
@@ -131,7 +145,9 @@ final class SetupSession {
         await appLock.start()
         await refresh()
         await reopenFolders()
+        await ensureOwnFolder()
         await fitOwnFolderName()
+        await fitPickedFolderNames()
         await reopenICloud()
         await loadVaultStorage()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
@@ -143,7 +159,38 @@ final class SetupSession {
     /// Whether this looks like a first launch: Welcome has never been
     /// finished and nothing has been set up.
     var needsWelcome: Bool {
-        loaded && !services.defaults.welcomeDone && locations.isEmpty && connections.isEmpty
+        // Ferry's own folder is always there, and is not something set up.
+        loaded && !services.defaults.welcomeDone && connections.isEmpty
+            && locations.allSatisfy { $0.id == ownFolderId }
+    }
+
+    /// Ferry's own folder as a location, once it is known which it is.
+    private(set) var ownFolderId: Int64?
+
+    /// Whether Ferry's own folder is missing from Locations, which it is
+    /// only when it was removed on purpose: Add Location offers it back.
+    var ownFolderIsMissing: Bool { loaded && ownFolderId == nil }
+
+    /// **Ferry's own folder is always a location** (SPEC §8.1): the one
+    /// place on the device Ferry can sync with the app closed, and the
+    /// one the Files app shows as On My iPhone › Ferry. Added at launch
+    /// when it is not there, unless it was removed on purpose.
+    func ensureOwnFolder() async {
+        if let own = await ownFolder() {
+            ownFolderId = own.id
+        } else if !services.defaults.ownFolderRemoved, loaded {
+            ownFolderId = (try? await addOwnFolder())?.id
+        } else {
+            ownFolderId = nil
+        }
+        PlaceWhere.ownDocuments = try? await core.folders().documentsDir
+    }
+
+    /// The locations that are Ferry's own folder a second time: a folder
+    /// picked in the system's picker that turned out to be, or to be
+    /// inside, Ferry's `Documents` (through 0.4.0 nothing stopped that).
+    var ownFolderDuplicates: [OwnFolderDuplicate] {
+        OwnFolderDuplicate.find(in: locations, documents: PlaceWhere.ownDocuments, own: ownFolderId)
     }
 
     func finishWelcome() {
@@ -292,19 +339,26 @@ final class SetupSession {
     func ownFolder() async -> LocationRecord? {
         guard let documents = try? await core.folders().documentsDir else { return nil }
         let wanted = Self.normalised(documents)
-        return locations.first { $0.kind == .device && Self.normalised($0.path) == wanted }
+        // Not a picked folder that happens to be the same one: that is a
+        // duplicate (`ownFolderDuplicates`), synced only while Ferry is open.
+        return locations.first { $0.kind == .device && !$0.hasBookmark && Self.normalised($0.path) == wanted }
     }
 
     /// Adds Ferry's own Documents folder as a location: the ready-made first
     /// one. Returns the one that is there when it already exists.
     @discardableResult
     func addOwnFolder() async throws -> LocationRecord {
-        if let existing = await ownFolder() { return existing }
+        if let existing = await ownFolder() {
+            ownFolderId = existing.id
+            return existing
+        }
         let documents = try await core.folders().documentsDir
         let record = try await core.addLocation(
             draft: LocationDraft(
                 name: Self.ownFolderName, connectionId: nil, path: Self.normalised(documents), bookmark: nil,
                 createFolder: true, probe: true))
+        services.defaults.ownFolderRemoved = false
+        ownFolderId = record.id
         await refresh()
         return record
     }
@@ -313,12 +367,52 @@ final class SetupSession {
     @discardableResult
     func addPickedFolder(_ url: URL, name: String? = nil) async throws -> LocationRecord {
         let folder = try services.folders.adopt(url)
+        // Ferry's own storage, picked the long way round. A second
+        // location over it would be a "picked folder": synced only while
+        // Ferry is open, over files Ferry can sync at any time. The one
+        // that is already there is used instead, and the person is told.
+        if let own = await ownLocation(holding: folder.path) {
+            services.folders.close(path: folder.path)
+            ownFolderPicked = OwnFolderPicked(
+                locationId: own.location.id, locationName: own.location.name, path: own.below)
+            return own.location
+        }
         let record = try await core.addLocation(
             draft: LocationDraft(
                 name: name ?? folder.name, connectionId: nil, path: folder.path, bookmark: folder.bookmark,
                 createFolder: false, probe: true))
         await refresh()
         return record
+    }
+
+    /// Ferry's own location that already holds a path: its folder under
+    /// On My iPhone, or its folder in iCloud Drive.
+    private func ownLocation(holding path: String) async -> (location: LocationRecord, below: String)? {
+        if let documents = try? await core.folders().documentsDir,
+            let below = PickedFolderName.below(path, in: documents), let own = try? await addOwnFolder()
+        {
+            return (own, below)
+        }
+        if let cloud = iCloudFolder, let below = PickedFolderName.below(path, in: cloud.path) {
+            return (cloud, below)
+        }
+        return nil
+    }
+
+    /// At launch, once: a folder of another app's that was added while
+    /// Ferry still named it by its name on disk is called "Documents".
+    /// It is given the name the Files app shows, if it still has exactly
+    /// the name Ferry gave it; a name somebody chose is left alone.
+    func fitPickedFolderNames() async {
+        var changed = false
+        for location in locations where location.kind == .device && location.hasBookmark && !location.hidden {
+            guard location.name == "Documents", let inside = PickedFolderName.appFolder(holding: location.path),
+                inside.below.isEmpty, let shown = services.folders.shownName(path: location.path),
+                shown != location.name, !shown.isEmpty, !locations.contains(where: { $0.name == shown })
+            else { continue }
+            if (try? await core.renameLocation(id: location.id, name: shown)) != nil { changed = true }
+        }
+        if changed { await refresh() }
     }
 
     /// Takes the folder the user picked again for a location whose grant was
@@ -338,6 +432,11 @@ final class SetupSession {
     func removeLocation(_ id: Int64) async throws {
         let path = location(id).flatMap { $0.kind == .device && $0.hasBookmark ? $0.path : nil }
         try await core.removeLocation(id: id)
+        if id == ownFolderId {
+            // On purpose, and remembered: launch does not put it back.
+            services.defaults.ownFolderRemoved = true
+            ownFolderId = nil
+        }
         if let path { services.folders.close(path: path) }
         lostFolders.remove(id)
         if madeForVaults.contains(id) { await setMadeForVaults(madeForVaults.subtracting([id])) }
@@ -384,7 +483,7 @@ final class SetupSession {
 /// the interface tests. A person never sets these.
 ///
 ///     -FerryWelcome show|skip      Welcome, whatever has been set up
-///     -FerrySheet add-connection|add-folder|create-vault|add-vault|places|unlock:<id>|vault:<id>
+///     -FerrySheet add-connection|add-folder|create-vault|add-vault|places|drive-setup|unlock:<id>|vault:<id>
 ///     -FerrySettings places|vaults|security|appearance|files|handbook|vault:<id>|connection:<id>|location:<id>
 struct SetupLaunch: Sendable, Equatable {
     enum Welcome: String, Sendable {
@@ -419,6 +518,7 @@ struct SetupLaunch: Sendable, Equatable {
         let id = parts.count > 1 ? Int64(parts[1]) : nil
         switch parts.first.map(String.init) {
         case "places": return .places
+        case "quicksync": return .quickSync
         case "vaults": return .vaults
         case "security": return .security
         case "appearance": return .appearance
@@ -443,6 +543,7 @@ struct SetupLaunch: Sendable, Equatable {
         case "create-vault": return .createVault(locationId: id)
         case "add-vault": return .addVault(locationId: id)
         case "places": return .places
+        case "drive-setup": return .driveSetup
         case "unlock": return id.map { .unlock(vaultId: $0) }
         case "vault": return id.map { .vault(vaultId: $0) }
         default: return nil

@@ -106,7 +106,7 @@ struct SyncStatusLine: View {
             guard let ended = sync.lastRun?.endedMs else { return title }
             return String(localized: "\(title) · \(SyncFormat.ago(ended))")
         case .notRunYet:
-            return String(localized: "Not run yet: its first run shows its plan")
+            return String(localized: "Not run yet")
         case .waiting(let detail):
             if SyncWaiting.code(in: detail) == "locked" || detail == nil, let vault = syncs.lockedVault(of: sync) {
                 return String(localized: "Waiting for “\(vault.vault.name)” to be unlocked")
@@ -119,6 +119,12 @@ struct SyncStatusLine: View {
             return String(localized: "Overdue · \(String(localized: SyncWaiting.words(detail)))")
         case .due:
             return String(localized: "Due: runs at the next chance")
+        case .needsApproval:
+            // Said plainly: a run that waits has changed nothing, and a
+            // first run that waits has copied nothing at all.
+            return sync.targets.contains(where: \.firstRun)
+                ? String(localized: "Waiting for you: nothing has been copied yet")
+                : String(localized: "Waiting for you: nothing was changed")
         default:
             return title
         }
@@ -263,7 +269,9 @@ struct SyncRowButton: View {
                 .disabled(!syncs.canCancel(id))
                 .accessibilityLabel(Text("Cancel the run of \(name)"))
                 .accessibilityIdentifier("syncs.cancel.\(name)")
-            case .needsApproval, .notRunYet:
+            case .needsApproval:
+                // A sync that has not run is simply run (D-19): only a run
+                // that stopped to ask has a plan waiting to be reviewed.
                 // A button, not a link: a link inside a row that is itself a
                 // link opens the row's destination.
                 Button {

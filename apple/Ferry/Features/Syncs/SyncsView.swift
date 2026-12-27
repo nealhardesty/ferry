@@ -39,18 +39,11 @@ struct SyncsView: View {
         .navigationDestination(item: $syncs.launchRoute) { route in
             SyncRouteView(route: route)
         }
-        .sheet(isPresented: $syncs.showsNewSync) {
-            NewSyncView(start: syncs.newSyncStart)
-        }
-        .sheet(item: Binding(get: { syncs.editing.map(EditTarget.init) }, set: { syncs.editing = $0?.id })) { target in
-            SyncEditView(syncId: target.id)
-        }
-        .problemAlert($syncs.problem)
+        // New Sync, Edit and the alert for what a row could not do are
+        // presented by `SyncsHost`, over the whole app: on iPad they are
+        // asked for from the sidebar and from Browse, where this screen
+        // may never have been shown.
         .refreshable { await syncs.refresh() }
-    }
-
-    private struct EditTarget: Identifiable {
-        let id: Int64
     }
 
     private var empty: some View {
@@ -58,7 +51,7 @@ struct SyncsView: View {
             Label("No crossings scheduled", systemImage: "ferry")
         } description: {
             Text(
-                "A sync keeps a folder here and a folder somewhere else the same. You see what each run will do before it does it."
+                "A sync keeps a folder here and a folder somewhere else the same. Pick the two folders and it starts; Ferry asks first only when a run looks risky."
             )
         } actions: {
             Button("New Sync") {

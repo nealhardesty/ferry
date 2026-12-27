@@ -8,7 +8,6 @@ struct VaultDetailView: View {
     @State private var model: VaultDetailModel
     @State private var name = ""
     @State private var showsUnlock = false
-    @State private var confirmsRemove = false
     @State private var asksPassword = false
     @State private var passwordToKeep = ""
 
@@ -186,12 +185,7 @@ struct VaultDetailView: View {
             }
 
             Section {
-                Button(role: .destructive) {
-                    confirmsRemove = true
-                } label: {
-                    Label("Remove from Ferry…", systemImage: "minus.circle")
-                }
-                .accessibilityIdentifier("vault.detail.remove")
+                RemoveFromFerryButton(subject: .vault(status.vault.id)) { dismiss() }
             } footer: {
                 Text(
                     "Removing a vault only makes Ferry forget it. Its encrypted files stay exactly where they are, and it can be added again."
@@ -199,17 +193,6 @@ struct VaultDetailView: View {
             }
         }
         .disabled(model.isWorking)
-        .confirmationDialog(
-            "Remove \(status.vault.name) from Ferry?", isPresented: $confirmsRemove, titleVisibility: .visible
-        ) {
-            Button("Remove from Ferry", role: .destructive) {
-                Task { await model.remove() }
-            }
-            .accessibilityIdentifier("vault.detail.remove.confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("No file is deleted. The encrypted files stay where they are, and the vault can be added again.")
-        }
         .alert("Keep the Password", isPresented: $asksPassword) {
             SecureField("Password", text: $passwordToKeep)
                 .accessibilityIdentifier("vault.detail.keep.password")

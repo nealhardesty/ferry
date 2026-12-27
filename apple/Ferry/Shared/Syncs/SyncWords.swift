@@ -192,7 +192,9 @@ enum SyncWaiting {
 extension SyncGuard {
     var title: LocalizedStringResource {
         switch code {
-        case "first_run": "First run"
+        case "first_run": "This sync reviews its first run"
+        case "first_run_conflicts": "The two folders disagree"
+        case "unrelated_folders": "These folders have nothing in common"
         case "needs_preview": "The sync changed"
         case "too_many_deletes": "Many files would be removed"
         case "empty_side": "A folder is unexpectedly empty"
@@ -205,6 +207,8 @@ extension SyncGuard {
     var symbol: String {
         switch code {
         case "first_run": "sparkles"
+        case "first_run_conflicts": "arrow.triangle.branch"
+        case "unrelated_folders": "rectangle.2.swap"
         case "needs_preview": "slider.horizontal.3"
         case "too_many_deletes": "trash"
         case "empty_side": "questionmark.folder"
@@ -221,7 +225,16 @@ extension SyncGuard {
         case "first_run":
             return String(
                 localized:
-                    "This is the first run. It deletes nothing on either side: files are matched and copied, never removed."
+                    "This sync is set to show its first run before it applies. The run deletes nothing on either side: files are matched and copied, never removed."
+            )
+        case "first_run_conflicts":
+            let count = conflicts ?? 0
+            return SyncFormat.inflected(
+                "\(names.hub) and \(names.target) disagree about ^[\(count) file](inflect: true): each is different in the two, or is in \(names.target) alone where a mirror would not keep it. Ferry cannot know which is right, so it asks before it starts. Nothing is deleted either way, and each is listed below."
+            )
+        case "unrelated_folders":
+            return SyncFormat.inflected(
+                "No file is in both \(names.hub) and \(names.target). Going on merges the two: ^[\(toTarget ?? 0) file](inflect: true) would be copied to \(names.target) and ^[\(toHub ?? 0) file](inflect: true) to \(names.hub). If one of them is the wrong folder, go back."
             )
         case "needs_preview":
             return String(localized: "The sync was changed since it last ran, so it shows its plan before it goes on.")

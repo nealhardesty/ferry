@@ -56,5 +56,27 @@ struct SetupOpenRequests: ViewModifier {
             model.place = .browse
             browse.pane.show(FolderRef(locationId: location.id, path: "", locationName: location.name))
         }
+        // A folder of Ferry's own, picked in the system's picker: shown
+        // where it already is, with one line saying why nothing was added.
+        .alert(
+            "Ferry already has this folder",
+            isPresented: Binding(
+                get: { setup.ownFolderPicked != nil }, set: { if !$0 { setup.ownFolderPicked = nil } }),
+            presenting: setup.ownFolderPicked
+        ) { picked in
+            Button("Show It") {
+                setup.sheet = nil
+                model.showsSettings = false
+                model.place = .browse
+                browse.pane.show(
+                    FolderRef(locationId: picked.locationId, path: picked.path, locationName: picked.locationName))
+            }
+            .accessibilityIdentifier("ownfolder.show")
+            Button("OK", role: .cancel) {}
+        } message: { picked in
+            Text(
+                "That folder is Ferry's own, and is already here as “\(picked.locationName)”. Nothing was added: a second copy of it could only sync while Ferry is open."
+            )
+        }
     }
 }

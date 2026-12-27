@@ -350,7 +350,7 @@ struct SetupDriveTests {
         #expect(model.accounts.count == 1)
         #expect(model.accounts.first?.state == .ok)
         #expect(session.connections.count == 1)
-        #expect(session.locations.count == 1)
+        #expect(session.locations.filter { $0.id != session.ownFolderId }.count == 1)
         #expect(session.connection(connection.id)?.state == .ok)
     }
 

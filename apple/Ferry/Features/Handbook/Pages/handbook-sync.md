@@ -1,6 +1,6 @@
 # How a sync works
 
-*A hub, its targets, and why a first crossing never deletes anything.*
+*Two folders and Start: a hub, its targets, and why a first crossing never deletes anything.*
 
 > **Note:** In this build a sync runs while Ferry is open: when you start it, and when Ferry opens if you ask for that. Running on a schedule and while Ferry is closed arrive in a later build.
 
@@ -17,19 +17,44 @@ In the app the two sides are always named for what they are, such as iPhone and 
 
 ## Making a sync
 
-Choose New Sync in Syncs. It asks three things.
+Choose New Sync in Syncs. It is one screen.
 
-1. **What to sync.** The first folder.
-2. **Where to.** The second folder. Add Another Place gives the sync more than one.
-3. **How.** The mode: two-way, mirror or add only.
+1. **Sync this.** Tap the first folder's place.
+2. **With this.** Tap the second.
+3. **Start Syncing.**
 
-Nothing is copied when you continue. You are shown exactly what the first run will do, and it starts when you approve it.
+That is all: the sync is made, it starts at once, and you are shown it running. It is two-way, it runs when Ferry opens and when files change, and it is named after its two folders. **More Options**, before you start, changes the name, the mode, when it runs and the rest; so does **Edit** on the sync's screen at any time afterwards. **Add Another Place** gives the sync more than one target.
 
-There are two shortcuts in Browse. Long-press a folder on a server and choose **Keep on This Device** for a mirror of it here, or **Keep in Sync** for a two-way sync. The folder is filled in, and one question is left: where to put it.
+Tapping a place uses all of it. The round arrow at the end of its row goes inside instead, for a folder further down.
+
+Ferry does not wait for you to approve a first run, because a first run deletes nothing. It stops and asks, saying exactly why, only when:
+
+- files that are in both folders differ between the two, so that it cannot know which is right. It says how many, and lists them;
+- the two folders have nothing in common, which is what choosing the wrong folder looks like. It says how many files would be copied each way;
+- you asked it to: **Review the First Run Before It Applies**, under More Options, Advanced.
+
+There are two shortcuts in Browse. Long-press any folder and choose **Sync This Folder…**: New Sync opens with that side filled in, so a tap on the other side and Start are all that is left. On a folder on a server, **Keep on This Device** does the same for a mirror of it here.
+
+### One tap, from a folder's menu
+
+Once Ferry knows where you sync to, a folder needs no form at all. Open a folder's **…** menu, or long-press a folder.
+
+- **Sync to NAS** (the name is your destination's) makes a sync between this folder and a folder of the same name there, and starts it. A line at the foot of the screen says where it is going, with **Options**, and **Cancel** for a few seconds. Cancel removes the sync; anything already copied stays where it is.
+- **Sync Now** is what the same menu says for a folder that is already synced, with how its sync stands. While it runs it says **Stop Sync**.
+- **Sync to On My iPhone** is offered on a server's folder: one tap brings it down to Ferry's folder, where the Files app and other apps can see it.
+- **Sync This Folder…** and **Sync to Another Place…** open New Sync with this side filled in.
+
+Where you sync to is wherever your last sync went, or the place you choose in Settings, One-Tap Sync.
+
+> **Note:** One tap cannot overwrite anything. If a folder of that name is already there and the two disagree, or share nothing, Ferry stops before it changes a file and asks.
+
+### While a sync runs
+
+A line at the foot of the screen, above the tab bar, says what is syncing and how far it has got, with a stop button. Tap it for every sync that is running. On iPad it is at the foot of the sidebar. When the run ends the line says how, for a moment, and goes; if the sync needs you, it stays until you tap it.
 
 ### Any folder can be a side
 
-A side does not have to be a whole location. In the picker, open a location and go as deep as you like, then choose **Use “2024”** for that folder, or **Use All of “NAS”** at the top. New Folder makes one on the spot.
+A side does not have to be a whole location. The round arrow on a place's row opens it: go as deep as you like, then choose **Use “2024”** for that folder, or **Use All of “NAS”** at the top. New Folder makes one on the spot.
 
 - A folder chosen this way is named for where it is, such as **NAS › Photos/2024**, everywhere the sync is shown.
 - It adds nothing to Browse. The folder is still reached through the location it is in, and its files carry the sync's marks there.
@@ -41,7 +66,7 @@ A side does not have to be a whole location. In the picker, open a location and 
 | Place | What it is |
 |---|---|
 | In Ferry | Ferry's own folder. It shows in the Files app under On My iPhone, and Ferry can always read and write it |
-| Private in Ferry | A folder only Ferry can see, hidden from the Files app and other apps |
+| Hidden from other apps | Only Ferry can see these files. They are not in the Files app. Under More Choices on This Device |
 | Another folder | A folder in iCloud Drive or in another app, picked once. iOS can take that permission back, so Ferry checks it each time it opens and asks again if it is gone |
 
 > **Caution:** Deleting Ferry deletes the folders that are in Ferry, mirrors included. The other side still has everything.
@@ -69,7 +94,7 @@ See What a Run Would Do, on a sync's screen, shows the plan at any time and chan
 
 ## Why nothing is deleted on a first run
 
-On a first run Ferry has no record to trust, so it deletes nothing, in any mode. Files that match on both sides are noted as already in step. Files on one side are copied to the other. Files that differ become conflicts. The first run always shows its plan before doing anything.
+On a first run Ferry has no record to trust, so it deletes nothing, in any mode. Files that match on both sides are noted as already in step. Files on one side are copied to the other. Files that differ become conflicts. When there are any of those, or the two folders share nothing at all, the first run shows its plan and waits; otherwise it goes ahead.
 
 ## Guards
 
@@ -78,7 +103,8 @@ A run stops and asks before applying when:
 - it would remove or replace more than a quarter of the files on a side, and more than ten files. The share can be changed for each sync, under Advanced;
 - a side that had files now looks empty;
 - a side no longer carries the marker the sync left in it, so it may not be the same folder;
-- it is the first run of a pair, or the first after the sync was changed;
+- it is a first run and the two folders disagree, or have nothing in common, or the sync is set to review its first run;
+- it is the first run after a sync that has run was changed;
 - the plan would not fit in the free space.
 
 Nothing has been changed when a run stops to ask. Review the Plan shows why it stopped and what it would do, and Approve and Run lets it go ahead.

@@ -44,6 +44,17 @@ final class ShareInboxModel {
         var filed = 0
         var places: Set<String> = []
         for parcel in parcels {
+            // The file Google offers for a client ID, or the ID as text,
+            // shared to Ferry: it goes to the Google Drive wizard (SPEC
+            // §8.5). With no place chosen for it, that is all it was
+            // shared for, and it is not asked about or kept.
+            if let found = await Task.detached(operation: { Self.clientID(in: parcel) }).value {
+                onClientID(found)
+                if parcel.manifest.destination == nil {
+                    ShareInbox.remove(parcel)
+                    continue
+                }
+            }
             guard let destination = parcel.manifest.destination,
                 locations.contains(where: { $0.id == destination.locationId }),
                 problem[parcel.id] == nil
@@ -68,6 +79,22 @@ final class ShareInboxModel {
             let place = places.count == 1 ? places.first ?? "" : String(localized: "the places you chose")
             notice = SyncFormat.inflected("Saving ^[\(filed) shared item](inflect: true) to \(place).")
         }
+    }
+
+    /// What is done with a client ID found in the inbox. The app's sends
+    /// it to the wizard; a test's remembers it.
+    var onClientID: @MainActor (GoogleClientID) -> Void = { AppRouter.shared.go(.driveSetup($0)) }
+
+    /// The Google client ID a parcel is, when it is one thing and that
+    /// thing is the file Google offers or a short text holding an ID. A
+    /// parcel of several things, or of anything large, is never read.
+    nonisolated static func clientID(in parcel: ShareInbox.Parcel) -> GoogleClientID? {
+        guard parcel.files.count == 1, let file = parcel.files.first,
+            ["plist", "txt", "json"].contains(file.pathExtension.lowercased()),
+            let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= 64 * 1024,
+            let data = try? Data(contentsOf: file)
+        else { return nil }
+        return GoogleClientID(file: data)
     }
 
     /// Files a parcel the user has now chosen a place for.

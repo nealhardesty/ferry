@@ -131,7 +131,19 @@ extension DiagnosticReport {
         }
         let vaults = await read("vaults", { try await core.vaults() }) ?? []
         if let locations = await read("locations", { try await core.locations() }) {
-            report.locations = locations.map { Self.line($0) }
+            // Where each device folder is, by its shape and never by a
+            // name: this is what tells Ferry's own folder from another.
+            let folders = await read("folders", { try await core.folders() })
+            report.locations = locations.map { location in
+                guard location.kind == .device else { return Self.line(location) }
+                let place = DiskPlace.describe(
+                    path: location.path, documents: folders?.documentsDir, support: folders?.supportDir)
+                return Self.line(location) + ", " + place + ", " + DiskPlace.state(path: location.path)
+            }
+            if let documents = folders?.documentsDir {
+                let count = (try? FileManager.default.contentsOfDirectory(atPath: documents).count) ?? 0
+                report.start.append("Ferry's own folder holds \(count) at its top")
+            }
         }
         if let connections = await read("connections", { try await core.connections() }) {
             report.connections = connections.map { Self.line($0) }

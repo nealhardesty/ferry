@@ -439,6 +439,7 @@ struct TriggerFormTests {
     func triggers() {
         let form = SyncFormModel(core: SyncFixture.core())
         form.runsOnOpen = true
+        form.runsOnChange = false
         #expect(form.triggers == [.manual, .onOpen])
         #expect(!form.runsUnattended)
         form.schedule = .daily(hour: 2, minute: 30)
@@ -503,6 +504,7 @@ struct TriggerFormTests {
     @Test("The form says what a schedule means on an iPhone before it is saved")
     func footer() {
         let form = SyncFormModel(core: SyncFixture.core())
+        form.runsOnChange = false
         #expect(SyncWhenSections.footer(form) == "You can always run it yourself.")
         form.schedule = .daily(hour: 2, minute: 0)
         #expect(SyncWhenSections.footer(form).contains("a schedule is a request"))

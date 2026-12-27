@@ -74,6 +74,13 @@ struct SetupSheets: ViewModifier {
             SheetStack { VaultDetailView(session: setup, vaultId: vaultId) }
         case .places:
             SheetStack { PlacesView() }
+        case .driveSetup:
+            SheetStack {
+                DriveSetupView(session: setup) { location in
+                    self.sheet = nil
+                    Task { await lookForVault(in: location) }
+                }
+            }
         }
     }
 

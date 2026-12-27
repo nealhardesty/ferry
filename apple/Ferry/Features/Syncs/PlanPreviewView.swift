@@ -87,11 +87,11 @@ struct PlanPreviewView: View {
                 }
             }
 
-            // The first-run note above says why a new sync shows its plan;
-            // "the sync changed since it last ran" beside it would be
-            // untrue of one that never ran.
+            // Every reason is said, each with its numbers (D-19: a run that
+            // stops says exactly why). But "the sync changed since it last
+            // ran" would be untrue of one that never ran.
             let stops = model.stops.filter { stop in
-                stop.guard.code != "first_run" && !(model.firstRun && stop.guard.code == "needs_preview")
+                !(model.firstRun && stop.guard.code == "needs_preview")
             }
             if !stops.isEmpty {
                 Section {

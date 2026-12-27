@@ -6,8 +6,21 @@ import Foundation
 enum FerryLink {
     static let scheme = "ferry"
 
+    /// A file opened in Ferry from another app (SPEC §19.2: the one
+    /// document type Ferry declares is a property list). It is read for a
+    /// Google client ID and for nothing else, and is neither copied nor
+    /// kept.
+    static func fileDestination(for url: URL) -> AppDestination? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), let found = GoogleClientID(file: data)
+        else { return .noClientID }
+        return .driveSetup(found)
+    }
+
     /// Where a link leads; `nil` for one Ferry does not know.
     static func destination(for url: URL) -> AppDestination? {
+        if url.isFileURL { return fileDestination(for: url) }
         guard url.scheme?.lowercased() == scheme else { return nil }
         let parts = url.pathComponents.filter { $0 != "/" }
         switch url.host()?.lowercased() {
@@ -25,6 +38,11 @@ enum FerryLink {
             // A path that climbs is not a path inside the location.
             guard !path.split(separator: "/").contains("..") else { return nil }
             return .folder(locationId: location, path: path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        case GoogleClientID.linkHost:
+            // `ferry://google-client?id=…`: opens the Google Drive wizard
+            // with the ID shown. Nothing is saved or signed in until the
+            // person says so there.
+            return GoogleClientID(link: url).map { .driveSetup($0) }
         default:
             // `ferry://import` arrives with moving to another phone.
             return nil

@@ -17,6 +17,7 @@ enum SettingsRoute: Hashable, Sendable {
     case handbook
     case notifications
     case backgroundRuns
+    case quickSync
 }
 
 /// The screen a route names.
@@ -29,6 +30,7 @@ struct SettingsRouteView: View {
         case .about: AboutView()
         case .diagnostics: DiagnosticsView()
         case .places: PlacesView()
+        case .quickSync: QuickSyncSettingsView()
         case .vaults: VaultsView()
         case .vault(let id): VaultDetailView(session: setup, vaultId: id)
         case .connection(let id): ConnectionDetailView(connectionId: id)
@@ -66,6 +68,10 @@ struct SettingsView: View {
                         row("Vaults", "lock.shield", .green, detail: Text(verbatim: "\(setup.vaults.count)"))
                     }
                     .accessibilityIdentifier("settings.vaults")
+                    NavigationLink(value: SettingsRoute.quickSync) {
+                        row("One-Tap Sync", "arrow.triangle.2.circlepath", .teal)
+                    }
+                    .accessibilityIdentifier("settings.quicksync")
                 }
 
                 Section {

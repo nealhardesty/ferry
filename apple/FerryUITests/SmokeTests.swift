@@ -24,7 +24,13 @@ final class SmokeTests: XCTestCase {
                 "\(place) is missing")
         }
 
-        app.buttons["root.settings"].firstMatch.tap()
+        // Settings: the gear in the tab bar, or at the top of the iPad's sidebar.
+        let inBar = app.tabBars.buttons["Settings"].firstMatch
+        if inBar.waitForExistence(timeout: 10) {
+            inBar.tap()
+        } else {
+            app.buttons["root.settings"].firstMatch.tap()
+        }
         let about = app.descendants(matching: .any)["settings.about"].firstMatch
         XCTAssertTrue(about.waitForExistence(timeout: 60), "Settings did not open")
         about.tap()

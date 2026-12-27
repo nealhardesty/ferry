@@ -78,6 +78,120 @@ struct SyncsLiveTests {
     }
 
     @Test(
+        "A location is removed with the sync just made on a folder inside it: nothing refuses, no file goes",
+        .timeLimit(.minutes(2)))
+    func removedWithAFreshSync() async throws {
+        let made = try await made()
+        let core = made.core
+        do {
+            let from = try await folder(made, "From")
+            let holder = try await folder(made, "Holder")
+            try write(made, "From", "a.txt", "a")
+            // The sync's side is a folder inside Holder: a hidden location, seconds old.
+            let side = try await core.addSyncFolder(locationId: holder.id, path: "Inside", createFolder: true)
+            #expect(side.hidden)
+            let sync = try await sync(made, "fresh", hub: from.id, target: side.id)
+            let session = SyncsSession(core: core)
+            await session.start()
+            _ = try #require(await session.run(sync.sync.id))
+            #expect(read(made, "Holder", "Inside/a.txt") == "a")
+
+            let plan = try #require(
+                RemovalPlan.make(
+                    .location(holder.id), locations: try await core.locations(),
+                    vaults: try await core.vaults().map(\.vault), syncs: try await core.syncs()))
+            #expect(plan.syncs.map(\.id) == [sync.sync.id])
+            #expect(plan.locations.map(\.id) == [holder.id], "the hidden folder is not removed by name")
+            try await plan.carryOut(core: core, syncsSession: session)
+            let left = try await core.locations()
+            #expect(!left.contains { $0.id == holder.id || $0.id == side.id })
+            #expect(left.contains { $0.id == from.id })
+            #expect(try await !core.syncs().contains { $0.sync.id == sync.sync.id })
+            #expect(read(made, "Holder", "Inside/a.txt") == "a", "the files stay")
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    @Test(
+        "A hidden folder is moved into the Files app and back: the sync keeps what it knows and copies nothing",
+        .timeLimit(.minutes(3)))
+    func shownAndHidden() async throws {
+        let made = try await made()
+        let core = made.core
+        let name = "ios-vis-\(made.root.lastPathComponent)"
+        var paths: [String] = []
+        do {
+            let from = try await folder(made, "From")
+            for index in 1...5 { try write(made, "From", "Notes/note \(index).txt", "note \(index)") }
+            let hidden = try await SyncPlaces.privateLocation(named: name, among: [], core: core)
+            made.locations.append(hidden.id)
+            paths.append(hidden.path)
+            let folders = try await core.folders()
+            #expect(
+                FolderVisibility.direction(
+                    for: hidden, documents: folders.documentsDir, support: folders.supportDir) == .show)
+            #expect(PlaceWhere.of(hidden) == .hidden)
+
+            let session = SyncsSession(core: core)
+            await session.start()
+            let form = SyncFormModel(core: core)
+            form.name = name
+            await form.setHub(from.id)
+            await form.addTarget(hidden.id)
+            form.runsOnOpen = false
+            let sync = try #require(await form.save(), "\(String(describing: form.problem))")
+            made.syncs.append(sync.sync.id)
+            await session.refresh()
+            // An empty other side: the first run applies without asking.
+            let first = try #require(await session.run(sync.sync.id))
+            #expect(!first.needsApproval)
+            #expect(first.run.counts.filesToTarget == 5)
+
+            // Into the Files app.
+            let shown = try await FolderVisibility.move(hidden, core: core)
+            paths.append(shown.path)
+            #expect(shown.id == hidden.id)
+            #expect(shown.path == folders.documentsDir.trimmingSuffix("/") + "/" + name)
+            #expect(!FileManager.default.fileExists(atPath: hidden.path))
+            #expect(FileManager.default.fileExists(atPath: shown.path + "/Notes/note 3.txt"))
+            #expect(!shown.name.contains("Hidden"))
+            if case .files = PlaceWhere.of(shown) {} else { Issue.record("not in Files: \(PlaceWhere.of(shown))") }
+            await session.refresh()
+            #expect(session.sync(sync.sync.id)?.targets.allSatisfy { !$0.firstRun } == true)
+            let after = try #require(await session.run(sync.sync.id))
+            #expect(!after.needsApproval)
+            #expect(after.run.counts.filesToTarget == 0 && after.run.counts.filesToHub == 0, "\(after.run)")
+            #expect(after.run.counts.trashed == 0)
+            // A change still crosses, to where the folder is now.
+            try write(made, "From", "late.txt", "late")
+            let late = try #require(await session.run(sync.sync.id))
+            #expect(late.run.counts.filesToTarget == 1)
+            #expect(FileManager.default.fileExists(atPath: shown.path + "/late.txt"))
+
+            // And back to where only Ferry sees it.
+            #expect(
+                FolderVisibility.direction(
+                    for: shown, documents: folders.documentsDir, support: folders.supportDir) == .hide)
+            let back = try await FolderVisibility.move(shown, core: core)
+            paths.append(back.path)
+            #expect(PlaceWhere.of(back) == .hidden)
+            #expect(FileManager.default.fileExists(atPath: back.path + "/late.txt"))
+            let again = try #require(await session.run(sync.sync.id))
+            #expect(!again.needsApproval)
+            #expect(again.run.counts.filesToTarget == 0 && again.run.counts.filesToHub == 0)
+        } catch {
+            await made.tidy()
+            for path in paths { try? FileManager.default.removeItem(atPath: path) }
+            throw error
+        }
+        await made.tidy()
+        for path in paths { try? FileManager.default.removeItem(atPath: path) }
+    }
+
+    @Test(
         "Two folders on the device, two-way: first run, changes each way, a deletion, the delete guard, and a conflict",
         .timeLimit(.minutes(3)))
     func twoWay() async throws {
@@ -125,7 +239,7 @@ struct SyncsLiveTests {
         let plan = PlanPreviewModel(core: core, syncId: sync.sync.id)
         await plan.load()
         #expect(plan.firstRun)
-        #expect(plan.guards.contains { $0.code == "first_run" })
+        #expect(plan.guards.contains { ["first_run", "first_run_conflicts", "unrelated_folders"].contains($0.code) })
         let summary = try #require(plan.pairs.first?.summary)
         #expect(summary.copyToTarget == 13)
         #expect(summary.copyToHub == 1)
@@ -420,10 +534,13 @@ struct SyncsLiveTests {
 
     /// A sync between two sides, as the form saves it. It does not run by
     /// itself: the test says when.
-    private func sync(_ made: Made, _ name: String, hub: Int64, target: Int64, mode: SyncMode = .twoWay) async throws
+    private func sync(
+        _ made: Made, _ name: String, hub: Int64, target: Int64, mode: SyncMode = .twoWay, review: Bool = false
+    ) async throws
         -> SyncOverview
     {
         let form = SyncFormModel(core: made.core)
+        form.reviewFirstRun = review
         form.name = "ios-syncs \(name) \(made.root.lastPathComponent)"
         form.mode = mode
         form.runsOnOpen = false
@@ -577,7 +694,9 @@ struct SyncsLiveTests {
             for index in 1...13 { try write(made, "Left", "file \(index).txt", "text \(index)") }
             let session = SyncsSession(core: core)
             await session.start()
-            let sync = try await sync(made, "pending", hub: left.id, target: right.id)
+            // "Review the first run before it applies" is on: without it a
+            // first run into an empty folder applies at once (D-19).
+            let sync = try await sync(made, "pending", hub: left.id, target: right.id, review: true)
             let id = sync.sync.id
             await session.refresh()
             func runs() async throws -> Int { try await core.syncRuns(syncId: id, after: nil, limit: 50).runs.count }
@@ -711,5 +830,11 @@ struct SyncsLiveTests {
             throw error
         }
         await made.tidy()
+    }
+}
+
+extension String {
+    fileprivate func trimmingSuffix(_ suffix: String) -> String {
+        hasSuffix(suffix) ? String(dropLast(suffix.count)) : self
     }
 }

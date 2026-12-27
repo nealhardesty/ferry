@@ -37,7 +37,7 @@ The sync's row should say Up to date, with last night's time. Settings › Diagn
 | Place | Syncs unattended |
 |---|---|
 | In Ferry, its own folder | Yes |
-| Private in Ferry, hidden from other apps | Yes |
+| Hidden from other apps | Yes |
 | A folder you picked in iCloud Drive or another app | Only while Ferry is open |
 | A USB drive | No, and it is picked again each time |
 

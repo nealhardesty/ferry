@@ -24,12 +24,41 @@ final class DriveSignInModel {
     /// An account that was signed in again, with nothing new made.
     private(set) var renewed: AccountRecord?
 
+    /// How far a sign-in has got, for a screen that shows it step by step.
+    enum Stage: Equatable, Sendable {
+        case idle
+        /// Google's page is up, or its answer is being exchanged.
+        case signingIn
+        /// Signed in; the connection and the location are being made.
+        case adding
+        /// Drive is a location; its top folder is being listed as a test.
+        case listing
+        /// Listed: how many things are at the top of the Drive.
+        case connected(items: Int)
+    }
+
+    private(set) var stage: Stage = .idle
+    /// What Google refused for, when it said (`DriveSignInFault`).
+    private(set) var fault: DriveSignInFault?
+    /// The browser sheet was closed with no answer. Not a failure, so
+    /// `problem` stays empty; but Google may have shown a refusal of its
+    /// own there, which only the person saw (`DriveBrowserRefusal`).
+    private(set) var closedWithoutAnswer = false
+
     init(session: SetupSession) {
         self.session = session
         clientID = session.services.clientIDs.googleClientID() ?? ""
     }
 
-    private var trimmedID: String { clientID.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// The ID as it is handed on: the client ID found in the text when
+    /// there is one, so that a pasted line or the reversed scheme serves;
+    /// otherwise the text as typed, for the core to judge.
+    private var trimmedID: String {
+        GoogleClientID(in: clientID)?.value ?? clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The client ID in the text, when it has the shape of one.
+    var recognised: GoogleClientID? { GoogleClientID(in: clientID) }
 
     /// Whether the text has the shape of a Google client ID. The core
     /// decides for good; this only keeps the button honest.
@@ -53,14 +82,60 @@ final class DriveSignInModel {
         session.services.clientIDs.setGoogleClientID(trimmedID)
     }
 
+    /// Forgets the client ID that was typed or taken, here and in the
+    /// Keychain, so that another can be given.
+    func forgetClientID() {
+        clientID = ""
+        session.services.clientIDs.setGoogleClientID(nil)
+        problem = nil
+        fault = nil
+        closedWithoutAnswer = false
+    }
+
     /// A new account: sign in, then make its connection and first location.
     func signIn() async {
         guard canSignIn else { return }
         keepClientID()
-        guard let account = await authorise(clientID: trimmedID, accountId: nil) else { return }
+        guard let account = await authorise(clientID: trimmedID, accountId: nil) else {
+            stage = .idle
+            return
+        }
         session.services.clientIDs.setGoogleClientID(nil)
+        isWorking = true
+        defer { isWorking = false }
+        stage = .adding
         await addDrive(for: account)
         await load()
+        await testListing()
+    }
+
+    /// Lists the top of the new location, in full and from Google: the
+    /// proof that the client, the sign-in and the Drive API all work, and
+    /// the one place a project without the Drive API is found out.
+    func testListing() async {
+        guard let location else {
+            stage = .idle
+            return
+        }
+        stage = .listing
+        do {
+            let page = try await core.browse(
+                request: BrowseRequest(
+                    locationId: location.id, path: "", sort: nil, showHidden: nil, mode: .refresh, offset: 0,
+                    limit: 200))
+            problem = nil
+            fault = nil
+            stage = .connected(items: Int(clamping: page.total))
+        } catch {
+            let error = FerryError.from(error)
+            fault = DriveSignInFault(error)
+            problem =
+                fault?.problem(error: error)
+                ?? Problem(
+                    "You are signed in, but Ferry could not list your Drive.",
+                    advice: "Check the connection to the internet and test again.", error: error)
+            stage = .idle
+        }
     }
 
     /// An account Google has stopped accepting: sign in again with the
@@ -125,6 +200,9 @@ final class DriveSignInModel {
         isWorking = true
         defer { isWorking = false }
         problem = nil
+        fault = nil
+        closedWithoutAnswer = false
+        stage = .signingIn
         let begun: DriveSignIn
         do {
             begun = try await core.beginDriveSignIn(
@@ -132,7 +210,7 @@ final class DriveSignInModel {
                     clientId: clientID, clientSecret: nil, redirect: .reversedClientId, accountId: accountId,
                     loginHint: nil))
         } catch {
-            problem = Self.words(for: FerryError.from(error))
+            report(FerryError.from(error))
             return nil
         }
         guard let address = URL(string: begun.url), let scheme = begun.callbackScheme else {
@@ -150,6 +228,8 @@ final class DriveSignInModel {
                     "Google's sign-in page could not be shown.", advice: "Try again.",
                     error: .Internal(
                         detail: ErrorDetail(code: "app.web-sign-in", retryable: true, path: nil, message: message)))
+            } else {
+                closedWithoutAnswer = true
             }
             return nil
         }
@@ -157,11 +237,12 @@ final class DriveSignInModel {
             return try await core.completeDriveSignIn(signInId: begun.id, redirectUrl: back.absoluteString)
         } catch {
             let error = FerryError.from(error)
-            problem =
-                error.kind() == .cancelled
-                ? Problem(
+            if error.kind() == .cancelled {
+                problem = Problem(
                     "Access was not given on Google's page.", advice: "Nothing was added. Sign in again to allow it.")
-                : Self.words(for: error)
+            } else {
+                report(error)
+            }
             return nil
         }
     }
@@ -204,6 +285,12 @@ final class DriveSignInModel {
         let taken = session.connections.contains { $0.kind == .googleDrive && $0.accountId != account.id }
         guard taken, let login = account.login else { return plain }
         return "\(plain) (\(login))"
+    }
+
+    /// Says what a refusal was, as exactly as Google said it.
+    private func report(_ error: FerryError) {
+        fault = error.detail().code.hasPrefix("drive.client") ? nil : DriveSignInFault(error)
+        problem = fault?.problem(error: error) ?? Self.words(for: error)
     }
 
     private static func words(for error: FerryError) -> Problem {

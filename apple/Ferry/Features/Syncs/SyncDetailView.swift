@@ -61,12 +61,17 @@ struct SyncDetailView: View {
             SyncScheduleSection(sync: sync)
 
             Section {
-                HStack {
-                    SyncPlaceLabel(locationId: settings.hubLocationId)
-                    Spacer()
-                    Text(settings.mode == .twoWay ? "Both ways" : "From here")
-                        .font(.footnote).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        SyncPlaceLabel(locationId: settings.hubLocationId)
+                        Spacer()
+                        Text(settings.mode == .twoWay ? "Both ways" : "From here")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    PlaceWhereLine(
+                        location: syncs.location(settings.hubLocationId), name: syncs.name(of: settings.hubLocationId))
                 }
+                .contextMenu { ShowInFilesButton(location: syncs.location(settings.hubLocationId)) }
                 ForEach(sync.targets, id: \.pairId) { target in
                     TargetRow(sync: sync, target: target) { removing = target }
                 }
@@ -159,7 +164,7 @@ struct SyncDetailView: View {
                 .accessibilityIdentifier("syncdetail.reset.confirm")
         } message: {
             Text(
-                "Ferry forgets what it knows about these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and shows its plan first."
+                "Ferry forgets what it knows about these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and asks first only if the two folders disagree."
             )
         }
         .confirmationDialog("Delete this sync?", isPresented: $asksDelete, titleVisibility: .visible) {
@@ -194,18 +199,23 @@ struct SyncDetailView: View {
             }
         case .off:
             Text("This sync is off.").font(.subheadline).foregroundStyle(.secondary)
-        case .needsApproval, .notRunYet:
-            Text(
-                status == .notRunYet
-                    ? "It has not run yet. Its first run shows its plan and deletes nothing."
-                    : "A run stopped before changing anything, because its plan needs a look."
-            )
-            .font(.subheadline).foregroundStyle(.secondary)
+        case .needsApproval:
+            Text("A run stopped before changing anything, because its plan needs a look.")
+                .font(.subheadline).foregroundStyle(.secondary)
             NavigationLink(value: SyncRoute.preview(syncId)) {
                 Label("Review the Plan", systemImage: "list.bullet.rectangle").font(.body.weight(.semibold))
             }
             .accessibilityIdentifier("syncdetail.review")
         default:
+            if status == .notRunYet {
+                Text(
+                    sync.sync.settings.reviewFirstRun
+                        ? "It has not run yet. Its first run deletes nothing, and shows what it would do before it does it."
+                        : "It has not run yet. Its first run deletes nothing, and asks only if the two folders disagree."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("syncdetail.notrun")
+            }
             if case .due = status {
                 Text(
                     "A run is owed. It starts at the next chance: when Ferry is next given time, or now if you run it."
@@ -316,11 +326,20 @@ private struct TargetRow: View {
     let remove: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row
+            // Where the folder is, and whether other apps can see it.
+            PlaceWhereLine(location: syncs.location(target.locationId), name: syncs.name(of: target.locationId))
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .top) {
             SyncPlaceLabel(locationId: target.locationId, detail: line)
                 .opacity(target.enabled ? 1 : 0.55)
             Spacer(minLength: 8)
             Menu {
+                ShowInFilesButton(location: syncs.location(target.locationId))
                 Button {
                     Task {
                         await syncs.attempt {
@@ -352,10 +371,13 @@ private struct TargetRow: View {
 
     private var line: String {
         if !target.enabled { return String(localized: "Left out of runs") }
-        if target.firstRun { return String(localized: "Not synced yet: its first run deletes nothing") }
+        if target.firstRun, target.lastResult == .stoppedByGuard {
+            return String(localized: "Nothing has been copied here yet: its first run is waiting for you")
+        }
+        if target.firstRun { return String(localized: "Nothing has been copied here yet") }
         switch target.lastResult {
         case .waiting: return String(localized: SyncWaiting.words(target.lastDetail))
-        case .stoppedByGuard: return String(localized: "Stopped to ask")
+        case .stoppedByGuard: return String(localized: "Stopped to ask. Nothing was changed")
         case .failed: return String(localized: "The last run could not finish here")
         case .doneWithIssues: return String(localized: "Done with issues")
         case .done, nil:

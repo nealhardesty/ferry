@@ -134,24 +134,20 @@ final class VaultFlowTests: FlowTestCase {
         // files are seeded (`-FerrySyncSeed`).
         app.terminate()
         app = launch(["-FerryWelcome", "skip", "-FerrySyncSeed", "fresh", "-FerrySyncs", "new"])
-        tap(app, "newsync.hub", "the first question")
-        tap(app, "syncpicker.location.UI Test From", "the seeded folder")
-        tap(app, "syncpicker.choose", "the button that chooses this folder")
-        tap(app, "newsync.target", "the second question")
+        tap(app, "newsync.hub.place.UI Test From", "the seeded folder")
+        // A locked vault is unlocked from the list, then chosen.
+        reach(app, "newsync.target.locked.Safe", "the locked vault").tap()
         // The vault's encrypted files are not offered as a side: only the vault.
-        XCTAssertFalse(element(app, "syncpicker.location.Safe (encrypted files)").exists)
-        // A locked vault is unlocked from the picker, then chosen.
-        tap(app, "syncpicker.locked.Safe", "the locked vault")
+        XCTAssertFalse(element(app, "newsync.target.place.Safe (encrypted files)").exists)
         type(app, "vault.unlock.password", Self.vaultPassword, "the password field")
         tap(app, "vault.unlock.confirm", "Unlock")
-        // Unlocked, a vault opens like any place: all of it is chosen here.
-        tap(app, "syncpicker.location.Safe", "the vault, unlocked")
-        tap(app, "syncpicker.choose", "the button that chooses this folder")
-        tap(app, "newsync.save", "Continue")
+        // Unlocked, a vault is chosen like any place: all of it, here.
+        reach(app, "newsync.target.place.Safe", "the vault, unlocked").tap()
+        tap(app, "newsync.start", "Start Syncing")
 
-        wait(app, "plan.firstrun", "the first-run note")
-        reach(app, "plan.approve", "Approve").tap()
-        wait(app, "plan.result", "the run's result", timeout: 120)
+        // It runs at once; nothing is asked.
+        wait(app, "syncdetail", "the sync's own screen")
+        wait(app, "syncdetail.lastrun", "the run's result", timeout: 120)
         attach(app, "vault-sync-ran")
 
         // Read back through the vault.
@@ -164,6 +160,53 @@ final class VaultFlowTests: FlowTestCase {
         let page = element(app, "editor.text")
         XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
         waitFor(page, "value CONTAINS 'Letter 1, written for a test.'", "the letter was not decrypted")
+    }
+
+    /// SPEC §10.3: a vault met while browsing. A folder inside a location
+    /// holds a real vault that Ferry has never been told about; its
+    /// listing shows the signs, the folder says so, and Unlock adds the
+    /// vault where it is and opens it. A wrong password adds nothing.
+    func testAVaultMetWhileBrowsingIsUnlockedWhereItIs() throws {
+        let app = launch(["-FerryWelcome", "skip", "-FerrySyncSeed", "vault"])
+        go(app, to: "Browse")
+        tap(app, "home.location.UI Test Holder", "the location that holds the vault's folder", timeout: 60)
+        // In the listing above it, it is a folder like any other so far.
+        tap(app, "item.Sealed", "the folder that is a vault")
+        let card = wait(app, "vaulthere", "the card that says this folder is a vault")
+        XCTAssertTrue(
+            app.staticTexts["This folder is a Cryptomator vault"].waitForExistence(timeout: 10),
+            "the card does not say what the folder is")
+        XCTAssertTrue(element(app, "item.masterkey.cryptomator").exists, "the encrypted files are not listed")
+        attach(app, "vault-here")
+        _ = card
+
+        // A wrong password says so, and the sheet closed without one adds nothing.
+        tap(app, "vaulthere.unlock", "Unlock, on the card")
+        wait(app, "vault.unlock.password", "the unlock sheet")
+        type(app, "vault.unlock.password", "not-the-password", "the password field")
+        tap(app, "vault.unlock.confirm", "Unlock")
+        wait(app, "vault.unlock.problem", "the refusal of a wrong password")
+        tap(app, "vault.unlock.cancel", "Cancel, on the unlock sheet")
+        waitGone(element(app, "vault.unlock.confirm"), "the unlock sheet")
+        let unlock = wait(app, "vaulthere.unlock", "Unlock, still on the card")
+        waitFor(unlock, "label == 'Unlock'", "a vault was added though the password was wrong: \(unlock.label)")
+
+        // The right one: the decrypted view, right there.
+        unlock.tap()
+        wait(app, "vault.unlock.password", "the unlock sheet, again")
+        type(app, "vault.unlock.password", "made for a test, 27", "the password field")
+        tap(app, "vault.unlock.confirm", "Unlock")
+        wait(app, "item.Secret plans", "a decrypted name, in the vault", timeout: 60)
+        XCTAssertFalse(element(app, "item.masterkey.cryptomator").exists, "the encrypted files are still shown")
+        attach(app, "vault-here-unlocked")
+
+        // The folder is now marked as a vault in the listing above it.
+        go(app, to: "Browse")
+        goToBrowseHome(app)
+        tap(app, "home.location.UI Test Holder", "the location above the vault")
+        wait(app, "item.Sealed", "the vault's folder")
+        wait(app, "item.vaultmark", "the vault's mark on its folder")
+        attach(app, "vault-here-marked")
     }
 }
 

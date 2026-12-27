@@ -201,6 +201,7 @@ struct ItemMenu: View {
             } label: {
                 Label("Get Info", systemImage: "info.circle")
             }
+            ShowInFilesButton(location: actions.services.location(item.locationId), inside: item.path)
         }
         Section {
             SyncEntryMenuItems(
@@ -281,6 +282,7 @@ struct ItemMenu: View {
             } label: {
                 Label("Get Info", systemImage: "info.circle")
             }
+            ShowInFilesButton(location: actions.services.location(item.locationId), inside: item.path)
             // Download Now and Remove Download (SPEC §17.1): iCloud items.
             if item.kind != .folder, let cloud = item.cloud {
                 if cloud.offersDownload {

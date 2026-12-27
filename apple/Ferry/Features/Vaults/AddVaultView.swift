@@ -33,7 +33,7 @@ struct AddVaultView: View {
                     Text("Where the vault is")
                 } footer: {
                     Text(
-                        "Choose the location whose top folder holds vault.cryptomator. If the vault is deeper inside a server, add that folder as a location of its own first."
+                        "Choose the location whose top folder holds vault.cryptomator. If the vault is in a folder further down, open that folder in Browse instead: Ferry sees the vault there and offers to unlock it."
                     )
                 }
 

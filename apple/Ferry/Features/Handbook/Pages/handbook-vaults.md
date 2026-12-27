@@ -36,7 +36,12 @@ Choose a long password you will not lose, and keep it somewhere safe, such as a 
 
 ## Adding a vault you already have
 
-Add the folder that holds it as a location, then choose **Add Existing Vault** and that location. Ferry looks for a vault at the top of the location, where the files `vault.cryptomator` and `masterkey.cryptomator` are. If the vault is deeper inside a server, add that folder as a location of its own first. When Ferry sees a vault at the top of a location you have just added, it offers to add it there and then.
+**The short way: browse to it.** Open the folder that holds the vault, on any location. Ferry recognises a Cryptomator vault by its files (`vault.cryptomator`, `masterkey.cryptomator` and the folder `d`) and says so at the top of the folder: **This folder is a Cryptomator vault**. Tap **Unlock**, enter its password, and you are looking at what is in it. That one step also adds the vault to Ferry, where it is; nothing is moved or changed, and if the password is wrong nothing is added. From then on the folder carries the vault's mark in the list above it.
+
+- A vault of an older format, or one with a file missing, is named as exactly that, and Ferry does not guess at it.
+- Ferry learns that a folder is a vault when you open the folder, from the list it has just read. It does not go looking inside every folder.
+
+**The other way.** In Settings, Vaults, choose **Add Existing Vault** and the location whose top folder holds the vault. When Ferry sees a vault at the top of a location you have just added, it offers to add it there and then.
 
 The vault is added locked. Nothing is read but those two files until you unlock it.
 

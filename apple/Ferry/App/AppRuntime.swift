@@ -65,7 +65,8 @@ final class AppRuntime {
         let live = core is LiveCore
         return SyncActivityCentre(core: core, presenter: SystemActivities()) { syncId, name in
             // Over the stand-in there is no run for the system to continue.
-            if live { await ContinuedRuns.ask(syncId: syncId, name: name) }
+            // Noted now, asked for when Ferry leaves the screen.
+            if live { ContinuedRuns.began(syncId: syncId, name: name) }
         }
     }
 

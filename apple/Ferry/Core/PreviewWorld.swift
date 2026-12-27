@@ -399,7 +399,9 @@
             try checkLocked(place.locationId, in: state)
             if let fault = state.faults[place] { throw fault }
             let files = state.files[place.locationId]
-            if files == nil { throw FerryError.previewNotFound(place.path) }
+            // A location the stand-in has no files for is an empty folder
+            // at its top: one just added, such as a Drive after sign-in.
+            if files == nil, !place.path.isEmpty { throw FerryError.previewNotFound(place.path) }
             if !place.path.isEmpty, files?[place.path]?.kind != .folder {
                 throw FerryError.previewNotFound(place.path)
             }

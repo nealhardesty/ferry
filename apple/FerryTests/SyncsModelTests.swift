@@ -488,7 +488,7 @@ struct SyncInboxTests {
         let app = AppModel(core: core)
         await SyncEntry.start(.mirror, locationId: 2, path: "Films", syncs: session, app: app)
         #expect(session.problem == nil)
-        #expect(app.place == .syncs)
+        // The sheet comes up over the folder the person is in.
         #expect(session.showsNewSync)
         let start = try #require(session.newSyncStart)
         #expect(start.mode == .mirror)
@@ -523,7 +523,7 @@ struct SyncFormTests {
         #expect(model.name == "Notes")
         #expect(model.overlap == nil)
         #expect(model.canSave)
-        #expect(model.draft.triggers == [.manual, .onOpen])
+        #expect(model.draft.triggers == [.manual, .onOpen, .onChange(delaySecs: 5)])
         #expect(model.draft.conflictRule == .keepBoth)
         #expect(model.draft.guardPercent == 25)
         #expect(model.draft.conditions == nil, "a new sync follows the default conditions")

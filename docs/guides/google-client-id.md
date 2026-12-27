@@ -1,103 +1,147 @@
 # Your own Google client ID
 
-Ferry signs in to Google Drive with a client ID that **you** create and own (SPEC decision D-10). It takes about ten minutes, once.
+Ferry signs in to Google Drive with a client ID that **you** create and own (SPEC decision D-10). The app walks you through it: **Add Location**, **Google Drive** opens a wizard in which every step is one button that opens the right page of Google's, with what to choose there in a line or two, and at the end Ferry takes the client ID itself and tests it. The short way is about three minutes. It is free.
 
-> **State of this guide.** Corrected on 2026-12-22 against Google's documentation and the owner's first pass through the console; step 6 was brought in step with the app's screens on 2026-12-24. The storage code behind it exists and is tested without Google (ARCHITECTURE §7.5), and the app's sign-in screens exist. **No sign-in has yet been completed with Ferry on a phone**, so the parts only a device can settle are still open (V-03 in ROADMAP §3), and Google renames its screens often. Where this guide and the console disagree, the console is right; please open an issue.
+This page says the same thing at more length, for doing it on a computer, and for when Google has moved something.
+
+> **State of this guide.** Rewritten on 2026-12-27 with the wizard. Every address and every name of a button below was read from Google's documentation on that date. **None of it was done signed in to Google while this was written, and no sign-in has yet been completed with Ferry on a phone** (V-03 in ROADMAP §3). In particular, nobody has yet seen whether Personal mode grants the Drive permission Ferry asks for. Google renames its screens often. Where this guide and the console disagree, the console is right; please open an issue.
 
 ## Why Ferry asks you to do this
 
-Reading and writing an existing Drive needs a permission Google classes as *restricted*. An app that asks for it on behalf of the public must pass a yearly security assessment, which is out of proportion for a personal project, and which can be withdrawn: one of the apps Ferry learned from lost Google Drive for most of a year that way.
+Reading and writing an existing Drive needs a permission Google classes as *restricted*. An app that asks for it on behalf of the public must be verified by Google and pass a yearly security assessment, which is out of proportion for a personal project, and which can be withdrawn: one of the apps Ferry learned from lost Google Drive for most of a year that way.
 
-A client ID you own has none of those problems. Nobody can switch it off for you, and nothing is shared with other users of Ferry. The price is this one-time setup and a warning screen during sign-in that says the app is unverified. The app in question is yours.
+A client ID you own has none of those problems. Nobody can switch it off for you, and nothing is shared with other users of Ferry.
+
+Ferry cannot do this part for you, and says so: Google offers no way for an app to create a client, and it refuses to show its sign-in inside an app's own web view, so the pages open in your browser and you press the buttons.
 
 | | Your own client ID | A shared one (not offered) |
 |---|---|---|
-| Setup | Ten minutes, once | None |
-| Sign-in expiry | Never, once published | Every 7 days in testing mode |
+| Setup | About three minutes, once (longer for more than one account) | None |
+| Sign-in expiry | Never in Personal mode, or once published | Every 7 days in testing mode |
 | Can be revoked for everyone | No | Yes |
-| Warning during sign-in | "Google hasn't verified this app" | None, after assessment |
-| Users | Up to 100 (or only you, in Personal mode) | Unlimited |
+| Warning during sign-in | None in Personal mode; otherwise "Google hasn't verified this app" | None, after assessment |
+| Users | Only you in Personal mode; otherwise up to 100 | Unlimited |
 
-## What you will create
+**A client ID is not a password**, but it is yours. Ferry keeps it in the Keychain or Keystore. It is never written to Ferry's database, logs, diagnostic report or exports, and it must never be committed to this repository (SPEC §25).
 
-One Google Cloud project holding a consent screen and one OAuth client per platform you use. Use a fresh project for Ferry: the audience choice in step 3 covers every client in the project, and one of its options cannot be undone.
+## Which way
 
-| Platform | Client type | Identified by |
+| | Only my own Drive | More than one account |
 |---|---|---|
-| iPhone and iPad | iOS | Bundle ID `com.roadwaffle.ferry` |
-| Android | Android | Package name `com.roadwaffle.ferry` and the fingerprint of the certificate that signed your copy of Ferry |
-| The command line (developers only) | Desktop | Nothing; see [A client for the command line](#a-client-for-the-command-line) |
+| Who can sign in | The Google account that makes the client, and no other | Any account (up to 100) |
+| Steps at Google | 2 | 6 |
+| Anything to publish | No | Yes, or the sign-in expires every 7 days |
+| Can be changed later | **No.** Make a second project for the other way | Yes |
 
-**A client ID is not a password**, but it is yours. Ferry keeps it in the Keychain or Keystore. It is never written to Ferry's database, logs or exports, and it must never be committed to this repository (SPEC §25).
+The wizard starts on the first. Choose the second there if a second account's Drive is wanted (a partner's, a work account), or if Google does not offer you Personal mode.
 
-## Steps
+## Only my own Drive: two steps
 
-### 1. Create a project
+Google calls this **Personal mode**.
 
-1. Open the [Google Cloud console](https://console.cloud.google.com/) and sign in with the Google account whose Drive you want to reach.
-2. Create a new project. Any name will do; "Ferry" is fine.
+### 1. Make the client
 
-### 2. Enable the Drive API
+Open <https://console.cloud.google.com/auth/overview/personal>, signed in with the Google account whose Drive you want.
 
-1. In the project, open **APIs & Services**, then **Library**.
-2. Find **Google Drive API** and enable it.
+1. Choose a project, or let Google make one.
+2. **Application type**: **iOS**.
+3. **Bundle ID**: `com.roadwaffle.ferry`. Leave **App Store ID** and **Team ID** empty.
+4. Accept the terms and continue. Google shows the **client ID**, and offers it as a file (**Download plist**).
 
-### 3. Configure the consent screen
+For Android choose **Android** instead, with the package name `com.roadwaffle.ferry` and the fingerprint of the certificate that signed your copy of Ferry (for a release downloaded from GitHub, the README publishes it); then enable the **custom URI scheme** in the client's advanced settings.
 
-Google calls this area **Google Auth Platform**. It has several pages: **Branding**, **Audience**, **Clients**, **Data Access** and **Verification Center**. The first visit runs a short setup that asks for the first two.
+### 2. Switch on the Drive API
 
-1. **App name and support email.** Any name; your own address. Nobody else will see this screen.
-2. **Audience.** Choose one:
+Open <https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com>. Check that the project named at the top is the one from step 1, press **Next**, then **Enable**.
 
-   | Audience | Choose it when | What follows |
-   |---|---|---|
-   | **Personal** | Only you, with the Google account that owns this project, will ever sign in | Nothing to publish or verify, no warning screen, no weekly expiry. **It cannot be changed later**, and any other account is refused (`client_user_mismatch`). Google may offer it during setup or at `console.cloud.google.com/auth/overview/personal`; if you are not offered it, use External |
-   | **External** | A second account will sign in (a partner's, a work account), or Personal is not offered | Step 4 is required |
-   | **Internal** | You use a Google Workspace domain and want it limited to that domain | Nothing to publish; only accounts in the domain can sign in |
+Then go to [Give it to Ferry](#give-it-to-ferry).
 
-3. **Data Access.** Add the scope `https://www.googleapis.com/auth/drive`. Google lists it as *restricted*. That is expected.
+## More than one account: six steps
 
-Personal mode is new, and this guide's account of it comes from Google's help pages, not from a sign-in with Ferry. If it misbehaves, make a new project and choose External.
+Use a fresh project for Ferry: the audience covers every client in the project.
 
-### 4. Publish it (External only)
+### 1. Make a project
 
-This is the step that is easy to miss, and the one that matters.
+Open <https://console.cloud.google.com/projectcreate>. Any name will do; "Ferry" is fine. **Create**.
 
-1. Open **Branding** and fill in an **application home page** and a **privacy policy** address. Google refuses to publish without them. They are shown to nobody but you; a page you control is enough, and the address of Ferry's repository will do for both.
-2. Open **Audience** and change the publishing status from **Testing** to **In production**.
-3. Google will say the app needs verification. **You do not need to submit it.** Leave it unverified.
+### 2. Switch on the Drive API
 
-Left in testing, your sign-in expires every 7 days. Published and unverified, it does not expire; sign-in shows a warning to click through, and the client is limited to 100 users over its lifetime, which for a personal client ID is 99 more than needed.
+Open <https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com>. Check that the project named at the top is the new one, press **Next**, then **Enable**.
 
-### 5. Create the client
+### 3. Set up the sign-in screen
 
-1. Open **Clients** (older consoles: **Credentials**), and create an **OAuth client ID**.
-2. For an iPhone or iPad: choose **iOS**, and enter the bundle ID `com.roadwaffle.ferry`.
-3. For Android: choose **Android**, and enter the package name `com.roadwaffle.ferry` and the fingerprint of the signing certificate, in the form the console asks for. For a release downloaded from GitHub, the README publishes the certificate's fingerprints. Then open the client's advanced settings and enable the **custom URI scheme**.
-4. Copy the client ID. It looks like a long number, a hyphen, a string of letters and digits, and `.apps.googleusercontent.com`.
+Open <https://console.developers.google.com/auth/branding> and press **Get started**.
 
-### 6. Give it to Ferry
+1. **App name**: Ferry. **User support email**: your own address. Nobody else will see this screen.
+2. **Audience**: **External**. (**Internal** exists for a Google Workspace domain and limits sign-in to that domain; nothing then needs publishing.)
+3. **Contact information**: your own address.
+4. Agree, **Continue**, **Create**.
 
-1. In Ferry, choose **Add Location**, then **Google Drive**, and paste the client ID into the **Client ID** field. Ferry refuses anything that does not end in `.apps.googleusercontent.com`.
-2. Tap **Sign In to Google**. A browser sheet opens with Google's own page.
-3. Google shows **"Google hasn't verified this app"** (not in Personal mode). Choose **Advanced**, then continue to the app. This warning is about the client you just made.
-4. Approve access to Drive. If the page shows a tick box beside the Drive permission, **tick it**: Google lets you continue without it, and Ferry then has a sign-in that can do nothing and will say so.
-5. Back in Ferry the account is listed as signed in. Choose **Add Its Drive as a Location** if Ferry has not already done so.
+### 4. Add the Drive permission
+
+Open <https://console.developers.google.com/auth/scopes>. **Add or remove scopes**, add `https://www.googleapis.com/auth/drive`, **Update**, **Save**. Google lists it as *restricted*. That is expected.
+
+### 5. Publish it
+
+This is the step that is easy to miss, and the one that matters. **Left in "Testing", the sign-in expires every 7 days**, and only accounts listed under Test users can sign in at all.
+
+Open <https://console.developers.google.com/auth/audience> and press **Publish app**, so that the status reads **In production**. Google will say the app needs verification. **You do not need to submit it.** Leave it unverified: the sign-in then does not expire, shows a warning to click through, and the client is limited to 100 users over its lifetime.
+
+If Google refuses to publish, the Branding page lacks an **application home page** or a **privacy policy** address. They are shown to nobody but you; the address of Ferry's repository will do for both.
+
+### 6. Make the client
+
+Open <https://console.cloud.google.com/auth/clients/create>.
+
+1. **Application type**: **iOS**. Any name.
+2. **Bundle ID**: `com.roadwaffle.ferry`. Leave **App Store ID** and **Team ID** empty.
+3. **Create**. Google shows the **client ID**, and offers it as a file (**Download plist**).
+
+Android as in the short way above.
+
+## Give it to Ferry
+
+A client ID looks like a long number, a hyphen, a string of letters and digits, and `.apps.googleusercontent.com`. Nobody should have to type one. Ferry takes it by whichever of these is nearest, and recognises it inside whatever comes with it:
+
+| You have | Do this |
+|---|---|
+| The ID copied on the phone | In the wizard, **Paste**. A whole copied line is fine; so is the "iOS URL scheme" (`com.googleusercontent.apps.…`), which is the same ID backwards |
+| The file Google offers (**Download plist**) on the phone | In the wizard, **Choose the File…**; or in the Files app, share it and choose **Ferry** or **Save to Ferry**: the wizard opens with the ID in it |
+| The ID on a computer | Open [`google-client-link.html`](google-client-link.html) from this folder in a browser and paste the ID. It draws a QR code and a link. In the wizard, **Scan a QR Code**; or point the iPhone's Camera at the code and tap the link; or send yourself the link and tap it on the phone |
+| Nothing else works | Type it into the **Client ID** field |
+
+The page is one file that loads nothing and sends nothing; it works with the network off. The link it makes is `ferry://google-client?id=<your client ID>`. Opening one only opens the wizard with the ID shown: nothing is saved or signed in until you say so.
+
+Ferry shows the ID with its middle hidden and the project number whole, so that you can tell it is the right one with someone looking over your shoulder.
+
+## Sign in and test
+
+1. Tap **Sign In to Google and Test**. A browser sheet opens with Google's own page.
+2. Outside Personal mode Google shows **"Google hasn't verified this app"**. Choose **Advanced**, then continue to the app. This warning is about the client you just made.
+3. Approve access to Drive. If the page shows a tick box beside the Drive permission, **tick it**: Google lets you continue without it, and Ferry then has a sign-in that can do nothing and will say so.
+4. Ferry adds the Drive as a location and lists its top folder. **Drive connected**, with how many things it saw, is the end.
+
+If something is wrong, Ferry says which thing as far as Google tells it, and offers to go back to the step that mends it. When Google refuses on its own page, Ferry is told only that the sheet was closed; the wizard then lists what those pages say and what each means.
 
 The same screen lists signed-in accounts afterwards. If Google later stops accepting the sign-in, the connection says **Needs sign-in**: open it under Settings, Locations, and choose **Sign In Again**. **Sign Out** forgets the sign-in on this device and leaves the Drive untouched.
 
 ## If it does not work
 
-| Symptom | Likely cause |
-|---|---|
-| Sign-in works, then stops after a week | The consent screen is still in **Testing**. Publish it (step 4) |
-| "Access blocked" or "invalid request" before the consent screen | The bundle ID or package name on the client does not match `com.roadwaffle.ferry`, or on Android the fingerprint is not the one that signed your copy |
-| "Custom URI scheme is not enabled" on Android | Step 5.3: enable it in the client's advanced settings |
-| The scope is refused | The Drive API is not enabled for the project (step 2) |
-| "Ferry was not given access to Drive" after signing in | The Drive box on the consent page was left unticked. Sign in again and tick it |
-| `client_user_mismatch` | The project is in Personal mode and you signed in with a different account from the one that owns it |
-| Publish is greyed out or refused | Branding lacks a home page or privacy policy address (step 4.1) |
-| Sign-in stopped working after months of not using Ferry | Google drops a sign-in unused for six months. Sign in again |
+| What you see | Cause | Mend |
+|---|---|---|
+| Sign-in works, then stops after a week | The sign-in screen is still in **Testing** | Publish it (step 5 of the long way) |
+| "Access blocked: … has not completed the Google verification process" | In **Testing**, and this account is not a test user | Publish it, or add the account under Audience, **Test users** |
+| "Error 400: redirect_uri_mismatch" or "invalid_request" before the consent page | The client is not of type iOS, or its bundle ID is not `com.roadwaffle.ferry`; on Android, the fingerprint is not the one that signed your copy | Make a new client with both right |
+| "Error 401: invalid_client" or "deleted_client" | Google does not know the ID: cut short, or the client was deleted. Google deletes a client unused for six months | Copy it again, whole; or restore the client within 30 days |
+| `client_user_mismatch` | Personal mode, and another account than its owner signed in | Sign in with the account that made it |
+| `org_internal` | The audience is Internal | Sign in with an account of that organisation |
+| "Custom URI scheme is not enabled" on Android | The client's advanced settings | Enable it there |
+| "You are signed in, but the Drive API is not switched on" | The project has not enabled the Drive API | The step "Switch on the Drive API"; wait a minute; test again |
+| "Ferry was not given access to Drive" | The Drive box on the consent page was left unticked | Sign in again and tick it |
+| Publish is greyed out or refused | Branding lacks a home page or privacy policy address | Step 5 of the long way |
+| Sign-in stopped working after months of not using Ferry | Google drops a sign-in unused for six months | Sign in again |
+
+The wording of Google's pages in the second, third and fourth rows is as other people have reported it, not as Google documents it.
 
 The core can also sign in with a **Desktop**-type client and its optional client secret, which is how the command-line tool does it (below). The app has no field for a client secret and offers only the iOS-type client today.
 

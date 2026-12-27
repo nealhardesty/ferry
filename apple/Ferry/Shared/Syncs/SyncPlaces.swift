@@ -67,6 +67,32 @@ enum SyncPlaces {
         return folder.isEmpty ? location.name : FileNames.name(of: folder)
     }
 
+    /// The name a new sync is offered, made from its two folders, so that
+    /// nobody has to think of one: "Photos" when both sides are folders of
+    /// that name, "Photos and NAS" otherwise, and the first folder's own
+    /// name while there is only one. A folder Ferry made for the sync
+    /// ("Private in Ferry") does not name it: that folder is named after
+    /// the sync.
+    static func suggestedName(hub: LocationRecord?, target: LocationRecord?, among locations: [LocationRecord])
+        -> String?
+    {
+        func short(_ location: LocationRecord) -> String {
+            let folder = folder(of: location)
+            if !folder.isEmpty { return FileNames.name(of: folder) }
+            return place(of: location, among: locations)?.name ?? location.name
+        }
+        func isPrivate(_ location: LocationRecord) -> Bool {
+            location.kind == .device && !location.hidden && location.path.contains("/Private/")
+        }
+        guard let hub else { return target.map(short) }
+        let first = short(hub)
+        guard let target, !isPrivate(target) else { return first }
+        let second = short(target)
+        if isPrivate(hub) { return second }
+        if first.compare(second, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame { return first }
+        return String(localized: "\(first) and \(second)")
+    }
+
     /// Names a new sync's private folder after the sync. The folder is
     /// made when it is chosen, which is usually before the sync has the
     /// name it ends with: "On My iPhone (Private in Ferry)" tells nobody
@@ -94,7 +120,34 @@ enum SyncPlaces {
 
     private static func privateName(_ name: String) -> String {
         let safe = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
-        return String(localized: "\(safe.isEmpty ? "Sync" : safe) (Private in Ferry)")
+        return String(localized: "\(safe.isEmpty ? "Sync" : safe) (Hidden from Other Apps)")
+    }
+
+    /// "A New Folder in Ferry" (SPEC §19.6): a folder made in Ferry's own
+    /// Documents, named after the sync, as a side. It is in the Files app
+    /// under On My iPhone › Ferry, where other apps can open it: what
+    /// "on this device" is expected to mean.
+    ///
+    /// `own` is Ferry's own folder as a location. A name already taken by
+    /// something else there gets a number, so that a new sync never lands
+    /// in a folder that holds other things.
+    static func visibleLocation(named name: String, in own: LocationRecord, core: any CoreClient) async throws
+        -> LocationRecord
+    {
+        let safe = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
+        let base = safe.isEmpty ? String(localized: "Sync") : safe
+        let page = try await core.browse(
+            request: BrowseRequest(
+                locationId: own.id, path: "", sort: nil, showHidden: true, mode: .refresh, offset: 0, limit: 5000))
+        let taken = Set(page.items.map { $0.name.lowercased() })
+        var folder = base
+        var number = 2
+        while taken.contains(folder.lowercased()) {
+            folder = "\(base) \(number)"
+            number += 1
+        }
+        _ = try await core.createFolder(locationId: own.id, path: folder)
+        return try await location(for: folder, in: own, role: .target, core: core)
     }
 
     /// "Private in Ferry" (SPEC §19.6): a folder in the app's own support

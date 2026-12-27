@@ -15,7 +15,6 @@ struct ConnectionDetailView: View {
     @State private var shares: [ShareInfo]?
     @State private var problem: Problem?
     @State private var edits = false
-    @State private var confirmsRemove = false
 
     private var record: ConnectionRecord? { setup.connection(connectionId) }
     private var locations: [LocationRecord] { setup.locations.filter { $0.connectionId == connectionId } }
@@ -41,9 +40,15 @@ struct ConnectionDetailView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(record.kind.title)
                             .font(.headline)
-                        ConnectionStateLabel(state: record.state)
+                        ConnectionStateLabel(state: record.state, connection: record)
                             .accessibilityIdentifier("connection.detail.state")
                     }
+                }
+                // It can need signing in without Test ever being pressed:
+                // the way to do it is beside the words (SPEC §8.10).
+                if record.state == .needsSignIn, record.accountId == nil {
+                    Button("Sign In…") { edits = true }
+                        .accessibilityIdentifier("connection.detail.sign-in")
                 }
                 if let last = record.lastSuccessMs {
                     LabeledContent("Last answered") {
@@ -167,13 +172,7 @@ struct ConnectionDetailView: View {
             }
 
             Section {
-                Button(role: .destructive) {
-                    confirmsRemove = true
-                } label: {
-                    Label("Remove Connection…", systemImage: "minus.circle")
-                }
-                .disabled(!locations.isEmpty)
-                .accessibilityIdentifier("connection.detail.remove")
+                RemoveFromFerryButton(subject: .connection(connectionId), title: "Remove Connection…") { dismiss() }
             } footer: {
                 if locations.isEmpty {
                     Text(
@@ -181,19 +180,11 @@ struct ConnectionDetailView: View {
                     )
                 } else {
                     Text(
-                        "In use by ^[\(locations.count) location](inflect: true). Remove those first; nothing on the server is touched by any of this."
+                        "Removing it also removes ^[\(locations.count) location](inflect: true) on it from Ferry, and deletes its password from the Keychain. Nothing on the server is touched."
                     )
                     .accessibilityIdentifier("connection.detail.in-use")
                 }
             }
-        }
-        .confirmationDialog("Remove \(record.name)?", isPresented: $confirmsRemove, titleVisibility: .visible) {
-            Button("Remove Connection", role: .destructive) {
-                Task { await remove() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Its password is deleted from the Keychain. Nothing on the server is touched.")
         }
         .sheet(isPresented: $edits) {
             NavigationStack {
@@ -226,20 +217,6 @@ struct ConnectionDetailView: View {
             shares = try await setup.core.connectionShares(id: connectionId)
         } catch {
             problem = Problem(FerryError.from(error))
-        }
-    }
-
-    private func remove() async {
-        do {
-            try await setup.core.removeConnection(id: connectionId)
-            await setup.refresh()
-            dismiss()
-        } catch {
-            let error = FerryError.from(error)
-            problem =
-                error.detail().code == "connection.in-use"
-                ? Problem("A location is still on this connection.", advice: "Remove its locations first.")
-                : Problem(error)
         }
     }
 }

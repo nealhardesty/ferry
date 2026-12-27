@@ -1,6 +1,6 @@
 # Browsing and saving to Ferry
 
-*The four ways to look at a folder, the sidebar and panes on iPad, and Save to Ferry from other apps.*
+*The four ways to look at a folder, the one sidebar and the panes on iPad, and Save to Ferry from other apps.*
 
 ## Four views of a folder
 
@@ -29,15 +29,19 @@ Only pictures and films are shown. The line under the controls says how many oth
 
 ## On iPad
 
-Browse, Syncs and Recents are along the top. Browse has one sidebar, with your favourites and locations.
+There is one sidebar, and everything is in it: **Syncs**, with each of your syncs beneath it, **Recents**, your favourites and your locations. There are no tabs along the top.
 
-- The button at the top of the sidebar closes it, and the folder takes the whole width. The same button, now at the top left of the folder, brings it back. So does a swipe in from the left edge.
+- Tap a location or a favourite and its folder fills the rest of the screen. Tap **Syncs** or **Recents** and that screen does. The sidebar marks where you are.
+- Each sync in the sidebar shows how it stands, and has a button of its own: run it, stop it, or review a run that stopped to ask. Tap its name for its screen. The arrow beside **Syncs** folds the list away.
+- The button at the top of the sidebar closes it, and what you were looking at takes the whole width. The same button, now at the top left, brings it back. So does a swipe in from the left edge.
 - Each window remembers whether its sidebar was open.
+- In a narrow window (Slide Over, or a third of the screen) Ferry looks as it does on iPhone, with tabs at the bottom.
 - **Two Panes**, in a folder's menu, puts a second folder beside the first. Drag files from one to the other to copy them.
 
 | Keys | Does |
 |---|---|
 | Control Command S | Show or hide the sidebar |
+| Option Command 1, 2, 3 | Go to Browse, Syncs, Recents |
 | Command 1, 2, 3, 4 | List, Icons, Tree, Slideshow |
 | Command Right, Command Left | In a tree: open or close the folder in focus |
 | Option Command Left | In a tree: close every folder |

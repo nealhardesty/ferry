@@ -108,6 +108,33 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Ferry reads the name of the Wi-Fi network, so a sync can run only on the networks you name. iOS allows that only with Location. Ferry never records or sends where you are.</string>
 
+	<!-- The Google Drive wizard (SPEC §8.5): scanning the QR code of a
+	     client ID that was made on a computer. Asked for when Scan a QR
+	     Code is pressed, and not before. -->
+	<key>NSCameraUsageDescription</key>
+	<string>Ferry uses the camera to scan the QR code of your Google client ID. Nothing the camera sees is kept.</string>
+
+	<!-- The file Google offers for an iOS client ("Download plist") can be
+	     opened in Ferry, which reads the client ID from it for the Google
+	     Drive wizard (SPEC §8.5). It is the only kind of file Ferry offers
+	     to open from another app, as an alternative and never the
+	     default: the general "any file" type waits for a later phase. -->
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Google client ID</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.apple.property-list</string>
+			</array>
+		</dict>
+	</array>
+
 	<!-- Sync Now on the Lock Screen and in the Dynamic Island (SPEC §19.4,
 	     §21.3). Updated by the app itself: no push. -->
 	<key>NSSupportsLiveActivities</key>

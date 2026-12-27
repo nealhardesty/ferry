@@ -93,18 +93,23 @@ struct WelcomeView: View {
 
     @ViewBuilder private var location: some View {
         symbol("externaldrive.badge.plus")
-        heading("Add your first location", "A location is anywhere your files live. You can add more at any time.")
+        heading(
+            "Where your files are",
+            "\(model.ownFolderName) is ready: Ferry's own folder. Add what is elsewhere now, or at any time.")
         VStack(spacing: 12) {
             choice(
                 symbol: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone",
                 title: "\(model.ownFolderName)",
-                blurb: "Ferry's own folder. It also appears in the Files app.", identifier: "welcome.location.own"
+                blurb:
+                    "Already here. The Files app shows it under Ferry, and it is the one place on this device Ferry can sync while the app is closed. Tap to start with it.",
+                identifier: "welcome.location.own"
             ) {
                 Task { await model.useOwnFolder() }
             }
             choice(
                 symbol: "folder", title: "Another Folder on This Device",
-                blurb: "Any folder in Files, such as another app's.", identifier: "welcome.location.folder"
+                blurb: "Any folder in Files, such as another app's. It syncs only while Ferry is open.",
+                identifier: "welcome.location.folder"
             ) {
                 picksFolder = true
             }

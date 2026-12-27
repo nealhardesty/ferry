@@ -66,7 +66,7 @@ struct PlacesView: View {
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
-                                    ConnectionStateLabel(state: connection.state)
+                                    ConnectionStateLabel(state: connection.state, connection: connection)
                                 }
                             }
                             .accessibilityElement(children: .combine)
@@ -81,6 +81,8 @@ struct PlacesView: View {
             }
         }
         .navigationTitle("Locations")
+        // The time a connection last answered changes without an event.
+        .task { await setup.refresh() }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -132,7 +134,7 @@ struct PlacesView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             if connection.state != .ok {
-                                ConnectionStateLabel(state: connection.state)
+                                ConnectionStateLabel(state: connection.state, connection: connection)
                             }
                         }
                         .lineLimit(1)

@@ -23,31 +23,32 @@ final class FirstRunTourTests: FlowTestCase {
         wait(app, "syncs.empty", "the Syncs place, empty")
         attach(app, "tour-04-syncs-empty")
         button(app, "New Sync").tap()
-        tap(app, "newsync.hub", "the first question")
+        wait(app, "newsync", "New Sync")
         attach(app, "tour-05-sync-what")
-        tap(app, SetupNames.ownFolder(app, prefix: "syncpicker.location."), "Ferry's own folder")
-        tap(app, "syncpicker.choose", "the button that chooses this folder")
-        tap(app, "newsync.target", "the second question")
-        wait(app, "syncpicker.private", "Private in Ferry")
+        tap(app, SetupNames.ownFolder(app, prefix: "newsync.hub.place."), "Ferry's own folder")
+        reach(app, "syncpicker.more-device", "More Choices on This Device").tap()
+        wait(app, "syncpicker.private", "Hidden from Other Apps")
         attach(app, "tour-06-sync-where")
-        tap(app, "syncpicker.private", "Private in Ferry")
-        _ = reach(app, "newsync.mode.twoWay", "the two-way choice")
+        tap(app, "syncpicker.private", "Hidden from Other Apps")
+        _ = reach(app, "newsync.summary", "what will happen")
         attach(app, "tour-07-new-sync")
-        // The name is further down the form, suggested from the folder.
+        // The name has an answer already; More Options changes it.
+        reach(app, "newsync.more", "More Options").tap()
         retype(app, "newsync.name", "Everyday", "the sync's name")
-        reach(app, "newsync.save", "Continue").tap()
+        attach(app, "tour-08-more-options")
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app, "newsync.start", "Start Syncing")
 
-        // The plan first: a first run deletes nothing, and nothing has happened yet.
-        wait(app, "plan.firstrun", "the first-run note")
-        attach(app, "tour-08-plan")
-        reach(app, "plan.approve", "Approve").tap()
-        wait(app, "plan.result", "the run's result", timeout: 120)
+        // It runs at once: a first run deletes nothing, and there is
+        // nothing here to ask about.
+        wait(app, "syncdetail", "the sync's own screen")
+        wait(app, "syncdetail.lastrun", "the run's result", timeout: 120)
         attach(app, "tour-09-ran")
 
         // The file is in the other folder.
         goToBrowseHome(app)
         attach(app, "tour-10-browse-home")
-        tap(app, "home.location.Everyday (Private in Ferry)", "the private folder")
+        tap(app, "home.location.Everyday (Hidden from Other Apps)", "the private folder")
         wait(app, "item.Journal.txt", "the file the sync copied")
 
         // An edit on the first side.
@@ -77,7 +78,7 @@ final class FirstRunTourTests: FlowTestCase {
         attach(app, "tour-13-sync-detail")
 
         goToBrowseHome(app)
-        tap(app, "home.location.Everyday (Private in Ferry)", "the private folder")
+        tap(app, "home.location.Everyday (Hidden from Other Apps)", "the private folder")
         tap(app, "item.Journal.txt", "the synced file")
         wait(app, "viewer.text", "the text viewer")
         waitFor(
@@ -102,7 +103,7 @@ final class FirstRunTourTests: FlowTestCase {
 
         // Settings, screen by screen.
         goToBrowseHome(app)
-        tap(app, "root.settings", "Settings")
+        openSettings(app)
         wait(app, "settings.places", "Settings")
         attach(app, "tour-17-settings")
         for (row, name) in [

@@ -84,6 +84,19 @@ struct InfoSheet: View {
                         LabeledContent("Sync") { Text(ItemMarkView(mark: mark).label) }
                     }
                 }
+                if let location = services.location(item.locationId) {
+                    let place = PlaceWhere.of(location, inside: item.path)
+                    Section("Where it is") {
+                        Label {
+                            Text(verbatim: place.sentence)
+                        } icon: {
+                            Image(systemName: place.symbol)
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("info.where")
+                        ShowInFilesButton(location: location, inside: item.path)
+                    }
+                }
                 Section("Path") {
                     Text(verbatim: fullPath)
                         .font(.callout.monospaced())

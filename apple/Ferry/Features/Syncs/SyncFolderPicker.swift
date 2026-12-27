@@ -52,7 +52,7 @@ struct SyncFolderPicker: View {
                 }
             }
             .navigationDestination(for: PickerFolder.self) { folder in
-                PickerFolderView(folder: folder, role: role) { location in
+                PickerFolderView(folder: folder, role: role, deeper: { $0 }) { location in
                     choose(location)
                     dismiss()
                 }
@@ -83,7 +83,9 @@ struct SyncFolderPicker: View {
                 }
             } label: {
                 choice(
-                    "Private in Ferry", "Hidden from the Files app and from other apps.", symbol: "eye.slash")
+                    "Hidden from Other Apps",
+                    "Only Ferry can see these files. They are NOT in the Files app.",
+                    symbol: "eye.slash")
             }
             .accessibilityIdentifier("syncpicker.private")
             if setup != nil {
@@ -194,6 +196,7 @@ struct SyncFolderPicker: View {
         if ICloudNames.isOwnContainer(path: location.path) {
             return "Ferry's folder in iCloud Drive. Syncs in the background, and reaches your other devices."
         }
+        if PlaceWhere.of(location) == .hidden { return "Hidden from other apps. Not in the Files app." }
         return location.hasBookmark
             ? "A folder you picked. Syncs while Ferry is open." : "In Ferry. Visible in the Files app."
     }
@@ -214,7 +217,7 @@ struct SyncFolderPicker: View {
     }
 }
 
-private struct Unlocking: Identifiable {
+struct Unlocking: Identifiable {
     let location: LocationRecord
     var id: Int64 { location.id }
 }
@@ -229,11 +232,14 @@ struct PickerFolder: Hashable, Sendable {
 
 /// One folder of the picker: its sub-folders, New Folder, and the button
 /// that uses it.
-private struct PickerFolderView: View {
+struct PickerFolderView<Route: Hashable>: View {
     @Environment(SyncsSession.self) private var syncs
     @Environment(AppModel.self) private var model
     let folder: PickerFolder
     let role: SyncSideRole
+    /// What a folder inside this one is, as a value of the stack this
+    /// view is pushed on. The picker's own stack takes the folder itself.
+    let deeper: (PickerFolder) -> Route
     let choose: (LocationRecord) -> Void
 
     @State private var folders: [BrowseItem] = []
@@ -257,7 +263,7 @@ private struct PickerFolderView: View {
                 List {
                     Section {
                         ForEach(folders, id: \.path) { item in
-                            NavigationLink(value: PickerFolder(location: folder.location, path: item.path)) {
+                            NavigationLink(value: deeper(PickerFolder(location: folder.location, path: item.path))) {
                                 Label {
                                     Text(verbatim: item.name)
                                 } icon: {
@@ -372,8 +378,8 @@ struct WhyFoldersView: View {
                     "Ferry's own folder. You see it in the Files app under \(SetupSession.ownFolderName), and other apps can open what is in it. Ferry can always read and write it."
                 )
                 reason(
-                    "Private in Ferry", "eye.slash",
-                    "A folder only Ferry can see. Use it for files from a vault, or anything other apps should not find."
+                    "Hidden from Other Apps", "eye.slash",
+                    "A folder only Ferry can see. It is not in the Files app, and no other app can open what is in it. Use it for files from a vault, or anything other apps should not find."
                 )
                 reason(
                     "Another folder", "folder.badge.questionmark",

@@ -26,7 +26,7 @@ enum SyncStatus: Equatable, Sendable {
     /// Finished, with conflicts, skipped or failed files.
     case issues
     case upToDate
-    /// Never run: its first run shows its plan.
+    /// Never run.
     case notRunYet
 
     var title: LocalizedStringResource {
@@ -258,6 +258,8 @@ final class SyncsSession {
     var problem: Problem?
     /// A sync to open at launch, for screenshots and the interface tests.
     var launchRoute: SyncRoute?
+    /// What the Syncs place has pushed over its list, oldest first.
+    var path: [SyncRoute] = []
     var launched = false
     /// A link asked for this sync to be run: its screen asks first
     /// (SPEC §21.3, "a link only navigates").
@@ -266,6 +268,10 @@ final class SyncsSession {
     @ObservationIgnored var woke = false
     /// Whether New Sync is up, and what it starts from.
     var showsNewSync = false
+    /// How the last run to end ended, for the status strip (SPEC §16.1).
+    var stripEnding: SyncStrip.Ending?
+    /// What one tap just did, said at the foot of the screen (SPEC §16.2).
+    var quickNotice: QuickSyncNotice?
     var newSyncStart: NewSyncStart?
     /// The sync whose settings are being edited.
     var editing: Int64?
@@ -377,18 +383,59 @@ final class SyncsSession {
             guard !ended.contains(runId) else { return }
             runs[runId] = syncId
             live[syncId] = LiveRun(runId: runId, syncId: syncId)
+            if stripEnding?.syncId == syncId { stripEnding = nil }
             outcomes[syncId] = nil
             // A run this session did not start still gets its Cancel.
             if handles[syncId] == nil { await adoptRunning() }
-        case .syncRunFinished(let runId, let syncId, _, _):
+        case .syncRunFinished(let runId, let syncId, let result, let counts):
             runsFinished += 1
             runs[runId] = nil
             live[syncId] = nil
             handles[syncId] = nil
             await refresh()
+            noteEnded(syncId, result: result, counts: counts)
         default:
             guard let runId = event.syncRunId, let syncId = runs[runId] else { return }
             live[syncId]?.apply(event)
+        }
+    }
+
+    // MARK: The status strip
+
+    /// The runs under way, for the strip: in the order of the list.
+    var stripRuns: [SyncStrip.Running] {
+        syncs.compactMap { sync in
+            let run = live[sync.sync.id]
+            // A run the core says is under way, of which nothing has been
+            // heard yet, is running all the same.
+            guard run != nil || sync.running else { return nil }
+            return SyncStrip.Running(
+                syncId: sync.sync.id, name: sync.sync.settings.name, done: run?.itemsDone ?? 0,
+                total: run?.itemsTotal ?? 0)
+        }
+    }
+
+    /// Says how a run ended: for three seconds, or until it is seen when
+    /// it needs the person.
+    private func noteEnded(_ syncId: Int64, result: RunResult, counts: RunCounts) {
+        guard let sync = sync(syncId) else { return }
+        var waiting: String?
+        if case .waiting(let detail) = status(of: sync) { waiting = String(localized: SyncWaiting.words(detail)) }
+        var ending = SyncStrip.ending(
+            syncId: syncId, name: sync.sync.settings.name, result: result, counts: counts, waiting: waiting)
+        // A run the person stopped is not a problem to look at.
+        if status(of: sync) == .cancelled {
+            ending = SyncStrip.Ending(
+                syncId: syncId, text: String(localized: "\(sync.sync.settings.name): stopped"), symbol: "stop.circle",
+                stays: false)
+        }
+        // One that stays is not pushed out by one that does not.
+        if let shown = stripEnding, shown.stays, !ending.stays, shown.syncId != syncId { return }
+        stripEnding = ending
+        guard !ending.stays else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            if stripEnding?.id == ending.id { stripEnding = nil }
         }
     }
 
@@ -559,8 +606,8 @@ final class SyncsSession {
         handles[syncId] != nil
     }
 
-    /// Starts a run by hand. A first run, or one a guard stops, changes
-    /// nothing and ends as "needs approval" (SPEC §6.9).
+    /// Starts a run by hand. One a guard stops changes nothing and ends
+    /// as "needs approval" (SPEC §6.9).
     @discardableResult
     func run(_ syncId: Int64, trigger: RunTrigger = .manual) async -> RunOutcome? {
         do {
@@ -569,6 +616,21 @@ final class SyncsSession {
         } catch {
             problem = Problem(FerryError.from(error))
             return nil
+        }
+    }
+
+    /// Shows a sync's own screen and runs it: what making a sync ends in
+    /// (SPEC §16.2, D-19). The run is seen from its first moment. Only if
+    /// it stops to ask is its plan shown, with why.
+    func showAndRun(_ syncId: Int64, app: AppModel) {
+        app.showsSettings = false
+        launchRoute = nil
+        path = [.detail(syncId)]
+        app.place = .syncs
+        Task {
+            guard let outcome = await run(syncId), outcome.needsApproval else { return }
+            // Still on that sync's screen: the question comes to the person.
+            if path == [.detail(syncId)], launchRoute == nil { path.append(.preview(syncId)) }
         }
     }
 
