@@ -604,7 +604,8 @@ struct SyncFormTests {
         await session.refresh()
 
         let model = SyncFormModel(core: core, editing: try SyncFixture.sync(session, 1))
-        #expect(model.hasUnrunTriggers)
+        #expect(!model.hasUnrunTriggers, "the form shows a schedule now, so it keeps none aside")
+        #expect(model.schedule == .daily(hour: 2, minute: 0))
         #expect(model.ownConditions)
         model.runsOnOpen = false
         model.mode = .mirror

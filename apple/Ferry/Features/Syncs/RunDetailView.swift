@@ -602,69 +602,6 @@ struct HistoryRow: View {
     }
 }
 
-/// The files a sync cannot handle (SPEC §6.5): each listed once, with why.
-struct SyncIssuesView: View {
-    @Environment(SyncsSession.self) private var syncs
-    @Environment(AppModel.self) private var app
-    let syncId: Int64
-
-    @State private var issues: [SyncIssue] = []
-    @State private var loaded = false
-
-    var body: some View {
-        Group {
-            if !loaded {
-                LoadingState()
-            } else if issues.isEmpty {
-                ContentUnavailableView(
-                    "No issues", systemImage: "checkmark.circle",
-                    description: Text("Files this sync cannot carry across are listed here, with the reason."))
-            } else {
-                List {
-                    Section {
-                        ForEach(issues, id: \.id) { issue in
-                            Label {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(verbatim: issue.path)
-                                    Text(verbatim: SyncReason.failure(code: issue.code))
-                                        .font(.subheadline)
-                                    Text(verbatim: where_(issue))
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-                            } icon: {
-                                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("issues.row")
-                        }
-                    } footer: {
-                        Text(
-                            "Ferry never renames a file to make it fit. These stay where they are and are left out, until the name or the file changes."
-                        )
-                    }
-                }
-            }
-        }
-        .navigationTitle("Issues")
-        .navigationBarTitleDisplayMode(.inline)
-        .task {
-            issues = (try? await app.core.syncIssues(syncId: syncId, after: nil, limit: 500))?.issues ?? []
-            loaded = true
-        }
-        .accessibilityIdentifier("issues")
-    }
-
-    private func where_(_ issue: SyncIssue) -> String {
-        let seen = SyncFormat.ago(issue.firstSeenMs)
-        guard let sync = syncs.sync(syncId), let side = issue.side else {
-            return String(localized: "First seen \(seen) · \(issue.code)")
-        }
-        let name = syncs.names(sync, pair: issue.pairId).name(side)
-        return String(localized: "In \(name) · first seen \(seen) · \(issue.code)")
-    }
-}
-
 /// What is left out of a sync (SPEC §6.15), and the way back in.
 struct SyncExclusionsView: View {
     @Environment(SyncsSession.self) private var syncs

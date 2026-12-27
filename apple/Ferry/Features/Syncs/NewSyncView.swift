@@ -89,12 +89,7 @@ struct NewSyncView: View {
                     Text("How")
                 }
 
-                Section {
-                    Toggle("Sync When Ferry Opens", isOn: $form.runsOnOpen)
-                        .accessibilityIdentifier("newsync.onopen")
-                } footer: {
-                    Text("You can always run it yourself. This build does not sync while Ferry is closed.")
-                }
+                SyncWhenSections(model: model, prefix: "newsync")
 
                 Section {
                     TextField(
@@ -329,8 +324,18 @@ struct SyncOptionsSections: View {
 
         Section {
             Toggle("This Sync Has Its Own Conditions", isOn: $model.ownConditions)
+                .accessibilityIdentifier("syncoptions.own-conditions")
             if model.ownConditions {
                 Toggle("Only on Wi-Fi", isOn: condition(.wifi))
+                    .disabled(!model.conditions.wifiNames.isEmpty)
+                NavigationLink {
+                    WifiNamesEditor(model: model)
+                } label: {
+                    LabeledContent("Only on These Networks") {
+                        Text(verbatim: WifiNamesEditor.summary(model.conditions.wifiNames))
+                    }
+                }
+                .accessibilityIdentifier("syncoptions.wifi-names")
                 Toggle("Only While Charging", isOn: condition(.charging))
                 Toggle("Only With Tailscale Connected", isOn: condition(.tailscale))
                 Toggle("Not in Low Power Mode", isOn: condition(.power))
@@ -339,7 +344,7 @@ struct SyncOptionsSections: View {
             Text("Conditions")
         } footer: {
             Text(
-                "Conditions decide when a sync starts by itself. Without its own, it follows the default: Wi-Fi only. Run Now needs only a network. A run that has to wait says what it is waiting for."
+                "Conditions decide when a sync starts by itself. Without its own, it follows the default: Wi-Fi only. Run Now needs only a network. A run that has to wait says what it is waiting for, and starts as soon as that changes."
             )
         }
 
@@ -394,7 +399,7 @@ struct SyncOptionsSections: View {
             Section {
                 Label {
                     Text(
-                        "This sync also has a schedule, set outside the app. It is kept as it is, and runs when it falls due while Ferry is open."
+                        "This sync also has a schedule set outside the app, which this screen cannot show. It is kept as it is."
                     )
                     .font(.subheadline)
                 } icon: {
@@ -450,11 +455,7 @@ struct SyncEditView: View {
             } footer: {
                 Text("After a change to how it syncs, the next run shows its plan before it does anything.")
             }
-            Section {
-                Toggle("Sync When Ferry Opens", isOn: $form.runsOnOpen)
-            } footer: {
-                Text("This build does not sync while Ferry is closed.")
-            }
+            SyncWhenSections(model: model, prefix: "syncedit")
             SyncOptionsSections(model: model)
         }
         .navigationTitle("Edit Sync")

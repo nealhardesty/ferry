@@ -12,6 +12,13 @@ enum SyncStatus: Equatable, Sendable {
     case needsApproval
     /// A condition is unmet; the detail names it.
     case waiting(String?)
+    /// A scheduled run has been owed for longer than its margin
+    /// (SPEC §5.7). With what it waits for, when that is known: "Overdue,
+    /// waiting for power" tells the truth where "Overdue" alone would
+    /// blame the system.
+    case overdue(String?)
+    /// A run is owed and starts at the next chance.
+    case due
     /// It could not be carried out; the code says why.
     case failed(String?)
     /// The user stopped the last run.
@@ -28,6 +35,8 @@ enum SyncStatus: Equatable, Sendable {
         case .syncing: "Syncing"
         case .needsApproval: "Needs approval"
         case .waiting(let detail): SyncWaiting.words(detail)
+        case .overdue: "Overdue"
+        case .due: "Due"
         case .failed: "Could not run"
         case .cancelled: "Cancelled"
         case .issues: "Done with issues"
@@ -42,6 +51,8 @@ enum SyncStatus: Equatable, Sendable {
         case .syncing: "arrow.triangle.2.circlepath"
         case .needsApproval: "hand.raised.fill"
         case .waiting(let detail): SyncWaiting.symbol(detail)
+        case .overdue: "clock.badge.exclamationmark"
+        case .due: "clock"
         case .failed: "exclamationmark.octagon.fill"
         case .cancelled: "stop.circle"
         case .issues: "exclamationmark.triangle.fill"
@@ -55,8 +66,8 @@ enum SyncStatus: Equatable, Sendable {
         switch self {
         case .off, .cancelled, .notRunYet: .secondary
         case .syncing: .accentColor
-        case .needsApproval, .issues: .orange
-        case .waiting: .secondary
+        case .needsApproval, .issues, .overdue: .orange
+        case .waiting, .due: .secondary
         case .failed: .red
         case .upToDate: .green
         }
@@ -225,11 +236,34 @@ final class SyncsSession {
     /// How the last run of each sync ended, for the runs this launch saw.
     private(set) var outcomes: [Int64: RunOutcome] = [:]
     private(set) var openConflicts: UInt64 = 0
+    /// What each sync is doing about its triggers, as the core's one rule
+    /// says (SPEC §5.8): waiting and for what, overdue, due, when next, and
+    /// whether it can run with Ferry closed.
+    private(set) var standings: [Int64: SyncStanding] = [:]
+    /// How many times the standings have been asked for (`refreshStandings`).
+    @ObservationIgnored private var standingsAsked = 0
+    /// The runs whose end this session has already heard from their
+    /// handles: the event saying one of them started may still be on its
+    /// way, and must not show it as running again.
+    @ObservationIgnored private var ended: [Int64] = []
+    /// Called when the syncs or their standings have been read again:
+    /// the next background wake, the overdue notices and the badge follow
+    /// from them (`AppRuntime`). Not set in a preview or a unit test.
+    @ObservationIgnored var afterRefresh: (@MainActor ([SyncStanding], [Int64: String]) -> Void)?
+    /// When the core next wants to be asked what is due, while Ferry is open.
+    @ObservationIgnored private var nextWakeMs: Int64?
+    @ObservationIgnored private var lastTimedRun: Date?
+    @ObservationIgnored private var environmentTask: Task<Void, Never>?
     /// Something a row's button could not do.
     var problem: Problem?
     /// A sync to open at launch, for screenshots and the interface tests.
     var launchRoute: SyncRoute?
     var launched = false
+    /// A link asked for this sync to be run: its screen asks first
+    /// (SPEC §21.3, "a link only navigates").
+    var asksToRun: Int64?
+    /// Whether the wake a launch argument asked for has been run.
+    @ObservationIgnored var woke = false
     /// Whether New Sync is up, and what it starts from.
     var showsNewSync = false
     var newSyncStart: NewSyncStart?
@@ -325,6 +359,11 @@ final class SyncsSession {
             await refresh()
         case .definitionsChanged:
             await reloadPlaces()
+        case .environmentChanged:
+            environmentChanged()
+        case .noticesWaiting:
+            // The standings that a notice is about have changed with it.
+            await refreshStandings()
         case .vaultLocked:
             await reloadPlaces()
             // Whether a sync's vault is open skipping unreadable entries
@@ -335,6 +374,7 @@ final class SyncsSession {
             if let found = try? await core.syncs() { syncs = found }
             await resumeWaiting()
         case .syncRunStarted(let runId, let syncId, _):
+            guard !ended.contains(runId) else { return }
             runs[runId] = syncId
             live[syncId] = LiveRun(runId: runId, syncId: syncId)
             outcomes[syncId] = nil
@@ -361,9 +401,46 @@ final class SyncsSession {
             if locations.isEmpty { await reloadPlaces() }
             phase = .loaded
             await adoptRunning()
+            await refreshStandings()
             keepTime()
         } catch {
             if syncs.isEmpty { phase = .failed(FerryError.from(error)) }
+        }
+    }
+
+    /// Reads every sync's standing again: one database read a sync.
+    func refreshStandings() async {
+        // Several things ask at once (an event, a run ending, a change of
+        // circumstances), and the answers come back in any order: only the
+        // answer to the latest question is shown, or an older one, read
+        // before a run ended, would put "needs approval" back.
+        standingsAsked += 1
+        let asked = standingsAsked
+        guard let found = try? await core.syncStandings(), asked == standingsAsked else { return }
+        standings = Dictionary(found.map { ($0.syncId, $0) }, uniquingKeysWith: { first, _ in first })
+        let request = DueRequest.wake(.timer, deadline: nil, inBackground: false)
+        nextWakeMs = (try? await core.dueReport(request: request))?.nextWakeMs
+        let names = Dictionary(
+            syncs.map { ($0.sync.id, $0.sync.settings.name) }, uniquingKeysWith: { first, _ in first })
+        afterRefresh?(found, names)
+    }
+
+    func standing(of syncId: Int64) -> SyncStanding? { standings[syncId] }
+
+    /// The device's circumstances changed: a sync that waited for one of
+    /// them may run now (SPEC §5.7, "as soon as the device reports the
+    /// condition met"). Several changes close together are one question.
+    private func environmentChanged() {
+        environmentTask?.cancel()
+        environmentTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, let self else { return }
+            await self.refreshStandings()
+            guard self.isForward, self.started,
+                self.standings.values.contains(where: { $0.state == .due || $0.state == .overdue })
+            else { return }
+            await self.runDue(appOpened: false)
+            await self.refresh()
         }
     }
 
@@ -440,19 +517,38 @@ final class SyncsSession {
     func status(of sync: SyncOverview) -> SyncStatus {
         if !sync.sync.settings.enabled { return .off }
         if sync.running || live[sync.sync.id] != nil { return .syncing }
+        let standing = standings[sync.sync.id]
+        if standing?.state == .needsApproval { return .needsApproval }
+        // A sync that has never run shows its plan first, owed or not.
         guard let last = sync.lastRun, let result = last.result else { return .notRunYet }
+        if result == .stoppedByGuard { return .needsApproval }
+        if let standing {
+            let detail = standing.waitingFor ?? (result == .waiting ? last.detail : nil)
+            switch standing.state {
+            case .overdue: return .overdue(nil)
+            case .waiting: return standing.overdue ? .overdue(detail) : .waiting(detail)
+            case .due: return .due
+            case .off, .running, .needsApproval, .scheduled, .idle: break
+            }
+        }
         switch result {
         case .done:
             return sync.openConflicts > 0 || sync.issues > 0 ? .issues : .upToDate
         case .doneWithIssues:
             return .issues
         case .waiting:
-            return .waiting(last.detail ?? sync.targets.compactMap(\.lastDetail).first)
+            return .waiting(standing?.waitingFor ?? last.detail ?? sync.targets.compactMap(\.lastDetail).first)
         case .stoppedByGuard:
             return .needsApproval
         case .failed:
             return last.wasCancelled ? .cancelled : .failed(last.errorCode)
         }
+    }
+
+    /// Whether a sync can run with Ferry closed, and why not when it
+    /// cannot (SPEC §5.8, §19.6). `nil` until the core has said.
+    func runsInBackground(_ sync: SyncOverview) -> Bool? {
+        standings[sync.sync.id]?.runsInBackground
     }
 
     // MARK: Runs
@@ -496,6 +592,10 @@ final class SyncsSession {
         // The finishing event may be a moment behind the handle.
         if let shown = live[syncId], handle.runId() == nil || shown.runId == handle.runId() { live[syncId] = nil }
         if let outcome { outcomes[syncId] = outcome }
+        if let runId = handle.runId() {
+            ended.append(runId)
+            if ended.count > 32 { ended.removeFirst(ended.count - 32) }
+        }
         await refresh()
         return outcome
     }
@@ -532,25 +632,31 @@ final class SyncsSession {
     }
 
     /// While the app is open, the core is asked to start what is due at the
-    /// moment the soonest schedule falls due (`run_due(false)`, "from a
-    /// timer while it is open"). Only times still ahead are waited for: a
-    /// run already owed waits for the app to come forward, so a sync whose
-    /// conditions are unmet is not asked about over and over.
+    /// moment it next wants to be asked (`DueReport.next_wake_ms`: the next
+    /// scheduled firing, or the next try of a run that is owed; SPEC §15.4).
+    /// A time that has come is asked about once and then not again for
+    /// half a minute, so a sync whose conditions are unmet is not asked
+    /// about over and over.
     private func keepTime() {
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        let soonest = syncs.compactMap { nextRun(of: $0) }.filter { $0 > now }.min()
+        let now = Date()
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let soonest = [nextWakeMs, syncs.compactMap { nextRun(of: $0) }.filter { $0 > nowMs }.min()]
+            .compactMap { $0 }.min()
         guard soonest != timedFor else { return }
         timer?.cancel()
         timedFor = soonest
         guard let soonest else { return }
+        var wait = Double(soonest - nowMs) / 1000 + 0.5
+        if let lastTimedRun { wait = max(wait, 30 - now.timeIntervalSince(lastTimedRun)) }
         timer = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(soonest - now + 500))
+            try? await Task.sleep(for: .seconds(max(0.5, wait)))
             guard !Task.isCancelled, let self else { return }
             self.timedFor = nil
             guard self.isForward else {
                 self.owed = true
                 return
             }
+            self.lastTimedRun = Date()
             await self.runDue(appOpened: false)
             await self.refresh()
         }

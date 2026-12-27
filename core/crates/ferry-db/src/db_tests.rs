@@ -25,11 +25,14 @@ const TABLES: &[&str] = &[
     "listing_cache",
     "location",
     "meta",
+    "notice",
     "recent",
     "repo",
     "run",
     "run_item",
     "run_pair",
+    "scan_entry",
+    "scan_state",
     "server_log",
     "setting",
     "share",
@@ -37,6 +40,7 @@ const TABLES: &[&str] = &[
     "sync",
     "sync_issue",
     "sync_pair",
+    "system_transfer",
     "thumb",
     "transfer",
     "trash_entry",
@@ -331,7 +335,7 @@ fn a_failed_migration_changes_nothing_and_leaves_its_copy() {
 }
 
 #[test]
-fn only_the_newest_copies_are_kept() {
+fn only_the_newest_copies_are_kept_and_never_fewer_than_one_open_took() {
     let dir = TempDir::new("backups");
     let path = dir.path().join("ferry.db");
     drop(Db::open(&path).unwrap());
@@ -343,15 +347,28 @@ fn only_the_newest_copies_are_kept() {
             rebuilds_tables: false,
         })
         .collect();
-    let options = OpenOptions {
+    let options = || OpenOptions {
         backups_kept: 2,
         ..OpenOptions::default()
     };
-    drop(Db::open_migrating(&path, options, &with_later(&later)).unwrap());
-    let kept: Vec<bool> = (1..=4)
-        .map(|i| migrate::backup_path(&path, SCHEMA_VERSION + i).exists())
-        .collect();
-    assert_eq!(kept, [false, false, true, true]);
+    let kept = |path: &std::path::Path| -> Vec<bool> {
+        (1..=4)
+            .map(|i| migrate::backup_path(path, SCHEMA_VERSION + i).exists())
+            .collect()
+    };
+    // Two builds, two migrations each: the newest two copies stay.
+    drop(Db::open_migrating(&path, options(), &with_later(&later[..2])).unwrap());
+    assert_eq!(kept(&path), [true, true, false, false]);
+    drop(Db::open_migrating(&path, options(), &with_later(&later)).unwrap());
+    assert_eq!(kept(&path), [false, false, true, true]);
+
+    // One build that brings a file up by four migrations at once keeps all
+    // four: the first is the file as the last build left it, and dropping
+    // it would leave only states that no build ever ran with.
+    let path = dir.path().join("at-once.db");
+    drop(Db::open(&path).unwrap());
+    drop(Db::open_migrating(&path, options(), &with_later(&later)).unwrap());
+    assert_eq!(kept(&path), [true, true, true, true]);
 }
 
 #[test]
@@ -766,7 +783,15 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
         (report.schema_before, report.schema_now),
         (1, SCHEMA_VERSION)
     );
-    assert_eq!(report.backups, [migrate::backup_path(&path, 2)]);
+    assert_eq!(
+        report.backups,
+        [
+            migrate::backup_path(&path, 2),
+            migrate::backup_path(&path, 3),
+            migrate::backup_path(&path, 4),
+            migrate::backup_path(&path, 5)
+        ]
+    );
     assert!(db.integrity_check().unwrap().is_ok());
 
     // What was there reads as it did, and the new facts have their
@@ -837,4 +862,53 @@ fn a_file_newer_than_schema_2_is_refused_untouched() {
         Db::open(&path),
         Err(Error::SchemaTooNew { found, supported }) if found == SCHEMA_VERSION + 1 && supported == SCHEMA_VERSION
     ));
+}
+
+#[test]
+fn a_schema_2_file_opens_as_schema_3_and_can_hold_notices() {
+    let dir = TempDir::new("schema-2");
+    let path = dir.path().join("ferry.db");
+    {
+        let db = Db::open_migrating(&path, OpenOptions::default(), &MIGRATIONS[..2]).unwrap();
+        assert_eq!(db.open_report().schema_now, 2);
+        db.write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO location (id, kind, name, root_path, created_at, updated_at) VALUES \
+                   (1, 'device', 'Hub', '/hub', 1, 1), (2, 'device', 'Target', '/target', 1, 1); \
+                 INSERT INTO sync (id, name, hub_location_id, mode, conflict_rule, created_at, updated_at) \
+                   VALUES (1, 'Photos', 1, 'two_way', 'keep_both', 1, 1); \
+                 INSERT INTO sync_pair (id, sync_id, target_location_id, created_at) VALUES (1, 1, 2, 1); \
+                 INSERT INTO run (id, sync_id, trigger, started_at, ended_at, result) \
+                   VALUES (1, 1, 'scheduled', 5, 6, 'waiting');",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert!(
+        columns(&path, "notice").is_empty(),
+        "schema 2 has no such table"
+    );
+
+    let db = Db::open(&path).unwrap();
+    let report = db.open_report().clone();
+    assert_eq!(
+        (report.schema_before, report.schema_now),
+        (2, SCHEMA_VERSION)
+    );
+    assert!(report.backups.contains(&migrate::backup_path(&path, 3)));
+    assert!(db.integrity_check().unwrap().is_ok());
+    // What was there is there, and the new table works on the old rows.
+    let sync = crate::SyncId(1);
+    assert_eq!(db.sync(sync).unwrap().name, "Photos");
+    assert_eq!(
+        db.last_run(sync).unwrap().unwrap().result,
+        Some(crate::RunResult::Waiting)
+    );
+    let notice = crate::NewNotice::new(crate::NoticeKind::Overdue, "sync:1:owed:5").of_sync(sync);
+    assert!(db.raise_notice(&notice, 7).unwrap().is_some());
+    assert_eq!(db.take_notices(10, 8).unwrap().len(), 1);
+    db.delete_sync(sync).unwrap();
+    drop(db);
+    assert!(columns(&migrate::backup_path(&path, 3), "notice").is_empty());
 }

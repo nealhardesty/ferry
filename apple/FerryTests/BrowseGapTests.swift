@@ -282,10 +282,16 @@ struct BrowsePolishTests {
         #expect(Set(types) == Set(QuickAction.allCases.map(\.rawValue)))
     }
 
-    @Test("No background mode is declared while nothing registers a background task")
-    func noBackgroundModes() {
-        #expect(Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") == nil)
-        #expect(Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") == nil)
+    @Test("The background modes and task identifiers declared are the ones the code registers (SPEC §19.4)")
+    func backgroundModes() {
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
+        #expect(Set(modes) == ["fetch", "processing"])
+        let permitted =
+            Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
+        #expect(
+            Set(permitted) == [
+                BackgroundTaskID.refresh, BackgroundTaskID.processing, BackgroundTaskID.continuedWildcard,
+            ])
     }
 
     @Test("A folder says how much room its store has left, when the store says")

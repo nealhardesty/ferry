@@ -1,8 +1,8 @@
 import FerryCore
 import SwiftUI
 
-/// The top of the app (SPEC §16.1): three places, as a tab bar on iPhone and
-/// a sidebar on iPad. The system decides which from the space it has.
+/// The top of the app (SPEC §16.1): three places, as a tab bar at the bottom
+/// on iPhone and along the top on iPad.
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
@@ -34,7 +34,11 @@ struct RootView: View {
                         }
                     }
                 }
-                .tabViewStyle(.sidebarAdaptable)
+                // A tab bar everywhere: at the bottom on iPhone, along the
+                // top on iPad. Never a sidebar of the three places: Browse
+                // has the app's one sidebar (SPEC §16.1), and two side by
+                // side is what 0.3.0 showed on iPad.
+                .tabViewStyle(.tabBarOnly)
             case .failed(let error):
                 CoreFailureView(error: error)
             }

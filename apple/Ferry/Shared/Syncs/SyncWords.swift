@@ -124,8 +124,17 @@ enum SyncWaiting {
         case "wrong_wifi": "Waiting for one of its Wi-Fi networks"
         case "not_charging": "Waiting for power"
         case "no_tailscale": "Waiting for Tailscale"
+        case "tailscale_off": "Tailscale is off"
         case "low_power": "Waiting for Low Power Mode to end"
         case "unreachable": "Waiting for the server to answer"
+        case "out_of_time": "Paused, and will carry on"
+        case "handed_over": "iOS is finishing its transfers"
+        case "retry_later": "Waiting to try again"
+        case "foreground_only": "Waiting for Ferry to be opened"
+        case "needs_approval": "Waiting for your approval"
+        case "running": "Already running"
+        case "cancelled": "Stopped before it started"
+        case "due": "Due"
         default: "Waiting until it can run"
         }
     }
@@ -137,8 +146,12 @@ enum SyncWaiting {
         case "offline", "unreachable": "wifi.slash"
         case "not_on_wifi", "wrong_wifi": "wifi.exclamationmark"
         case "not_charging": "battery.25percent"
-        case "no_tailscale": "network.slash"
+        case "no_tailscale", "tailscale_off": "network.slash"
         case "low_power": "battery.25percent"
+        case "out_of_time": "pause.circle"
+        case "handed_over": "arrow.up.arrow.down.circle"
+        case "foreground_only": "iphone"
+        case "needs_approval": "hand.raised"
         default: "hourglass"
         }
     }
@@ -151,8 +164,28 @@ enum SyncWaiting {
         return switch code(in: detail) {
         case "locked": "Unlock the vault and it runs. Nothing is wrong."
         case "offline", "unreachable": "It runs when the other side can be reached. Nothing is wrong."
+        case "wrong_wifi":
+            "It runs on the Wi-Fi networks named in its conditions. A network whose name Ferry cannot read is not one of them."
+        case "tailscale_off":
+            "Its server is reached through Tailscale, and Tailscale is not connected. Connect it and the sync runs. Nothing is wrong."
+        case "out_of_time":
+            "iOS gave Ferry a limited time and it ran out. What was copied is kept, and the run carries on from there the next time Ferry is given time, or now if you run it."
+        case "handed_over":
+            "Ferry gave this sync's new files to iOS, which carries them while Ferry is closed. The sync runs again when they have arrived. Run it now to take them back and run at once."
+        case "retry_later": "The last try could not finish. Ferry tries again by itself, a little later each time."
+        case "foreground_only":
+            "This sync cannot run while Ferry is closed. It runs when you open Ferry, or when you start it by hand."
         default: "It runs when that changes, or when you start it by hand. Nothing is wrong."
         }
+    }
+
+    /// The side a reason names after its colon (`unreachable:hub`), if any.
+    static func side(in detail: String?) -> SyncSide? {
+        guard let detail, let colon = detail.firstIndex(of: ":") else { return nil }
+        let rest = detail[detail.index(after: colon)...].lowercased()
+        if rest.hasPrefix("hub") { return .hub }
+        if rest.hasPrefix("target") { return .target }
+        return nil
     }
 }
 

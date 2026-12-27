@@ -60,6 +60,11 @@ const fn row(code: &'static str, family: Family, words: &'static str) -> Code {
 /// `pinned_certificate`.
 pub const TLS_UNTRUSTED: &str = "store.tls.untrusted";
 
+/// A host reached only over Tailscale, with Tailscale reported off
+/// (SPEC §8.8). The app shows "Tailscale is off" and a button that opens
+/// Tailscale.
+pub(crate) const TAILSCALE_OFF: &str = "store.unreachable.tailscale_off";
+
 /// Every code an item, a transfer or a store error can carry.
 pub(crate) const CODES: &[Code] = &[
     // The kinds.
@@ -144,6 +149,7 @@ pub(crate) const CODES: &[Code] = &[
         Family::Reason,
         "The server's certificate is not trusted.",
     ),
+    row("tailscale_off", Family::Reason, "Tailscale is off."),
     row("too_large", Family::Reason, "It is too large for this."),
     row(
         "names_not_kept",
@@ -244,6 +250,51 @@ pub(crate) const CODES: &[Code] = &[
         "cloud.not-uploaded",
         Family::Whole,
         "iCloud does not have this version yet, so the copy on this device is the only one.",
+    ),
+    // What a sync waits for (SPEC §16.3, §5.7).
+    row("offline", Family::Whole, "Waiting for a network."),
+    row("not_on_wifi", Family::Whole, "Waiting for Wi-Fi."),
+    row(
+        "wrong_wifi",
+        Family::Whole,
+        "Waiting for one of its Wi-Fi networks.",
+    ),
+    row("not_charging", Family::Whole, "Waiting for power."),
+    row("no_tailscale", Family::Whole, "Waiting for Tailscale."),
+    row(
+        "low_power",
+        Family::Whole,
+        "Waiting for Low Power Mode to end.",
+    ),
+    row(
+        "out_of_time",
+        Family::Whole,
+        "Paused when the system's time ran out. It carries on at the next chance.",
+    ),
+    row(
+        "needs_approval",
+        Family::Whole,
+        "It stopped to ask before changing anything. Review its plan.",
+    ),
+    row(
+        "foreground_only",
+        Family::Whole,
+        "This sync runs only while Ferry is open.",
+    ),
+    row(
+        "handed_over",
+        Family::Whole,
+        "The system is transferring its files.",
+    ),
+    row(
+        "transfers.system.busy",
+        Family::Whole,
+        "The system is still transferring this sync's files and could not be stopped. Try again shortly.",
+    ),
+    row(
+        "retry_later",
+        Family::Whole,
+        "It will be tried again shortly.",
     ),
     row(
         "cloud.not-a-cloud-folder",
@@ -348,7 +399,8 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 21] = [
+    const REASONS: [Reason; 22] = [
+        Reason::TailscaleOff,
         Reason::NotAFolder,
         Reason::IsAFolder,
         Reason::FolderNotEmpty,

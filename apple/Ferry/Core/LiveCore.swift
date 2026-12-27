@@ -14,6 +14,8 @@ actor LiveCore: CoreClient {
     private var core: Core?
     private var subscription: EventSubscription?
     private var monitor: EnvironmentMonitor?
+    private var transfers: SystemTransferService?
+    private var starting: Task<Void, Error>?
     /// iCloud for this core: the process's own, unless a test brought one.
     private nonisolated let cloud: CloudService?
 
@@ -23,6 +25,17 @@ actor LiveCore: CoreClient {
 
     func start() async throws {
         if core != nil { return }
+        // One start at a time: an actor's function can be entered again
+        // while it waits, and a background task and the first scene both
+        // ask (SPEC §19.4).
+        if let starting { return try await starting.value }
+        let task = Task { try await self.startOnce() }
+        starting = task
+        defer { starting = nil }
+        try await task.value
+    }
+
+    private func startOnce() async throws {
         let folders = try AppFolders.standard()
         let services = Services(secrets: KeychainSecretStore(), platformStores: [])
         let core = try await Core.start(config: folders.config, services: services)
@@ -30,13 +43,26 @@ actor LiveCore: CoreClient {
         // in iCloud Drive that is not downloaded looks deleted (SPEC §8.2).
         // Nothing can ask sooner, since `self.core` is not yet set.
         await cloudService.attach(to: core)
+        // The system's own transfer session, in every launch and before
+        // anything is synced (ARCHITECTURE §9.4): a run of a sync whose
+        // files the system holds is refused without it.
+        transfers = await SystemTransferService.attach(to: core)
         // Subscribe before anything can happen, so nothing is missed.
         subscription = try core.subscribe(listener: hub)
+        // The core judges conditions from the last report (SPEC §15.4): it
+        // has one before anything can ask what is due.
+        let monitor = await EnvironmentMonitor.start(reporting: { [core] in core.reportEnvironment(environment: $0) })
+        await monitor.reportNow()
+        self.monitor = monitor
         self.core = core
         // Files an earlier session copied in for an import that has ended.
         Task.detached(priority: .utility) { await ImportStaging.sweep(core: core) }
-        monitor = await EnvironmentMonitor.start(reportingTo: core)
     }
+
+    func environmentMonitor() -> EnvironmentMonitor? { monitor }
+
+    /// The system transfer session of this core, once it has started.
+    func systemTransferService() -> SystemTransferService? { transfers }
 
     nonisolated var cloudService: CloudService { cloud ?? ICloud.service }
 

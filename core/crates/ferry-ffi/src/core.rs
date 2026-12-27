@@ -134,6 +134,8 @@ impl Default for Tuning {
 /// What a running core holds. Shared with the tasks it starts.
 #[derive(Debug)]
 pub(crate) struct Shared {
+    /// This, for the tasks it starts from a method that has only `&self`.
+    pub(crate) this: std::sync::Weak<Shared>,
     pub(crate) config: CoreConfig,
     pub(crate) services: Services,
     pub(crate) bus: Bus,
@@ -163,6 +165,14 @@ pub(crate) struct Shared {
     pub(crate) tasks: TaskTracker,
     pub(crate) environment: Mutex<DeviceEnvironment>,
     pub(crate) app_locked: AtomicBool,
+    /// What is kept for unattended sync (`background.rs`).
+    pub(crate) background: crate::background::Background,
+    /// What this process knows about the Ferry PIN (`pin.rs`).
+    pub(crate) pin: crate::pin::PinGuard,
+    /// The log (`log.rs`).
+    pub(crate) log: crate::log::Log,
+    /// The system's transfer session (`system_transfers.rs`).
+    pub(crate) handed: crate::system_transfers::Handed,
 }
 
 impl Shared {
@@ -226,7 +236,19 @@ impl Core {
             // The queue's own files: working copies and thumbnails. They
             // can be made again, so they live with the caches.
             let ops_config = ferry_ops::Config::new(Path::new(&config.caches_dir).join("ops"));
+            // Every secret that passes is shown to the log's scrubber, so
+            // that none can be written (`log.rs`).
+            let scrubber = Arc::new(crate::log::Scrubber::default());
+            let services = Services {
+                secrets: Arc::new(crate::log::WatchedSecrets {
+                    inner: services.secrets,
+                    scrubber: Arc::clone(&scrubber),
+                }),
+                ..services
+            };
+            let log = crate::log::Log::new(Path::new(&config.support_dir), scrubber);
             let shared = Arc::new_cyclic(|weak| Shared {
+                this: weak.clone(),
                 ops: ferry_ops::Ops::new(
                     db.clone(),
                     Arc::new(crate::ops::CoreStores(weak.clone())),
@@ -248,7 +270,24 @@ impl Core {
                 tasks: TaskTracker::new(),
                 environment: Mutex::new(DeviceEnvironment::default()),
                 app_locked: AtomicBool::new(false),
+                background: crate::background::Background::default(),
+                pin: crate::pin::PinGuard::default(),
+                log,
+                handed: crate::system_transfers::Handed::default(),
             });
+            crate::log::follow_events(&shared)?;
+            crate::log::info(
+                &shared,
+                "core",
+                &format!(
+                    "started: {}, schema {} (was {}), {} runs and {} transfers found interrupted",
+                    crate::build_info::BuildInfo::current().summary(),
+                    shared.start.schema_now,
+                    shared.start.schema_before,
+                    shared.start.interrupted_runs,
+                    shared.start.interrupted_transfers,
+                ),
+            );
             vaults::spawn_idle_watch(&shared, tuning.vault_idle_check)?;
             crate::ops::start(&shared)?;
             // Sync folders that no sync came to use (SPEC §6.21).
@@ -332,6 +371,9 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         // The result is `()` either way; stopping cannot usefully fail.
         let _ = runtime::run(async move {
+            if !shared.root.is_cancelled() {
+                crate::log::info(&shared, "core", "stopping");
+            }
             shared.root.cancel();
             // Keys go first: a transfer still winding down ends at its
             // next chunk with `Locked` or `Cancelled`, never with a key.

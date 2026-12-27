@@ -15,7 +15,8 @@ use ferry_store::{
 use super::apply::{
     delete_from_trash, hash_equals, hash_file, move_file, partial_leftovers, resume_move,
 };
-use super::{Engine, PairReport, RunCtx, unopened};
+use super::feed::Made;
+use super::{Engine, PairReport, RunCtx, pair_unmet, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::filter::{Filter, IGNORE_FILE, MARKER_FILE, is_temp_name};
@@ -23,12 +24,24 @@ use crate::names::{date_stamp, split_parent, trash_path};
 use crate::plan::{
     Compare, Excluded, Limits, PairInput, Plan, SideInput, key_of, pair_case_sensitive, plan_pair,
 };
-use crate::trigger::unmet;
+
+/// Whether a plan would remove anything from either side.
+fn removes(plan: &Plan) -> bool {
+    plan.items.iter().any(|item| {
+        matches!(
+            item.action,
+            crate::plan::Action::Trash { .. } | crate::plan::Action::RemoveDir { .. }
+        )
+    })
+}
 
 /// One side's listing.
 #[derive(Debug)]
 pub(crate) struct Scan {
     pub(crate) entries: Arc<Vec<Entry>>,
+    /// Whether every folder was listed, or a change feed was applied to
+    /// the last listing (SPEC §6.23).
+    pub(crate) made: Made,
     pub(crate) free: Option<u64>,
     /// The identity marker as read (SPEC §6.19).
     pub(crate) marker: Option<String>,
@@ -146,14 +159,34 @@ impl Engine {
     /// Lists a side completely. A listing that fails part-way is an
     /// error, never a short listing: the planner must not mistake what it
     /// was not told about for what was deleted.
+    ///
+    /// A side whose store has a change feed is listed from what is kept
+    /// of its last listing and what the feed says changed since (SPEC
+    /// §6.23), unless `full` asks for every folder to be listed, or the
+    /// feed cannot be used.
     pub(crate) async fn scan(
         &self,
         store: &Arc<dyn Store>,
+        location: &Location,
         ctx: &RunCtx<'_>,
         is_hub: bool,
+        full: bool,
     ) -> ferry_store::Result<Scan> {
         let cancel = &ctx.options.cancel;
-        let entries = cancel.run(store.walk_all(&RelPath::root())).await?;
+        let mut made = Made::Full;
+        let entries = if !self.feeds(store, location) {
+            cancel.run(store.walk_all(&RelPath::root())).await?
+        } else if full {
+            self.scan_full(store, location, cancel).await?
+        } else {
+            match self.scan_feed(store, location, cancel).await? {
+                Ok(entries) => {
+                    made = Made::Feed;
+                    entries
+                }
+                Err(_) => self.scan_full(store, location, cancel).await?,
+            }
+        };
         let free = if store.abilities().has(Ability::Usage) {
             match store.usage().await {
                 Ok(usage) => usage.available,
@@ -170,6 +203,7 @@ impl Engine {
         };
         Ok(Scan {
             entries: Arc::new(entries),
+            made,
             free,
             marker,
             ignore,
@@ -180,6 +214,11 @@ impl Engine {
     /// interrupted run left, lists both sides and plans.
     ///
     /// With `touch` false nothing at all is changed, for a preview.
+    ///
+    /// A plan that would remove anything is never made from a listing
+    /// that came from a change feed (SPEC §6.23): both sides are listed
+    /// in full and the pair is planned again. A feed that left something
+    /// out can then cost a listing, never a file.
     pub(crate) async fn prepare(
         &self,
         ctx: &RunCtx<'_>,
@@ -187,6 +226,37 @@ impl Engine {
         hub_scan: &mut Option<Arc<Scan>>,
         touch: bool,
     ) -> std::result::Result<Prepared, PairSetup> {
+        let (mut prepared, by_feed) = self.prepare_once(ctx, pair, hub_scan, touch, false).await?;
+        if by_feed && removes(&prepared.plan) {
+            if hub_scan
+                .as_ref()
+                .is_some_and(|scan| scan.made == Made::Feed)
+            {
+                *hub_scan = None;
+            }
+            prepared = self.prepare_once(ctx, pair, hub_scan, touch, true).await?.0;
+        }
+        if let Some(run) = ctx.run {
+            self.inner.emit(Event::PairPlanned {
+                run,
+                pair: prepared.pair.id,
+                summary: prepared.plan.summary,
+                guards: prepared.plan.guards.clone(),
+            });
+        }
+        Ok(prepared)
+    }
+
+    /// One pass of [`Engine::prepare`]; also says whether either listing
+    /// came from a change feed.
+    async fn prepare_once(
+        &self,
+        ctx: &RunCtx<'_>,
+        pair: &SyncPair,
+        hub_scan: &mut Option<Arc<Scan>>,
+        touch: bool,
+        full: bool,
+    ) -> std::result::Result<(Prepared, bool), PairSetup> {
         let inner = &*self.inner;
         let db = &inner.db;
         // Read again: an earlier pass of this run may have established
@@ -195,11 +265,12 @@ impl Engine {
         let target_location = db.location(pair.target_location_id)?;
 
         // SPEC §5.4: conditions are checked for each target separately.
-        let needs_network = [ctx.hub_location, &target_location]
-            .iter()
-            .any(|l| matches!(l.kind, LocationKind::Remote));
-        if let Some(first) = unmet(&ctx.conditions, &ctx.options.environment, needs_network).first()
-        {
+        if let Some(first) = pair_unmet(
+            &ctx.conditions,
+            &ctx.options.environment,
+            ctx.hub_location,
+            &target_location,
+        ) {
             return Err(PairSetup::Ended(Box::new(PairReport::ended(
                 pair.id,
                 RunResult::Waiting,
@@ -229,7 +300,7 @@ impl Engine {
         let hub = match hub_scan {
             Some(scan) => Arc::clone(scan),
             None => {
-                let scan = match self.scan(&ctx.hub, ctx, true).await {
+                let scan = match self.scan(&ctx.hub, ctx.hub_location, ctx, true, full).await {
                     Ok(scan) => Arc::new(scan),
                     Err(error) => return Err(ended(&pair, Side::Hub, &error)),
                 };
@@ -237,7 +308,7 @@ impl Engine {
                 scan
             }
         };
-        let theirs = match self.scan(&target, ctx, false).await {
+        let theirs = match self.scan(&target, &target_location, ctx, false, full).await {
             Ok(scan) => scan,
             Err(error) => return Err(ended(&pair, Side::Target, &error)),
         };
@@ -369,22 +440,18 @@ impl Engine {
             }
             plan = job.run(compared).await?.1;
         }
-        if let Some(run) = ctx.run {
-            inner.emit(Event::PairPlanned {
-                run,
-                pair: pair.id,
-                summary: plan.summary,
-                guards: plan.guards.clone(),
-            });
-        }
-        Ok(Prepared {
-            pair,
-            target_location,
-            target,
-            hub_marker: hub.marker.clone(),
-            target_marker: theirs.marker,
-            plan,
-        })
+        let by_feed = hub.made == Made::Feed || theirs.made == Made::Feed;
+        Ok((
+            Prepared {
+                pair,
+                target_location,
+                target,
+                hub_marker: hub.marker.clone(),
+                target_marker: theirs.marker,
+                plan,
+            },
+            by_feed,
+        ))
     }
 
     /// Decides whether two files that the listings cannot tell apart hold

@@ -62,7 +62,8 @@ use crate::entry::{Entry, StoreId, Timestamp};
 use crate::error::{Error, ErrorKind, Reason, Result};
 use crate::path::RelPath;
 use crate::store::{
-    Change, ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions,
+    Change, ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
 };
 
 pub use fault::{Fault, Op, OpRecord, OpSet, When, injected};
@@ -99,6 +100,9 @@ struct State {
     /// The pictures this store "drew" of its files, by path
     /// ([`SimStore::set_thumbnail`]).
     thumbnails: BTreeMap<String, Bytes>,
+    /// Whether [`Store::direct_request`] answers
+    /// ([`SimStore::set_direct`]).
+    direct: bool,
 }
 
 /// Counts a call (or a stream it returned) as in flight until dropped.
@@ -168,6 +172,7 @@ impl SimStore {
             chunk_size: 64 * 1024,
             feed_page: 1_000,
             thumbnails: BTreeMap::new(),
+            direct: false,
         })
     }
 
@@ -210,6 +215,7 @@ impl SimStore {
             chunk_size: state.chunk_size,
             feed_page: state.feed_page,
             thumbnails: state.thumbnails.clone(),
+            direct: state.direct,
         });
         state.tree.feed.clear();
         state.tree.feed_base = 0;
@@ -273,6 +279,12 @@ impl SimStore {
     /// Sets the size of the chunks `read` yields. Default 64 KiB.
     pub fn set_chunk_size(&self, bytes: usize) {
         self.with(|state| state.chunk_size = bytes.max(1));
+    }
+
+    /// Makes [`Store::direct_request`] answer, as a store that can hand
+    /// transfers to the system does. Off by default.
+    pub fn set_direct(&self, on: bool) {
+        self.with(|state| state.direct = on);
     }
 
     /// Sets how many changes one page of the change feed holds. Default
@@ -957,6 +969,35 @@ impl Store for SimStore {
         let call = self.begin(Op::Probe, &root, None).await?;
         let report = crate::probe::run(self).await;
         Ok(self.finish(call, 0, report).await?.0)
+    }
+
+    /// A request nothing can carry out but a test, which reads the path
+    /// back out of the address (`sim://upload/<path>`) and does to this
+    /// store what the system would have done to a real one. Only when
+    /// [`SimStore::set_direct`] switched it on.
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        let _in_flight = InFlight::new(&self.shared);
+        self.with(|state| {
+            if !state.direct {
+                return Err(Error::missing_ability("hand a transfer to the system"));
+            }
+            let (method, way) = match what {
+                Direct::Download => {
+                    state.tree.stat(path)?;
+                    ("GET", "download")
+                }
+                Direct::Upload { .. } => ("PUT", "upload"),
+            };
+            Ok(DirectRequest::new(
+                method,
+                format!(
+                    "sim://{way}/{}?permission=sim-secret-signature",
+                    path.as_str()
+                ),
+                vec![("X-Sim-Token".to_owned(), "sim-secret-token".to_owned())],
+                Duration::from_secs(3600),
+            ))
+        })
     }
 
     async fn thumbnail(&self, path: &RelPath, _pixels: u32) -> Result<Option<Thumbnail>> {

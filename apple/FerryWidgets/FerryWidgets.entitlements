@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The widget extension's one capability (SPEC §19.2): the app group, whose
+  container will hold the status file the widgets of phase 6 read. No
+  Keychain group, no iCloud, no push: a Live Activity is updated by the app
+  itself, on this device.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.roadwaffle.ferry</string>
+	</array>
+</dict>
+</plist>

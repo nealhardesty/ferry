@@ -5,10 +5,7 @@
   needs it; the comment beside a group says which. Keys for features that
   have not arrived are added by the work that brings them:
     document types and the exported configuration type (configuration
-    export, phase 4), the `ferry` link scheme (phase 3), the background
-    modes and task identifiers (scheduled sync, phase 3), location (the
-    named-network condition, phase 3) and camera (moving to another phone,
-    phase 6).
+    export, phase 4) and camera (moving to another phone, phase 6).
   Not here on purpose: a photo library usage string (Add from Photos uses
   the system's picker, which runs outside the app and needs no permission),
   and a URL scheme for Google's sign-in (the browser sheet is given the
@@ -86,12 +83,51 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Ferry uses Face ID to unlock the app and your vaults.</string>
 
-	<!-- Scheduled sync (SPEC §19.4) arrives in phase 3, and brings with it
-	     UIBackgroundModes (fetch, processing) and
-	     BGTaskSchedulerPermittedIdentifiers: com.roadwaffle.ferry.refresh,
-	     com.roadwaffle.ferry.sync and com.roadwaffle.ferry.sync.now. They
-	     are not declared while nothing registers a task: the system and App
-	     Review both flag a background mode an app never uses. -->
+	<!-- Scheduled sync (SPEC §19.4): the system wakes Ferry for a short
+	     refresh and for a longer processing task, and Sync Now carries on
+	     after the app leaves the screen. Every identifier a task is
+	     submitted under is listed here; the system refuses any other. The
+	     last is a pattern: one continued task for each sync
+	     (Services/Background/BackgroundScheduler.swift). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.roadwaffle.ferry.refresh</string>
+		<string>com.roadwaffle.ferry.sync</string>
+		<string>com.roadwaffle.ferry.sync.now.*</string>
+	</array>
+
+	<!-- The named-network condition (SPEC §5.4, §19.3): iOS gives an app
+	     the Wi-Fi network's name only with the Access Wi-Fi Information
+	     entitlement and permission to use precise location. Ferry asks
+	     only when that condition is turned on, and reads nothing else. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Ferry reads the name of the Wi-Fi network, so a sync can run only on the networks you name. iOS allows that only with Location. Ferry never records or sends where you are.</string>
+
+	<!-- Sync Now on the Lock Screen and in the Dynamic Island (SPEC §19.4,
+	     §21.3). Updated by the app itself: no push. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+
+	<!-- Links into the app (SPEC §21.3): ferry://sync/<id> and the rest,
+	     from the Live Activity, a widget and Shortcuts. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.roadwaffle.ferry.link</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ferry</string>
+			</array>
+		</dict>
+	</array>
 
 	<!-- Rows dragged inside Ferry: between panes, onto a folder, onto a place
 	     in the sidebar (SPEC §16.1, §17.4). Another app is given the file itself. -->

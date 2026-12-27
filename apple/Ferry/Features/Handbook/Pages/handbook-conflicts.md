@@ -28,7 +28,7 @@ Some cases have no safe answer, so Ferry changes nothing and asks.
 
 When any conflict is waiting, Syncs shows a line at the top with how many. Each sync also has its own Conflicts list.
 
-A conflict shows the two versions side by side, each with its place, its size and when it changed, and either can be opened to look at. Then there are three choices: keep the one in the first place, keep the one in the second, or **Keep Both**.
+In the list, each conflict shows its two versions with their places, sizes and dates, and the three choices. **Look at Both Versions** opens the conflict on a screen of its own: the two versions side by side (one above the other on a narrow screen), each with a preview, its size and when it changed, a **Newer** mark on the later one, and a button to open it. Then there are three choices: keep the one in the first place, keep the one in the second, or **Keep Both**.
 
 - The version you do not keep goes to trash.
 - Where a folder is involved, only Keep Both is offered: one is renamed beside the other and nothing is removed.
@@ -37,15 +37,21 @@ A conflict shows the two versions side by side, each with its place, its size an
 
 Settled conflicts stay listed for 30 days.
 
-> **Note:** A line-by-line comparison for text files arrives in a later build.
+> **Note:** A line-by-line comparison for text files arrives in a later build. Until then the screen shows the beginning of each version.
+
+## Issues
+
+An issue is a file a sync cannot carry across at all: a name the other side cannot hold, a path that is too long, two names that differ only by capital letters. Ferry never renames a file to make it fit. The file stays where it is, the rest of the sync goes ahead, and the file is listed once under **Issues**, with the reason and what to do about it.
+
+When any sync has issues, Syncs shows a line at the top with how many; each sync also has its own list. **Show Its Folder** opens the folder the file is in. An issue leaves the list when the name or the file changes and a run carries it.
 
 ## Trash
 
 Whatever a sync removes or replaces goes to that sync's trash first, and stays for 30 days unless the sync says otherwise.
 
 - Each side has its own trash, in a folder named `.ferry-trash` at the top of that side. Ferry does not list that folder in Browse while a sync uses it, and refuses to change it by hand: it is reached from the sync.
-- Open the sync and choose **Trash**. Each entry shows where it was and the date it will be deleted for good.
-- **Put Back** returns a file to where it was. The next run treats it as a new file there. If something is already in its place, rename or move that first.
+- Open the sync and choose **Trash**. Entries are grouped by the place they are in and the day they went there, newest first. Each shows where it was and the date it will be deleted for good.
+- **Put Back** returns a file to where it was. The next run treats it as a new file there. If something is already in its place, rename or move that first. **Put Back All** does the same for everything one day's runs removed.
 - **Empty** deletes everything in the sync's trash for good.
 - If the trash cannot be written, the deletion is not carried out, and the file is reported.
 - A vault's trash sits inside the vault, encrypted like everything else.

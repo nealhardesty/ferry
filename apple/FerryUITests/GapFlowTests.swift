@@ -108,7 +108,7 @@ final class GapFlowTests: FlowTestCase {
         let arguments = ["-FerryRestore", "YES"]
         var app = preview(arguments)
         goToBrowseHome(app)
-        tap(app, "home.location.On My iPhone", "On My iPhone")
+        tap(app, "home.location.\(Self.deviceFolder)", "the device's location")
         tap(app, "item.Photos", "the Photos folder")
         wait(app, "item.Fog.png", "the photos")
         // Remembering is a write to the defaults; the system takes a moment.

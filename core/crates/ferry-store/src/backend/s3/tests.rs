@@ -295,6 +295,81 @@ async fn a_presigned_address_carries_a_signature_and_no_secret() {
 
 // ---- what is sent ----------------------------------------------------------------
 
+/// ARCHITECTURE §9.4: what a system transfer is handed. Computed here,
+/// nothing sent; an upload cannot replace where the service can refuse.
+#[tokio::test]
+async fn a_direct_request_is_a_presigned_address_that_replaces_nothing() {
+    let when = Timestamp::from_millis(1_700_000_000_000);
+    let upload = Direct::Upload {
+        size: 9,
+        modified: Some(when),
+    };
+    let header = |request: &DirectRequest, name: &str| {
+        request
+            .headers
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
+    };
+
+    let plain = store("https://s3.example.com");
+    let put = plain
+        .direct_request(&p("up/new.bin"), upload)
+        .await
+        .unwrap();
+    assert_eq!(put.method, "PUT");
+    assert!(put.url.contains("X-Amz-Signature="), "{}", put.url);
+    assert!(put.url.contains("X-Amz-Expires=43200"), "{}", put.url);
+    assert_eq!(put.good_for, DIRECT_REQUEST_LIFE);
+    assert!(!put.url.contains(SECRET));
+    assert!(header(&put, "x-amz-meta-ferry-mtime").is_some() || !put.headers.is_empty());
+    assert_eq!(
+        header(&put, "if-none-match"),
+        None,
+        "this service was not found to honour conditional writes"
+    );
+    let debug = format!("{put:?}");
+    assert!(
+        !debug.contains("X-Amz-Signature") && !debug.contains("s3.example.com"),
+        "{debug}"
+    );
+
+    let conditional = plain.clone().with_conditional_writes(true);
+    let put = conditional
+        .direct_request(&p("up/new.bin"), upload)
+        .await
+        .unwrap();
+    assert_eq!(header(&put, "if-none-match").as_deref(), Some("*"));
+
+    let get = conditional
+        .direct_request(&p("up/new.bin"), Direct::Download)
+        .await
+        .unwrap();
+    assert_eq!(get.method, "GET");
+    assert!(get.headers.is_empty());
+    assert!(get.url.contains("X-Amz-Signature="));
+
+    // Too large for one request, and the root: not this way.
+    let six_gib = Direct::Upload {
+        size: 6 * 1024 * 1024 * 1024,
+        modified: None,
+    };
+    assert_eq!(
+        conditional
+            .direct_request(&p("up/huge.bin"), six_gib)
+            .await
+            .unwrap_err()
+            .kind(),
+        ErrorKind::Unsupported
+    );
+    assert!(
+        conditional
+            .direct_request(&RelPath::root(), Direct::Download)
+            .await
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn every_request_is_signed_and_none_carries_the_secret() {
     let mock = Mock::start(|request| match request.method.as_str() {

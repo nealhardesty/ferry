@@ -11,6 +11,8 @@ struct SetupServices: Sendable {
     var defaults: SetupDefaults
     /// iCloud Drive (SPEC §8.2).
     var icloud: any ICloudAccount = ICloud.account
+    /// Where the Ferry PIN is kept and checked (SPEC §14.3).
+    var pin: any PinVerifier = StoredPinVerifier.keychain()
 
     /// The real ones.
     static func live() -> SetupServices {
@@ -23,7 +25,7 @@ struct SetupServices: Sendable {
     #if DEBUG
         /// Stand-ins that touch nothing.
         static func preview(
-            authenticator: any DeviceAuthenticator = PreviewAuthenticator(),
+            authenticator: any DeviceAuthenticator = PreviewAuthenticator.fromLaunch(),
             folders: any DeviceFolders = PreviewDeviceFolders(),
             web: any WebSignIn = PreviewWebSignIn(),
             icloud: any ICloudAccount = PretendICloudAccount(signedIn: true, folder: ICloud.pretendFolder())
@@ -31,7 +33,8 @@ struct SetupServices: Sendable {
             SetupServices(
                 authenticator: authenticator, web: web,
                 discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
-                defaults: .volatile(), icloud: icloud)
+                defaults: .volatile(), icloud: icloud,
+                pin: StoredPinVerifier(vault: MemoryPinVault(), cost: .test))
         }
     #endif
 }

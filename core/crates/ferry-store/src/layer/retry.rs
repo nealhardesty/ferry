@@ -13,7 +13,10 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream, not_restartable};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, ErrorKind, Result};
 use crate::path::RelPath;
-use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions};
+use crate::store::{
+    ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
+};
 
 /// When to try again, and how long to wait first.
 ///
@@ -378,5 +381,9 @@ impl Store for Retry {
 
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         self.run(|_| self.inner.thumbnail(path, pixels)).await
+    }
+
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        self.run(|_| self.inner.direct_request(path, what)).await
     }
 }

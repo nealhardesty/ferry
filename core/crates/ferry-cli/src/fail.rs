@@ -18,6 +18,8 @@ pub(crate) const EXIT_SYNC_STOPPED: u8 = 21;
 pub(crate) const EXIT_SYNC_WAITING: u8 = 22;
 /// A sync run could not be carried out.
 pub(crate) const EXIT_SYNC_FAILED: u8 = 23;
+/// Two files were compared and are not the same.
+pub(crate) const EXIT_DIFFERENT: u8 = 24;
 
 /// Why a command stopped.
 #[derive(Debug)]
@@ -176,6 +178,10 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
         "a sync is waiting: a store out of reach, or a condition unmet",
     ),
     (EXIT_SYNC_FAILED, "a sync run failed"),
+    (
+        EXIT_DIFFERENT,
+        "'ferry diff' compared two files and they differ, or could not be compared as text",
+    ),
     (130, "cancelled"),
 ];
 
@@ -221,7 +227,7 @@ mod tests {
             assert!(seen.insert(status), "{kind:?} shares {status}");
             assert!(EXIT_TABLE.iter().any(|(listed, _)| *listed == status));
         }
-        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 4);
+        assert_eq!(EXIT_TABLE.len(), kinds.len() + 2 + 5);
     }
 
     #[test]

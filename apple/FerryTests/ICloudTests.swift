@@ -529,7 +529,11 @@ struct ICloudBrowseTests {
         #expect(!opened.inPlace, "a file iCloud keeps is never handed out in place")
         #expect(cloud.drive.downloads == ["Away.txt"])
         await core.closeFile(opened)
-        #expect(cloud.drive.accesses.open == 0, "every access the core opened, it gave back")
+        // Soon, not at once: the folder lists itself again when a download
+        // lands, and that listing holds an access of its own for a moment.
+        await BrowseFixture.eventually("every access the core opened, it gave back") {
+            cloud.drive.accesses.open == 0
+        }
         try? await core.removeLocation(id: record.id)
     }
 

@@ -30,7 +30,7 @@ struct SyncRow: View {
                 LiveProgress(run: live, names: syncs.names(sync), compact: true)
             }
             HStack(spacing: 8) {
-                SyncTriggerLabel(triggers: sync.sync.settings.triggers)
+                SyncTriggerLabel(sync: sync)
                 SyncNextRunLabel(sync: sync)
                 if sync.openConflicts > 0 {
                     Chip(text: "^[\(sync.openConflicts) conflict](inflect: true)", symbol: "arrow.triangle.branch")
@@ -68,6 +68,16 @@ struct SyncSidesLine: View {
     }
 }
 
+extension SyncStatusLine {
+    /// "Waiting for the server to answer · tries again at 14:05".
+    static func retrying(_ title: String, _ standing: SyncStanding?, now: Date = Date()) -> String {
+        guard let retry = standing?.retryAtMs else { return title }
+        let when = SyncFormat.date(retry)
+        guard when > now else { return title }
+        return String(localized: "\(title) · tries again at \(when.formatted(date: .omitted, time: .shortened))")
+    }
+}
+
 /// The state in a symbol and words, with when it last ran.
 struct SyncStatusLine: View {
     @Environment(SyncsSession.self) private var syncs
@@ -97,45 +107,96 @@ struct SyncStatusLine: View {
             return String(localized: "\(title) · \(SyncFormat.ago(ended))")
         case .notRunYet:
             return String(localized: "Not run yet: its first run shows its plan")
-        case .waiting:
-            if let vault = syncs.lockedVault(of: sync) {
+        case .waiting(let detail):
+            if SyncWaiting.code(in: detail) == "locked" || detail == nil, let vault = syncs.lockedVault(of: sync) {
                 return String(localized: "Waiting for “\(vault.vault.name)” to be unlocked")
             }
-            return title
+            return Self.retrying(title, syncs.standing(of: sync.sync.id))
+        case .overdue(let detail):
+            // Overdue is a fact about the schedule; the reason, when one is
+            // known, is said beside it (SPEC §5.7).
+            guard let detail else { return String(localized: "Overdue: iOS has not given Ferry time") }
+            return String(localized: "Overdue · \(String(localized: SyncWaiting.words(detail)))")
+        case .due:
+            return String(localized: "Due: runs at the next chance")
         default:
             return title
         }
     }
 }
 
-/// "Syncs when open" (SPEC §16.3, §19.6). Nothing runs a sync while Ferry
-/// is closed, and the label never says otherwise: a schedule, which only
-/// the command line can set, runs when it falls due while Ferry is open.
+/// "Syncs in background" or "Syncs when open" (SPEC §16.3, §19.6), so the
+/// difference is never a surprise. Which it is comes from the core's one
+/// rule (`SyncStanding.runsInBackground`): a sync runs with Ferry closed
+/// only when it has a schedule, an on-change or an automation trigger and
+/// neither side is a picked folder. A sync with no trigger but the Run
+/// button says that instead.
 struct SyncTriggerLabel: View {
-    let triggers: [SyncTrigger]
+    @Environment(SyncsSession.self) private var syncs
+    let sync: SyncOverview
 
     var body: some View {
+        let kind = SyncBackgroundKind.of(sync, standing: syncs.standing(of: sync.sync.id))
         Label {
-            Text(words)
+            Text(kind.words)
         } icon: {
-            Image(systemName: triggers.contains(.onOpen) ? "sunrise" : scheduled ? "calendar.badge.clock" : "hand.tap")
+            Image(systemName: kind.symbol)
         }
         .labelStyle(.titleAndIcon)
         .font(.caption)
         .foregroundStyle(.secondary)
+        .accessibilityIdentifier("syncs.when.\(sync.sync.settings.name)")
+    }
+}
+
+/// When a sync runs by itself, as its label says it.
+enum SyncBackgroundKind: Equatable, Sendable {
+    case background
+    case whenOpen
+    case byHand
+
+    static func of(_ sync: SyncOverview, standing: SyncStanding?) -> SyncBackgroundKind {
+        let triggers = sync.sync.settings.triggers
+        let unattended = triggers.contains { $0.isUnattended }
+        // Until the core has said, a picked folder is not known of: the
+        // triggers alone decide, and the core's word replaces it at once.
+        if standing?.runsInBackground ?? unattended { return .background }
+        if unattended || triggers.contains(.onOpen) { return .whenOpen }
+        return .byHand
     }
 
-    private var scheduled: Bool {
-        triggers.contains { trigger in
-            switch trigger {
-            case .every, .daily, .cron: true
-            default: false
-            }
+    var words: LocalizedStringResource {
+        switch self {
+        case .background: "Syncs in background"
+        case .whenOpen: "Syncs when open"
+        case .byHand: "Runs when you start it"
         }
     }
 
-    private var words: LocalizedStringResource {
-        triggers.contains(.onOpen) ? "Syncs when open" : scheduled ? "Runs on a schedule" : "Runs when you start it"
+    var symbol: String {
+        switch self {
+        case .background: "moon.stars"
+        case .whenOpen: "sunrise"
+        case .byHand: "hand.tap"
+        }
+    }
+}
+
+extension SyncTrigger {
+    /// A trigger that can fire with nobody there: a schedule, a change, an
+    /// automation (SPEC §5.8).
+    var isUnattended: Bool {
+        switch self {
+        case .every, .daily, .cron, .onChange, .automation: true
+        case .manual, .onOpen: false
+        }
+    }
+
+    var isSchedule: Bool {
+        switch self {
+        case .every, .daily, .cron: true
+        case .manual, .onOpen, .onChange, .automation: false
+        }
     }
 }
 
@@ -223,7 +284,12 @@ struct SyncRowButton: View {
                 Button {
                     Task { await syncs.run(id) }
                 } label: {
-                    Label("Run", systemImage: "play.fill")
+                    // Overdue is shown with Run Now (SPEC §16.3).
+                    if case .overdue = status {
+                        Label("Run Now", systemImage: "play.fill")
+                    } else {
+                        Label("Run", systemImage: "play.fill")
+                    }
                 }
                 .accessibilityLabel(Text("Run \(name) now"))
                 .accessibilityIdentifier("syncs.run.\(name)")

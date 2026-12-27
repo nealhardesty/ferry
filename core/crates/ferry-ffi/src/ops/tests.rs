@@ -27,6 +27,24 @@ async fn finished(core: &Core, id: i64) -> TransferRecord {
     panic!("job {id} never finished");
 }
 
+/// Waits for a job to end, whatever it asks on the way. After a question
+/// has been answered the job still reads "asking" until the queue takes the
+/// answer up, so [`finished`] may return it as it was (seen on CI's macOS
+/// runner, 2026-12-27).
+async fn ended(core: &Core, id: i64) -> TransferRecord {
+    for _ in 0..600 {
+        let job = core.transfer(id).await.unwrap();
+        if matches!(
+            job.state,
+            TransferState::Done | TransferState::Failed | TransferState::Cancelled
+        ) {
+            return job;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("job {id} never ended");
+}
+
 fn request(location_id: i64, path: &str) -> BrowseRequest {
     BrowseRequest {
         location_id,
@@ -100,7 +118,7 @@ fn a_selection_is_copied_moved_and_deleted_through_the_queue() {
         let question = asking.question.expect("the question is on the job");
         assert_eq!(question.existing.path, "backup/loose.txt");
         core.answer_clash(again.id, ClashChoice::KeepBoth, true)?;
-        assert_eq!(finished(&core, again.id).await.state, TransferState::Done);
+        assert_eq!(ended(&core, again.id).await.state, TransferState::Done);
         let listed = core.browse(request(dest, "backup")).await?;
         assert_eq!(listed.total, 3);
         assert!(

@@ -25,6 +25,11 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(
             name: "folder-icons", arguments: ["-FerryBrowse", "1:Photos", "-FerryIcons", "YES"], landmark: "folder.grid"
         ),
+        Screen(
+            name: "folder-tree", arguments: ["-FerryBrowse", "1:", "-FerryShow", "tree"], landmark: "folder.tree"),
+        Screen(
+            name: "folder-slideshow", arguments: ["-FerryBrowse", "1:Photos", "-FerryShow", "slideshow"],
+            landmark: "slideshow.position"),
         Screen(name: "locked-vault", arguments: ["-FerryBrowse", "3:"], landmark: "vault.unlock.password"),
         Screen(
             name: "text-viewer", arguments: ["-FerryBrowse", "1:", "-FerryView", "1:Shopping.txt"],
@@ -35,6 +40,9 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(name: "new-sync", arguments: ["-FerrySyncs", "new"], landmark: "newsync"),
         Screen(name: "plan", arguments: ["-FerrySyncs", "preview:2"], landmark: "plan.headline"),
         Screen(name: "conflicts", arguments: ["-FerrySyncs", "conflicts"], landmark: "conflicts"),
+        Screen(name: "conflict", arguments: ["-FerrySyncs", "conflict:2"], landmark: "compare.summary"),
+        Screen(name: "issues", arguments: ["-FerrySyncs", "issues"], landmark: "issues.row"),
+        Screen(name: "trash", arguments: ["-FerrySyncs", "trash:5"], landmark: "trash.day"),
         Screen(name: "recents", arguments: ["-FerryPlace", "recents"], landmark: "recents.list"),
         Screen(name: "settings", arguments: ["-FerryOpen", "settings"], landmark: "settings.places"),
         Screen(name: "places", arguments: ["-FerrySettings", "places"], landmark: "places.add"),
@@ -130,10 +138,13 @@ final class AccessibilityAuditTests: FlowTestCase {
     private func pass(over app: XCUIApplication, on screen: String, sheet: Bool) throws -> [String] {
         var found: [String] = []
         try app.performAccessibilityAudit(for: Self.audited) { issue in
-            if Self.isSystems(issue) { return true }
             // An element that has gone since the audit saw it cannot be
             // asked for its name: asking fails the test.
-            let element = issue.element.flatMap { $0.exists ? $0 : nil }
+            // Nor is looking first enough: a line that counts bytes was
+            // there when looked for and gone when asked (a whole run failed
+            // on it, 2026-12-26). A snapshot throws where asking fails.
+            let element = issue.element.flatMap { try? $0.snapshot() }
+            if Self.isSystems(issue, element) { return true }
             let what = element.map { "\($0.elementType.rawValue) “\($0.label)” [\($0.identifier)]" } ?? "no element"
             let line = "\(screen): \(Self.name(issue.auditType)): \(issue.compactDescription): \(what)"
             // Noted, not failed on (see `contrast` below):
@@ -168,8 +179,10 @@ final class AccessibilityAuditTests: FlowTestCase {
     ]
 
     /// Findings about the system's own controls, which the app does not draw.
-    private static func isSystems(_ issue: XCUIAccessibilityAuditIssue) -> Bool {
-        guard let element = issue.element else { return false }
+    private static func isSystems(
+        _ issue: XCUIAccessibilityAuditIssue, _ element: (any XCUIElementSnapshot)?
+    ) -> Bool {
+        guard let element else { return false }
         // The keyboard, and the tab bar's own glass buttons.
         if element.elementType == .key || element.elementType == .keyboard { return true }
         // The system's search field cuts its own prompt short at the largest sizes.

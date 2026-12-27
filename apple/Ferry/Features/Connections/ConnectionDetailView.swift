@@ -6,6 +6,7 @@ import SwiftUI
 /// locations on it, Edit and Remove.
 struct ConnectionDetailView: View {
     @Environment(SetupSession.self) private var setup
+    @Environment(AppModel.self) private var app: AppModel?
     @Environment(\.dismiss) private var dismiss
     let connectionId: Int64
 
@@ -57,10 +58,12 @@ struct ConnectionDetailView: View {
                 }
             }
 
+            TailscaleSection(use: TailnetUse(record.settings), up: Tailnet.isUp(app?.environment))
+
             Section("Settings") {
                 switch record.settings {
                 case .smb(let smb):
-                    LabeledContent("Address") { Text(verbatim: smb.host) }
+                    LabeledContent(smb.awayHost == nil ? "Address" : "Home address") { Text(verbatim: smb.host) }
                     if let away = smb.awayHost { LabeledContent("Away address") { Text(verbatim: away) } }
                     if smb.port != 445 { LabeledContent("Port") { Text(verbatim: String(smb.port)) } }
                     LabeledContent("Share") { Text(verbatim: smb.share) }
@@ -248,3 +251,52 @@ struct ConnectionDetailView: View {
         }
     }
 #endif
+
+/// What a connection has to do with Tailscale (SPEC §8.8): shown only for
+/// one that uses it, with "Tailscale is off" in those words and the way to
+/// turn it on.
+struct TailscaleSection: View {
+    let use: TailnetUse
+    /// Whether Tailscale is connected; `nil` when nobody has looked yet.
+    let up: Bool?
+
+    var body: some View {
+        if use != .none {
+            Section {
+                LabeledContent("Tailscale") {
+                    switch up {
+                    case true?: Text("Connected")
+                    case false?: Text("Off")
+                    case nil: Text("Unknown")
+                    }
+                }
+                .accessibilityIdentifier("connection.tailscale")
+                if up == false { OpenTailscaleButton() }
+            } footer: {
+                Text(Self.words(use, up: up)).accessibilityIdentifier("connection.tailscale.words")
+            }
+        }
+    }
+
+    nonisolated static func words(_ use: TailnetUse, up: Bool?) -> String {
+        switch (use, up) {
+        case (.only, false?):
+            String(
+                localized:
+                    "Tailscale is off. This server is reached only through Tailscale, so nothing of it can be opened or synced until Tailscale is connected."
+            )
+        case (.only, _):
+            String(localized: "This server is reached through Tailscale, from any network.")
+        case (.away, false?):
+            String(
+                localized:
+                    "Tailscale is off. The home address still works on your own network; away from it, this server cannot be reached until Tailscale is connected."
+            )
+        default:
+            String(
+                localized:
+                    "The home address is tried first. When it does not answer, Ferry uses the away address, over Tailscale."
+            )
+        }
+    }
+}

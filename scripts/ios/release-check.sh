@@ -93,7 +93,7 @@ has UIRequiresFullScreen && bad "UIRequiresFullScreen is set: no Split View or S
 # promise the app does not keep (SPEC §19.2). Each mode needs its code.
 modes="$(plist UIBackgroundModes)"
 if [ -z "$modes" ]; then
-    good "no background mode declared (nothing runs in the background yet)"
+    bad "UIBackgroundModes is missing: scheduled sync (SPEC §19.4) needs fetch and processing"
 else
     if grep -Eq 'fetch|processing' <<<"$modes"; then
         if grep -q 'BGTaskScheduler' "$work/undefined" && has BGTaskSchedulerPermittedIdentifiers; then
@@ -106,6 +106,61 @@ else
         bad "UIBackgroundModes asks for audio and the binary never uses AVAudioSession"
     fi
 fi
+# Scheduled sync (SPEC §19.4): both modes, and every identifier a task is
+# submitted under. The system refuses a request whose identifier is not
+# listed, and says so only at run time.
+for mode in fetch processing; do
+    grep -q "$mode" <<<"$modes" || bad "UIBackgroundModes lacks '$mode' (SPEC §19.4)"
+done
+permitted="$(plist BGTaskSchedulerPermittedIdentifiers)"
+missing_ids=0
+for id in "$FERRY_BUNDLE_ID.refresh" "$FERRY_BUNDLE_ID.sync" "$FERRY_BUNDLE_ID.sync.now.*"; do
+    if ! grep -Fxq "    $id" <<<"$permitted"; then
+        bad "BGTaskSchedulerPermittedIdentifiers lacks $id: the system would refuse that task"
+        missing_ids=1
+    fi
+    # The identifier in the plist is the one the code submits under.
+    grep -Fq "${id%.\*}" "$work/words" || bad "the binary never names the task $id"
+done
+[ "$missing_ids" = 0 ] && good "the three background task identifiers are permitted (refresh, sync, sync.now.*)"
+# The named-network condition (SPEC §19.3): the string iOS shows when Ferry
+# asks for location, and the entitlement, in the source (an unsigned build
+# carries no entitlements to look at).
+if [ -n "$(plist NSLocationWhenInUseUsageDescription)" ]; then
+    good "NSLocationWhenInUseUsageDescription"
+else
+    bad "NSLocationWhenInUseUsageDescription is missing: asking to read the Wi-Fi name would end the app"
+fi
+if has NSLocationAlwaysAndWhenInUseUsageDescription; then
+    bad "an always-location string is declared: Ferry asks for location while in use only (SPEC §19.3)"
+fi
+grep -q 'com.apple.developer.networking.wifi-info' "$APPLE/Ferry/Resources/Ferry.entitlements" ||
+    bad "Ferry.entitlements lacks Access Wi-Fi Information (SPEC §19.3)"
+# Live Activities (SPEC §21.5), updated by the app itself: no push.
+if [ "$(plist NSSupportsLiveActivities)" = "true" ]; then
+    good "NSSupportsLiveActivities"
+else
+    bad "NSSupportsLiveActivities is not YES: Sync Now could show no Live Activity"
+fi
+if grep -q 'aps-environment' "$APPLE/Ferry/Resources/Ferry.entitlements" || grep -q 'remote-notification' <<<"$modes"; then
+    bad "push is declared: Ferry's notifications and Live Activities are all local (SPEC §21.4)"
+fi
+# Links (SPEC §21.3).
+if grep -q 'ferry' <<<"$(plist 'CFBundleURLTypes:0:CFBundleURLSchemes')"; then
+    good "the ferry link scheme is declared"
+else
+    bad "CFBundleURLTypes does not declare the ferry scheme: the Live Activity's tap would go nowhere"
+fi
+if has LSApplicationQueriesSchemes; then
+    bad "LSApplicationQueriesSchemes is declared: Ferry asks about no other app's scheme (SPEC §8.8)"
+fi
+# Shortcuts actions (SPEC §21.1): the build's metadata for them.
+if [ -d "$app/Metadata.appintents" ]; then
+    good "App Intents metadata is in the bundle"
+else
+    bad "Metadata.appintents is missing: Ferry's actions would not appear in Shortcuts"
+fi
+
 # Ferry's folder in iCloud Drive (SPEC §8.2): the container the code asks
 # for is the one the Files app is told to show.
 if grep -q 'iCloud.com.roadwaffle.ferry' <<<"$(plist NSUbiquitousContainers)"; then
@@ -167,7 +222,10 @@ leftovers=0
 for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerrySheet \
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
-    PreviewWorld PreviewSetup PreviewSyncs 'UI Test From'; do
+    FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
+    FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryActivityDemo \
+    PreviewWorld PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
+    RecordingTaskScheduler RecordingActivities 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
         bad "the release binary holds '$word', which belongs to debug builds only"
         leftovers=1
@@ -175,6 +233,103 @@ for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed 
 done
 [ "$leftovers" = 0 ] && good "no test launch arguments, stand-in core or sample files in the binary"
 if grep -q 'XCTest' "$work/undefined"; then bad "the binary links XCTest"; fi
+
+# ---- The share extension (SPEC §19.1, §21.6) -------------------------------------
+appex="$app/PlugIns/FerryShare.appex"
+if [ -d "$appex" ] && [ -f "$appex/FerryShare" ]; then
+    xplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$appex/Info.plist" 2>/dev/null || true; }
+    good "share extension is embedded (PlugIns/FerryShare.appex)"
+    [ "$(xplist CFBundleIdentifier)" = "$FERRY_BUNDLE_ID.share" ] ||
+        bad "the share extension's bundle identifier is '$(xplist CFBundleIdentifier)', not $FERRY_BUNDLE_ID.share"
+    # App Store Connect refuses an extension whose version or build is not its app's.
+    if [ "$(xplist CFBundleShortVersionString)" = "$(plist CFBundleShortVersionString)" ] &&
+        [ "$(xplist CFBundleVersion)" = "$(plist CFBundleVersion)" ]; then
+        good "the extension has the app's version and build"
+    else
+        bad "the extension is $(xplist CFBundleShortVersionString) ($(xplist CFBundleVersion)); the app is $(plist CFBundleShortVersionString) ($(plist CFBundleVersion))"
+    fi
+    [ "$(xplist NSExtension:NSExtensionPointIdentifier)" = "com.apple.share-services" ] ||
+        bad "the extension is not a share extension"
+    rule="$(xplist NSExtension:NSExtensionAttributes:NSExtensionActivationRule)"
+    if grep -q 'TRUEPREDICATE' <<<"$rule" || [ -z "$rule" ]; then
+        bad "the share extension's activation rule is missing or TRUEPREDICATE: App Store review refuses it"
+    else
+        good "the share extension says what it accepts"
+    fi
+    [ "$(xplist ITSAppUsesNonExemptEncryption)" = "false" ] ||
+        bad "the share extension lacks ITSAppUsesNonExemptEncryption NO"
+    [ -f "$appex/PrivacyInfo.xcprivacy" ] || bad "the share extension has no privacy manifest (SPEC §19.2: one in each target)"
+    # The extension never links the core (ARCHITECTURE §10): it has a small
+    # memory allowance, and two programs must not open one database.
+    nm -u "$appex/FerryShare" >"$work/appex-undefined" 2>/dev/null || true
+    strings -a "$appex/FerryShare" >"$work/appex-words"
+    if grep -q 'uniffi_ferry\|ferry_ffi' "$work/appex-undefined" "$work/appex-words"; then
+        bad "the share extension links the core"
+    else
+        good "the share extension does not link the core ($(($(wc -c <"$appex/FerryShare") / 1024)) KB)"
+    fi
+    /usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes" "$appex/PrivacyInfo.xcprivacy" >"$work/appex-declared" 2>/dev/null || true
+    xneeds() {
+        if grep -Eq "$2" "$work/appex-undefined" && ! grep -q "NSPrivacyAccessedAPICategory$1" "$work/appex-declared"; then
+            bad "the share extension uses a $1 API and its privacy manifest does not declare it"
+        fi
+    }
+    xneeds FileTimestamp '_(stat|lstat|fstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist)$'
+    xneeds DiskSpace '_(statfs|statvfs|fstatfs|fstatvfs)$'
+    xneeds UserDefaults 'NSUserDefaults'
+    xneeds SystemBootTime '_mach_absolute_time$'
+    # The app group is in both targets' entitlements, in the source: an
+    # unsigned build carries none to look at.
+    for f in "$APPLE/Ferry/Resources/Ferry.entitlements" "$APPLE/FerryShare/FerryShare.entitlements"; do
+        grep -q "group.$FERRY_BUNDLE_ID" "$f" || bad "${f#"$ROOT"/} does not name the app group"
+    done
+else
+    bad "the share extension is not in the bundle (PlugIns/FerryShare.appex)"
+fi
+
+# ---- The widget extension (SPEC §19.1, §21.5) ---------------------------------------
+widgets="$app/PlugIns/FerryWidgets.appex"
+if [ -d "$widgets" ] && [ -f "$widgets/FerryWidgets" ]; then
+    wplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$widgets/Info.plist" 2>/dev/null || true; }
+    good "widget extension is embedded (PlugIns/FerryWidgets.appex)"
+    [ "$(wplist CFBundleIdentifier)" = "$FERRY_BUNDLE_ID.widgets" ] ||
+        bad "the widget extension's bundle identifier is '$(wplist CFBundleIdentifier)', not $FERRY_BUNDLE_ID.widgets"
+    if [ "$(wplist CFBundleShortVersionString)" = "$(plist CFBundleShortVersionString)" ] &&
+        [ "$(wplist CFBundleVersion)" = "$(plist CFBundleVersion)" ]; then
+        good "the widget extension has the app's version and build"
+    else
+        bad "the widget extension is $(wplist CFBundleShortVersionString) ($(wplist CFBundleVersion)); the app is $(plist CFBundleShortVersionString) ($(plist CFBundleVersion))"
+    fi
+    [ "$(wplist NSExtension:NSExtensionPointIdentifier)" = "com.apple.widgetkit-extension" ] ||
+        bad "the widget extension is not a WidgetKit extension"
+    [ "$(wplist ITSAppUsesNonExemptEncryption)" = "false" ] ||
+        bad "the widget extension lacks ITSAppUsesNonExemptEncryption NO"
+    [ -f "$widgets/PrivacyInfo.xcprivacy" ] || bad "the widget extension has no privacy manifest (SPEC §19.2: one in each target)"
+    nm -u "$widgets/FerryWidgets" >"$work/widgets-undefined" 2>/dev/null || true
+    strings -a "$widgets/FerryWidgets" >"$work/widgets-words"
+    if grep -q 'uniffi_ferry\|ferry_ffi' "$work/widgets-undefined" "$work/widgets-words"; then
+        bad "the widget extension links the core"
+    else
+        good "the widget extension does not link the core ($(($(wc -c <"$widgets/FerryWidgets") / 1024)) KB)"
+    fi
+    /usr/libexec/PlistBuddy -c "Print :NSPrivacyAccessedAPITypes" "$widgets/PrivacyInfo.xcprivacy" >"$work/widgets-declared" 2>/dev/null || true
+    wneeds() {
+        if grep -Eq "$2" "$work/widgets-undefined" && ! grep -q "NSPrivacyAccessedAPICategory$1" "$work/widgets-declared"; then
+            bad "the widget extension uses a $1 API and its privacy manifest does not declare it"
+        fi
+    }
+    wneeds FileTimestamp '_(stat|lstat|fstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist)$'
+    wneeds DiskSpace '_(statfs|statvfs|fstatfs|fstatvfs)$'
+    wneeds UserDefaults 'NSUserDefaults'
+    wneeds SystemBootTime '_mach_absolute_time$'
+    grep -q "group.$FERRY_BUNDLE_ID" "$APPLE/FerryWidgets/FerryWidgets.entitlements" ||
+        bad "apple/FerryWidgets/FerryWidgets.entitlements does not name the app group"
+    if grep -q 'aps-environment' "$APPLE/FerryWidgets/FerryWidgets.entitlements"; then
+        bad "the widget extension declares push: its Live Activity is updated by the app (SPEC §21.5)"
+    fi
+else
+    bad "the widget extension is not in the bundle (PlugIns/FerryWidgets.appex)"
+fi
 
 echo "    Executable:    $(($(wc -c <"$binary") / 1024)) KB"
 [ "$failed" = 0 ] || die "this build is not fit to release. See above."

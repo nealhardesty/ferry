@@ -134,6 +134,7 @@ struct SecuritySettingsView: View {
     @Environment(SetupSession.self) private var setup
     @State private var notice: LocalizedStringResource?
     @State private var locked: UInt32?
+    @State private var pinSheet: PinSheet.Purpose?
 
     private static let delays = [0, 60, 300, 900]
     private static let vaultDelays = [60, 300, 600, 1800, 3600]
@@ -149,7 +150,13 @@ struct SecuritySettingsView: View {
                         set: { wanted in Task { await setAppLock(wanted) } })
                 ) {
                     Text("App lock")
-                    Text("Ask for \(Text(lock.biometry.name)) to open Ferry")
+                    if lock.biometry.hasBiometrics {
+                        Text("Ask for \(Text(lock.biometry.name)) to open Ferry")
+                    } else if lock.fallback == .pin {
+                        Text("Ask for your Ferry PIN to open Ferry")
+                    } else {
+                        Text("Ask for the device passcode to open Ferry")
+                    }
                 }
                 .accessibilityIdentifier("settings.security.app-lock")
                 if lock.isEnabled {
@@ -159,9 +166,6 @@ struct SecuritySettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("settings.security.app-lock-after")
-                    LabeledContent("If \(Text(lock.biometry.name)) fails") {
-                        Text("Device passcode")
-                    }
                 }
                 if let notice {
                     Label {
@@ -176,8 +180,44 @@ struct SecuritySettingsView: View {
                 Text("App lock")
             } footer: {
                 Text(
-                    "The app lock guards what is on screen. When it applies, every vault locks and Ferry's picture in the app switcher is blanked. A PIN of Ferry's own, in place of the device passcode, arrives in a later build."
+                    "The app lock guards what is on screen. When it applies, every vault locks and Ferry's picture in the app switcher is blanked."
                 )
+            }
+
+            if lock.isEnabled {
+                Section {
+                    LabeledContent {
+                        Text(lock.fallback == .pin ? "Ferry PIN" : "Device passcode")
+                    } label: {
+                        if lock.biometry.hasBiometrics {
+                            Text("If \(Text(lock.biometry.name)) fails")
+                        } else {
+                            Text("Ferry asks for")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.security.fallback")
+                    if lock.fallback == .pin {
+                        Button("Change the PIN…") { pinSheet = .change }
+                            .accessibilityIdentifier("settings.security.pin.change")
+                        Button("Use the Device Passcode Instead…") { pinSheet = .confirm(.usePasscode) }
+                            .accessibilityIdentifier("settings.security.pin.remove")
+                    } else {
+                        Button("Use a Ferry PIN…") { pinSheet = .adopt }
+                            .accessibilityIdentifier("settings.security.pin.adopt")
+                    }
+                } header: {
+                    Text("Ferry PIN")
+                } footer: {
+                    if lock.fallback == .pin {
+                        Text(
+                            "The device passcode does not open Ferry. There is no way to reset a forgotten PIN: Ferry would have to be deleted and installed again."
+                        )
+                    } else {
+                        Text(
+                            "A PIN of Ferry's own, of six digits or more, takes the place of the device passcode, so that someone who knows the phone's passcode still cannot open Ferry."
+                        )
+                    }
+                }
             }
 
             Section {
@@ -213,6 +253,9 @@ struct SecuritySettingsView: View {
         }
         .navigationTitle("Security")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $pinSheet) { purpose in
+            PinSheet(model: setup.appLock, purpose: purpose)
+        }
     }
 
     private func delay(_ seconds: Int) -> LocalizedStringResource {
@@ -221,6 +264,11 @@ struct SecuritySettingsView: View {
 
     private func setAppLock(_ wanted: Bool) async {
         notice = nil
+        // With a PIN in force, only the PIN switches the lock off.
+        if !wanted, setup.appLock.fallback == .pin {
+            pinSheet = .confirm(.switchOff)
+            return
+        }
         switch await setup.appLock.setEnabled(wanted) {
         case .success, .cancelled:
             break

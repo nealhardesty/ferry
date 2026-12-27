@@ -48,6 +48,13 @@ struct SetupChrome: ViewModifier {
         @Environment(\.scenePhase) private var scenePhase
         @Environment(AppModel.self) private var model
 
+        /// The lock has not been decided yet. Not while the core has failed
+        /// to start: what it says then must be readable.
+        private var undecided: Bool {
+            if case .failed = model.coreState { return false }
+            return !session.appLock.hasStarted
+        }
+
         var body: some View {
             content
                 .setupBridge(session)
@@ -61,7 +68,11 @@ struct SetupChrome: ViewModifier {
                 .environment(session)
                 .tint(session.settings.accent)
                 .preferredColorScheme(session.settings.colourScheme)
-                .curtain(isDrawn: session.appLock.isLocked || session.appLock.isShielded) {
+                // Also while the core starts and until the lock is decided:
+                // a locked app never shows a frame of what it guards.
+                .curtain(
+                    isDrawn: session.appLock.isLocked || session.appLock.isShielded || undecided
+                ) {
                     LockScreenView(model: session.appLock)
                         .tint(session.settings.accent)
                         .preferredColorScheme(session.settings.colourScheme)

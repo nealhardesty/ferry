@@ -13,7 +13,10 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Result};
 use crate::path::RelPath;
-use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions};
+use crate::store::{
+    ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
+};
 
 /// Fails a request that makes no progress for too long.
 ///
@@ -158,5 +161,10 @@ impl Store for Timeout {
         // One answer, fetched whole and bounded in size: the allowance is
         // for all of it.
         self.within(path, self.inner.thumbnail(path, pixels)).await
+    }
+
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        self.within(path, self.inner.direct_request(path, what))
+            .await
     }
 }

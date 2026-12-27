@@ -48,7 +48,7 @@ struct SyncDetailView: View {
                     Text(verbatim: settings.name).font(.title2.weight(.bold))
                     SyncSidesLine(sync: sync)
                     SyncStatusLine(sync: sync, status: status)
-                    SyncTriggerLabel(triggers: settings.triggers)
+                    SyncTriggerLabel(sync: sync)
                     SyncNextRunLabel(sync: sync)
                 }
                 .padding(.vertical, 2)
@@ -57,6 +57,8 @@ struct SyncDetailView: View {
                 }
                 statusActions(sync, status)
             }
+
+            SyncScheduleSection(sync: sync)
 
             Section {
                 HStack {
@@ -142,6 +144,16 @@ struct SyncDetailView: View {
                 "The files in “\(syncs.name(of: target.locationId))” stay exactly as they are. The sync stops going there."
             )
         }
+        .confirmationDialog(
+            "Run “\(settings.name)” now?",
+            isPresented: Binding(get: { syncs.asksToRun == syncId }, set: { if !$0 { syncs.asksToRun = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Run Now") { Task { await syncs.run(syncId) } }
+                .accessibilityIdentifier("syncdetail.link-run.confirm")
+        } message: {
+            Text("A link asked Ferry to run this sync. Nothing runs unless you say so.")
+        }
         .confirmationDialog("Reset this sync?", isPresented: $asksReset, titleVisibility: .visible) {
             Button("Reset") { act { try await app.core.resetSync(id: syncId) } }
                 .accessibilityIdentifier("syncdetail.reset.confirm")
@@ -194,8 +206,22 @@ struct SyncDetailView: View {
             }
             .accessibilityIdentifier("syncdetail.review")
         default:
+            if case .due = status {
+                Text(
+                    "A run is owed. It starts at the next chance: when Ferry is next given time, or now if you run it."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
+            if case .overdue(let detail) = status {
+                Text(SyncOverdue.advice(waitingFor: detail, standing: syncs.standing(of: syncId)))
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("syncdetail.overdue")
+                if SyncWaiting.code(in: detail) == "tailscale_off" { OpenTailscaleButton() }
+            }
             if case .waiting(let detail) = status {
                 Text(SyncWaiting.advice(detail)).font(.subheadline).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("syncdetail.waiting")
+                if SyncWaiting.code(in: detail) == "tailscale_off" { OpenTailscaleButton() }
                 if let vault = syncs.lockedVault(of: sync), let setup {
                     Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
                         .accessibilityIdentifier("syncdetail.unlock")

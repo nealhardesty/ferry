@@ -11,7 +11,8 @@ use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Result};
 use crate::path::RelPath;
 use crate::store::{
-    Change, ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions,
+    Change, ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
 };
 
 /// One folder of a store, presented as a whole store: every path given to
@@ -165,11 +166,21 @@ impl Store for Subtree {
         page.changes = std::mem::take(&mut page.changes)
             .into_iter()
             .filter_map(|change| match change {
-                Change::Upserted(entry) => Self::inward(&self.root, entry).map(Change::Upserted),
+                Change::Upserted(entry) => {
+                    // Now outside the root. If it was inside before, the
+                    // inner store may not know that (it reports where an
+                    // item is, not always where it was), so the identity
+                    // is passed on: whoever keeps a listing can tell.
+                    let id = entry.store_id.clone();
+                    Self::inward(&self.root, entry)
+                        .map(Change::Upserted)
+                        .or_else(|| id.map(|store_id| Change::Gone { store_id }))
+                }
                 Change::Removed { path, store_id } => {
                     let path = path.strip_prefix(&self.root)?;
                     Some(Change::Removed { path, store_id })
                 }
+                gone @ Change::Gone { .. } => Some(gone),
             })
             .collect();
         Ok(page)
@@ -185,5 +196,9 @@ impl Store for Subtree {
 
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         self.done(self.inner.thumbnail(&self.outer(path), pixels).await)
+    }
+
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        self.done(self.inner.direct_request(&self.outer(path), what).await)
     }
 }

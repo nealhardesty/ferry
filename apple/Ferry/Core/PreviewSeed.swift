@@ -7,7 +7,7 @@
     enum PreviewSeed {
         static func name(of location: Int64) -> String {
             switch location {
-            case 1: "On My iPhone"
+            case 1: PreviewData.deviceFolder
             case 2: "NAS"
             case 3: "Papers"
             case 4: "Archive"

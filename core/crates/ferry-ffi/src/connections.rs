@@ -934,6 +934,9 @@ impl Core {
         runtime::run(async move {
             shared.ensure_running()?;
             let saved = shared.saved_candidate(id).await?;
+            if let Some(secret) = &draft.secret {
+                shared.log.scrubber.remember(secret);
+            }
             let candidate = Candidate {
                 settings: draft.settings.clone(),
                 secret: draft
@@ -986,6 +989,9 @@ impl Core {
         draft: ConnectionDraft,
     ) -> Result<Arc<ConnectionTestRun>, FerryError> {
         self.shared.ensure_running()?;
+        if let Some(secret) = &draft.secret {
+            self.shared.log.scrubber.remember(secret);
+        }
         let candidate = Candidate {
             settings: draft.settings.clone(),
             secret: draft.secret.clone().map(Zeroizing::new),

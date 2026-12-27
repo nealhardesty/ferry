@@ -369,7 +369,7 @@ struct WhyFoldersView: View {
             List {
                 reason(
                     "In Ferry", "iphone",
-                    "Ferry's own folder. You see it in the Files app under On My iPhone, and other apps can open what is in it. Ferry can always read and write it."
+                    "Ferry's own folder. You see it in the Files app under \(SetupSession.ownFolderName), and other apps can open what is in it. Ferry can always read and write it."
                 )
                 reason(
                     "Private in Ferry", "eye.slash",
@@ -384,7 +384,7 @@ struct WhyFoldersView: View {
                         "Deleting Ferry deletes the folders that are in Ferry, mirrors included. A two-way sync is safe either way: the other side still has everything."
                     )
                     Text(
-                        "This build syncs while Ferry is open. Syncing while it is closed arrives in a later build, and only folders in Ferry will be able to do it."
+                        "Only a sync whose folders are all in Ferry, or on a server, can run while Ferry is closed. A sync with a folder picked from another app runs while Ferry is open."
                     )
                 }
                 .font(.subheadline)

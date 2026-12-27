@@ -14,7 +14,7 @@ No dates are attached. This is a personal project and the order matters more tha
 
 ## 1. Where things stand
 
-**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and three builds are on TestFlight: 0.1.0 (135) of 2026-12-23, 0.2.0 (171) of 2026-12-24 and 0.3.0 (203) of 2026-12-24, the first with every phase 2 item built. CI passed on the whole tree for the first time on 2026-12-25.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
+**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and three builds are on TestFlight: 0.1.0 (135) of 2026-12-23, 0.2.0 (171) of 2026-12-24 and 0.3.0 (203) of 2026-12-24, the first with every phase 2 item built. CI passed on the whole tree for the first time on 2026-12-25. Phase 3 is built on the `phase-3` branch and is on TestFlight as 0.4.0 (256) of 2026-12-26: the version numbers beside the phases below were plans, and releases have run one ahead of them since 0.3.0 completed phase 2. Its gate, a week of nightly syncs on a real phone, is not yet met.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
 
 | Exists | State |
 |---|---|
@@ -26,7 +26,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | Versioning: `VERSION`, `bump-*`, `version-sync`, `changelog`, `release` | Working. No release has been tagged |
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
-| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 326 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
+| `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 457 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
 | `android/` | Configuration stubs and a README. No Gradle project |
 
 ```mermaid
@@ -121,23 +121,25 @@ Open questions to settle: V-05, V-06, V-18.
 ### Phase 3 · Unattended sync · 0.3.0
 
 > **Gate: a week of nightly syncs with no manual run.**
+>
+> *Not yet met: it needs a real phone and a real week. Diagnostics › Background Runs is where to look each morning; docs/handoff/ios-unattended.md has the checklist.*
 
 This is the phase the product exists for.
 
-- [ ] Background processing and refresh tasks; "what is due, run it until the deadline" in the core
-- [ ] System transfer sessions for S3 and Drive (ARCHITECTURE §9.4)
-- [ ] Continued processing for Sync Now, with a Live Activity
-- [ ] **Shortcuts actions** (SPEC §21.1), with Run Sync as a long-running action; the nightly sync guide
-- [ ] Scheduled and on-change triggers; conditions: named Wi-Fi, charging, Tailscale, Low Power Mode
-- [ ] Honest status: Waiting with the named condition, Overdue with Run Now, notifications (SPEC §21.4)
-- [ ] The Conflicts inbox with side-by-side versions and a line comparison; the Trash screen; Issues
-- [ ] Drive's change feed, so a no-change run is nearly free
+- [x] Background processing and refresh tasks; "what is due, run it until the deadline" in the core *Built; run only in simulators and from tests. No background task has been granted by iOS on a phone (V-07).*
+- [x] System transfer sessions for S3 and Drive (ARCHITECTURE §9.4) *Built for plain files; proven against the local S3 server with an ordinary session only (V-32). Files inside a vault are not handed over.*
+- [x] Continued processing for Sync Now, with a Live Activity *Built; the Live Activity was seen in the simulator. Whether a run continues after leaving the app is unproven (V-33).*
+- [x] **Shortcuts actions** (SPEC §21.1), with Run Sync as a long-running action; the nightly sync guide *Built, with the guide at docs/guides/nightly-sync-ios.md; never run from the Shortcuts app on a phone.*
+- [x] Scheduled and on-change triggers; conditions: named Wi-Fi, charging, Tailscale, Low Power Mode *Built.*
+- [x] Honest status: Waiting with the named condition, Overdue with Run Now, notifications (SPEC §21.4) *Built.*
+- [x] The Conflicts inbox with side-by-side versions and a line comparison; the Trash screen; Issues *Built.*
+- [x] Drive's change feed, so a no-change run is nearly free *Built against the fake Drive only (V-31).*
 - [x] ~~Vault writing and creating~~ moved forward to phases 1 and 2 at the owner's request (2026-12-22). What stays here is the round trip with the official apps (V-10)
 - [x] ~~WebDAV as a remote~~ built early, in phase 1, as a direct client (ARCHITECTURE §7.6)
-- [ ] Tailscale awareness: detection, the mark in Browse, home and away addresses, "Tailscale is off"
-- [ ] App lock: biometrics, passcode fallback, the Ferry PIN
-- [ ] The share extension, through the inbox in the app group container
-- [ ] Tree and slideshow views
+- [x] Tailscale awareness: detection, the mark in Browse, home and away addresses, "Tailscale is off" *Built, except the mark for which of two addresses is in use.*
+- [x] App lock: biometrics, passcode fallback, the Ferry PIN *Built; Face ID on hardware unproven (V-28).*
+- [x] The share extension, through the inbox in the app group container *Built; never opened from another app's share sheet (V-29).*
+- [x] Tree and slideshow views *Built.*
 
 Open questions to settle: V-07, V-08, V-09, V-10.
 
@@ -257,6 +259,14 @@ The design was checked against documentation. These points can only be settled b
 | **V-25** | Does the local-network prompt appear once, with Ferry's words, when Add Connection looks for servers, and does discovery work after Allow? | Servers offered first in Add Connection | 2 | |
 | **V-26** | Why could simulator processes not open files on the external disk from 2026-12-23, so that the test runner hung until the package frameworks were moved to the internal disk? | `make ios-test` on a checkout kept on an external disk (SPEC §27) | 2 | |
 | **V-27** | Why did the app stop answering once, on 2026-12-24, after a text file inside a vault was opened at the end of a full simulator run (`testAVaultIsASyncTarget`)? It did not recur in two further full runs nor in 16 repetitions of the vault flows; no sample of the process was taken | Opening a file through a vault after a sync (SPEC §10) | 2 | |
+| **V-28** | Is a Ferry PIN checked by the app (a scrypt record in the Keychain), not the core, strong enough: is the record unreadable while the device is locked, and does the system's biometric prompt fall back to the PIN as built? | App lock (SPEC §14.3) | 3 | |
+| **V-29** | Does Save to Ferry work as an extension: opened from another app's share sheet, loading large items within the extension's memory, and filed by the app on its next activation? Filing on a background wake is not built | The share extension (SPEC §21.6) | 3 | |
+| **V-30** | Does automatic signing register the extension's App ID and assign the app group to it, so that a signed build of both targets shares the container? | The first signed archive with the extension | 3 | Half settled 2026-12-26: signing through the account in Xcode registered both extensions and Apple validated 0.4.0 (256); the API key was refused for the two new targets ("Authentication failed"), so CI's release has not been shown to sign them. The shared container on a device is unseen |
+| **V-31** | Does Drive's change feed, against Google itself, report every change promptly and completely enough for the rules of SPEC §6.23? | A no-change run that is nearly free | 3 | |
+| **V-32** | Does a background transfer session carry the core's prepared requests as given (headers, a 412 on a taken name, Drive's session upload), and does a Drive download token outlive the system's delay? | System transfers (SPEC §15.5) | 3 | |
+| **V-33** | Does a continued processing task keep a Sync Now going after the app is left, does iOS show its own progress beside the Live Activity, and does an activity started by a Shortcuts action in the background appear? | Sync Now that finishes (SPEC §19) | 3 | |
+| **V-34** | Do file presenters report changes made by Files and other apps promptly enough for on-change triggers, and does a notification's Run Now get the 25 seconds asked for? | On-change triggers and notification actions | 3 | |
+| **V-35** | Does `tailscale://` open the Tailscale app with no query declaration? | The "Tailscale is off" button (SPEC §8.8) | 3 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 

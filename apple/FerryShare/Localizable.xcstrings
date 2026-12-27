@@ -1,0 +1,48 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Cancel" : {},
+    "Decide in Ferry" : {},
+    "Done" : {},
+    "Ferry asks where when you next open it." : {},
+    "Ferry puts it in %@ the next time it is open." : {},
+    "No places are listed here yet. Ferry lists them after it has been opened once, and never while its app lock is on." : {},
+    "Nothing is uploaded from here. Ferry files what you save the next time it is open." : {},
+    "Nothing was saved" : {},
+    "Open Ferry to choose where it goes." : {},
+    "Save" : {},
+    "Save to Ferry" : {},
+    "Saving %lld of %lld…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Saving %1$lld of %2$lld…"
+          }
+        }
+      }
+    },
+    "Some of what was shared could not be copied. What was saved is in Ferry the next time it is open." : {},
+    "The copy failed. Check that this device has room, then share it again." : {},
+    "This copy of Ferry has no shared storage to leave things in. Install Ferry again from TestFlight." : {},
+    "What was shared is not something Ferry can keep as a file." : {},
+    "Where" : {},
+    "^[%lld file](inflect: true)" : {},
+    "^[%lld item](inflect: true)" : {},
+    "^[%lld item](inflect: true) saved" : {},
+    "^[%lld item](inflect: true) saved, %lld not" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$lld item](inflect: true) saved, %2$lld not"
+          }
+        }
+      }
+    },
+    "^[%lld link](inflect: true)" : {},
+    "^[%lld picture or film](inflect: true)" : {},
+    "^[%lld piece](inflect: true) of text" : {}
+  },
+  "version" : "1.0"
+}

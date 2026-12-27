@@ -121,6 +121,12 @@ impl Shared {
     /// below it when `below` is set: its kept listings go, for every
     /// place it is known by, and each is told.
     pub(crate) fn folder_written(&self, location_id: i64, folder: &str, below: bool) {
+        self.drop_and_tell(location_id, folder, below);
+        // SPEC §5.3: a change for the syncs that carry the folder.
+        self.note_change(location_id, None);
+    }
+
+    fn drop_and_tell(&self, location_id: i64, folder: &str, below: bool) {
         for (place, path) in self.places_of(location_id, folder) {
             // The database's listing, and through `CoreStores` the one
             // kept in memory for a vault.
@@ -152,17 +158,24 @@ impl Shared {
         let Some(location) = self.side_location(pair, side) else {
             return;
         };
+        let sync = self.db.pair(pair).ok().map(|pair| pair.sync_id);
         if everything {
             // More folders than are worth naming. Nothing kept about the
             // side is trusted, and whoever shows any of it reads again.
-            self.folder_written(location, "", true);
+            self.drop_and_tell(location, "", true);
+            self.note_change(location, sync);
             self.bus.emit(Event::Missed {
                 count: ferry_engine::FOLDERS_PER_EVENT as u64,
             });
             return;
         }
         for folder in folders {
-            self.folder_written(location, folder, false);
+            self.drop_and_tell(location, folder, false);
+        }
+        if !folders.is_empty() {
+            // The sync's own writes are no change to it; they are one to
+            // any other sync that shares the folder (SPEC §6.12).
+            self.note_change(location, sync);
         }
     }
 

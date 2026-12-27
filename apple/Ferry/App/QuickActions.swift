@@ -42,6 +42,30 @@ final class QuickActionInbox {
 /// Only here to hand each scene a delegate that hears about quick actions:
 /// SwiftUI's app life cycle has no call for them.
 final class FerryAppDelegate: NSObject, UIApplicationDelegate {
+    /// Before the app has finished launching: the background tasks'
+    /// handlers and the notifications' delegate (SPEC §19.4, §21.4). A
+    /// launch by the system for a background task comes through here and
+    /// through nothing of SwiftUI's.
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
+    ) -> Bool {
+        AppRuntime.shared.launched()
+        return true
+    }
+
+    /// The system's transfer session finished something while Ferry was
+    /// not running, and started it to be told (SPEC §15.5).
+    func application(
+        _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping @Sendable () -> Void
+    ) {
+        SystemTransferService.wokenForEvents(session: identifier, completion: completionHandler)
+        // The session's delegate is attached when the core starts, and a
+        // background launch has no scene to start it.
+        Task { await AppRuntime.shared.model.start() }
+    }
+
     func application(
         _ application: UIApplication, configurationForConnecting session: UISceneSession,
         options: UIScene.ConnectionOptions

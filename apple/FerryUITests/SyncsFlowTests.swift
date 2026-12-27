@@ -101,7 +101,8 @@ final class SyncsFlowTests: FlowTestCase {
 
     func testAStoppedRunIsReviewedAndApproved() throws {
         let app = preview(["-FerrySyncs", "list"])
-        tap(app, "syncs.review.Documents", "Review on the stopped sync")
+        // Below the lines for conflicts and issues: brought into view first.
+        scrollAndTap(app, "syncs.review.Documents", "Review on the stopped sync")
         let stop = wait(app, "plan.guard.too_many_deletes", "the guard, in words")
         XCTAssertTrue(stop.label.contains("38"), "the guard does not say how many: \(stop.label)")
         XCTAssertTrue(stop.label.contains("NAS"), "the guard does not name the side: \(stop.label)")
@@ -121,7 +122,9 @@ final class SyncsFlowTests: FlowTestCase {
         // Keep the one in the target: the first enabled choice for a stray file in a mirror.
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
         XCTAssertTrue(keep.waitForExistence(timeout: FlowTestCase.patience))
-        keep.tap()
+        // The card is taller by a line now (Compare the Two Versions), and
+        // this choice can sit at the edge of the tab bar: brought clear of it.
+        reach(app, keep, "Keep the One in the target").tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: FlowTestCase.patience), "the conflict is still open")
         scrollTo(app, "conflicts.settled", "the settled list")
     }
@@ -129,10 +132,10 @@ final class SyncsFlowTests: FlowTestCase {
     func testANewSyncRefusesAFolderInsideTheOther() throws {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub", "the first question")
-        tap(app, "syncpicker.location.On My iPhone", "the device's location")
+        tap(app, "syncpicker.location.\(Self.deviceFolder)", "the device's location")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         tap(app, "newsync.target", "the second question")
-        tap(app, "syncpicker.location.On My iPhone", "the device's location, again")
+        tap(app, "syncpicker.location.\(Self.deviceFolder)", "the device's location, again")
         tap(app, "syncpicker.folder.Notes", "a folder inside it")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         wait(app, "newsync.overlap", "the overlap refusal")
@@ -143,17 +146,17 @@ final class SyncsFlowTests: FlowTestCase {
     func testAFolderInsideAPlaceIsASideNamedByItsPlace() throws {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub", "the first question")
-        tap(app, "syncpicker.location.On My iPhone", "the device's location")
+        tap(app, "syncpicker.location.\(Self.deviceFolder)", "the device's location")
         tap(app, "syncpicker.folder.Notes", "a folder inside it")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         // The side is the place and the path to the folder, and the sync
         // is offered the folder's name.
         let hub = wait(app, "newsync.hub", "what to sync, chosen")
-        waitFor(hub, "label CONTAINS 'On My iPhone › Notes'", "the side is not named by its place and folder")
+        waitFor(hub, "label CONTAINS '\(Self.deviceFolder) › Notes'", "the side is not named by its place and folder")
         tap(app, "newsync.target", "the second question")
         // The folder is no place of its own: the picker does not offer it.
         wait(app, "syncpicker.location.Archive", "another place")
-        XCTAssertFalse(element(app, "syncpicker.location.On My iPhone/Notes").exists)
+        XCTAssertFalse(element(app, "syncpicker.location.\(Self.deviceFolder)/Notes").exists)
         tap(app, "syncpicker.location.Archive", "another place")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         XCTAssertFalse(element(app, "newsync.overlap").exists)

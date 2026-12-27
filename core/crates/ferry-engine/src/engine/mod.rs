@@ -5,17 +5,22 @@
 //! It is a cheap handle; clones share one engine.
 
 mod apply;
+mod feed;
+mod handoff;
 mod ops;
 mod prepare;
 
+pub use handoff::{Handoff, HandoffClaim, Settled};
+
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use ferry_db::{
-    Db, Location, LocationId, NewRunItem, PairId, Run, RunId, RunItemId, RunPair, RunResult,
-    RunTrigger, Side, Sync as SyncRow, SyncId, SyncPair, keys,
+    Db, Location, LocationId, LocationKind, NewRunItem, PageRequest, PairId, Run, RunId, RunItemId,
+    RunPair, RunResult, RunTrigger, Side, Sync as SyncRow, SyncId, SyncPair, keys,
 };
 use ferry_store::{CancelToken, ErrorKind, Store};
 use tokio::sync::{Notify, Semaphore, broadcast};
@@ -24,7 +29,8 @@ use crate::error::{Error, Result};
 use crate::event::Event;
 use crate::names::date_stamp;
 use crate::plan::{Guard, Plan, PlanIssue, PlanSummary};
-use crate::trigger::{Conditions, Environment, Happening, Moment, Triggers, due, next_scheduled};
+use crate::schedule::{Attempt, OUT_OF_TIME, Standing, standing};
+use crate::trigger::{Conditions, Environment, Happening, Triggers, Unmet, unmet};
 
 use apply::{Applied, Applier, PairStores, Stop};
 pub use ops::{
@@ -95,6 +101,15 @@ pub struct EngineConfig {
     pub temp_max_age_ms: i64,
     /// How many runs may be active at once (SPEC §6.12): two.
     pub max_runs: usize,
+    /// Whether a side whose store has a change feed is scanned from it
+    /// (SPEC §6.23).
+    pub change_feed: bool,
+    /// How old a kept listing may be before the side is listed in full
+    /// again: a week.
+    pub feed_full_every_ms: i64,
+    /// How many times a kept listing may be brought up to date by the
+    /// feed before the side is listed in full again: fifty.
+    pub feed_full_every_scans: u32,
 }
 
 impl Default for EngineConfig {
@@ -111,6 +126,9 @@ impl Default for EngineConfig {
             max_passes: 3,
             temp_max_age_ms: 24 * 60 * 60 * 1000,
             max_runs: 2,
+            change_feed: true,
+            feed_full_every_ms: 7 * 24 * 60 * 60 * 1000,
+            feed_full_every_scans: 50,
         }
     }
 }
@@ -205,6 +223,11 @@ pub struct RunOptions {
     /// Raise it to cancel. Cancelling takes effect between files and
     /// between chunks (ARCHITECTURE §4.1).
     pub cancel: CancelToken,
+    /// Set before `cancel` is raised when it is the system's deadline
+    /// that stops the run and not a person (SPEC §15.1). The run then
+    /// ends *waiting*, detail `out_of_time`, and not *failed*, detail
+    /// `cancelled`: nothing is wrong and it carries on at the next wake.
+    pub out_of_time: Arc<AtomicBool>,
 }
 
 impl RunOptions {
@@ -222,6 +245,7 @@ impl RunOptions {
             environment: Environment::default(),
             approval: Approval::Ask,
             cancel: CancelToken::new(),
+            out_of_time: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -250,6 +274,14 @@ impl RunOptions {
     #[must_use]
     pub fn with_cancel(mut self, cancel: CancelToken) -> Self {
         self.cancel = cancel;
+        self
+    }
+
+    /// With the flag that says a cancellation is the system's deadline
+    /// (see [`RunOptions::out_of_time`]).
+    #[must_use]
+    pub fn with_out_of_time(mut self, flag: Arc<AtomicBool>) -> Self {
+        self.out_of_time = flag;
         self
     }
 }
@@ -550,47 +582,108 @@ impl Engine {
         happening: Happening,
         utc_offset_minutes: i32,
     ) -> Result<Vec<(SyncId, RunTrigger)>> {
-        let now = self.inner.clock.now();
         let mut out = Vec::new();
         for sync in self.inner.db.syncs()? {
             if !sync.enabled {
                 continue;
             }
-            let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
-            let last_run = self.inner.db.last_run(sync.id)?.map(|run| run.started_at);
-            let moment = Moment {
-                now,
-                utc_offset_minutes,
-                last_run,
-            };
-            if let Some(trigger) = due(&triggers, happening, moment) {
+            let standing = self.standing_of(&sync, happening, None, utc_offset_minutes)?;
+            if let Some(trigger) = standing.due {
                 out.push((sync.id, trigger));
             }
         }
         Ok(out)
     }
 
+    /// Where a sync stands against its triggers now: what is owed, since
+    /// when, when it is overdue and when to try again
+    /// ([`crate::schedule::standing`]). `changed_at` is when a file in
+    /// one of its folders last changed by other means than the sync,
+    /// when the caller knows. A sync that is switched off owes nothing.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read, or there is no such sync.
+    pub fn standing(
+        &self,
+        sync: SyncId,
+        happening: Happening,
+        changed_at: Option<i64>,
+        utc_offset_minutes: i32,
+    ) -> Result<Standing> {
+        let sync = self.inner.db.sync(sync)?;
+        if !sync.enabled {
+            return Ok(Standing::default());
+        }
+        self.standing_of(&sync, happening, changed_at, utc_offset_minutes)
+    }
+
+    fn standing_of(
+        &self,
+        sync: &SyncRow,
+        happening: Happening,
+        changed_at: Option<i64>,
+        utc_offset_minutes: i32,
+    ) -> Result<Standing> {
+        let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
+        // Enough to count a long row of waits; the delay stops growing
+        // after five.
+        let history: Vec<Attempt> = self
+            .inner
+            .db
+            .runs(sync.id, PageRequest::first(STANDING_HISTORY))?
+            .items
+            .iter()
+            .map(Attempt::from)
+            .collect();
+        Ok(standing(
+            &triggers,
+            &history,
+            happening,
+            changed_at,
+            self.inner.clock.now(),
+            utc_offset_minutes,
+        ))
+    }
+
+    /// The condition that holds a sync back now, when every one of its
+    /// enabled targets is held by one (SPEC §5.4): what can be known
+    /// before anything is opened. `None` when at least one target may
+    /// proceed, which is when a run is worth starting.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read, or there is no such sync.
+    pub fn held_by(&self, sync: SyncId, environment: &Environment) -> Result<Option<Unmet>> {
+        let sync = self.inner.db.sync(sync)?;
+        let hub = self.inner.db.location(sync.hub_location_id)?;
+        let conditions = self.conditions(&sync)?;
+        let mut first = None;
+        for pair in self.enabled_pairs(sync.id)? {
+            let target = self.inner.db.location(pair.target_location_id)?;
+            match pair_unmet(&conditions, environment, &hub, &target) {
+                None => return Ok(None),
+                Some(unmet) => first = first.or(Some(unmet)),
+            }
+        }
+        Ok(first)
+    }
+
     /// When a sync's schedule next asks for a run, in Unix milliseconds,
     /// or `None` when that cannot be known: the sync is switched off, or
     /// none of its triggers is a schedule (SPEC §5.3). A time that is not
-    /// in the future means the run is owed now
-    /// ([`crate::trigger::next_scheduled`]).
+    /// in the future means the run is owed now: it is the time the run
+    /// has been owed since ([`crate::schedule::standing`]).
     ///
     /// # Errors
     ///
     /// If the database cannot be read, or there is no such sync.
     pub fn next_run(&self, sync: SyncId, utc_offset_minutes: i32) -> Result<Option<i64>> {
-        let sync = self.inner.db.sync(sync)?;
-        if !sync.enabled {
-            return Ok(None);
-        }
-        let triggers = Triggers::from_json(&sync.triggers).unwrap_or_default();
-        let moment = Moment {
-            now: self.inner.clock.now(),
-            utc_offset_minutes,
-            last_run: self.inner.db.last_run(sync.id)?.map(|run| run.started_at),
-        };
-        Ok(next_scheduled(&triggers, moment))
+        let standing = self.standing(sync, Happening::Tick, None, utc_offset_minutes)?;
+        Ok(match standing.owed {
+            Some(RunTrigger::Scheduled) => standing.owed_since,
+            _ => standing.next_fire,
+        })
     }
 
     /// How each target fared in a run, in the order of the sync's targets
@@ -754,8 +847,16 @@ impl Engine {
             .await;
         let now = inner.clock.now();
         let (reports, result, detail, code) = match outcome {
-            Ok(reports) => {
-                let (result, detail, code) = overall(&reports);
+            Ok(mut reports) => {
+                // SPEC §15.1: the system's deadline is not a failure and
+                // not a person's doing. Whatever it cut off is waiting.
+                let cut_off =
+                    options.out_of_time.load(Ordering::Relaxed) && cut_short(&mut reports);
+                let (result, detail, code) = if cut_off {
+                    (RunResult::Waiting, Some(OUT_OF_TIME.to_owned()), None)
+                } else {
+                    overall(&reports)
+                };
                 (reports, result, detail, code)
             }
             Err(error) => {
@@ -898,6 +999,24 @@ impl Engine {
         started: i64,
     ) -> Result<Vec<PairReport>> {
         let inner = &*self.inner;
+        // SPEC §16.3: a condition known before the run starts is named
+        // before anything is opened. When every target is held by one,
+        // no store is asked for at all, so a wake with no network costs
+        // nothing and cannot hang on a server that is not there.
+        let conditions = self.conditions(sync)?;
+        let mut held = Vec::new();
+        for pair in pairs {
+            let target = inner.db.location(pair.target_location_id)?;
+            match pair_unmet(&conditions, &options.environment, hub_location, &target) {
+                Some(unmet) => {
+                    held.push(PairReport::ended(pair.id, RunResult::Waiting, unmet.code()))
+                }
+                None => break,
+            }
+        }
+        if held.len() == pairs.len() {
+            return Ok(held);
+        }
         let hub = match inner.stores.open(hub_location).await {
             Ok(hub) => hub,
             Err(error) => {
@@ -924,7 +1043,7 @@ impl Engine {
             hub,
             run: Some(run),
             options,
-            conditions: self.conditions(sync)?,
+            conditions,
             started,
         };
 
@@ -1171,6 +1290,12 @@ impl Engine {
                 date.clone(),
             );
             let applied: Applied = applier.apply(plan, &ids).await;
+            if applied.replan || applied.failed > 0 {
+                // Something was not as the listing said. Whatever is
+                // kept of either side is not to be trusted (SPEC §6.23).
+                self.distrust(ctx.hub_location);
+                self.distrust(&prepared.target_location);
+            }
             report.done += applied.done;
             report.failed += applied.failed;
             report.skipped += applied.skipped;
@@ -1266,6 +1391,44 @@ impl Engine {
     }
 }
 
+/// How many of a sync's runs are read to say where it stands.
+const STANDING_HISTORY: u32 = 12;
+
+/// The first condition of SPEC §5.4 that holds one pair back, of those
+/// known before anything is opened.
+pub(crate) fn pair_unmet(
+    conditions: &Conditions,
+    environment: &Environment,
+    hub: &Location,
+    target: &Location,
+) -> Option<Unmet> {
+    let needs_network = [hub, target]
+        .iter()
+        .any(|l| matches!(l.kind, LocationKind::Remote));
+    unmet(conditions, environment, needs_network)
+        .first()
+        .copied()
+}
+
+/// Turns every pair a cancellation ended into one that waits for time
+/// (SPEC §15.1). True when there was one.
+fn cut_short(reports: &mut [PairReport]) -> bool {
+    let mut any = false;
+    for report in reports {
+        let cancelled = report.result == RunResult::Failed
+            && report
+                .detail
+                .as_deref()
+                .is_some_and(|d| d == "cancelled" || d.starts_with("cancelled:"));
+        if cancelled {
+            report.result = RunResult::Waiting;
+            report.detail = Some(OUT_OF_TIME.to_owned());
+            any = true;
+        }
+    }
+    any
+}
+
 /// Whether a stop ends the whole run, not only its pair: a cancellation,
 /// or trouble with the hub, which every pair shares.
 fn run_level(stop: &Option<Stop>) -> Option<(RunResult, String)> {
@@ -1281,7 +1444,11 @@ fn run_level(stop: &Option<Stop>) -> Option<(RunResult, String)> {
 /// a matter of reach or a lock (SPEC §16.3), failed otherwise.
 pub(crate) fn unopened(error: &ferry_store::Error) -> (RunResult, &'static str) {
     let kind = error.kind();
-    if kind.is_waiting() {
+    if error.reason() == Some(ferry_store::Reason::TailscaleOff) {
+        // SPEC §8.8: not "the server did not answer". The run waits for
+        // Tailscale, and says so.
+        (RunResult::Waiting, "tailscale_off")
+    } else if kind.is_waiting() {
         (RunResult::Waiting, kind.code())
     } else if kind == ErrorKind::Cancelled {
         (RunResult::Failed, "cancelled")

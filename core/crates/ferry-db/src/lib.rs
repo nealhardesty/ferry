@@ -132,13 +132,16 @@ mod error;
 mod exclusions;
 mod locations;
 mod migrate;
+mod notices;
 mod repos;
 mod retention;
 mod runs;
+mod scan;
 mod settings;
 mod shares;
 mod snapshot;
 mod syncs;
+mod system_transfers;
 #[cfg(test)]
 mod testutil;
 mod transfers;
@@ -163,22 +166,25 @@ pub use locations::{
     Location, LocationKind, LocationMarker, LocationSpec, LocationUse, MarkerKind, Vault, VaultSpec,
 };
 pub use migrate::{OpenReport, SCHEMA_VERSION};
+pub use notices::{NewNotice, Notice, NoticeKind};
 pub use repos::{AutoSync, Repo, RepoSpec, RepoState};
 pub use retention::{PruneReport, RetentionPolicy};
 pub use runs::{
     INTERRUPTED, ItemAction, ItemFilter, ItemOutcome, ItemState, NewRunItem, Run, RunCounts,
     RunItem, RunPair, RunProgress, RunResult, RunTrigger,
 };
+pub use scan::{ScanRow, ScanState};
 pub use settings::{Setting, keys};
 pub use shares::{
     NewServerLogEntry, SERVER_LOG_CAP, ServerLogEntry, Share, ShareAccess, ShareKind, ShareSpec,
 };
 pub use snapshot::{SnapshotChange, SnapshotEntry, SnapshotSummary};
 pub use syncs::{ConflictRule, Sync, SyncMode, SyncOverview, SyncPair, SyncSpec};
+pub use system_transfers::{NewSystemTransfer, SystemTransfer, SystemTransferState};
 pub use transfers::{ClashPolicy, NewTransfer, Transfer, TransferKind, TransferState};
 pub use trash::{NewTrashEntry, TrashEntry, TrashSummary};
 pub use types::{
     AccountId, ConflictId, ConnectionId, ContentHash, DAY_MS, EntryKind, ExclusionId, LocationId,
-    Page, PageRequest, PairId, RepoId, RunId, RunItemId, ShareId, Side, SideState, SyncId,
-    TransferId, TrashId, UnixMillis, VaultId,
+    NoticeId, Page, PageRequest, PairId, RepoId, RunId, RunItemId, ShareId, Side, SideState,
+    SyncId, SystemTransferId, TransferId, TrashId, UnixMillis, VaultId,
 };

@@ -8,6 +8,8 @@ import SwiftUI
 struct MediaViewer: View {
     @Environment(BrowseServices.self) private var services
     @Environment(\.scenePhase) private var scenePhase
+    /// Inside a slideshow that is playing, a film starts by itself.
+    @Environment(\.slideshowPlaying) private var slideshowPlaying
     let context: ViewerContext
 
     @State private var session: PlaybackSession?
@@ -43,6 +45,10 @@ struct MediaViewer: View {
             let made = PlaybackSession(item: context.item, core: services.core)
             session = made
             await made.open()
+            if slideshowPlaying { made.player.play() }
+        }
+        .onChange(of: slideshowPlaying) { _, playing in
+            if playing { session?.player.play() } else { session?.player.pause() }
         }
         .onDisappear {
             let closing = session

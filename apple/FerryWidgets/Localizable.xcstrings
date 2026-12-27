@@ -1,0 +1,10 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Stop" : {},
+    "Stop Sync" : {},
+    "Stops a sync that is running. What it has copied is kept." : {},
+    "Sync" : {}
+  },
+  "version" : "1.0"
+}

@@ -15,7 +15,10 @@ use crate::body::{Body, ByteRange, ByteStream, EntryStream};
 use crate::entry::{Entry, Timestamp};
 use crate::error::{Error, Result};
 use crate::path::RelPath;
-use crate::store::{ChangeCursor, ChangePage, ProbeReport, Store, Thumbnail, Usage, WriteOptions};
+use crate::store::{
+    ChangeCursor, ChangePage, Direct, DirectRequest, ProbeReport, Store, Thumbnail, Usage,
+    WriteOptions,
+};
 
 /// How long a request waits for a slot while nothing on its connection
 /// moves before it is let through over the limit (see [`Limit`]).
@@ -347,5 +350,9 @@ impl Store for Limit {
     }
     async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
         self.limit.call(self.inner.thumbnail(path, pixels)).await
+    }
+
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        self.limit.call(self.inner.direct_request(path, what)).await
     }
 }

@@ -3,8 +3,6 @@
 <!--
   The app's capabilities (SPEC §19.2). The App ID must carry the same ones
   (ARCHITECTURE §12.2); automatic signing registers them.
-  Access Wi-Fi Information joins in phase 3, with the named-network
-  condition that needs it (SPEC §19.3).
 -->
 <plist version="1.0">
 <dict>
@@ -26,6 +24,10 @@
 	<array>
 		<string>iCloud.com.roadwaffle.ferry</string>
 	</array>
+	<!-- Access Wi-Fi Information: the named-network condition reads the
+	     network's name (SPEC §5.4, §19.3). -->
+	<key>com.apple.developer.networking.wifi-info</key>
+	<true/>
 	<!-- Reserved for the Files app location; extensions need no secrets
 	     today (SPEC §19.2). -->
 	<key>keychain-access-groups</key>

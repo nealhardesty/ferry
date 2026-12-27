@@ -83,7 +83,8 @@ final class SetupSession {
         self.services = services
         let settings = SettingsStore(core: core)
         self.settings = settings
-        self.appLock = AppLockModel(core: core, settings: settings, authenticator: services.authenticator)
+        self.appLock = AppLockModel(
+            core: core, settings: settings, authenticator: services.authenticator, verifier: services.pin)
     }
 
     // MARK: Lists
@@ -124,12 +125,15 @@ final class SetupSession {
         guard !started else { return }
         started = true
         follow()
-        await refresh()
+        // The lock first: until it is decided the app's content is covered
+        // (`SetupChrome`), so nothing else is waited for before it.
         await settings.load()
+        await appLock.start()
+        await refresh()
         await reopenFolders()
+        await fitOwnFolderName()
         await reopenICloud()
         await loadVaultStorage()
-        await appLock.start()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
             showsWelcome = true
         }
@@ -270,9 +274,18 @@ final class SetupSession {
 
     /// The name and path of Ferry's own Documents folder as a location
     /// (SPEC §19.6, "In Ferry").
-    static var ownFolderName: String {
-        UIDevice.current.userInterfaceIdiom == .pad
-            ? String(localized: "On My iPad") : String(localized: "On My iPhone")
+    static var ownFolderName: String { DeviceFolderName.current }
+
+    /// At launch: Ferry's own folder is called what this kind of device
+    /// calls it. A database made on an iPhone and restored to an iPad
+    /// brings "On My iPhone" with it; a name the person chose is left.
+    func fitOwnFolderName() async {
+        guard let own = await ownFolder(),
+            let right = DeviceFolderName.corrected(own.name, pad: DeviceFolderName.isPad)
+        else { return }
+        guard !locations.contains(where: { $0.name == right }) else { return }
+        _ = try? await core.renameLocation(id: own.id, name: right)
+        await refresh()
     }
 
     /// Ferry's own Documents folder as a location, if it has been added.
@@ -411,6 +424,9 @@ struct SetupLaunch: Sendable, Equatable {
         case "appearance": return .appearance
         case "files": return .files
         case "handbook": return .handbook
+        case "notifications": return .notifications
+        case "diagnostics": return .diagnostics
+        case "background-runs": return .backgroundRuns
         case "vault": return id.map { .vault($0) }
         case "connection": return id.map { .connection($0) }
         case "location": return id.map { .location($0) }

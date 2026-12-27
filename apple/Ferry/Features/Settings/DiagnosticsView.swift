@@ -4,8 +4,8 @@ import SwiftUI
 /// Diagnostics (SPEC §16.2). Today: the self-test, which checks the core's
 /// runtime, the app's folders and the services the app provides, and the
 /// memory the app is using, the database, and a report to send when
-/// something keeps going wrong (DiagnosticReport.swift). The core keeps no
-/// log yet; a log and its export arrive together.
+/// something keeps going wrong (DiagnosticReport.swift); the history of
+/// background wakes; and the log with its export.
 struct DiagnosticsView: View {
     @Environment(AppModel.self) private var model
     @State private var test = SelfTestModel()
@@ -61,7 +61,18 @@ struct DiagnosticsView: View {
                 Text("Now")
             }
 
+            Section {
+                NavigationLink(value: SettingsRoute.backgroundRuns) {
+                    Label("Background Runs", systemImage: "moon.stars")
+                }
+                .accessibilityIdentifier("diagnostics.wakes")
+            } footer: {
+                Text("Each time Ferry was woken to sync while closed: when, for how long, what ran and what waited.")
+            }
+
             DatabaseSections()
+
+            LogSection()
 
             Section {
                 NavigationLink {
@@ -74,7 +85,7 @@ struct DiagnosticsView: View {
                 Text("If something keeps going wrong")
             } footer: {
                 Text(
-                    "A page of text about this copy of Ferry and the state it is in, to read and then share with whoever is helping. It holds no names, paths, addresses or file contents. Ferry keeps no log yet."
+                    "A page of text about this copy of Ferry and the state it is in, to read and then share with whoever is helping. It holds no names, paths, addresses or file contents."
                 )
             }
         }
@@ -101,7 +112,7 @@ private struct SelfTestRow: View {
                 VStack(alignment: .trailing) {
                     Verdict(text: "Passed", symbol: "checkmark.circle.fill", colour: .green)
                     if let note {
-                        Text(verbatim: note).font(.caption).foregroundStyle(.secondary)
+                        Text(verbatim: SelfTestNote.words(note)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
             case .failed:
@@ -256,3 +267,31 @@ extension NetworkKind {
         SetupPreview { _ in NavigationStack { DiagnosticsView() }.environment(AppModel(core: PreviewCore())) }
     }
 #endif
+
+/// The core's note on a check, in the app's words. The core says
+/// "none provided, iCloud: 1 folder(s) listed, 4 item(s)" of the services
+/// the app gives it; a person reading Diagnostics is told what that means.
+enum SelfTestNote {
+    static func words(_ note: String) -> String {
+        var parts: [String] = []
+        for piece in note.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if piece == "none provided" {
+                parts.append(String(localized: "No other service to check"))
+            } else if piece.hasPrefix("iCloud:") {
+                let rest = piece.dropFirst("iCloud:".count).trimmingCharacters(in: .whitespaces)
+                parts.append(String(localized: "iCloud: \(plural(rest))"))
+            } else if piece.hasSuffix("item(s)") || piece.hasSuffix("folder(s) listed") {
+                parts.append(plural(piece))
+            } else {
+                parts.append(piece)
+            }
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    /// "1 folder(s) listed" → "1 folder listed"; "4 item(s)" → "4 items".
+    private static func plural(_ text: String) -> String {
+        let one = text.hasPrefix("1 ")
+        return text.replacingOccurrences(of: "(s)", with: one ? "" : "s")
+    }
+}

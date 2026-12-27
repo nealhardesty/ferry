@@ -136,6 +136,74 @@ pub(crate) fn is_tailnet_host(host: &str) -> bool {
     }
 }
 
+/// The host of a URL, without a URL parser: what lies between the scheme
+/// and the first `/`, less any user name and port. Good enough to ask
+/// whether it is a tailnet host; nothing is connected to by it.
+pub(crate) fn host_of_url(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    if let Some(v6) = host.strip_prefix('[') {
+        return v6.split(']').next().unwrap_or(v6);
+    }
+    match host.rsplit_once(':') {
+        Some((name, port)) if port.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => host,
+    }
+}
+
+/// How much of a connection is reached over Tailscale (SPEC §8.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tailnet {
+    /// None of its addresses.
+    No,
+    /// Its away address: the home address may still answer.
+    Away,
+    /// Every address it has. With Tailscale off there is nothing to try.
+    Only,
+}
+
+/// Which of a connection's addresses are tailnet hosts.
+pub(crate) fn tailnet_of(connection: &ferry_db::Connection) -> Tailnet {
+    let hosts: Vec<String> = match settings_of(connection) {
+        Ok(ConnectionSettings::Smb { smb }) => std::iter::once(smb.host)
+            .chain(smb.away_host)
+            .filter(|host| !host.trim().is_empty())
+            .collect(),
+        Ok(ConnectionSettings::WebDav { webdav }) => vec![host_of_url(&webdav.url).to_owned()],
+        Ok(ConnectionSettings::S3 { s3 }) => s3
+            .endpoint
+            .iter()
+            .map(|endpoint| host_of_url(endpoint).to_owned())
+            .collect(),
+        _ => Vec::new(),
+    };
+    let tailnet = hosts.iter().filter(|host| is_tailnet_host(host)).count();
+    if tailnet == 0 {
+        Tailnet::No
+    } else if tailnet == hosts.len() {
+        Tailnet::Only
+    } else {
+        Tailnet::Away
+    }
+}
+
+/// The addresses among those the app reported that are Tailscale's
+/// (SPEC §8.8): `100.64.0.0/10` and `fd7a:115c:a1e0::/48`. Anything else
+/// in the list is not counted, so a platform that reports every address
+/// of an interface does no harm. What the core cannot check is which
+/// interface an address is on: the app reports the addresses of VPN
+/// interfaces only, never the mobile one, because carriers use the same
+/// IPv4 range.
+pub(crate) fn tailscale_up(addresses: &[String]) -> bool {
+    addresses.iter().any(|address| {
+        let address = address.split(['%', '/']).next().unwrap_or(address);
+        address.parse::<std::net::IpAddr>().is_ok() && is_tailnet_host(address)
+    })
+}
+
 /// The layer settings for a connection (ARCHITECTURE §6.4): two requests at
 /// a time for Drive, a longer timeout for a host reached only over
 /// Tailscale.
@@ -478,6 +546,25 @@ mod tests {
         assert!(!is_tailnet_host("100.128.0.1"));
         assert!(!is_tailnet_host("192.168.1.2"));
         assert!(!is_tailnet_host("nas.local"));
+        // Only addresses count as "Tailscale is up", and only its own.
+        assert!(tailscale_up(&[
+            "192.168.1.4".into(),
+            "100.101.102.103".into()
+        ]));
+        assert!(tailscale_up(&["fd7a:115c:a1e0::12%utun4".into()]));
+        assert!(tailscale_up(&["100.64.0.9/32".into()]));
+        assert!(!tailscale_up(&[]));
+        assert!(!tailscale_up(&["192.168.1.4".into(), "fe80::1".into()]));
+        assert!(!tailscale_up(&["phone.tailnet.ts.net".into()]));
+        for (url, host) in [
+            ("https://nas.tailnet.ts.net/dav/", "nas.tailnet.ts.net"),
+            ("http://user:pw@100.64.0.7:8080/x", "100.64.0.7"),
+            ("https://[fd7a:115c:a1e0::5]:443/", "fd7a:115c:a1e0::5"),
+            ("nas.local:9000", "nas.local"),
+            ("https://s3.example.com", "s3.example.com"),
+        ] {
+            assert_eq!(host_of_url(url), host);
+        }
     }
 
     #[test]

@@ -2,8 +2,6 @@
 
 *What iOS allows, and the automation that makes a night crossing dependable.*
 
-> **Note:** Arrives in a later build. This build syncs only while Ferry is open: when you choose Run Now, and when Ferry opens, for a sync with Sync When Ferry Opens switched on. This page describes how syncing while Ferry is closed will work.
-
 No iPhone app may run on a schedule of its own choosing. Ferry uses every means iOS offers and tells you honestly what ran.
 
 ## What iOS allows
@@ -13,7 +11,7 @@ No iPhone app may run on a schedule of its own choosing. Ferry uses every means 
 | Background processing | Minutes of work at a time iOS picks, usually overnight on power. No promise of how often |
 | Background refresh | About thirty seconds, when iOS picks. Enough for a small sync |
 | System transfers | Uploads and downloads that carry on while Ferry is suspended. S3 and Google Drive only |
-| A Shortcuts automation | Your own automation runs Ferry's Run Sync action at a time you choose |
+| A Shortcuts automation | Your own automation runs Ferry's action at a time you choose |
 
 Two things follow.
 
@@ -22,10 +20,17 @@ Two things follow.
 
 ## Setting up the automation
 
-1. Open the Shortcuts app and choose Automation, then New Automation.
-2. Choose Time of Day, pick the hour, and set it to run immediately.
-3. Add the action Run Sync from Ferry and choose the sync.
-4. Save. An automation can also start on joining a Wi-Fi network or on connecting to power.
+1. In Ferry, open the sync, choose Edit, and under When choose On a Schedule, Every Day at a Time. Pick the hour. This is what makes the sync count as due each night and tells you when it is late.
+2. Open the Shortcuts app and choose Automation, then New Automation.
+3. Choose Time of Day, pick a time a little after the one you gave the sync, and choose Run Immediately.
+4. Add the action Run What Is Due, from Ferry. For one sync only, add Run Sync and choose the sync.
+5. Save.
+
+An automation can also start when the charger is connected, or when the phone joins a Wi-Fi network. Either makes a good second automation with the same action: Run What Is Due does nothing when nothing is due.
+
+## Each morning
+
+The sync's row should say Up to date, with last night's time. Settings › Diagnostics › Background Runs shows the wake that did it, marked Shortcuts, and every other time iOS woke Ferry.
 
 ## Where a sync can put files
 
