@@ -76,10 +76,23 @@
                 let files = FileManager.default
                 switch step {
                 case "fresh", "stray":
-                    for sync in try await core.syncs() where sync.sync.settings.name.hasPrefix(syncPrefix) {
+                    // Everything an earlier test left on these folders,
+                    // whatever it was called: a sync made by one tap is
+                    // named after its folder, and a location a sync still
+                    // uses cannot be removed.
+                    let old = try await core.locations().filter {
+                        [from, to].contains($0.name) || $0.path.contains("/\(folder)/")
+                            || $0.path.hasSuffix("/\(folder)")
+                    }
+                    let ids = Set(old.map(\.id))
+                    for sync in try await core.syncs()
+                    where sync.sync.settings.name.hasPrefix(syncPrefix)
+                        || ids.contains(sync.sync.settings.hubLocationId)
+                        || sync.targets.contains(where: { ids.contains($0.locationId) })
+                    {
                         try? await core.removeSync(id: sync.sync.id, emptyTrash: true)
                     }
-                    for location in try await core.locations() where [from, to].contains(location.name) {
+                    for location in old where !location.hidden {
                         try? await core.removeLocation(id: location.id)
                     }
                     try? files.removeItem(at: root)

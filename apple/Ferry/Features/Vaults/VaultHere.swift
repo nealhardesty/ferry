@@ -233,6 +233,12 @@ struct VaultHereCard: View {
         guard let setup else { return }
         await setup.refresh()
         if let status = setup.vault(target.id), status.unlocked {
+            // By way of Browse's home. The screen at the foot of the stack
+            // keeps the folder it was made for, so going from one
+            // location's top straight to another's shows the old one.
+            pane.root = nil
+            pane.path = []
+            try? await Task.sleep(for: .milliseconds(450))
             show(status)
         } else if target.addedHere {
             try? await setup.core.removeVault(id: target.id)

@@ -132,13 +132,15 @@ final class SyncsFlowTests: FlowTestCase {
 
         // The files are in a folder of the same name at the destination.
         goToBrowse(app)
+        goToBrowseHome(app)
         tap(app, "home.location.UI Test To", "the destination, in Browse")
         tap(app, "item.Letters", "the folder one tap made there")
         wait(app, "item.Letter 3.txt", "a file the sync copied")
         // And that folder is now offered Sync Now, with how it stands.
         app.navigationBars.buttons.firstMatch.tap()
         wait(app, "item.Letters", "the synced folder").press(forDuration: 1.0)
-        let now = wait(app, "quicksync.now", "Sync Now, on a folder a sync carries")
+        let now = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync Now'")).firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: FlowTestCase.patience), "the folder is not offered Sync Now")
         XCTAssertTrue(now.label.contains("Up to date"), "Sync Now does not say how the sync stands: \(now.label)")
         attach(app, "one-tap-sync-now")
     }
@@ -308,7 +310,12 @@ final class SyncsFlowTests: FlowTestCase {
         go(app, to: "Syncs")
         // Syncs was left on the sync's own screen: back to the list.
         let back = app.navigationBars.buttons.firstMatch
-        if !element(app, "syncs.empty").waitForExistence(timeout: 5), back.exists { back.tap() }
-        wait(app, "syncs.empty", "Syncs, with the sync gone")
+        if !element(app, "syncs.new").waitForExistence(timeout: 5), back.exists { back.tap() }
+        // Other tests' syncs may be in this simulator: this one's is gone.
+        _ = element(app, "syncs.new").waitForExistence(timeout: FlowTestCase.patience)
+        XCTAssertFalse(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'UI Test To'")).firstMatch
+                .waitForExistence(timeout: 3),
+            "the sync that used the removed location is still listed")
     }
 }

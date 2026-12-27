@@ -205,7 +205,7 @@ final class LocalFlowTests: FlowTestCase {
         app.tabBars.buttons["Browse"].firstMatch.tap()
         wait(app, "browse.home", "Browse")
         settings.tap()
-        wait(app, "settings.about", "Settings, from Browse")
+        _ = reach(app, "settings.about", "Settings, from Browse")
         tap(app, "settings.done", "Done")
         wait(app, "browse.home", "Browse, after Settings")
     }
