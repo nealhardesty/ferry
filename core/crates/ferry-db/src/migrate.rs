@@ -61,6 +61,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0005_system_transfers.sql"),
         rebuilds_tables: false,
     },
+    Migration {
+        version: 6,
+        name: "first_run_review",
+        sql: include_str!("migrations/0006_first_run_review.sql"),
+        rebuilds_tables: false,
+    },
 ];
 
 /// The schema number this build creates and understands.

@@ -124,6 +124,7 @@ fn planner_alone_no_changes() {
         rule: ConflictRule::KeepBoth,
         first_run: false,
         needs_preview: false,
+        review_first_run: false,
         hub: SideInput {
             entries: &hub,
             abilities: Abilities::all()

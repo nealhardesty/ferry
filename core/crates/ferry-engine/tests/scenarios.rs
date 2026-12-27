@@ -124,6 +124,10 @@ struct Shape {
     /// promise is checked with that in play. Decided from the seed alone,
     /// so the other seeds play exactly as they did before this existed.
     remote: bool,
+    /// Every fifth seed: the sync is set to review its first run
+    /// (SPEC §6.10), so every first run must stop and ask, as all did
+    /// before a safe one was let through. Decided from the seed alone.
+    review: bool,
 }
 
 fn abilities(rng: &mut Rng) -> Abilities {
@@ -186,6 +190,7 @@ impl Shape {
             filter: rng.chance(50),
             rounds: 3 + rng.below(4),
             remote: seed.is_multiple_of(3),
+            review: seed % 5 == 4,
         }
     }
 }
@@ -275,6 +280,11 @@ struct Stats {
     p3_checked: u64,
     p4_checked: u64,
     p9_bounded: u64,
+    /// Pairs whose first run went ahead with nobody asked, and was
+    /// checked to have done nothing but add (SPEC §6.10).
+    first_unasked: u64,
+    /// Pairs whose first run stopped to ask.
+    first_asked: u64,
     conflicts: u64,
     items: u64,
     /// Conflicts in the last round played. Not summed.
@@ -297,6 +307,8 @@ impl Stats {
         self.p3_checked += other.p3_checked;
         self.p4_checked += other.p4_checked;
         self.p9_bounded += other.p9_bounded;
+        self.first_unasked += other.first_unasked;
+        self.first_asked += other.first_asked;
         self.conflicts += other.conflicts;
         self.items += other.items;
         self.p4_order += other.p4_order;
@@ -323,6 +335,7 @@ impl Driver {
     fn new(shape: &Shape) -> Self {
         let mut setup = Setup::new(shape.mode).rule(shape.rule).hub(shape.hub);
         setup.remote = shape.remote;
+        setup.review_first_run = shape.review;
         setup.targets.clone_from(&shape.targets);
         if shape.filter {
             setup = setup.filter(FILTER);
@@ -781,6 +794,104 @@ impl Driver {
         }
     }
 
+    /// SPEC §6.10, for a run nobody approved. A pair's first run goes
+    /// ahead unasked only when it is plainly safe, and this checks that
+    /// against the stores and not against the plan: nothing the target
+    /// held was moved, replaced or put in trash, and no conflict was
+    /// raised. A sync set to review its first run never gets that far.
+    ///
+    /// `first` is as it was before the run. A pair that went on to an
+    /// extra pass (SPEC §6.11) is checked the same way: that pass is an
+    /// ordinary run from a snapshot a moment old, on sides nobody has
+    /// touched since, and it too can only add.
+    fn check_first_unasked(
+        &mut self,
+        round: usize,
+        before: &[View],
+        after: &[View],
+        first: &[bool],
+        report: &RunReport,
+    ) {
+        let mut every_pair_first = !report.pairs.is_empty();
+        for (i, pair) in report.pairs.iter().enumerate() {
+            // Reports follow the sync's targets, which these histories
+            // never reorder or disable.
+            if self.w.pairs.get(i) != Some(&pair.pair) {
+                fail!(self, round, "a run's pairs are not the sync's, in order");
+            }
+            let was_first = first[i];
+            every_pair_first &= was_first;
+            if !was_first {
+                continue;
+            }
+            let went_ahead = matches!(pair.result, RunResult::Done | RunResult::DoneWithIssues);
+            if !went_ahead {
+                // Asked itself, or held because another pair asked
+                // (SPEC §6.20, 20).
+                self.stats.first_asked += u64::from(pair.result == RunResult::StoppedByGuard);
+                continue;
+            }
+            if self.shape.review {
+                fail!(
+                    self,
+                    round,
+                    "a sync set to review its first run let target {} go ahead unasked",
+                    i + 1
+                );
+            }
+            if pair.conflicts > 0 {
+                fail!(
+                    self,
+                    round,
+                    "a first run nobody approved raised {} conflict(s) on target {}",
+                    pair.conflicts,
+                    i + 1
+                );
+            }
+            let side = i + 1;
+            for (path, content) in &before[side].user {
+                if after[side].user.get(path) != Some(content) {
+                    fail!(
+                        self,
+                        round,
+                        "a first run nobody approved moved or replaced {path} on target {side}"
+                    );
+                }
+            }
+            if before[side].trash != after[side].trash {
+                fail!(
+                    self,
+                    round,
+                    "a first run nobody approved put something in the trash of target {side}"
+                );
+            }
+            self.stats.first_unasked += 1;
+        }
+        // The hub, when every pair's run was a first run that went ahead.
+        let all_went_ahead = report
+            .pairs
+            .iter()
+            .all(|pair| matches!(pair.result, RunResult::Done | RunResult::DoneWithIssues));
+        if every_pair_first && all_went_ahead {
+            for (path, content) in &before[0].user {
+                if after[0].user.get(path) != Some(content) {
+                    fail!(
+                        self,
+                        round,
+                        "a first run nobody approved moved or replaced {path} on the hub"
+                    );
+                }
+            }
+            if before[0].trash != after[0].trash {
+                fail!(
+                    self,
+                    round,
+                    "a first run nobody approved put something in the hub's trash"
+                );
+            }
+        }
+    }
+
     /// P9 for a run nobody approved that went ahead: it stayed under the
     /// threshold on every side.
     fn check_bounds(&mut self, round: usize, before: &[View], after: &[View], report: &RunReport) {
@@ -923,6 +1034,9 @@ impl Driver {
         // A pair that was planned more than once in this run (SPEC §6.11's
         // extra pass) finished its first run at the first pass; what
         // followed was an ordinary run from the snapshot just made.
+        if what == "unapproved" {
+            self.check_first_unasked(round, &before, &after, &first, &report);
+        }
         let first: Vec<bool> = first
             .iter()
             .zip(&report.pairs)
@@ -1525,7 +1639,8 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
          in conflict, where only the promises were checked, not the end state; {} of the P4 \
          checks left out what lies below two colliding names that were both new to a target \
          and reached it in another order), \
-         P9 bound {}; {:.1}s",
+         P9 bound {}; first runs that went ahead unasked and only added {}, that stopped to ask {}; \
+         {:.1}s",
         stats.runs,
         stats.interrupted,
         stats.stopped,
@@ -1537,6 +1652,8 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
         stats.p4_order,
         stats.p4_collisions,
         stats.p9_bounded,
+        stats.first_unasked,
+        stats.first_asked,
         started.elapsed().as_secs_f64()
     );
 }

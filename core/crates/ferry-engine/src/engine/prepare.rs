@@ -408,6 +408,7 @@ impl Engine {
             rule: sync.conflict_rule,
             first_run,
             needs_preview: sync.needs_preview,
+            review_first_run: sync.review_first_run,
             hub_entries: Arc::clone(&hub.entries),
             hub_abilities,
             hub_label,
@@ -872,6 +873,7 @@ struct PlanJob {
     rule: ferry_db::ConflictRule,
     first_run: bool,
     needs_preview: bool,
+    review_first_run: bool,
     hub_entries: Arc<Vec<Entry>>,
     hub_abilities: ferry_store::Abilities,
     hub_label: String,
@@ -898,6 +900,7 @@ impl PlanJob {
             rule: self.rule,
             first_run: self.first_run,
             needs_preview: self.needs_preview,
+            review_first_run: self.review_first_run,
             hub: SideInput {
                 entries: &self.hub_entries,
                 abilities: self.hub_abilities,

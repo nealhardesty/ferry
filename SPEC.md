@@ -124,7 +124,7 @@ What Ferry does with each FolderSync idea:
 
 ## 4. Decisions
 
-All eighteen choices are settled and nothing is open. Each has a number so that code and commits can cite it.
+All nineteen choices are settled and nothing is open. Each has a number so that code and commits can cite it.
 
 ### 4.1 Settled from the brief
 
@@ -153,6 +153,12 @@ All eighteen choices are settled and nothing is open. Each has a number so that 
 | **D-16** | App lock | Biometrics with the device passcode as fallback, or a separate Ferry PIN; the user chooses in settings | The PIN keeps out someone who knows the phone's passcode | One method only |
 | **D-17** | Managing web shares | In the app only | Nothing reachable from the network can change what is shared | A password-protected admin page in the browser as well |
 | **D-18** | Android developer verification | A free limited-distribution account | Covers up to 50 devices, which is enough for a personal app | The 25 USD full account with identity documents, if Ferry is later offered to the public |
+
+### 4.3 Settled since
+
+| | Decision | Choice | Why | Alternative not taken |
+|---|---|---|---|---|
+| **D-19** | The first run of a sync (2026-12-27, at the owner's request) | It applies without asking when it is plainly safe: it only copies files to a side that lacks them and records files that already match. It still stops and asks when it would raise a conflict, when it would merge two folders that have no file in common, when any other guard trips (§6.9), or when the sync is set to review its first run, a per-sync setting that is off by default (§6.10) | Setting up a sync had too many steps: "I really just want to do the sync, not wait for an approval. Only if it's a dangerous operation should we be waiting for that review." A first run never deletes (P8), so one with no conflict changes no file that exists | Every first run shows its plan and waits, as built until 0.4.0: safe by construction, and a question nobody needed for an empty target |
 
 Identifiers that follow from D-13: the share extension is `com.roadwaffle.ferry.share`, the widgets `com.roadwaffle.ferry.widgets`, the app group `group.com.roadwaffle.ferry`, the iCloud container `iCloud.com.roadwaffle.ferry`. Whether to list the app publicly on either store waits for phase 6.
 
@@ -433,12 +439,26 @@ A run stops before applying anything, and asks, when any of these is true:
 - It would delete or overwrite more than 25% of the files on a side, **and** more than 10 files. The percentage is a per-sync setting; the count is a limit.
 - A side that had files in the snapshot now lists as empty.
 - An identity marker is missing or wrong (§6.19).
-- It is the first run of the pair.
+- It is a first run that is risky, or that the sync is set to review (§6.10). A first run that only copies and matches does not stop.
+- The sync is flagged to show its plan: it was reset, or its mode, hub or targets changed after it had run (§6.18).
 - The plan would not fit in the free space a side reports (§6.17).
 
 A stopped run shows its plan. The user approves it once, or cancels. An unattended run that stops sends a notification and waits.
 
-What stopped a run is kept with the run, for each target: which guard, and its numbers (how many files would be removed, out of how many, against which percentage; how many bytes are needed and how many are free). Asking a sync what it is waiting for answers from that record and starts nothing, so the question can be shown again after the app restarts, and by a run nobody was watching.
+What stopped a run is kept with the run, for each target: which guard, and its numbers (how many files would be removed, out of how many, against which percentage; how many bytes are needed and how many are free; how many conflicts a first run would raise; how many files it would copy each way between two folders with nothing in common). Asking a sync what it is waiting for answers from that record and starts nothing, so the question can be shown again after the app restarts, and by a run nobody was watching.
+
+Each guard has a stable code, which a stopped run's detail carries (several with commas between) and for which the core has a sentence (`error_words`, ARCHITECTURE §5.1.1):
+
+| Code | The run stopped because | Numbers kept |
+|---|---|---|
+| `first_run_conflicts` | A first run would raise a conflict (§6.10) | Conflicts |
+| `unrelated_folders` | A first run would merge two folders with no file in common (§6.10) | Files to the hub, files to the target |
+| `first_run` | It is a first run and the sync is set to review it (§6.10) | |
+| `needs_preview` | The sync was reset or changed (§6.18) | |
+| `too_many_deletes` | It would delete or overwrite more than the percentage, and more than 10 files | Side, files removed, files held, percentage |
+| `empty_side` | A side that had files now lists as empty | Side |
+| `identity` | A marker is missing or wrong (§6.19) | Side |
+| `no_space` | The plan would not fit (§6.17) | Side, bytes needed, bytes free |
 
 The engine never treats an empty listing as "everything was deleted". The first listing of a newly picked folder on iOS can wrongly come back empty; this guard exists for that, for unmounted shares, and for wrong folders.
 
@@ -450,7 +470,14 @@ With no trustworthy snapshot, **nothing is ever deleted, in any mode**.
 - A path on both sides that differs is a conflict.
 - A path on one side is copied to the other, except that a mirror or add-only sync never copies from target to hub: in a mirror the extra file is raised as a conflict, in add-only it is left.
 
-The first run of a new sync always shows its plan (Preview) before applying.
+**A first run applies without asking when it is plainly safe** (D-19): when all it would do is copy files to a side that lacks them, make folders, and record files that already match. Nothing that exists is changed by such a run, so there is nothing to review. It stops and asks, as any guarded run does (§6.9), when:
+
+- **it would raise a conflict**, of any kind and under any conflict rule: a path that differs on the two sides, a file a mirror target holds that the hub does not, a file where the other side has a folder that is not empty. Different things under the same name are the mark of a wrong folder, and a rule that settles a conflict by replacing a file would replace one here (`first_run_conflicts`, with the number of conflicts);
+- **it would merge two folders that have no file in common**: no path is the same file on both sides, and the run would copy files in both directions. That is the other mark of a wrong folder, and it is tedious to undo. Only a two-way sync can do it: an add-only sync copies one way and changes nothing that is there, and a mirror already asks about the files it does not know. Folders of the same name are not files in common; what the filters leave out is not counted (`unrelated_folders`, with the files that would go each way);
+- **any other guard trips**: free space, a marker that is missing or wrong (§6.19), a sync that was reset or changed (§6.18);
+- **the sync is set to review its first run**: a per-sync setting, *Review the first run before it applies*, off by default. With it on, every first run of the sync shows its plan and waits, whatever it would do (`first_run`).
+
+It does not matter who started the run: one started by a schedule, a Shortcuts action or a wake in the background goes ahead or stops by the same rule. Preview is always there for a sync that has not run, for anyone who wants to look first.
 
 ### 6.11 Several targets
 
@@ -585,6 +612,14 @@ Where the sections above were silent, or two of them pulled apart, the engine wa
 **Vaults (§6.18, §10.4)**
 
 24. Whether a side would leave entries out of its listing is asked of the store itself when the run opens it, before anything on it is read, cleared or planned: a vault unlocked to skip unreadable entries says so, and so does a folder of one (§6.21). The pair then ends *waiting*, with the detail `locked.skipping_unreadable:hub` or `locked.skipping_unreadable:target`, as a pair whose vault is locked ends with `locked`: the code is that kind with a finer reason, because to a sync such a vault is locked, and whatever shows a locked vault's sync as waiting and starts it again when the vault is unlocked does the right thing here without knowing more. As the hub it holds every target; as one target it holds that pair and the others run (§6.11). It is not a guard: there is no plan to show and nothing to approve, because no plan made from such a listing can be trusted. Preview answers the same way and makes no plan for that pair.
+
+**First runs (§6.9, §6.10, D-19)**
+
+25. The exact test for a first run that asks, made on the finished plan of one pair: it raises `first_run_conflicts` when the plan holds one conflict or more (or, which no plan of a first run does, a file to trash, a file to replace or a rename); otherwise `unrelated_folders` when the plan records no file as the same on both sides and copies at least one file to the hub and at least one to the target. Two empty folders, one empty side, and a folder that holds nothing making way for a file (rule 10) raise neither. A first run that follows a marker found missing or wrong raises the identity guard as before, and one that follows Reset or a changed folder is flagged to show its plan as before (§6.18): neither is made easier by this.
+26. A sync is flagged to show its plan (§6.18) only once it has run. A change to the mode, the hub or the targets of a sync none of whose pairs has a trusted snapshot flags nothing: there is no earlier state the change could be measured against, the sync is still new, and its first run asks for the reasons of §6.10 alone. Reset always flags. A sync made by a build from before D-19 and never run to its end loses the flag it was made with when the database is brought up to schema 6.
+27. An approval of `first_run_conflicts` holds for a plan with no more conflicts than were shown; an approval of `unrelated_folders` holds for the run that follows it (rule 19).
+28. A first run that went ahead unasked and was cut off is still a first run when it starts again: the rows it wrote are not believed (rule 21), nothing is deleted, and the run that finishes it has nothing new to ask.
+29. No file of a first run is handed to the system to transfer (§15), whether or not the run would ask: the snapshot is not yet trusted and the markers are not yet written, and only a run does either.
 
 ### 6.21 A folder inside a location as a side
 
@@ -2303,6 +2338,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-26 | A type in the app named like one of the core's generated types shadows it everywhere in the app module, and the error appears somewhere else: an `enum RunOutcome` made for Shortcuts gave "`PreviewSyncRun` does not conform to `SyncRunProtocol`", whose `wait()` returns the core's `RunOutcome`. New app types take names the binding does not have | The first build with the Shortcuts actions |
 | 2026-12-26 | macOS `sed` has no `\b`: `sed -i '' 's/\bName\b/Other/g'` changes nothing and reports nothing. `perl -pi -e` does what was meant | A rename that silently did not happen |
 | 2026-12-26 | A pre-signed S3 `PUT` made by the core is accepted by a real S3 server when another program sends it: an upload task of `URLSession`, from a file, with exactly the headers given. The core then finds the file and records it as in step, and the next run copies nothing | `SystemTransferLiveTests` against the local S3 container, in a simulator, with a session of the default configuration (not the background one) |
+- **`ferry sync run` on a new sync goes ahead** when its first run only copies and matches, and stops at 21 when it would raise a conflict or merge two folders with no file in common (§6.10), naming the guard. `ferry sync add --review-first-run` makes a sync whose first run always stops to show its plan; `ferry sync set --review-first-run` and `--no-review-first-run` change it, and `ferry sync show` says which it is for a sync that has not run.
 | 2026-12-25 | In SwiftUI an accessibility identifier set on a container that is not itself an element (a `ZStack`, a `Group`, a row with interactions) **replaces** the identifiers of everything inside it; the outer one wins. `folder.slideshow` on the slideshow's `Group` renamed every control over the pictures, `lock.screen` on the lock screen's `ZStack` renamed the keypad's Unlock button, and a list row's `item.<name>` renames a button inside the row. An identifier goes on a leaf (the scroll view, the heading); a control inside an identified row is found by its label | Three interface tests that could not find controls a person could see; a dump of the test runner's tree |
 | 2026-12-25 | With `.tabViewStyle(.tabBarOnly)` the iPad's bar of places along the top is not a `tabBar` to XCUITest: `app.tabBars.count` is 0, and the three places are plain buttons. And a `Button` that exists only to carry a keyboard shortcut (`opacity(0)`, `accessibilityHidden(true)`) is still in the test runner's tree, so counting "buttons that say sidebar" counts it | The iPad sidebar test, first runs |
 | 2026-12-25 | `.tabViewStyle(.sidebarAdaptable)` over a `NavigationSplitView` gives an iPad two sidebars side by side, each with its own button: the tab view's and the split view's. Nobody saw it in the simulator pictures, which were all of iPhones; the owner saw it on the first iPad that ran 0.3.0 | The owner's iPad; `apple/build/logs/sidebar-before/` |
@@ -2349,6 +2385,8 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | UniFFI 0.33.0, as found: an exported `async fn` is polled on the caller's thread, with no Tokio context, so each hands its work to the core's runtime; `#[uniffi::export(with_foreign)]` is deprecated in favour of `#[uniffi::export(foreign)]`; foreign traits with async methods work through `#[async_trait]`; a record can hold a foreign trait object; methods can be exported on records and errors; dropping a returned object in Swift runs its Rust `Drop`, so a subscription that cancels on drop must be kept by the app. The generated Swift compiles in Swift 6 mode with complete concurrency checking | Writing `ferry-ffi` and `apple/FerryTests/BoundaryTests.swift`; one test failed until it kept its subscription |
 | 2026-12-22 | Generated Swift names share one namespace with everything the app imports. A core type called `Environment` collides with SwiftUI's and `Subscription` with Combine's; they are `DeviceEnvironment` and `EventSubscription`. `uniffi-bindgen-swift --xcframework` writes a module map for a framework named after the crate; Ferry passes `--module-name` and `--modulemap-filename module.modulemap` and puts the header in its own folder inside `Headers/`, so a second XCFramework could never clash | Compile errors in the app; a module that could not be imported |
 | 2026-12-22 | A SwiftUI `Label` as the value of a `LabeledContent` inside a `Form` row grows the row to about 175 points and moves the separator. An `HStack` of an image and a text does not | The self-test rows pushed the Run button off the screen and failed the interface test |
+| 2026-12-27 | A guard that always trips protects things nobody wrote down. Every first run stopped to ask, and three other rules leaned on that without saying so: no file of a first run was handed to the system to transfer (the hand-over skips any plan a guard holds), a new sync was made with the "show the plan" flag set besides, and eighteen tests in three crates used "make a sync, run it" as their way of getting a stopped run. Letting a safe first run through (D-19) meant finding each and stating it: §6.20 rules 26 and 29 | `only_new_files_of_a_plan_nobody_must_approve_are_handed_over` in `ferry-engine/tests/handoff.rs` failed the moment the planner stopped raising `first_run`; the flag was found by reading `create_sync` |
+| 2026-12-27 | A first run is not kept "first" by an outage. A store that stops answering part-way makes items fail; the pass still reaches its end, and the snapshot is trusted from then on (§6.20 rule 21), the failed items having no row. Only a run that is killed, or cancelled, leaves the pair a first run. A test of "a first run cut off part-way" has to kill it | `spec_6_10_a_first_run_nobody_approved_deletes_nothing_when_killed_anywhere`, whose first version used an outage and found the pair already settled |
 | 2026-12-22 | `xcodebuild` prints a failed Swift compile as one line of many kilobytes. The `ios-*` targets cut lines over 1,000 characters unless `VERBOSE=1` | The first compile error |
 | 2026-12-22 | `tokio::fs::File::write_all` returns before the bytes are in the file: Tokio copies them to a buffer and writes on another thread. A write that fails part-way and returns without `flush` loses the last chunk it accepted. The device backend flushes before reporting any failure | A test expected the bytes that had arrived to be on disk after a failed write and found one chunk fewer |
 | 2026-12-22 | On macOS 27 a temporary folder on APFS probes as: names matched without case and without Unicode form, modified times kept to the millisecond or finer, a half-written file visible to a reader, stable file numbers, usage from `statvfs`. This is what `DeviceStore::new` declares on Apple systems; an iPhone's own storage is expected to match but has not been probed | Running `probe()` on the build machine |

@@ -20,14 +20,162 @@ fn done(report: &ferry_engine::RunReport) -> bool {
 
 // ---- SPEC §6.10: the first run ----------------------------------------------
 
+/// A first run that only copies what a side lacks, and notes what is
+/// already the same, applies without asking: in every mode, started by
+/// hand or by a schedule.
 #[tokio::test]
-async fn spec_6_10_first_run_shows_its_plan_and_changes_nothing() {
+async fn spec_6_10_a_first_run_that_is_plainly_safe_applies_without_asking() {
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror, SyncMode::AddOnly] {
+        for trigger in [
+            ferry_db::RunTrigger::Manual,
+            ferry_db::RunTrigger::Scheduled,
+        ] {
+            let w = World::new(mode);
+            put(&w.hub, "a.txt", "alpha");
+            put(&w.hub, "docs/b.txt", "beta");
+            put(&w.hub, "same.txt", "same");
+            put(w.target(), "same.txt", "same");
+            let sync = w.db.sync(w.sync).unwrap();
+            assert!(!sync.needs_preview && !sync.review_first_run);
+            assert!(w.db.pair(w.pair()).unwrap().is_first_run());
+            let report = w
+                .engine
+                .run(w.sync, RunOptions::new(trigger))
+                .await
+                .unwrap();
+            assert!(done(&report), "{mode:?} {trigger:?}: {report:?}");
+            assert!(report.pairs[0].guards.is_empty());
+            assert_eq!(text(w.target(), "a.txt").as_deref(), Some("alpha"));
+            assert_eq!(text(w.target(), "docs/b.txt").as_deref(), Some("beta"));
+            assert_eq!(user_files(&w.hub).len(), 3);
+            assert_eq!(user_files(w.target()).len(), 3);
+            assert!(trash_files(&w.hub).is_empty() && trash_files(w.target()).is_empty());
+            // The first run is over: the snapshot is trusted, and a
+            // second run does nothing (P3).
+            assert!(!w.db.pair(w.pair()).unwrap().is_first_run());
+            let again = w.run().await;
+            assert!(done(&again));
+            assert_eq!(again.pairs[0].summary.changes, 0);
+        }
+    }
+    // A two-way sync whose hub is the empty side brings everything in.
+    let w = World::new(SyncMode::TwoWay);
+    put(w.target(), "a.txt", "alpha");
+    assert!(done(&w.run().await));
+    assert_eq!(text(&w.hub, "a.txt").as_deref(), Some("alpha"));
+    // Two empty folders: nothing to ask about, and the pair is settled.
+    let w = World::new(SyncMode::TwoWay);
+    assert!(done(&w.run().await));
+    assert!(!w.db.pair(w.pair()).unwrap().is_first_run());
+}
+
+/// With several targets, each pair's first run is judged by itself, and
+/// one that must ask holds the whole run before anything is applied
+/// (SPEC §6.20, 20).
+#[tokio::test]
+async fn spec_6_10_one_risky_target_holds_the_first_run_of_all() {
+    let w = Setup::new(SyncMode::TwoWay).targets(2).build();
+    put(&w.hub, "a.txt", "alpha");
+    put(&w.targets[1], "a.txt", "something else altogether");
+    let stopped = w.run().await;
+    assert_eq!(stopped.run.result, Some(RunResult::StoppedByGuard));
+    assert!(stopped.pairs[0].guards.is_empty());
+    assert_eq!(
+        stopped.pairs[1].guards,
+        [Guard::FirstRunConflicts { conflicts: 1 }]
+    );
+    assert_eq!(text(&w.targets[0], "a.txt"), None, "nothing was applied");
+    // Without the difference, both targets are filled without a question.
+    let w = Setup::new(SyncMode::TwoWay).targets(2).build();
+    put(&w.hub, "a.txt", "alpha");
+    put(&w.targets[1], "a.txt", "alpha");
+    assert!(done(&w.run().await));
+    assert_eq!(text(&w.targets[0], "a.txt").as_deref(), Some("alpha"));
+}
+
+#[tokio::test]
+async fn spec_6_10_a_first_run_that_would_raise_a_conflict_asks_and_changes_nothing() {
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror, SyncMode::AddOnly] {
+        for rule in [
+            ConflictRule::KeepBoth,
+            ConflictRule::HubWins,
+            ConflictRule::TargetWins,
+            ConflictRule::NewestWins,
+        ] {
+            let w = Setup::new(mode).rule(rule).build();
+            put(&w.hub, "a.txt", "alpha");
+            put(&w.hub, "both.txt", "hub version");
+            put(w.target(), "both.txt", "target version!");
+            let (hub, target) = (w.hub.files(), w.target().files());
+            // Nobody is there to ask: it waits all the same.
+            let report = w
+                .engine
+                .run(w.sync, RunOptions::new(ferry_db::RunTrigger::Scheduled))
+                .await
+                .unwrap();
+            assert_eq!(
+                report.run.result,
+                Some(RunResult::StoppedByGuard),
+                "{mode:?} {rule:?}"
+            );
+            assert_eq!(
+                report.pairs[0].guards,
+                [Guard::FirstRunConflicts { conflicts: 1 }],
+                "{mode:?} {rule:?}"
+            );
+            assert_eq!(report.run.detail.as_deref(), Some("first_run_conflicts"));
+            assert_eq!((w.hub.files(), w.target().files()), (hub, target));
+            assert!(w.db.pair(w.pair()).unwrap().is_first_run());
+            // What stopped it is kept with the run (SPEC §6.9).
+            let kept = w.engine.pair_outcomes(report.run.id).unwrap();
+            assert_eq!(kept[0].guards, report.pairs[0].guards);
+            // Approved, it goes ahead and loses nothing (P1, P8).
+            let approved = w
+                .engine
+                .approve(&report, RunOptions::manual())
+                .await
+                .unwrap();
+            assert!(
+                matches!(
+                    approved.run.result,
+                    Some(RunResult::Done | RunResult::DoneWithIssues)
+                ),
+                "{mode:?} {rule:?}: {approved:?}"
+            );
+            let everything: Vec<String> = [&w.hub, w.target()]
+                .into_iter()
+                .flat_map(|store| {
+                    user_files(store)
+                        .into_values()
+                        .chain(trash_files(store).into_values())
+                })
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .collect();
+            for content in ["alpha", "hub version", "target version!"] {
+                assert!(
+                    everything.iter().any(|c| c == content),
+                    "{mode:?} {rule:?}: {content} is gone"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn spec_6_10_a_first_run_between_two_unrelated_folders_asks_and_changes_nothing() {
     let w = World::new(SyncMode::TwoWay);
     put(&w.hub, "a.txt", "alpha");
     put(w.target(), "b.txt", "beta");
     let report = w.run().await;
     assert_eq!(report.run.result, Some(RunResult::StoppedByGuard));
-    assert!(report.pairs[0].guards.contains(&Guard::FirstRun));
+    assert_eq!(
+        report.pairs[0].guards,
+        [Guard::UnrelatedFolders {
+            to_hub: 1,
+            to_target: 1
+        }]
+    );
+    assert_eq!(report.run.detail.as_deref(), Some("unrelated_folders"));
     assert_eq!(user_files(&w.hub).len(), 1);
     assert_eq!(user_files(w.target()).len(), 1);
     // The plan is kept for the preview.
@@ -41,6 +189,203 @@ async fn spec_6_10_first_run_shows_its_plan_and_changes_nothing() {
         .items;
     assert_eq!(items.len(), 2);
     assert!(items.iter().all(|item| item.state == ItemState::Planned));
+    // Approved, the two are merged.
+    let approved = w
+        .engine
+        .approve(&report, RunOptions::manual())
+        .await
+        .unwrap();
+    assert!(done(&approved), "{approved:?}");
+    assert_eq!(text(w.target(), "a.txt").as_deref(), Some("alpha"));
+    assert_eq!(text(&w.hub, "b.txt").as_deref(), Some("beta"));
+
+    // An add-only sync puts the hub's files beside what the target holds
+    // and changes nothing that is there: it does not ask.
+    let w = World::new(SyncMode::AddOnly);
+    put(&w.hub, "a.txt", "alpha");
+    put(w.target(), "b.txt", "beta");
+    assert!(done(&w.run().await));
+    assert_eq!(text(w.target(), "a.txt").as_deref(), Some("alpha"));
+    assert_eq!(text(&w.hub, "b.txt"), None);
+}
+
+/// The per-sync setting "review the first run before it applies": every
+/// first run shows its plan and waits, as all did before D-19.
+#[tokio::test]
+async fn spec_6_10_a_sync_set_to_review_its_first_run_always_asks() {
+    let w = Setup::new(SyncMode::TwoWay).review_first_run().build();
+    put(&w.hub, "a.txt", "alpha");
+    let report = w
+        .engine
+        .run(w.sync, RunOptions::new(ferry_db::RunTrigger::Scheduled))
+        .await
+        .unwrap();
+    assert_eq!(report.run.result, Some(RunResult::StoppedByGuard));
+    assert_eq!(report.pairs[0].guards, [Guard::FirstRun]);
+    assert_eq!(report.run.detail.as_deref(), Some("first_run"));
+    assert_eq!(text(w.target(), "a.txt"), None);
+    let approved = w
+        .engine
+        .approve(&report, RunOptions::manual())
+        .await
+        .unwrap();
+    assert!(done(&approved));
+    assert_eq!(text(w.target(), "a.txt").as_deref(), Some("alpha"));
+    // It is about the first run: the next one goes ahead.
+    put(&w.hub, "b.txt", "beta");
+    assert!(done(&w.run().await));
+    assert_eq!(text(w.target(), "b.txt").as_deref(), Some("beta"));
+}
+
+/// A first run that went ahead unasked is still a first run (P8): killed
+/// at any store call, what it left in the snapshot is not believed, and
+/// nothing is deleted on its word. Nor does the run that finishes it
+/// find anything to ask about.
+#[tokio::test]
+async fn spec_6_10_a_first_run_nobody_approved_deletes_nothing_when_killed_anywhere() {
+    let build = || {
+        let w = World::new(SyncMode::TwoWay);
+        for i in 0..6 {
+            put(&w.hub, &format!("d/f{i}.txt"), &format!("file {i}"));
+        }
+        put(&w.hub, "same.txt", "same");
+        put(w.target(), "same.txt", "same");
+        put(w.target(), "theirs.txt", "the target's");
+        w
+    };
+    let calls = {
+        let w = build();
+        let before = w.gate.calls();
+        assert!(done(&w.run().await));
+        w.gate.calls() - before
+    };
+    assert!(calls > 12, "{calls}");
+    let mut still_first = 0;
+    for cut in 0..=calls {
+        for after in [false, true] {
+            let mut w = build();
+            w.gate.arm(cut, after);
+            {
+                let run = w.engine.run(w.sync, RunOptions::manual());
+                tokio::pin!(run);
+                tokio::select! {
+                    biased;
+                    _ = &mut run => {}
+                    () = w.gate.tripped() => {}
+                }
+            }
+            w.restart();
+            let what = format!("killed at call {cut}, after it: {after}");
+            // A file that had arrived is removed from the target. A run
+            // that trusted the rows written so far would take that for a
+            // deletion and remove it from the hub.
+            let first = w.db.pair(w.pair()).unwrap().is_first_run();
+            let arrived = user_files(w.target())
+                .into_keys()
+                .find(|path| path.starts_with("d/"));
+            if let (true, Some(path)) = (first, arrived) {
+                still_first += 1;
+                w.target().remove(&p(&path));
+            }
+            let mut quiet = false;
+            for _ in 0..4 {
+                let report = w.run().await;
+                assert!(done(&report), "{what}: {report:?}");
+                if report.pairs[0].summary.changes == 0 {
+                    quiet = true;
+                    break;
+                }
+            }
+            assert!(quiet, "{what}: the sync never settled");
+            assert_eq!(user_files(&w.hub).len(), 8, "{what}");
+            assert_eq!(user_files(&w.hub), user_files(w.target()), "{what}");
+            assert!(
+                trash_files(&w.hub).is_empty() && trash_files(w.target()).is_empty(),
+                "{what}"
+            );
+            assert!(w.open_conflicts().is_empty(), "{what}");
+        }
+    }
+    assert!(still_first > 5, "the kills never fell inside the first run");
+}
+
+/// SPEC §6.9: the first listing of a newly picked folder on iOS can come
+/// back empty though the folder is full. A first run made from such a
+/// listing goes ahead unasked, since all it plans is copies to a side
+/// that "lacks" the files. It must overwrite nothing: every copy checks
+/// that its destination is still absent (SPEC §6.6).
+#[tokio::test]
+async fn spec_6_10_a_first_run_from_a_wrongly_empty_listing_overwrites_nothing() {
+    for mode in [SyncMode::TwoWay, SyncMode::Mirror, SyncMode::AddOnly] {
+        let w = World::new(mode);
+        put(&w.hub, "a.txt", "the hub's own a");
+        put(&w.hub, "only-hub.txt", "hub only");
+        put(w.target(), "a.txt", "the target's a, another file");
+        put(w.target(), "only-target.txt", "target only");
+        let hub_before = user_files(&w.hub);
+        w.hub_blind.store(true, std::sync::atomic::Ordering::SeqCst);
+        let blind = w.run().await;
+        // What the hub held is exactly as it was, whatever the run made
+        // of it, and nothing of the target's is gone.
+        for (path, content) in &hub_before {
+            assert_eq!(
+                user_files(&w.hub).get(path),
+                Some(content),
+                "{mode:?}: {path} on the hub, after {blind:?}"
+            );
+        }
+        assert!(trash_files(&w.hub).is_empty(), "{mode:?}");
+        assert!(trash_files(w.target()).is_empty(), "{mode:?}");
+        assert_eq!(
+            text(w.target(), "a.txt").as_deref(),
+            Some("the target's a, another file"),
+            "{mode:?}"
+        );
+        assert_eq!(
+            text(w.target(), "only-target.txt").as_deref(),
+            Some("target only"),
+            "{mode:?}"
+        );
+        // Listed truthfully, the next run sees the two versions of a.txt
+        // for the conflict they are, and loses neither.
+        w.hub_blind
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let mut report = w.run().await;
+        if report.run.result == Some(RunResult::StoppedByGuard) {
+            report = w
+                .engine
+                .approve(&report, RunOptions::manual())
+                .await
+                .unwrap();
+        }
+        assert!(
+            matches!(
+                report.run.result,
+                Some(RunResult::Done | RunResult::DoneWithIssues)
+            ),
+            "{mode:?}: {report:?}"
+        );
+        let everything: Vec<String> = [&w.hub, w.target()]
+            .into_iter()
+            .flat_map(|store| {
+                user_files(store)
+                    .into_values()
+                    .chain(trash_files(store).into_values())
+            })
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .collect();
+        for content in [
+            "the hub's own a",
+            "hub only",
+            "the target's a, another file",
+            "target only",
+        ] {
+            assert!(
+                everything.iter().any(|c| c == content),
+                "{mode:?}: {content} is gone"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -1501,9 +1846,15 @@ async fn spec_6_18_reset_makes_the_next_run_a_first_run() {
     // Deleted on one side after the reset: with no snapshot it is simply
     // a file the other side has, and comes back.
     w.hub.remove(&p("f0.txt"));
+    // A reset is asked for by hand and its next run shows its plan, as
+    // it always did (SPEC §6.18): only a new sync's first run goes ahead
+    // unasked.
     let stopped = w.run().await;
     assert_eq!(stopped.run.result, Some(RunResult::StoppedByGuard));
-    assert!(stopped.pairs[0].guards.contains(&Guard::FirstRun));
+    assert_eq!(stopped.pairs[0].guards, [Guard::NeedsPreview]);
+    assert!(
+        stopped.pairs[0].summary.removes_on_hub + stopped.pairs[0].summary.removes_on_target == 0
+    );
     let report = w
         .engine
         .approve(&stopped, RunOptions::manual())
@@ -1795,11 +2146,15 @@ async fn spec_6_14_probe_and_conformance_leftovers_are_never_synced() {
 
 #[tokio::test]
 async fn spec_6_11_a_run_is_remembered_target_by_target() {
-    let w = Setup::new(SyncMode::TwoWay).targets(2).build();
+    let w = Setup::new(SyncMode::TwoWay)
+        .targets(2)
+        .review_first_run()
+        .build();
     for i in 0..40 {
         put(&w.hub, &format!("f{i:02}.txt"), &format!("file {i}"));
     }
-    // The first run stops at its guard, on both targets, and says which.
+    // The first run of a sync set to review it stops at its guard, on
+    // both targets, and says which.
     let first = w.run().await;
     assert_eq!(first.run.result, Some(RunResult::StoppedByGuard));
     let kept = w.engine.pair_outcomes(first.run.id).unwrap();

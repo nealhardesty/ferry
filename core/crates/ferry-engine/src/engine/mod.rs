@@ -171,6 +171,11 @@ impl Approval {
                         | (Guard::NeedsPreview, Guard::NeedsPreview) => true,
                         (Guard::Identity { side: a }, Guard::Identity { side: b })
                         | (Guard::EmptySide { side: a }, Guard::EmptySide { side: b }) => a == b,
+                        (Guard::UnrelatedFolders { .. }, Guard::UnrelatedFolders { .. }) => true,
+                        (
+                            Guard::FirstRunConflicts { conflicts: seen },
+                            Guard::FirstRunConflicts { conflicts: now },
+                        ) => now <= seen,
                         (
                             Guard::TooManyDeletes {
                                 side: a,

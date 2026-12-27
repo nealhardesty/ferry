@@ -340,8 +340,9 @@ fn a_conflict_s_two_versions_are_compared() {
             .sync
             .sync
             .id;
+        // The first run only copies, so nobody is asked (SPEC §6.10).
         let first = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
-        core.approve_run(first.run.id)?.wait().await?;
+        assert!(!first.needs_approval, "{first:?}");
         // Both sides change the file.
         std::fs::write(a.join("notes.txt"), b"shared\nline from the hub\n").unwrap();
         std::fs::write(

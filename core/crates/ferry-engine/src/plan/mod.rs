@@ -1928,7 +1928,26 @@ impl<'a> Planner<'a> {
         let s = self.plan.summary;
         let guards = &mut self.plan.guards;
         if self.input.first_run {
-            guards.push(Guard::FirstRun);
+            // SPEC §6.10: a first run deletes nothing (P8), so it asks
+            // only when it is more than copying what a side lacks and
+            // noting what already matches.
+            if self.input.review_first_run {
+                guards.push(Guard::FirstRun);
+            }
+            // Everything a first run does to a file that is already there
+            // (a conflict copy, a standing rule's overwrite) comes with a
+            // conflict. The other counts are zero on a first run; they
+            // are asked so that this stays true if the planner changes.
+            if s.conflicts > 0 || s.removes_on_hub + s.removes_on_target + s.renames > 0 {
+                guards.push(Guard::FirstRunConflicts {
+                    conflicts: s.conflicts,
+                });
+            } else if s.records == 0 && s.copy_to_hub > 0 && s.copy_to_target > 0 {
+                guards.push(Guard::UnrelatedFolders {
+                    to_hub: s.copy_to_hub,
+                    to_target: s.copy_to_target,
+                });
+            }
         }
         if self.input.needs_preview {
             guards.push(Guard::NeedsPreview);

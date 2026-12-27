@@ -789,7 +789,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 2),
             migrate::backup_path(&path, 3),
             migrate::backup_path(&path, 4),
-            migrate::backup_path(&path, 5)
+            migrate::backup_path(&path, 5),
+            migrate::backup_path(&path, 6)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -911,4 +912,86 @@ fn a_schema_2_file_opens_as_schema_3_and_can_hold_notices() {
     db.delete_sync(sync).unwrap();
     drop(db);
     assert!(columns(&migrate::backup_path(&path, 3), "notice").is_empty());
+}
+
+/// Migration 6 (SPEC §6.10): the new setting is off for every sync that
+/// was there, and a sync that an earlier build made and never ran loses
+/// the "show the plan" flag it was born with. A sync that has run, or was
+/// reset after running, keeps its flag.
+#[test]
+fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
+    let dir = TempDir::new("schema-5");
+    let path = dir.path().join("ferry.db");
+    {
+        let db = Db::open_migrating(&path, OpenOptions::default(), &MIGRATIONS[..5]).unwrap();
+        assert_eq!(db.open_report().schema_now, 5);
+        db.write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO location (id, kind, name, root_path, created_at, updated_at) VALUES \
+                   (1, 'device', 'Hub', '/hub', 1, 1), (2, 'device', 'Target', '/target', 1, 1), \
+                   (3, 'device', 'Other', '/other', 1, 1); \
+                 INSERT INTO sync (id, name, hub_location_id, mode, conflict_rule, needs_preview, created_at, updated_at) VALUES \
+                   (1, 'New', 1, 'two_way', 'keep_both', 1, 1, 1), \
+                   (2, 'Stopped once', 1, 'two_way', 'keep_both', 1, 1, 1), \
+                   (3, 'Mode changed', 1, 'mirror', 'keep_both', 1, 1, 1), \
+                   (4, 'Reset', 1, 'two_way', 'keep_both', 1, 1, 1), \
+                   (5, 'Settled', 1, 'two_way', 'keep_both', 0, 1, 1), \
+                   (6, 'Half new', 1, 'two_way', 'keep_both', 1, 1, 1); \
+                 INSERT INTO sync_pair (id, sync_id, target_location_id, snapshot_since, created_at) VALUES \
+                   (1, 1, 2, NULL, 1), (2, 2, 2, NULL, 1), (3, 3, 2, 50, 1), (4, 4, 2, NULL, 1), \
+                   (5, 5, 2, 50, 1), (6, 6, 2, 50, 1), (7, 6, 3, NULL, 1); \
+                 INSERT INTO run (id, sync_id, trigger, started_at, ended_at, result) VALUES \
+                   (1, 2, 'manual', 5, 6, 'stopped_by_guard'), (2, 2, 'manual', 7, 8, 'failed'), \
+                   (3, 3, 'manual', 5, 6, 'done'), (4, 4, 'manual', 5, 6, 'done_with_issues'), \
+                   (5, 5, 'manual', 5, 6, 'done');",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+    assert!(!columns(&path, "sync").contains("review_first_run"));
+
+    let db = Db::open(&path).unwrap();
+    let report = db.open_report().clone();
+    assert_eq!(
+        (report.schema_before, report.schema_now),
+        (5, SCHEMA_VERSION)
+    );
+    assert_eq!(report.backups, [migrate::backup_path(&path, 6)]);
+    assert!(db.integrity_check().unwrap().is_ok());
+    let flags: Vec<(String, bool, bool)> = db
+        .syncs()
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.name.clone(), s.needs_preview, s.review_first_run))
+        .collect();
+    let expect = |name: &str, needs_preview: bool| (name.to_owned(), needs_preview, false);
+    let mut sorted = flags.clone();
+    sorted.sort();
+    assert_eq!(
+        sorted,
+        [
+            // A pair with a snapshot: the flag is about the pair added.
+            expect("Half new", true),
+            // It ran, then its mode changed.
+            expect("Mode changed", true),
+            // Never ran: it asks only for what SPEC §6.10 says is risky.
+            expect("New", false),
+            // It ran, then was reset: it asks as it always did.
+            expect("Reset", true),
+            expect("Settled", false),
+            // Stopped by the old first-run guard and never approved.
+            expect("Stopped once", false),
+        ]
+    );
+    // The new column works on the old rows.
+    let mut spec = db.sync(crate::SyncId(1)).unwrap().spec;
+    spec.review_first_run = true;
+    assert!(
+        db.update_sync(crate::SyncId(1), &spec, 9)
+            .unwrap()
+            .review_first_run
+    );
+    drop(db);
+    assert!(!columns(&migrate::backup_path(&path, 6), "sync").contains("review_first_run"));
 }

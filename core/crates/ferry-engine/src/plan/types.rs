@@ -74,6 +74,9 @@ pub struct PairInput<'a> {
     /// Whether the sync is flagged to show its plan before applying
     /// (SPEC §6.18).
     pub needs_preview: bool,
+    /// Whether the sync asks before every first run, safe or not: its
+    /// "review the first run before it applies" setting (SPEC §6.10).
+    pub review_first_run: bool,
     /// The hub.
     pub hub: SideInput<'a>,
     /// The target.
@@ -451,8 +454,27 @@ impl PlanItem {
 #[serde(tag = "guard", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Guard {
-    /// It is the first run of the pair.
+    /// It is the first run of the pair, and the sync is set to review
+    /// every first run (SPEC §6.10). A first run of a sync that is not
+    /// stops only for what makes it risky: [`Guard::FirstRunConflicts`],
+    /// [`Guard::UnrelatedFolders`] and the guards any run has.
     FirstRun,
+    /// A first run would raise conflicts: the two folders hold different
+    /// things under the same name, which is the mark of a wrong folder
+    /// (SPEC §6.10).
+    FirstRunConflicts {
+        /// Conflicts the plan raises.
+        conflicts: u64,
+    },
+    /// A first run would copy files both ways between two folders that
+    /// have no file in common: two unrelated folders are about to be
+    /// merged into each other (SPEC §6.10).
+    UnrelatedFolders {
+        /// Files the plan copies to the hub.
+        to_hub: u64,
+        /// Files the plan copies to the target.
+        to_target: u64,
+    },
     /// The sync changed and is flagged to show its plan (SPEC §6.18).
     NeedsPreview,
     /// The plan would delete or overwrite more than the sync's percentage
@@ -498,6 +520,8 @@ impl Guard {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::FirstRun => "first_run",
+            Self::FirstRunConflicts { .. } => "first_run_conflicts",
+            Self::UnrelatedFolders { .. } => "unrelated_folders",
             Self::NeedsPreview => "needs_preview",
             Self::TooManyDeletes { .. } => "too_many_deletes",
             Self::EmptySide { .. } => "empty_side",

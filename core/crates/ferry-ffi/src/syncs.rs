@@ -205,6 +205,13 @@ pub struct SyncDraft {
     pub use_trash: bool,
     /// Whether the sync runs at all.
     pub enabled: bool,
+    /// Review the first run before it applies (SPEC §6.10). Off by
+    /// default: a first run then goes ahead unless it would raise a
+    /// conflict or merge two folders with no file in common. On, every
+    /// first run shows its plan and waits.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub review_first_run: bool,
 }
 
 /// A draft with the built-in defaults: keep both in a conflict, manual
@@ -248,6 +255,7 @@ fn draft_of(spec: &ferry_db::SyncSpec, targets: Vec<i64>) -> SyncDraft {
         trash_days: spec.trash_days,
         use_trash: spec.use_trash,
         enabled: spec.enabled,
+        review_first_run: spec.review_first_run,
     }
 }
 
@@ -298,6 +306,7 @@ fn spec_of(draft: SyncDraft) -> Result<ferry_db::SyncSpec, FerryError> {
     spec.trash_days = draft.trash_days;
     spec.use_trash = draft.use_trash;
     spec.enabled = draft.enabled;
+    spec.review_first_run = draft.review_first_run;
     Ok(spec)
 }
 
@@ -309,8 +318,10 @@ pub struct SyncRecord {
     /// What it is: the same fields it was made with. The targets listed
     /// are the ones it has now.
     pub settings: SyncDraft,
-    /// Its next run shows its plan and waits, because something about it
-    /// changed (SPEC §6.10).
+    /// Its next run shows its plan and waits, because it was reset, or
+    /// its mode, hub or targets changed after it had run (SPEC §6.18). A
+    /// new sync is not flagged: whether its first run asks is decided
+    /// from what that run would do (SPEC §6.10).
     pub needs_preview: bool,
     /// Its place in the list.
     pub position: i64,
@@ -334,7 +345,8 @@ pub struct SyncTarget {
     /// Whether runs include it.
     pub enabled: bool,
     /// It has never finished a run: its next one is a first run, which
-    /// deletes nothing and shows its plan (SPEC §6.10).
+    /// deletes nothing, and asks before applying only when it is risky
+    /// or the sync is set to review it (SPEC §6.10).
     pub first_run: bool,
     /// Its last run.
     pub last_run_id: Option<i64>,
@@ -715,7 +727,10 @@ impl Core {
     }
 
     /// Makes a sync. Its first run is a first run: it deletes nothing,
-    /// and it shows its plan and waits for approval (SPEC §6.10).
+    /// and it goes ahead without asking unless it would raise a conflict
+    /// or merge two folders with no file in common, or the draft says
+    /// `review_first_run` (SPEC §6.10). So `start_sync` straight after
+    /// this is the whole of setting a sync up.
     ///
     /// # Errors
     ///

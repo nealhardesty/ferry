@@ -56,6 +56,10 @@ const FILTER_FILE: Flag = Flag::value(
     "patterns to leave out, in .gitignore syntax",
 );
 const NAME: Flag = Flag::value("name", "NAME", "a new name");
+const REVIEW_FIRST_RUN: Flag = Flag::switch(
+    "review-first-run",
+    "show the plan of every first run and wait, even one that only copies",
+);
 
 const ADD: &[Flag] = &[
     Flag::value(
@@ -75,6 +79,7 @@ const ADD: &[Flag] = &[
     TRASH_DAYS,
     NO_TRASH,
     FILTER_FILE,
+    REVIEW_FIRST_RUN,
     Flag::switch("include-git", "sync .git folders too"),
 ];
 const SET: &[Flag] = &[
@@ -86,6 +91,11 @@ const SET: &[Flag] = &[
     TRASH_DAYS,
     NO_TRASH,
     FILTER_FILE,
+    REVIEW_FIRST_RUN,
+    Flag::switch(
+        "no-review-first-run",
+        "let a first run go ahead when it only copies and matches",
+    ),
     Flag::switch("enable", "let it run"),
     Flag::switch("disable", "never run it"),
     Flag::value(
@@ -150,9 +160,13 @@ pub(crate) const COMMAND: Command = Command {
             ferry sync plan Photos        what a run would do, and why; changes nothing\n  \
             ferry sync run Photos         run it\n  \
             ferry sync approve Photos     go ahead with a run that stopped to ask\n\n\
-            A first run deletes nothing, and stops to show its plan. So does a run that\n\
-            would remove more files than the sync's guard allows, or that finds a side\n\
-            empty or swapped for another folder. Nothing has changed when it stops.\n\n\
+            A first run deletes nothing. It goes ahead when all it does is copy what a\n\
+            side lacks and note what is already the same; it stops to show its plan when\n\
+            it finds files that differ on the two sides, or two folders with no file in\n\
+            common that it would merge, or when the sync was made with --review-first-run.\n\
+            A run also stops when it would remove more files than the sync's guard allows,\n\
+            or finds a side empty or swapped for another folder, or would not fit.\n\
+            Nothing has changed when it stops.\n\n\
             A target can be a vault: name the vault. It is unlocked for the run with its\n\
             kept password, or by asking.\n\n\
             'ferry sync run' exits 0 when done, 20 when done with issues (a conflict, a\n\
@@ -424,6 +438,9 @@ fn apply(draft: &mut SyncDraft, args: &Args) -> Result<(), Failure> {
     if args.has("no-trash") {
         draft.use_trash = false;
     }
+    if args.has("review-first-run") {
+        draft.review_first_run = true;
+    }
     if let Some(file) = args.value("filter-file") {
         let path = std::path::Path::new(file);
         draft.filter_text = std::fs::read_to_string(path)
@@ -562,6 +579,13 @@ fn describe(shown: &Shown) -> String {
         "guard     asks before removing more than {}% of the files\n",
         settings.guard_percent
     ));
+    if settings.review_first_run {
+        text.push_str("first run shows its plan and waits (--review-first-run)\n");
+    } else if shown.overview.targets.iter().any(|t| t.first_run) {
+        text.push_str(
+            "first run goes ahead unless files differ or the folders have nothing in common\n",
+        );
+    }
     text.push_str(&if settings.use_trash {
         format!("trash     kept {} days\n", settings.trash_days)
     } else {
@@ -628,7 +652,7 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     }
     app.out.result(&shown, |shown| {
         format!(
-            "{}\nIts first run deletes nothing and shows its plan: ferry sync run {}\n",
+            "{}\nIts first run deletes nothing: ferry sync run {}\n",
             describe(shown),
             shown.overview.sync.settings.name
         )
@@ -697,6 +721,18 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         name.clone_into(&mut draft.name);
     }
     apply(&mut draft, &args)?;
+    match (
+        args.has("review-first-run"),
+        args.has("no-review-first-run"),
+    ) {
+        (true, true) => {
+            return Err(Failure::usage(
+                "--review-first-run and --no-review-first-run: choose one",
+            ));
+        }
+        (false, true) => draft.review_first_run = false,
+        _ => {}
+    }
     match (args.has("enable"), args.has("disable")) {
         (true, true) => return Err(Failure::usage("--enable and --disable: choose one")),
         (true, false) => draft.enabled = true,

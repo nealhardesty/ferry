@@ -276,6 +276,48 @@ pub(crate) const CODES: &[Code] = &[
         Family::Whole,
         "It stopped to ask before changing anything. Review its plan.",
     ),
+    // Why a run stopped to ask (SPEC §6.9): the codes of `SyncGuard`,
+    // which a stopped run's detail and an unattended run's reason carry.
+    row(
+        "first_run_conflicts",
+        Family::Whole,
+        "Its first run found files that differ on the two sides. Review its plan.",
+    ),
+    row(
+        "unrelated_folders",
+        Family::Whole,
+        "Its two folders have no file in common, and its first run would merge them. Review its plan.",
+    ),
+    row(
+        "first_run",
+        Family::Whole,
+        "This sync reviews its first run. Review its plan.",
+    ),
+    row(
+        "needs_preview",
+        Family::Whole,
+        "The sync changed since it last ran. Review its plan.",
+    ),
+    row(
+        "too_many_deletes",
+        Family::Whole,
+        "It would remove or replace more files than this sync allows without asking.",
+    ),
+    row(
+        "empty_side",
+        Family::Whole,
+        "A folder that held files is now empty. It may not be the folder it was.",
+    ),
+    row(
+        "identity",
+        Family::Whole,
+        "A folder is not the one this sync last saw.",
+    ),
+    row(
+        "no_space",
+        Family::Whole,
+        "There is not enough free space for what it would copy.",
+    ),
     row(
         "foreground_only",
         Family::Whole,
@@ -340,6 +382,14 @@ pub fn error_words(code: String) -> Option<String> {
 
 pub(crate) fn words_for(code: &str) -> Option<&'static str> {
     if let Some(whole) = find(code).filter(|known| known.family == Family::Whole) {
+        return Some(whole.words);
+    }
+    // A run that several guards stopped names them all, with commas
+    // between (SPEC §6.9). The first one's words stand for the list; the
+    // guards themselves, each with its numbers, are in the run's record.
+    if let Some((first, _rest)) = code.split_once(',')
+        && let Some(whole) = find(first).filter(|known| known.family == Family::Whole)
+    {
         return Some(whole.words);
     }
     // What a waiting run or pair carries names the side after the code:
@@ -503,6 +553,50 @@ mod tests {
         // What nobody knows has no words, and says so, not something vague.
         assert_eq!(words_for("flux.capacitor"), None);
         assert_eq!(error_words(String::new()), None);
+    }
+
+    /// SPEC §6.9: every reason a run stops to ask has words, alone and at
+    /// the head of a list.
+    #[test]
+    fn every_guard_has_words() {
+        use ferry_db::Side;
+        use ferry_engine::plan::Guard;
+        let side = Side::Target;
+        let guards = [
+            Guard::FirstRun,
+            Guard::FirstRunConflicts { conflicts: 2 },
+            Guard::UnrelatedFolders {
+                to_hub: 1,
+                to_target: 2,
+            },
+            Guard::NeedsPreview,
+            Guard::TooManyDeletes {
+                side,
+                removes: 11,
+                files: 20,
+                percent: 25,
+            },
+            Guard::EmptySide { side },
+            Guard::Identity { side },
+            Guard::NoSpace {
+                side,
+                needed: 2,
+                available: 1,
+            },
+        ];
+        let mut seen = HashSet::new();
+        for guard in &guards {
+            let code = guard.code();
+            let known = find(code).unwrap_or_else(|| panic!("{code} has no words"));
+            assert_eq!(known.family, Family::Whole, "{code}");
+            assert!(seen.insert(known.words), "{code} says what another says");
+            assert_eq!(words_for(&format!("{code},no_space")), Some(known.words));
+        }
+        assert_eq!(
+            error_words("first_run_conflicts".into()).as_deref(),
+            Some(find("first_run_conflicts").unwrap().words)
+        );
+        assert_eq!(words_for("flux,first_run"), None);
     }
 
     #[test]
