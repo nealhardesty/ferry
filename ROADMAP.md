@@ -336,16 +336,13 @@ A desktop has no limit on background time and can watch folders for changes, so 
 
 ### 4.5 No marker file on a sync's folders: outline
 
-Decided by the owner on 2026-12-28 ("yes, absolutely, no file"), after finding `.ferry-id` on a NAS's shares.
+Decided by the owner on 2026-12-28: Ferry writes no file of its own at the top of a sync's folders, and the code keeps no trace of ever having done so.
 
-Today each side of a sync carries `.ferry-id` at its top (SPEC §6.19), and the folder's own stable ID is used only where the top cannot be written. Turn that round:
+1. **Where the store gives a folder a reliable stable ID** (SMB, Google Drive, a folder on the device, iCloud Drive), the database keeps that ID and compares it before each run.
+2. **Where it does not** (WebDAV, S3), a side has no identity mark; a missing top folder still stops the run, and the guard against mass deletion carries the rest.
+3. A marker left on a folder by an earlier build is an ordinary hidden file from then on: Ferry neither reads nor removes it.
 
-1. **Where the store gives a folder a reliable stable ID** (SMB, Google Drive, a folder on the device, iCloud Drive), the database keeps that ID and nothing is written to the folder.
-2. **Where it does not** (WebDAV, S3), the marker file stays, as the only way to know the folder again.
-3. **A marker already on a folder is never removed** (the owner, 2026-12-28: "do NOT remove an existing .ferry-id file"): not when its sync goes by ID, not when the sync is removed. Only the writing of new ones stops.
-4. The check before a run is unchanged in what it protects: a folder that is not the one remembered stops the run and asks (promise 3, SPEC §7).
-
-The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder, where the file would have carried on unasked. To settle when it is built: which stores' IDs are trustworthy enough (a store probe already measures this), and what an SMB server that reuses or does not keep IDs is given. This changes the engine's guard against data loss: it needs the scenario suite extended before it ships.
+The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder. This changes the engine's guard against data loss: the scenario suite is extended before it ships.
 
 ---
 
