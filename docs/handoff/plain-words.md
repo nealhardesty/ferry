@@ -25,6 +25,10 @@ findings from the top (`docs/handoff/ui-audit.md`). Branch `simpler-setup`. Noth
 - A15 (Don't Run): needs a core change that is not small. See "Asks".
 - Everything marked *left* in the table below.
 
+One thing the wording pass got wrong and a test caught: "Keep on This Device" on a server's
+folder had become "Sync to On My iPhone", the same words as the one-tap sync beside it. It now
+reads **Mirror to On My iPhone…** (it opens New Sync in Mirror mode).
+
 ## The glossary, and what was decided on the points the audit left open
 
 README.md, "Words Ferry uses", is the glossary. Decisions:
@@ -95,26 +99,30 @@ file written for people who build Ferry opts out between `<!-- words-check: off 
 | A4 | fixed `87fa4f6` | 26 codes have their own sentence in Swift; no row was added to the core's `codes.rs` |
 | A5 | part `ba5d8dc` | Edit is unavailable with "Read-only" or "Too large to edit". Save a Copy To… is not built |
 | A6 | fixed `2215ad3` | Unit test `renameFromElsewhere` |
-| A7 | fixed `31d02c0` + last commit | Turn On and Sync in the row menu, the sync's screen and the folder menu; Stop is disabled with "is starting" while it cannot stop |
+| A7 | fixed `31d02c0`, `07caddf` | Turn On and Sync in the row menu, the sync's screen and the folder menu; Stop is disabled with "is starting" while it cannot stop |
 | A8 | fixed `31d02c0` | The line is a button: unlocks, then does what the menu would have offered |
 | A9 | part | The refusal now reads "Those two folders overlap." Taken places can still be chosen |
 | A10–A14 | left | Not looked at |
 | A15 | left | Needs the core (see Asks). The glossary has Don't Run |
-| A16 | left | |
+| A16 | part `07caddf` | Emptying the trash is not offered while a folder of the sync is in a locked vault. A server that is not answering is not detected before the attempt |
 | A17 | fixed `1d57e6e` | Browse and Settings row menus, a waiting sync's screen, the unlock sheet; Google connections go to Google's page. Not on the Syncs list row |
-| A18 | part (last commit) | Now say why: a favorite that cannot be opened, Lock in a location's menu, Open on a conflict's version. The other eleven are left |
-| A19 | part (last commit) | Start Syncing and Lock All Vaults Now say why. Add on a new connection is no longer disabled for want of a test (C1). The rest are left |
-| A20–A27 | left | |
+| A18 | part `07caddf` | Now say why: a favorite that cannot be opened, Lock in a location's menu, Open on a conflict's version. The other eleven are left |
+| A19 | part `486c2bc` | Start Syncing and Lock All Vaults Now say why. Add on a new connection is no longer disabled for want of a test (C1). The rest are left |
+| A20 | fixed `07caddf` | Select is hidden on a search result. Rows inside an expanded folder were not checked |
+| A21 | fixed `07caddf` | Only not-found offers removal; anything else is the one alert, with Unlock or Try Again |
+| A22, A23 | left | |
+| A24 | part `07caddf` | A run that waited or failed has the sync's main button. Problems rows and the changes screen are as they were |
+| A25–A27 | left | |
 | A28 | already | ios-simpler |
 | A29 | left | |
-| B1 | fixed `31d02c0` | Menu on the row in the list and the sidebar; Remove is a swipe too. Remove is still also at the foot of the sync's screen |
-| B2 | fixed `1d57e6e` | Menu and swipe on Settings rows. Remove is still last on a connection's and a vault's own screen; Test and Edit are not in the row menu |
+| B1 | fixed `31d02c0` | Menu on the row in the list and the sidebar; Remove is a swipe too. Remove is also in the sync's toolbar menu (`07caddf`), and still at the foot of its screen |
+| B2 | fixed `1d57e6e` | Menu and swipe on Settings rows. Remove is in the toolbar of a connection's and a vault's screen too (`07caddf`). Test and Edit are not in the row menu |
 | B3–B19 | left | The Drive sign-out item of B19 too |
 | C1 | fixed `ba5d8dc` | Add tests, then adds; stays with the report when the test fails |
 | C2 | left | The SMB form still shows all its controls |
-| C3 | fixed (last commit) | Opens in the folder the selection is in; Recent Folders and Favorites head the list one level up. Unit test `DestinationStartTests` |
+| C3 | fixed `486c2bc` | Opens in the folder the selection is in; Recent Folders and Favorites head the list one level up. Unit test `DestinationStartTests` |
 | C4–C7 | left | |
-| C8 | part (last commit) | The older picker lists existing locations first. It is still a second picker (I3) |
+| C8 | part `9292bd0` | The older picker lists existing locations first. It is still a second picker (I3) |
 | C9 | left | |
 | C10 | part | The strip item: content ends above the strip (unproven on a device, see below). The rest left |
 | D1 | fixed `b35d494` | Unit test `trash`. The dialog itself has no interface test |
@@ -128,7 +136,7 @@ file written for people who build Ferry opts out between `<!-- words-check: off 
 | E8 | fixed `c18f9a4`, `8231626`, `95d603b` | Help pages checked against the Swift; eight claims left unverified are listed in the helper's report, copied under "Unproven" |
 | F1 | fixed `e9c0ba6` | Trash "put back" and "moved to Files" are notices. The notice is drawn by the Syncs host, so it shows over the main window, not over Settings |
 | F2, F3 | left | |
-| G1 | part (last commit) | Add Location… at the end of both lists, over New Sync. The new place is listed, not chosen for you |
+| G1 | part `486c2bc` | Add Location… at the end of both lists, over New Sync. The new place is listed, not chosen for you |
 | G2 | left | |
 | H1–H6 | left | ⌘R (Sync Now on the current folder) was already there (`FolderScreen.swift`, "Sync Now" key command); it now only runs syncs that are on, as before. Not tried on an iPad |
 | I1 | fixed `31d02c0` | Unlock and Sync in the list, the sidebar, the sync's screen and the folder menu |
