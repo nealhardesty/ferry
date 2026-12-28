@@ -172,7 +172,7 @@
     <string name="sync_problems">Problems</string>
     <string name="strip_syncing">Syncing %1$s</string>
     <string name="strip_many">Syncing %1$d folders</string>
-    <string name="strip_needs">%1$s is waiting for you. Nothing was changed.</string>
+    <string name="strip_needs">%1$s needs your approval. Nothing was changed.</string>
 
     <!-- New Sync -->
     <string name="new_title">New Sync</string>
@@ -194,7 +194,7 @@
 
     <!-- Review -->
     <string name="review_title">Review Changes</string>
-    <string name="review_stopped">Nothing was changed. The run stopped to ask:</string>
+    <string name="review_stopped">Nothing was changed. The run needs your approval:</string>
     <string name="review_approve">Approve and Sync</string>
     <string name="review_dont">Don’t Run</string>
     <string name="review_changes">What it would do</string>
@@ -218,7 +218,7 @@
     <string name="settings_connections">Servers and Accounts</string>
     <string name="settings_none">None yet</string>
     <string name="connection_remove_title">Remove “%1$s”?</string>
-    <string name="connection_remove_body">Ferry forgets the address and the password. No file anywhere is touched.</string>
+    <string name="connection_remove_body">Ferry forgets the address and the password. No file is deleted anywhere.</string>
 
     <!-- Status of a sync -->
     <string name="status_off">Off</string>

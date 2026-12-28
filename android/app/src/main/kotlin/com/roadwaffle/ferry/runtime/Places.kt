@@ -149,10 +149,16 @@ class Places(
                 ?: core.addLocation(deviceDraft(storage.name, path, create = false)).also { reload() }
         }
 
-    /** A folder called Ferry in the phone's storage holds the folders syncs bring down; one in it for this sync. */
+    /**
+     * A folder called Ferry in the phone's storage holds the folders syncs bring down; a new one in it for this
+     * sync. A name that is there is never used again: what an old folder still holds would be sent to the other one.
+     */
     suspend fun newVisibleFolder(name: String): LocationRecord {
         val phone = phone()
-        return core.addSyncFolder(phone.id, "$OWN_FOLDER/${FolderNames.safe(name)}", createFolder = true)
+        return adding.withLock {
+            val folder = FolderNames.free(name) { File(storage.root, "$OWN_FOLDER/$it").exists() }
+            core.addSyncFolder(phone.id, "$OWN_FOLDER/$folder", createFolder = true)
+        }
     }
 
     /** A folder only Ferry can see: the exception, chosen on purpose. */

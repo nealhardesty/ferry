@@ -35,6 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -293,8 +297,14 @@ private fun Field(
     singleLine = true,
 )
 
+/**
+ * Compose hides a password on the screen and hands it as it is to every
+ * accessibility service. What is reported here is bullets, one for each
+ * character, as Android's own password fields do: these semantics are the outer ones,
+ * so they win. Autofill is given its value separately and still works.
+ */
 @Composable
-private fun PasswordField(
+internal fun PasswordField(
     @StringRes label: Int,
     value: String,
     onChange: (String) -> Unit,
@@ -304,7 +314,12 @@ private fun PasswordField(
     LaunchedEffect(typed) { snapshotFlow { typed.text.toString() }.collect { change(it) } }
     OutlinedSecureTextField(
         state = typed,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).semantics {
+                val bullets = AnnotatedString("\u2022".repeat(typed.text.length))
+                inputText = bullets
+                editableText = bullets
+            },
         label = { Text(stringResource(label)) },
     )
 }

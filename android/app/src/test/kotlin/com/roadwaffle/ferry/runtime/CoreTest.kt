@@ -170,6 +170,24 @@ class CoreTest {
         }
 
     @Test
+    fun `a new folder is new, whatever an old one of that name still holds`() =
+        runBlocking {
+            File(storage.root, "Photos").mkdirs()
+            File(storage.root, "Photos/one.txt").writeText("one")
+            val old = File(storage.root, "Ferry/Photos").apply { mkdirs() }
+            File(old, "left.txt").writeText("left behind")
+            val phone = places.phone()
+
+            val id = newSync(SyncFolder.Existing(phone.id, "Photos"), SyncFolder.New(hidden = false))
+            syncs.run(id)
+            waitForStatus(id, SyncStatus.UpToDate)
+
+            assertEquals("one", File(storage.root, "Ferry/Photos 2/one.txt").readText())
+            assertEquals(listOf("left.txt"), old.list()?.toList())
+            assertFalse(File(storage.root, "Photos/left.txt").exists())
+        }
+
+    @Test
     fun `a hidden folder is Ferry's alone and is named after the sync`() =
         runBlocking {
             File(storage.root, "Notes").mkdirs()
