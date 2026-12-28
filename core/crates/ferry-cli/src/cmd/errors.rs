@@ -13,7 +13,7 @@ use crate::{Command, action, out};
 pub(crate) const COMMAND: Command = Command {
     name: "errors",
     summary: "list the error codes, or say what one means",
-    about: "A failed item of a sync run or a transfer carries a code, such as\n\
+    about: "A failed item of a sync run or a transfer has a code, such as\n\
             'store.unreachable.timeout'. The codes are stable: scripts and translations may\n\
             rely on them. With no argument every code is listed with plain words for it;\n\
             with a code, its words are printed. A code Ferry does not know is status 5.",

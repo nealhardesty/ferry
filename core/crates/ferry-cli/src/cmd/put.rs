@@ -24,7 +24,7 @@ pub(crate) const COMMAND: Command = Command {
             the way and nothing is written anywhere else. Nothing is replaced without --force:\n\
             a file that is already there fails the command with status 7, or in a folder sent\n\
             with --recursive is left alone and listed. Symbolic links are listed and not\n\
-            followed. Modified times are kept where the store can set one.",
+            followed. Modified times are kept where the location can set one.",
     actions: &[action!(
         "",
         "<file>... <location>[:<path>]",

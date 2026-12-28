@@ -15,7 +15,7 @@ pub(crate) const COMMAND: Command = Command {
     about: "A folder moves with everything in it. Nothing is overwritten: when the new name is\n\
             taken the command fails with status 7. When the destination is a folder that is\n\
             there, the entry is moved into it. To move between two locations, 'ferry cp' and\n\
-            then 'ferry rm': a move across stores is a copy and a delete, and ferry will not\n\
+            then 'ferry rm': a move across locations is a copy and a delete, and ferry will not\n\
             pretend otherwise.",
     actions: &[action!(
         "",

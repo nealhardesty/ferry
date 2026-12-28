@@ -109,7 +109,7 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
                 if backend.built {
                     name
                 } else {
-                    format!("{name} (not built)")
+                    format!("{name} (not available yet)")
                 }
             })
             .collect();

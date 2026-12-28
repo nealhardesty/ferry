@@ -146,7 +146,7 @@ fn help() -> String {
     out.push_str("\nFlags every command takes:\n");
     out.push_str(&flag_lines(GLOBAL));
     out.push_str(
-        "\nA place is written <location>:<path>, the location by its name or its number:\n  \
+        "\nA file or folder is written <location>:<path>, the location by its name or its number:\n  \
          ferry ls Papers:taxes/2026\n\n\
          A password is asked for on the terminal, or read from FERRY_VAULT_PASSWORD, or\n\
          from standard input with --password-stdin. It is never an argument: an argument\n\

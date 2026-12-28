@@ -41,7 +41,7 @@ pub(crate) const COMMAND: Command = Command {
     name: "save",
     summary: "save standard input as a file, without replacing someone else's change",
     about: "Reads standard input to its end and saves it as the file, however large: it goes\n\
-            into the store a piece at a time, and nothing is written to this machine's disk,\n\
+            into the location a piece at a time, and nothing is written to this machine's disk,\n\
             which is what a file inside a vault needs. The file there is the old one, whole,\n\
             until the new one is complete.\n\n\
             With none of --since, --size and --tag the file is written whether or not one is\n\

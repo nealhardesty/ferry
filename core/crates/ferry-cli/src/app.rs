@@ -46,7 +46,7 @@ pub(crate) struct App {
 /// for getting at what is left of a damaged one (SPEC §10.4, §24.6).
 pub(crate) const SKIP_UNREADABLE: crate::args::Flag = crate::args::Flag::switch(
     "skip-unreadable",
-    "in a vault: leave out entries that cannot be decrypted instead of failing",
+    "in a vault: skip damaged files instead of failing",
 );
 
 /// Where ferry keeps its data when it is not told: the platform's place

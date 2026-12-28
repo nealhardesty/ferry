@@ -30,8 +30,8 @@ pub(crate) const COMMAND: Command = Command {
     about: "The first file is the 'before' and the second the 'after': lines only in the first\n\
             are marked '-', lines only in the second '+'. The files may be in different\n\
             locations, and inside vaults: both are read into memory and nothing is written to\n\
-            this machine. With --conflict the hub's version is the first and the target's the\n\
-            second.\n\n\
+            this machine. With --conflict the first folder's version is the first and the\n\
+            other folder's the second.\n\n\
             Files over 1 MB and files that are not UTF-8 text are not compared, and the\n\
             command says which. Status 0 means the same; 24 means different, or not compared.",
     actions: &[action!(

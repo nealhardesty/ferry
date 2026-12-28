@@ -1251,7 +1251,10 @@ fn a_new_sync_runs_without_asking_unless_its_first_run_is_risky_or_reviewed() {
     assert_eq!(made["sync"]["settings"]["review_first_run"], false);
     assert_eq!(made["sync"]["needs_preview"], false);
     let shown = bench.run(&["sync", "show", "Pair"]).ok().out;
-    assert!(shown.contains("first run goes ahead unless"), "{shown}");
+    assert!(
+        shown.contains("first run     goes ahead unless a file is different"),
+        "{shown}"
+    );
     let plan = bench.run(&["sync", "plan", "Pair", "--json"]).ok().json();
     assert_eq!(plan["targets"][0]["guards"], serde_json::json!([]));
     let done = bench.run(&["sync", "run", "Pair", "--json"]).ok().json();
@@ -1308,7 +1311,7 @@ fn a_new_sync_runs_without_asking_unless_its_first_run_is_risky_or_reviewed() {
     assert_eq!(made["sync"]["settings"]["review_first_run"], true);
     let shown = bench.run(&["sync", "show", "Careful"]).ok().out;
     assert!(
-        shown.contains("first run shows its plan and waits"),
+        shown.contains("shows its changes and waits for approval"),
         "{shown}"
     );
     let stopped = bench.run(&["sync", "run", "Careful", "--json"]).fails(21);
@@ -1397,7 +1400,7 @@ fn a_two_way_sync_plans_stops_on_its_first_run_is_approved_and_converges() {
     assert_eq!(stopped["exit"], 21);
     assert!(!bench.path("b/two.txt").exists());
     let listed = bench.run(&["sync", "list"]).ok().out;
-    assert!(listed.contains("waiting for approval"), "{listed}");
+    assert!(listed.contains("needs approval"), "{listed}");
 
     // Approved, in another process, it does the plan.
     let done = bench

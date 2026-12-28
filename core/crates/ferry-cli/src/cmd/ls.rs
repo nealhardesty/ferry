@@ -24,10 +24,10 @@ pub(crate) const COMMAND: Command = Command {
     summary: "list a folder in any location",
     about: "Lists the root of a location, or a folder in it. Inside a vault the names are the\n\
             real ones: the vault is unlocked for this command.\n\n\
-            A folder of a vault with an entry that cannot be decrypted is not listed: the\n\
-            command fails, because a list with a name missing looks like a list of everything.\n\
-            --skip-unreadable lists it anyway, without those entries, to get at what is left\n\
-            of a damaged vault. 'cat' and 'get' take the same flag.",
+            A folder of a vault with a damaged file is not listed: the command fails,\n\
+            because a list with a name missing looks like a list of everything.\n\
+            --skip-unreadable lists it anyway, without the damaged files, to get at what is\n\
+            left of a damaged vault. 'cat' and 'get' take the same flag.",
     actions: &[action!(
         "",
         "<location>[:<path>]",

@@ -48,7 +48,7 @@ const ADD: &[Flag] = &[
     ),
     Flag::value("account", "ID", "drive: the signed-in account to use"),
     Flag::value("root-folder", "ID", "drive: keep to this folder's ID"),
-    Flag::switch("no-secret", "store no password with it"),
+    Flag::switch("no-secret", "keep no password with it"),
     Flag::switch("no-test", "do not try the connection before saving it"),
 ];
 
