@@ -70,6 +70,9 @@ private struct FolderBody: View {
     @State private var settledLock = false
     /// The slideshow has the whole screen: the bars and the path are away.
     @State private var immersed = false
+    @Environment(AppModel.self) private var app
+
+    private var hidesTabBar: Bool { (model.isSelecting && !paneChrome.inline) || immersed }
 
     private var ref: FolderRef { model.ref }
     private var actions: ItemActions {
@@ -98,7 +101,9 @@ private struct FolderBody: View {
             .toolbar(model.isSelecting ? .visible : .automatic, for: .bottomBar)
             // The places give way to the selection's actions: on an iPhone
             // the tab bar floats over the bottom bar and would cover them.
-            .toolbar((model.isSelecting && !paneChrome.inline) || immersed ? .hidden : .automatic, for: .tabBar)
+            .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
+            .onChange(of: hidesTabBar, initial: true) { _, hidden in app.tabBarHidden = hidden }
+            .onDisappear { if hidesTabBar { app.tabBarHidden = false } }
             .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
             .searchScopes($search.scope, activation: .onSearchPresentation) {
                 Text("This Folder").tag(FolderSearchModel.Scope.folder)

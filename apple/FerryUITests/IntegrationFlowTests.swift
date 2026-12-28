@@ -15,7 +15,7 @@ final class IntegrationFlowTests: FlowTestCase {
             "-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySyncSeed", "stray", "-FerrySyncs", "new",
         ])
         tap(app, "newsync.hub.place.UI Test From", "the seeded folder")
-        tap(app, "newsync.target.place.UI Test To", "the other seeded folder")
+        reach(app, "newsync.target.place.UI Test To", "the other seeded folder").tap()
         reach(app, "newsync.more", "More Options").tap()
         reach(app, "newsync.mode.mirror", "the mirror choice").tap()
         app.navigationBars.buttons.firstMatch.tap()
@@ -86,15 +86,25 @@ final class IntegrationFlowTests: FlowTestCase {
     /// with it as the first side, so that the other side and Start are
     /// all that is left.
     func testSyncThisFolderStartsASyncFromAnyFolderWithItsSideFilledIn() throws {
-        let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:"])
-        wait(app, "item.Notes", "a folder on the device").press(forDuration: 1.0)
+        // Over the real core and two seeded folders no sync carries: a
+        // folder inside a sync is offered Sync Now and nothing else.
+        let app = launch(["-FerryWelcome", "skip", "-FerrySyncSeed", "fresh"])
+        go(app, to: "Browse")
+        goToBrowseHome(app)
+        tap(app, "home.location.UI Test From", "the first folder, in Browse")
+        wait(app, "item.Letters", "a folder that no sync carries").press(forDuration: 1.0)
         // "Sync This Folder…", or "Sync to Another Place…" beneath a
-        // one-tap row: the same way into New Sync.
-        tap(app, "quicksync.choose", "the way into New Sync, in the folder's menu")
+        // one-tap row: the same way into New Sync. By its words: a long
+        // menu's rows are not all found by identifier.
+        let choose = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Sync This Folder' OR label BEGINSWITH 'Sync to Another Place'")
+        ).firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: FlowTestCase.patience), "the menu has no way into New Sync")
+        choose.tap()
         wait(app, "newsync", "New Sync")
         let hub = wait(app, "newsync.hub.chosen", "what to sync")
-        waitFor(hub, "label CONTAINS 'Notes'", "the folder is not filled in: \(hub.label)")
-        let summary = reach(app, "newsync.target.place.Archive", "a place for the other side")
+        waitFor(hub, "label CONTAINS 'Letters'", "the folder is not filled in: \(hub.label)")
+        let summary = reach(app, "newsync.target.place.UI Test To", "a place for the other side")
         summary.tap()
         attach(app, "sync-this-folder")
         let start = wait(app, "newsync.start", "Start Syncing")

@@ -53,7 +53,7 @@ final class AccessibilityAuditTests: FlowTestCase {
         // After 0.4.0: the Google Drive wizard, One-Tap Sync's setting, and
         // the status strip's sheet. The strip itself is on every screen
         // above: one of the sample syncs is always running.
-        Screen(name: "drive-wizard", arguments: ["-FerrySheet", "drive-setup"], landmark: "drive.why"),
+        Screen(name: "drive-wizard", arguments: ["-FerrySheet", "drive-setup"], landmark: "drive.wizard"),
         Screen(name: "one-tap-sync", arguments: ["-FerrySettings", "quicksync"], landmark: "settings.quicksync.last"),
     ]
 

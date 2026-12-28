@@ -45,7 +45,7 @@ final class SyncsFlowTests: FlowTestCase {
         // One: what to sync.
         tap(app, "newsync.hub.place.UI Test From", "the seeded folder, under Sync this")
         // Two: with what.
-        tap(app, "newsync.target.place.UI Test To", "the other seeded folder, under With this")
+        reach(app, "newsync.target.place.UI Test To", "the other seeded folder, under With this").tap()
         // What will happen is said, with every answer already given.
         let summary = wait(app, "newsync.summary", "what will happen")
         waitFor(summary, "label CONTAINS 'Two-way'", "two-way is not the answer already given: \(summary.label)")
@@ -194,7 +194,7 @@ final class SyncsFlowTests: FlowTestCase {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub.place.\(Self.deviceFolder)", "the device's location")
         // The same place again goes inside it: all of it is taken.
-        tap(app, "newsync.target.place.\(Self.deviceFolder)", "the device's location, again")
+        reach(app, "newsync.target.place.\(Self.deviceFolder)", "the device's location, again").tap()
         tap(app, "syncpicker.folder.Notes", "a folder inside it")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         reach(app, "newsync.overlap", "the overlap refusal")
@@ -215,7 +215,7 @@ final class SyncsFlowTests: FlowTestCase {
         // The folder is no place of its own: it is not offered as one.
         reach(app, "newsync.target.place.Archive", "another place")
         XCTAssertFalse(element(app, "newsync.target.place.\(Self.deviceFolder)/Notes").exists)
-        tap(app, "newsync.target.place.Archive", "another place")
+        reach(app, "newsync.target.place.Archive", "another place").tap()
         XCTAssertFalse(element(app, "newsync.overlap").exists)
         // The sync is named after both folders.
         let summary = reach(app, "newsync.summary", "what will happen")

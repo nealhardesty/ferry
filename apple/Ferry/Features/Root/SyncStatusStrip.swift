@@ -310,6 +310,9 @@ struct FolderSyncMark: View {
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: state.words))
+            // Words to read, not something to tap: without the trait the
+            // accessibility audit measures it as a control too small to hit.
+            .accessibilityAddTraits(.isStaticText)
             .accessibilityIdentifier(compact ? "folder.syncmark.row" : "folder.syncmark")
         }
     }

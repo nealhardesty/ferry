@@ -109,7 +109,7 @@ private struct RootTabs: View {
         // The status strip (SPEC §16.1): docked above the tab bar by the
         // system, which moves it with the bar and keeps it off the
         // keyboard. There only while there is something to say.
-        .tabViewBottomAccessory(isEnabled: SyncStatusStrip.isShown(syncs)) {
+        .tabViewBottomAccessory(isEnabled: SyncStatusStrip.isShown(syncs) && !model.tabBarHidden) {
             SyncStatusStrip(style: .accessory)
         }
     }
