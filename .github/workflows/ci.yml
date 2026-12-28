@@ -121,12 +121,15 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ios-test-plan
+          # Running a failed job again uploads under the same name.
+          overwrite: true
           path: apple/build/shards/plan.json
           if-no-files-found: error
           retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: ios-test-products
+          overwrite: true
           path: apple/build/shards/products.tar.gz
           if-no-files-found: error
           compression-level: 0
@@ -168,12 +171,14 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-test-report-${{ matrix.shard }}
+          overwrite: true
           path: apple/build/shards/report-${{ matrix.shard }}.json
           if-no-files-found: error
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: ios-test-results-${{ matrix.shard }}
+          overwrite: true
           path: |
             apple/build/shards/shard-${{ matrix.shard }}.xcresult
             apple/build/shards/shard-${{ matrix.shard }}.log
@@ -201,6 +206,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: ios-test-summary
+          overwrite: true
           path: |
             apple/build/shards/summary.txt
             apple/build/shards/durations.tsv
