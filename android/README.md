@@ -1,8 +1,19 @@
 # android/
 
-The Android phone and tablet app, in Jetpack Compose with Material 3. **It arrives in phase 4** (ROADMAP §2), one phase behind the iOS app, with designs already settled. Until then this folder holds only this note.
+The Android phone and tablet app, in Jetpack Compose with Material 3. **It is phase 4** (ROADMAP §2) and under way: `docs/handoff/android.md` says what exists.
 
-## What will be here
+## Start
+
+```
+make android-setup      # once: JDK, SDK, NDK, Rust targets, an emulator. Safe to repeat
+make android-emulator   # or connect a phone
+make android-run
+```
+
+`make android-test` runs the unit tests on this machine against the real core;
+`make android-connected-test` runs those that need a device. Nothing has to be set in a shell profile.
+
+## What is here
 
 | Path | Holds |
 |---|---|
@@ -25,3 +36,32 @@ The Android phone and tablet app, in Jetpack Compose with Material 3. **It arriv
 Permissions and when each is asked are SPEC §20.2. Where Android differs from iOS is SPEC §20.5. Tool versions (Android Gradle Plugin, NDK, JDK, JNA, `cargo-ndk`) are pinned in `scripts/toolchain.env`; `make doctor` says what this machine has.
 
 **Never committed:** `local.properties`, `keystore.properties`, any `.jks` or `.keystore` file. `make secrets-check` refuses them.
+
+## The release key
+
+**The owner makes this key, once, and nobody else.** Android accepts an update only when it is signed
+with the same key. If the key is lost, everyone has to uninstall Ferry, and with it lose their syncs
+and settings. No script here makes one.
+
+1. In a folder outside this repository, with the JDK that `make doctor` names:
+
+   ```
+   keytool -genkeypair -v -keystore ferry-release.p12 -storetype PKCS12 \
+     -alias ferry -keyalg RSA -keysize 4096 -validity 10950 \
+     -dname "CN=Ferry"
+   ```
+
+   It asks for a password. Use a long random one from a password manager. A PKCS12 file has one
+   password, used for both the store and the key.
+2. Keep the file and its password in two places that do not fail together: the password manager, and
+   a drive that is not in this building. Open both copies once to see that they work:
+   `keytool -list -v -keystore ferry-release.p12`.
+3. Write down the SHA-256 fingerprint that command prints. It goes in the main README.
+4. To release from this machine, for one command only:
+
+   ```
+   ANDROID_KEYSTORE_FILE=/path/ferry-release.p12 ANDROID_KEY_ALIAS=ferry \
+   ANDROID_KEYSTORE_PASSWORD=… ANDROID_KEY_PASSWORD=… make android-release android-verify
+   ```
+5. For CI, set four repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -i ferry-release.p12`),
+   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` (the same password).
