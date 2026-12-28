@@ -234,8 +234,13 @@ class FlowTestCase: XCTestCase {
             let screen = placed(window) ?? CGRect(x: 0, y: 0, width: 400, height: 800)
             let keys = placed(app.keyboards.firstMatch)
             let low = screen.minY + screen.height * 0.14
-            let high = min(screen.minY + screen.height * 0.86, (keys?.minY ?? screen.maxY) - 8)
             let frame = placed(found)
+            // New Sync keeps Start Syncing in a bar over the end of its
+            // list. A row behind it says it can be tapped, and the bar
+            // takes the tap (found 2026-12-28 on an iPad's short sheet).
+            var bar = screen.maxY
+            if let start = placed(app.buttons["newsync.start"].firstMatch), start != frame { bar = start.minY - 50 }
+            let high = min(screen.minY + screen.height * 0.86, (keys?.minY ?? screen.maxY) - 8, bar)
             if let frame {
                 let comfortable = frame.midY >= low && frame.midY <= high
                 // As far as it goes, or no part of what scrolls: on the
@@ -474,9 +479,14 @@ class FlowTestCase: XCTestCase {
     /// Closes a context menu without choosing from it, and waits until it
     /// has gone: a tap made while it is leaving is lost.
     func dismissMenu(_ app: XCUIApplication, showing item: XCUIElement) {
-        // Outside the menu and the row it belongs to: the dimmed edge of the screen.
-        for spot in [CGVector(dx: 0.94, dy: 0.62), CGVector(dx: 0.94, dy: 0.2), CGVector(dx: 0.5, dy: 0.97)]
-        where item.exists {
+        // Outside the menu and the row it belongs to: the dimmed edge of the
+        // screen. On an iPad a folder's rows are on the right and the menu
+        // reaches that edge, so there it is the sidebar's.
+        let spots =
+            Self.deviceFolder == "On My iPad"
+            ? [CGVector(dx: 0.01, dy: 0.75), CGVector(dx: 0.01, dy: 0.3)]
+            : [CGVector(dx: 0.94, dy: 0.62), CGVector(dx: 0.94, dy: 0.2), CGVector(dx: 0.5, dy: 0.97)]
+        for spot in spots where item.exists {
             app.coordinate(withNormalizedOffset: spot).tap()
             _ = item.waitForNonExistence(timeout: 5)
         }
@@ -526,13 +536,46 @@ class FlowTestCase: XCTestCase {
     }
 
     /// One of the three places: a tab on iPhone, a sidebar row on iPad.
+    /// The first side of New Sync is this folder. Its row is a symbol and
+    /// words under one identifier, and on an iPad the symbol comes first.
+    func chosen(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'newsync.hub.chosen' AND label CONTAINS %@", name)
+        ).firstMatch
+        XCTAssertTrue(
+            row.waitForExistence(timeout: FlowTestCase.patience), "\(name) is not filled in", file: file, line: line)
+    }
+
+    /// The Back button a person could tap now. Not "the first button of a
+    /// navigation bar": on an iPad that is Hide Sidebar, behind a sheet as
+    /// well, and tapping it goes nowhere (SPEC §27).
+    func backButton(_ app: XCUIApplication) -> XCUIElement? {
+        for query in [
+            app.navigationBars.buttons.matching(identifier: "BackButton"),
+            app.buttons.matching(identifier: "pane.back"),
+        ] {
+            // The last is in front: a sheet comes after what it covers.
+            if let back = query.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable }) { return back }
+        }
+        return nil
+    }
+
+    func goBack(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(FlowTestCase.patience)
+        repeat {
+            if let back = backButton(app) { return back.tap() }
+            _ = XCTWaiter.wait(for: [XCTestExpectation(description: "a moment")], timeout: 0.5)
+        } while clock.now < end
+        XCTFail("no Back button to tap", file: file, line: line)
+    }
+
     /// The list of syncs, from wherever the Syncs tab was left.
     func goToSyncsHome(_ app: XCUIApplication) {
         go(app, to: "Syncs")
         let home = element(app, "syncs.new")
         for _ in 0..<6 where !home.exists {
-            let back = app.navigationBars.buttons.firstMatch
-            guard back.exists, back.isHittable else { break }
+            guard let back = backButton(app) else { break }
             back.tap()
             _ = home.waitForExistence(timeout: 3)
         }
@@ -636,8 +679,7 @@ class FlowTestCase: XCTestCase {
         go(app, to: "Browse")
         let home = element(app, "browse.home")
         for _ in 0..<6 where !home.exists {
-            let back = app.navigationBars.buttons.firstMatch
-            guard back.exists, back.isHittable else { break }
+            guard let back = backButton(app) else { break }
             back.tap()
             _ = home.waitForExistence(timeout: 3)
         }

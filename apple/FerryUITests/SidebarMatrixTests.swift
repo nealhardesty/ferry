@@ -80,9 +80,10 @@ final class SidebarMatrixTests: FlowTestCase {
         }
         _ = row(app, "home.favourites.none", "how to add a favorite")
         attach(app, "sidebar-no-favorites")
-        tap(app, "folder.menu", "the folder's menu")
-        tap(app, "folder.menu.favourite", "Add to Favorites")
-        _ = row(app, "home.favourite.Photos", "the new favorite")
+        // As the hint says.
+        pressForMenu(app, wait(app, "item.Fog.png", "a file in the folder beside it"))
+        button(app, "Add to Favorites").tap()
+        _ = row(app, "home.favourite.Fog.png", "the new favorite")
         waitGone(element(app, "home.favourites.none"), "the hint, with a favorite there")
         attach(app, "sidebar-favorite-added")
     }

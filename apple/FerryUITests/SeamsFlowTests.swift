@@ -115,7 +115,7 @@ final class SeamsFlowTests: FlowTestCase {
         let text = reach(app, "about.acknowledgements.licence", "the licence's text")
         waitFor(text, "label CONTAINS 'Permission is hereby granted'", "tokio's notice is not the MIT licence")
         attach(app, "acknowledgements-tokio")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
 
         // The search is still there, holding what was typed.
         let again = app.searchFields.firstMatch
@@ -143,7 +143,7 @@ final class SeamsFlowTests: FlowTestCase {
         }
         wait(app, "diagnostics.report.share", "Share")
         attach(app, "diagnostic-report")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         reach(app, "diagnostics.export-config", "Export the Configuration")
         XCTAssertFalse(element(app, "diagnostics.export-log").exists, "a log that cannot be exported is offered")
         XCTAssertFalse(element(app, "diagnostics.log-detail").exists)

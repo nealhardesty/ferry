@@ -365,7 +365,8 @@ final class LocalFlowTests: FlowTestCase {
         wait(app, "share-inbox", "the question about what was shared")
         attach(app, "share-inbox")
         tap(app, "share-inbox.choose", "Choose Where")
-        tap(app, "destination.location.\(Self.deviceFolder)", "the device's location, in the picker")
+        // Below the fold on an iPad, where the picker is a short sheet.
+        reach(app, "destination.location.\(Self.deviceFolder)", "the device's location, in the picker").tap()
         tap(app, "destination.choose", "Save Here")
         waitGone(element(app, "share-inbox"), "the question, once answered")
         wait(app, "item.Shared note.txt", "the shared note, in the folder it was sent to")

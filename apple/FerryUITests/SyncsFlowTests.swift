@@ -137,7 +137,7 @@ final class SyncsFlowTests: FlowTestCase {
         tap(app, "item.Letters", "the folder one tap made there")
         wait(app, "item.Letter 3.txt", "a file the sync copied")
         // And that folder is now offered Sync Now, with how it stands.
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         wait(app, "item.Letters", "the synced folder").press(forDuration: 1.0)
         let now = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync Now'")).firstMatch
         XCTAssertTrue(now.waitForExistence(timeout: FlowTestCase.patience), "the folder is not offered Sync Now")
@@ -170,7 +170,7 @@ final class SyncsFlowTests: FlowTestCase {
         scrollAndTap(app, "plan.approve", "Approve")
         wait(app, "plan.result", "the run's result", timeout: 120)
         // Back in the list, the sync no longer asks.
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         wait(app, "syncs.run.Documents", "Run, now that nothing waits for approval")
     }
 
@@ -210,8 +210,7 @@ final class SyncsFlowTests: FlowTestCase {
         tap(app, "syncpicker.folder.Notes", "a folder inside it")
         tap(app, "syncpicker.choose", "the button that chooses this folder")
         // The side is the place and the path to the folder.
-        let hub = wait(app, "newsync.hub.chosen", "what to sync, chosen")
-        waitFor(hub, "label CONTAINS '\(Self.deviceFolder) › Notes'", "the side is not named by its place and folder")
+        chosen(app, "\(Self.deviceFolder) › Notes")
         // The folder is no place of its own: it is not offered as one.
         reach(app, "newsync.target.place.Archive", "another place")
         XCTAssertFalse(element(app, "newsync.target.place.\(Self.deviceFolder)/Notes").exists)
@@ -250,7 +249,7 @@ final class SyncsFlowTests: FlowTestCase {
         XCTAssertEqual(review.value as? String, "0", "a new sync reviews its first run without being asked to")
         set(review, on: true, "the first-run switch did not go on")
         attach(app, "new-sync-options")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         tap(app, "newsync.start", "Start Syncing")
         // It stops, and the plan says why: the sync's own setting.
         wait(app, "plan.guard.first_run", "why it is asking", timeout: 60)
@@ -310,8 +309,7 @@ final class SyncsFlowTests: FlowTestCase {
         XCTAssertTrue(element(app, "home.location.UI Test From").exists, "the other location went too")
         go(app, to: "Syncs")
         // Syncs was left on the sync's own screen: back to the list.
-        let back = app.navigationBars.buttons.firstMatch
-        if !element(app, "syncs.new").waitForExistence(timeout: 5), back.exists { back.tap() }
+        if !element(app, "syncs.new").waitForExistence(timeout: 5) { backButton(app)?.tap() }
         // Other tests' syncs may be in this simulator: this one's is gone.
         _ = element(app, "syncs.new").waitForExistence(timeout: FlowTestCase.patience)
         XCTAssertFalse(

@@ -88,7 +88,14 @@ final class VaultFlowTests: FlowTestCase {
         // Locked, it shows nothing; tapping it leads to the unlock sheet,
         // and the sheet leads back in.
         row.tap()
-        wait(app, "vault.unlock.password", "the unlock sheet, by itself")
+        // On an iPad the vault is still what the right side shows, and
+        // tapping its row again asks nothing: Unlock is there instead.
+        if UIDevice.current.userInterfaceIdiom == .pad,
+            !element(app, "vault.unlock.password").waitForExistence(timeout: 5)
+        {
+            tap(app, "folder.unlock", "Unlock, in the locked vault")
+        }
+        wait(app, "vault.unlock.password", "the unlock sheet")
         XCTAssertFalse(element(app, "item.Diary.txt").exists, "a locked vault shows a file")
         type(app, "vault.unlock.password", "not-the-password", "the password field")
         tap(app, "vault.unlock.confirm", "Unlock")

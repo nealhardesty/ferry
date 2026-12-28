@@ -62,7 +62,7 @@ final class StoresFlowTests: FlowTestCase {
             attach(app, "\(location)-new-folder")
             newTextFile(app, named: "Note", saying: "In a bucket.")
             wait(app, "item.Note.txt", "the file in the new folder")
-            app.navigationBars.buttons.firstMatch.tap()
+            goBack(app)
         }
         let row = reach(app, "item.\(name)", "the new folder, listed by the server")
         attach(app, "\(location)-browsed")
