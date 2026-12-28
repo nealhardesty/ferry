@@ -497,7 +497,7 @@ fn a_run_the_system_expires_is_waiting_loses_nothing_and_the_next_wake_finishes_
             "the run was cut off, {there} of {files} arrived"
         );
         assert!(
-            !names(&b).iter().any(|name| name.contains(".ferry-tmp-")),
+            !names(&b).iter().any(|name| name.contains(".~tmp-")),
             "no temporary file is left"
         );
         // Still owed, at once, and not held to be anybody's fault.
@@ -538,10 +538,10 @@ fn names(root: &Path) -> Vec<String> {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if entry.path().is_dir() {
-                if name != ".ferry-trash" {
+                if name != ".sync-trash" {
                     stack.push(entry.path());
                 }
-            } else if name != ".ferry-id" {
+            } else {
                 out.push(name);
             }
         }

@@ -1297,14 +1297,13 @@ pub(crate) mod tests {
                 ],
             )
             .unwrap();
-        db.begin_item(ids[0], Some(".copied.ferry-tmp-1"), 101)
-            .unwrap();
+        db.begin_item(ids[0], Some(".copied.~tmp-1"), 101).unwrap();
         let outcome = ItemOutcome::put(entry("copied", 7))
             .with_bytes(7)
             .with_trash(NewTrashEntry::file(
                 Side::Target,
                 "copied",
-                ".ferry-trash/d/copied",
+                ".sync-trash/d/copied",
                 Some(3),
                 102,
                 30,
@@ -1426,14 +1425,13 @@ pub(crate) mod tests {
     fn completing_an_item_writes_its_snapshot_row_trash_and_conflict_together() {
         let db = Db::open_in_memory().unwrap();
         let (_, pair, run, ids) = planned(&db);
-        db.begin_item(ids[0], Some(".a.txt.ferry-tmp-9"), 110)
-            .unwrap();
+        db.begin_item(ids[0], Some(".a.txt.~tmp-9"), 110).unwrap();
         let running = db.run_item(ids[0]).unwrap();
         assert_eq!(
             (running.state, running.attempts, running.started_at),
             (ItemState::Running, 1, Some(110))
         );
-        assert_eq!(running.temp_name.as_deref(), Some(".a.txt.ferry-tmp-9"));
+        assert_eq!(running.temp_name.as_deref(), Some(".a.txt.~tmp-9"));
         db.note_item_progress(ids[0], 4).unwrap();
         assert_eq!(db.run_item(ids[0]).unwrap().bytes_done, 4);
 
@@ -1442,7 +1440,7 @@ pub(crate) mod tests {
             .with_trash(NewTrashEntry::file(
                 Side::Target,
                 "a.txt",
-                ".ferry-trash/d/a.txt",
+                ".sync-trash/d/a.txt",
                 Some(8),
                 120,
                 30,
@@ -1850,8 +1848,7 @@ pub(crate) mod tests {
             110,
         )
         .unwrap();
-        db.begin_item(ids[1], Some(".b.txt.ferry-tmp-3"), 111)
-            .unwrap();
+        db.begin_item(ids[1], Some(".b.txt.~tmp-3"), 111).unwrap();
         let ended = db.start_run(sync, RunTrigger::Manual, 50).unwrap();
         db.finish_run(ended.id, RunResult::Done, None, None, 60)
             .unwrap();
@@ -1891,7 +1888,7 @@ pub(crate) mod tests {
             db.leftover_temp_files(pair).unwrap()[0]
                 .temp_name
                 .as_deref(),
-            Some(".b.txt.ferry-tmp-3")
+            Some(".b.txt.~tmp-3")
         );
 
         // What completed is in the snapshot; what did not is not.
@@ -1918,7 +1915,7 @@ pub(crate) mod tests {
                 150,
             )
             .unwrap();
-            db.begin_item(items[1].id, Some(".b.txt.ferry-tmp-1"), 151)
+            db.begin_item(items[1].id, Some(".b.txt.~tmp-1"), 151)
                 .unwrap();
             failpoint::arm(failpoint::Stop::Abort);
             let _ = db.complete_item(

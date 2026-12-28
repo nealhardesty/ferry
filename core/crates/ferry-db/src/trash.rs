@@ -23,7 +23,7 @@ pub struct NewTrashEntry {
     pub side: Side,
     /// Where it was, relative to that side's root.
     pub original_path: String,
-    /// Where it is now: `.ferry-trash/<date of run>/<original path>` under
+    /// Where it is now: `.sync-trash/<date of run>/<original path>` under
     /// that side's root (SPEC §6.8), or the store's own trash ID on Drive.
     pub trash_path: String,
     /// File or folder.
@@ -320,7 +320,7 @@ mod tests {
             NewTrashEntry::file(
                 Side::Target,
                 "a.txt",
-                ".ferry-trash/2026-12-01/a.txt",
+                ".sync-trash/2026-12-01/a.txt",
                 Some(10),
                 0,
                 30,
@@ -328,7 +328,7 @@ mod tests {
             NewTrashEntry::file(
                 Side::Target,
                 "a.txt",
-                ".ferry-trash/2026-12-02/a.txt",
+                ".sync-trash/2026-12-02/a.txt",
                 Some(20),
                 day,
                 30,
@@ -336,7 +336,7 @@ mod tests {
             NewTrashEntry::file(
                 Side::Hub,
                 "b/c.txt",
-                ".ferry-trash/2026-12-02/b/c.txt",
+                ".sync-trash/2026-12-02/b/c.txt",
                 None,
                 day,
                 1,
@@ -406,7 +406,7 @@ mod tests {
         );
 
         let oldest = db.oldest_trash(pair.id, Side::Target, 1).unwrap();
-        assert_eq!(oldest[0].trash_path, ".ferry-trash/2026-12-01/a.txt");
+        assert_eq!(oldest[0].trash_path, ".sync-trash/2026-12-01/a.txt");
 
         db.forget_trash(&[oldest[0].id, TrashId(9999)]).unwrap();
         db.forget_trash(&[]).unwrap();

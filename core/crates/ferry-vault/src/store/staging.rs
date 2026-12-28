@@ -11,8 +11,8 @@
 //! are all there:
 //!
 //! ```text
-//! <stored name>.ferry-tmp-<hex seconds>-<random>    being written
-//! <stored name>.ferry-old-<random>                  the file being replaced, for two renames
+//! <stored name>.~tmp-<hex seconds>-<random>    being written
+//! <stored name>.~old-<random>                  the file being replaced, for two renames
 //! ```
 //!
 //! Neither ends in `.c9r` or `.c9s`, so neither is an entry of the vault:
@@ -38,11 +38,11 @@ use ferry_store::{Error, RelPath, Result, Store, StoreExt as _};
 use super::errors::is_already_exists;
 
 /// In the name of an encrypted file that is still being written.
-const TEMP_INFIX: &str = ".ferry-tmp-";
+const TEMP_INFIX: &str = ferry_store::own::TEMP_INFIX;
 
 /// In the name of an encrypted file moved aside while its replacement is
 /// renamed into place.
-const BACKUP_INFIX: &str = ".ferry-old-";
+const BACKUP_INFIX: &str = ferry_store::own::BACKUP_INFIX;
 
 /// How old a temporary file must be before a listing removes it. Nothing
 /// writes one file for a day; SPEC §6.6 has the same age for a sync's.
@@ -271,7 +271,7 @@ mod tests {
         let content = RelPath::new("d/AB/CDEF/abc.c9r").unwrap();
         let temp = temp_path(&content).unwrap();
         assert_eq!(temp.parent().unwrap().as_str(), "d/AB/CDEF");
-        assert!(temp.name().starts_with("abc.c9r.ferry-tmp-"));
+        assert!(temp.name().starts_with("abc.c9r.~tmp-"));
         assert!(!temp.name().ends_with(".c9r") && !temp.name().ends_with(".c9s"));
         let Some(Own::Temp { started: Some(at) }) = Own::classify(temp.name()) else {
             panic!("{temp:?}");
@@ -282,7 +282,7 @@ mod tests {
         let old = format!("abc.c9r{TEMP_INFIX}{:x}-00", now_secs() - 2 * 86_400);
         assert!(Own::classify(&old).unwrap().is_stale());
         // No time in it: not ours to judge.
-        let odd = Own::classify("abc.c9r.ferry-tmp-job7").unwrap();
+        let odd = Own::classify("abc.c9r.~tmp-job7").unwrap();
         assert_eq!(odd, Own::Temp { started: None });
         assert!(!odd.is_stale());
 
@@ -296,7 +296,7 @@ mod tests {
         assert!(!backup.name().ends_with(".c9r"));
         assert_eq!(Own::classify("abc.c9r"), None);
         assert_eq!(Own::classify(".DS_Store"), None);
-        assert_eq!(Own::classify(".ferry-old-1"), None);
+        assert_eq!(Own::classify(".~old-1"), None);
     }
 
     #[test]

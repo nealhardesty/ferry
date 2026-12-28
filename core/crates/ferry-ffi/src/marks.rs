@@ -250,7 +250,7 @@ impl Shared {
                 by_fold,
                 conflicts,
                 excluded,
-                // Without the hub's `.ferryignore`, which is a file in a
+                // Without the hub's `.syncignore`, which is a file in a
                 // store. A row it leaves out reads as waiting until then.
                 filter: Filter::for_sync(&sync.spec.filter_text, None, sync.spec.include_git, true),
             });

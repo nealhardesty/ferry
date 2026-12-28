@@ -351,7 +351,11 @@ impl Inner {
             });
         }
         if self.abilities.has(Ability::StableIds) {
-            entry.store_id = store_id(meta);
+            entry.store_id = if entry.path.is_root() {
+                top_id(&self.root, meta)
+            } else {
+                store_id(meta)
+            };
         }
         entry.hidden = hidden;
         // A folder's write bit governs its contents, not itself; only
@@ -402,6 +406,62 @@ fn store_id(meta: &Metadata) -> Option<StoreId> {
 #[cfg(not(unix))]
 fn store_id(_meta: &Metadata) -> Option<StoreId> {
     None
+}
+
+/// The identity of a location's top folder (SPEC §6.19): its file number
+/// and the time it was made.
+///
+/// Not the ID its entries carry. That one names the volume by its device
+/// number, which is handed out when the volume is mounted and can differ
+/// after a restart; this one must mean the same folder for as long as the
+/// folder lives. The time it was made is there because a file number
+/// alone can be given to another folder once this one is deleted.
+///
+/// `None`, so that the sync falls back on a marker file, where the
+/// folder has no time of making, or (on Apple systems) is not on APFS:
+/// file numbers on FAT and exFAT volumes are made up at each mount.
+#[cfg(unix)]
+fn top_id(at: &Path, meta: &Metadata) -> Option<StoreId> {
+    use std::os::unix::fs::MetadataExt as _;
+    if !keeps_file_numbers(at) || meta.ino() == 0 {
+        return None;
+    }
+    let made = meta
+        .created()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    if made == 0 {
+        return None;
+    }
+    Some(StoreId::new(format!("{:x}@{made:x}", meta.ino())))
+}
+
+#[cfg(not(unix))]
+fn top_id(_at: &Path, _meta: &Metadata) -> Option<StoreId> {
+    None
+}
+
+/// Whether the volume a folder is on keeps a file's number for the file's
+/// whole life.
+#[cfg(target_vendor = "apple")]
+fn keeps_file_numbers(at: &Path) -> bool {
+    let Ok(info) = rustix::fs::statfs(at) else {
+        return false;
+    };
+    let name: Vec<u8> = info
+        .f_fstypename
+        .iter()
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    name == b"apfs"
+}
+
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn keeps_file_numbers(_at: &Path) -> bool {
+    true
 }
 
 #[cfg(unix)]

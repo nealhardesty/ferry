@@ -358,12 +358,24 @@ pub struct SyncTarget {
     pub last_detail: Option<String>,
     /// When it last finished cleanly.
     pub last_success_ms: Option<i64>,
+    /// The sync's first folder is recognised by its stable ID: a run
+    /// stops and asks if another folder answers in its place
+    /// (SPEC §6.19). False before the first run, and where the store
+    /// keeps no IDs; then nothing but the limits on deleting
+    /// (SPEC §6.9) stands between a swapped folder and a run.
+    #[uniffi(default = false)]
+    pub hub_known_by_id: bool,
+    /// The same, for this target's folder.
+    #[uniffi(default = false)]
+    pub known_by_id: bool,
 }
 
 impl From<ferry_db::SyncPair> for SyncTarget {
     fn from(pair: ferry_db::SyncPair) -> Self {
         Self {
             first_run: pair.is_first_run(),
+            hub_known_by_id: pair.hub_marker.is_some(),
+            known_by_id: pair.target_marker.is_some(),
             pair_id: pair.id.0,
             sync_id: pair.sync_id.0,
             location_id: pair.target_location_id.0,
@@ -888,8 +900,8 @@ impl Core {
                 .delete_sync(SyncId(sync_id), empty_trash)
                 .await?;
             crate::sync_runs::forget_approval(&shared, sync_id);
-            // The marker and the trash at the top of each side are gone, or
-            // are files like any others now (SPEC §17.5): either way the
+            // The trash at the top of each side is gone, or
+            // is a folder like any other now (SPEC §17.5): either way the
             // top of each side is not what a list has kept. Said before the
             // sweep, while a folder still knows what it is a folder of.
             for side in sides {

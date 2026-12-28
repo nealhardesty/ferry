@@ -68,7 +68,7 @@ fn tree(request: &Recorded) -> Canned {
                 file(&format!("{ROOT}/have.txt"), 4),
                 folder(&format!("{ROOT}/dir/")),
                 folder(&format!("{ROOT}/empty/")),
-                file(&format!("{ROOT}/.ferry-tmp-0011-upload.bin"), 9),
+                file(&format!("{ROOT}/.~tmp-0011-upload.bin"), 9),
             ]),
             "/dav/my%20files/have.txt" => multi(&[file(&format!("{ROOT}/have.txt"), 4)]),
             "/dav/my%20files/dir" if depth == "0" => multi(&[folder(&format!("{ROOT}/dir/"))]),
@@ -404,7 +404,7 @@ async fn a_write_goes_to_a_temporary_name_and_is_moved_into_place() {
     // The tree, on a server that shows an upload in flight when asked for
     // it by name, with a time of its own choosing.
     let mock = Mock::start(|request| {
-        if request.method == "PROPFIND" && request.path().contains("/dir/.ferry-tmp-") {
+        if request.method == "PROPFIND" && request.path().contains("/dir/.~tmp-") {
             multi(&[file(request.path(), 5)])
         } else {
             tree(request)
@@ -426,7 +426,7 @@ async fn a_write_goes_to_a_temporary_name_and_is_moved_into_place() {
     assert_eq!(error.reason(), Some(Reason::MissingAbility), "{error}");
     let put = &sent(&mock, "PUT")[0];
     assert!(
-        put.path().starts_with("/dav/my%20files/dir/.ferry-tmp-"),
+        put.path().starts_with("/dav/my%20files/dir/.~tmp-"),
         "{}",
         put.path()
     );

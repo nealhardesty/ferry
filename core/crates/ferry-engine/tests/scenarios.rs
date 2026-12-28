@@ -231,7 +231,7 @@ fn view(store: &SimStore) -> View {
     let mut user = BTreeMap::new();
     let mut trash = Vec::new();
     for (path, content) in store.files() {
-        if path.starts_with(".ferry-trash/") {
+        if path.starts_with(".sync-trash/") {
             trash.push(content);
         } else if !is_internal(&path) {
             user.insert(path, content);
@@ -296,6 +296,14 @@ struct Stats {
     /// everywhere but below two colliding names that were both new to a
     /// target, which the two histories gave it in different orders.
     p4_collisions: u64,
+    /// Top folders swapped for another (SPEC §6.19), on a side whose
+    /// store gives IDs and on one whose store gives none.
+    swapped_with_id: u64,
+    swapped_without_id: u64,
+    /// Sides emptied just before a run, and how many of those runs were
+    /// checked to have carried no deletion across unasked.
+    emptied: u64,
+    emptied_checked: u64,
 }
 
 impl Stats {
@@ -313,6 +321,10 @@ impl Stats {
         self.items += other.items;
         self.p4_order += other.p4_order;
         self.p4_collisions += other.p4_collisions;
+        self.swapped_with_id += other.swapped_with_id;
+        self.swapped_without_id += other.swapped_without_id;
+        self.emptied += other.emptied;
+        self.emptied_checked += other.emptied_checked;
     }
 }
 
@@ -552,15 +564,14 @@ impl Driver {
             self.note(round, "reset");
         }
         if rng.chance(5) {
-            // The folder is not the one it was: its marker is gone.
+            // The folder is not the one it was: another, holding the same
+            // files, answers at its address.
             let side = rng.below(self.stores().len());
-            self.stores()[side].remove(&p(".ferry-id"));
-            if side == 0 {
-                self.first.iter_mut().for_each(|f| *f = true);
-            } else {
-                self.first[side - 1] = true;
-            }
-            self.note(round, &format!("marker lost on side {side}"));
+            let known = Self::swap(&self.w, &mut self.first, &mut self.stats, side);
+            self.note(
+                round,
+                &format!("side {side} swapped for another folder (known by an ID: {known})"),
+            );
         }
         if rng.chance(5) {
             let mut spec = w.db.sync(w.sync).unwrap().spec;
@@ -624,6 +635,85 @@ impl Driver {
             let (path, _, id) = self.excluded.remove(0);
             self.w.engine.include(id).unwrap();
             self.note(round, &format!("included {path} again"));
+        }
+    }
+
+    /// Another folder answers at a side's address (SPEC §6.19). Where the
+    /// store gives IDs the engine must notice, and every pair with that
+    /// side runs as a first run; where it gives none, nothing can tell,
+    /// and SPEC §6.9 is all that stands. Returns which it was.
+    fn swap(w: &World, first: &mut [bool], stats: &mut Stats, side: usize) -> bool {
+        let store = if side == 0 {
+            &w.hub
+        } else {
+            &w.targets[side - 1]
+        };
+        store.replace_root();
+        let known = store.top_id().is_some();
+        if known {
+            stats.swapped_with_id += 1;
+            if side == 0 {
+                first.iter_mut().for_each(|f| *f = true);
+            } else {
+                first[side - 1] = true;
+            }
+        } else {
+            stats.swapped_without_id += 1;
+        }
+        known
+    }
+
+    /// Now and then, just before a run: a side loses every file. Half the
+    /// time it is the same folder, emptied; half the time another, empty
+    /// folder answers in its place, as when a share is not mounted.
+    /// Returns the side.
+    fn empty_a_side(&mut self, round: usize, rng: &mut Rng) -> Option<usize> {
+        if round == 0 || !rng.chance(6) {
+            return None;
+        }
+        let side = rng.below(self.stores().len());
+        let store = self.stores()[side];
+        for path in view(store).user.keys() {
+            store.remove(&p(path));
+        }
+        let swapped = rng.chance(50);
+        if swapped {
+            Self::swap(&self.w, &mut self.first, &mut self.stats, side);
+        }
+        self.stats.emptied += 1;
+        self.note(
+            round,
+            &format!("side {side} emptied (another folder: {swapped})"),
+        );
+        Some(side)
+    }
+
+    /// After a run nobody approved, with a side emptied just before it:
+    /// a pair with that side either stopped to ask, or planned no removal
+    /// on its other side. An empty folder is never taken for "everything
+    /// was deleted" (SPEC §6.9), whether or not the folder has an ID to
+    /// be known by.
+    fn check_emptied(&mut self, round: usize, side: usize, first: &[bool], report: &RunReport) {
+        for (i, pair) in report.pairs.iter().enumerate() {
+            if !(side == 0 || side == i + 1) || first[i] {
+                continue;
+            }
+            self.stats.emptied_checked += 1;
+            if pair.result == RunResult::StoppedByGuard {
+                continue;
+            }
+            let removes = if side == 0 {
+                pair.summary.removes_on_target
+            } else {
+                pair.summary.removes_on_hub
+            };
+            if removes > 0 {
+                fail!(
+                    self,
+                    round,
+                    "side {side} was emptied and pair {i} carried {removes} deletions across unasked"
+                );
+            }
         }
     }
 
@@ -1059,6 +1149,7 @@ impl Driver {
             .set_clock(common::T0 + 3_600_000 * (round as i64 + 1));
         self.meddle(round, &mut rng).await;
         self.edits(round, &mut rng).await;
+        let emptied = self.empty_a_side(round, &mut rng);
         if self.trace {
             println!("round {round}: first={:?} cut={cut:?}", self.first);
             for (i, v) in self.views().iter().enumerate() {
@@ -1076,9 +1167,13 @@ impl Driver {
                 // Unattended first: a guard must stop it, or it must stay
                 // under the threshold (P9).
                 let before = self.views();
+                let first_before = self.first.clone();
                 let mut report = self
                     .run_checked(round, "unapproved", RunOptions::manual())
                     .await;
+                if let Some(side) = emptied {
+                    self.check_emptied(round, side, &first_before, &report);
+                }
                 if report.run.result == Some(RunResult::StoppedByGuard) {
                     self.stats.stopped += 1;
                     let after = self.views();
@@ -1176,14 +1271,17 @@ impl Driver {
                             self.after_report(&report);
                         }
                         // The killed run may have finished a pair's first
-                        // run before it died. The database and the markers
-                        // say whether it did.
+                        // run before it died. The database says whether it
+                        // did: the snapshot is trusted, and the ID it
+                        // remembers of each top folder is the one there.
                         for i in 0..self.first.len() {
                             let pair = self.w.db.pair(self.w.pairs[i]).unwrap();
-                            let marked = |s: &SimStore| s.get(&p(".ferry-id")).is_some();
+                            let other = |known: &Option<String>, s: &SimStore| {
+                                known.is_some() && *known != s.top_id()
+                            };
                             let still_first = pair.is_first_run()
-                                || !marked(&self.w.hub)
-                                || !marked(&self.w.targets[i]);
+                                || other(&pair.hub_marker, &self.w.hub)
+                                || other(&pair.target_marker, &self.w.targets[i]);
                             self.first[i] = self.first[i] && still_first;
                         }
                     }
@@ -1280,7 +1378,7 @@ impl Driver {
         }
         // No temporary file survives a finished run.
         for (i, store) in self.stores().into_iter().enumerate() {
-            if let Some(path) = store.files().keys().find(|p| p.contains(".ferry-tmp-")) {
+            if let Some(path) = store.files().keys().find(|p| p.contains(".~tmp-")) {
                 fail!(
                     self,
                     round,
@@ -1640,6 +1738,8 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
          checks left out what lies below two colliding names that were both new to a target \
          and reached it in another order), \
          P9 bound {}; first runs that went ahead unasked and only added {}, that stopped to ask {}; \
+         top folders swapped for another {} where the store gives IDs and {} where it gives none; \
+         sides emptied before a run {}, pairs then checked to carry no deletion across unasked {}; \
          {:.1}s",
         stats.runs,
         stats.interrupted,
@@ -1654,6 +1754,10 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
         stats.p9_bounded,
         stats.first_unasked,
         stats.first_asked,
+        stats.swapped_with_id,
+        stats.swapped_without_id,
+        stats.emptied,
+        stats.emptied_checked,
         started.elapsed().as_secs_f64()
     );
 }

@@ -367,8 +367,9 @@ impl From<&Guard> for SyncGuard {
             Guard::Identity { side } => {
                 out.side = Some((*side).into());
                 out.message = format!(
-                    "The {} is not the folder this sync last saw: its marker is missing or \
-                     different.",
+                    "The {} does not look like the folder this sync used before. If the \
+                     server was moved to new disks or restored from a backup, confirm it is \
+                     the same folder.",
                     side_word(*side)
                 );
             }
@@ -1045,7 +1046,7 @@ pub struct TrashRecord {
     pub side: SyncSide,
     /// Where it was.
     pub original_path: String,
-    /// Where it is, under `.ferry-trash`.
+    /// Where it is, under `.sync-trash`.
     pub trash_path: String,
     /// Whether it is a folder.
     pub is_folder: bool,

@@ -164,6 +164,8 @@ pub(super) struct Tree {
     /// How far the clock moves at each change.
     pub(super) tick_ms: i64,
     pub(super) next_id: u64,
+    /// The stable ID of the top folder itself (SPEC §6.19).
+    pub(super) root_id: u64,
     pub(super) next_version: u64,
     pub(super) used: u64,
     pub(super) capacity: Option<u64>,
@@ -187,6 +189,7 @@ impl Tree {
             clock: CLOCK_START_MS,
             tick_ms: DEFAULT_TICK_MS,
             next_id: ROOT_ID + 1,
+            root_id: ROOT_ID,
             next_version: 1,
             used: 0,
             capacity: None,
@@ -332,7 +335,7 @@ impl Tree {
         if path.is_root() {
             let mut root = Entry::folder(RelPath::root());
             if self.has(Ability::StableIds) {
-                root.store_id = Some(StoreId::new(ROOT_ID.to_string()));
+                root.store_id = Some(StoreId::new(self.root_id.to_string()));
             }
             return Ok(root);
         }

@@ -920,3 +920,45 @@ proptest! {
         })?;
     }
 }
+
+/// SPEC §6.19: the top folder's ID names the folder for as long as it
+/// lives, and no other folder.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_top_folders_id_follows_the_folder_and_is_no_other_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let side = dir.path().join("side");
+    std::fs::create_dir(&side).unwrap();
+    let id = |path: &std::path::Path| {
+        let store = DeviceStore::new(path);
+        async move { store.stat(&RelPath::root()).await.unwrap().store_id }
+    };
+    let Some(first) = id(&side).await else {
+        // A volume that keeps no file numbers, or no time of making:
+        // there is no ID, and a sync on it has none.
+        eprintln!("\n*** SKIPPED: this volume gives a folder no ID; nothing was proven. ***\n");
+        return;
+    };
+    // The same through another store, after files come and go in it, and
+    // after the folder is renamed and moved.
+    std::fs::write(side.join("a.txt"), b"a").unwrap();
+    std::fs::remove_file(side.join("a.txt")).unwrap();
+    assert_eq!(id(&side).await, Some(first.clone()));
+    let moved = dir.path().join("elsewhere");
+    std::fs::rename(&side, &moved).unwrap();
+    assert_eq!(id(&moved).await, Some(first.clone()));
+    // Another folder at the old address is another folder, and so is one
+    // made after this one is deleted, whatever file number it is given.
+    std::fs::create_dir(&side).unwrap();
+    assert_ne!(id(&side).await, Some(first.clone()));
+    for _ in 0..20 {
+        std::fs::remove_dir(&side).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::fs::create_dir(&side).unwrap();
+        assert_ne!(id(&side).await, Some(first.clone()));
+    }
+    // It is not the ID the folder has as an entry of its parent.
+    let parent = DeviceStore::new(dir.path());
+    let as_entry = parent.stat(&p("elsewhere")).await.unwrap().store_id;
+    assert_ne!(as_entry, Some(first));
+}

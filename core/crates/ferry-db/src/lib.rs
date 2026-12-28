@@ -23,7 +23,7 @@
 //! // A run: plan, apply, finish.
 //! let run = db.start_run(sync.id, RunTrigger::Manual, now)?;
 //! let items = db.plan_items(run.id, &[NewRunItem::copy(pair, "todo.md", Side::Target, 120)])?;
-//! db.begin_item(items[0], Some(".todo.md.ferry-tmp-1"), now)?;
+//! db.begin_item(items[0], Some(".todo.md.~tmp-1"), now)?;
 //! // … the engine transfers, verifies and renames into place, and then, in
 //! // ONE transaction, the item is done and the snapshot has the row:
 //! let row = SnapshotEntry::file("todo.md", SideState::file(120, now), SideState::file(120, now), now);

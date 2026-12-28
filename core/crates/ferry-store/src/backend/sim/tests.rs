@@ -1416,3 +1416,34 @@ proptest! {
         })?;
     }
 }
+
+/// SPEC §6.19: the top folder has an ID while the store keeps IDs, the
+/// same one whatever is done inside it, and another once it is replaced.
+#[tokio::test]
+async fn the_top_folder_has_an_id_until_it_is_replaced() {
+    let store = SimStore::new();
+    let read = |store: &SimStore| {
+        let store = store.clone();
+        async move {
+            store
+                .stat(&RelPath::root())
+                .await
+                .unwrap()
+                .store_id
+                .map(|id| id.as_str().to_owned())
+        }
+    };
+    let first = read(&store).await;
+    assert!(first.is_some() && first == store.top_id());
+    store.put(&RelPath::new("a.txt").unwrap(), "a").unwrap();
+    store.remove(&RelPath::new("a.txt").unwrap());
+    assert_eq!(read(&store).await, first);
+    assert_eq!(read(&store.fork()).await, first);
+    store.replace_root();
+    let second = read(&store).await;
+    assert!(second.is_some() && second != first);
+    store.replace_root();
+    assert!(![first, second].contains(&read(&store).await));
+    store.set_ability(Ability::StableIds, false);
+    assert_eq!((read(&store).await, store.top_id()), (None, None));
+}

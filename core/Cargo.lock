@@ -803,7 +803,6 @@ dependencies = [
  "ferry-db",
  "ferry-store",
  "futures-util",
- "getrandom 0.4.4",
  "md-5",
  "serde",
  "serde_json",

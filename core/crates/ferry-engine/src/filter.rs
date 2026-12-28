@@ -20,10 +20,9 @@
 //!   everything inside, and `/**/` matches zero or more folders.
 //! * The last pattern that matches decides.
 //!
-//! Four kinds of name are Ferry's own and are **always** out of a sync,
-//! whatever the patterns say: the trash folder, the identity marker,
-//! temporary files and the backups of a replace (SPEC §6.6, §6.8, §6.19,
-//! §17.5). A `!` pattern cannot bring
+//! Three kinds of name are Ferry's own and are **always** out of a sync,
+//! whatever the patterns say: the trash folder, temporary files and the
+//! backups of a replace (SPEC §6.6, §6.8, §17.5). A `!` pattern cannot bring
 //! them back, because a sync that copied its own trash would grow without
 //! end.
 
@@ -31,8 +30,6 @@ use std::collections::HashMap;
 
 /// The folder each side's trash lives in (SPEC §6.8).
 pub const TRASH_DIR: &str = ferry_store::own::TRASH_DIR;
-/// The identity marker at a location's root (SPEC §6.19).
-pub const MARKER_FILE: &str = ferry_store::own::MARKER_FILE;
 /// The text every temporary file's name contains (SPEC §6.6).
 pub const TEMP_INFIX: &str = ferry_store::own::TEMP_INFIX;
 /// The text the name of a backup contains: the file that was there,
@@ -40,7 +37,7 @@ pub const TEMP_INFIX: &str = ferry_store::own::TEMP_INFIX;
 /// place (`ferry_store::own`).
 pub const BACKUP_INFIX: &str = ferry_store::own::BACKUP_INFIX;
 /// The file at the hub's root that adds patterns to a sync (SPEC §6.14).
-pub const IGNORE_FILE: &str = ".ferryignore";
+pub const IGNORE_FILE: &str = ferry_store::own::IGNORE_FILE;
 
 /// Ferry's built-in patterns (SPEC §6.14), without `.git/`, which a sync
 /// may opt in to.
@@ -55,18 +52,17 @@ desktop.ini
 
 /// What the name of the scratch folder of a store probe begins with
 /// (`ferry_store::probe`). A probe cut short leaves one behind.
-pub const PROBE_PREFIX: &str = ".ferry-probe-";
+pub const PROBE_PREFIX: &str = ferry_store::own::PROBE_PREFIX;
 /// What the name of the scratch folder of the store conformance suite
 /// begins with. It is a developer's tool, but it runs against real
 /// accounts, and what it leaves must never be carried to another side.
 pub const CONFORMANCE_PREFIX: &str = "ferry-conformance-";
 
-/// Whether one name is Ferry's own: the trash folder, the identity marker,
-/// a temporary file, the backup a replace was making, or the scratch
+/// Whether one name is Ferry's own: the trash folder, a temporary file, the backup a replace was making, or the scratch
 /// folder of a probe or of the conformance suite. Such a name is never
 /// copied, never deleted and never counted, on either side.
 ///
-/// A backup (`.<name>.ferry-old-<id>`) is here because a replace that was
+/// A backup (`.<name>.~old-<id>`) is here because a replace that was
 /// cut off between its two renames leaves one, and it must not be carried
 /// to the other side as a new file of the user's. It is **not** a
 /// temporary file ([`is_temp_name`]): it may be the only copy of what was
@@ -79,7 +75,6 @@ pub const CONFORMANCE_PREFIX: &str = "ferry-conformance-";
 #[must_use]
 pub fn is_internal_name(name: &str) -> bool {
     name == TRASH_DIR
-        || name == MARKER_FILE
         || name.contains(TEMP_INFIX)
         || name.contains(BACKUP_INFIX)
         || name.starts_with(PROBE_PREFIX)
@@ -151,7 +146,7 @@ impl Filter {
     }
 
     /// The filter a sync uses (SPEC §6.14): the built-in list, then the
-    /// sync's own text, then the hub's `.ferryignore`, in that order.
+    /// sync's own text, then the hub's `.syncignore`, in that order.
     /// `.git/` is excluded unless `include_git`.
     ///
     /// With `fold_case` the patterns match without regard to letter case,
@@ -160,7 +155,7 @@ impl Filter {
     #[must_use]
     pub fn for_sync(
         sync_text: &str,
-        ferryignore: Option<&str>,
+        syncignore: Option<&str>,
         include_git: bool,
         fold_case: bool,
     ) -> Self {
@@ -173,7 +168,7 @@ impl Filter {
             filter.add(".git/\n");
         }
         filter.add(sync_text);
-        if let Some(text) = ferryignore {
+        if let Some(text) = syncignore {
             filter.add(text);
         }
         filter
@@ -597,10 +592,9 @@ mod tests {
             ("x/desktop.ini", false),
             ("~$report.docx", false),
             (".~lock.sheet.ods#", false),
-            (".ferry-trash", true),
-            (".ferry-trash/2026-12-22/a.txt", false),
-            (".ferry-id", false),
-            ("a/.b.txt.ferry-tmp-1f", false),
+            (".sync-trash", true),
+            (".sync-trash/2026-12-22/a.txt", false),
+            ("a/.b.txt.~tmp-1f", false),
             (".git", true),
             ("repo/.git/HEAD", false),
         ] {
@@ -631,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn spec_6_14_order_is_built_in_then_sync_then_ferryignore() {
+    fn spec_6_14_order_is_built_in_then_sync_then_syncignore() {
         let filter = Filter::for_sync("!.DS_Store\n*.bak", Some("!keep.bak"), false, false);
         assert!(!filter.excludes(".DS_Store", false));
         assert!(filter.excludes("x.bak", false));
@@ -640,11 +634,10 @@ mod tests {
 
     #[test]
     fn ferrys_own_names_cannot_be_included_again() {
-        let filter = Filter::parse("!.ferry-trash/\n!.ferry-id\n!*.ferry-tmp-*\n!**");
-        assert!(filter.excludes(".ferry-trash/2026-01-01/a", false));
-        assert!(filter.excludes("sub/.ferry-trash", true));
-        assert!(filter.excludes(".ferry-id", false));
-        assert!(filter.excludes("a/.x.ferry-tmp-9", false));
+        let filter = Filter::parse("!.sync-trash/\n!*.~tmp-*\n!**");
+        assert!(filter.excludes(".sync-trash/2026-01-01/a", false));
+        assert!(filter.excludes("sub/.sync-trash", true));
+        assert!(filter.excludes("a/.x.~tmp-9", false));
     }
 
     #[test]
@@ -665,19 +658,18 @@ mod tests {
 
     #[test]
     fn internal_names() {
-        assert!(is_internal_path(".ferry-trash/x"));
-        assert!(is_internal_path("a/.ferry-id"));
-        assert!(is_temp_name(".a.txt.ferry-tmp-01"));
+        assert!(is_internal_path(".sync-trash/x"));
+        assert!(is_temp_name(".a.txt.~tmp-01"));
         assert!(!is_temp_name("a.txt"));
         // The backup of a replace that was cut off: Ferry's own, so never
         // synced, and not a temporary file, so never cleaned away.
-        assert!(is_internal_path("a/.b.txt.ferry-old-job7"));
-        assert!(!is_temp_name(".b.txt.ferry-old-job7"));
-        assert!(Filter::parse("!*.ferry-old-*\n!**").excludes("a/.b.txt.ferry-old-job7", false));
-        assert!(!is_internal_path("ferry-trash/x"));
-        assert!(is_internal_path(".ferry-probe-01j/a.txt"));
+        assert!(is_internal_path("a/.b.txt.~old-job7"));
+        assert!(!is_temp_name(".b.txt.~old-job7"));
+        assert!(Filter::parse("!*.~old-*\n!**").excludes("a/.b.txt.~old-job7", false));
+        assert!(!is_internal_path("sync-trash/x"));
+        assert!(is_internal_path(".~probe-01j/a.txt"));
         assert!(is_internal_path("ferry-conformance-9f/x/y"));
         assert!(!is_internal_path("ferry-conformance"));
-        assert!(!is_internal_path("my.ferry-probe-notes"));
+        assert!(!is_internal_path("my.~probe-notes"));
     }
 }

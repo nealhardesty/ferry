@@ -436,10 +436,7 @@ fn no_sync_runs_through_a_vault_unlocked_to_skip_unreadable_entries() {
             // deleted, and nothing was written into the vault.
             assert_eq!(std::fs::read(plain.join("a.txt")).unwrap(), [b'a'; 1000]);
             assert!(plain.join("b.txt").exists());
-            assert!(
-                !plain.join(".ferry-trash").exists(),
-                "nothing went to trash"
-            );
+            assert!(!plain.join(".sync-trash").exists(), "nothing went to trash");
             let mut expected: Vec<_> = files
                 .iter()
                 .map(|path| if path == victim { &damaged } else { path })

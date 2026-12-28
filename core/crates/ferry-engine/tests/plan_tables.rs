@@ -1668,13 +1668,12 @@ fn spec_6_7_a_second_conflict_in_the_same_minute_gets_its_own_name() {
 // =============================================================================
 
 #[test]
-fn spec_6_8_trash_markers_and_temporary_files_are_never_planned() {
+fn spec_6_8_trash_and_temporary_files_are_never_planned() {
     let case = Case::new(SyncMode::TwoWay)
-        .hub(folder(".ferry-trash"))
-        .hub(file(".ferry-trash/2027-01-01/old.txt", "trashed", 0))
-        .hub(file(".ferry-id", "0190-marker", 0))
-        .hub(file("dir/.report.pdf.ferry-tmp-1f-2a", "partial", 0))
-        .hub(file("sub/.ferry-trash/2027-01-01/x", "nested", 0))
+        .hub(folder(".sync-trash"))
+        .hub(file(".sync-trash/2027-01-01/old.txt", "trashed", 0))
+        .hub(file("dir/.report.pdf.~tmp-1f-2a", "partial", 0))
+        .hub(file("sub/.sync-trash/2027-01-01/x", "nested", 0))
         .hub(file("real.txt", "real", 0));
     expect(&case, &["copy real.txt to target"]);
 }
@@ -1682,9 +1681,9 @@ fn spec_6_8_trash_markers_and_temporary_files_are_never_planned() {
 #[test]
 fn spec_6_8_internal_names_cannot_be_included_again_by_a_filter() {
     let mut case = Case::new(SyncMode::TwoWay)
-        .hub(file(".ferry-trash/2027-01-01/old.txt", "trashed", 0))
-        .hub(file(".ferry-id", "0190-marker", 0));
-    case.filter = Filter::for_sync("!.ferry-trash/\n!.ferry-id\n!*\n", None, false, false);
+        .hub(file(".sync-trash/2027-01-01/old.txt", "trashed", 0))
+        .hub(file("a/.b.txt.~old-job7", "aside", 0));
+    case.filter = Filter::for_sync("!.sync-trash/\n!*.~old-*\n!*\n", None, false, false);
     expect(&case, &[]);
 }
 
@@ -1829,7 +1828,7 @@ fn spec_6_9_bullet_2_a_side_that_had_files_and_lists_empty() {
 }
 
 #[test]
-fn spec_6_9_bullet_3_a_missing_or_wrong_identity_marker() {
+fn spec_6_9_bullet_3_a_folder_that_is_not_the_one_remembered() {
     let files = many(3);
     let mut case = Case::new(SyncMode::TwoWay);
     for f in &files {
@@ -2042,7 +2041,7 @@ fn spec_6_9_a_first_run_is_held_by_every_other_guard_too() {
             available: 100
         }]
     );
-    // A marker that is missing or wrong (SPEC §6.19): the run is a first
+    // A folder that is not the one remembered (SPEC §6.19): the run is a first
     // run because the snapshot was set aside, and asks as it always did.
     let mut case = Case::new(SyncMode::TwoWay).first().hub(was()).target(was());
     case.snapshot.push(synced(&was(), &was()));

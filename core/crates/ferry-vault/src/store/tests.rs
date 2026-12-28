@@ -2703,7 +2703,7 @@ fn litter(sim: &SimStore) -> Vec<String> {
     sim.tree()
         .into_keys()
         .map(|path| path.as_str().to_owned())
-        .filter(|path| path.contains(".ferry-"))
+        .filter(|path| path.contains(".~"))
         .collect()
 }
 
@@ -2944,10 +2944,9 @@ async fn a_listing_settles_what_a_killed_write_left() {
         // finished temporary file is beside it.
         let bytes = sim.get(&content).unwrap();
         sim.remove(&content);
-        sim.put(&beside(".ferry-old-0a0b0c"), bytes.clone())
-            .unwrap();
+        sim.put(&beside(".~old-0a0b0c"), bytes.clone()).unwrap();
         let fresh = format!(
-            ".ferry-tmp-{:x}-0a0b0c",
+            ".~tmp-{:x}-0a0b0c",
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
@@ -2965,21 +2964,19 @@ async fn a_listing_settles_what_a_killed_write_left() {
 
         // Killed after the second rename: the replacement is in place
         // and the old file was not yet removed.
-        sim.put(&beside(".ferry-old-111111"), "the version before")
+        sim.put(&beside(".~old-111111"), "the version before")
             .unwrap();
         // And a temporary file from last week.
-        sim.put(&beside(".ferry-tmp-5f000000-222222"), "half")
-            .unwrap();
+        sim.put(&beside(".~tmp-5f000000-222222"), "half").unwrap();
         // A name of that shape that this code did not make is not ours.
-        sim.put(&beside(".ferry-tmp-notatime"), "someone's")
-            .unwrap();
+        sim.put(&beside(".~tmp-notatime"), "someone's").unwrap();
         assert_eq!(names(&vault, "").await.len(), 2, "{what}");
         assert_eq!(vault.read_all(&target).await.unwrap(), "old", "{what}");
         let mut left = litter(&sim);
         left.sort();
         let mut expected = vec![
             beside(&fresh).as_str().to_owned(),
-            beside(".ferry-tmp-notatime").as_str().to_owned(),
+            beside(".~tmp-notatime").as_str().to_owned(),
         ];
         expected.sort();
         assert_eq!(left, expected, "{what}");
@@ -2994,7 +2991,7 @@ async fn a_listing_settles_what_a_killed_write_left() {
     let vault = new_vault_over(&sim, CipherCombo::SivGcm).await;
     vault.write_bytes(&p("dir/f"), "f".into()).await.unwrap();
     let content = content_path(&vault, "dir/f").await;
-    sim.put(&p(&format!("{content}.ferry-tmp-5f000000-222222")), "half")
+    sim.put(&p(&format!("{content}.~tmp-5f000000-222222")), "half")
         .unwrap();
     vault.delete(&p("dir/f")).await.unwrap();
     vault.delete(&p("dir")).await.unwrap();
@@ -3003,7 +3000,7 @@ async fn a_listing_settles_what_a_killed_write_left() {
     // A replaced file still aside is a file, and does stop it.
     vault.create_dir(&p("dir")).await.unwrap();
     let storage = storage_path(&vault, "dir").await;
-    sim.put(&storage.join("abc.c9r.ferry-old-333333").unwrap(), "x")
+    sim.put(&storage.join("abc.c9r.~old-333333").unwrap(), "x")
         .unwrap();
     let error = vault.delete(&p("dir")).await.unwrap_err();
     assert_eq!(error.reason(), Some(Reason::FolderNotEmpty));

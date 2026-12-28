@@ -6,6 +6,7 @@
 //! **a file under its real name is always whole, and an existing file is
 //! never gone before its replacement is in place.**
 
+use ferry_store::own::{BACKUP_INFIX, TEMP_INFIX};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -245,7 +246,7 @@ pub(crate) async fn settle_hidden(dst: &dyn Store, hidden: &RelPath) -> Result<(
 /// the job of that name left there when it was cut off. Returns how many
 /// it found.
 pub(crate) async fn sweep_folder(dst: &dyn Store, dir: &RelPath, id: &str) -> Result<usize> {
-    let (tmp, old) = (format!(".ferry-tmp-{id}"), format!(".ferry-old-{id}"));
+    let (tmp, old) = (format!("{TEMP_INFIX}{id}"), format!("{BACKUP_INFIX}{id}"));
     let mut stream = dst.list(dir).await?;
     let mut hidden = Vec::new();
     while let Some(entry) = stream.next().await {
@@ -271,7 +272,7 @@ pub(crate) async fn sweep_folder(dst: &dyn Store, dir: &RelPath, id: &str) -> Re
 /// * On a store whose writes are atomic the file is written in place, with
 ///   a precondition where the store can check one: nothing there when
 ///   `replacing` is `None`, the version that was seen when it is `Some`.
-/// * Elsewhere it is written beside the target as `.<name>.ferry-tmp-<id>`
+/// * Elsewhere it is written beside the target as `.<name>.~tmp-<id>`
 ///   and renamed into place. When it replaces a file, the old file is first
 ///   moved aside, and moved back if the rename fails, so at no moment is
 ///   there neither.

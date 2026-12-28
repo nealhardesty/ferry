@@ -37,7 +37,7 @@ fn contents(w: &World) -> BTreeSet<Bytes> {
 fn leftovers(store: &SimStore) -> Vec<String> {
     files(store)
         .into_keys()
-        .filter(|path| path.contains(".ferry-"))
+        .filter(|path| path.contains(".~"))
         .collect()
 }
 
@@ -371,7 +371,7 @@ impl Store for Watched {
                 .other
                 .files()
                 .into_iter()
-                .any(|(path, bytes)| !path.contains(".ferry-") && bytes == content);
+                .any(|(path, bytes)| !path.contains(".~") && bytes == content);
             self.seen
                 .lock()
                 .unwrap()

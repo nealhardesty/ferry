@@ -790,7 +790,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 3),
             migrate::backup_path(&path, 4),
             migrate::backup_path(&path, 5),
-            migrate::backup_path(&path, 6)
+            migrate::backup_path(&path, 6),
+            migrate::backup_path(&path, 7)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -943,7 +944,9 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
                  INSERT INTO run (id, sync_id, trigger, started_at, ended_at, result) VALUES \
                    (1, 2, 'manual', 5, 6, 'stopped_by_guard'), (2, 2, 'manual', 7, 8, 'failed'), \
                    (3, 3, 'manual', 5, 6, 'done'), (4, 4, 'manual', 5, 6, 'done_with_issues'), \
-                   (5, 5, 'manual', 5, 6, 'done');",
+                   (5, 5, 'manual', 5, 6, 'done'); \
+                 UPDATE sync_pair SET hub_marker = 'written-before', target_marker = 'id:9' WHERE id = 3; \
+                 UPDATE location SET marker_kind = 'file', marker = 'written-before' WHERE id = 1;",
             )?;
             Ok(())
         })
@@ -957,8 +960,20 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
         (report.schema_before, report.schema_now),
         (5, SCHEMA_VERSION)
     );
-    assert_eq!(report.backups, [migrate::backup_path(&path, 6)]);
+    assert_eq!(
+        report.backups,
+        [
+            migrate::backup_path(&path, 6),
+            migrate::backup_path(&path, 7)
+        ]
+    );
     assert!(db.integrity_check().unwrap().is_ok());
+    // Schema 7 (SPEC §6.19): what was remembered of each top folder is
+    // dropped, to be read again; the snapshot stays trusted.
+    let pair = db.pair(crate::PairId(3)).unwrap();
+    assert!(!pair.is_first_run());
+    assert_eq!((pair.hub_marker, pair.target_marker), (None, None));
+    assert!(db.locations().unwrap().iter().all(|l| l.marker.is_none()));
     let flags: Vec<(String, bool, bool)> = db
         .syncs()
         .unwrap()

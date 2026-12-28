@@ -310,9 +310,8 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_favourite: bool,
-    /// It is one of Ferry's own files in a folder a sync uses: the
-    /// identity marker `.ferry-id` at the root of a side, that side's
-    /// `.ferry-trash`, or anything inside the trash (SPEC §17.5). An app
+    /// It is one of Ferry's own files in a folder a sync uses: a side's
+    /// `.sync-trash`, or anything inside the trash (SPEC §17.5). An app
     /// leaves such a row out of a folder's list whatever the hidden-files
     /// switch says, and the file calls refuse to change it (code
     /// `files.ferry-own`). Filled by [`Core::browse`] and for every hit of
@@ -503,7 +502,7 @@ pub struct BrowsePage {
     /// How many rows are hidden and were left out.
     pub hidden_count: u32,
     /// How many of `hidden_count` are Ferry's own files for a sync of
-    /// this folder (SPEC §17.5): its `.ferry-id`, its `.ferry-trash`, or,
+    /// this folder (SPEC §17.5): its `.sync-trash`, or,
     /// inside the trash, every one. A person never sees those, with
     /// hidden files shown or not, so "N hidden" on a screen is
     /// `hidden_count - hidden_ferry_own`. With hidden files shown both
@@ -1616,7 +1615,7 @@ impl Core {
     /// sync mark, `is_favourite`, `is_ferry_internal` and `is_damaged`
     /// that [`Core::browse`] would give it in its own folder, from the
     /// database alone. With `include_hidden` a search can reach a sync's
-    /// `.ferry-id` and what is in its `.ferry-trash`; they come marked
+    /// `.sync-trash` and what is in it; they come marked
     /// `is_ferry_internal`, and the app leaves them out as it does in a
     /// folder. They are not left out here, so that a tool that wants
     /// them can have them.
@@ -1797,7 +1796,7 @@ impl Core {
     ///
     /// The copy is made in the folder the item is in, so nothing in a
     /// sync's trash can be duplicated: that would make something in it
-    /// (SPEC §17.5). A sync's marker can be: its copy is an ordinary file.
+    /// (SPEC §17.5).
     ///
     /// # Errors
     ///
@@ -1876,8 +1875,8 @@ impl Core {
     /// entry can be written outside that folder, whatever it is called.
     ///
     /// Nothing is extracted into a sync's trash, and an archive that
-    /// holds a `.ferry-id` or a `.ferry-trash` at its top is not
-    /// extracted into a folder where those are Ferry's own (SPEC §17.5):
+    /// holds a `.sync-trash` at its top is not
+    /// extracted into a folder where that is Ferry's own (SPEC §17.5):
     /// the whole job is refused before anything is written, as a copy of
     /// such a name into that folder is.
     ///
@@ -1903,12 +1902,9 @@ impl Core {
                     shared.refuse_ferry_own(location, folder)?;
                     // Only where one of the two names would be Ferry's
                     // own is the archive looked into before the job.
-                    let guarded = [
-                        ferry_engine::filter::MARKER_FILE,
-                        ferry_engine::filter::TRASH_DIR,
-                    ]
-                    .iter()
-                    .any(|name| shared.refuse_ferry_own_in(location, folder, name).is_err());
+                    let guarded = shared
+                        .refuse_ferry_own_in(location, folder, ferry_engine::filter::TRASH_DIR)
+                        .is_err();
                     if guarded {
                         // What lands at the top of the folder: the
                         // chosen entries by their names, or the top of

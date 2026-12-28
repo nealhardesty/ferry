@@ -578,6 +578,28 @@ fn describe(shown: &Shown) -> String {
         };
         text.push_str(&format!("other folder  {name}  ({state})\n"));
     }
+    // SPEC §6.19: what each folder is recognised by, once a run has seen it.
+    let known = |by_id: bool| {
+        if by_id {
+            "its ID"
+        } else {
+            "nothing (the store keeps no IDs)"
+        }
+    };
+    if let Some(first) = shown.overview.targets.iter().find(|t| !t.first_run) {
+        text.push_str(&format!(
+            "known by      first folder: {}\n",
+            known(first.hub_known_by_id)
+        ));
+    }
+    for (target, name) in shown.overview.targets.iter().zip(&shown.targets_named) {
+        if !target.first_run {
+            text.push_str(&format!(
+                "known by      {name}: {}\n",
+                known(target.known_by_id)
+            ));
+        }
+    }
     text.push_str(&format!(
         "conflicts     {}\n",
         rule_word(settings.conflict_rule)

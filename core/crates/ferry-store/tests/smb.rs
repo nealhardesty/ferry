@@ -843,15 +843,12 @@ async fn stable_ids_survive_renames_moves_and_reconnection() {
     // rename it over the name. The name then holds a *different* file, so
     // its ID changes. That is correct, and the engine must expect it.
     let temporary = store
-        .write_bytes(
-            &p("moved/c/.uno.txt.ferry-tmp-1"),
-            Bytes::from_static(b"v2"),
-        )
+        .write_bytes(&p("moved/c/.uno.txt.~tmp-1"), Bytes::from_static(b"v2"))
         .await
         .unwrap();
     store.delete(&p("moved/c/uno.txt")).await.unwrap();
     let replaced = store
-        .rename(&p("moved/c/.uno.txt.ferry-tmp-1"), &p("moved/c/uno.txt"))
+        .rename(&p("moved/c/.uno.txt.~tmp-1"), &p("moved/c/uno.txt"))
         .await
         .unwrap();
     assert_eq!(id(&replaced), id(&temporary));

@@ -145,7 +145,7 @@ pub fn join(parent: &str, name: &str) -> String {
 }
 
 /// The temporary name a file is written under before it is renamed into
-/// place: `.<name>.ferry-tmp-<id>`, in the same folder (SPEC §6.6).
+/// place: `.<name>.~tmp-<id>`, in the same folder (SPEC §6.6).
 ///
 /// The name part is cut, on a character boundary, so that the whole fits
 /// in `max_bytes` (zero for no limit).
@@ -164,7 +164,7 @@ pub fn temp_name(name: &str, id: &str, max_bytes: usize) -> String {
 }
 
 /// Where a file goes in its side's trash (SPEC §6.8):
-/// `.ferry-trash/<date of run>/<original path>`. `attempt` above 1 picks
+/// `.sync-trash/<date of run>/<original path>`. `attempt` above 1 picks
 /// a sibling folder, `<date>.<attempt>`, for when the first is taken.
 #[must_use]
 pub fn trash_path(date: &str, original: &str, attempt: u32) -> String {
@@ -231,11 +231,11 @@ mod tests {
 
     #[test]
     fn spec_6_6_temporary_names() {
-        assert_eq!(temp_name("a.txt", "1f", 0), ".a.txt.ferry-tmp-1f");
+        assert_eq!(temp_name("a.txt", "1f", 0), ".a.txt.~tmp-1f");
         let long = "é".repeat(200);
         let name = temp_name(&long, "abcd", 255);
         assert!(name.len() <= 255);
-        assert!(name.ends_with(".ferry-tmp-abcd"));
+        assert!(name.ends_with(".~tmp-abcd"));
         assert!(crate::filter::is_temp_name(&name));
     }
 
@@ -243,11 +243,11 @@ mod tests {
     fn spec_6_8_trash_paths() {
         assert_eq!(
             trash_path("2026-12-22", "a/b.txt", 1),
-            ".ferry-trash/2026-12-22/a/b.txt"
+            ".sync-trash/2026-12-22/a/b.txt"
         );
         assert_eq!(
             trash_path("2026-12-22", "a/b.txt", 3),
-            ".ferry-trash/2026-12-22.3/a/b.txt"
+            ".sync-trash/2026-12-22.3/a/b.txt"
         );
     }
 

@@ -598,7 +598,7 @@ impl Shared {
         // reader never sees half a file and an interruption leaves nothing
         // that looks like one (SPEC §6.6).
         let mut partial = to.as_os_str().to_owned();
-        partial.push(format!(".ferry-part-{}", job.id()));
+        partial.push(format!(".~part-{}", job.id()));
         let partial = PathBuf::from(partial);
         let result = async {
             let mut stream = store.read(from, None).await?;

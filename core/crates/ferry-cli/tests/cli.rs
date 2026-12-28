@@ -1543,7 +1543,7 @@ fn a_mirror_deletes_nothing_on_its_first_run_asks_about_a_stray_file_and_stops_b
         .json();
     assert_eq!(settled["open"], false);
     assert!(!bench.path("b/only-on-the-target.txt").exists());
-    let kept = files_under(&bench.path("b/.ferry-trash"));
+    let kept = files_under(&bench.path("b/.sync-trash"));
     assert!(
         kept.values().any(|bytes| bytes == b"mine"),
         "it is in trash"
