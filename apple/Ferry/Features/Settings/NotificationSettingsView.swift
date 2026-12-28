@@ -18,7 +18,7 @@ struct NotificationSettingsView: View {
             Section {
                 Toggle("A Scheduled Sync Is Overdue", isOn: binding(settings, .notifyOverdue))
                     .accessibilityIdentifier("settings.notify.overdue")
-                Toggle("A Sync Stopped to Ask You", isOn: binding(settings, .notifyNeedsApproval))
+                Toggle("A Sync Needs Approval", isOn: binding(settings, .notifyNeedsApproval))
                     .accessibilityIdentifier("settings.notify.approval")
                 Toggle("A Sync Found Conflicts", isOn: binding(settings, .notifyConflict))
                     .accessibilityIdentifier("settings.notify.conflict")
@@ -38,7 +38,7 @@ struct NotificationSettingsView: View {
 
             Section {
                 Text(
-                    "The number on Ferry’s icon counts the syncs that have stopped to ask you and the conflicts not yet settled. It is zero when nothing needs you."
+                    "The number on Ferry’s icon counts the syncs that need approval and the conflicts not yet resolved. It is zero when nothing needs you."
                 )
                 .font(.subheadline)
             } header: {

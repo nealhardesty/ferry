@@ -109,7 +109,7 @@ extension FerryError {
         switch kind() {
         case .unreachable: "The server is not answering. Showing what was here last time."
         case .auth: "The sign-in was not accepted. Showing what was here last time."
-        case .locked: "This is locked. Showing nothing new."
+        case .locked: "This is locked. Showing what was here last time."
         default: "This could not be refreshed. Showing what was here last time."
         }
     }

@@ -36,7 +36,7 @@ struct SyncRow: View {
                     Chip(text: "^[\(sync.openConflicts) conflict](inflect: true)", symbol: "arrow.triangle.branch")
                 }
                 if sync.issues > 0 {
-                    Chip(text: "^[\(sync.issues) issue](inflect: true)", symbol: "exclamationmark.circle")
+                    Chip(text: "^[\(sync.issues) problem](inflect: true)", symbol: "exclamationmark.circle")
                 }
             }
             if stacked { SyncRowButton(sync: sync, status: status) }
@@ -123,8 +123,8 @@ struct SyncStatusLine: View {
             // Said plainly: a run that waits has changed nothing, and a
             // first run that waits has copied nothing at all.
             return sync.targets.contains(where: \.firstRun)
-                ? String(localized: "Waiting for you: nothing has been copied yet")
-                : String(localized: "Waiting for you: nothing was changed")
+                ? String(localized: "Needs approval: nothing has been copied yet")
+                : String(localized: "Needs approval: nothing was changed")
         default:
             return title
         }
@@ -267,7 +267,7 @@ struct SyncRowButton: View {
                     Label("Cancel", systemImage: "stop.fill")
                 }
                 .disabled(!syncs.canCancel(id))
-                .accessibilityLabel(Text("Cancel the run of \(name)"))
+                .accessibilityLabel(Text("Stop \(name)"))
                 .accessibilityIdentifier("syncs.cancel.\(name)")
             case .needsApproval:
                 // A sync that has not run is simply run (D-19): only a run
@@ -279,7 +279,7 @@ struct SyncRowButton: View {
                 } label: {
                     Label("Review", systemImage: "list.bullet.rectangle")
                 }
-                .accessibilityLabel(Text("Review the plan of \(name)"))
+                .accessibilityLabel(Text("Review the changes of \(name)"))
                 .accessibilityIdentifier("syncs.review.\(name)")
             case .waiting where syncs.lockedVault(of: sync) != nil && setup != nil:
                 Button {
@@ -294,9 +294,9 @@ struct SyncRowButton: View {
                 } label: {
                     // Overdue is shown with Run Now (SPEC §16.3).
                     if case .overdue = status {
-                        Label("Run Now", systemImage: "play.fill")
+                        Label("Sync Now", systemImage: "play.fill")
                     } else {
-                        Label("Run", systemImage: "play.fill")
+                        Label("Sync Now", systemImage: "play.fill")
                     }
                 }
                 .accessibilityLabel(Text("Run \(name) now"))
@@ -325,7 +325,7 @@ struct LiveProgress: View {
             } else {
                 ProgressView(value: nil as Double?)
                     .progressViewStyle(.linear)
-                    .accessibilityLabel(Text("Looking at both sides"))
+                    .accessibilityLabel(Text("Reading both folders"))
             }
             Text(verbatim: line)
                 .font(.caption)
@@ -338,7 +338,7 @@ struct LiveProgress: View {
     }
 
     private var line: String {
-        if run.isScanning { return String(localized: "Looking at both sides…") }
+        if run.isScanning { return String(localized: "Reading both folders…") }
         var parts: [String] = []
         if let item = run.latest, run.items[item.id] != nil {
             parts.append(FileNames.name(of: item.path))

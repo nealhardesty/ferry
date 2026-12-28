@@ -90,7 +90,7 @@ final class CreateVaultModel {
         }
         if confirmation.isEmpty { return "Type the password again." }
         if mismatch { return "The two passwords are different." }
-        if !acknowledged { return "Read the notice and switch on the acknowledgement." }
+        if !acknowledged { return "Read the notice and switch on the acknowledgment." }
         return nil
     }
 

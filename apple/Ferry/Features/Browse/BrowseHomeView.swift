@@ -109,7 +109,7 @@ struct BrowseHomeView: View {
         List {
             if holdsEverything { SidebarPlaces() }
             if !model.favourites.isEmpty {
-                Section("Favourites") {
+                Section("Favorites") {
                     ForEach(model.favourites, id: \.id) { favourite in
                         Button {
                             open(favourite)
@@ -177,7 +177,7 @@ struct BrowseHomeView: View {
                 }
                 if let add = setup.addConnection {
                     Button(action: add) {
-                        Label("Add Connection", systemImage: "plus")
+                        Label("Add Location", systemImage: "plus")
                     }
                     .accessibilityIdentifier("home.add-connection")
                 }
@@ -215,11 +215,11 @@ struct BrowseHomeView: View {
                 ContentUnavailableView {
                     Label("No locations yet", systemImage: "externaldrive.badge.plus")
                 } description: {
-                    Text("Servers, cloud drives and folders on this device will be listed here.")
+                    Text("Servers, accounts and folders on this device will be listed here.")
                 } actions: {
                     if let add = setup.addConnection {
                         Button(action: add) {
-                            Label("Add Connection", systemImage: "plus")
+                            Label("Add Location", systemImage: "plus")
                         }
                         .buttonStyle(.borderedProminent)
                     }

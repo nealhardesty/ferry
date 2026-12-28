@@ -81,7 +81,7 @@ struct OwnFolderDuplicateNote: View {
             VStack(alignment: .leading, spacing: 8) {
                 Label {
                     Text(
-                        "“\(duplicate.location.name)” is Ferry's own folder, added a second time as a picked folder. As a picked folder it syncs only while Ferry is open."
+                        "“\(duplicate.location.name)” is Ferry's folder on this device, added a second time as a folder from Files. As a folder from Files it syncs only while Ferry is open."
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 } icon: {
@@ -89,7 +89,7 @@ struct OwnFolderDuplicateNote: View {
                 }
                 .font(.footnote)
                 Text(
-                    "“\(SetupSession.ownFolderName)” is the same folder and syncs with Ferry closed. Switching moves this location's syncs to it and removes “\(duplicate.location.name)” from Ferry. No file is moved or changed; each sync then checks its two folders once more, and asks only if they disagree."
+                    "“\(SetupSession.ownFolderName)” is the same folder and syncs with Ferry closed. Switching moves this location's syncs to it and removes “\(duplicate.location.name)” from Ferry. No file is moved or changed; each sync then checks its two folders once more, and asks only if they are different."
                 )
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -120,7 +120,7 @@ struct OwnFolderDuplicateNote: View {
             guard let changes = OwnFolderDuplicate.repoint(all, from: duplicate.location.id, to: replacement.id)
             else {
                 problem = Problem(
-                    "A sync would have the same folder on both sides.",
+                    "A sync would join a folder to itself.",
                     advice:
                         "One of this location's syncs already uses the same folder of Ferry's. Remove that sync first.")
                 return

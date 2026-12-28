@@ -89,7 +89,7 @@ Already There	Existing File
 (?i)\bforgets?\b	Remove; stops listing
 (?i)\bforgotten\b	Removed
 (?i)\bstop tracking\b	say what happens to the file
-(?i)\bRemove From Sync\b	Remove from Sync
+\bRemove From Sync\b	Remove from Sync
 # Section 6: vaults and files.
 (?i)\bHolds a vault\b	encrypted files
 (?i)\bscrambled\b	encrypted
@@ -102,7 +102,7 @@ Already There	Existing File
 (?i)\bjobs?\b	transfer
 (?i)\bqueues?\b	transfers
 (?i)\bmarks?\b	status icon
-(?i)\bMarked\b	say which status
+\bMarked\b	say which status
 \bKeep on This Device\b	Sync to On My iPhone
 \bFerry PIN\b	PIN
 # Section 7: background, Help, forms.

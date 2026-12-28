@@ -461,7 +461,7 @@ struct EmptyFolderState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Nothing aboard yet", systemImage: "folder")
+            Label("This Folder Is Empty", systemImage: "folder")
         } description: {
             if model.hiddenCount > 0 {
                 Text("This folder holds only hidden files. Show them from the menu.")

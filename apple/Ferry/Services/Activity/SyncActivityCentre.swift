@@ -40,7 +40,7 @@ enum SyncActivityState {
         case .doneWithIssues:
             state.phase = .doneWithIssues
             let failed = counts.failed + counts.skipped
-            if failed > 0 { state.detail = SyncFormat.inflected("^[\(failed) file](inflect: true) not carried") }
+            if failed > 0 { state.detail = SyncFormat.inflected("^[\(failed) file](inflect: true) not copied") }
         case .waiting:
             state.phase = .waiting
             state.detail = String(localized: SyncWaiting.words(last?.detail))

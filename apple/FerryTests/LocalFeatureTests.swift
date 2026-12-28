@@ -215,7 +215,7 @@ struct ShareInboxTests {
         #expect(ShareInbox.parcels(in: container).isEmpty)
     }
 
-    @Test("places are offered to the extension only while the app lock is off, and never a vault")
+    @Test("places are offered to the extension only while App Lock is off, and never a vault")
     @MainActor
     func publishing() async throws {
         let container = try Self.container()

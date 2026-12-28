@@ -211,7 +211,7 @@ struct PlaceholderFolderTests {
     }
 }
 
-@Suite("A vault open skipping unreadable entries: nothing is removed for good (SPEC §10.4)")
+@Suite("A vault open skipping damaged files: nothing is removed for good (SPEC §10.4)")
 @MainActor
 struct SkippingVaultTests {
     @Test("The session says which syncs are held, each conflict too, and it ends when the vault is unlocked normally")

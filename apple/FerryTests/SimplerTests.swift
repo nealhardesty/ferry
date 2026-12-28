@@ -120,11 +120,11 @@ struct SidebarSyncSummaryTests {
         #expect(SidebarSyncSummary([.upToDate]).words == "1 sync")
         #expect(SidebarSyncSummary([.upToDate, .off, .due]).words == "3 syncs")
         #expect(SidebarSyncSummary([.upToDate, .syncing]).words == "Syncing now")
-        #expect(SidebarSyncSummary([.syncing, .needsApproval]).words == "1 needs a look")
+        #expect(SidebarSyncSummary([.syncing, .needsApproval]).words == "1 needs attention")
         let several = SidebarSyncSummary([.failed("x"), .overdue(nil), .issues, .waiting(nil), .notRunYet])
         #expect(several.needsALook == 3)
-        #expect(several.words == "3 need a look")
-        #expect(SidebarSyncSummary([.upToDate], conflicts: 2).words == "2 conflicts to decide")
+        #expect(several.words == "3 need attention")
+        #expect(SidebarSyncSummary([.upToDate], conflicts: 2).words == "2 conflicts to resolve")
     }
 
     @Test("waiting is not a fault, and neither is a sync that is off")
@@ -372,10 +372,10 @@ struct FirstRunWordsTests {
     @Test("files a first run cannot settle are counted, with both folders named")
     func conflicts() {
         let one = stop("first_run_conflicts", conflicts: 1).sentence(names)
-        #expect(one.contains("disagree about 1 file:"))
-        #expect(one.contains("Photos and NAS disagree about 1 file"))
+        #expect(one.contains("1 file in Photos and NAS:"))
+        #expect(one.hasPrefix("1 file in Photos and NAS"))
         let many = stop("first_run_conflicts", conflicts: 12).sentence(names)
-        #expect(many.contains("disagree about 12 files:"))
+        #expect(many.contains("12 files in Photos and NAS:"))
         #expect(!many.contains("^["), "the counted word was left as markup")
     }
 

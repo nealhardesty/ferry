@@ -33,7 +33,7 @@ final class FirstRunTourTests: FlowTestCase {
         _ = reach(app, "newsync.summary", "what will happen")
         attach(app, "tour-07-new-sync")
         // The name has an answer already; More Options changes it.
-        reach(app, "newsync.more", "More Options").tap()
+        reach(app, "newsync.more", "Options").tap()
         retype(app, "newsync.name", "Everyday", "the sync's name")
         attach(app, "tour-08-more-options")
         app.navigationBars.buttons.firstMatch.tap()
@@ -121,7 +121,7 @@ final class FirstRunTourTests: FlowTestCase {
         // The app lock: a simulator has no passcode, and the app says what
         // is missing instead of switching on a lock nothing could open.
         reach(app, "settings.security", "Security").tap()
-        let lock = wait(app, "settings.security.app-lock", "the app lock's switch")
+        let lock = wait(app, "settings.security.app-lock", "App Lock's switch")
         let notice = element(app, "settings.security.notice")
         let answered = NSPredicate { _, _ in notice.exists || (lock.value as? String) == "1" }
         // A tap that lands while the form is still settling is taken by
@@ -132,10 +132,10 @@ final class FirstRunTourTests: FlowTestCase {
             if XCTWaiter().wait(for: [heard], timeout: 5) == .completed { break }
         }
         if notice.exists {
-            waitFor(lock, "value == '0'", "the app lock went on with nothing to unlock it")
+            waitFor(lock, "value == '0'", "App Lock went on with nothing to unlock it")
         } else if (lock.value as? String) == "1" {
             // A device that knew its owner without asking: off again.
-            set(lock, on: false, "the app lock did not go off again")
+            set(lock, on: false, "App Lock did not go off again")
         } else {
             // The system is asking for the device's passcode, in a sheet
             // of its own that the test cannot answer. Closed unanswered,
@@ -148,8 +148,8 @@ final class FirstRunTourTests: FlowTestCase {
             } else {
                 system.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.108)).tap()
             }
-            waitHittable(lock, "the app lock's switch, after the system's question was closed")
-            waitFor(lock, "value == '0'", "the app lock went on though nobody proved who they were")
+            waitHittable(lock, "App Lock's switch, after the system's question was closed")
+            waitFor(lock, "value == '0'", "App Lock went on though nobody proved who they were")
         }
         attach(app, "tour-19-security")
     }

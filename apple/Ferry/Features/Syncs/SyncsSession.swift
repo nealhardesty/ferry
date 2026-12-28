@@ -38,8 +38,8 @@ enum SyncStatus: Equatable, Sendable {
         case .overdue: "Overdue"
         case .due: "Due"
         case .failed: "Could not run"
-        case .cancelled: "Cancelled"
-        case .issues: "Done with issues"
+        case .cancelled: "Stopped"
+        case .issues: "Done, with problems"
         case .upToDate: "Up to date"
         case .notRunYet: "Not run yet"
         }
@@ -537,7 +537,7 @@ final class SyncsSession {
         let target = locationId ?? sync.targets.first?.locationId
         let targetName: String =
             if locationId == nil, sync.targets.count > 1 {
-                String(localized: "\(sync.targets.count) places")
+                String(localized: "\(sync.targets.count) folders")
             } else {
                 target.map(name(of:)) ?? String(localized: "nowhere yet")
             }

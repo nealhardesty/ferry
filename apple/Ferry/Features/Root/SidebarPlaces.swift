@@ -253,9 +253,9 @@ struct SidebarSyncSummary: Equatable, Sendable {
 
     var words: String {
         if total == 0 { return String(localized: "None yet") }
-        if needsALook == 1 { return String(localized: "1 needs a look") }
-        if needsALook > 1 { return String(localized: "\(needsALook) need a look") }
-        if conflicts > 0 { return SyncFormat.inflected("^[\(conflicts) conflict](inflect: true) to decide") }
+        if needsALook == 1 { return String(localized: "1 needs attention") }
+        if needsALook > 1 { return String(localized: "\(needsALook) need attention") }
+        if conflicts > 0 { return SyncFormat.inflected("^[\(conflicts) conflict](inflect: true) to resolve") }
         if running > 0 { return String(localized: "Syncing now") }
         return SyncFormat.inflected("^[\(total) sync](inflect: true)")
     }

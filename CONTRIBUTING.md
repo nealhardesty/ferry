@@ -67,7 +67,8 @@ A change that removes or alters something in the public surface (SPEC §24.3) ca
 | A command-line subcommand | `core/crates/ferry-cli/src/cmd/<name>.rs`, named in `cmd/mod.rs` and registered in the table in `main.rs`. Commands and flags are public surface: add the command to SPEC §24.6 |
 | A storage backend | Implement the interface in `ferry-store`, declare its abilities honestly, and pass the conformance suite the simulated store defines (ARCHITECTURE §7.7) |
 | A viewer | One unit and one line in the platform's viewer registry (SPEC §22.1) |
-| A handbook page | A Markdown file `handbook-<id>.md` in `apple/Ferry/Features/Handbook/Pages/`: a `# Title`, one sentence in italics, then the page. A new page also needs its case in `HandbookTopic` and the count in `SetupHandbookTests`. Describe only what is built; mark the rest "Arrives in a later build" (SPEC §22.5) |
+| A Help page | A Markdown file `handbook-<id>.md` in `apple/Ferry/Features/Handbook/Pages/` (the code still says handbook; a person reads **Help**): a `# Title`, one sentence in italics, then the page. A new page also needs its case in `HandbookTopic` and the count in `SetupHandbookTests`. Describe only what is built; mark the rest "Not available yet" (SPEC §22.5). Use the words in README, "Words Ferry uses" |
+| Text a person reads | One plain word per thing: the glossary is README, "Words Ferry uses". `make words-check` (part of `make docs-lint`) fails on a retired word; the list is `scripts/words/retired.tsv`. In the app the English text is the catalogue's key: change it in Swift, then `make ios-strings` |
 | A setting | Add it to SPEC §18 with its default, store it in the core's database, include it in the configuration export |
 | A tool version | Change `scripts/toolchain.env` (or `rust-toolchain.toml`), then ARCHITECTURE §11.1 |
 

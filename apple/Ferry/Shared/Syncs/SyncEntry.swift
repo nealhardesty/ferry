@@ -41,7 +41,7 @@ struct SyncEntryMenuItems: View {
                             await SyncEntry.start(.mirror, locationId: locationId, path: path, syncs: syncs, app: app)
                         }
                     } label: {
-                        Label("Keep on This Device", systemImage: "arrow.down.to.line")
+                        Label("Sync to \(SetupSession.ownFolderName)", systemImage: "arrow.down.to.line")
                     }
                 }
             }
@@ -201,7 +201,7 @@ struct DontSyncThisSheet: View {
                         Image(systemName: request.isFolder ? "folder" : "doc")
                     }
                     if request.memberships.count > 1 {
-                        Picker("Leave Out Of", selection: Binding(get: { membership?.id }, set: { chosen = $0 })) {
+                        Picker("Don't Sync In", selection: Binding(get: { membership?.id }, set: { chosen = $0 })) {
                             ForEach(request.memberships) { membership in
                                 Text(verbatim: membership.sync.sync.settings.name).tag(Optional(membership.id))
                             }
@@ -211,7 +211,7 @@ struct DontSyncThisSheet: View {
                     if let membership {
                         let hub = syncs.name(of: membership.sync.sync.settings.hubLocationId)
                         Text(
-                            "“\(membership.sync.sync.settings.name)” will stop carrying this. Nothing happens to it in \(hub), now or later."
+                            "“\(membership.sync.sync.settings.name)” will stop syncing this. Nothing happens to it in \(hub), now or later."
                         )
                     }
                 }
@@ -237,7 +237,7 @@ struct DontSyncThisSheet: View {
                             SkippingNotice(
                                 syncId: membership.sync.sync.id, what: "The copies cannot be removed now.")
                         } footer: {
-                            Text("Leaving this out and keeping the copies still works.")
+                            Text("Don't Sync This, keeping the copies, still works.")
                         }
                     }
                     Section {
@@ -292,9 +292,9 @@ struct DontSyncThisSheet: View {
     }
 
     private func summary(_ outcome: ExcludeOutcome) -> String {
-        if outcome.removed == 0 { return String(localized: "Left out. The copies were kept.") }
+        if outcome.removed == 0 { return String(localized: "Not synced now. The copies were kept.") }
         return SyncFormat.inflected(
-            "Left out. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
+            "Not synced now. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
         )
     }
 

@@ -457,7 +457,7 @@ struct SetupFolderTests {
     }
 }
 
-@Suite("Session, settings, welcome and the app lock")
+@Suite("Session, settings, welcome and App Lock")
 @MainActor
 struct SetupSessionTests {
     @Test("A first launch shows Welcome, and finishing it is remembered")
@@ -511,7 +511,7 @@ struct SetupSessionTests {
         #expect(again.value(.theme) == "system")
     }
 
-    @Test("Turning the app lock on needs the owner; locking locks every vault")
+    @Test("Turning App Lock on needs the owner; locking locks every vault")
     func appLock() async {
         let session = await makeSession()
         let anyOpen = session.vaults.contains { $0.unlocked }
@@ -523,13 +523,13 @@ struct SetupSessionTests {
         #expect(session.appLock.isLocked)
         await session.refresh()
         let stillOpen = session.vaults.filter(\.unlocked).count
-        #expect(stillOpen == 0, "the app lock locks every vault (SPEC §14.3)")
+        #expect(stillOpen == 0, "App Lock locks every vault (SPEC §14.3)")
 
         await session.appLock.unlock()
         #expect(!session.appLock.isLocked)
     }
 
-    @Test("A refused Face ID leaves the app lock as it was")
+    @Test("A refused Face ID leaves App Lock as it was")
     func appLockRefused() async {
         let session = await makeSession(
             services: .preview(authenticator: PreviewAuthenticator(result: .failed)))

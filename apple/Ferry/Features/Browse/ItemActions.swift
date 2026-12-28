@@ -304,7 +304,7 @@ struct ItemMenu: View {
             } label: {
                 // The row says whether it is one already (`is_favourite`).
                 Label(
-                    item.isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                    item.isFavourite ? "Remove from Favorites" : "Add to Favorites",
                     systemImage: item.isFavourite ? "star.slash" : "star")
             }
         }

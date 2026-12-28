@@ -136,7 +136,7 @@ final class SyncTrashModel {
         defer { working = false }
         do {
             let removed = try await core.emptySyncTrash(syncId: syncId)
-            notice = SyncFormat.inflected("^[\(removed) item](inflect: true) removed for good.")
+            notice = SyncFormat.inflected("^[\(removed) item](inflect: true) deleted permanently.")
         } catch {
             problem = Problem(FerryError.from(error))
         }
@@ -189,13 +189,13 @@ struct SyncTrashView: View {
             }
         }
         .confirmationDialog("Empty this sync's trash?", isPresented: $asksEmpty, titleVisibility: .visible) {
-            Button("Delete ^[\(model.summary.entries) Item](inflect: true) for Good", role: .destructive) {
+            Button("Delete ^[\(model.summary.entries) Item](inflect: true) Permanently", role: .destructive) {
                 Task { await model.empty() }
             }
             .accessibilityIdentifier("trash.emptyall.confirm")
         } message: {
             Text(
-                "^[\(model.summary.entries) item](inflect: true), \(SyncFormat.bytes(model.summary.bytes)), will be removed for good from every place this sync touches. This cannot be undone."
+                "^[\(model.summary.entries) item](inflect: true), \(SyncFormat.bytes(model.summary.bytes)), will be deleted permanently from every folder of this sync. This cannot be undone."
             )
         }
         .alert(
@@ -233,7 +233,7 @@ struct SyncTrashView: View {
                 .accessibilityIdentifier("trash.summary")
             } footer: {
                 Text(
-                    "Each is deleted for good on the date beside it. Putting one back returns it to where it was; the next run treats it as a new file there."
+                    "Each is deleted permanently on the date beside it. Putting one back returns it to where it was; the next run treats it as a new file there."
                 )
             }
             ForEach(model.groups) { group in
@@ -310,7 +310,7 @@ private struct TrashRow: View {
         parts.append(String(localized: "was in \(place)"))
         parts.append(String(localized: "removed \(SyncFormat.ago(entry.trashedMs))"))
         let expires = SyncFormat.date(entry.expiresMs).formatted(date: .abbreviated, time: .omitted)
-        parts.append(String(localized: "deleted for good on \(expires)"))
+        parts.append(String(localized: "deleted permanently on \(expires)"))
         return parts.joined(separator: " · ")
     }
 }

@@ -85,7 +85,7 @@ enum ContinuedRuns {
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
             title: String(localized: "Syncing “\(name)”"),
-            subtitle: String(localized: "Comparing the two sides"))
+            subtitle: String(localized: "Comparing the two folders"))
         // Now or not at all: a run that has ended needs no task later.
         request.strategy = .fail
         try? await BGTaskScheduler.shared.submitTaskRequest(request)

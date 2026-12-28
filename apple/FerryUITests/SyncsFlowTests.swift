@@ -185,7 +185,7 @@ final class SyncsFlowTests: FlowTestCase {
         XCTAssertTrue(keep.waitForExistence(timeout: FlowTestCase.patience))
         // The card is taller by a line now (Compare the Two Versions), and
         // this choice can sit at the edge of the tab bar: brought clear of it.
-        reach(app, keep, "Keep the One in the target").tap()
+        reach(app, keep, "Keep the Version in the target").tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: FlowTestCase.patience), "the conflict is still open")
         scrollTo(app, "conflicts.settled", "the settled list")
     }
@@ -242,8 +242,8 @@ final class SyncsFlowTests: FlowTestCase {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub.place.\(Self.deviceFolder)", "the device's location")
         reach(app, "newsync.target.place.Archive", "another place").tap()
-        reach(app, "newsync.more", "More Options").tap()
-        wait(app, "newsync.options", "More Options")
+        reach(app, "newsync.more", "Options").tap()
+        wait(app, "newsync.options", "Options")
         wait(app, "newsync.name", "the name, made from the folders")
         wait(app, "newsync.mode.twoWay", "the two-way choice")
         let review = reach(app, "syncoptions.review-first-run", "Review the First Run Before It Applies")

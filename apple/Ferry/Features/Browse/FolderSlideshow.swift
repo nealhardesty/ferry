@@ -154,7 +154,7 @@ struct FolderSlideshow: View {
         }
         .overlay(alignment: .top) {
             if !immersed, otherCount(media) > 0 {
-                Text("^[\(otherCount(media)) other item](inflect: true) here is not a picture or a film.")
+                Text("Not shown, because not a picture or a film: \(otherCount(media))")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)

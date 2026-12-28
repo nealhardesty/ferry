@@ -148,7 +148,7 @@ struct SyncActivityWords {
             return "Ferry stopped reporting. Open Ferry to see where this sync is."
         }
         switch state.phase {
-        case .checking: return "Comparing the two sides"
+        case .checking: return "Comparing the two folders"
         case .copying:
             return state.filesTotal > 0
                 ? "Copying \(state.filesDone) of \(state.filesTotal) files" : "Copying"
@@ -156,11 +156,11 @@ struct SyncActivityWords {
             if state.filesDone == 0 { return "Already up to date" }
             return state.filesDone == 1 ? "Done: 1 file" : "Done: \(state.filesDone) files"
         case .doneWithIssues:
-            return state.detail.isEmpty ? "Done, with issues to look at" : "Done, with issues: \(state.detail)"
+            return state.detail.isEmpty ? "Done, with problems to look at" : "Done, with problems: \(state.detail)"
         case .waiting:
             return state.detail.isEmpty ? "Waiting until it can run" : state.detail
         case .needsApproval:
-            return "Stopped to ask you before changing anything"
+            return "Needs approval before changing anything"
         case .stopped:
             return "Stopped. What was copied is kept"
         case .failed:

@@ -107,12 +107,12 @@ struct QuickSyncMenuItems: View {
                 }
                 .accessibilityIdentifier("quicksync.now")
                 // A folder can be in more than one sync.
-                if !partOf { choose("Sync to Another Place…", syncs) }
+                if !partOf { choose("Sync to Another Folder…", syncs) }
             case .stop(let syncId, let name):
                 Button {
                     syncs.cancel(syncId)
                 } label: {
-                    Label("Stop Sync", systemImage: "stop.circle")
+                    Label("Stop", systemImage: "stop.circle")
                     Text("“\(name)” is syncing")
                 }
                 .accessibilityIdentifier("quicksync.stop")
@@ -123,7 +123,7 @@ struct QuickSyncMenuItems: View {
                     Label("Sync to \(label)", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .accessibilityIdentifier("quicksync.to")
-                choose("Sync to Another Place…", syncs)
+                choose("Sync to Another Folder…", syncs)
             case .choose:
                 choose("Sync This Folder…", syncs)
             case .refused(let refusal):
@@ -157,7 +157,7 @@ struct QuickSyncMenuItems: View {
         let status = syncs.status(of: sync)
         var words = String(localized: status.title)
         if status == .needsApproval {
-            words = String(localized: "Waiting for you")
+            words = String(localized: "Needs approval")
         } else if let ended = sync.lastRun?.endedMs, status != .notRunYet {
             words = String(localized: "\(words) · \(SyncFormat.ago(ended))")
         }
@@ -237,10 +237,10 @@ struct QuickSyncSettingsView: View {
                         detail: nil)
                 }
             } header: {
-                Text("Default sync destination")
+                Text("Where “Sync to …” Goes")
             } footer: {
                 Text(
-                    "In a folder's menu, “Sync to …” makes a sync in one tap: the folder here, and a folder of the same name there, kept the same both ways. A folder on a server always comes to \(SetupSession.ownFolderName). If a folder of that name is already there and the two disagree, Ferry asks before it changes anything."
+                    "In a folder's menu, “Sync to …” makes a sync in one tap: the folder here, and a folder of the same name there, kept the same both ways. A folder on a server always comes to \(SetupSession.ownFolderName). If a folder of that name is already there and the two are different, Ferry asks before it changes anything."
                 )
             }
         }

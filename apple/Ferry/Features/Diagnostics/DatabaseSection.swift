@@ -114,7 +114,7 @@ struct DatabaseSections: View {
             exportProblem =
                 error.isNotBuilt
                 ? Problem(
-                    "Exporting the configuration arrives in a later build.", advice: "Nothing was written.",
+                    "Exporting the configuration is not available yet.", advice: "Nothing was written.",
                     error: error)
                 : Problem(error)
         }

@@ -63,11 +63,11 @@ struct DiagnosticsView: View {
 
             Section {
                 NavigationLink(value: SettingsRoute.backgroundRuns) {
-                    Label("Background Runs", systemImage: "moon.stars")
+                    Label("Background Activity", systemImage: "moon.stars")
                 }
                 .accessibilityIdentifier("diagnostics.wakes")
             } footer: {
-                Text("Each time Ferry was woken to sync while closed: when, for how long, what ran and what waited.")
+                Text("Each time iOS started Ferry to sync while closed: when, for how long, what ran and what waited.")
             }
 
             DatabaseSections()

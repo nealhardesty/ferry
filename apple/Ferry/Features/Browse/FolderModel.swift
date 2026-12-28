@@ -487,7 +487,7 @@ final class FolderModel {
 
     func toggleFavourite(_ item: BrowseItem? = nil) async {
         let place = item.map { ItemPlace(locationId: $0.locationId, path: $0.path) } ?? ref.place
-        await attempt("Could not change Favourites") {
+        await attempt("Could not change Favorites") {
             let all = try await self.core.favourites()
             if all.contains(where: { $0.locationId == place.locationId && $0.path == place.path }) {
                 try await self.core.removeFavourite(locationId: place.locationId, path: place.path)

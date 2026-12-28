@@ -182,7 +182,7 @@ final class AppLockModel {
             isAuthenticating = true
             defer { isAuthenticating = false }
             let result = await authenticator.authenticateWithBiometrics(
-                reason: String(localized: "Unlock Ferry"), fallbackTitle: String(localized: "Enter Ferry PIN"))
+                reason: String(localized: "Unlock Ferry"), fallbackTitle: String(localized: "Enter PIN"))
             switch result {
             case .success:
                 verifier.forgetFailures()
@@ -226,8 +226,8 @@ final class AppLockModel {
         guard fallback == .passcode else { return .failed }
         let reason =
             enabled
-            ? String(localized: "Confirm it is you to switch on the app lock")
-            : String(localized: "Confirm it is you to switch off the app lock")
+            ? String(localized: "Confirm it is you to switch on App Lock")
+            : String(localized: "Confirm it is you to switch off App Lock")
         let result = await authenticator.authenticate(reason: reason)
         if result == .success {
             await settings.set(.appLock, to: enabled)

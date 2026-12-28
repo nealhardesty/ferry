@@ -20,7 +20,7 @@ extension FerryError {
         case "files.ferry-own": return "That file is Ferry's own."
         case "location.hidden": return "That folder belongs to a sync or a vault."
         case "store.corrupt.damaged": return "That file is damaged."
-        case "sync.locked.skipping_unreadable": return "The vault is open skipping unreadable entries."
+        case "sync.locked.skipping_unreadable": return "The vault is unlocked skipping damaged files."
         case CloudCode.notUploaded: return "iCloud does not have this file yet."
         case CloudCode.unavailable: return "iCloud Drive is not available."
         case "cloud.quota": return "iCloud is full."
@@ -33,10 +33,10 @@ extension FerryError {
         case .permission: "Ferry is not allowed to do that here."
         case .conflict: "The file changed while Ferry was working on it."
         case .unsupported: "This location cannot do that."
-        case .corrupt: "The data did not arrive intact."
+        case .corrupt: "The file is damaged."
         case .quota: "There is no room left, or the service asked Ferry to slow down."
         case .locked: "This is locked."
-        case .cancelled: "Cancelled."
+        case .cancelled: "Canceled."
         case .internal: "Something went wrong inside Ferry."
         }
     }
@@ -52,7 +52,7 @@ extension FerryError {
                 "Its content was cut short where it is stored, so it cannot be opened or copied. It can be renamed or deleted. Restore it from another copy if you have one."
         case "sync.locked.skipping_unreadable":
             return
-                "A file that cannot be read looks deleted, so nothing is removed for good while the vault is open this way. Lock the vault, unlock it without skipping, then try again."
+                "A file that cannot be read looks deleted, so nothing is deleted permanently while the vault is open this way. Lock the vault, unlock it without skipping, then try again."
         case CloudCode.notUploaded:
             return "Removing the download now would remove the only copy. Try again when it has finished uploading."
         case CloudCode.unavailable:
@@ -67,7 +67,7 @@ extension FerryError {
         case .permission: "Check the permissions on the folder, or choose another."
         case .conflict: "Try again."
         case .unsupported: "Choose a different location for this."
-        case .corrupt: "Try again. If it keeps happening, check the file at its source."
+        case .corrupt: "Try again. If it keeps happening, check the file where it came from."
         case .quota: "Free some space, or wait a while and try again."
         case .locked: "Unlock it, then try again."
         case .cancelled: "Nothing was changed."

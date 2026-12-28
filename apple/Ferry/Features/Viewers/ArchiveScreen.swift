@@ -43,7 +43,7 @@ struct ArchiveScreen: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("A zip is read-only. Extract it to change what is inside.")
                             if refused > 0 {
-                                Text("^[\(refused) entry](inflect: true) left out as unsafe.")
+                                Text("^[\(refused) entry](inflect: true) skipped as unsafe.")
                                     .accessibilityIdentifier("archive.refused")
                             }
                         }

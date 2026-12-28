@@ -142,7 +142,7 @@ extension DiagnosticReport {
             }
             if let documents = folders?.documentsDir {
                 let count = (try? FileManager.default.contentsOfDirectory(atPath: documents).count) ?? 0
-                report.start.append("Ferry's own folder holds \(count) at its top")
+                report.start.append("Ferry's folder on this device holds \(count) at its top")
             }
         }
         if let connections = await read("connections", { try await core.connections() }) {
@@ -183,7 +183,7 @@ extension DiagnosticReport {
         var parts = ["#\(location.id)", "\(location.kind)"]
         if location.isInICloud { parts.append("in iCloud Drive") }
         if location.connectionId != nil { parts.append("through a connection") }
-        if location.hasBookmark { parts.append("picked folder") }
+        if location.hasBookmark { parts.append("folder from Files") }
         if location.vaultId != nil { parts.append("inside of a vault") }
         if location.hidden { parts.append("kept out of the list") }
         if location.abilities == nil { parts.append("not yet probed") }
@@ -193,13 +193,13 @@ extension DiagnosticReport {
     static func line(_ connection: ConnectionRecord) -> String {
         var parts = ["#\(connection.id)", "\(connection.kind)", "\(connection.state)"]
         if let code = connection.stateCode { parts.append(code) }
-        if !connection.backendBuilt { parts.append("backend not in this build") }
+        if !connection.backendBuilt { parts.append("kind not in this build") }
         return parts.joined(separator: ", ")
     }
 
     static func line(_ vault: VaultStatus) -> String {
         var parts = ["#\(vault.vault.id)", vault.unlocked ? "unlocked" : "locked"]
-        if vault.skippingUnreadable { parts.append("skipping unreadable entries") }
+        if vault.skippingUnreadable { parts.append("skipping damaged files") }
         if let cipher = vault.cipher { parts.append("\(cipher)") }
         if vault.vault.keepPassword { parts.append("password kept") }
         return parts.joined(separator: ", ")
@@ -208,7 +208,7 @@ extension DiagnosticReport {
     static func line(_ sync: SyncOverview) -> String {
         var parts = [
             "#\(sync.sync.id)", "\(sync.sync.settings.mode)", sync.sync.settings.enabled ? "on" : "off",
-            "\(sync.targets.count) target(s)",
+            "\(sync.targets.count) other folder(s)",
         ]
         if sync.running { parts.append("running") }
         if let last = sync.lastRun {
@@ -219,7 +219,7 @@ extension DiagnosticReport {
         }
         if sync.openConflicts > 0 { parts.append("\(sync.openConflicts) open conflict(s)") }
         if sync.issues > 0 { parts.append("\(sync.issues) issue(s)") }
-        if sync.skippingUnreadable { parts.append("a vault is skipping unreadable entries") }
+        if sync.skippingUnreadable { parts.append("a vault is skipping damaged files") }
         return parts.joined(separator: ", ")
     }
 

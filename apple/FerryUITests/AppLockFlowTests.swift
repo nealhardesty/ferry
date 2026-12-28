@@ -28,8 +28,8 @@ final class AppLockFlowTests: FlowTestCase {
             "-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerrySettings", "security", "-FerryBiometrics",
             "none",
         ])
-        let toggle = wait(app, "settings.security.app-lock", "the app lock switch")
-        turnOn(toggle, "the app lock did not switch on")
+        let toggle = wait(app, "settings.security.app-lock", "App Lock switch")
+        turnOn(toggle, "App Lock did not switch on")
 
         // A first PIN: the warning, then the PIN twice.
         tap(app, "settings.security.pin.adopt", "Use a Ferry PIN")

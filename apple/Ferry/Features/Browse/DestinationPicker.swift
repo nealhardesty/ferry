@@ -41,7 +41,7 @@ struct DestinationPicker: View {
             List {
                 let folders = favourites.filter(\.isFolder)
                 if !folders.isEmpty {
-                    Section("Favourites") {
+                    Section("Favorites") {
                         ForEach(folders, id: \.id) { favourite in
                             NavigationLink(
                                 value: services.ref(ItemPlace(locationId: favourite.locationId, path: favourite.path))

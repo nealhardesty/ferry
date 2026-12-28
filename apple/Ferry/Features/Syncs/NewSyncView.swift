@@ -315,7 +315,7 @@ struct NewSyncView: View {
             } label: {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Another Folder…").foregroundStyle(.primary)
+                        Text("A Folder from Files…").foregroundStyle(.primary)
                         Text("A folder in iCloud Drive or in another app. Ferry asks the system for it once.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
@@ -363,7 +363,7 @@ struct NewSyncView: View {
     private func summary(_ model: SyncFormModel) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: model.trimmedName.isEmpty ? String(localized: "New sync") : model.trimmedName)
+                Text(verbatim: model.trimmedName.isEmpty ? String(localized: "New Sync") : model.trimmedName)
                     .font(.headline)
                 Text(model.mode.oneLine)
                     .font(.subheadline)
@@ -380,19 +380,19 @@ struct NewSyncView: View {
                 Button {
                     withAnimation { changing = .target }
                 } label: {
-                    Label("Add Another Place…", systemImage: "plus")
+                    Label("Add Another Folder…", systemImage: "plus")
                 }
                 .accessibilityIdentifier("newsync.target.add")
             }
             NavigationLink(value: NewSyncRoute.options) {
-                Label("More Options", systemImage: "slider.horizontal.3")
+                Label("Options", systemImage: "slider.horizontal.3")
             }
             .accessibilityIdentifier("newsync.more")
         } header: {
             Text("What happens")
         } footer: {
             Text(
-                "It starts at once. A first run never deletes anything: files that are the same are matched and the rest are copied. Ferry stops to ask only if the two folders disagree, or a run would remove a great deal."
+                "It starts at once. A first run never deletes anything: files that are the same are matched and the rest are copied. Ferry asks first only if files are different in the two folders, or a run would remove a great deal."
             )
         }
     }
@@ -484,7 +484,7 @@ private struct NewSyncOptions: View {
             SyncWhenSections(model: model, prefix: "newsync")
             SyncOptionsSections(model: model)
         }
-        .navigationTitle("More Options")
+        .navigationTitle("Options")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("newsync.options")
     }
@@ -508,7 +508,7 @@ enum SyncPlaceWords {
     {
         if location.kind == .vault { return "A vault. Files are encrypted as they arrive." }
         if vaults.contains(where: { $0.vault.storageLocationId == location.id }) {
-            return "Holds a vault's encrypted files."
+            return "These are a vault's encrypted files."
         }
         guard role == .target, location.kind == .device else { return nil }
         // Ferry's own iCloud folder is the exception among folders outside
@@ -518,7 +518,7 @@ enum SyncPlaceWords {
         }
         if PlaceWhere.of(location) == .hidden { return "Hidden from other apps. Not in the Files app." }
         return location.hasBookmark
-            ? "A folder you picked. Syncs while Ferry is open." : "In Ferry. Visible in the Files app."
+            ? "A folder from Files. Syncs while Ferry is open." : "In Ferry. Visible in the Files app."
     }
 
     /// When a sync runs as its form stands, in a sentence.
@@ -548,8 +548,8 @@ extension SyncMode {
     /// What the mode does, in one line, for New Sync's summary.
     var oneLine: LocalizedStringResource {
         switch self {
-        case .twoWay: "Two-way: a change on either side is carried to the other."
-        case .mirror: "Mirror: the second folder is made a copy of the first."
+        case .twoWay: "Two-way: a change in either folder is copied to the other."
+        case .mirror: "Mirror: the other folder is made a copy of the first."
         case .addOnly: "Add only: new files are copied from the first folder, and nothing is ever removed."
         }
     }
@@ -611,7 +611,7 @@ struct OverlapWarningRow: View {
                 Text("“\(other)” uses a folder nested with these.")
                     .font(.subheadline.weight(.medium))
                 Text(
-                    "That is allowed. A change one sync makes in “\(syncs.name(of: warning.locationId))” is a change the other will carry on."
+                    "That is allowed. A change one sync makes in “\(syncs.name(of: warning.locationId))” is a change the other sync will copy too."
                 )
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -659,9 +659,9 @@ struct SyncOptionsSections: View {
         let names = SideNames(
             hub: model.hub.map(syncs.name(of:)) ?? String(localized: "the first folder"),
             target: model.targets.count == 1
-                ? syncs.name(of: model.targets[0]) : String(localized: "the other place"))
+                ? syncs.name(of: model.targets[0]) : String(localized: "the other folder"))
         Section {
-            Picker("If Both Sides Change a File", selection: $model.conflictRule) {
+            Picker("If a File Changes in Both Folders", selection: $model.conflictRule) {
                 ForEach([ConflictRule.keepBoth, .newestWins, .hubWins, .targetWins], id: \.self) { rule in
                     Text(verbatim: rule.title(names)).tag(rule)
                 }
@@ -694,18 +694,18 @@ struct SyncOptionsSections: View {
             Text("Conditions")
         } footer: {
             Text(
-                "Conditions decide when a sync starts by itself. Without its own, it follows the default: Wi-Fi only. Run Now needs only a network. A run that has to wait says what it is waiting for, and starts as soon as that changes."
+                "Conditions decide when a sync starts by itself. Without its own, it follows the default: Wi-Fi only. Sync Now needs only a network. A run that has to wait says what it is waiting for, and starts as soon as that changes."
             )
         }
 
         Section {
-            TextField("Patterns, one per line", text: $model.filterText, axis: .vertical)
+            TextField("Filters, one per line", text: $model.filterText, axis: .vertical)
                 .lineLimit(3...8)
                 .font(.body.monospaced())
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .accessibilityIdentifier("syncoptions.filters")
-            Toggle("Include .git Folders", isOn: $model.includeGit)
+            Toggle("Sync .git Folders", isOn: $model.includeGit)
             Toggle("Skip Large Files", isOn: $model.limitsSize)
             if model.limitsSize {
                 Stepper(value: $model.maxSizeMB, in: 1...100_000, step: model.maxSizeMB < 100 ? 10 : 100) {
@@ -716,7 +716,7 @@ struct SyncOptionsSections: View {
             Text("Filters")
         } footer: {
             Text(
-                "Patterns work as in a .gitignore file, such as *.tmp or Drafts/. A file that matches is left alone on both sides. It is never deleted."
+                "A filter is a name or a pattern, such as *.tmp or Drafts/. A file that matches is left alone in both folders. It is never deleted."
             )
         }
 
@@ -725,13 +725,13 @@ struct SyncOptionsSections: View {
                 .accessibilityIdentifier("syncoptions.review-first-run")
         } footer: {
             Text(
-                "Off, a first run goes ahead by itself unless the two folders disagree. It never deletes anything either way. On, it shows what it would do and waits for you."
+                "Off, a first run goes ahead by itself unless files are different in the two folders. It never deletes anything either way. On, it shows what it would do and waits for you."
             )
         }
 
         Section {
             Stepper(value: $model.guardPercent, in: 5...100, step: 5) {
-                Text("Ask Before Removing \(model.guardPercent)% of a Side")
+                Text("Ask Before Removing \(model.guardPercent)% of a Folder")
             }
             .accessibilityIdentifier("syncoptions.guard")
             Toggle("Move Removed Files to Trash", isOn: $model.useTrash)
@@ -745,11 +745,11 @@ struct SyncOptionsSections: View {
         } footer: {
             if model.useTrash {
                 Text(
-                    "A run that would remove or replace more than this share of a side, and more than 10 files, stops and shows its plan. What a run removes or replaces goes to that side's trash first."
+                    "A run that would remove or replace more than this share of a folder, and more than 10 files, stops and needs approval. What a run removes or replaces goes to that folder's trash first."
                 )
             } else {
                 Text(
-                    "Without trash, a file a run removes or replaces is gone for good. Leave it on unless the other side keeps old versions itself."
+                    "Without trash, a file a run removes or replaces is deleted permanently. Leave it on unless the other folder keeps old versions itself."
                 )
             }
         }
@@ -813,7 +813,7 @@ struct SyncEditView: View {
                 Text("How")
             } footer: {
                 Text(
-                    "After a change to how a sync that has run syncs, its next run shows its plan before it does anything."
+                    "After a change to how a sync that has run syncs, its next run shows its changes and waits for approval."
                 )
             }
             SyncWhenSections(model: model, prefix: "syncedit")

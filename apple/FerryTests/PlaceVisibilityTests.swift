@@ -35,7 +35,7 @@ struct PlaceVisibilityTests {
         #expect(await PlaceVisibility.tuckedAway(core: core, locations: all, vaults: vaults) == [9_001])
     }
 
-    @Test("A vault's encrypted files are left out until Show storage locations is on")
+    @Test("A vault's encrypted files are left out until Show Vaults' Encrypted Files is on")
     func storage() async throws {
         let core = core()
         let all = try await core.locations()

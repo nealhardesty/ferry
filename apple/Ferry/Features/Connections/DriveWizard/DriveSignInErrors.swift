@@ -93,13 +93,13 @@ enum DriveSignInFault: Equatable, Sendable {
             )
         case .organisationOnly:
             Problem(
-                "This client only lets in accounts of one organisation.",
+                "This client only lets in accounts of one organization.",
                 advice:
-                    "Its audience is set to Internal. Sign in with an account of that organisation, or set the audience to External in a new project."
+                    "Its audience is set to Internal. Sign in with an account of that organization, or set the audience to External in a new project."
             )
         case .adminPolicy:
             Problem(
-                "Your organisation's administrator does not allow this.",
+                "Your organization's administrator does not allow this.",
                 advice:
                     "A Google Workspace administrator has to allow the app to reach Drive. A personal Google account has no such limit."
             )

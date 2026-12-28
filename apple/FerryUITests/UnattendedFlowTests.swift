@@ -48,7 +48,7 @@ final class UnattendedFlowTests: FlowTestCase {
         var app = preview(["-FerryPreviewStandings", "late", "-FerrySyncs", "1"])
         let advice = wait(app, "syncdetail.overdue", "why the sync is late")
         XCTAssertFalse(advice.label.isEmpty)
-        reach(app, "syncdetail.run", "Run Now")
+        reach(app, "syncdetail.run", "Sync Now")
         reach(app, "syncdetail.conditions", "when it runs")
         attach(app, "sync-overdue")
 
@@ -66,7 +66,7 @@ final class UnattendedFlowTests: FlowTestCase {
         wait(app, "wakes.empty", "an empty history")
 
         // Exactly what a background wake does, from a button.
-        tap(app, "wakes.run", "Run a Wake Now")
+        tap(app, "wakes.run", "Test Background Sync")
         let entry = wait(app, "wakes.entry", "the wake, recorded")
         wait(app, "wakes.summary", "the history's summary")
         attach(app, "background-runs")

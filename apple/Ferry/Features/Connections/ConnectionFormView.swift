@@ -285,7 +285,7 @@ struct ConnectionFormView: View {
                         .font(.footnote.monospaced())
                 }
                 .accessibilityIdentifier("connection.webdav.pinned")
-                Button("Forget This Certificate", role: .destructive) { model.forgetCertificate() }
+                Button("Remove Saved Certificate", role: .destructive) { model.forgetCertificate() }
             } footer: {
                 Text("Ferry connects to this server only while it presents exactly this certificate.")
             }

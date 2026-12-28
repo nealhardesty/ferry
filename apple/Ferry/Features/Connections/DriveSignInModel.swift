@@ -171,7 +171,8 @@ final class DriveSignInModel {
             let error = FerryError.from(error)
             problem = Problem(
                 "Signed out here, but Google could not be told.",
-                advice: "Ferry has forgotten the sign-in. To be sure, remove Ferry's access in your Google account.",
+                advice:
+                    "The sign-in is removed from this device. To be sure, remove Ferry's access in your Google account.",
                 error: error)
         }
         await session.refresh()

@@ -24,7 +24,7 @@ struct AppearanceSettingsView: View {
                     Text("Dark").tag("dark")
                 }
                 .accessibilityIdentifier("settings.appearance.theme")
-                Picker("Accent colour", selection: binding(settings, .accentColour)) {
+                Picker("Accent color", selection: binding(settings, .accentColour)) {
                     Text("The system's").tag(String?.none)
                     ForEach(AccentChoice.allCases) { choice in
                         Label {
@@ -62,11 +62,11 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
-                Toggle("Embellishments", isOn: binding(settings, .embellishments))
+                Toggle("Decorative Animations", isOn: binding(settings, .embellishments))
                     .accessibilityIdentifier("settings.appearance.embellishments")
             } footer: {
                 Text(
-                    "The small boat, and other touches that carry no information. Motion always follows Reduce Motion.")
+                    "The moving ferry and other pictures that say nothing new. Motion always follows Reduce Motion.")
             }
         }
         .navigationTitle("Appearance")
@@ -149,11 +149,11 @@ struct SecuritySettingsView: View {
                         get: { lock.isEnabled },
                         set: { wanted in Task { await setAppLock(wanted) } })
                 ) {
-                    Text("App lock")
+                    Text("App Lock")
                     if lock.biometry.hasBiometrics {
                         Text("Ask for \(Text(lock.biometry.name)) to open Ferry")
                     } else if lock.fallback == .pin {
-                        Text("Ask for your Ferry PIN to open Ferry")
+                        Text("Ask for your PIN to open Ferry")
                     } else {
                         Text("Ask for the device passcode to open Ferry")
                     }
@@ -177,17 +177,17 @@ struct SecuritySettingsView: View {
                     .accessibilityIdentifier("settings.security.notice")
                 }
             } header: {
-                Text("App lock")
+                Text("App Lock")
             } footer: {
                 Text(
-                    "The app lock guards what is on screen. When it applies, every vault locks and Ferry's picture in the app switcher is blanked."
+                    "App Lock hides what is on screen. When it applies, every vault locks and Ferry's picture in the app switcher is blanked."
                 )
             }
 
             if lock.isEnabled {
                 Section {
                     LabeledContent {
-                        Text(lock.fallback == .pin ? "Ferry PIN" : "Device passcode")
+                        Text(lock.fallback == .pin ? "PIN" : "Device passcode")
                     } label: {
                         if lock.biometry.hasBiometrics {
                             Text("If \(Text(lock.biometry.name)) fails")
@@ -202,11 +202,11 @@ struct SecuritySettingsView: View {
                         Button("Use the Device Passcode Instead…") { pinSheet = .confirm(.usePasscode) }
                             .accessibilityIdentifier("settings.security.pin.remove")
                     } else {
-                        Button("Use a Ferry PIN…") { pinSheet = .adopt }
+                        Button("Use a PIN…") { pinSheet = .adopt }
                             .accessibilityIdentifier("settings.security.pin.adopt")
                     }
                 } header: {
-                    Text("Ferry PIN")
+                    Text("PIN")
                 } footer: {
                     if lock.fallback == .pin {
                         Text(
@@ -274,7 +274,7 @@ struct SecuritySettingsView: View {
             break
         case .unavailable:
             notice =
-                "This device has no passcode. Set one in the Settings app first: the app lock needs something to ask for."
+                "This device has no passcode. Set one in the Settings app first: App Lock needs something to ask for."
         case .failed:
             notice = "That was not accepted, so nothing was changed."
         }
@@ -348,13 +348,13 @@ struct FilesSettingsView: View {
             }
 
             Section {
-                Toggle("Show storage locations", isOn: binding(settings, .showStorageLocations))
+                Toggle("Show Vaults' Encrypted Files", isOn: binding(settings, .showStorageLocations))
                     .accessibilityIdentifier("settings.files.storage-locations")
             } header: {
                 Text("Browse")
             } footer: {
                 Text(
-                    "Lists the folders that hold a vault's encrypted files. They are normally left out: a vault's files are reached through the vault."
+                    "Lists the folders that hold a vault's encrypted files. They are normally not listed: a vault's files are reached through the vault."
                 )
             }
         }

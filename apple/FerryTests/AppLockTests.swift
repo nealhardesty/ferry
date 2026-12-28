@@ -269,7 +269,7 @@ private final class ScriptedAuthenticator: DeviceAuthenticator, @unchecked Senda
     func biometryState() -> Data? { kind.hasBiometrics ? state : nil }
 }
 
-@Suite("The app lock's state machine")
+@Suite("App Lock's state machine")
 @MainActor
 struct AppLockModelTests {
     private struct Rig {

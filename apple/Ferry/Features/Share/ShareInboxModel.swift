@@ -76,7 +76,7 @@ final class ShareInboxModel {
         }
         asking = waiting
         if filed > 0 {
-            let place = places.count == 1 ? places.first ?? "" : String(localized: "the places you chose")
+            let place = places.count == 1 ? places.first ?? "" : String(localized: "the folders you chose")
             notice = SyncFormat.inflected("Saving ^[\(filed) shared item](inflect: true) to \(place).")
         }
     }

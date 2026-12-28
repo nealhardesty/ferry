@@ -61,7 +61,7 @@ struct DriveSetupView: View {
             }
 
             Section {
-                HandbookLink(.connections, title: "Google Drive in the handbook")
+                HandbookLink(.connections, title: "Google Drive in Help")
             }
         }
         .navigationTitle("Set Up Google Drive")

@@ -19,7 +19,7 @@ struct Problem: Equatable, Sendable {
     init(_ error: FerryError) {
         if error.isNotBuilt {
             self.init(
-                "This is not in this build of Ferry yet.", advice: "It arrives in a later build.", error: error)
+                "This is not in this build of Ferry yet.", advice: "It is not available yet.", error: error)
         } else {
             self.init(error.headline, advice: error.advice, error: error)
         }

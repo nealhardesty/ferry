@@ -25,13 +25,13 @@ struct ConflictsView: View {
                 LoadingState()
             } else if model.open.isEmpty && model.settled.isEmpty {
                 ContentUnavailableView {
-                    Label("Nothing to decide", systemImage: "checkmark.circle")
+                    Label("Nothing to resolve", systemImage: "checkmark.circle")
                 } description: {
                     // With the rule "keep both", a file changed on both sides is
                     // settled by the run itself: both versions stay. What lands
                     // here is what no rule can settle.
                     Text(
-                        "When a file changes on both sides, Ferry keeps both versions by itself. Only what it cannot settle waits here: a file in a mirror that Ferry did not put there, a file against a folder, or an empty file that would replace a full one."
+                        "When a file changes in both folders, Ferry keeps both versions by itself. Only what it cannot resolve waits here: a file in a mirror that Ferry did not put there, a file against a folder, or an empty file that would replace a full one."
                     )
                 }
                 .accessibilityIdentifier("conflicts.empty")
@@ -60,7 +60,7 @@ struct ConflictsView: View {
         List {
             if model.open.isEmpty {
                 Section {
-                    Label("Nothing waits for a decision", systemImage: "checkmark.circle")
+                    Label("No conflicts", systemImage: "checkmark.circle")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("conflicts.none")
                 }
@@ -69,7 +69,7 @@ struct ConflictsView: View {
                 Section {
                     let skipping = syncs.isSkipping(conflict)
                     if skipping {
-                        SkippingNotice(syncId: conflict.syncId, what: "This cannot be settled now.")
+                        SkippingNotice(syncId: conflict.syncId, what: "This cannot be resolved now.")
                     }
                     ConflictCard(
                         conflict: conflict, names: names(conflict),
@@ -109,16 +109,16 @@ struct ConflictsView: View {
                         .accessibilityIdentifier("conflicts.settled")
                     }
                 } header: {
-                    Text("Settled")
+                    Text("Resolved")
                 } footer: {
-                    Text("Settled conflicts are listed for 30 days.")
+                    Text("Resolved conflicts are listed for 30 days.")
                 }
             }
         }
     }
 
     private func settledLine(_ conflict: ConflictRecord) -> String {
-        let how = conflict.resolution?.words(names(conflict)) ?? String(localized: "Settled")
+        let how = conflict.resolution?.words(names(conflict)) ?? String(localized: "Resolved")
         guard let when = conflict.resolvedMs else { return how }
         return "\(how) · \(SyncFormat.ago(when))"
     }
@@ -172,8 +172,8 @@ struct ConflictCard: View {
         }
         .accessibilityIdentifier("conflicts.compare")
 
-        choice(.keepHub, "Keep the One in \(names.hub)", "conflicts.keephub")
-        choice(.keepTarget, "Keep the One in \(names.target)", "conflicts.keeptarget")
+        choice(.keepHub, "Keep the Version in \(names.hub)", "conflicts.keephub")
+        choice(.keepTarget, "Keep the Version in \(names.target)", "conflicts.keeptarget")
         choice(.keepBoth, "Keep Both", "conflicts.keepboth")
         Text(verbatim: consequence)
             .font(.footnote)
@@ -219,7 +219,7 @@ struct ConflictCard: View {
         if mode == .mirror || mode == .addOnly {
             return String(
                 localized:
-                    "The version you do not keep goes to trash. This sync never changes \(names.hub), so keeping the one in \(names.target) leaves this file out of the sync, as it is."
+                    "The version you do not keep goes to trash. This sync never changes \(names.hub), so keeping the version in \(names.target) stops syncing this file, as it is."
             )
         }
         return String(

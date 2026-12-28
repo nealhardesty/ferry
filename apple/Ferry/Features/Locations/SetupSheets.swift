@@ -37,7 +37,7 @@ struct SetupSheets: ViewModifier {
                 isPresented: Binding(get: { foundVault != nil }, set: { if !$0 { foundVault = nil } }),
                 presenting: foundVault
             ) { location in
-                Button("Add the Vault") { sheet = .addVault(locationId: location.id) }
+                Button("Add Existing Vault") { sheet = .addVault(locationId: location.id) }
                 Button("Not Now", role: .cancel) {}
             } message: { location in
                 Text("\(location.name) was added as a location. Ferry can also open the vault inside it.")

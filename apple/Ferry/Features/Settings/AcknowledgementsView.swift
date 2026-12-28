@@ -104,7 +104,7 @@ struct AcknowledgementsView: View {
                 }
                 .accessibilityIdentifier("about.acknowledgements.editor")
             } footer: {
-                Text("Ferry is built with the work of other people, used under their licences.")
+                Text("Ferry is built with the work of other people, used under their licenses.")
             }
 
             if let notices {
@@ -127,7 +127,7 @@ struct AcknowledgementsView: View {
                         .accessibilityIdentifier("about.acknowledgements.core")
                 } footer: {
                     Text(
-                        "The part of Ferry that syncs, reads and writes is written in Rust on these libraries. Each row holds the library's licence and where its source code is."
+                        "The part of Ferry that syncs, reads and writes is written in Rust on these libraries. Each row holds the library's license and where its source code is."
                     )
                 }
             } else if loaded {
@@ -141,7 +141,7 @@ struct AcknowledgementsView: View {
             }
         }
         .searchable(text: $query, prompt: Text("Search the libraries"))
-        .navigationTitle("Acknowledgements")
+        .navigationTitle("Acknowledgments")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("about.acknowledgements.list")
         .task {
@@ -161,7 +161,7 @@ private struct CrateNoticeView: View {
         List {
             Section {
                 LabeledContent("Version") { Text(verbatim: crate.version).monospacedDigit() }
-                LabeledContent("Licence") { Text(verbatim: crate.licence) }
+                LabeledContent("License") { Text(verbatim: crate.licence) }
                 if let url = URL(string: crate.source) {
                     Link(destination: url) {
                         VStack(alignment: .leading, spacing: 2) {

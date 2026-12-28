@@ -151,13 +151,13 @@ struct RemovalPlan: Equatable, Sendable {
             lines.append(
                 String(
                     localized:
-                        "Ferry forgets the vault. Its encrypted files stay where they are, and it can be added again with its password."
+                        "The vault leaves Ferry. Its encrypted files stay where they are, and it can be added again with its password."
                 ))
         default:
             lines.append(
                 String(
                     localized:
-                        "Ferry only forgets these. No file is deleted or changed anywhere\(syncs.isEmpty ? "" : ", on either side")."
+                        "These only leave Ferry. No file is deleted or changed anywhere\(syncs.isEmpty ? "" : ", on either side")."
                 ))
             if !syncs.isEmpty {
                 lines.append(String(localized: "What these syncs moved to their trash stays where it is."))
@@ -325,7 +325,7 @@ struct RemoveFromFerryButton: View {
         if case .location(let id) = plan.subject, id == setup?.ownFolderId {
             return String(
                 localized:
-                    "This is Ferry's own folder: the one place on this device Ferry can sync with the app closed, and the one the Files app shows under Ferry. Add Location brings it back."
+                    "This is Ferry's folder on this device: the one folder here Ferry can sync with the app closed, and the one the Files app shows under Ferry. Add Location brings it back."
             ) + "\n" + plan.message(visible: visible)
         }
         return plan.message(visible: visible)

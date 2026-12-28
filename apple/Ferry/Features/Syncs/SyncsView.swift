@@ -48,10 +48,10 @@ struct SyncsView: View {
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("No crossings scheduled", systemImage: "ferry")
+            Label("No Syncs", systemImage: "ferry")
         } description: {
             Text(
-                "A sync keeps a folder here and a folder somewhere else the same. Pick the two folders and it starts; Ferry asks first only when a run looks risky."
+                "A sync keeps a folder here and a folder somewhere else the same. Choose the two folders and it starts; Ferry asks first only when a run looks risky."
             )
         } actions: {
             Button("New Sync") {
@@ -78,7 +78,7 @@ struct SyncsView: View {
                     NavigationLink(value: SyncRoute.conflicts(nil)) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("^[\(syncs.openConflicts) conflict](inflect: true) to decide")
+                                Text("^[\(syncs.openConflicts) conflict](inflect: true) to resolve")
                                     .font(.body.weight(.medium))
                                 Text("Both versions are safe. Choose which to keep.")
                                     .font(.footnote)
@@ -97,7 +97,7 @@ struct SyncsView: View {
                     NavigationLink(value: SyncRoute.issues(nil)) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("^[\(totalIssues) file](inflect: true) Ferry could not carry across")
+                                Text("^[\(totalIssues) file](inflect: true) Ferry could not copy")
                                     .font(.body.weight(.medium))
                                 Text("Each is still where it was. See why, and what to do.")
                                     .font(.footnote)
@@ -175,14 +175,14 @@ struct SyncRowMenu: View {
             Button {
                 syncs.cancel(id)
             } label: {
-                Label("Cancel Run", systemImage: "stop.circle")
+                Label("Stop", systemImage: "stop.circle")
             }
             .disabled(!syncs.canCancel(id))
         } else if sync.sync.settings.enabled {
             Button {
                 Task { await syncs.run(id) }
             } label: {
-                Label("Run Now", systemImage: "play.circle")
+                Label("Sync Now", systemImage: "play.circle")
             }
         }
         Button {

@@ -47,7 +47,7 @@ struct LocationDetailView: View {
                         problem: Problem(
                             "Ferry can no longer open this folder.",
                             advice:
-                                "iOS forgot the permission, or the folder moved. Choose it again to carry on. Nothing in it was changed."
+                                "iOS withdrew the permission, or the folder moved. Choose it again to continue. Nothing in it was changed."
                         ))
                     Button("Choose the Folder Again…") { picksAgain = true }
                         .accessibilityIdentifier("location.detail.repick")
@@ -83,7 +83,7 @@ struct LocationDetailView: View {
                     RemoveFromFerryButton(subject: .location(record.id), title: "Remove Location…") { dismiss() }
                 }
             } footer: {
-                Text("Removing only makes Ferry forget. No file is touched.")
+                Text("Removing only takes it out of Ferry. No file is touched.")
             }
             Section("Where it is") {
                 LabeledContent("Kind") { Text(kind(record)) }
@@ -193,7 +193,7 @@ struct LocationDetailView: View {
                 switch detection {
                 case .cryptomator:
                     Label("A Cryptomator vault is in this folder.", systemImage: "lock.shield")
-                    Button("Add It to Ferry…") { sheet = .addVault(locationId: record.id) }
+                    Button("Add Existing Vault…") { sheet = .addVault(locationId: record.id) }
                         .accessibilityIdentifier("location.detail.add-vault")
                 case .legacy, .uvf:
                     if let refusal = detection?.problem { ProblemRow(problem: refusal, symbol: "lock.slash") }
@@ -211,9 +211,9 @@ struct LocationDetailView: View {
         switch record.kind {
         case .device:
             if record.isInICloud {
-                record.hasBookmark ? "A folder picked in iCloud Drive" : "Ferry's own folder in iCloud Drive"
+                record.hasBookmark ? "A folder chosen in iCloud Drive" : "Ferry's folder in iCloud Drive"
             } else {
-                record.hasBookmark ? "A folder picked on this device" : "Ferry's own folder, shown in Files"
+                record.hasBookmark ? "A folder from Files" : "Ferry's folder, shown in Files"
             }
         case .iCloud: "iCloud Drive"
         case .remote: "A folder on a connection"
@@ -265,7 +265,7 @@ struct LocationDetailView: View {
 #endif
 
 #if DEBUG
-    #Preview("Holds a vault not added") {
+    #Preview("A vault not added") {
         SetupPreview { _ in
             NavigationStack { LocationDetailView(locationId: 6) }
         }

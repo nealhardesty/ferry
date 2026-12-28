@@ -103,10 +103,10 @@ enum PlaceWhere: Equatable, Sendable {
             )
         case .picked(let inICloud):
             return inICloud
-                ? String(localized: "A folder you picked in iCloud Drive. It is where it always was, in the Files app.")
+                ? String(localized: "A folder you chose in iCloud Drive. It is where it always was, in the Files app.")
                 : String(
                     localized:
-                        "A folder you picked from another app. It is where that app keeps it; Ferry reaches it while iOS lets it."
+                        "A folder you chose from another app. It is where that app keeps it; Ferry reaches it while iOS lets it."
                 )
         case .hidden:
             return String(
@@ -128,7 +128,7 @@ enum PlaceWhere: Equatable, Sendable {
         switch self {
         case .files(let crumbs, _), .iCloud(let crumbs, _):
             String(localized: "Files app: \(crumbs.joined(separator: " › "))")
-        case .picked: String(localized: "A folder you picked")
+        case .picked: String(localized: "A folder from Files")
         case .hidden: String(localized: "Hidden from other apps · not in Files")
         case .vault: String(localized: "Encrypted, in a vault")
         case .server: String(localized: "On a server")
@@ -180,7 +180,7 @@ enum DiskPlace {
             return count == 0 ? "at its top" : "\(count) down"
         }
         if let documents, let below = PickedFolderName.below(path, in: documents) {
-            return "in Ferry's own folder (the Files app shows it), \(depth(below))"
+            return "in Ferry's folder (the Files app shows it), \(depth(below))"
         }
         if let support, let below = PickedFolderName.below(path, in: support) {
             return "in Ferry's Application Support (hidden from the Files app), \(depth(below))"
@@ -188,13 +188,13 @@ enum DiskPlace {
         if let app = PickedFolderName.appFolder(holding: path) {
             // The same shape as Ferry's own, and not Ferry's: another app's
             // folder, or Ferry's container as it was before the system moved it.
-            return "in an app container's own folder that is not Ferry's present one, \(depth(app.below))"
+            return "in another app container's Documents, not Ferry's present one, \(depth(app.below))"
         }
         if path.contains("/File Provider Storage") { return "in the Files app's own storage, outside any app" }
         if ICloudNames.isOwnContainer(path: path) { return "in Ferry's iCloud folder" }
         if ICloudNames.isICloud(path: path) { return "in iCloud Drive" }
         if path.contains("/Containers/Shared/AppGroup/") { return "in an app group's folder" }
-        if path.contains("/Containers/Data/Application/") { return "in an app container, outside its own folder" }
+        if path.contains("/Containers/Data/Application/") { return "in an app container, outside its Documents" }
         return "somewhere else on this device"
     }
 

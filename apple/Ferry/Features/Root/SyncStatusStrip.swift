@@ -72,7 +72,7 @@ struct SyncStatusStrip: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Stop Syncing \(only.name)")
+                .accessibilityLabel("Stop \(only.name)")
                 .accessibilityIdentifier("strip.stop")
             }
         }
@@ -229,14 +229,14 @@ struct RunningSyncsSheet: View {
                                     .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                             } else {
                                 ProgressView().progressViewStyle(.linear)
-                                Text("Comparing the two sides").font(.footnote).foregroundStyle(.secondary)
+                                Text("Comparing the two folders").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                         .accessibilityElement(children: .combine)
                         Button("Stop") { syncs.cancel(run.syncId) }
                             .buttonStyle(.bordered)
                             .disabled(!syncs.canCancel(run.syncId))
-                            .accessibilityLabel("Stop Syncing \(run.name)")
+                            .accessibilityLabel("Stop \(run.name)")
                             .accessibilityIdentifier("strip.sheet.stop.\(run.name)")
                     }
                 }
@@ -343,7 +343,7 @@ struct FolderSyncMark: View {
         guard !compact else { return nil }
         if carrying.contains(where: { syncs.status(of: $0) == .needsApproval }) {
             return Mark(
-                running: false, symbol: "hand.raised", words: String(localized: "Sync is waiting for you"))
+                running: false, symbol: "hand.raised", words: String(localized: "Sync needs approval"))
         }
         guard let ended = carrying.compactMap({ $0.lastRun?.endedMs }).max() else {
             return Mark(

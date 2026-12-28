@@ -56,14 +56,14 @@ struct VaultDetailView: View {
                     // Open in the mode that hides what cannot be read:
                     // no sync runs through it (SPEC §10.4).
                     Text(
-                        "Entries this vault cannot read are hidden, so syncs through it wait. Unlock it normally and they run."
+                        "Files this vault cannot read are hidden, so its syncs wait. Lock it, then unlock it without skipping, and they run."
                     )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     Button {
                         showsUnlock = true
                     } label: {
-                        Label("Unlock Normally…", systemImage: "lock.open")
+                        Label("Unlock Without Skipping…", systemImage: "lock.open")
                     }
                     .accessibilityIdentifier("vault.detail.unlock-normally")
                 }
@@ -141,7 +141,7 @@ struct VaultDetailView: View {
                 Text("Locking")
             } footer: {
                 Text(
-                    "A vault also locks when Ferry's app lock applies and when you lock it. Locking drops its keys at once. A kept password stays in this device's Keychain and is given up only to \(Text(model.biometry.name))."
+                    "A vault also locks when App Lock applies and when you lock it. Locking drops its keys at once. A kept password stays in this device's Keychain and is given up only to \(Text(model.biometry.name))."
                 )
             }
 
@@ -188,7 +188,7 @@ struct VaultDetailView: View {
                 RemoveFromFerryButton(subject: .vault(status.vault.id)) { dismiss() }
             } footer: {
                 Text(
-                    "Removing a vault only makes Ferry forget it. Its encrypted files stay exactly where they are, and it can be added again."
+                    "Removing a vault only takes it out of Ferry. Its encrypted files stay exactly where they are, and it can be added again."
                 )
             }
         }
@@ -210,11 +210,11 @@ struct VaultDetailView: View {
     private func stateLine(_ status: VaultStatus) -> LocalizedStringResource {
         if !status.unlocked {
             return status.vault.keepPassword
-                ? "Its keys are not in memory. The password is kept in the Keychain."
-                : "Its keys are not in memory. Only the password opens it."
+                ? "Locked. The password is kept in the Keychain."
+                : "Locked. Only the password opens it."
         }
         if status.lockAfterSecs == 0 {
-            return "Stays unlocked until you lock it or the app lock applies."
+            return "Stays unlocked until you lock it or App Lock applies."
         }
         return "Locks after \(VaultWords.lockAfter(status.lockAfterSecs)) without use."
     }

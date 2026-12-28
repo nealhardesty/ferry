@@ -95,7 +95,7 @@ struct SettingsView: View {
                     NavigationLink(value: SettingsRoute.security) {
                         row(
                             "Security", "lock", .red,
-                            detail: setup.appLock.isEnabled ? Text("App lock on") : Text("App lock off"))
+                            detail: setup.appLock.isEnabled ? Text("App Lock on") : Text("App Lock off"))
                     }
                     .accessibilityIdentifier("settings.security")
                     NavigationLink(value: SettingsRoute.files) {
@@ -110,7 +110,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink(value: SettingsRoute.handbook) {
-                        row("Handbook", "book", .teal)
+                        row("Help", "book", .teal)
                     }
                     .accessibilityIdentifier("settings.handbook")
                     NavigationLink(value: SettingsRoute.diagnostics) {

@@ -41,7 +41,7 @@ struct SyncFolderPicker: View {
                 if role == .target { deviceChoices }
                 section("On this device", syncs.places.filter { $0.kind == .device })
                 section("Vaults", syncs.places.filter { $0.kind == .vault })
-                section("Servers and cloud", syncs.places.filter { $0.kind == .remote || $0.kind == .iCloud })
+                section("Servers and Accounts", syncs.places.filter { $0.kind == .remote || $0.kind == .iCloud })
             }
             .navigationTitle(role == .hub ? "Sync What?" : "Sync Where To?")
             .navigationBarTitleDisplayMode(.inline)
@@ -93,7 +93,7 @@ struct SyncFolderPicker: View {
                     picksFolder = true
                 } label: {
                     choice(
-                        "Another Folder…",
+                        "A Folder from Files…",
                         "A folder in iCloud Drive or in another app. Ferry asks the system for it once.",
                         symbol: "folder.badge.questionmark")
                 }
@@ -173,7 +173,7 @@ struct SyncFolderPicker: View {
     }
 
     private func vaultDetail(_ location: LocationRecord) -> LocalizedStringResource {
-        if taken.contains(location.id) { return "Already a side of this sync." }
+        if taken.contains(location.id) { return "Already in this sync." }
         return "A vault. Files are encrypted as they arrive."
     }
 
@@ -188,7 +188,7 @@ struct SyncFolderPicker: View {
 
     private func detail(for location: LocationRecord) -> LocalizedStringResource? {
         if syncs.vaults.contains(where: { $0.vault.storageLocationId == location.id }) {
-            return "Holds a vault's encrypted files."
+            return "These are a vault's encrypted files."
         }
         guard role == .target, location.kind == .device else { return nil }
         // Ferry's own iCloud folder is the exception among folders outside
@@ -198,7 +198,7 @@ struct SyncFolderPicker: View {
         }
         if PlaceWhere.of(location) == .hidden { return "Hidden from other apps. Not in the Files app." }
         return location.hasBookmark
-            ? "A folder you picked. Syncs while Ferry is open." : "In Ferry. Visible in the Files app."
+            ? "A folder from Files. Syncs while Ferry is open." : "In Ferry. Visible in the Files app."
     }
 
     private func act(_ work: @escaping () async throws -> LocationRecord) {
@@ -375,7 +375,7 @@ struct WhyFoldersView: View {
             List {
                 reason(
                     "In Ferry", "iphone",
-                    "Ferry's own folder. You see it in the Files app under \(SetupSession.ownFolderName), and other apps can open what is in it. Ferry can always read and write it."
+                    "Ferry's folder. You see it in the Files app under \(SetupSession.ownFolderName), and other apps can open what is in it. Ferry can always read and write it."
                 )
                 reason(
                     "Hidden from Other Apps", "eye.slash",
@@ -383,14 +383,14 @@ struct WhyFoldersView: View {
                 )
                 reason(
                     "Another folder", "folder.badge.questionmark",
-                    "A folder in iCloud Drive or inside another app, which you pick once. iOS can take that permission back, and gives no promise that it lasts, so Ferry checks it each time it opens and asks again if it is gone."
+                    "A folder in iCloud Drive or inside another app, which you choose once. iOS can take that permission back, and gives no promise that it lasts, so Ferry checks it each time it opens and asks again if it is gone."
                 )
                 Section {
                     Text(
-                        "Deleting Ferry deletes the folders that are in Ferry, mirrors included. A two-way sync is safe either way: the other side still has everything."
+                        "Deleting Ferry deletes the folders that are in Ferry, mirrors included. A two-way sync is safe either way: the other folder still has everything."
                     )
                     Text(
-                        "Only a sync whose folders are all in Ferry, or on a server, can run while Ferry is closed. A sync with a folder picked from another app runs while Ferry is open."
+                        "Only a sync whose folders are all in Ferry, or on a server, can run while Ferry is closed. A sync with a folder from Files runs while Ferry is open."
                     )
                 }
                 .font(.subheadline)

@@ -287,9 +287,9 @@ private struct PaneView: View {
                 FolderScreen(ref: root).id(root)
             } else {
                 ContentUnavailableView {
-                    Label("Choose a place", systemImage: "sidebar.left")
+                    Label("Choose a location", systemImage: "sidebar.left")
                 } description: {
-                    Text("Pick a location or a favourite from the sidebar.")
+                    Text("Choose a location or a favorite from the sidebar.")
                 } actions: {
                     if let showSidebar {
                         Button("Show Sidebar", action: showSidebar)

@@ -530,7 +530,7 @@ private struct FolderMenu: View {
                     Task { await model.toggleFavourite() }
                 } label: {
                     Label(
-                        model.isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                        model.isFavourite ? "Remove from Favorites" : "Add to Favorites",
                         systemImage: model.isFavourite ? "star.slash" : "star")
                 }
                 .accessibilityIdentifier("folder.menu.favourite")

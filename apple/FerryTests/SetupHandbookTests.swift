@@ -153,7 +153,7 @@ struct SetupHandbookTests {
             body: "A café server that is not answering is waiting, not failed."),
         HandbookPage(
             id: "vaults", title: "Vaults", summary: "Encrypted folders.",
-            body: "## Locking\n\nA vault locks after **10 minutes** without use, and when the app lock applies."),
+            body: "## Locking\n\nA vault locks after **10 minutes** without use, and when App Lock applies."),
         HandbookPage(
             id: "sync", title: "How a sync works", summary: "A hub and its targets.",
             body: "A first run never deletes. A locked vault makes a sync wait."),
@@ -177,7 +177,7 @@ struct SetupHandbookTests {
         let minutes = Self.library.search("10 minutes")
         #expect(minutes.map(\.page.id) == ["vaults"])
         // The snippet reads as text, without the marks that shape it.
-        #expect(minutes.first?.snippet == "A vault locks after 10 minutes without use, and when the app lock applies.")
+        #expect(minutes.first?.snippet == "A vault locks after 10 minutes without use, and when App Lock applies.")
     }
 
     @Test("Search ignores accents, and finds nothing when there is nothing")

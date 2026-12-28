@@ -37,7 +37,7 @@ struct PlacesView: View {
                 }
             }
             if !remote.isEmpty {
-                Section("Servers and cloud storage") {
+                Section("Servers and Accounts") {
                     ForEach(remote, id: \.id) { location in row(location) }
                 }
             }
@@ -139,7 +139,7 @@ struct PlacesView: View {
                         }
                         .lineLimit(1)
                     } else if setup.vault(storedIn: location.id) != nil {
-                        Text("Holds a vault")
+                        Text("A vault's encrypted files")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

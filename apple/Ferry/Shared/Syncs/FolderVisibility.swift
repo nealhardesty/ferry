@@ -171,8 +171,8 @@ struct FolderVisibilityButton: View {
                 } message: {
                     Text(
                         direction == .show
-                            ? "The folder moves to \(SetupSession.ownFolderName) › Ferry, where the Files app and other apps can open it. Its syncs carry on as they were; one that is running now is stopped first and started again afterwards."
-                            : "The folder moves to where only Ferry can see it. It leaves the Files app, and other apps can no longer open it. Its syncs carry on as they were; one that is running now is stopped first and started again afterwards."
+                            ? "The folder moves to \(SetupSession.ownFolderName) › Ferry, where the Files app and other apps can open it. Its syncs continue as they were; one that is running now is stopped first and started again afterwards."
+                            : "The folder moves to where only Ferry can see it. It leaves the Files app, and other apps can no longer open it. Its syncs continue as they were; one that is running now is stopped first and started again afterwards."
                     )
                 }
             }

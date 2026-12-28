@@ -77,12 +77,12 @@ enum SyncScheduleWords {
             case .automation:
                 lines.append(
                     Line(
-                        words: String(localized: "When Shortcuts runs “Run What Is Due”"),
+                        words: String(localized: "When Shortcuts runs “Sync Everything Due”"),
                         symbol: "square.stack.3d.up"))
             }
         }
         if lines.isEmpty {
-            lines.append(Line(words: String(localized: "Only when you run it"), symbol: "hand.tap"))
+            lines.append(Line(words: String(localized: "Only when you start it"), symbol: "hand.tap"))
         }
         return lines
     }
@@ -133,7 +133,7 @@ enum SyncScheduleWords {
             if reason == "picked_folder" {
                 return String(
                     localized:
-                        "Syncs when open. One of its folders was picked from another app or from iCloud Drive, and iOS gives Ferry no access to it while Ferry is closed. Its schedule runs while Ferry is open."
+                        "Syncs when open. One of its folders was chosen from another app or from iCloud Drive, and iOS gives Ferry no access to it while Ferry is closed. Its schedule runs while Ferry is open."
                 )
             }
             return String(localized: "Syncs when open: each time Ferry comes to the front.")
@@ -149,12 +149,12 @@ enum SyncOverdue {
     static func advice(waitingFor: String?, standing: SyncStanding?) -> String {
         let since = standing?.owedSinceMs.map { SyncFormat.stamp($0) }
         let owed =
-            since.map { String(localized: "A scheduled run has been owed since \($0).") }
+            since.map { String(localized: "A scheduled run has been overdue since \($0).") }
             ?? String(localized: "A scheduled run is overdue.")
         guard let waitingFor, !waitingFor.isEmpty else {
             return String(
                 localized:
-                    "\(owed) iOS has not given Ferry time to run it. Run it now; for a dependable nightly run, set up the Shortcuts automation in the handbook."
+                    "\(owed) iOS has not given Ferry time to run it. Sync Now runs it; for a dependable nightly run, set up the Shortcuts automation described in Help."
             )
         }
         return "\(owed) \(String(localized: SyncWaiting.advice(waitingFor)))"

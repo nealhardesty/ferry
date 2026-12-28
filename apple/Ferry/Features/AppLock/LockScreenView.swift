@@ -43,7 +43,7 @@ struct LockScreenView: View {
                     Spacer()
                     unlockButton
                     if model.problem == .noPasscode {
-                        Button("Open Ferry and Switch Off the App Lock") {
+                        Button("Open Ferry and Switch Off App Lock") {
                             Task { await model.giveUpWithoutPasscode() }
                         }
                         .accessibilityIdentifier("lock.give-up")
@@ -150,7 +150,7 @@ struct LockScreenView: View {
                 note("That was not accepted. Try again.")
             case .noPasscode:
                 note(
-                    "This device no longer has a passcode, so there is nothing for the app lock to ask for. Set a passcode in the Settings app, then switch the app lock on again."
+                    "This device no longer has a passcode, so there is nothing for App Lock to ask for. Set a passcode in the Settings app, then switch App Lock on again."
                 )
             case .wrongPin(let triesLeft):
                 if let triesLeft {
@@ -166,13 +166,13 @@ struct LockScreenView: View {
                 if model.asksForPin {
                     if !model.offersBiometrics, model.biometry.hasBiometrics {
                         Text(
-                            "\(Text(model.biometry.name)) has changed on this device since the PIN was last entered. Enter your Ferry PIN."
+                            "\(Text(model.biometry.name)) has changed on this device since the PIN was last entered. Enter your PIN."
                         )
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("lock.biometrics-changed")
                     } else {
-                        Text("Enter your Ferry PIN.")
+                        Text("Enter your PIN.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }

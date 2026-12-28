@@ -67,11 +67,11 @@ enum SyncStrip {
             return Ending(syncId: syncId, text: "\(name): \(reason)", symbol: "clock", stays: false)
         case .stoppedByGuard:
             return Ending(
-                syncId: syncId, text: String(localized: "\(name) is waiting for you. Nothing was changed"),
+                syncId: syncId, text: String(localized: "\(name) needs approval. Nothing was changed"),
                 symbol: "hand.raised.fill", stays: true)
         case .doneWithIssues, .failed:
             return Ending(
-                syncId: syncId, text: String(localized: "\(name) needs a look"),
+                syncId: syncId, text: String(localized: "\(name) has problems"),
                 symbol: "exclamationmark.triangle.fill", stays: true)
         }
     }
