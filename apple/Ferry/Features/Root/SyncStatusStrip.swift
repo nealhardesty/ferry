@@ -16,6 +16,9 @@ import SwiftUI
 struct SyncStatusStrip: View {
     enum Style { case accessory, footer, pill }
 
+    /// The room the strip takes above the tab bar on iPhone.
+    static let accessoryHeight: CGFloat = 56
+
     @Environment(SyncsSession.self) private var syncs
     @Environment(AppModel.self) private var app
     var style: Style = .accessory

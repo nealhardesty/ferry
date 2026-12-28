@@ -322,8 +322,11 @@ extension View {
         navigationDestination(for: BrowseRoute.self) { route in
             Group {
                 switch route {
-                case .folder(let ref): FolderScreen(ref: ref)
-                case .archive(let ref): ArchiveScreen(ref: ref)
+                // By its own identity: a stack whose path is replaced keeps
+                // the screen at each depth, and without this the old
+                // folder's contents stay under the new one's title (SPEC §27).
+                case .folder(let ref): FolderScreen(ref: ref).id(ref)
+                case .archive(let ref): ArchiveScreen(ref: ref).id(ref)
                 }
             }
             .environment(pane)

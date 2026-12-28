@@ -38,10 +38,10 @@ struct SyncFolderPicker: View {
     var body: some View {
         NavigationStack(path: $path) {
             List {
-                if role == .target { deviceChoices }
                 section("On this device", syncs.places.filter { $0.kind == .device })
                 section("Vaults", syncs.places.filter { $0.kind == .vault })
                 section("Servers and Accounts", syncs.places.filter { $0.kind == .remote || $0.kind == .iCloud })
+                if role == .target { deviceChoices }
             }
             .navigationTitle(role == .hub ? "Sync What?" : "Sync Where To?")
             .navigationBarTitleDisplayMode(.inline)

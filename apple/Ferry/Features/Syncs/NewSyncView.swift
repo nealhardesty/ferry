@@ -132,6 +132,7 @@ struct NewSyncView: View {
                 ForEach(places(for: role, model), id: \.id) { location in
                     placeRow(location, role, model, prefix: prefix)
                 }
+                if role == .target { filesChoice }
                 if places(for: role, model).isEmpty, role == .hub {
                     Text("There is no location yet. Add one in Browse, then come back.")
                         .font(.subheadline)
@@ -309,6 +310,11 @@ struct NewSyncView: View {
             }
             .accessibilityIdentifier("syncpicker.private")
         }
+    }
+
+    /// The system's picker, below the locations Ferry already has: the one
+    /// wanted is usually among those.
+    @ViewBuilder private var filesChoice: some View {
         if setup != nil {
             Button {
                 picksFolder = true

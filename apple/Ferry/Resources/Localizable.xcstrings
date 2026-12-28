@@ -91,6 +91,7 @@
       }
     },
     "%@ · Can't reach it" : {},
+    "%@ · Needs sign-in" : {},
     "%@ · Tailscale is off" : {},
     "%@ · tries again %@" : {
       "localizations" : {
@@ -655,6 +656,7 @@
     "Delete a file in one folder and it goes to trash in the other." : {},
     "Delete a file in the first folder and its copy goes to trash. Delete the copy and it comes back." : {},
     "Delete from %@" : {},
+    "Delete the other version of “%@”?" : {},
     "Delete “%@”?" : {},
     "Deleted %lld items" : {},
     "Deleted files" : {},
@@ -1021,6 +1023,7 @@
     "Keep Both gives the new file a numbered name." : {},
     "Keep Both saves your version beside theirs as a conflict copy. Nothing is lost." : {},
     "Keep Editing" : {},
+    "Keep This One and Delete the Other" : {},
     "Keep Trash for ^[%lld Day](inflect: true)" : {},
     "Keep a second copy of what you put in it, until Ferry's vault code has been audited." : {},
     "Keep both versions" : {},
@@ -1960,7 +1963,7 @@
     "The sync was changed since it last ran, so it shows its changes before it goes on." : {},
     "The sync was changed, so it shows its changes first. %@" : {},
     "The sync “%@” uses it and will be removed too." : {},
-    "The system is already carrying as many transfers as it allows." : {},
+    "The system is already running as many transfers as it allows." : {},
     "The system's" : {},
     "The top" : {},
     "The top of the location" : {},
@@ -1978,7 +1981,7 @@
     "The version changed last stays. The other goes to trash." : {},
     "The version from %@ of a file in conflict" : {},
     "The version from %@, kept beside the other as a conflict copy" : {},
-    "The version you do not keep goes to trash, where it stays for 30 days. Keep Both renames one beside the other." : {},
+    "The version you do not keep goes to trash, where it stays for ^[%u day](inflect: true). Keep Both renames one beside the other." : {},
     "The version you do not keep goes to trash. This sync never changes %@, so keeping the version in %@ stops syncing this file, as it is." : {
       "localizations" : {
         "en" : {
@@ -2075,6 +2078,8 @@
     "This sync is still running." : {},
     "This sync is turned off." : {},
     "This sync is waiting. Its changes cannot be listed until it can read both folders." : {},
+    "This sync keeps no trash, so the version you do not keep is deleted permanently. Keep Both deletes nothing." : {},
+    "This sync keeps no trash: the version you do not keep is deleted permanently. Keep Both renames one beside the other and deletes nothing." : {},
     "This sync reviews its first run" : {},
     "This vault is in an older format." : {},
     "This vault is in the newer UVF format." : {},
@@ -2091,6 +2096,7 @@
     "To" : {},
     "To skip a folder or a file in this sync, use Don't Sync This on it in Browse." : {},
     "To trash" : {},
+    "Too large to edit" : {},
     "Too large to edit · Page %lld of %lld" : {
       "localizations" : {
         "en" : {

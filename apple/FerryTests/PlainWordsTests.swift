@@ -105,3 +105,27 @@ struct SyncStartTests {
         #expect(SyncRoute.conflicts(nil).syncId == nil)
     }
 }
+
+@Suite("Offered means it works")
+@MainActor
+struct OfferedTests {
+    @Test("Edit is offered on a text file only where Save can work, and says why otherwise")
+    func edit() {
+        #expect(ItemMenu.cannotEdit(canWrite: true, size: 12) == nil)
+        #expect(ItemMenu.cannotEdit(canWrite: true, size: nil) == nil)
+        #expect(ItemMenu.cannotEdit(canWrite: false, size: 12) == "Read-only")
+        #expect(ItemMenu.cannotEdit(canWrite: true, size: UInt64(EditorModel.editLimit) + 1) == "Too large to edit")
+    }
+
+    @Test("Resolving a conflict says what the sync's trash really does")
+    func trash() {
+        let names = SideNames(hub: "Photos", target: "NAS")
+        let kept = ConflictCard.consequence(
+            isFolder: false, names: names, mode: .twoWay, useTrash: true, trashDays: 7)
+        #expect(kept.contains("7 days"))
+        let none = ConflictCard.consequence(
+            isFolder: false, names: names, mode: .twoWay, useTrash: false, trashDays: 7)
+        #expect(none.contains("deleted permanently"))
+        #expect(!none.contains("goes to trash"))
+    }
+}

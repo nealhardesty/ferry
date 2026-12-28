@@ -42,7 +42,7 @@ extension FerryError {
         case "sync.trash.in-the-way": return "Something is already where this was."
         case "sync.trash.gone": return "That is no longer in the trash."
         case "save.ended": return "The file was closed before it was saved."
-        case "transfers.system.busy": return "The system is already carrying as many transfers as it allows."
+        case "transfers.system.busy": return "The system is already running as many transfers as it allows."
         case "store.unreachable.tailscale_off": return "Tailscale is off."
         case "store.tls.untrusted", "store.permission.untrusted_certificate", "store.unreachable.untrusted_certificate":
             return "The server's certificate is not trusted."

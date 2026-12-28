@@ -112,6 +112,11 @@ private struct RootTabs: View {
         .tabViewBottomAccessory(isEnabled: SyncStatusStrip.isShown(syncs) && !model.tabBarHidden) {
             SyncStatusStrip(style: .accessory)
         }
+        // The strip floats over the foot of what scrolls: while it is up,
+        // everything that scrolls ends above it, so no row is ever under it.
+        .contentMargins(
+            .bottom, SyncStatusStrip.isShown(syncs) && !model.tabBarHidden ? SyncStatusStrip.accessoryHeight : 0,
+            for: .scrollContent)
     }
 }
 
