@@ -272,6 +272,8 @@ The design was checked against documentation. These points can only be settled b
 | **V-38** | Is a hidden SMB share (`C$`) that the account can open listed at the top of all shares, marked hidden, on a real server? Proven against simulated shares only | All of a server's shares (SPEC §8.11) | 3 | |
 | **V-39** | When a share is removed from a server while in use, is it reopened by itself while the other shares carry on over the one connection? Only the status mapping is tested | All of a server's shares (SPEC §8.11) | 3 | |
 | **V-40** | Does a server that will not list its shares answer `store.permission.shares_not_listed`, with a named share still working? Proven against simulated shares only | One share on a server that hides its list (SPEC §8.11) | 3 | |
+| **V-41** | Does a NAS keep SMB file numbers and the volume serial across a restart and a firmware update? If not, a sync asks whether its folder is the same after each | A sync's folders are known by their ID (SPEC §6.19) | 3 | |
+| **V-42** | Does iCloud Drive keep a folder's file number when it is evicted and fetched again, and does a device folder's hold on iOS across an app update or a restore? | A sync's folders are known by their ID (SPEC §6.19) | 3 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
