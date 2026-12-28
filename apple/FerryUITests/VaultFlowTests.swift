@@ -57,6 +57,7 @@ final class VaultFlowTests: FlowTestCase {
         pressForMenu(app, wait(app, "item.Outside.txt", "the file outside"))
         button(app, "Copy").tap()
         wait(app, "destination.picker", "the destination picker")
+        tap(app, "destination.locations", "Locations, in the picker")
         tap(app, "destination.location.Letters", "the vault in the picker")
         tap(app, "destination.choose", "the button that copies here")
         waitGone(element(app, "destination.picker"), "the picker")

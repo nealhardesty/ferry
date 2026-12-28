@@ -116,7 +116,7 @@ struct DestinationPicker: View {
                 }
             }
             .navigationDestination(for: FolderRef.self) { ref in
-                DestinationFolder(ref: ref, request: request) { place in
+                DestinationFolder(ref: ref, request: request, toLocations: { path = [] }) { place in
                     choose(place)
                     dismiss()
                 }
@@ -140,6 +140,9 @@ private struct DestinationFolder: View {
     @Environment(BrowseServices.self) private var services
     let ref: FolderRef
     let request: DestinationRequest
+    /// Back to the list of locations in one tap: the picker opens some
+    /// folders down, and another location is as likely a destination.
+    let toLocations: () -> Void
     let choose: (ItemPlace) -> Void
 
     @State private var holder = Holder()
@@ -194,6 +197,14 @@ private struct DestinationFolder: View {
         }
         .navigationTitle(Text(verbatim: ref.title))
         .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    toLocations()
+                } label: {
+                    Label("Locations", systemImage: "list.bullet")
+                }
+                .accessibilityIdentifier("destination.locations")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     naming = NameRequest(purpose: .newFolder)

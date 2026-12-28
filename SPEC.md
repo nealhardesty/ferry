@@ -1722,7 +1722,7 @@ Actions appear in three places with the same names: a long-press menu, the selec
 |---|---|---|
 | Open | Files | In Ferry's viewer or editor |
 | Open In, Share | Files | Hands the file to another app. Device files open in place, so the other app's edits come back and sync |
-| Copy, Move | Any selection | A folder picker that lists favourites first |
+| Copy, Move | Any selection | A folder picker that opens in the folder the selection is in, with the folders above it behind Back. **Locations**, in its bar, goes in one tap to the list: favorite folders, then recent folders, then every location. Something shared to Ferry from outside starts at the list |
 | Rename, Duplicate | One item | |
 | Delete | Any selection | Confirms with the count |
 | New Folder, New File | A folder | New File offers text, Markdown and HTML |

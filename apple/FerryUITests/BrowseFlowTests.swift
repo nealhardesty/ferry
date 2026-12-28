@@ -86,6 +86,9 @@ final class BrowseFlowTests: FlowTestCase {
         tap(app, "folder.selection.copy", "Copy in the selection bar")
 
         wait(app, "destination.picker", "the destination picker")
+        // The picker opens in the folder the pictures are in: one tap to the list.
+        wait(app, "destination.choose", "Copy Here, for the folder the picker opened in")
+        tap(app, "destination.locations", "Locations, in the picker")
         tap(app, "destination.location.NAS", "the NAS in the picker")
         tap(app, "destination.folder.Shared", "the Shared folder")
         tap(app, "destination.choose", "the button that copies here")
