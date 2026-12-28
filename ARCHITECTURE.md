@@ -1153,6 +1153,21 @@ They are conveniences, not the measure of compatibility. rclone's S3 server is a
 
 A test that needs something absent (a container, a sign-in, a device) **skips loudly**, naming what is missing. It never passes quietly. Fixtures in git are synthetic or made for the purpose; nothing from a user's real data is ever committed (SPEC §25).
 
+### 13.5 The iOS tests, divided
+
+One simulator runs the whole iOS suite in over an hour, a hosted runner in over two. So the suite can be divided into **shards**, each a simulator of its own running at the same time as the others, over one build (`scripts/ios/shards.sh`, `shards.py`).
+
+| Where | How |
+|---|---|
+| One Mac | `make ios-test SHARDS=2`. The default is 1, one simulator, as before. Two is the most the script allows, and it waits while its simulators would make more than three booted on the Mac. Three shards were tried on 2026-12-28 on 14 cores and 24 GB with other work going on: the load average passed 400 and 5 GB of swap was in use |
+| CI | `ios-test-plan` builds, divides and packs on one runner; `ios-test-shard SHARD=<k>` runs on a runner for each shard; `ios-test-merge` adds up. ⚠ Not yet run in CI |
+
+- **The list of tests is the build's own** (`xcodebuild -enumerate-tests`), never kept by hand. A new class is in a shard without anyone adding it.
+- **The unit is a class**, longest first, each to the shard with the least to do, by the seconds in `scripts/ios/test-durations.tsv` (`make ios-test-durations` renews it from the last whole sharded run). A class with no time there is given a guess, never left out.
+- **What passes is the list, not a number.** The run fails unless every listed test ran exactly once: a test that never ran, a shard that ran nothing or left no report, and a name in `ONLY` that matches nothing are each failures, by name.
+- **Classes that use the test stores (§13.2) stay in one shard**, because those servers are the Mac's and not the simulator's. They are found by reading the test sources for the stores' ports.
+- **Every shard's simulator is made for it and deleted when it ends**, also when it fails or is interrupted. No other simulator is touched.
+
 ---
 
 ## 14. Dependencies

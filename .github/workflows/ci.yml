@@ -72,8 +72,16 @@ jobs:
       - name: The command-line tool reports its build
         run: core/target/release/ferry --version
 
-  ios:
-    name: iOS
+  # The iOS tests take two hours and more on one hosted runner, so they are
+  # built once and divided between several. Four jobs:
+  #   ios-build    builds the app and its tests, lists every test from the
+  #                build, and divides the list ("the plan")
+  #   ios-shard    one runner for each part of the plan
+  #   ios          adds the parts up: fails unless every test of the plan ran
+  #                exactly once and passed (or skipped itself)
+  #   ios-device   lint, and the slice for a real device
+  ios-build:
+    name: iOS build
     needs: plan
     if: needs.plan.outputs.ios == 'true'
     # The deployment target is iOS 27.0, so the build needs Xcode 27 and an
@@ -82,11 +90,9 @@ jobs:
     # `macos-latest` is macOS 26 with Xcode 26 and cannot build Ferry. The
     # Xcode version itself is pinned in scripts/toolchain.env (IOS_CI_XCODE).
     runs-on: xcode-27
-    # The hosted runner needs well over an hour for the core's four slices
-    # and the unit and interface tests (326 at the end of phase 2): a run of
-    # 2026-12-24 was cut off at 60 minutes, still testing, and the first green
-    # run, of 2026-12-25, took 130.
-    timeout-minutes: 210
+    timeout-minutes: 90
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -107,15 +113,127 @@ jobs:
         with:
           workspaces: core
       - run: make setup
-      - run: make ios-lint ios-build ios-test
-      - name: The device slice links too
-        run: make ios-build DEVICE=generic
+      # Four: a free account runs five Mac jobs at once, and the core's own
+      # job is one of them.
+      - run: make ios-test-plan SHARDS=4
+      - id: plan
+        run: echo "shards=$(cat apple/build/shards/matrix.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-plan
+          path: apple/build/shards/plan.json
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-products
+          path: apple/build/shards/products.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  ios-shard:
+    name: iOS tests (${{ matrix.shard }})
+    needs: [plan, ios-build]
+    runs-on: xcode-27
+    # A test that hangs is stopped after thirty minutes and fails by name.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.ios-build.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Select Xcode ${{ needs.plan.outputs.ios_xcode }}
+        env:
+          XCODE_VERSION: ${{ needs.plan.outputs.ios_xcode }}
+        run: |
+          app="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ ! -d "$app" ]; then
+            echo "::error::This runner image has no Xcode ${XCODE_VERSION}. Ferry's deployment target is iOS 27.0 and needs Xcode 27 (SPEC §27). Installed: $(echo /Applications/Xcode*.app)"
+            exit 1
+          fi
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-test-plan
+          path: apple/build/shards
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-test-products
+          path: apple/build/shards
+      - run: make ios-test-shard SHARD=${{ matrix.shard }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-report-${{ matrix.shard }}
+          path: apple/build/shards/report-${{ matrix.shard }}.json
+          if-no-files-found: error
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-test-results
-          path: apple/build/test.xcresult
+          name: ios-test-results-${{ matrix.shard }}
+          path: |
+            apple/build/shards/shard-${{ matrix.shard }}.xcresult
+            apple/build/shards/shard-${{ matrix.shard }}.log
           if-no-files-found: ignore
+
+  ios:
+    name: iOS
+    needs: [plan, ios-build, ios-shard]
+    # Also when a shard failed or never started: that is what it is for.
+    if: always() && needs.plan.outputs.ios == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ios-test-plan
+          path: apple/build/shards
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ios-test-report-*
+          path: apple/build/shards
+          merge-multiple: true
+      - run: make ios-test-merge
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-summary
+          path: |
+            apple/build/shards/summary.txt
+            apple/build/shards/durations.tsv
+          if-no-files-found: ignore
+
+  ios-device:
+    name: iOS lint and device build
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Select Xcode ${{ needs.plan.outputs.ios_xcode }}
+        env:
+          XCODE_VERSION: ${{ needs.plan.outputs.ios_xcode }}
+        run: |
+          app="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ ! -d "$app" ]; then
+            echo "::error::This runner image has no Xcode ${XCODE_VERSION}. Ferry's deployment target is iOS 27.0 and needs Xcode 27 (SPEC §27). Installed: $(echo /Applications/Xcode*.app)"
+            exit 1
+          fi
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - run: make setup
+      - run: make ios-lint
+      - name: The device slice links too
+        run: make ios-build DEVICE=generic
 
   android:
     name: Android
@@ -138,7 +256,7 @@ jobs:
     # One job to require in branch protection, whatever the plan switched on.
     name: CI passed
     if: always()
-    needs: [plan, repository, core, ios, android]
+    needs: [plan, repository, core, ios-build, ios-shard, ios, ios-device, android]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed or was skipped on purpose

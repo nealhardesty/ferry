@@ -24,6 +24,10 @@ ONLY ?=
 # For ios-test: a folder the interface tests also save their pictures in
 SHOTS ?=
 TIMES ?=
+# For ios-test and ios-test-plan: how many simulators share the tests
+SHARDS ?= 1
+# For ios-test-shard: which one, from 1
+SHARD ?=
 
 # The slice of the core a target links: the simulator's, unless it builds
 # for a device.
@@ -59,8 +63,26 @@ ios-run: ios-prepare ## Boots a simulator, installs and launches the app (DEVICE
 	@CONFIG=$(CONFIG) DEVICE="$(DEVICE)" VERBOSE=$(VERBOSE) $(IOS)/app.sh run
 
 .PHONY: ios-test
-ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test> or several with commas; TIMES=<n> runs each n times; SHOTS=<folder> keeps the pictures)
-	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" TIMES="$(TIMES)" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
+ios-test: ios-prepare ## Unit and interface tests on a simulator (ONLY=FerryTests or FerryUITests/SmokeTests/<test> or several with commas; TIMES=<n> runs each n times; SHOTS=<folder> keeps the pictures; SHARDS=2 divides them between two simulators at once, the most a Mac with 24 GB bears)
+	@SHARDS="$(SHARDS)" DEVICE="$(DEVICE)" ONLY="$(ONLY)" TIMES="$(TIMES)" SHOTS="$(SHOTS)" VERBOSE=$(VERBOSE) $(IOS)/app.sh test
+
+# The same work in steps, for CI, where each shard has a Mac of its own.
+.PHONY: ios-test-plan
+ios-test-plan: ios-prepare ## Builds the tests, divides them into SHARDS=<n> and packs them for other machines (CI)
+	@SHARDS="$(SHARDS)" DEVICE="$(DEVICE)" ONLY="$(ONLY)" VERBOSE=$(VERBOSE) $(IOS)/shards.sh plan
+
+.PHONY: ios-test-shard
+ios-test-shard: ## Runs one shard of the plan, SHARD=<k> (CI)
+	$(need_mac)
+	@DEVICE="$(DEVICE)" TIMES="$(TIMES)" SHOTS="$(SHOTS)" $(IOS)/shards.sh shard "$(SHARD)"
+
+.PHONY: ios-test-merge
+ios-test-merge: ## Adds the shards' reports up; fails unless every listed test ran exactly once and none failed (CI)
+	@ONLY="$(ONLY)" TIMES="$(TIMES)" $(IOS)/shards.sh merge
+
+.PHONY: ios-test-durations
+ios-test-durations: ## Keeps the class durations of the last whole sharded run, by which later runs are divided
+	@$(IOS)/shards.sh durations
 
 .PHONY: ios-screenshot
 ios-screenshot: ios-build ## Saves a picture of a screen from the simulator (SCREEN=about|settings|diagnostics OUT=<path>)
