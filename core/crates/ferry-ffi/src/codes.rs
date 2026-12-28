@@ -150,6 +150,16 @@ pub(crate) const CODES: &[Code] = &[
         "The server's certificate is not trusted.",
     ),
     row("tailscale_off", Family::Reason, "Tailscale is off."),
+    row(
+        "share_level",
+        Family::Reason,
+        "Only shares are here. Open a share first.",
+    ),
+    row(
+        "shares_not_listed",
+        Family::Reason,
+        "The server does not list its shares for this account. Name one share in the connection.",
+    ),
     row("too_large", Family::Reason, "It is too large for this."),
     row(
         "names_not_kept",
@@ -449,8 +459,10 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 22] = [
+    const REASONS: [Reason; 24] = [
         Reason::TailscaleOff,
+        Reason::ShareLevel,
+        Reason::SharesNotListed,
         Reason::NotAFolder,
         Reason::IsAFolder,
         Reason::FolderNotEmpty,

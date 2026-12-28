@@ -119,8 +119,11 @@ const fn smb_port() -> u16 {
     445
 }
 
-/// An SMB server and share (SPEC §8.3). The password is not here: it is
-/// the connection's secret.
+/// An SMB server (SPEC §8.3, §8.11): all of its shares, or one of them.
+/// The password is not here: it is the connection's secret.
+///
+/// Which of the two is said by [`share`](Self::share): empty for **All
+/// shares**, a share's name for **One share**.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct SmbSettings {
     /// The address used at home: a name or an IP address.
@@ -133,9 +136,21 @@ pub struct SmbSettings {
     #[serde(default = "smb_port")]
     #[uniffi(default = 445)]
     pub port: u16,
-    /// The share. May be empty while the connection is being set up, to
-    /// list the server's shares first.
+    /// Empty: **All shares** (SPEC §8.11), the default. The top of the
+    /// connection lists the shares this account can open, each as a
+    /// folder whose [`BrowseItem::is_share`](crate::BrowseItem) is set,
+    /// and a path begins with a share's name.
+    ///
+    /// A share's name: **One share**. The connection is that share, and a
+    /// path has no share in it. For a server that does not let the
+    /// account list its shares, and for a person who wants only one.
+    /// [`ConnectionReport::shares`] of a test is the list to choose from.
+    ///
+    /// Changing this on a saved connection changes what every path on it
+    /// means, so [`Core::update_connection`] refuses it while a sync or a
+    /// vault uses the connection (code `connection.smb.share.in-use`).
     #[serde(default)]
+    #[uniffi(default = "")]
     pub share: String,
     /// The user name, for [`SmbSignIn::Account`].
     #[serde(default)]
@@ -335,10 +350,34 @@ impl ConnectionRecord {
 /// A share a server offers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct ShareInfo {
-    /// The share's name: what goes in [`SmbSettings::share`].
+    /// The share's name: what goes in [`SmbSettings::share`] for a
+    /// connection to one share.
     pub name: String,
     /// The server's description of it. Often empty.
     pub comment: String,
+}
+
+/// Which shares an SMB connection is for (SPEC §8.11). Said by
+/// [`SmbSettings::share`]; this is the same answer by name, from
+/// [`smb_mode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Enum)]
+pub enum SmbMode {
+    /// Every share the account can open, each a folder at the top.
+    AllShares,
+    /// The one share the settings name, which is the top.
+    OneShare,
+}
+
+/// Which shares these settings are for: [`SmbMode::AllShares`] when no
+/// share is named.
+#[uniffi::export]
+#[must_use]
+pub fn smb_mode(settings: SmbSettings) -> SmbMode {
+    if backends::smb_all_shares(&settings) {
+        SmbMode::AllShares
+    } else {
+        SmbMode::OneShare
+    }
 }
 
 /// One line of a connection test.
@@ -520,16 +559,13 @@ async fn shares_of(candidate: &Candidate) -> Result<Vec<ShareInfo>, FerryError> 
     }
 }
 
+/// What was negotiated, as lines of a report.
 #[cfg(feature = "smb")]
-async fn smb_session_lines(
+fn session_lines(
     smb: &SmbSettings,
-    secret: Option<Zeroizing<String>>,
+    info: &ferry_store::backend::smb::SmbSessionInfo,
     lines: &mut Vec<ReportLine>,
-) -> Result<(), FerryError> {
-    use ferry_store::backend::smb::SmbStore;
-    let config = backends::smb_config(smb, secret, &RelPath::root())?;
-    let store = SmbStore::connect(config).await?;
-    let info = store.session().await?;
+) {
     lines.push(line(
         "Address",
         format!(
@@ -555,8 +591,61 @@ async fn smb_session_lines(
         },
         true,
     ));
+}
+
+#[cfg(feature = "smb")]
+async fn smb_session_lines(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+    lines: &mut Vec<ReportLine>,
+) -> Result<(), FerryError> {
+    use ferry_store::backend::smb::SmbStore;
+    let config = backends::smb_config(smb, secret, &RelPath::root())?;
+    let store = SmbStore::connect(config).await?;
+    let info = store.session().await?;
+    session_lines(smb, &info, lines);
     store.disconnect().await;
     Ok(())
+}
+
+/// Signs in to all of a server's shares, lists the ones the account can
+/// open, and says what was negotiated. Returns how many there are.
+#[cfg(feature = "smb")]
+async fn smb_openable(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+    lines: &mut Vec<ReportLine>,
+) -> Result<usize, FerryError> {
+    use ferry_store::StoreExt;
+    let server = backends::smb_server(smb, secret)?;
+    let outcome = async {
+        let top = match server.list_all(&RelPath::root()).await {
+            Ok(top) => top,
+            // The shares cannot be listed, and none is named: nothing
+            // can be shown. The code says what to do about it.
+            Err(error) => return Err(FerryError::from(error)),
+        };
+        if let Some(first) = top.first() {
+            let info = server
+                .share_store(first.name(), RelPath::root())
+                .session()
+                .await?;
+            session_lines(smb, &info, lines);
+        }
+        Ok(top.len())
+    }
+    .await;
+    server.disconnect().await;
+    outcome
+}
+
+#[cfg(not(feature = "smb"))]
+async fn smb_openable(
+    _: &SmbSettings,
+    _: Option<Zeroizing<String>>,
+    _: &mut Vec<ReportLine>,
+) -> Result<usize, FerryError> {
+    Err(backends::not_built("SMB"))
 }
 
 #[cfg(not(feature = "smb"))]
@@ -604,11 +693,25 @@ async fn examine(
                 }
                 Err(error) => return Err(error),
             }
-            if smb.share.trim().is_empty() {
-                return Ok(format!(
-                    "Connected to {target}: {} shares. Choose one to finish.",
-                    shares.len()
+            if backends::smb_all_shares(smb) {
+                // All shares (SPEC §8.11): the top lists the ones this
+                // account can open, which proves the address and the
+                // sign-in, and each share by opening it.
+                let found = job
+                    .until_cancelled(smb_openable(smb, candidate.secret.clone(), &mut lines))
+                    .await?;
+                lines.push(line(
+                    "Listing",
+                    format!("{found} shares this account can open"),
+                    found > 0,
                 ));
+                return Ok(match found {
+                    0 => {
+                        format!("Connected to {target}, but it has no share this account can open.")
+                    }
+                    1 => format!("Connected to {target}: 1 share."),
+                    count => format!("Connected to {target}: {count} shares."),
+                });
             }
             job.until_cancelled(smb_session_lines(smb, candidate.secret.clone(), &mut lines))
                 .await?;
@@ -744,6 +847,7 @@ impl Shared {
                 ),
             );
         }
+        self.refuse_share_change_in_use(&existing, &draft.settings)?;
         let mut secret_ref = existing.secret_ref.clone();
         if let Some(secret) = draft.secret.clone() {
             let name = connection_secret(id);
@@ -766,6 +870,47 @@ impl Shared {
             what: Definition::Connections,
         });
         ConnectionRecord::from_db(&updated)
+    }
+
+    /// Changing which shares an SMB connection is for (all of them, one,
+    /// or another one) changes what every path on it means: `photos`
+    /// inside the one share becomes `photos` at the top of the server,
+    /// where the shares are. A sync whose side was re-rooted like that
+    /// would find the side empty, or find another folder of the same
+    /// name. So the change is refused while a sync or a vault uses any
+    /// location on the connection (SPEC §8.11). With nothing using it the
+    /// change is made, and its locations show what their paths now mean.
+    fn refuse_share_change_in_use(
+        &self,
+        existing: &ferry_db::Connection,
+        settings: &ConnectionSettings,
+    ) -> Result<(), FerryError> {
+        let (Ok(ConnectionSettings::Smb { smb: before }), ConnectionSettings::Smb { smb: after }) =
+            (backends::settings_of(existing), settings)
+        else {
+            return Ok(());
+        };
+        // Servers compare share names without regard to case.
+        if before.share.trim().to_lowercase() == after.share.trim().to_lowercase() {
+            return Ok(());
+        }
+        for location in self.db.locations()? {
+            if location.connection_id != Some(existing.id) {
+                continue;
+            }
+            if !self.db.location_use(location.id)?.deletable() {
+                return Err(
+                    FerryError::new(ErrorKind::Conflict, "connection.smb.share.in-use")
+                        .with_retryable(false)
+                        .with_message(
+                            "Syncs use this connection, and changing its shares would change \
+                             where they point. Add a new connection for the other shares, or \
+                             remove the syncs first.",
+                        ),
+                );
+            }
+        }
+        Ok(())
     }
 
     async fn remove_connection(&self, id: i64) -> Result<(), FerryError> {
@@ -984,9 +1129,12 @@ impl Core {
         .await
     }
 
-    /// Tests a connection that has not been saved. With an SMB draft whose
-    /// share is empty, the report lists the server's shares and stops
-    /// there, which is how the Add Connection screen offers them.
+    /// Tests a connection that has not been saved. For an SMB draft the
+    /// report's `shares` are the ones the server offers, which is the
+    /// list to choose from for a connection to one share. With no share
+    /// named (all shares, SPEC §8.11) the test signs in and counts the
+    /// shares this account can open: that is the whole test, and the
+    /// draft can be saved as it is.
     ///
     /// # Errors
     ///
@@ -1266,3 +1414,6 @@ mod tests {
 
 #[cfg(test)]
 mod live;
+
+#[cfg(all(test, feature = "smb"))]
+mod all_shares;

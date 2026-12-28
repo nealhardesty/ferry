@@ -92,6 +92,11 @@ pub struct FileEntry {
     /// opened or copied, and it can be deleted.
     #[uniffi(default = false)]
     pub damaged: bool,
+    /// This folder is a share of a server, at the top of an SMB
+    /// connection to all of a server's shares (SPEC §8.11): entered like
+    /// a folder, never made, renamed or deleted from here.
+    #[uniffi(default = false)]
+    pub share: bool,
 }
 
 impl From<&Entry> for FileEntry {
@@ -112,6 +117,7 @@ impl From<&Entry> for FileEntry {
             hidden: entry.hidden,
             read_only: entry.read_only,
             damaged: entry.damaged,
+            share: entry.share,
         }
     }
 }

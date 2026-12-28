@@ -308,6 +308,55 @@ pub(crate) fn smb_config(
     Ok(config)
 }
 
+/// Whether these settings are for all of a server's shares (SPEC §8.11):
+/// no share is named. With a share named, the connection is that share.
+pub(crate) fn smb_all_shares(smb: &SmbSettings) -> bool {
+    smb.share.trim().is_empty()
+}
+
+/// Whether a stored connection is an SMB one for all of a server's
+/// shares. Anything else, and anything unreadable, is not.
+pub(crate) fn is_all_shares(connection: &ferry_db::Connection) -> bool {
+    matches!(
+        settings_of(connection),
+        Ok(ConnectionSettings::Smb { smb }) if smb_all_shares(&smb)
+    )
+}
+
+/// The server of an all-shares connection: one connection to it, which
+/// every location on it shares (`registry.rs` keeps it).
+#[cfg(feature = "smb")]
+pub(crate) fn smb_server(
+    smb: &SmbSettings,
+    secret: Option<Zeroizing<String>>,
+) -> Result<ferry_store::backend::smb::SmbServer, FerryError> {
+    use ferry_store::backend::smb::SmbServer;
+    Ok(SmbServer::new(smb_config(smb, secret, &RelPath::root())?))
+}
+
+/// What a location at `root` on an all-shares connection opens as
+/// (SPEC §8.11): the server itself at the top, and below it the folder's
+/// own share, exactly as a connection to that one share would open it.
+/// So a sync's side, which is always inside a share, is a single-share
+/// store with that share's own identities, free space and probe.
+#[cfg(feature = "smb")]
+pub(crate) fn smb_on_server(
+    server: &ferry_store::backend::smb::SmbServer,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Arc<dyn Store> {
+    let mut names = root.segments();
+    let Some(share) = names.next() else {
+        return Arc::new(server.clone());
+    };
+    let inside = RelPath::from_segments(names).unwrap_or_else(|_| RelPath::root());
+    let mut store = server.share_store(share, inside);
+    if let Some(abilities) = probed {
+        store = store.with_abilities(abilities);
+    }
+    Arc::new(store)
+}
+
 #[cfg(feature = "smb")]
 fn open_smb(
     smb: &SmbSettings,
@@ -316,11 +365,8 @@ fn open_smb(
     probed: Option<Abilities>,
 ) -> Result<Arc<dyn Store>, FerryError> {
     use ferry_store::backend::smb::SmbStore;
-    if smb.share.trim().is_empty() {
-        return Err(
-            FerryError::new(ErrorKind::Unsupported, "connection.smb.share.missing")
-                .with_message("choose a share on the server first"),
-        );
+    if smb_all_shares(smb) {
+        return Ok(smb_on_server(&smb_server(smb, secret)?, root, probed));
     }
     let mut store = SmbStore::new(smb_config(smb, secret, root)?);
     if let Some(abilities) = probed {

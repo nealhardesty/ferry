@@ -76,6 +76,12 @@ pub(crate) struct Registry {
     stand_ins: Mutex<HashMap<i64, Arc<dyn Store>>>,
     /// What is known about reaching each connection (`reach.rs`).
     pub(crate) reach: crate::reach::Reach,
+    /// The server of each SMB connection to all of a server's shares
+    /// (SPEC §8.11). Every location on such a connection is opened from
+    /// it, so they share one connection to the server however many
+    /// shares they are in.
+    #[cfg(feature = "smb")]
+    smb_servers: Mutex<HashMap<i64, ferry_store::backend::smb::SmbServer>>,
 }
 
 impl std::fmt::Debug for Registry {
@@ -129,6 +135,8 @@ impl Registry {
     /// Forgets everything built from one connection.
     pub(crate) fn forget_connection(&self, id: i64, locations: &[i64]) {
         locked(&self.layers).remove(&id);
+        #[cfg(feature = "smb")]
+        locked(&self.smb_servers).remove(&id);
         self.reach.forget(id);
         let mut stores = locked(&self.stores);
         for location in locations {
@@ -143,6 +151,8 @@ impl Registry {
         locked(&self.vaults).clear();
         locked(&self.attached).clear();
         locked(&self.stand_ins).clear();
+        #[cfg(feature = "smb")]
+        locked(&self.smb_servers).clear();
         self.reach.clear();
     }
 
@@ -348,8 +358,34 @@ impl Shared {
         let root = crate::convert::rel_path(&location.root_path)?;
         let settings = backends::settings_of(connection)?;
         let account = connection.account_id.map(|id| id.0);
+        #[cfg(feature = "smb")]
+        if let ConnectionSettings::Smb { smb } = &settings
+            && backends::smb_all_shares(smb)
+        {
+            let server = self.smb_server(connection.id.0, smb, secret)?;
+            return Ok(backends::smb_on_server(&server, &root, probed));
+        }
         self.open_backend(&settings, secret, account, &root, probed)
             .await
+    }
+
+    /// The server of an all-shares SMB connection: the one every
+    /// location on it uses, made at the first use.
+    #[cfg(feature = "smb")]
+    pub(crate) fn smb_server(
+        &self,
+        connection_id: i64,
+        smb: &crate::connections::SmbSettings,
+        secret: Option<Zeroizing<String>>,
+    ) -> Result<ferry_store::backend::smb::SmbServer, FerryError> {
+        if let Some(server) = locked(&self.registry.smb_servers).get(&connection_id) {
+            return Ok(server.clone());
+        }
+        let server = backends::smb_server(smb, secret)?;
+        Ok(locked(&self.registry.smb_servers)
+            .entry(connection_id)
+            .or_insert(server)
+            .clone())
     }
 
     /// The backend for a connection's settings: a Drive through its

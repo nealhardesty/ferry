@@ -313,6 +313,34 @@ impl Shared {
         self.mark_from_snapshots(location_id, path, items);
         self.mark_favourites(items);
         self.mark_ferry_own(location_id, path, items);
+        self.mark_shares(location_id, path, items);
+    }
+
+    /// Sets `is_share` on the rows at the top of an SMB connection to all
+    /// of a server's shares (SPEC §8.11): every folder there is a share.
+    fn mark_shares(&self, location_id: i64, path: &str, items: &mut [BrowseItem]) {
+        if !path.is_empty() || !self.is_all_shares_top(location_id) {
+            return;
+        }
+        for item in items {
+            item.is_share = item.kind == crate::ops::ItemKind::Folder;
+        }
+    }
+
+    /// Whether a location is the top of an SMB connection to all of a
+    /// server's shares: the place where the shares are, and where nothing
+    /// else can be.
+    pub(crate) fn is_all_shares_top(&self, location_id: i64) -> bool {
+        let Ok(location) = self.db.location(ferry_db::LocationId(location_id)) else {
+            return false;
+        };
+        if location.kind != ferry_db::LocationKind::Remote || !location.root_path.is_empty() {
+            return false;
+        }
+        location
+            .connection_id
+            .and_then(|id| self.db.connection(id).ok())
+            .is_some_and(|connection| crate::backends::is_all_shares(&connection))
     }
 }
 

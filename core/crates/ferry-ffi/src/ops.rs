@@ -328,6 +328,15 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_damaged: bool,
+    /// This folder is a share of a server: a row at the top of an SMB
+    /// connection to all of a server's shares (SPEC §8.11). It is opened
+    /// like any folder. It cannot be renamed, moved or deleted, and
+    /// nothing can be made beside it (code
+    /// `store.unsupported.share_level`), so an app draws it as a share
+    /// and offers none of those. Filled by [`Core::browse`].
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub is_share: bool,
     /// For a row of a folder iCloud keeps (SPEC §8.2): where its content
     /// is, and whether it has gone up. `None` everywhere else, and when
     /// iCloud could not say. A file that is `NotDownloaded` is a whole
@@ -359,6 +368,7 @@ impl From<ferry_ops::Item> for BrowseItem {
             is_favourite: false,
             is_ferry_internal: false,
             is_damaged: item.damaged,
+            is_share: false,
             cloud: None,
         }
     }
@@ -1126,6 +1136,7 @@ impl Shared {
                 is_favourite: false,
                 is_ferry_internal: false,
                 is_damaged: entry.damaged,
+                is_share: entry.share,
                 cloud: None,
             });
         }
@@ -1165,6 +1176,7 @@ impl Shared {
                         is_favourite: false,
                         is_ferry_internal: false,
                         is_damaged: false,
+                        is_share: false,
                         cloud: None,
                         name: entry.name,
                     });

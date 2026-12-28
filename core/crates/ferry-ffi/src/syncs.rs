@@ -462,6 +462,25 @@ impl std::fmt::Debug for Syncs {
     }
 }
 
+impl Shared {
+    /// A sync's side is a folder, and the top of a connection to all of a
+    /// server's shares is not one: it holds shares, and nothing can be
+    /// written there (SPEC §8.11). Refused before the engine is asked,
+    /// with the next step in the words.
+    pub(crate) fn refuse_share_level_sides(&self, sides: &[i64]) -> Result<(), FerryError> {
+        if sides.iter().any(|side| self.is_all_shares_top(*side)) {
+            return Err(
+                FerryError::new(ErrorKind::Unsupported, "sync.side.all-shares")
+                    .with_retryable(false)
+                    .with_message(
+                        "A sync needs a folder inside a share. Open a share and choose a folder there.",
+                    ),
+            );
+        }
+        Ok(())
+    }
+}
+
 /// How the engine opens a location: through the core's registry.
 struct EngineStores(Weak<Shared>);
 
@@ -717,6 +736,8 @@ impl Core {
     ) -> Result<Vec<SyncWarning>, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.refuse_share_level_sides(&[hub_location_id])?;
+            shared.refuse_share_level_sides(&target_location_ids)?;
             Ok(warnings(shared.engine()?.check_folders(
                 LocationId(hub_location_id),
                 &locations(&target_location_ids),
@@ -739,6 +760,8 @@ impl Core {
     pub async fn add_sync(&self, draft: SyncDraft) -> Result<SyncCreated, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.refuse_share_level_sides(&[draft.hub_location_id])?;
+            shared.refuse_share_level_sides(&draft.target_location_ids)?;
             let targets = locations(&draft.target_location_ids);
             let spec = spec_of(draft)?;
             let created = shared.engine()?.create_sync(&spec, &targets)?;
@@ -765,6 +788,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let id = SyncId(sync_id);
+            shared.refuse_share_level_sides(&[draft.hub_location_id])?;
             let spec = spec_of(draft)?;
             let targets: Vec<LocationId> = shared
                 .db
@@ -893,6 +917,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let id = SyncId(sync_id);
+            shared.refuse_share_level_sides(&[location_id])?;
             let sync = shared.db.sync(id)?;
             let mut targets: Vec<LocationId> = shared
                 .db

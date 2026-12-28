@@ -108,7 +108,7 @@ pub use crate::compare::{
 pub use crate::connections::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
     ConnectionState, ConnectionTestRun, DriveSettings, ReportLine, S3Settings, ServerCertificate,
-    ShareInfo, SmbSettings, SmbSignIn, WebDavSettings,
+    ShareInfo, SmbMode, SmbSettings, SmbSignIn, WebDavSettings, smb_mode,
 };
 pub use crate::core::{Core, CoreConfig, DeviceEnvironment, NetworkKind, StartReport, Tuning};
 pub use crate::diagnostics::{
