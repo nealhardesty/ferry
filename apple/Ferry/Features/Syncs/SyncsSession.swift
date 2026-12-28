@@ -268,6 +268,8 @@ final class SyncsSession {
     @ObservationIgnored var woke = false
     /// Whether New Sync is up, and what it starts from.
     var showsNewSync = false
+    /// Whether the list of what is syncing now is up (the strip opens it).
+    var showsRunning = false
     /// How the last run to end ended, for the status strip (SPEC §16.1).
     var stripEnding: SyncStrip.Ending?
     /// What one tap just did, said at the foot of the screen (SPEC §16.2).

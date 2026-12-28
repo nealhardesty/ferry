@@ -115,6 +115,9 @@ struct SyncsHost: ViewModifier {
                         .environment(session)
                 }
                 .modifier(SyncQuestions(session: session, core: model.core))
+                .sheet(isPresented: $session.showsRunning) {
+                    RunningSyncsSheet().environment(session).environment(model)
+                }
                 .problemAlert($session.problem)
                 .task(id: ready) {
                     session.isForward = ready

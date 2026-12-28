@@ -77,7 +77,9 @@
             var pairs: [Int64: [PairOutcome]] = [:]
             /// The runs under way, by sync.
             var active: [Int64: PreviewSyncRun] = [:]
-            var pace: Duration = .milliseconds(450)
+            /// `-FerryPreviewPace <ms>`: an interface test that needs the
+            /// sample run to last, or to end soon, says so and does not race it.
+            var pace: Duration = .milliseconds(Int64(LaunchArguments.string("FerryPreviewPace") ?? "") ?? 450)
             var animated = false
             /// What a preview answers with next, to see a screen's error state.
             var fault: FerryError?

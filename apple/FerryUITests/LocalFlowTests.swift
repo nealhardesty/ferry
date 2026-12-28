@@ -225,8 +225,11 @@ final class LocalFlowTests: FlowTestCase {
         try XCTSkipUnless(
             UIDevice.current.userInterfaceIdiom == .phone,
             "SKIPPED: this is the strip above the tab bar. The iPad's is in testOnIPadTheStatusStripIsInTheSidebar.")
-        // The sample syncs: one of them is running.
-        let app = preview(["-FerryWelcome", "skip", "-FerryBrowse", "1:"])
+        // The sample syncs: one of them is running, slowly enough to
+        // outlast this test. At its usual pace it ends some twenty seconds
+        // after launch, and every step below then raced it (the failure
+        // on CI, 2026-12-28).
+        let app = preview(["-FerryWelcome", "skip", "-FerryBrowse", "1:", "-FerryPreviewPace", "20000"])
         wait(app, "item.Photos", "a folder")
         let strip = wait(app, "strip.running", "the status strip")
         XCTAssertTrue(strip.label.contains("Syncing"), "the strip does not say what is syncing: \(strip.label)")
@@ -253,6 +256,25 @@ final class LocalFlowTests: FlowTestCase {
         tap(app, "strip.sheet.syncs", "Show All Syncs")
         wait(app, "syncs.list", "the list of syncs")
         XCTAssertTrue(app.tabBars.buttons["Syncs"].firstMatch.isSelected, "Show All Syncs did not go to Syncs")
+    }
+
+    /// The list of what is syncing stays up when the last run ends: it
+    /// used to be presented by the strip, and went with it, from under
+    /// the person's hand.
+    func testTheListOfWhatIsSyncingStaysWhenTheLastRunEnds() throws {
+        try XCTSkipUnless(
+            UIDevice.current.userInterfaceIdiom == .phone,
+            "SKIPPED: this opens the list from the strip above the tab bar, which an iPad does not have.")
+        // Slow until the list is open, so that opening it races nothing.
+        let app = preview(["-FerryWelcome", "skip", "-FerryBrowse", "1:", "-FerryPreviewPace", "3000"])
+        tap(app, "strip.running", "the status strip")
+        wait(app, "strip.sheet", "what is syncing now")
+        // Stop ends the run now: no waiting for the sample to play out.
+        tap(app, "strip.sheet.stop.Photos to NAS", "Stop")
+        wait(app, "strip.sheet.idle", "that nothing is syncing, in the list that is still up")
+        XCTAssertTrue(element(app, "strip.sheet.done").exists, "the list lost its Done")
+        tap(app, "strip.sheet.syncs", "Show All Syncs")
+        wait(app, "syncs.list", "the list of syncs")
     }
 
     /// SPEC §16.1: on iPad the strip is the foot of the sidebar, and with

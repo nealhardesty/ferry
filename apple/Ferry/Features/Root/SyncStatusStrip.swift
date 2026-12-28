@@ -22,7 +22,6 @@ struct SyncStatusStrip: View {
     @Environment(SyncsSession.self) private var syncs
     @Environment(AppModel.self) private var app
     var style: Style = .accessory
-    @State private var showsRunning = false
 
     /// Whether there is anything to say.
     static func isShown(_ syncs: SyncsSession) -> Bool {
@@ -38,15 +37,15 @@ struct SyncStatusStrip: View {
                 ended(ending)
             }
         }
-        .sheet(isPresented: $showsRunning) {
-            RunningSyncsSheet().environment(syncs)
-        }
     }
 
     private func running(_ line: SyncStrip.Line, _ runs: [SyncStrip.Running]) -> some View {
         HStack(spacing: 10) {
             Button {
-                showsRunning = true
+                // Shown by the app's root (`SyncsHost`), not by this strip:
+                // the strip goes when the last run ends, and a sheet it
+                // presented went with it, from under the person's hand.
+                syncs.showsRunning = true
             } label: {
                 HStack(spacing: 10) {
                     FerryCrossing(fraction: line.fraction)
@@ -220,7 +219,11 @@ struct RunningSyncsSheet: View {
             List {
                 let runs = syncs.stripRuns
                 if runs.isEmpty {
-                    ContentUnavailableView("Nothing Is Syncing", systemImage: "checkmark.circle")
+                    // One line, not a screen-high placeholder: the row
+                    // below it must stay above the sheet's fold.
+                    Label("Nothing is syncing now", systemImage: "checkmark.circle")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("strip.sheet.idle")
                 }
                 ForEach(runs, id: \.syncId) { run in
                     HStack(spacing: 12) {
