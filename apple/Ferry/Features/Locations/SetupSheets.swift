@@ -74,6 +74,8 @@ struct SetupSheets: ViewModifier {
             SheetStack { VaultDetailView(session: setup, vaultId: vaultId) }
         case .places:
             SheetStack { PlacesView() }
+        case .signIn(let connectionId):
+            ConnectionSignInSheet(connectionId: connectionId)
         case .driveSetup:
             SheetStack {
                 DriveSetupView(session: setup) { location in

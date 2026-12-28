@@ -238,6 +238,7 @@ struct SyncDetailView: View {
                 Text(SyncWaiting.advice(detail)).font(.subheadline).foregroundStyle(.secondary)
                     .accessibilityIdentifier("syncdetail.waiting")
                 if SyncWaiting.code(in: detail) == "tailscale_off" { OpenTailscaleButton() }
+                ForEach(syncs.connections(of: sync), id: \.self) { SignInButton(connectionId: $0) }
                 if let vault = syncs.lockedVault(of: sync), let setup {
                     Button("Unlock “\(vault.vault.name)” and Sync") {
                         syncs.perform(

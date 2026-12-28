@@ -20,6 +20,8 @@ enum SetupSheet: Identifiable, Hashable, Sendable {
     case places
     /// Set Up Google Drive, straight at the wizard: a client ID arrived.
     case driveSetup
+    /// A connection's password, asked again (SPEC §8.10).
+    case signIn(connectionId: Int64)
 
     var id: String {
         switch self {
@@ -29,6 +31,7 @@ enum SetupSheet: Identifiable, Hashable, Sendable {
         case .createVault(let id): "create-vault-\(id ?? 0)"
         case .addVault(let id): "add-vault-\(id ?? 0)"
         case .vault(let id): "vault-\(id)"
+        case .signIn(let id): "sign-in-\(id)"
         case .places: "places"
         case .driveSetup: "drive-setup"
         }

@@ -87,6 +87,11 @@ struct UnlockVaultView: View {
                         Section {
                             ProblemRow(problem: problem)
                                 .accessibilityIdentifier("vault.unlock.problem")
+                            // The server the vault is kept on wants its
+                            // sign-in again: here, not three screens away.
+                            if let connectionId = model.storage?.connectionId {
+                                SignInButton(connectionId: connectionId)
+                            }
                         }
                     }
 

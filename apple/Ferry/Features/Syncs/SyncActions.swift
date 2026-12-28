@@ -83,6 +83,17 @@ extension SyncsSession {
         }
     }
 
+    /// The connections a sync's folders are on, for Sign In beside a sync
+    /// that waits for one.
+    func connections(of sync: SyncOverview) -> [Int64] {
+        let ids = [sync.sync.settings.hubLocationId] + sync.targets.map(\.locationId)
+        var found: [Int64] = []
+        for id in ids {
+            if let connection = location(id)?.connectionId, !found.contains(connection) { found.append(connection) }
+        }
+        return found
+    }
+
     /// Shows screens of a sync from anywhere in the app.
     func show(_ routes: [SyncRoute], app: AppModel?) {
         launchRoute = nil

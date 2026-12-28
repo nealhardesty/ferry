@@ -184,6 +184,16 @@ extension View {
 /// shown (SPEC §8.10).
 @MainActor
 enum ConnectionSignIn {
+    /// Signs in again from a menu, whose own buttons cannot show a sheet:
+    /// Google's page for a Drive connection, the password form otherwise.
+    static func start(_ connection: ConnectionRecord, in setup: SetupSession) {
+        if connection.accountId != nil {
+            Task { _ = await google(connection, in: setup) }
+        } else {
+            setup.present(.signIn(connectionId: connection.id))
+        }
+    }
+
     /// Google's own page for the account behind a Drive connection.
     /// True when the account is accepted again.
     static func google(_ connection: ConnectionRecord, in setup: SetupSession) async -> Bool {
@@ -226,13 +236,17 @@ struct ConnectionSignInSheet: View {
 struct SignInButton: View {
     @Environment(SetupSession.self) private var setup: SetupSession?
     let connectionId: Int64
+    /// In a menu the sheet is the app's own: the menu is gone by then.
+    var inMenu = false
     @State private var asks = false
     @State private var working = false
 
     var body: some View {
         if let setup, let connection = setup.connection(connectionId), connection.state == .needsSignIn {
             Button {
-                if connection.accountId != nil {
+                if inMenu {
+                    ConnectionSignIn.start(connection, in: setup)
+                } else if connection.accountId != nil {
                     working = true
                     Task {
                         _ = await ConnectionSignIn.google(connection, in: setup)

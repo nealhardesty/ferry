@@ -416,6 +416,9 @@ private struct LocationRowActions: ViewModifier {
                 .accessibilityHidden(true)
             }
             .contextMenu {
+                if let connectionId = location.connectionId {
+                    SignInButton(connectionId: connectionId, inMenu: true)
+                }
                 ShowInFilesButton(location: location)
                 if let direction {
                     Button {
@@ -457,5 +460,76 @@ extension View {
     /// The long-press menu and swipe of a location's row.
     func locationActions(_ location: LocationRecord, vaultId: Int64? = nil, extra: AnyView? = nil) -> some View {
         modifier(LocationRowActions(location: location, vaultId: vaultId, extra: extra))
+    }
+}
+
+/// The long-press menu and swipe of a connection's row: Sign In when it
+/// needs it, and Remove, which asks its one question.
+private struct ConnectionRowActions: ViewModifier {
+    let connection: ConnectionRecord
+    @State private var removes = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RemoveFromFerryButton(subject: .connection(connection.id), trigger: $removes)
+                    .frame(width: 1, height: 1)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .contextMenu {
+                SignInButton(connectionId: connection.id, inMenu: true)
+                Button(role: .destructive) {
+                    removes = true
+                } label: {
+                    Label("Remove Connection…", systemImage: "minus.circle")
+                }
+                .accessibilityIdentifier("connection.menu.remove")
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    removes = true
+                } label: {
+                    Label("Remove", systemImage: "minus.circle")
+                }
+                .accessibilityIdentifier("connection.swipe.remove")
+            }
+    }
+}
+
+/// The long-press menu of a vault's row in Settings: Remove, which asks
+/// its one question. Lock and Unlock are the row's swipe.
+private struct VaultRowActions: ViewModifier {
+    let vaultId: Int64
+    @State private var removes = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RemoveFromFerryButton(subject: .vault(vaultId), trigger: $removes)
+                    .frame(width: 1, height: 1)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .contextMenu {
+                Button(role: .destructive) {
+                    removes = true
+                } label: {
+                    Label("Remove Vault from Ferry…", systemImage: "minus.circle")
+                }
+                .accessibilityIdentifier("vault.menu.remove")
+            }
+    }
+}
+
+extension View {
+    func connectionActions(_ connection: ConnectionRecord) -> some View {
+        modifier(ConnectionRowActions(connection: connection))
+    }
+
+    func vaultActions(_ vaultId: Int64) -> some View {
+        modifier(VaultRowActions(vaultId: vaultId))
     }
 }
