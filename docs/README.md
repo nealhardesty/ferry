@@ -16,32 +16,37 @@ This folder holds what sits beside them.
 | Guide | For | State |
 |---|---|---|
 | [Your own Google client ID](guides/google-client-id.md) | Signing in to Google Drive (SPEC §8.5) | Corrected against Google's documentation and a first pass through the console. The sign-in screens exist in the app; no sign-in has been completed with Ferry on a phone (V-03) |
-| Nightly sync with a Shortcuts automation | Dependable scheduled sync on iPhone (SPEC §21.1) | Phase 3 |
+| [Nightly sync with a Shortcuts automation](guides/nightly-sync-ios.md) | Dependable scheduled sync on iPhone (SPEC §21.1) | Written; describes this build |
 | Installing Ferry's certificate authority | Web shares without a browser warning (SPEC §12.6) | Phase 6 |
 
-## The handbook
+## Help
 
-Ferry carries its own handbook: short pages bundled with the app, shown under Settings, searchable and readable offline (SPEC §22.5).
+Ferry has its own manual, called Help in the app: short pages bundled with the app, shown under Settings, searchable and readable offline (SPEC §22.5). The code and the file names call it the handbook.
 
 The pages are Markdown, one file each, in [`apple/Ferry/Features/Handbook/Pages/`](../apple/Ferry/Features/Handbook/Pages/). That folder is the one source: the app's build copies it into the bundle, and it reads well enough on GitHub to serve as the published copy. Nothing is generated into `docs/`, and there is no `docs/handbook/`.
 
 | Page | File | State |
 |---|---|---|
 | Connections and locations | `handbook-connections.md` | Describes this build |
-| How a sync works | `handbook-sync.md` | Describes this build; says what waits for background sync |
-| What the marks mean | `handbook-marks.md` | Describes this build |
-| Leaving things out | `handbook-leaving-out.md` | Describes this build |
-| Nightly sync on iPhone | `handbook-nightly.md` | A later build: describes how it will work |
+| Tailscale | `handbook-tailscale.md` | Describes this build |
+| Browsing and saving to Ferry | `handbook-browse.md` | Describes this build |
+| How a sync works | `handbook-sync.md` | Describes this build |
+| What the status icons mean | `handbook-marks.md` | Describes this build |
+| Choosing what not to sync | `handbook-leaving-out.md` | Describes this build |
+| Nightly sync on iPhone | `handbook-nightly.md` | Describes this build |
+| Syncing while Ferry is closed | `handbook-background.md` | Describes this build |
+| Notifications | `handbook-notifications.md` | Describes this build |
+| Shortcuts | `handbook-shortcuts.md` | Describes this build |
 | Conflicts and trash | `handbook-conflicts.md` | Describes this build |
 | Vaults | `handbook-vaults.md` | Describes this build |
 | iCloud Drive | `handbook-icloud.md` | Part built, and says which part |
-| Sharing on your network | `handbook-sharing.md` | A later build |
-| Git | `handbook-git.md` | A later build |
-| Moving to another phone | `handbook-moving.md` | A later build |
-| App lock and privacy | `handbook-app-lock.md` | Describes this build; the PIN is later |
+| Sharing on your network | `handbook-sharing.md` | Not available yet: describes how it will work |
+| Git | `handbook-git.md` | Not available yet: describes how it will work |
+| Moving to another phone | `handbook-moving.md` | Not available yet: describes how it will work |
+| App Lock and privacy | `handbook-app-lock.md` | Describes this build |
 | When something goes wrong | `handbook-troubles.md` | Describes this build |
 
-A page describes only what is built. What is not carries a note that begins "Arrives in a later build". The order of the list, and which screens link to which page, are in `HandbookTopic` (`apple/Ferry/Features/Handbook/HandbookPage.swift`); CONTRIBUTING.md says how to add a page.
+A page describes only what is built. What is not has a note that begins "Not available yet". Every word a page uses is from the glossary in [README.md](../README.md), "Words Ferry uses", and every button it names is the app's current label; `make words-check` reads the pages. The order of the list, and which screens link to which page, are in `HandbookTopic` (`apple/Ferry/Features/Handbook/HandbookPage.swift`); CONTRIBUTING.md says how to add a page.
 
 ## Design
 
@@ -71,7 +76,7 @@ A note is true of the day it was written, which it gives. Later notes say where 
 | [core-gaps.md](handoff/core-gaps.md) | What the iOS screens asked of the boundary, added |
 | [core-fix.md](handoff/core-fix.md) | Six faults the iOS integration pass found in the core |
 | [ios-foundation.md](handoff/ios-foundation.md) | The Xcode project, the bindings, the `ios-*` targets up to a signed package |
-| [ios-setup.md](handoff/ios-setup.md) | Connections, locations, vaults, Settings, the app lock, Welcome, the handbook's screens |
+| [ios-setup.md](handoff/ios-setup.md) | Connections, locations, vaults, Settings, App Lock, Welcome, the Help screens |
 | [ios-browse.md](handoff/ios-browse.md) | Browse, Transfers, the viewers, the editor, the player |
 | [ios-syncs.md](handoff/ios-syncs.md), [ios-syncs-adopt.md](handoff/ios-syncs-adopt.md) | The sync screens, and their move to the core's newer calls |
 | [ios-integration.md](handoff/ios-integration.md) | The app as one thing, walked as a first-time user |

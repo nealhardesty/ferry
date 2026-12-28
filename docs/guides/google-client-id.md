@@ -4,7 +4,7 @@ Ferry signs in to Google Drive with a client ID that **you** create and own (SPE
 
 This page says the same thing at more length, for doing it on a computer, and for when Google has moved something.
 
-> **State of this guide.** Rewritten on 2026-12-27 with the wizard. Every address and every name of a button below was read from Google's documentation on that date. **None of it was done signed in to Google while this was written, and no sign-in has yet been completed with Ferry on a phone** (V-03 in ROADMAP §3). In particular, nobody has yet seen whether Personal mode grants the Drive permission Ferry asks for. Google renames its screens often. Where this guide and the console disagree, the console is right; please open an issue.
+> **State of this guide.** Rewritten on 2026-12-27 with the wizard. Every address and every name of a button below was read from Google's documentation on that date. **None of it was done signed in to Google while this was written, and no sign-in has yet been completed with Ferry on a phone** (V-03 in ROADMAP §3). In particular, nobody has yet seen whether Personal mode grants the Drive permission Ferry asks for. Google renames its screens often. Where this guide and the console are different, the console is right; please report it on GitHub.
 
 ## Why Ferry asks you to do this
 
@@ -52,7 +52,7 @@ For Android choose **Android** instead, with the package name `com.roadwaffle.fe
 
 ### 2. Switch on the Drive API
 
-Open <https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com>. Check that the project named at the top is the one from step 1, press **Next**, then **Enable**.
+Open [the Drive API's page in the console](https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com). Check that the project named at the top is the one from step 1, press **Next**, then **Enable**.
 
 Then go to [Give it to Ferry](#give-it-to-ferry).
 
@@ -66,7 +66,7 @@ Open <https://console.cloud.google.com/projectcreate>. Any name will do; "Ferry"
 
 ### 2. Switch on the Drive API
 
-Open <https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com>. Check that the project named at the top is the new one, press **Next**, then **Enable**.
+Open [the Drive API's page in the console](https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com). Check that the project named at the top is the new one, press **Next**, then **Enable**.
 
 ### 3. Set up the sign-in screen
 
@@ -101,7 +101,7 @@ Android as in the short way above.
 
 ## Give it to Ferry
 
-A client ID looks like a long number, a hyphen, a string of letters and digits, and `.apps.googleusercontent.com`. Nobody should have to type one. Ferry takes it by whichever of these is nearest, and recognises it inside whatever comes with it:
+A client ID looks like a long number, a hyphen, a string of letters and digits, and `.apps.googleusercontent.com`. Nobody should have to type one. Ferry takes it by whichever of these is nearest, and recognizes it inside whatever comes with it:
 
 | You have | Do this |
 |---|---|
@@ -117,13 +117,13 @@ Ferry shows the ID with its middle hidden and the project number whole, so that 
 ## Sign in and test
 
 1. Tap **Sign In to Google and Test**. A browser sheet opens with Google's own page.
-2. Outside Personal mode Google shows **"Google hasn't verified this app"**. Choose **Advanced**, then continue to the app. This warning is about the client you just made.
+2. Outside Personal mode Google shows **"Google hasn't verified this app"**. Choose Advanced, then continue to the app. This warning is about the client you just made.
 3. Approve access to Drive. If the page shows a tick box beside the Drive permission, **tick it**: Google lets you continue without it, and Ferry then has a sign-in that can do nothing and will say so.
 4. Ferry adds the Drive as a location and lists its top folder. **Drive connected**, with how many things it saw, is the end.
 
 If something is wrong, Ferry says which thing as far as Google tells it, and offers to go back to the step that mends it. When Google refuses on its own page, Ferry is told only that the sheet was closed; the wizard then lists what those pages say and what each means.
 
-The same screen lists signed-in accounts afterwards. If Google later stops accepting the sign-in, the connection says **Needs sign-in**: open it under Settings, Locations, and choose **Sign In Again**. **Sign Out** forgets the sign-in on this device and leaves the Drive untouched.
+The same screen lists signed-in accounts afterwards. If Google later stops accepting the sign-in, the connection says **Needs sign-in**: open it under Settings, Locations, and choose **Sign In Again**. **Sign Out…** removes the sign-in from this device and leaves the Drive untouched.
 
 ## If it does not work
 
@@ -134,11 +134,11 @@ The same screen lists signed-in accounts afterwards. If Google later stops accep
 | "Error 400: redirect_uri_mismatch" or "invalid_request" before the consent page | The client is not of type iOS, or its bundle ID is not `com.roadwaffle.ferry`; on Android, the fingerprint is not the one that signed your copy | Make a new client with both right |
 | "Error 401: invalid_client" or "deleted_client" | Google does not know the ID: cut short, or the client was deleted. Google deletes a client unused for six months | Copy it again, whole; or restore the client within 30 days |
 | `client_user_mismatch` | Personal mode, and another account than its owner signed in | Sign in with the account that made it |
-| `org_internal` | The audience is Internal | Sign in with an account of that organisation |
+| `org_internal` | The audience is Internal | Sign in with an account of that organization |
 | "Custom URI scheme is not enabled" on Android | The client's advanced settings | Enable it there |
 | "You are signed in, but the Drive API is not switched on" | The project has not enabled the Drive API | The step "Switch on the Drive API"; wait a minute; test again |
 | "Ferry was not given access to Drive" | The Drive box on the consent page was left unticked | Sign in again and tick it |
-| Publish is greyed out or refused | Branding lacks a home page or privacy policy address | Step 5 of the long way |
+| Publish is grayed out or refused | Branding lacks a home page or privacy policy address | Step 5 of the long way |
 | Sign-in stopped working after months of not using Ferry | Google drops a sign-in unused for six months | Sign in again |
 
 The wording of Google's pages in the second, third and fourth rows is as other people have reported it, not as Google documents it.
