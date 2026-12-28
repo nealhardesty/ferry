@@ -895,7 +895,7 @@ Each connection carries one of four states, and the time it last answered.
 
 | State | Meaning | Shown as |
 |---|---|---|
-| `unknown` | Never reached: nothing has been asked of it yet, by a test or by use. Not a fault | *Not used yet* |
+| `unknown` | Never reached: nothing has been asked of it yet, by a test or by use. Not a fault | *Not checked yet*. The app does not leave it there: adding a connection, and opening Settings › Locations, ask each connection in this state whether it answers, once, and the answer is recorded as for a test |
 | `ok` | The last request sent through it was answered | *Connected*, with how long ago |
 | `unreachable` | The last request could not reach it. Waiting, not failed (§16.3) | *Can't reach it*; **Tailscale is off** when the code is `store.unreachable.tailscale_off` (§8.8) |
 | `needs_sign_in` | Its credentials were refused, or the Keychain no longer has them | *Needs sign-in*, with Sign In (§16.4) |
@@ -2268,6 +2268,20 @@ Welcome is three steps, and nothing else is asked at launch:
 - A waiting sync is never described as failed.
 - The two sides of a sync are named by what they are, such as iPhone and Home Server, never left and right or source and target.
 - The vault screens state that Ferry's implementation is unaudited.
+- **One word per thing.** The words a person reads are the glossary in README, "Words Ferry uses"; `make words-check` fails on a retired one (`scripts/words/retired.tsv`).
+- **A failure with nowhere of its own on the screen is one alert** (`problemAlert`): the title is what was being done or what happened, the message is what to do next, and the code is a last line, "Details: ‹code›", never the message. When there is a next step it is a button, with Cancel beside it; otherwise the one button is OK.
+
+  | The error | The button |
+  |---|---|
+  | Locked, in a vault that is known and locked | **Unlock “‹vault›”…**: the unlock sheet, over whatever is on screen; what failed is done again once it is open |
+  | The sign-in was refused, on a known connection | **Sign In…**: the connection's form, or Google's page for a Drive account |
+  | iCloud Drive is off | **Open Settings** |
+  | It could work a second time, and the screen can repeat it | **Try Again** |
+
+- **Each refusal has its own sentence, by its code** (`FerryError+Words.swift`); the words of its kind are the fallback. A conflict says the file changed only when that is what happened (`files.changed`).
+- **An action that is offered is done.** A sync that is off offers **Turn On and Sync**; one with a folder in a locked vault offers **Unlock “‹vault›” and Sync**, which asks for the vault and then runs; **Edit** on a text file is unavailable, with *Read-only* or *Too large to edit* under it, where Save could not work. **Add** on a new connection tests it first and adds it when the test passes; when it does not, the form stays with the reason.
+- **Success is quiet.** What worked is said in the notice at the foot of the screen, for a few seconds, never in an alert with OK.
+- **Resolving a conflict says what the sync's trash does**: how many days it keeps the other version, or, with the trash off, that the other version is deleted permanently; then keeping one version asks once.
 
 ### 22.5 Help
 
