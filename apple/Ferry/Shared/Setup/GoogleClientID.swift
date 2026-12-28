@@ -127,7 +127,11 @@ struct GoogleClientID: Equatable, Hashable, Sendable {
         }
     }
 
-    static let linkHost = "google-client"
+    /// How the link begins. Written out whole: `make ios-release-check`
+    /// looks for it in the binary, and a literal of fifteen bytes or fewer
+    /// is kept inside an instruction, where nothing can find it.
+    static let linkStart = "ferry://google-client"
+    static let linkHost = String(linkStart.dropFirst("ferry://".count))
 
     /// The link that hands this ID to Ferry on another device.
     var link: URL? {

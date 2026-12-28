@@ -17,7 +17,7 @@ final class GapFlowTests: FlowTestCase {
         let stale = app.alerts.buttons["Discard"]
         if stale.waitForExistence(timeout: 3) { stale.tap() }
 
-        tap(app, "item.Shopping.txt", "the text file")
+        reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
         let text = element(app, "editor.text")
         waitFor(text, "value CONTAINS 'Brass polish'", "the file's text is not shown")
