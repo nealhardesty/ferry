@@ -45,7 +45,8 @@ Ferry uses one plain word for each thing, everywhere: in the app, in Help, on th
 | **Location** | A folder Ferry can open: on this device, on a server, in a cloud account, or inside a vault. |
 | **Connection** | The saved address and sign-in for one server or account. One connection can have several locations. |
 | **Server**, **account** | What a connection reaches. A server is a NAS, a computer or a web address; an account is Google Drive or iCloud. |
-| **On My iPhone**, **On My iPad** | Ferry's folder on the device, the one the Files app shows under On My iPhone › Ferry. |
+| **Ferry on My iPhone**, **Ferry on My iPad** | Ferry's folder on the device, the one the Files app shows under On My iPhone › Ferry. Its folder in iCloud is **Ferry in iCloud Drive**. |
+| **On My iPhone**, **iCloud Drive** | The whole of it, as in the Files app. **Use All of iCloud Drive** and **Use All of On My iPhone** add it as a location. |
 | **A folder from Files** | A folder of another app or drive, chosen once in the system's folder picker. |
 | **Hidden from Other Apps** | A folder kept inside Ferry that the Files app does not show. |
 | **Sync** | Two or more folders that Ferry keeps the same. |

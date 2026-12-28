@@ -663,7 +663,7 @@ struct ICloudSetupTests {
             (error as? FerryError)?.detail().code == CloudCode.unavailable
         }
         let welcome = WelcomeModel(session: session, suggestedName: "Test Phone")
-        #expect(!welcome.offersICloud)
+        #expect(!welcome.wholePlaces.isOffered(.iCloudDrive))
     }
 
     @Test("When the container has moved, after a restore, the location follows it")

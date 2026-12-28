@@ -154,14 +154,19 @@ final class SetupSession {
         await refresh()
         await reopenFolders()
         await ensureOwnFolder()
-        await fitOwnFolderName()
-        await fitPickedFolderNames()
+        await fitOwnFolderNames()
         await reopenICloud()
         await loadVaultStorage()
         if launch.welcome == .show || (launch.welcome == .automatic && needsWelcome) {
             showsWelcome = true
         }
         if let sheet = launch.sheet { self.sheet = sheet }
+        switch launch.welcome {
+        case .automatic, .show: offersWholePlaces = !showsWelcome && !services.defaults.wholePlacesOffered
+        case .card: offersWholePlaces = true
+        case .skip: offersWholePlaces = false
+        }
+        Task { [weak self] in await self?.namePickedFolders() }
     }
 
     /// Whether this looks like a first launch: Welcome has never been
@@ -203,6 +208,8 @@ final class SetupSession {
 
     func finishWelcome() {
         services.defaults.welcomeDone = true
+        // Welcome has the same two offers.
+        dismissWholePlaces()
         showsWelcome = false
     }
 
@@ -278,7 +285,7 @@ final class SetupSession {
     // MARK: iCloud Drive (SPEC §8.2)
 
     /// The name Ferry's own iCloud folder is added under.
-    static var iCloudFolderName: String { String(localized: "iCloud Drive") }
+    static var iCloudFolderName: String { String(localized: "Ferry in iCloud Drive") }
 
     /// Whether iCloud Drive can be offered: the device is signed in.
     var iCloudAvailable: Bool { services.icloud.isSignedIn() }
@@ -357,20 +364,35 @@ final class SetupSession {
 
     // MARK: Things several screens do
 
-    /// The name and path of Ferry's own Documents folder as a location
-    /// (SPEC §19.6, "In Ferry").
+    /// Where the Files app shows Ferry's own Documents folder: under "On
+    /// My iPhone". The place, not the location (SPEC §19.6, "In Ferry").
     static var ownFolderName: String { DeviceFolderName.current }
 
-    /// At launch: Ferry's own folder is called what this kind of device
-    /// calls it. A database made on an iPhone and restored to an iPad
-    /// brings "On My iPhone" with it; a name the person chose is left.
-    func fitOwnFolderName() async {
-        guard let own = await ownFolder(),
+    /// What Ferry's own Documents folder is called as a location.
+    static var ownLocationName: String { DeviceFolderName.own }
+
+    /// At launch: the two locations that are only Ferry's own folder say
+    /// so (SPEC §8.1). Through 0.6.0 they were "On My iPhone" and "iCloud
+    /// Drive", which now mean the whole place; and a database made on an
+    /// iPhone and restored to an iPad brings the iPhone's name with it. A
+    /// name the person chose is left.
+    func fitOwnFolderNames() async {
+        var changed = false
+        if let own = await ownFolder(),
             let right = DeviceFolderName.corrected(own.name, pad: DeviceFolderName.isPad)
-        else { return }
-        guard !locations.contains(where: { $0.name == right }) else { return }
-        _ = try? await core.renameLocation(id: own.id, name: right)
-        await refresh()
+        {
+            changed = await rename(own, to: right)
+        }
+        if let cloud = iCloudFolder, cloud.name == WholePlace.iCloudDrive.name() {
+            changed = await rename(cloud, to: Self.iCloudFolderName) || changed
+        }
+        if changed { await refresh() }
+    }
+
+    /// Renames a location unless another has the name.
+    private func rename(_ location: LocationRecord, to name: String) async -> Bool {
+        guard name != location.name, !locations.contains(where: { $0.name == name }) else { return false }
+        return (try? await core.renameLocation(id: location.id, name: name)) != nil
     }
 
     /// Ferry's own Documents folder as a location, if it has been added.
@@ -393,7 +415,7 @@ final class SetupSession {
         let documents = try await core.folders().documentsDir
         let record = try await core.addLocation(
             draft: LocationDraft(
-                name: Self.ownFolderName, connectionId: nil, path: Self.normalised(documents), bookmark: nil,
+                name: Self.ownLocationName, connectionId: nil, path: Self.normalised(documents), bookmark: nil,
                 createFolder: true, probe: true))
         services.defaults.ownFolderRemoved = false
         ownFolderId = record.id
@@ -403,7 +425,9 @@ final class SetupSession {
 
     /// Makes a location of a folder from the system's picker.
     @discardableResult
-    func addPickedFolder(_ url: URL, name: String? = nil) async throws -> LocationRecord {
+    func addPickedFolder(
+        _ url: URL, name: String? = nil, whole: WholePlace? = nil
+    ) async throws -> LocationRecord {
         let folder = try services.folders.adopt(url)
         // Ferry's own storage, picked the long way round. A second
         // location over it would be a "picked folder": synced only while
@@ -415,9 +439,17 @@ final class SetupSession {
                 locationId: own.location.id, locationName: own.location.name, path: own.below)
             return own.location
         }
+        // The same folder twice is the one that is there.
+        if let there = locations.first(where: {
+            $0.kind == .device && $0.hasBookmark && !$0.hidden && PickedFolderName.below(folder.path, in: $0.path) == ""
+        }) {
+            return there
+        }
+        var called = name
+        if called == nil { called = await self.name(for: folder, whole: whole) }
         let record = try await core.addLocation(
             draft: LocationDraft(
-                name: name ?? folder.name, connectionId: nil, path: folder.path, bookmark: folder.bookmark,
+                name: called ?? folder.name, connectionId: nil, path: folder.path, bookmark: folder.bookmark,
                 createFolder: false, probe: true))
         await refresh()
         return record
@@ -437,20 +469,126 @@ final class SetupSession {
         return nil
     }
 
-    /// At launch, once: a folder of another app's that was added while
-    /// Ferry still named it by its name on disk is called "Documents".
-    /// It is given the name the Files app shows, if it still has exactly
-    /// the name Ferry gave it; a name somebody chose is left alone.
-    func fitPickedFolderNames() async {
-        var changed = false
-        for location in locations where location.kind == .device && location.hasBookmark && !location.hidden {
-            guard location.name == "Documents", let inside = PickedFolderName.appFolder(holding: location.path),
-                inside.below.isEmpty, let shown = services.folders.shownName(path: location.path),
-                shown != location.name, !shown.isEmpty, !locations.contains(where: { $0.name == shown })
-            else { continue }
-            if (try? await core.renameLocation(id: location.id, name: shown)) != nil { changed = true }
+    /// What a folder just picked is called. Asked once, and only when
+    /// nothing says which app it belongs to (SPEC §8.1).
+    private func name(for folder: PickedFolder, whole: WholePlace?) async -> String {
+        if let whole, whole.isTop(folder.path) { return whole.name() }
+        var found = PickedName(name: folder.name, asks: folder.asks)
+        if found.asks, let app = knownApp(holding: folder.path) {
+            found = services.folders.name(path: folder.path, app: app)
         }
-        if changed { await refresh() }
+        guard found.asks else { return found.name }
+        return await ask(suggesting: found.name)
+    }
+
+    /// The person's answer, or the suggestion when they cleared it.
+    private func ask(suggesting suggestion: String) async -> String {
+        let answer = await services.asking.name(suggesting: suggestion) ?? ""
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? suggestion : trimmed
+    }
+
+    /// The name of the app a path is in, when the top of that app's folder
+    /// is a location already: whoever named it is not asked again.
+    private func knownApp(holding path: String) -> String? {
+        guard case .app(let root, let below) = PickedPlace.of(path), !below.isEmpty else { return nil }
+        return locations.first {
+            $0.kind == .device && $0.hasBookmark && !$0.hidden && PickedFolderName.below($0.path, in: root) == ""
+                && PickedName.tells($0.name)
+        }?.name
+    }
+
+    /// After launch: a picked folder whose name tells nobody anything
+    /// ("Documents", or an ID) is put right. By itself when the system
+    /// names it, and by asking once when it does not. Any other name is
+    /// taken to be chosen and is left alone.
+    func namePickedFolders() async {
+        let own = PlaceWhere.ownDocuments
+        let untold = locations.filter { location in
+            guard location.kind == .device, location.hasBookmark, !location.hidden,
+                !lostFolders.contains(location.id), !PickedName.tells(location.name)
+            else { return false }
+            // Ferry's own folder a second time has a note of its own.
+            return own.map { PickedFolderName.below(location.path, in: $0) == nil } ?? true
+        }
+        guard !untold.isEmpty else { return }
+        for location in untold {
+            let found = services.folders.name(path: location.path, app: knownApp(holding: location.path))
+            var name = found.name
+            if found.asks {
+                // Not over Welcome, a sheet or the lock.
+                while showsWelcome || sheet != nil || appLock.isLocked {
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled { return }
+                }
+                name = await ask(suggesting: found.name)
+            }
+            _ = try? await core.renameLocation(id: location.id, name: name)
+        }
+        await refresh()
+    }
+
+    // MARK: A whole place (SPEC §8.1)
+
+    /// Whether the card with the two "Use All of …" offers shows in
+    /// Browse: for an install that finished Welcome before Welcome had
+    /// them, until it is dismissed.
+    private(set) var offersWholePlaces = false
+
+    func dismissWholePlaces() {
+        offersWholePlaces = false
+        services.defaults.wholePlacesOffered = true
+    }
+
+    /// The location that is all of a place, when there is one. Another
+    /// app's storage can have the same shape of path as On My iPhone, so
+    /// there the name decides too.
+    func location(whole place: WholePlace) -> LocationRecord? {
+        locations.first {
+            $0.kind == .device && $0.hasBookmark && !$0.hidden && place.isTop($0.path)
+                && (place == .iCloudDrive || $0.name == place.name())
+        }
+    }
+
+    enum WholePlaceOutcome: Equatable, Sendable {
+        /// All of the place is a location now.
+        case added(LocationRecord)
+        /// A folder inside it was chosen, and is a location now.
+        case folder(LocationRecord)
+        /// Ferry's own folder was chosen, which is a location already.
+        case ownFolder
+        /// Nothing was chosen.
+        case closed
+    }
+
+    /// "Use All of iCloud Drive" and "Use All of On My iPhone": the
+    /// system's picker at the top of the place, where Open takes all of it.
+    func useAll(of place: WholePlace) async throws -> WholePlaceOutcome {
+        if let there = location(whole: place) { return .added(there) }
+        guard let url = await services.asking.pick(startingAt: await top(of: place)) else { return .closed }
+        let record = try await addPickedFolder(url, whole: place)
+        if ownFolderPicked != nil {
+            // Said beside the button instead of in an alert.
+            ownFolderPicked = nil
+            return .ownFolder
+        }
+        return place.isTop(record.path) ? .added(record) : .folder(record)
+    }
+
+    /// Where the picker is opened. iCloud Drive's own folder is beside
+    /// Ferry's. The Files app's storage has no address Ferry can ask for,
+    /// so the picker opens in Ferry's folder, one step below On My iPhone.
+    private func top(of place: WholePlace) async -> URL? {
+        switch place {
+        case .iCloudDrive:
+            guard let own = await services.icloud.ownFolder() else { return nil }
+            let parts = own.path(percentEncoded: false).components(separatedBy: "/Mobile Documents/")
+            guard parts.count > 1, let above = parts.first else { return nil }
+            return URL(fileURLWithPath: above + "/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+        case .onDevice:
+            guard let documents = try? await core.folders().documentsDir else { return nil }
+            return URL(fileURLWithPath: documents, isDirectory: true)
+        }
     }
 
     /// Takes the folder the user picked again for a location whose grant was
@@ -520,7 +658,7 @@ final class SetupSession {
 /// What the app was asked to show at launch, for `make ios-screenshot` and
 /// the interface tests. A person never sets these.
 ///
-///     -FerryWelcome show|skip      Welcome, whatever has been set up
+///     -FerryWelcome show|skip|card  Welcome, whatever has been set up
 ///     -FerrySheet add-connection|add-folder|create-vault|add-vault|places|drive-setup|unlock:<id>|vault:<id>
 ///     -FerrySettings places|vaults|security|appearance|files|handbook|vault:<id>|connection:<id>|location:<id>
 struct SetupLaunch: Sendable, Equatable {
@@ -528,6 +666,8 @@ struct SetupLaunch: Sendable, Equatable {
         case automatic
         case show
         case skip
+        /// No Welcome, and the card that offers whole places.
+        case card
     }
 
     var welcome: Welcome = .automatic

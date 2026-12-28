@@ -115,7 +115,7 @@
         static let now: Int64 = 1_797_940_800_000
 
         /// Ferry's own folder, named as this kind of device names it.
-        static var deviceFolder: String { DeviceFolderName.current }
+        static var deviceFolder: String { DeviceFolderName.own }
 
         static func location(
             id: Int64, name: String, kind: LocationKind, path: String, connection: Int64? = nil,

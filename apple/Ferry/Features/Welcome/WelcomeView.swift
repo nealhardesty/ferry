@@ -92,23 +92,30 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var location: some View {
-        symbol("externaldrive.badge.plus")
+        symbol("folder")
         heading(
-            "Where your files are",
-            "\(model.ownFolderName) is ready: Ferry's folder on this device. Add what is elsewhere now, or at any time."
+            "Your files",
+            "\(model.ownFolderName) is ready to use. Add the rest of your files now, or at any time."
         )
+        .accessibilityIdentifier("welcome.files")
         VStack(spacing: 12) {
-            choice(
-                symbol: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone",
-                title: "\(model.ownFolderName)",
-                blurb:
-                    "Already here. The Files app shows it under Ferry, and it is the one folder on this device Ferry can sync while the app is closed. Tap to start with it.",
-                identifier: "welcome.location.own"
-            ) {
-                Task { await model.useOwnFolder() }
+            // One tap each, and neither is needed (SPEC §22.3).
+            ForEach(WholePlace.allCases) { place in
+                Button {
+                    Task { await model.useAll(of: place) }
+                } label: {
+                    WholePlaceLabel(model: model.wholePlaces, place: place)
+                        .padding(16)
+                        .background(.fill.tertiary, in: .rect(cornerRadius: 16, style: .continuous))
+                        .contentShape(.rect(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(!model.wholePlaces.isAdded(place))
+                .disabled(!model.wholePlaces.isOffered(place))
+                .accessibilityIdentifier("welcome.wholeplace.\(place.rawValue)")
             }
             choice(
-                symbol: "folder", title: "A Folder from Files",
+                symbol: "folder.badge.plus", title: "A Folder from Files",
                 blurb: "Any folder in Files, such as another app's. It syncs only while Ferry is open.",
                 identifier: "welcome.location.folder"
             ) {
@@ -121,23 +128,17 @@ struct WelcomeView: View {
             ) {
                 addsConnection = true
             }
-        }
-        .disabled(model.isWorking)
-        // The offer to connect iCloud Drive (SPEC §22.3, step 3).
-        if model.offersICloud {
             choice(
-                symbol: "icloud", title: "iCloud Drive",
-                blurb: "Ferry's folder in iCloud Drive, which your other devices see too.",
-                identifier: "welcome.location.icloud"
+                symbol: "ferry", title: "Only \(model.ownFolderName)",
+                blurb:
+                    "Ferry's folder on this device. The Files app shows it, and Ferry can sync it while the app is closed.",
+                identifier: "welcome.location.own"
             ) {
-                Task { await model.useICloud() }
+                Task { await model.useOwnFolder() }
             }
-            .disabled(model.isWorking)
-        } else {
-            Text("Sign in to iCloud in Settings to use iCloud Drive with Ferry. It can be added later from Browse.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
         }
+        .disabled(model.isWorking || model.wholePlaces.busy != nil)
+        .problemAlert(Bindable(model.wholePlaces).problem)
     }
 
     @ViewBuilder private var done: some View {
@@ -163,8 +164,12 @@ struct WelcomeView: View {
                 primary("Continue", identifier: "welcome.name.continue") { Task { await model.saveName() } }
             case .location:
                 if model.isWorking { ProgressView() }
-                Button("Skip for Now") { model.skipLocation() }
-                    .accessibilityIdentifier("welcome.location.skip")
+                if model.location == nil {
+                    Button("Skip for Now") { model.skipLocation() }
+                        .accessibilityIdentifier("welcome.location.skip")
+                } else {
+                    primary("Continue", identifier: "welcome.location.continue") { model.skipLocation() }
+                }
             case .done:
                 primary(model.location == nil ? "Start Using Ferry" : "Open It", identifier: "welcome.finish") {
                     model.finish()

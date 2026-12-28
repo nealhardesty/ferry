@@ -9,11 +9,11 @@ class FlowTestCase: XCTestCase {
     /// several times slower than a laptop, and a first launch slower again.
     static let patience: TimeInterval = 40
 
-    /// Ferry's own folder, as this kind of device names it: "On My
-    /// iPhone", or "On My iPad" on an iPad.
+    /// Ferry's own folder, as this kind of device names it: "Ferry on
+    /// My iPhone", or "Ferry on My iPad" on an iPad.
     static let deviceFolder =
         (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? "").hasPrefix("iPad")
-        ? "On My iPad" : "On My iPhone"
+        ? "Ferry on My iPad" : "Ferry on My iPhone"
 
     override func setUp() {
         continueAfterFailure = false
@@ -688,7 +688,7 @@ class FlowTestCase: XCTestCase {
     func walkThroughWelcome(_ app: XCUIApplication) {
         tap(app, "welcome.start", "Welcome's first button")
         tap(app, "welcome.name.continue", "Continue, past the device's name")
-        tap(app, "welcome.location.own", "Ferry's own folder")
+        reach(app, "welcome.location.own", "Ferry's own folder").tap()
         tap(app, "welcome.finish", "the end of Welcome")
         waitGone(element(app, "welcome.finish"), "Welcome")
     }

@@ -636,9 +636,9 @@ struct SmallThingsTests {
     func deviceFolder() {
         #expect(DeviceFolderName.name(pad: true) == "On My iPad")
         #expect(DeviceFolderName.name(pad: false) == "On My iPhone")
-        #expect(DeviceFolderName.corrected("On My iPhone", pad: true) == "On My iPad")
-        #expect(DeviceFolderName.corrected("On My iPad", pad: false) == "On My iPhone")
-        #expect(DeviceFolderName.corrected("On My iPad", pad: true) == nil)
+        #expect(DeviceFolderName.corrected("On My iPhone", pad: true) == "Ferry on My iPad")
+        #expect(DeviceFolderName.corrected("On My iPad", pad: false) == "Ferry on My iPhone")
+        #expect(DeviceFolderName.corrected("Ferry on My iPad", pad: true) == nil)
         #expect(DeviceFolderName.corrected("My files", pad: true) == nil, "a name the person chose is left")
         #expect(DeviceFolderName.fitted("under On My iPhone, and", pad: true) == "under On My iPad, and")
         #expect(DeviceFolderName.fitted("under On My iPhone", pad: false) == "under On My iPhone")

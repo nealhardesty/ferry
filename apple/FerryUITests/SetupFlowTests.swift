@@ -93,7 +93,7 @@ final class SetupFlowTests: FlowTestCase {
         wait(app, "welcome.start").tap()
         wait(app, "welcome.name")
         wait(app, "welcome.name.continue").tap()
-        wait(app, "welcome.location.own").tap()
+        reach(app, "welcome.location.own").tap()
         wait(app, "welcome.done")
         keep(app, "Welcome, done")
         wait(app, "welcome.finish").tap()
@@ -101,8 +101,8 @@ final class SetupFlowTests: FlowTestCase {
         // Welcome is gone and Browse is inside the new location.
         XCTAssertTrue(element(app, "welcome.finish").waitForNonExistence(timeout: FlowTestCase.patience))
         XCTAssertTrue(
-            app.staticTexts["On My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
-                || app.staticTexts["On My iPad"].firstMatch.waitForExistence(timeout: 2),
+            app.staticTexts["Ferry on My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
+                || app.staticTexts["Ferry on My iPad"].firstMatch.waitForExistence(timeout: 2),
             "the first location is not on screen: \(app.debugDescription)")
     }
 

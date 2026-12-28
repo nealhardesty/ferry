@@ -161,7 +161,7 @@ final class SeamsFlowTests: FlowTestCase {
         tap(app, "connection.kind.icloud", "iCloud Drive")
         waitGone(element(app, "connection.kind.icloud"), "Add Location")
         goToBrowseHome(app)
-        reach(app, "home.location.iCloud Drive", "Ferry's folder in iCloud Drive").tap()
+        reach(app, "home.location.Ferry in iCloud Drive", "Ferry's folder in iCloud Drive").tap()
 
         // Listed by its own name, never the stand-in's, and marked.
         let minutes = wait(app, "item.Minutes.txt", "the file that is in iCloud only")

@@ -30,6 +30,16 @@
     "%@ has problems" : {},
     "%@ holds a file Ferry never put there. It is kept" : {},
     "%@ iOS has not given Ferry time to run it. Sync Now runs it; for a dependable nightly run, set up the Shortcuts automation described in Help." : {},
+    "%@ in %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in %2$@"
+          }
+        }
+      }
+    },
     "%@ is a mirror of %@, and it holds this file, which Ferry never copied there. A mirror would remove it, so Ferry kept it and is asking." : {
       "localizations" : {
         "en" : {
@@ -42,7 +52,7 @@
     },
     "%@ is empty, and it held files last time. It may be unmounted, or not the folder it was. Going on would treat every file as deleted." : {},
     "%@ is ready" : {},
-    "%@ is ready: Ferry's folder on this device. Add what is elsewhere now, or at any time." : {},
+    "%@ is ready to use. Add the rest of your files now, or at any time." : {},
     "%@ is syncing now and will be stopped first." : {},
     "%@ may not be the folder this sync used before: the file Ferry left in it is missing. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing." : {},
     "%@ needs %@ for this run and has %@ free." : {
@@ -113,7 +123,6 @@
         }
       }
     },
-    "%@ › Ferry" : {},
     "%@ › Ferry is already in Ferry. A folder from Files syncs only while Ferry is open." : {},
     "%@, from %@" : {
       "localizations" : {
@@ -360,6 +369,16 @@
     "Add the folder or server that holds the vault first, as a location." : {},
     "Add to Favorites" : {},
     "Add “%@”, the Network You Are On" : {},
+    "Added the folder “%@”, not all of %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Added the folder “%1$@”, not all of %2$@."
+          }
+        }
+      }
+    },
     "Address" : {},
     "Adds from %@ to %@" : {
       "localizations" : {
@@ -375,9 +394,10 @@
     "After five wrong tries Ferry makes you wait a minute, and twice as long after each further one, up to an hour." : {},
     "Agree to Google's policy, then Continue and Create." : {},
     "All" : {},
+    "All of %@" : {},
+    "All of iCloud Drive" : {},
     "Allow it for Ferry in the Settings app, under Camera, or give the client ID another way." : {},
     "Allow scripts in this file" : {},
-    "Already here. The Files app shows it under Ferry, and it is the one folder on this device Ferry can sync while the app is closed. Tap to start with it." : {},
     "Already in this sync." : {},
     "Already in this sync. Choose a folder inside it." : {},
     "Already running" : {},
@@ -400,6 +420,7 @@
     "Any" : {},
     "Any folder in Files, such as another app's. It syncs only while Ferry is open." : {},
     "Any folder in Files: another app's, iCloud Drive, a USB drive." : {},
+    "App Folder" : {},
     "App Lock" : {},
     "App Lock hides what is on screen. When it applies, every vault locks and Ferry's picture in the app switcher is blanked." : {},
     "App Lock off" : {},
@@ -487,7 +508,6 @@
     "Changes" : {},
     "Changes Only" : {},
     "Charging" : {},
-    "Check that iCloud Drive is on in Settings, or skip this and add it later." : {},
     "Check that the client is of type iOS, for the bundle ID com.roadwaffle.ferry, and that the Drive API is switched on." : {},
     "Check that the other folder can be written to, then use Sync Now again." : {},
     "Check that the project named at the top of Google's page is the one you are using for Ferry." : {},
@@ -538,6 +558,7 @@
     "Clear the log?" : {},
     "Client ID" : {},
     "Client ID of project number %@, hidden" : {},
+    "Close" : {},
     "Close Ferry and open it again. If it keeps happening, share the report from Settings, Diagnostics." : {},
     "Close Pane" : {},
     "Closes the step" : {},
@@ -767,6 +788,7 @@
     "Every day at %@" : {},
     "Every hour" : {},
     "Everything" : {},
+    "Everything in iCloud Drive. Tap Open when it appears." : {},
     "Everything syncs" : {},
     "Existing File" : {},
     "Expand" : {},
@@ -793,6 +815,7 @@
     "Ferry asks to use the local network, to find file servers that announce themselves." : {},
     "Ferry asks; iOS decides when, from how the phone is used. “Not before” is the earliest it may be, not when it will be." : {},
     "Ferry can no longer open this folder." : {},
+    "Ferry can open everything you keep here, not only its folder." : {},
     "Ferry can read the network’s name. This device is not on Wi-Fi now, or the name is not available." : {},
     "Ferry can read the network’s name. You are on “%@”." : {},
     "Ferry cannot make the client for you: Google offers no way to create one from an app, and does not allow its sign-in inside another app's own pages. So each step below opens Google's page in your browser, and what you would have to type there is ready to copy." : {},
@@ -803,6 +826,7 @@
     "Ferry changed nothing and needs approval." : {},
     "Ferry connects to this server only while it presents exactly this certificate." : {},
     "Ferry could not do that (%@)." : {},
+    "Ferry could not open %@." : {},
     "Ferry could not open Google's sign-in page." : {},
     "Ferry could not open that folder." : {},
     "Ferry could not reach iCloud Drive." : {},
@@ -812,6 +836,7 @@
     "Ferry does not read that format yet." : {},
     "Ferry gave this sync's new files to iOS, which uploads them while Ferry is closed. The sync runs again when they are uploaded. Sync Now takes them back and runs at once." : {},
     "Ferry has your client ID" : {},
+    "Ferry in iCloud Drive" : {},
     "Ferry is built with the work of other people, used under their licenses." : {},
     "Ferry is locked" : {},
     "Ferry is not allowed to do that here." : {},
@@ -820,6 +845,8 @@
     "Ferry may not use the camera." : {},
     "Ferry may only read this Google Drive." : {},
     "Ferry never renames a file to make it fit. These stay where they are and are not synced, until the name or the file changes. Everything else in the sync is copied as usual." : {},
+    "Ferry on My iPad" : {},
+    "Ferry on My iPhone" : {},
     "Ferry opens a property list only to read a Google client ID from it. Choose the file Google offered for your iOS client." : {},
     "Ferry posts every notification itself, on this device. Nothing is sent through a server." : {},
     "Ferry reads Cryptomator vaults of format 8. An older vault is brought up to date by opening it once in Cryptomator. Vaults managed by Cryptomator Hub, and the newer UVF format, are not supported yet." : {},
@@ -835,9 +862,9 @@
     "Ferry's Cryptomator support is written from the published format and has not been audited. Keep a second copy of anything you cannot afford to lose." : {},
     "Ferry's PIN is kept on the device it was set on and did not come here with the backup. The device passcode opens Ferry instead; set a new PIN in Settings." : {},
     "Ferry's folder in iCloud Drive" : {},
-    "Ferry's folder in iCloud Drive, which your other devices see too." : {},
     "Ferry's folder in iCloud Drive. It appears in the Files app and on your other devices." : {},
     "Ferry's folder in iCloud Drive. Syncs in the background, and reaches your other devices." : {},
+    "Ferry's folder on this device. The Files app shows it, and Ferry can sync it while the app is closed." : {},
     "Ferry's folder, shown in Files" : {},
     "Ferry's folder. You see it in the Files app under %@, and other apps can open what is in it. Ferry can always read and write it." : {},
     "Ferry's folders" : {},
@@ -851,6 +878,7 @@
     "Files already copied in full are skipped." : {},
     "Files and Transfers" : {},
     "Files app: %@" : {},
+    "Files kept at the top of %@, not in a folder of an app. Tap Open at the top." : {},
     "Files that are already the same in both folders are matched. The rest are copied. Nothing is removed or replaced in either folder." : {},
     "Files that sync by themselves." : {},
     "Files this vault cannot read are hidden, so its syncs wait. Lock it, then unlock it without skipping, and they run." : {},
@@ -970,6 +998,7 @@
     },
     "In Ferry" : {},
     "In Ferry. Visible in the Files app." : {},
+    "In Locations" : {},
     "In Progress" : {},
     "In a folder's menu, “Sync to …” makes a sync in one tap: the folder here, and a folder of the same name there, kept the same both ways. A folder on a server always comes to %@. If a folder of that name is already there and the two are different, Ferry asks before it changes anything." : {},
     "In iCloud, not downloaded" : {},
@@ -1298,6 +1327,7 @@
     "Nothing to do. Both folders are the same." : {},
     "Nothing to do. Links are left where they are." : {},
     "Nothing to resolve" : {},
+    "Nothing was added. If Open was dimmed at the top of %@, iOS does not let Ferry have all of it: open a folder inside it instead." : {},
     "Nothing was added. Sign in again to allow it." : {},
     "Nothing was changed." : {},
     "Nothing was changed. Open it and save again." : {},
@@ -1343,7 +1373,9 @@
     "One of these versions is not text, so there are no lines to compare. Open each to see it." : {},
     "One of this location's syncs already uses the same folder of Ferry's. Remove that sync first." : {},
     "One-Tap Sync" : {},
+    "Only %@" : {},
     "Only Ferry can see these files. They are NOT in the Files app." : {},
+    "Only Ferry's folder" : {},
     "Only While Charging" : {},
     "Only With Tailscale Connected" : {},
     "Only a sync whose folders are all in Ferry, or on a server, can run while Ferry is closed. A sync with a folder from Files runs while Ferry is open." : {},
@@ -1664,7 +1696,7 @@
     "Sign in to Google again and allow Ferry to change files." : {},
     "Sign in to iCloud and turn on iCloud Drive in the Settings app, then try again." : {},
     "Sign in to iCloud in Settings and turn on iCloud Drive to use this." : {},
-    "Sign in to iCloud in Settings to use iCloud Drive with Ferry. It can be added later from Browse." : {},
+    "Sign in to iCloud in Settings to use this." : {},
     "Sign in with a Google account of yours. Any name will do for the project." : {},
     "Sign in with that account. For another account's Drive, follow the “More than one account” steps with a new project." : {},
     "Sign in with the Google account whose Drive you want in Ferry." : {},
@@ -1877,6 +1909,7 @@
     "That password does not open this vault." : {},
     "That vault is already in Ferry." : {},
     "That version could not be opened." : {},
+    "That was Ferry's folder, which is already in Locations. Go back to %@ first, then tap Open." : {},
     "That was not accepted, so nothing was changed." : {},
     "That was not accepted. Try again." : {},
     "The Core: ^[%lld Rust crate](inflect: true)" : {},
@@ -2139,6 +2172,7 @@
     "Try Again" : {},
     "Try again from the account below." : {},
     "Try again when one of them has finished." : {},
+    "Try again, or choose a folder inside it." : {},
     "Try again, or skip this and add a location later." : {},
     "Try again." : {},
     "Try again. If it keeps happening, check the file where it came from." : {},
@@ -2214,6 +2248,7 @@
     "Uploading to iCloud, %lld percent" : {},
     "Uploading “%@”" : {},
     "Use %@ Instead" : {},
+    "Use All of %@" : {},
     "Use All of “%@”" : {},
     "Use Another Client ID" : {},
     "Use Sync Now again. If it comes back, choose Don't Sync This on the file, or move it." : {},
@@ -2262,6 +2297,7 @@
     "What a folder starts with. Each folder remembers the view you choose for it." : {},
     "What happens" : {},
     "What it did" : {},
+    "What should this folder be called?" : {},
     "What these syncs moved to their trash stays where it is." : {},
     "What to Keep" : {},
     "What to know" : {},
@@ -2281,7 +2317,6 @@
     "Where it is" : {},
     "Where its files go" : {},
     "Where the vault is" : {},
-    "Where your files are" : {},
     "Where “Sync to …” Goes" : {},
     "Whose Drive" : {},
     "Why Ferry asks for this" : {},
@@ -2309,6 +2344,7 @@
     "You stopped this run. What it had already copied is kept; the next run continues from there." : {},
     "You're set" : {},
     "Your Google Drive, signed in with your own client ID." : {},
+    "Your files" : {},
     "Your files, wherever they are, kept the same." : {},
     "Your organization's administrator does not allow this." : {},
     "Your vaults were locked too." : {},
@@ -2463,6 +2499,7 @@
     "iCloud is full." : {},
     "iCloud: %@" : {},
     "iOS decides when Ferry may work while it is closed, usually at night on power: a schedule is a request, never to the minute. While Ferry is open it runs on time. A sync that is late says so, and why." : {},
+    "iOS does not tell Ferry which app the folder belongs to. The app's name is a good choice. You can change it later." : {},
     "iOS ended the time before the work was done" : {},
     "iOS gave Ferry a limited time and it ran out. What was copied is kept, and the run continues from there the next time Ferry is given time, or now with Sync Now." : {},
     "iOS has not given Ferry time to run it. Use Sync Now, or open Ferry." : {},

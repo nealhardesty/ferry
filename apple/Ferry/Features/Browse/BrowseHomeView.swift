@@ -107,6 +107,7 @@ struct BrowseHomeView: View {
     var body: some View {
         let model = holder.model ?? make()
         List {
+            WholePlacesCard()
             if !holdsEverything { favourites(model) }
             Section("Locations") {
                 ForEach(services.places, id: \.id) { location in
@@ -300,6 +301,7 @@ struct BrowseHomeView: View {
     private func subtitle(_ location: LocationRecord, _ vault: VaultStatus?, _ model: BrowseHomeModel) -> String {
         switch location.kind {
         case .device:
+            if let caption = location.deviceCaption { return caption }
             return location.isInICloud ? String(localized: "iCloud Drive") : String(localized: "On this device")
         case .iCloud: return String(localized: "iCloud Drive")
         case .vault:

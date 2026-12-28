@@ -146,6 +146,10 @@ struct PlacesView: View {
                         Text("A vault's encrypted files")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                    } else if let caption = location.deviceCaption {
+                        Text(verbatim: caption)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

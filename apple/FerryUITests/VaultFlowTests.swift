@@ -214,10 +214,10 @@ final class VaultFlowTests: FlowTestCase {
 /// Names the app gives things, as the tests find them.
 @MainActor
 enum SetupNames {
-    /// Ferry's own folder: "On My iPhone" or "On My iPad".
+    /// Ferry's own folder: "Ferry on My iPhone" or "Ferry on My iPad".
     static func ownFolder(_ app: XCUIApplication, prefix: String = "home.location.") -> String {
-        let pad = prefix + "On My iPad"
+        let pad = prefix + "Ferry on My iPad"
         return app.descendants(matching: .any)[pad].firstMatch.waitForExistence(timeout: 3)
-            ? pad : prefix + "On My iPhone"
+            ? pad : prefix + "Ferry on My iPhone"
     }
 }

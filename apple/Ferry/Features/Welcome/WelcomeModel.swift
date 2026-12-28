@@ -24,10 +24,12 @@ final class WelcomeModel {
 
     init(session: SetupSession, suggestedName: String = UIDevice.current.name) {
         self.session = session
+        self.wholePlaces = WholePlacesModel(session: session)
         self.deviceName = session.settings.value(.deviceName) ?? suggestedName
     }
 
-    var ownFolderName: String { SetupSession.ownFolderName }
+    var ownFolderName: String { SetupSession.ownLocationName }
+    let wholePlaces: WholePlacesModel
 
     func next() {
         step = Step(rawValue: step.rawValue + 1) ?? .done
@@ -61,22 +63,11 @@ final class WelcomeModel {
         }
     }
 
-    /// Whether iCloud Drive can be offered: the device is signed in.
-    var offersICloud: Bool { session.iCloudAvailable }
-
-    /// Ferry's own folder in iCloud Drive as the first location.
-    func useICloud() async {
-        isWorking = true
-        defer { isWorking = false }
-        do {
-            location = try await session.addICloudFolder()
-            step = .done
-        } catch {
-            problem = Problem(
-                "Ferry could not reach iCloud Drive.",
-                advice: "Check that iCloud Drive is on in Settings, or skip this and add it later.",
-                error: FerryError.from(error))
-        }
+    /// All of iCloud Drive, or all of On My iPhone. The step stays, so
+    /// that the other can be taken too; Continue goes on.
+    func useAll(of place: WholePlace) async {
+        guard let record = await wholePlaces.use(place) else { return }
+        location = record
     }
 
     func usePicked(_ url: URL) async {

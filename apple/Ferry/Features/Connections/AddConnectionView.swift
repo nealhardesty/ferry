@@ -46,6 +46,10 @@ struct AddConnectionView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("connection.kind.folder")
+                    WholePlaceRows { location in
+                        onAdded(location)
+                        dismiss()
+                    }
                     // Ferry's own folder, taken out of the list on purpose
                     // at some time: one tap brings it back.
                     if setup.ownFolderIsMissing {
@@ -62,7 +66,7 @@ struct AddConnectionView: View {
                         } label: {
                             KindRow(
                                 symbol: DeviceFolderName.isPad ? "ipad" : "iphone", tint: .blue,
-                                title: "\(SetupSession.ownFolderName) › Ferry",
+                                title: "\(SetupSession.ownLocationName)",
                                 blurb:
                                     "In the Files app under Ferry. The one folder here Ferry can sync with the app closed."
                             )
@@ -89,7 +93,7 @@ struct AddConnectionView: View {
                             }
                         } label: {
                             KindRow(
-                                symbol: "icloud", tint: .cyan, title: "iCloud Drive",
+                                symbol: "icloud", tint: .cyan, title: "Ferry in iCloud Drive",
                                 blurb:
                                     "Ferry's folder in iCloud Drive. It appears in the Files app and on your other devices.",
                                 note: setup.iCloudAvailable

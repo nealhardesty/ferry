@@ -34,6 +34,8 @@ struct DiagnosticReport: Sendable, Equatable {
     var start: [String] = []
     var checks: [Check] = []
     var locations: [String] = []
+    /// What the system said about the folders picked last.
+    var picked: [String] = []
     var connections: [String] = []
     var vaults: [String] = []
     var syncs: [String] = []
@@ -69,6 +71,7 @@ struct DiagnosticReport: Sendable, Equatable {
         section("Last start", start, none: "not read")
         section("Self-test", checks.map { "\($0.name): \($0.outcome)" }, none: "not run in this session")
         section("Locations (\(locations.count))", locations)
+        if !picked.isEmpty { section("Folders picked last", picked) }
         section("Connections (\(connections.count))", connections)
         section("Vaults (\(vaults.count))", vaults)
         section("Syncs (\(syncs.count))", syncs)
@@ -138,7 +141,10 @@ extension DiagnosticReport {
                 guard location.kind == .device else { return Self.line(location) }
                 let place = DiskPlace.describe(
                     path: location.path, documents: folders?.documentsDir, support: folders?.supportDir)
-                return Self.line(location) + ", " + place + ", " + DiskPlace.state(path: location.path)
+                // What the system answers when asked for a picked folder's
+                // name, by kind and without the name (SPEC §8.1).
+                let facts = location.hasBookmark ? FolderFacts.opened(at: location.path).map { "; " + $0 } : nil
+                return Self.line(location) + ", " + place + ", " + DiskPlace.state(path: location.path) + (facts ?? "")
             }
             if let documents = folders?.documentsDir {
                 let count = (try? FileManager.default.contentsOfDirectory(atPath: documents).count) ?? 0
@@ -148,6 +154,7 @@ extension DiagnosticReport {
         if let connections = await read("connections", { try await core.connections() }) {
             report.connections = connections.map { Self.line($0) }
         }
+        report.picked = FolderFacts.picked()
         report.vaults = vaults.map { Self.line($0) }
         if let syncs = await read("syncs", { try await core.syncs() }) {
             report.syncs = syncs.map { Self.line($0) }

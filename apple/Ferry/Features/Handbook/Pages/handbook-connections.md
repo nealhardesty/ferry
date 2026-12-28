@@ -9,9 +9,9 @@ Ferry uses two words for this, and they are worth a minute.
 
 One connection can have several locations, so a single NAS can appear as Films, Scans and Home.
 
-## On My iPhone
+## Ferry on My iPhone
 
-Ferry's folder on this device is ready from the first launch. On an iPad it is called On My iPad. The Files app shows it under On My iPhone › Ferry, and other apps can edit its files where they are. Ferry can always reach it, and it is the one folder on this device Ferry can sync while the app is closed.
+Ferry's folder on this device is ready from the first launch. It holds only Ferry's files, and its name says so. The Files app shows it under On My iPhone › Ferry, and other apps can edit its files where they are. Ferry can always reach it, and it is the one folder on this device Ferry can sync while the app is closed.
 
 > **Note:** Deleting Ferry deletes this folder with it.
 
@@ -19,6 +19,8 @@ Ferry's folder on this device is ready from the first launch. On an iPad it is c
 
 Choose **Add Location**, then **A Folder from Files**, then a folder in the system's folder picker: another app's, iCloud Drive, a USB drive. Ferry remembers the choice and asks again if iOS takes the permission back, which can happen after a restart or a system update.
 
+- iOS often does not tell Ferry which app a folder belongs to. Ferry then asks once what to call it. The app's name is a good choice, and you can change it later on the location's screen.
+- **Use All of On My iPhone**, in Add Location, adds the files kept at the top of On My iPhone. If the folder picker opens inside a folder, go back to On My iPhone, then tap **Open**. Another app's folder is not part of it, and is added separately.
 - Folders on USB drives, and on shares mounted by the Files app, need choosing again once the drive is unplugged. They suit one-off copies.
 - You can take the access away at any time in the Settings app. Ferry then shows the location as **Needs to be chosen again** and offers **Choose the Folder Again…**. Nothing in the folder was changed.
 
@@ -30,7 +32,7 @@ A sync can also use a folder that is **Hidden from Other Apps**: only Ferry can 
 
 | The folder is | In the Files app | Other apps |
 |---|---|---|
-| **In Ferry**: On My iPhone, or a folder inside it | Yes: Browse, On My iPhone, Ferry | Can open and save there |
+| **In Ferry**: Ferry on My iPhone, or a folder inside it | Yes: Browse, On My iPhone, Ferry | Can open and save there |
 | **In Ferry's iCloud folder** | Yes: iCloud Drive, Ferry | Can open it; it also reaches your other devices |
 | **Hidden from other apps** | **No** | **Cannot see it at all** |
 | **A folder from Files** | Where it always was | As before |
@@ -45,7 +47,7 @@ A sync can also use a folder that is **Hidden from Other Apps**: only Ferry can 
 
 ## iCloud Drive
 
-With the device signed in to iCloud and iCloud Drive switched on, Add Location offers **iCloud Drive**: Ferry's folder there, which also shows in the Files app and on your other devices. Any other iCloud folder is added with **A Folder from Files**. The iCloud Drive page has the rest.
+With the device signed in to iCloud and iCloud Drive switched on, Add Location offers **Ferry in iCloud Drive**: Ferry's folder there, which also shows in the Files app and on your other devices. **Use All of iCloud Drive** adds everything in it. One other iCloud folder is added with **A Folder from Files**. The iCloud Drive page has the rest.
 
 ## SMB: a NAS or a computer
 

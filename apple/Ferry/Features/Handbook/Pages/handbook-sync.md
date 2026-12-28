@@ -10,7 +10,7 @@ A sync keeps a folder here and a folder somewhere else the same. Each time it ru
 - A **mode**: which way files are copied.
 - **When** and **Conditions**: when a run starts by itself, and when it is allowed to.
 
-In the app each folder is called by its own name, such as On My iPhone and Home Server.
+In the app each folder is called by its own name, such as Ferry on My iPhone and Home Server.
 
 ## Making a sync
 
@@ -38,7 +38,7 @@ Once Ferry knows where you sync to, a folder needs no form at all. Open a folder
 
 - **Sync to NAS** (the name is the location you sync to) makes a sync between this folder and a folder of the same name there, and starts it. A line at the foot of the screen says where it is going, with **Options**, and **Cancel** for a few seconds. Cancel removes the sync; anything already copied stays where it is.
 - **Sync Now** is what the same menu says for a folder that is already synced, with the sync's status. While it runs it says **Stop**.
-- **Sync to On My iPhone** is offered on a server's folder: one tap copies it to Ferry's folder on this device, where the Files app and other apps can see it, and keeps the two the same.
+- **Sync to Ferry on My iPhone** is offered on a server's folder: one tap copies it to Ferry's folder on this device, where the Files app and other apps can see it, and keeps the two the same.
 - **Sync This Folder…** and **Sync to Another Folder…** open New Sync with this folder filled in.
 
 Where you sync to is wherever your last sync went, or the location you choose in Settings, One-Tap Sync.
