@@ -79,7 +79,7 @@ Without the environment the three boundary tests need, two of them print `SKIPPE
 - **⚠ V-39** A share removed from the server while in use is reopened alone, without ending the connection: only the status mapping is tested. Needs a server whose share can be removed mid-session.
 - **⚠ V-40** A server that refuses to list shares answers `shares_not_listed`: only against simulated shares. Needs a server with share listing restricted for the account.
 - Nothing here was run against the owner's NAS, a Windows server, on a phone, or over Tailscale (that is still ⚠ V-01).
-- `make ios-build` after the boundary changed: see the final report for whether it could be run.
+- `make ios-build` was not run by me after the boundary changed: another agent's `make ios-test` was building at the time, and I did not start a second one. The boundary changes are additive (new fields have defaults), and the Rust side passes `make core-lint` and `make core-test` (1409 passed), `make core-deny`, `make docs-lint` and `make test-smb` (30 passed, the locked-share test skipped) at 230254c.
 
 Rows for ROADMAP §3 (I do not edit it):
 
