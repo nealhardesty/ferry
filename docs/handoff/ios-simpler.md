@@ -102,3 +102,16 @@ shipping a shared one in a public repository (SPEC §25). The ways to zero:
   Row menus set state on the row, and the row asks (`locationActions`).
 - `update_location_bookmark` with a path moves a device location in place and keeps every sync's
   snapshot. No core change was needed for Hidden ↔ Files or for vault detection.
+- The status strip, docked above the tab bar by `tabViewBottomAccessory`, stayed enabled and
+  unseen when a screen hid the tab bar, and took the taps of the selection bar beneath it: Copy
+  did nothing. `AppModel.tabBarHidden` turns it off meanwhile. Found by the full suite, not by me.
+- A `repeatForever` animation keeps every interface test from finding the app idle (SPEC §27).
+- `BrowsePane.show` from one location's top screen to another location shows the old screen's
+  contents. The vault flow goes by way of the list of places; other callers still have the fault.
+- With Ferry's own folder and iCloud Drive always offered, the place a person wants in New Sync
+  can be below the fold on an iPhone: still three taps, but a scroll between them. Putting the
+  existing locations above "Another Folder…" would mend it; not done.
+- Every location of the stand-in core is carried by a sync, so its folders offer Sync Now and
+  never the way into New Sync. Tests of that way run over the real core's seeded folders.
+- `FilesAppTests` asserts only that Ferry's folder is listed under On My iPhone with items in it;
+  the Files app would not open a folder for a test.
