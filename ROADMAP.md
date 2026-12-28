@@ -287,6 +287,7 @@ Asked for by the owner, after 1.0.
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
+| No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
 
@@ -332,6 +333,19 @@ Asked for on 2026-12-28, as far backlog: an app for each desktop, fitting its pl
 A desktop has no limit on background time and can watch folders for changes, so syncs can be instant and unattended there in a way they cannot be on a phone.
 
 **To talk about when it is scheduled: features only a desktop can have.** The first named is **mounting a vault as a drive**, done by Ferry itself (FUSE on Mac and Linux, its counterpart on Windows) over the vault code the core already has, so that a vault opens in any program without waiting on Cryptomator's own app. The rule of SPEC §10.2 holds there too: from the published format, never from Cryptomator's libraries. Other candidates: mounting any location as a drive, and a Finder or Explorer extension showing sync state.
+
+### 4.5 No marker file on a sync's folders: outline
+
+Decided by the owner on 2026-12-28 ("yes, absolutely, no file"), after finding `.ferry-id` on a NAS's shares.
+
+Today each side of a sync carries `.ferry-id` at its top (SPEC §6.19), and the folder's own stable ID is used only where the top cannot be written. Turn that round:
+
+1. **Where the store gives a folder a reliable stable ID** (SMB, Google Drive, a folder on the device, iCloud Drive), the database keeps that ID and nothing is written to the folder.
+2. **Where it does not** (WebDAV, S3), the marker file stays, as the only way to know the folder again.
+3. **Markers already written are removed** when a sync next runs under the new rule, and when a sync is removed.
+4. The check before a run is unchanged in what it protects: a folder that is not the one remembered stops the run and asks (promise 3, SPEC §7).
+
+The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder, where the file would have carried on unasked. To settle when it is built: which stores' IDs are trustworthy enough (a store probe already measures this), and what an SMB server that reuses or does not keep IDs is given. This changes the engine's guard against data loss: it needs the scenario suite extended before it ships.
 
 ---
 
