@@ -1,0 +1,17 @@
+# Phrases in which a retired word is something else. make words-check blanks
+# each of these before it looks for retired words. One per line, matched
+# exactly as written (case included). Keep this list short: a phrase belongs
+# here only when no plainer wording exists.
+#
+# The App Store is Apple's name.
+App Store
+# A person forgets; Ferry removes.
+If you forget the PIN
+forget the PIN
+is forgotten, nobody can open the vault
+a forgotten PIN
+Forgot the PIN
+# Google's own words on its pages, quoted so the person can find them.
+Advanced, then continue
+choose Advanced and continue
+Choose Advanced, then continue

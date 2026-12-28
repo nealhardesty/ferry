@@ -1,0 +1,126 @@
+# Retired words: one plain word per thing (README, "Words Ferry uses").
+#
+# make words-check reads this file and fails when a pattern below is found in
+# what a person reads: the app's three string catalogues, the Help pages,
+# README.md and docs/guides/.
+#
+# Each line: a regular expression (Python, case-sensitive unless it starts
+# with (?i)), a tab, and what to write instead. scripts/words/allowed.txt
+# lists the phrases in which a retired word is something else and is let
+# through ("App Store", "If you forget the PIN").
+#
+# Section 1: themed and coined words. Pictures may have a theme; words never.
+(?i)\bcrossings?\b	sync, run or transfer
+(?i)\baboard\b	say what is in the folder
+(?i)\bashore\b	say where it is
+(?i)\bshores?\b	folder
+(?i)\bharbou?rs?\b	nothing nautical
+(?i)\bvoyages?\b	run
+(?i)\bcargo\b	files
+(?i)\bembellishments?\b	Decorative Animations
+(?i)\bwhimsy\b	Decorative Animations
+(?i)\bsmall boat\b	the moving ferry (a picture), or nothing
+(?i)\bcarr(y|ies|ied|ying)\b	copy, sync, hold, have, continue
+(?i)\bflows?\b	is copied
+(?i)\bin step\b	the same
+(?i)\b(arrives?|arriving) in a later build\b	Not available yet
+(?i)\blater build\b	Not available yet
+(?i)\bhandbook\b	Help
+# Section 2: a sync and its folders.
+(?i)\bhubs?\b	the first folder
+(?i)\btargets?\b	the other folder
+(?i)\b(both|either|one|other|each|every|that|two) sides?\b	folder
+(?i)\bsides? of (this|the|a) sync\b	folder
+(?i)\bsync destination\b	say which folder
+(?i)\b(another|other|this|each|every) places?\b	folder or location
+(?i)\bplaces\b	folders or locations
+Choose a place	Choose a location
+(?i)\bremote stores?\b	servers and accounts
+(?i)\bstorage locations?\b	encrypted files
+(?i)\bback-?ends?\b	kind of connection
+(?i)\bpicked\b	chosen; a folder from Files
+(?i)\bFerry's own folder\b	On My iPhone / On My iPad
+(?i)\bown folder\b	On My iPhone / On My iPad
+(?i)\bPrivate in Ferry\b	Hidden from Other Apps
+Add Connection	Add Location
+Servers and cloud	Servers and Accounts
+A Server or Cloud Storage	A Server or Account
+(?i)\bcloud drives\b	accounts
+# Section 3: running a sync.
+\bRun Now\b	Sync Now
+(?i)\brun it now\b	Sync Now
+\bRun Sync\b	Sync Now
+\bRun What Is Due\b	Sync Everything Due
+\bCancel Run\b	Stop
+\bStop Syncing\b	Stop
+(?i)cancell(ed|ing|ation)	canceled, canceling; a run you stopped is Stopped
+(?i)\bowe[sd]?\b	Overdue, or Waiting with the reason
+(?i)\bwhere a sync stands\b	status
+(?i)\bstopped to ask\b	Needs approval
+(?i)\bwaiting for you\b	Needs approval
+(?i)\bwaiting for your approval\b	Needs approval
+(?i)\bneeds? a look\b	Needs approval, or has problems
+(?i)\bApprove and Run\b	Approve
+(?i)\bplans?\b	changes; Preview Changes
+(?i)\bplanned\b	changes
+(?i)\bSee What a Run Would Do\b	Preview Changes
+(?i)\bguards?\b	safety check
+(?i)\bissues?\b	problems
+(?i)\bcould not be handled\b	say what happened
+(?i)\bcannot handle\b	cannot copy
+# Section 4: conflicts.
+(?i)\bsettle[sd]?\b	resolve, resolved
+(?i)\bto decide\b	to resolve
+(?i)\bdisagree(s|d)?\b	are different
+\bwins\b	say which version is kept
+(?i)\bArriving\b	New File
+Already There	Existing File
+(?i)\bclash(es)?\b	name already taken
+# Section 5: not syncing, trash, remove.
+(?i)\bleft out\b	Not Synced
+(?i)\bleav(e|es|ing) (it |this |something |things |the file |a file |a folder |one )?out\b	Don't Sync This; Not Synced
+(?i)\binclude again\b	Sync This Again
+(?i)\binclude in runs\b	Resume
+(?i)\bexclu(de|des|ded|sions?)\b	Don't Sync This; Not Synced
+(?i)\bplaceholders?\b	Not on this device
+(?i)\bfor good\b	permanently
+\bDelete Sync\b	Remove Sync
+(?i)\bdelete (this|the|a) sync\b	Remove Sync
+(?i)\bforgets?\b	Remove; stops listing
+(?i)\bforgotten\b	Removed
+(?i)\bstop tracking\b	say what happens to the file
+(?i)\bRemove From Sync\b	Remove from Sync
+# Section 6: vaults and files.
+(?i)\bHolds a vault\b	encrypted files
+(?i)\bscrambled\b	encrypted
+(?i)\bplace this vault is stored\b	the location of its encrypted files
+(?i)\bskipping unreadable\b	Skipping Damaged Files
+(?i)\bunreadable entr(y|ies)\b	damaged files
+(?i)\bUnlock .{0,8}Normally\b	Unlock
+(?i)\bkeys are not in memory\b	Locked
+(?i)\bdid not arrive intact\b	damaged
+(?i)\bjobs?\b	transfer
+(?i)\bqueues?\b	transfers
+(?i)\bmarks?\b	status icon
+(?i)\bMarked\b	say which status
+\bKeep on This Device\b	Sync to On My iPhone
+\bFerry PIN\b	PIN
+# Section 7: background, Help, forms.
+(?i)\bwakes?\b	background sync
+(?i)\bwoken\b	started
+(?i)\bunattended\b	in the background
+\bBackground Runs\b	Background Activity
+\bMore Options\b	Options
+\bAdvanced\b	Options
+\bAdd the Vault\b	Add Existing Vault
+\bAdd It to Ferry\b	Add Existing Vault
+# Section 8: spelling is American.
+(?i)favourite	favorite
+(?i)colour	color
+(?i)organis	organiz
+(?i)\blicences?\b	license
+(?i)\bcentres?\b	center
+(?i)acknowledgements	acknowledgments
+(?i)recognis	recogniz
+(?i)\bbehaviour	behavior
+(?i)\bgrey	gray
