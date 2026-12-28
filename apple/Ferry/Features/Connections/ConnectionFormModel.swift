@@ -356,6 +356,8 @@ final class ConnectionFormModel {
             }
             secret = ""
             await session.refresh()
+            // It answered a moment ago, when it was tested: let the list say so.
+            if !forLater { await session.checkUnknownConnections() }
         } catch {
             problem = Problem(FerryError.from(error))
         }

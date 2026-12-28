@@ -45,7 +45,7 @@ extension ConnectionState {
     /// not failed (SPEC §16.3).
     var title: LocalizedStringResource {
         switch self {
-        case .unknown: "Not used yet"
+        case .unknown: "Not checked yet"
         case .ok: "Connected"
         case .unreachable: "Can't reach it"
         case .needsSignIn: "Needs sign-in"

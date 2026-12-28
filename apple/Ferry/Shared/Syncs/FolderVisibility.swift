@@ -183,13 +183,10 @@ struct FolderVisibilityButton: View {
             trigger.wrappedValue = false
             asks = direction != nil
         }
-        .alert(
-            "Done", isPresented: Binding(get: { outcome != nil }, set: { if !$0 { outcome = nil } }),
-            presenting: outcome
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { text in
-            Text(verbatim: text)
+        .onChange(of: outcome) { _, text in
+            guard let text else { return }
+            syncs?.say(text)
+            outcome = nil
         }
         .problemAlert($problem)
     }

@@ -885,7 +885,7 @@ struct ConnectionWordsTests {
             ConnectionStateLabel.words(
                 state, code: code, lastSuccessMs: ago.map { Int64((now.timeIntervalSince1970 - $0) * 1000) }, now: now)
         }
-        #expect(words(.unknown) == "Not used yet")
+        #expect(words(.unknown) == "Not checked yet")
         #expect(words(.ok) == "Connected")
         #expect(words(.ok, ago: 10) == "Connected")
         #expect(words(.ok, ago: 300).hasPrefix("Connected · "))

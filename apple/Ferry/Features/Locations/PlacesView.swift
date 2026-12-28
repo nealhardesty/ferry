@@ -82,7 +82,10 @@ struct PlacesView: View {
         }
         .navigationTitle("Locations")
         // The time a connection last answered changes without an event.
-        .task { await setup.refresh() }
+        .task {
+            await setup.refresh()
+            await setup.checkUnknownConnections()
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {

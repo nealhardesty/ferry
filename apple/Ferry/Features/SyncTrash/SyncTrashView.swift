@@ -198,11 +198,10 @@ struct SyncTrashView: View {
                 "^[\(model.summary.entries) item](inflect: true), \(SyncFormat.bytes(model.summary.bytes)), will be deleted permanently from every folder of this sync. This cannot be undone."
             )
         }
-        .alert(
-            Text(verbatim: model.notice ?? ""),
-            isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })
-        ) {
-            Button("OK", role: .cancel) {}
+        .onChange(of: model.notice) { _, notice in
+            guard let notice else { return }
+            syncs.say(notice)
+            model.notice = nil
         }
         .problemAlert($bound.problem)
         .task { await model.load() }
