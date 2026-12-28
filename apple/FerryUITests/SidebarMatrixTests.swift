@@ -26,7 +26,7 @@ final class SidebarMatrixTests: FlowTestCase {
 
     /// One thing that only the top of each kind of screen has.
     private static let marks = [
-        "syncdetail", "syncs.status.Notes", "recents.list", "folder.menu",
+        "syncdetail", "syncs.row.Notes", "recents.list", "folder.menu",
     ]
 
     func testEveryRowOfTheSidebarReplacesWhatIsShown() throws {
@@ -73,13 +73,34 @@ final class SidebarMatrixTests: FlowTestCase {
         syncs.tap()
         waitHittable(wait(app, "syncdetail", "the sync's screen, kept"), "the sync's screen, kept")
         syncs.tap()
-        waitHittable(wait(app, "syncs.status.Notes", "the list of syncs"), "the list, by the tab pressed again")
+        waitHittable(wait(app, "syncs.row.Notes", "the list of syncs"), "the list, by the tab pressed again")
     }
 
     // MARK: The walk
 
+    /// A row of the sidebar, brought into view by scrolling the sidebar
+    /// itself: the locations head it and the syncs end it, a screen apart.
     private func row(_ app: XCUIApplication, _ identifier: String, _ what: String) -> XCUIElement {
-        reach(app, identifier, "\(what), in the sidebar")
+        let found = element(app, identifier)
+        let sidebar = wait(app, "browse.home", "the sidebar")
+        func ready() -> Bool {
+            guard found.exists, found.isHittable, let frame = placed(found), let list = placed(sidebar) else {
+                return false
+            }
+            // Clear of the bar above the list and the strip at its foot.
+            return frame.minY > list.minY + 70 && frame.maxY < list.maxY - 70
+        }
+        if ready() { return found }
+        for _ in 0..<5 {
+            sidebar.swipeDown()
+            if ready() { return found }
+        }
+        for _ in 0..<10 {
+            sidebar.swipeUp(velocity: .slow)
+            if ready() { return found }
+        }
+        XCTFail("\(what), in the sidebar (\(identifier)), could not be scrolled to")
+        return found
     }
 
     private func go(_ app: XCUIApplication, to start: Start, _ when: String) {
@@ -102,7 +123,7 @@ final class SidebarMatrixTests: FlowTestCase {
             shows(app, "recents.list", "\(start.rawValue), \(when)")
         case .syncs:
             row(app, "sidebar.syncs", "Syncs").tap()
-            shows(app, "syncs.status.Notes", "\(start.rawValue), \(when)")
+            shows(app, "syncs.row.Notes", "\(start.rawValue), \(when)")
         }
     }
 
@@ -123,7 +144,7 @@ final class SidebarMatrixTests: FlowTestCase {
             shows(app, "recents.list", what)
         case .syncs:
             row(app, "sidebar.syncs", "Syncs").tap()
-            shows(app, "syncs.status.Notes", what)
+            shows(app, "syncs.row.Notes", what)
         case .sameSync:
             let notes = row(app, "sidebar.sync.Notes", "the sync")
             notes.tap()
@@ -148,45 +169,5 @@ final class SidebarMatrixTests: FlowTestCase {
             XCTAssertTrue(
                 element(app, other).waitForNonExistence(timeout: 10), "\(what): \(other) is still shown")
         }
-    }
-}
-
-final class SidebarProbeTests: FlowTestCase {
-    func testProbe() throws {
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let app = launch([
-            "-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:", "-FerrySidebar", "open",
-            "-FerryPreviewPace", "20000",
-        ])
-        wait(app, "item.Photos", "a folder")
-        func say(_ step: String) {
-            Thread.sleep(forTimeInterval: 1.5)
-            attach(app, "probe-\(step)")
-            var line = "PROBE \(step):"
-            for mark in [
-                "syncdetail", "syncdetail.more", "syncs.status.Notes", "recents.list", "folder.menu", "item.Photos",
-            ] {
-                let found = element(app, mark)
-                line += " \(mark)=\(found.exists ? (found.isHittable ? "hit" : "there") : "no")"
-            }
-            print(line)
-        }
-        say("0-folder")
-        reach(app, "sidebar.sync.Photos to NAS", "the running sync").tap()
-        say("1-running-sync")
-        reach(app, "home.location.\(Self.deviceFolder)", "a location").tap()
-        say("2-location-after-running-sync")
-        reach(app, "sidebar.sync.Notes", "an idle sync").tap()
-        say("3-idle-sync")
-        reach(app, "home.location.\(Self.deviceFolder)", "a location").tap()
-        say("4-location-after-idle-sync")
-        reach(app, "sidebar.recents", "Recents").tap()
-        say("5-recents")
-        reach(app, "sidebar.sync.Notes", "an idle sync").tap()
-        say("6-sync-after-recents")
-        reach(app, "sidebar.recents", "Recents").tap()
-        say("7-recents-after-sync")
-        reach(app, "sidebar.syncs", "Syncs").tap()
-        say("8-syncs")
     }
 }

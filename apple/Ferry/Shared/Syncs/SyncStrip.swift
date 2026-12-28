@@ -10,6 +10,14 @@ enum SyncStrip {
         var name: String
         var done: UInt64
         var total: UInt64
+        /// How far along, as the run itself says (by bytes where it can).
+        var fraction: Double?
+
+        /// That, or by the files counted when nothing better is known;
+        /// `nil` while the folders are still being compared.
+        var known: Double? {
+            fraction ?? (total > 0 ? min(1, Double(done) / Double(total)) : nil)
+        }
     }
 
     /// What the strip shows.
@@ -26,8 +34,12 @@ enum SyncStrip {
         let done = runs.reduce(0) { $0 + $1.done }
         let total = runs.reduce(0) { $0 + $1.total }
         // Known only when every run has counted what it will do.
+        // One run: its own figure, the same as its ring and its screen.
+        // Several: what they have done between them, once all have counted.
         let fraction: Double? =
-            runs.allSatisfy({ $0.total > 0 }) ? min(1, Double(done) / Double(max(total, 1))) : nil
+            runs.count == 1
+            ? first.known
+            : runs.allSatisfy({ $0.total > 0 }) ? min(1, Double(done) / Double(max(total, 1))) : nil
         if runs.count > 1 {
             return Line(text: String(localized: "Syncing \(runs.count) folders"), fraction: fraction)
         }

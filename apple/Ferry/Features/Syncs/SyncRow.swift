@@ -318,10 +318,12 @@ struct LiveProgress: View {
             if let fraction = run.fraction {
                 ProgressView(value: fraction)
                     .accessibilityLabel(Text("Progress"))
+                    .accessibilityValue(Text(verbatim: SyncProgress(fraction).spoken))
             } else {
                 ProgressView(value: nil as Double?)
                     .progressViewStyle(.linear)
-                    .accessibilityLabel(Text("Reading both folders"))
+                    .accessibilityLabel(Text("Progress"))
+                    .accessibilityValue(Text(verbatim: SyncProgress.unknown.spoken))
             }
             Text(verbatim: line)
                 .font(.caption)

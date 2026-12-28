@@ -200,11 +200,15 @@ struct SidebarSyncRow: View {
             Button {
                 syncs.cancel(id)
             } label: {
-                mark("stop.circle")
+                // How far it has got, round the square that stops it.
+                SyncProgressRing(progress: SyncProgress(syncs.live[id]?.fraction))
+                    .frame(width: 32, height: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.borderless)
             .disabled(!syncs.canCancel(id))
             .accessibilityLabel(Text("Stop \(name)"))
+            .accessibilityValue(Text(verbatim: SyncProgress(syncs.live[id]?.fraction).spoken))
             .accessibilityIdentifier("sidebar.sync.stop.\(name)")
         case .needsApproval:
             Button {

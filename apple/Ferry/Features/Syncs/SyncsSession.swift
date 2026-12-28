@@ -123,8 +123,19 @@ struct LiveRun: Equatable, Sendable {
         pairs.values.reduce(0) { $0 + $1.bytesDone } + items.values.reduce(0) { $0 + $1.bytesDone }
     }
 
-    /// Between 0 and 1 once there is a plan; `nil` while scanning.
+    /// The furthest the run has been seen to get: what is shown never
+    /// goes back, although a folder planned again starts its count again.
+    private(set) var furthest: Double = 0
+
+    /// Between 0 and 1 once there is a plan; `nil` while the folders are
+    /// still being compared. By bytes where the plan has any, else by
+    /// files. It only goes forward.
     var fraction: Double? {
+        current.map { max($0, furthest) }
+    }
+
+    /// The same, as the counts stand at this moment.
+    private var current: Double? {
         guard pairs.values.contains(where: { $0.summary != nil }) else { return nil }
         if bytesTotal > 0 { return min(1, Double(bytesDone) / Double(bytesTotal)) }
         if itemsTotal > 0 { return min(1, Double(itemsDone) / Double(itemsTotal)) }
@@ -187,6 +198,7 @@ struct LiveRun: Equatable, Sendable {
         default:
             break
         }
+        if let current { furthest = max(furthest, current) }
     }
 }
 
@@ -417,7 +429,7 @@ final class SyncsSession {
             guard run != nil || sync.running else { return nil }
             return SyncStrip.Running(
                 syncId: sync.sync.id, name: sync.sync.settings.name, done: run?.itemsDone ?? 0,
-                total: run?.itemsTotal ?? 0)
+                total: run?.itemsTotal ?? 0, fraction: run?.fraction)
         }
     }
 

@@ -156,3 +156,73 @@ struct WhyNotTests {
         #expect(!model.canSave)
     }
 }
+
+/// How far a run has got: one mapping for every picture of it.
+@Suite("How far a sync has got")
+struct SyncProgressTests {
+    @Test("Not known yet is never drawn as a part, least of all as all of it")
+    func unknown() {
+        #expect(SyncProgress(nil) == .unknown)
+        #expect(SyncProgress(nil).fraction == nil)
+        #expect(SyncProgress(.nan) == .unknown)
+        #expect(SyncProgress(nil).spoken == "Working out what to do")
+    }
+
+    @Test("Nothing, a part and all of it are what they are")
+    func parts() {
+        #expect(SyncProgress(0) == .part(0))
+        #expect(SyncProgress(0.42) == .part(0.42))
+        #expect(SyncProgress(1) == .part(1))
+        #expect(SyncProgress(1.7) == .part(1), "never more than all")
+        #expect(SyncProgress(-0.2) == .part(0), "never less than nothing")
+        #expect(SyncProgress(0).spoken.contains("0"))
+        #expect(SyncProgress(0.42).spoken.contains("42"))
+        #expect(SyncProgress(1).spoken.contains("100"))
+    }
+
+    @Test("A run says nothing until it has a plan, then a true part that never goes back")
+    func forward() {
+        var run = LiveRun(runId: 1, syncId: 2)
+        run.apply(.syncPairScanning(runId: 1, pairId: 21))
+        #expect(run.fraction == nil, "still comparing: no total to be a part of")
+        run.apply(
+            .syncPairPlanned(
+                runId: 1, pairId: 21, summary: PreviewSyncs.summary(toTarget: 4, bytesToTarget: 400), guards: []))
+        #expect(run.fraction == 0, "planned and nothing done is nothing, not all")
+        run.apply(
+            .syncItemStarted(runId: 1, pairId: 21, itemId: 1, path: "a", action: .copy, side: .target, bytes: 100))
+        run.apply(.syncItemProgress(runId: 1, itemId: 1, bytesDone: 50, bytesTotal: 100))
+        #expect(run.fraction == 0.125, "by bytes: half of one file of four")
+        run.apply(.syncItemFinished(runId: 1, pairId: 21, itemId: 1, path: "a", state: .done, code: nil))
+        #expect(run.fraction == 0.25)
+        // The folder is planned again: its count starts again, what is shown does not.
+        run.apply(
+            .syncPairPlanned(
+                runId: 1, pairId: 21, summary: PreviewSyncs.summary(toTarget: 4, bytesToTarget: 400), guards: []))
+        #expect(run.fraction == 0.25)
+    }
+
+    @Test("With no bytes to move, it goes by files")
+    func byFiles() {
+        var run = LiveRun(runId: 1, syncId: 2)
+        run.apply(
+            .syncPairPlanned(
+                runId: 1, pairId: 21, summary: PreviewSyncs.summary(toTarget: 2, bytesToTarget: 0), guards: []))
+        run.apply(.syncItemStarted(runId: 1, pairId: 21, itemId: 1, path: "a", action: .copy, side: .target, bytes: 0))
+        run.apply(.syncItemFinished(runId: 1, pairId: 21, itemId: 1, path: "a", state: .done, code: nil))
+        #expect(run.fraction == 0.5)
+    }
+
+    @Test("The strip shows one run's own figure, and none while it is unknown")
+    func strip() {
+        let scanning = SyncStrip.Running(syncId: 1, name: "Photos", done: 0, total: 0, fraction: nil)
+        #expect(scanning.known == nil)
+        #expect(SyncStrip.line([scanning])?.fraction == nil)
+        // By bytes, although three of four files are done.
+        let part = SyncStrip.Running(syncId: 1, name: "Photos", done: 3, total: 4, fraction: 0.1)
+        #expect(SyncStrip.line([part])?.fraction == 0.1)
+        // Nothing heard of bytes: by files.
+        let files = SyncStrip.Running(syncId: 1, name: "Photos", done: 1, total: 4, fraction: nil)
+        #expect(files.known == 0.25)
+    }
+}

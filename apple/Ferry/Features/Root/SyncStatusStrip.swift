@@ -60,8 +60,7 @@ struct SyncStatusStrip: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("strip.running")
             .accessibilityHint("Shows what is syncing")
-            .accessibilityValue(
-                line.fraction.map { Text($0, format: .percent.precision(.fractionLength(0))) } ?? Text(""))
+            .accessibilityValue(Text(verbatim: SyncProgress(line.fraction).spoken))
             // One run has its stop here; several have theirs in the sheet.
             if runs.count == 1, let only = runs.first, syncs.canCancel(only.syncId) {
                 Button {
@@ -229,8 +228,8 @@ struct RunningSyncsSheet: View {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(verbatim: run.name).font(.headline)
-                            if run.total > 0 {
-                                ProgressView(value: min(1, Double(run.done) / Double(run.total)))
+                            if let known = run.known {
+                                ProgressView(value: known)
                                 Text("\(run.done) of \(run.total)")
                                     .font(.footnote).foregroundStyle(.secondary).monospacedDigit()
                             } else {
