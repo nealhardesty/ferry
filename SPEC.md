@@ -1729,7 +1729,7 @@ Actions appear in three places with the same names: a long-press menu, the selec
 | Compress, Extract | Selection; zip files | |
 | Get Info | One item | Size, dates, kind, full path with copy, sync state, and a checksum on request |
 | Add to Favorites | Folders and files | |
-| Sync to On My iPhone (or iPad) | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
+| Mirror to On My iPhone… (or iPad) | Remote folders | Creates a mirror sync to the device with default triggers and conditions, and asks one question: where to put it |
 | Sync Now · Stop | A folder a sync carries | Runs that sync, or stops it; says how the sync stands (§16.2, One tap) |
 | Sync to ‹destination› | A folder no sync carries, when where to is known | Makes a sync with a folder of the same name there and starts it: one tap (§16.2) |
 | Sync This Folder… · Sync to Another Folder… | Any folder | New Sync (§16.2) with this folder as its first side: the other side and Start are all that is left. Through 0.4.0 this was Keep in Sync and was offered for remote folders only |
@@ -1839,7 +1839,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Updates | Check GitHub for a new version (Android) | Off |
 | Diagnostics | Log detail | Normal. Detailed adds the path of each file a sync touches, outside a vault only (§14.6) |
 
-A new sync made with Sync to On My iPhone uses mirror mode with the same default triggers and conditions.
+A new sync made with Mirror to On My iPhone… uses mirror mode with the same default triggers and conditions.
 
 ---
 

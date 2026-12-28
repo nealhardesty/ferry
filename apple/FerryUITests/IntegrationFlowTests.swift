@@ -67,12 +67,12 @@ final class IntegrationFlowTests: FlowTestCase {
 
     // MARK: Over the stand-in core
 
-    /// A folder on a server, long-pressed: Keep on This Device opens New
+    /// A folder on a server, long-pressed: Mirror to On My iPhone… opens New
     /// Sync with the folder filled in and the mode chosen.
     func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
         wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
-        button(app, "Keep on This Device").tap()
+        button(app, "Mirror to On My iPhone…").tap()
         wait(app, "newsync", "New Sync")
         let hub = wait(app, "newsync.hub.chosen", "what to sync")
         waitFor(hub, "label CONTAINS 'Documents'", "the folder is not filled in: \(hub.label)")

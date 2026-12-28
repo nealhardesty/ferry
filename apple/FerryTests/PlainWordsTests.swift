@@ -129,3 +129,30 @@ struct OfferedTests {
         #expect(!none.contains("goes to trash"))
     }
 }
+
+@Suite("Move and Copy start where the things are")
+@MainActor
+struct DestinationStartTests {
+    @Test("The picker opens in the folder the selection is in, with the folders above it behind Back")
+    func start() {
+        let request = DestinationRequest(locationId: 2, paths: ["Documents/Tax/a.pdf"], move: true)
+        let path = DestinationPicker.start(for: request, name: "NAS")
+        #expect(path.map(\.path) == ["", "Documents", "Documents/Tax"])
+        #expect(path.allSatisfy { $0.locationId == 2 })
+        let top = DestinationRequest(locationId: 2, paths: ["a.pdf"], move: false)
+        #expect(DestinationPicker.start(for: top, name: "NAS").map(\.path) == [""])
+        let incoming = DestinationRequest(locationId: 0, paths: [], move: false, incoming: true)
+        #expect(DestinationPicker.start(for: incoming, name: "").isEmpty)
+    }
+}
+
+@Suite("A control that cannot be used says why")
+@MainActor
+struct WhyNotTests {
+    @Test("New Sync says what is missing beside Start Syncing")
+    func newSync() {
+        let model = SyncFormModel(core: SyncFixture.core())
+        #expect(model.whyNot == "Choose both folders first.")
+        #expect(!model.canSave)
+    }
+}

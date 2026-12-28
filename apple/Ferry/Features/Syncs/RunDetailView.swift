@@ -214,6 +214,21 @@ struct RunDetailView: View {
             bytesToTarget: 0, bytesToHub: 0)
     }
 
+    /// The sync's main button, on a run that waited or failed: what the
+    /// words above it say to do. Not while it is already running.
+    @ViewBuilder
+    private func again(_ sync: SyncOverview) -> some View {
+        let start = syncs.start(of: sync)
+        if start != .stop {
+            Button {
+                syncs.perform(start, on: syncId, setup: setup, app: nil)
+            } label: {
+                Label(start.title, systemImage: start.symbol)
+            }
+            .accessibilityIdentifier("run.again")
+        }
+    }
+
     /// Why a run that did not simply finish ended as it did, and what to do.
     @ViewBuilder
     private func explanation(_ run: RunRecord, _ sync: SyncOverview) -> some View {
@@ -222,9 +237,8 @@ struct RunDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(SyncWaiting.advice(run.detail)).font(.subheadline).foregroundStyle(.secondary)
             }
-            if let vault = syncs.lockedVault(of: sync), let setup {
-                Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
-            }
+            // The next step, here: unlock and sync, or sync again.
+            again(sync)
         case .stoppedByGuard:
             Text("Ferry stopped before changing anything. Review the changes first.")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -245,6 +259,7 @@ struct RunDetailView: View {
                         .enabled)
                 }
             }
+            again(sync)
         case .failed:
             Text("You stopped this run. What it had already copied is kept; the next run continues from there.")
                 .font(.subheadline).foregroundStyle(.secondary)

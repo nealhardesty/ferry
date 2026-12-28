@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// | Action | On | Does |
 /// |---|---|---|
-/// | Keep on This Device | a remote folder | New Sync, mirror, with the folder filled in: one question left, where to put it |
+/// | Mirror to ‹On My iPhone›… | a remote folder | New Sync, mirror, with the folder filled in: one question left, where to put it |
 /// | Sync Now / Stop Sync | a folder a sync carries | Runs that sync, or stops it (`QuickSync`) |
 /// | Sync to ‹destination› | a folder not yet synced, when where to is known | Makes the sync and starts it, in one tap |
 /// | Sync This Folder… / Sync to Another Place… | any folder | New Sync, two-way, with the folder filled in |
@@ -41,7 +41,8 @@ struct SyncEntryMenuItems: View {
                             await SyncEntry.start(.mirror, locationId: locationId, path: path, syncs: syncs, app: app)
                         }
                     } label: {
-                        Label("Sync to \(SetupSession.ownFolderName)", systemImage: "arrow.down.to.line")
+                        // Not "Sync to …": that is the one-tap, two-way row above.
+                        Label("Mirror to \(SetupSession.ownFolderName)…", systemImage: "arrow.down.to.line")
                     }
                 }
             }

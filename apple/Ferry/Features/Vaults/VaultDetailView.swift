@@ -25,6 +25,7 @@ struct VaultDetailView: View {
         }
         .navigationTitle(Text(verbatim: model.status?.vault.name ?? ""))
         .navigationBarTitleDisplayMode(.inline)
+        .removeInToolbar(.vault(model.vaultId), title: "Remove from Ferry…") { dismiss() }
         .sheet(isPresented: $showsUnlock) {
             UnlockVaultView(session: setup, vaultId: model.vaultId)
         }

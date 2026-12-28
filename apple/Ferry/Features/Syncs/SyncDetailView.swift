@@ -127,6 +127,16 @@ struct SyncDetailView: View {
                 Button("Edit") { syncs.editing = syncId }
                     .accessibilityIdentifier("syncdetail.edit")
             }
+            // Everything the row's menu has, Remove included: never only
+            // at the foot of this screen.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    SyncRowMenu(sync: sync)
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("syncdetail.more")
+            }
         }
         .sheet(isPresented: $addsTarget) {
             SyncFolderPicker(
@@ -172,7 +182,9 @@ struct SyncDetailView: View {
                 .accessibilityIdentifier("syncdetail.delete.confirm")
             // Not while a vault of it is skipping what it cannot read:
             // the core refuses to empty a trash through one (SPEC §10.4).
-            if let trash, trash.entries > 0, !syncs.isSkipping(syncId) {
+            if let trash, trash.entries > 0, !syncs.isSkipping(syncId),
+                syncs.sync(syncId).flatMap({ syncs.lockedVault(of: $0) }) == nil
+            {
                 Button("Remove Sync and Empty Its Trash", role: .destructive) { delete(emptyTrash: true) }
                     .accessibilityIdentifier("syncdetail.delete.with-trash")
             }

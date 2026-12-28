@@ -16,8 +16,9 @@ struct Problem: Equatable, Sendable {
     var retry: Retry?
 
     /// Something to do again.
-    struct Retry: Sendable {
-        var run: @MainActor @Sendable () async -> Void
+    /// Made and run on the main actor only, by the screen that failed.
+    struct Retry: @unchecked Sendable {
+        var run: @MainActor () async -> Void
     }
 
     init(_ headline: LocalizedStringResource, advice: LocalizedStringResource? = nil, error: FerryError? = nil) {
@@ -29,7 +30,7 @@ struct Problem: Equatable, Sendable {
     /// The error's own words, where it happened, and how to try again.
     init(
         _ error: FerryError, title: LocalizedStringResource? = nil, in locationId: Int64?,
-        retry: (@MainActor @Sendable () async -> Void)? = nil
+        retry: (@MainActor () async -> Void)? = nil
     ) {
         self.init(error)
         self.title = title

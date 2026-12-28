@@ -227,7 +227,11 @@ struct SyncQuestions: ViewModifier {
                     .accessibilityIdentifier("sync.remove.confirm")
                 // Not while a vault of it is skipping what it cannot read:
                 // the core refuses to empty a trash through one (SPEC §10.4).
-                if let trash, trash.entries > 0, !session.isSkipping(id) {
+                // Nor while a folder of it is in a locked vault: emptying
+                // has to open every folder, and would fail the removal.
+                if let trash, trash.entries > 0, !session.isSkipping(id),
+                    session.sync(id).flatMap({ session.lockedVault(of: $0) }) == nil
+                {
                     Button("Remove Sync and Empty Its Trash", role: .destructive) {
                         Task { await session.remove(id, emptyTrash: true) }
                     }

@@ -145,7 +145,17 @@ struct RecentsView: View {
                 let item = LiveBrowse.item(entry, locationId: place.locationId)
                 services.open(item, among: [item])
             } catch {
-                missing = place
+                // Only a file that is gone is offered for removal. A server
+                // that is not answering, or a locked vault, says so and
+                // offers its own next step.
+                let error = FerryError.from(error)
+                if error.kind() == .notFound {
+                    missing = place
+                } else {
+                    services.problem = Problem(
+                        error, title: "Could not open “\(FileNames.name(of: place.path))”", in: place.locationId,
+                        retry: { open(place) })
+                }
             }
         }
     }

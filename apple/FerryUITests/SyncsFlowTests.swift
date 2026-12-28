@@ -276,10 +276,11 @@ final class SyncsFlowTests: FlowTestCase {
         let confirm = wait(app, "trash.emptyall.confirm", "the confirmation")
         XCTAssertTrue(confirm.label.contains("3"), "the confirmation does not say how many: \(confirm.label)")
         confirm.tap()
-        // What was done is said once; then the trash is empty.
-        let done = app.alerts.buttons["OK"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: FlowTestCase.patience), "nothing said how much was removed")
-        done.tap()
+        // What was done is said quietly, with nothing to dismiss; then
+        // the trash is empty.
+        let said = wait(app, "quicksync.notice", "the notice of how much was removed")
+        XCTAssertTrue(said.label.contains("3"), "the notice does not say how many: \(said.label)")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "success asked to be dismissed")
         wait(app, "trash.empty", "the empty state")
     }
 

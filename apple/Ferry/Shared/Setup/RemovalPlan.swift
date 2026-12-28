@@ -533,3 +533,46 @@ extension View {
         modifier(VaultRowActions(vaultId: vaultId))
     }
 }
+
+/// Remove in a screen's toolbar, so that it is never at the foot of a
+/// scroll: a "More" menu whose one row asks the question.
+private struct RemoveInToolbar: ViewModifier {
+    let subject: RemovalPlan.Subject
+    let title: LocalizedStringResource
+    let done: () -> Void
+    @State private var removes = false
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RemoveFromFerryButton(subject: subject, trigger: $removes, done: done)
+                    .frame(width: 1, height: 1)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(role: .destructive) {
+                            removes = true
+                        } label: {
+                            Label(title, systemImage: "minus.circle")
+                        }
+                        .accessibilityIdentifier("toolbar.remove")
+                    } label: {
+                        Label("More", systemImage: "ellipsis.circle")
+                    }
+                    .accessibilityIdentifier("toolbar.more")
+                }
+            }
+    }
+}
+
+extension View {
+    func removeInToolbar(_ subject: RemovalPlan.Subject, title: LocalizedStringResource, done: @escaping () -> Void)
+        -> some View
+    {
+        modifier(RemoveInToolbar(subject: subject, title: title, done: done))
+    }
+}

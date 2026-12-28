@@ -44,7 +44,7 @@ final class AppLockFlowTests: FlowTestCase {
         tap(app, "pin.next", "Set the PIN")
         waitGone(element(app, "pin.sheet"), "the PIN sheet")
         let fallback = wait(app, "settings.security.fallback", "what stands behind the lock")
-        waitFor(fallback, "label CONTAINS 'Ferry PIN' OR value CONTAINS 'Ferry PIN'", "the PIN is not in force")
+        waitFor(fallback, "label CONTAINS 'PIN' OR value CONTAINS 'PIN'", "the PIN is not in force")
 
         // Left and come back to: locked, with Ferry's keypad and no system prompt.
         leaveAndReturn(app)

@@ -326,11 +326,14 @@ struct ItemMenu: View {
                 locationId: item.locationId, path: item.path, isFolder: item.kind == .folder, mark: item.mark)
         }
         Section {
-            Button {
-                actions.model.isSelecting = true
-                actions.model.selection = [item.path]
-            } label: {
-                Label("Select", systemImage: "checkmark.circle")
+            // Only where selecting works: a row of the folder on screen.
+            if inFolder {
+                Button {
+                    actions.model.isSelecting = true
+                    actions.model.selection = [item.path]
+                } label: {
+                    Label("Select", systemImage: "checkmark.circle")
+                }
             }
             if canWrite {
                 Button(role: .destructive) {

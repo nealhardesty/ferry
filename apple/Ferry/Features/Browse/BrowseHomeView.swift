@@ -169,7 +169,15 @@ struct BrowseHomeView: View {
                             vault.unlocked
                                 ? AnyView(
                                     Button {
-                                        Task { _ = try? await services.core.lockVault(id: vault.vault.id) }
+                                        Task {
+                                            do {
+                                                _ = try await services.core.lockVault(id: vault.vault.id)
+                                            } catch {
+                                                services.problem = Problem(
+                                                    FerryError.from(error), title: "Could not lock the vault",
+                                                    in: nil)
+                                            }
+                                        }
                                     } label: {
                                         Label("Lock", systemImage: "lock")
                                     }) : nil
@@ -260,11 +268,14 @@ struct BrowseHomeView: View {
             show(services.ref(place))
         } else {
             Task {
-                guard let entry = try? await services.core.stat(locationId: place.locationId, path: place.path) else {
-                    return
+                do {
+                    let entry = try await services.core.stat(locationId: place.locationId, path: place.path)
+                    let item = LiveBrowse.item(entry, locationId: place.locationId)
+                    services.open(item, among: [item])
+                } catch {
+                    services.problem = Problem(
+                        FerryError.from(error), title: "Could not open “\(favourite.name)”", in: place.locationId)
                 }
-                let item = LiveBrowse.item(entry, locationId: place.locationId)
-                services.open(item, among: [item])
             }
         }
     }

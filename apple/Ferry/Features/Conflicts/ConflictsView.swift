@@ -258,6 +258,11 @@ struct ConflictCard: View {
                     locationId: locationId, path: FileNames.parent(of: conflict.path), sort: nil, showHidden: true,
                     mode: .refresh, offset: 0, limit: 1000))
             guard let item = page?.items.first(where: { $0.path == conflict.path && $0.kind != .folder }) else {
+                browse.problem = Problem(
+                    "That version could not be opened.",
+                    advice:
+                        "It is not where the conflict says it is, or its folder cannot be read now. Refresh the list and try again."
+                )
                 return
             }
             browse.viewer = ViewerRequest(items: [item], index: 0)

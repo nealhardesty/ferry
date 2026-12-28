@@ -29,6 +29,7 @@ struct ConnectionDetailView: View {
         }
         .navigationTitle(Text(verbatim: record?.name ?? ""))
         .navigationBarTitleDisplayMode(.inline)
+        .removeInToolbar(.connection(connectionId), title: "Remove Connection…") { dismiss() }
         .problemAlert($problem)
     }
 

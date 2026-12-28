@@ -114,6 +114,9 @@ final class BrowseServices {
 
     var viewer: ViewerRequest?
     var showsTransfers = false
+    /// Something that failed with nowhere of its own to say so: shown over
+    /// the app, so that no tap ends in nothing.
+    var problem: Problem?
     /// The vault a locked folder asked to have unlocked.
     var unlocking: UnlockRequest?
     /// Where the app was when it was last open, read once at launch, and
@@ -471,6 +474,7 @@ struct BrowseHost: ViewModifier {
                         .environment(services)
                 }
                 .modifier(ClashAsker(transfers: services.transfers, covered: services.showsTransfers))
+                .problemAlert($services.problem)
                 // A tap in the hand when a job ends (SPEC §22.6): felt, not
                 // shown, and silent when the system's haptics are off.
                 .sensoryFeedback(.success, trigger: services.transfers.finishedWell)

@@ -106,10 +106,17 @@ struct QuickSyncMenuItems: View {
         if let syncs {
             switch QuickSync.offer(locationId: locationId, path: path, in: syncs.quickScene) {
             case .syncNow(let syncId, let name, let partOf):
+                // What is offered is done: a sync that is off is turned on
+                // first, one behind a locked vault asks for the vault.
+                let start = syncs.sync(syncId).map { syncs.start(of: $0) } ?? .syncNow
                 Button {
-                    syncs.runFromAMenu(syncId, app: app)
+                    if start == .syncNow {
+                        syncs.runFromAMenu(syncId, app: app)
+                    } else {
+                        syncs.perform(start, on: syncId, setup: setup, app: app)
+                    }
                 } label: {
-                    Label("Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                    Label(start.title, systemImage: "arrow.triangle.2.circlepath")
                     Text(verbatim: standing(syncId, name: name, partOf: partOf, in: syncs))
                 }
                 .accessibilityIdentifier("quicksync.now")
@@ -120,8 +127,9 @@ struct QuickSyncMenuItems: View {
                     syncs.cancel(syncId)
                 } label: {
                     Label("Stop", systemImage: "stop.circle")
-                    Text("“\(name)” is syncing")
+                    Text(syncs.canCancel(syncId) ? "“\(name)” is syncing" : "“\(name)” is starting")
                 }
+                .disabled(!syncs.canCancel(syncId))
                 .accessibilityIdentifier("quicksync.stop")
             case .syncTo(let destination, _, let label):
                 Button {

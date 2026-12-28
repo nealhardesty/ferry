@@ -149,7 +149,13 @@ final class SetupFlowTests: FlowTestCase {
         reach(app, "connection.form.test").tap()
         _ = reach(app, "connection.report.failed")
         keep(app, "Test failed")
-        XCTAssertFalse(element(app, "connection.form.save").isEnabled, "a failed test must not be saved")
+        // Add tests before it adds: with the wrong password it stays here,
+        // with the reason, and nothing is added.
+        let add = element(app, "connection.form.save")
+        XCTAssertTrue(add.isEnabled, "Add is offered whenever the form is complete")
+        add.tap()
+        _ = reach(app, "connection.report.failed")
+        XCTAssertTrue(add.exists, "a failed test must not be saved")
 
         // Put the right password in its place and test again.
         app.swipeDown()
