@@ -183,7 +183,7 @@ release)
     version="$(ferry_version)"
     mkdir -p "$ROOT/dist"
     cp "$outputs/release/app-release.apk" "$ROOT/dist/ferry-$version.apk"
-    (cd "$ROOT/dist" && shasum -a 256 "ferry-$version.apk" >"ferry-$version.apk.sha256")
+    (cd "$ROOT/dist" && printf '%s  %s\n' "$(sha256 "ferry-$version.apk")" "ferry-$version.apk" >"ferry-$version.apk.sha256")
     echo "Wrote dist/ferry-$version.apk and its checksum. Next: make android-verify"
     ;;
 verify)

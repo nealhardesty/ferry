@@ -62,6 +62,23 @@ find_android_ndk() {
     fi
 }
 
+# The architecture of the emulator's image: an emulator is only fast, and on
+# most machines only runs, with the processor's own.
+emulator_abi() {
+    case "$(uname -m)" in arm64 | aarch64) echo arm64-v8a ;; *) echo x86_64 ;; esac
+}
+
+# The pinned system image for this machine, as sdkmanager names it.
+android_system_image() { printf '%s;%s\n' "$ANDROID_SYSTEM_IMAGE" "$(emulator_abi)"; }
+
+# sdk_path PACKAGE: where sdkmanager puts it, inside the SDK.
+sdk_path() { printf '%s\n' "$1" | tr ';' '/'; }
+
+# sha256 FILE: Linux has sha256sum; a Mac may have only shasum.
+sha256() {
+    if have sha256sum; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{ print $1 }'
+}
+
 # find_sdkmanager SDK
 find_sdkmanager() {
     if [ -x "$1/cmdline-tools/latest/bin/sdkmanager" ]; then

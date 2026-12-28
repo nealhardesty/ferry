@@ -41,7 +41,7 @@ create() {
         return 0
     fi
     local dir manager
-    dir="$ANDROID_HOME/$(printf '%s' "$ANDROID_SYSTEM_IMAGE" | tr ';' '/')"
+    dir="$ANDROID_HOME/$(sdk_path "$(android_system_image)")"
     [ -d "$dir" ] || die "the emulator's system image is not installed. Run make android-setup."
     manager="$(dirname "$(find_sdkmanager "$ANDROID_HOME")")/avdmanager"
     [ -x "$manager" ] || manager="$(command -v avdmanager || true)"
@@ -49,7 +49,7 @@ create() {
     say "Making the virtual device $AVD"
     mkdir -p "$avd_home"
     # "no": no hardware profile of its own; the values are below.
-    echo no | "$manager" --silent create avd --name "$AVD" --package "$ANDROID_SYSTEM_IMAGE" --device pixel_7 >/dev/null
+    echo no | "$manager" --silent create avd --name "$AVD" --package "$(android_system_image)" --device pixel_7 >/dev/null
     {
         echo "hw.keyboard=yes"
         echo "hw.ramSize=$memory"
@@ -65,6 +65,9 @@ start() {
     if [ -n "$s" ]; then
         note "$AVD is running: $s"
         return 0
+    fi
+    if [ "$(uname -s)" = "Linux" ] && [ ! -w /dev/kvm ]; then
+        die "the emulator needs /dev/kvm, and this account cannot use it. If the file exists: sudo gpasswd -a \"\$USER\" kvm, then sign in again. Under WSL, or without the file, see docs/guides/android-on-windows.md."
     fi
     create
     log="${TMPDIR:-/tmp}/ferry-emulator-$AVD.log"

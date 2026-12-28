@@ -134,7 +134,7 @@ check "$ANDROID_PLATFORM" 4 - "$(sdk_has "platforms/$ANDROID_PLATFORM")" "make a
 check "build tools" 4 - "$(sdk_has "build-tools/$ANDROID_BUILD_TOOLS")" "$ANDROID_BUILD_TOOLS. make android-setup"
 check "Android NDK" 4 "$ANDROID_NDK_MIN" "$([ -n "$(find_android_ndk "$sdk")" ] && echo "$ANDROID_NDK_VERSION")" "$ANDROID_NDK_VERSION. make android-setup"
 check "Android emulator" 4 - "$(sdk_has emulator/emulator)" "make android-setup. Not needed to build"
-check "emulator image" 4 - "$(sdk_has "$(printf '%s' "$ANDROID_SYSTEM_IMAGE" | tr ';' '/')")" "make android-setup. Not needed to build"
+check "emulator image" 4 - "$(sdk_has "$(sdk_path "$(android_system_image)")")" "make android-setup. Not needed to build"
 check cargo-ndk 4 "$CARGO_NDK_VERSION" "$(have cargo-ndk && version_of cargo ndk --version)" "make setup"
 installed_targets="$(rustup target list --installed --toolchain "$channel" 2>/dev/null || true)"
 for t in $ANDROID_RUST_TARGETS; do
