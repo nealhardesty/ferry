@@ -199,6 +199,12 @@ struct SyncDetailView: View {
             }
         case .off:
             Text("This sync is off.").font(.subheadline).foregroundStyle(.secondary)
+            Button {
+                syncs.perform(.turnOnAndSync, on: syncId, setup: setup, app: nil)
+            } label: {
+                Label("Turn On and Sync", systemImage: "play.fill").font(.body.weight(.semibold))
+            }
+            .accessibilityIdentifier("syncdetail.turn-on-and-sync")
         case .needsApproval:
             Text("A run stopped before changing anything, and needs approval.")
                 .font(.subheadline).foregroundStyle(.secondary)
@@ -233,8 +239,12 @@ struct SyncDetailView: View {
                     .accessibilityIdentifier("syncdetail.waiting")
                 if SyncWaiting.code(in: detail) == "tailscale_off" { OpenTailscaleButton() }
                 if let vault = syncs.lockedVault(of: sync), let setup {
-                    Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
-                        .accessibilityIdentifier("syncdetail.unlock")
+                    Button("Unlock “\(vault.vault.name)” and Sync") {
+                        syncs.perform(
+                            .unlockAndSync(vaultId: vault.vault.id, name: vault.vault.name), on: syncId, setup: setup,
+                            app: nil)
+                    }
+                    .accessibilityIdentifier("syncdetail.unlock")
                 } else if SyncWaiting.isSkipping(detail), let vault = syncs.skippingVault(of: sync), let setup {
                     // An ordinary unlock ends the skipping: the core
                     // replaces the vault's handle.
@@ -250,12 +260,15 @@ struct SyncDetailView: View {
                     if let code { Text(verbatim: code).font(.footnote.monospaced()).foregroundStyle(.secondary) }
                 }
             }
-            Button {
-                Task { await syncs.run(syncId) }
-            } label: {
-                Label("Sync Now", systemImage: "play.fill").font(.body.weight(.semibold))
+            // One that waits for a vault has its button above: Unlock and Sync.
+            if syncs.lockedVault(of: sync) == nil || setup == nil {
+                Button {
+                    Task { await syncs.run(syncId) }
+                } label: {
+                    Label("Sync Now", systemImage: "play.fill").font(.body.weight(.semibold))
+                }
+                .accessibilityIdentifier("syncdetail.run")
             }
-            .accessibilityIdentifier("syncdetail.run")
             NavigationLink(value: SyncRoute.preview(syncId)) {
                 Label("Preview Changes", systemImage: "list.bullet.rectangle")
             }

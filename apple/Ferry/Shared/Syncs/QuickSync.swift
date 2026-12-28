@@ -58,7 +58,7 @@ enum QuickSync {
 
         var words: String {
             switch self {
-            case .lockedVault(let name): String(localized: "Unlock “\(name)” to Sync This")
+            case .lockedVault(let name): String(localized: "Unlock “\(name)” and Sync")
             case .ferrysOwn: String(localized: "Ferry Keeps This Folder for Itself")
             case .holdsASync(let name): String(localized: "A Folder in Here Is Already Synced (“\(name)”)")
             }

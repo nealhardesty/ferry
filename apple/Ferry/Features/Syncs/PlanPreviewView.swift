@@ -112,7 +112,9 @@ struct PlanPreviewView: View {
                     PairSummary(pair: pair, names: syncs.names(sync, pair: pair.pairId), mode: sync.sync.settings.mode)
                     if pair.waiting != nil, let vault = syncs.vault(inside: pair.locationId), !vault.unlocked, let setup
                     {
-                        Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
+                        Button("Unlock “\(vault.vault.name)”") {
+                            setup.unlock(vault.vault.id) { await model.load() }
+                        }
                     }
                 } header: {
                     Text(verbatim: syncs.name(of: pair.locationId))

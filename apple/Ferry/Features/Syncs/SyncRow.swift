@@ -282,22 +282,18 @@ struct SyncRowButton: View {
                 .accessibilityLabel(Text("Review the changes of \(name)"))
                 .accessibilityIdentifier("syncs.review.\(name)")
             case .waiting where syncs.lockedVault(of: sync) != nil && setup != nil:
+                // Unlocks, and then syncs: what the person came to do.
                 Button {
-                    if let vault = syncs.lockedVault(of: sync) { setup?.present(.unlock(vaultId: vault.vault.id)) }
+                    syncs.perform(syncs.start(of: sync), on: id, setup: setup, app: nil)
                 } label: {
-                    Label("Unlock", systemImage: "lock.open")
+                    Label("Unlock and Sync", systemImage: "lock.open")
                 }
                 .accessibilityIdentifier("syncs.unlock.\(name)")
             default:
                 Button {
                     Task { await syncs.run(id) }
                 } label: {
-                    // Overdue is shown with Run Now (SPEC §16.3).
-                    if case .overdue = status {
-                        Label("Sync Now", systemImage: "play.fill")
-                    } else {
-                        Label("Sync Now", systemImage: "play.fill")
-                    }
+                    Label("Sync Now", systemImage: "play.fill")
                 }
                 .accessibilityLabel(Text("Sync \(name) now"))
                 .accessibilityIdentifier("syncs.run.\(name)")

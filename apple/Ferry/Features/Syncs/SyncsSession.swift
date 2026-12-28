@@ -275,6 +275,10 @@ final class SyncsSession {
     var newSyncStart: NewSyncStart?
     /// The sync whose settings are being edited.
     var editing: Int64?
+    /// A sync whose removal is being asked, and one being renamed: asked
+    /// from a row's menu, shown over the whole app (`SyncQuestions`).
+    var removing: Int64?
+    var renaming: Int64?
     /// An item on its way to being left out of a sync (Don't Sync This).
     var excluding: ExcludeRequest?
     /// Counted up as runs end: what the haptic at the root follows.

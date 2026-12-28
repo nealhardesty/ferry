@@ -95,6 +95,7 @@ final class UnlockVaultModel {
             self.password = ""
             await session.refresh()
             stage = .unlocked
+            session.noteUnlocked(vaultId)
         } catch {
             let error = FerryError.from(error)
             stage = .waiting

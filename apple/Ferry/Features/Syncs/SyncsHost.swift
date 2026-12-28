@@ -114,6 +114,7 @@ struct SyncsHost: ViewModifier {
                     SyncEditView(syncId: target.id)
                         .environment(session)
                 }
+                .modifier(SyncQuestions(session: session, core: model.core))
                 .problemAlert($session.problem)
                 .task(id: ready) {
                     session.isForward = ready

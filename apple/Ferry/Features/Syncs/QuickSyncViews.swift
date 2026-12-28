@@ -78,6 +78,12 @@ extension SyncsSession {
 
     /// Shows a notice, and takes it away again after a while unless
     /// another has taken its place.
+    /// Says that something worked, quietly, at the foot of the screen:
+    /// success is never a question to answer (SPEC §22.4).
+    func say(_ text: String) {
+        show(QuickSyncNotice(syncId: nil, text: text))
+    }
+
     private func show(_ notice: QuickSyncNotice) {
         quickNotice = notice
         Task {
@@ -91,6 +97,7 @@ extension SyncsSession {
 /// table of what is offered when).
 struct QuickSyncMenuItems: View {
     @Environment(SyncsSession.self) private var syncs: SyncsSession?
+    @Environment(SetupSession.self) private var setup: SetupSession?
     @Environment(AppModel.self) private var app
     let locationId: Int64
     let path: String
@@ -126,6 +133,15 @@ struct QuickSyncMenuItems: View {
                 choose("Sync to Another Folder…", syncs)
             case .choose:
                 choose("Sync This Folder…", syncs)
+            case .refused(.lockedVault(let name)):
+                // Offered, so done: unlocks, then does what this folder's
+                // menu would have offered with the vault open.
+                Button {
+                    unlockAndCarryOn(syncs)
+                } label: {
+                    Label("Unlock “\(name)” and Sync", systemImage: "lock.open")
+                }
+                .accessibilityIdentifier("quicksync.unlock")
             case .refused(let refusal):
                 Button {
                 } label: {
@@ -137,6 +153,22 @@ struct QuickSyncMenuItems: View {
                 }
                 .disabled(true)
                 .accessibilityIdentifier("quicksync.refused")
+            }
+        }
+    }
+
+    private func unlockAndCarryOn(_ syncs: SyncsSession) {
+        guard let setup, let vault = syncs.vaults.first(where: { $0.vault.locationId == locationId && !$0.unlocked })
+        else { return }
+        setup.unlock(vault.vault.id) {
+            await syncs.refresh()
+            switch QuickSync.offer(locationId: locationId, path: path, in: syncs.quickScene) {
+            case .syncNow(let syncId, _, _): syncs.runFromAMenu(syncId, app: app)
+            case .syncTo(let destination, _, _):
+                await syncs.quickSync(locationId: locationId, path: path, to: destination, app: app)
+            case .choose:
+                await SyncEntry.start(.twoWay, locationId: locationId, path: path, syncs: syncs, app: app)
+            case .stop, .refused: break
             }
         }
     }

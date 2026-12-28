@@ -70,7 +70,12 @@ final class SetupSession {
     private(set) var madeForVaults: Set<Int64> = []
 
     /// The sheet that is up at the root of the app.
-    var sheet: SetupSheet?
+    var sheet: SetupSheet? {
+        didSet { if sheet == nil { afterUnlock = nil } }
+    }
+    @ObservationIgnored private var checked: Set<Int64> = []
+    /// What was on its way when a vault had to be unlocked first.
+    @ObservationIgnored private var afterUnlock: (vaultId: Int64, work: @MainActor () async -> Void)?
     /// Whether Welcome is showing (SPEC §22.3).
     var showsWelcome = false
     /// A location Browse is asked to open: set when a vault has just been
@@ -314,7 +319,37 @@ final class SetupSession {
     // MARK: Sheets and the vault gate
 
     func present(_ sheet: SetupSheet) {
+        afterUnlock = nil
         self.sheet = sheet
+    }
+
+    /// Asks for a vault's password because something needs the vault, and
+    /// carries on with that thing once it is unlocked. Closed without
+    /// unlocking, nothing more happens.
+    func unlock(_ vaultId: Int64, then work: @escaping @MainActor () async -> Void) {
+        sheet = .unlock(vaultId: vaultId)
+        afterUnlock = (vaultId, work)
+    }
+
+    /// Asks every connection of which nothing is known yet whether it
+    /// answers, once each: so that a connection that was tested as it was
+    /// added, or has been syncing, is not shown as never checked. What is
+    /// learned is kept by the core, as for a test the person asks for.
+    func checkUnknownConnections() async {
+        let unknown = connections.filter { $0.state == .unknown && $0.backendBuilt && !checked.contains($0.id) }
+        guard !unknown.isEmpty else { return }
+        for connection in unknown {
+            checked.insert(connection.id)
+            _ = try? await core.testConnection(id: connection.id).wait()
+        }
+        await refresh()
+    }
+
+    /// Told by the unlock sheet that a vault is open.
+    func noteUnlocked(_ vaultId: Int64) {
+        guard let waiting = afterUnlock, waiting.vaultId == vaultId else { return }
+        afterUnlock = nil
+        Task { await waiting.work() }
     }
 
     // MARK: Things several screens do

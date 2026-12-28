@@ -121,6 +121,7 @@ struct SidebarSyncRow: View {
 
     @Environment(AppModel.self) private var app
     @Environment(SyncsSession.self) private var syncs
+    @Environment(SetupSession.self) private var setup: SetupSession?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     let sync: SyncOverview
@@ -186,6 +187,15 @@ struct SidebarSyncRow: View {
         switch status {
         case .off:
             EmptyView()
+        case .waiting where syncs.lockedVault(of: sync) != nil && setup != nil:
+            Button {
+                syncs.perform(syncs.start(of: sync), on: id, setup: setup, app: app)
+            } label: {
+                mark("lock.open")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Unlock and sync \(name)"))
+            .accessibilityIdentifier("sidebar.sync.unlock.\(name)")
         case .syncing:
             Button {
                 syncs.cancel(id)

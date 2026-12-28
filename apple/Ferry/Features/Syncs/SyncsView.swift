@@ -128,6 +128,11 @@ struct SyncsView: View {
                             }
                         }
                         .tint(sync.sync.settings.enabled ? .gray : .green)
+                        Button(role: .destructive) {
+                            syncs.removing = sync.sync.id
+                        } label: {
+                            Label("Remove", systemImage: "minus.circle")
+                        }
                     }
                     .contextMenu { SyncRowMenu(sync: sync) }
                 }
@@ -160,44 +165,6 @@ struct SyncRouteView: View {
         case .trash(let id): SyncTrashView(syncId: id)
         case .issues(let id): SyncIssuesView(syncId: id)
         case .exclusions(let id): SyncExclusionsView(syncId: id)
-        }
-    }
-}
-
-/// What a long press on a sync offers.
-struct SyncRowMenu: View {
-    @Environment(SyncsSession.self) private var syncs
-    let sync: SyncOverview
-
-    var body: some View {
-        let id = sync.sync.id
-        if syncs.status(of: sync) == .syncing {
-            Button {
-                syncs.cancel(id)
-            } label: {
-                Label("Stop", systemImage: "stop.circle")
-            }
-            .disabled(!syncs.canCancel(id))
-        } else if sync.sync.settings.enabled {
-            Button {
-                Task { await syncs.run(id) }
-            } label: {
-                Label("Sync Now", systemImage: "play.circle")
-            }
-        }
-        Button {
-            syncs.editing = id
-        } label: {
-            Label("Edit", systemImage: "slider.horizontal.3")
-        }
-        Button {
-            Task { await syncs.setEnabled(id, !sync.sync.settings.enabled) }
-        } label: {
-            if sync.sync.settings.enabled {
-                Label("Turn Off", systemImage: "pause.circle")
-            } else {
-                Label("Turn On", systemImage: "play.circle")
-            }
         }
     }
 }
