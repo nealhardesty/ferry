@@ -1001,6 +1001,48 @@ fn locations_are_listed_shown_renamed_probed_and_removed() {
         .fails(2);
 }
 
+/// SPEC §8.11: with no share named, an SMB connection is to all of the
+/// server's shares, and says so.
+#[test]
+fn an_smb_connection_without_a_share_is_to_all_of_the_servers_shares() {
+    let bench = Bench::new();
+    let add = |name: &str, extra: &[&str]| {
+        let mut args = vec![
+            "connection",
+            "add",
+            name,
+            "--kind",
+            "smb",
+            "--host",
+            "nas.invalid",
+            "--user",
+            "me",
+            "--no-test",
+            "--json",
+        ];
+        args.extend(extra);
+        let mut command = bench.command(&args);
+        command.env("FERRY_CONNECTION_SECRET", "s3cr3t-for-the-nas");
+        Bench::finish(command.output().unwrap()).ok().json()
+    };
+    let all = add("nas", &[]);
+    assert_eq!(all["settings"]["smb"]["share"], "");
+    let one = add("films", &["--share", "media"]);
+    assert_eq!(one["settings"]["smb"]["share"], "media");
+    let shown = |name: &str| bench.run(&["connection", "show", name]).ok().out;
+    assert!(
+        shown("nas").contains("smb://me@nas.invalid (all shares)"),
+        "{}",
+        shown("nas")
+    );
+    assert!(shown("films").contains("smb://me@nas.invalid/media"));
+    let help = bench.run(&["connection", "add", "--help"]).ok().out;
+    assert!(
+        help.contains("one share only; without it, all the shares you can open"),
+        "{help}"
+    );
+}
+
 #[test]
 fn a_connection_keeps_its_secret_in_the_secret_store_and_a_dead_server_is_unreachable() {
     let bench = Bench::new();

@@ -22,7 +22,11 @@ const ADD: &[Flag] = &[
         "smb: its address away from home, a Tailscale name for one",
     ),
     Flag::value("port", "PORT", "smb: the port, when it is not 445"),
-    Flag::value("share", "SHARE", "smb: the share"),
+    Flag::value(
+        "share",
+        "SHARE",
+        "smb: one share only; without it, all the shares you can open",
+    ),
     Flag::value("user", "USER", "smb, webdav: who to sign in as"),
     Flag::value("domain", "DOMAIN", "smb: the domain or workgroup"),
     Flag::switch("guest", "smb: sign in as a guest, with no password"),
@@ -57,12 +61,18 @@ pub(crate) const COMMAND: Command = Command {
     summary: "add, list, test and remove connections",
     about: "A connection is how ferry reaches a server: where it is and who to sign in as.\n\
             Locations are folders on it.\n  \
-            ferry connection add nas --kind smb --host nas.local --share media --user me\n  \
+            ferry connection add nas --kind smb --host nas.local --user me\n  \
+            ferry connection add films --kind smb --host nas.local --share media --user me\n  \
             ferry connection add b2 --kind s3 --bucket photos --access-key 004a… \\\n      \
             --endpoint https://s3.us-west-004.backblazeb2.com --region us-west-004\n\n\
             The password or secret key is asked for on the terminal, or read from\n\
             FERRY_CONNECTION_SECRET, or from standard input with --password-stdin. It goes\n\
-            to the secret store and nowhere else: not the database, not a log.",
+            to the secret store and nowhere else: not the database, not a log.\n\n\
+            An SMB connection is to all of a server's shares unless --share names one.\n\
+            With all shares, 'ferry ls' at the top of a location on it lists the shares\n\
+            you can open, and a path begins with a share: nas:media/films. With one\n\
+            share, that share is the top: films:films. A sync's folder is always inside\n\
+            a share. 'ferry connection shares' lists what the server offers.",
     actions: &[
         action!(
             "add",
@@ -123,7 +133,11 @@ fn where_it_is(settings: &ConnectionSettings) -> String {
                 .as_deref()
                 .map(|user| format!("{user}@"))
                 .unwrap_or_default();
-            format!("smb://{user}{}/{}", smb.host, smb.share)
+            if smb.share.trim().is_empty() {
+                format!("smb://{user}{} (all shares)", smb.host)
+            } else {
+                format!("smb://{user}{}/{}", smb.host, smb.share)
+            }
         }
         ConnectionSettings::S3 { s3 } => match &s3.endpoint {
             Some(endpoint) => format!("{}/{}", endpoint.trim_end_matches('/'), s3.bucket),
@@ -213,7 +227,8 @@ fn settings_from(args: &Args) -> Result<(ConnectionSettings, bool), Failure> {
                 host: args.required("host")?.to_owned(),
                 away_host: text("away-host"),
                 port: args.number::<u16>("port")?.unwrap_or(445),
-                share: args.required("share")?.to_owned(),
+                // No share: all of the server's (SPEC §8.11).
+                share: text("share").unwrap_or_default(),
                 user: text("user"),
                 domain: text("domain"),
                 sign_in,
