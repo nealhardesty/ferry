@@ -40,6 +40,19 @@ Nothing yet: the full run waits for a release that is being tested on the same M
   first try; that is how GitHub documents it, and it has not been tried here.
 - `TIMES` with shards was not run.
 
+## The Android job in CI
+
+`Android` in `ci.yml` is one job on Ubuntu, and the only one that runs Gradle: `make setup-core
+android-setup-build`, then `make android-lint android-test android-build`. Gradle's downloads and the
+core's build are cached; the NDK and SDK packages are fetched every time. In `release.yml` the `check`
+job (`make check` includes Android) and the `Signed APK` job have the same setup step. Neither
+restores a cache: what is signed is built from what was fetched for it.
+
+- **Not proven:** nothing Android has ever run on Linux, in CI or out of it, `android-setup-build`
+  included. "CI passed" needs this job, so a fault in the setup holds up a merge.
+- The release build (`make android-build CONFIG=release`, `android-verify UNSIGNED=1`) is not in CI:
+  it has not passed anywhere yet. Add it to the last step of the job when it has.
+
 ## Surprises
 
 - Three simulators at once are too many here: load average over 400 and 5 GB of swap, with other

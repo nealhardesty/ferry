@@ -248,18 +248,31 @@ jobs:
     name: Android
     needs: plan
     if: needs.plan.outputs.android == 'true'
+    # The only job that runs Gradle. The others name their own targets and
+    # never `make lint`, `make test` or `make check`, which include Android.
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
+        with:
+          # The build number is the commit count (SPEC §24.2).
+          fetch-depth: 0
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
+          # The JDK `make android-setup` uses (JDK_FORMULA, scripts/toolchain.env).
+          java-version: "21"
+          # Gradle's downloads, and Gradle itself.
+          cache: gradle
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - run: make setup
-      - run: make android-build android-test android-lint
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      # The pinned Rust, then the SDK packages, the NDK and cargo-ndk.
+      - run: make setup-core android-setup-build
+      - run: make android-lint android-test android-build
 
   ok:
     # One job to require in branch protection, whatever the plan switched on.
