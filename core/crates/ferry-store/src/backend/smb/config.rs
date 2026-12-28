@@ -250,6 +250,21 @@ impl SmbConfig {
         }
     }
 
+    /// Every share of `host` (SPEC §8.11), for
+    /// [`SmbServer`](super::SmbServer): port 445, signed in as guest. No
+    /// share is named.
+    #[must_use]
+    pub fn server(host: impl Into<String>) -> Self {
+        Self::new(host, "")
+    }
+
+    /// Whether no share is named: the settings are for all of the
+    /// server's shares.
+    #[must_use]
+    pub fn is_all_shares(&self) -> bool {
+        self.share.is_empty()
+    }
+
     /// Uses another port for the home address.
     #[must_use]
     pub fn with_port(mut self, port: u16) -> Self {

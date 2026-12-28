@@ -256,6 +256,11 @@ pub struct Entry {
     /// as content; it is listed so that it can be seen and deleted, and
     /// so that a sync never takes it for a file that was removed.
     pub damaged: bool,
+    /// This folder is a share of a server, listed at the top of a
+    /// connection to all of the server's shares (SPEC §8.11). A share is
+    /// entered like any folder; it cannot be made, renamed or deleted from
+    /// here, and nothing but shares is at that level.
+    pub share: bool,
 }
 
 impl Entry {
@@ -273,7 +278,15 @@ impl Entry {
             hidden: false,
             read_only: false,
             damaged: false,
+            share: false,
         }
+    }
+
+    /// Marks the entry as a share of a server (SPEC §8.11).
+    #[must_use]
+    pub fn with_share(mut self, share: bool) -> Self {
+        self.share = share;
+        self
     }
 
     /// A file of `size` bytes.

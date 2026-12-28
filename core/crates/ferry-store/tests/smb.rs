@@ -20,6 +20,7 @@
 //! | `FERRY_TEST_SMB_READONLY_SHARE` | A share the account can only read | test skipped |
 //! | `FERRY_TEST_SMB_ENCRYPTED_SHARE` | A share that demands encryption | test skipped |
 //! | `FERRY_TEST_SMB_GUEST_SHARE` | A share that admits guests | test skipped |
+//! | `FERRY_TEST_SMB_LOCKED_SHARE` | A share the server lists and the account cannot open | test skipped |
 //! | `FERRY_TEST_SMB_OLD_PORT` | The same share from a server held to SMB 2.1 | test skipped |
 //! | `FERRY_TEST_SMB_BIG_MIB` | Size of the large-file test | 64 |
 //!
@@ -43,7 +44,7 @@ use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use ferry_store::backend::smb::{
-    SmbAddress, SmbConfig, SmbCredentials, SmbEncryption, SmbStore, list_shares,
+    SmbAddress, SmbConfig, SmbCredentials, SmbEncryption, SmbServer, SmbStore, list_shares,
 };
 use ferry_store::layer::{self, LayerConfig};
 use ferry_store::testing::conformance;
@@ -1957,4 +1958,429 @@ async fn many_small_files_are_written_listed_and_removed() {
     );
     assert_eq!(store.connections_made(), 1, "all of it on one connection");
     scratch.finish().await;
+}
+
+// --- all of a server's shares (SPEC §8.11) -------------------------------------
+
+/// The server under test with no share named: all of its shares.
+fn server_config() -> SmbConfig {
+    SmbConfig::server(setting("FERRY_TEST_SMB_HOST"))
+        .with_port(port())
+        .with_credentials(credentials())
+}
+
+/// A share's name as the first name of a path on the server.
+fn in_share(share: &str, rest: &RelPath) -> RelPath {
+    p(share).join_path(rest)
+}
+
+/// The top of the server lists the shares this account can open, opens
+/// each once to find out, and keeps them: one connection, one session.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn the_top_of_a_server_lists_the_shares_the_account_can_open() {
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    let server = SmbServer::connect(server_config()).await.unwrap();
+    // Signed in, and nothing opened yet.
+    assert_eq!((server.connections_made(), server.shares_opened()), (1, 0));
+    assert!(!server.abilities().has(Ability::Usage));
+
+    let top = server.list_all(&RelPath::root()).await.unwrap();
+    let names: Vec<&str> = top.iter().map(Entry::name).collect();
+    eprintln!("--- all shares: the top lists {names:?}");
+    assert!(names.contains(&share.as_str()), "{names:?}");
+    for entry in &top {
+        assert!(entry.is_folder() && entry.share, "{entry:?}");
+        assert_eq!(entry.hidden, entry.name().ends_with('$'), "{entry:?}");
+    }
+    for extra in [
+        "FERRY_TEST_SMB_READONLY_SHARE",
+        "FERRY_TEST_SMB_ENCRYPTED_SHARE",
+        "FERRY_TEST_SMB_GUEST_SHARE",
+    ] {
+        if let Some(extra) = optional(extra) {
+            assert!(names.contains(&extra.as_str()), "{extra} in {names:?}");
+        }
+    }
+    // Every share the server offered was opened to find out, once.
+    let opened = server.shares_opened();
+    eprintln!(
+        "--- all shares: {opened} tree connects for {} listed",
+        top.len()
+    );
+    assert!(opened >= top.len() as u64);
+    // Looking again, and going into the shares, opens nothing more.
+    let again = server.list_all(&RelPath::root()).await.unwrap();
+    assert_eq!(again.len(), top.len());
+    for entry in &top {
+        server.list_all(&entry.path).await.unwrap();
+    }
+    assert_eq!(
+        (server.connections_made(), server.shares_opened()),
+        (1, top.len() as u64),
+        "a share is opened once and kept, a refused one is not knocked on again"
+    );
+    // The top is a folder; a share that does not exist is not found.
+    assert!(server.stat(&RelPath::root()).await.unwrap().is_folder());
+    assert!(server.stat(&p(&share)).await.unwrap().share);
+    let missing = server
+        .stat(&p("ferry-no-such-share/a.txt"))
+        .await
+        .unwrap_err();
+    assert!(missing.is_not_found(), "{missing}");
+    // It is the share that is not there, and the error names it.
+    assert_eq!(missing.path(), Some(&p("ferry-no-such-share")));
+    server.disconnect().await;
+}
+
+/// A share the server lists and this account cannot open is left out of
+/// the list, without failing it, and says `Permission` when it is named.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_share_the_account_cannot_open_is_left_out_of_the_list() {
+    let locked = need!("FERRY_TEST_SMB_LOCKED_SHARE");
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    // The server does list it: this is not "access based share
+    // enumeration" doing the work.
+    let offered = list_shares(&server_config()).await.unwrap();
+    assert!(offered.iter().any(|s| s.name == locked), "{offered:?}");
+
+    let server = SmbServer::connect(server_config()).await.unwrap();
+    let top = server.list_all(&RelPath::root()).await.unwrap();
+    let names: Vec<&str> = top.iter().map(Entry::name).collect();
+    eprintln!("--- locked share: offered {offered:?}, listed {names:?}");
+    assert!(names.contains(&share.as_str()), "{names:?}");
+    assert!(!names.contains(&locked.as_str()), "{names:?}");
+
+    let refused = server.list_all(&p(&locked)).await.unwrap_err();
+    eprintln!("--- locked share: named in a path: {refused}");
+    assert_eq!(refused.kind(), ErrorKind::Permission, "{refused}");
+    let refused = server
+        .write_bytes(&p(&locked).join("a.txt").unwrap(), Bytes::from_static(b"x"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::Permission, "{refused}");
+    // The refusal did not hurt the connection or the other shares.
+    server.list_all(&p(&share)).await.unwrap();
+    assert_eq!(server.connections_made(), 1);
+    server.disconnect().await;
+}
+
+/// The same rule seen by a guest: of everything the server lists, only
+/// the share that admits guests is at the top, and a share that wants an
+/// account answers `Permission`, which says nothing about the connection.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_guest_sees_only_the_shares_that_admit_guests() {
+    let guest_share = need!("FERRY_TEST_SMB_GUEST_SHARE");
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    if optional("FERRY_TEST_SMB_USER").is_none() {
+        eprintln!("\n*** SKIPPED: the account under test is the guest itself. ***\n");
+        return;
+    }
+    let config = server_config().with_credentials(SmbCredentials::Guest);
+    let offered = list_shares(&config).await.unwrap();
+    assert!(offered.iter().any(|s| s.name == share), "{offered:?}");
+
+    let server = SmbServer::connect(config).await.unwrap();
+    let top = server.list_all(&RelPath::root()).await.unwrap();
+    let names: Vec<&str> = top.iter().map(Entry::name).collect();
+    eprintln!(
+        "--- guest: offered {:?}, listed {names:?}",
+        offered.iter().map(|s| &s.name).collect::<Vec<_>>()
+    );
+    assert!(names.contains(&guest_share.as_str()), "{names:?}");
+    assert!(!names.contains(&share.as_str()), "{names:?}");
+    let refused = server.list_all(&p(&share)).await.unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::Permission, "{refused}");
+    server.list_all(&p(&guest_share)).await.unwrap();
+    assert_eq!(server.connections_made(), 1);
+    server.disconnect().await;
+}
+
+/// A share is opened when it is first used and not before, and all of
+/// them share one connection, which is brought back as one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn shares_are_opened_when_first_used_on_one_connection() {
+    let second = need!("FERRY_TEST_SMB_GUEST_SHARE");
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    let server = SmbServer::new(server_config());
+    assert_eq!((server.connections_made(), server.shares_opened()), (0, 0));
+
+    server.list_all(&p(&share)).await.unwrap();
+    assert_eq!((server.connections_made(), server.shares_opened()), (1, 1));
+    server.list_all(&p(&second)).await.unwrap();
+    assert_eq!((server.connections_made(), server.shares_opened()), (1, 2));
+    // Another spelling of a share is the same share.
+    server.list_all(&p(&share.to_uppercase())).await.unwrap();
+    server.stat(&p(&second)).await.unwrap();
+    assert_eq!((server.connections_made(), server.shares_opened()), (1, 2));
+
+    // A store of one share's folder, as a sync's side has, is on the same
+    // connection and the same open share.
+    let side = server.share_store(&share, RelPath::root());
+    side.list_all(&RelPath::root()).await.unwrap();
+    assert_eq!((side.connections_made(), side.shares_opened()), (1, 2));
+    let first = side.session().await.unwrap();
+    let other = server
+        .share_store(&second, RelPath::root())
+        .session()
+        .await
+        .unwrap();
+    eprintln!(
+        "--- one connection: {share} serial {:#x}, {second} serial {:#x}",
+        first.volume_serial, other.volume_serial
+    );
+
+    // Both shares at once, many calls: one connection carries them.
+    let calls = (0..16).map(|n| {
+        let server = server.clone();
+        let path = p(if n % 2 == 0 { &share } else { &second });
+        async move { server.list_all(&path).await.map(|_| ()) }
+    });
+    for done in futures_util::future::join_all(calls).await {
+        done.unwrap();
+    }
+    assert_eq!((server.connections_made(), server.shares_opened()), (1, 2));
+
+    // After the connection is gone, the next call brings it back, and
+    // each share is opened again when it is next used.
+    server.disconnect().await;
+    server.list_all(&p(&second)).await.unwrap();
+    assert_eq!((server.connections_made(), server.shares_opened()), (2, 3));
+    side.list_all(&RelPath::root()).await.unwrap();
+    assert_eq!((server.connections_made(), server.shares_opened()), (2, 4));
+    server.disconnect().await;
+}
+
+/// The same file through the server and through its share is the same
+/// file: the same bytes, the same identity. And the top holds shares
+/// only, on a real server as on the stand-in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_path_on_the_server_is_the_same_file_as_in_its_share() {
+    let scratch = Scratch::new().await;
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    // Where the scratch folder is, seen from the top of the server.
+    let here = in_share(&share, scratch.config().root());
+    let server = SmbServer::connect(server_config()).await.unwrap();
+
+    let file = here.join("sub").unwrap().join("a.txt").unwrap();
+    let written = server
+        .write_bytes(&file, Bytes::from_static(b"through the server"))
+        .await
+        .unwrap();
+    assert_eq!(written.path, file);
+    let listed = server.list_all(&here.join("sub").unwrap()).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].path, file);
+    assert!(!listed[0].share);
+
+    // A connection to the one share sees it, with the same identity.
+    let single = scratch.store().await;
+    let seen = single.stat(&p("sub/a.txt")).await.unwrap();
+    assert_eq!(
+        single.read_all(&p("sub/a.txt")).await.unwrap(),
+        "through the server"
+    );
+    assert!(seen.store_id.is_some());
+    assert_eq!(seen.store_id, written.store_id);
+    // So does the share's store on the server's own connection: what a
+    // sync's side is.
+    let side = server.share_store(&share, scratch.config().root().clone());
+    assert_eq!(
+        side.stat(&p("sub/a.txt")).await.unwrap().store_id,
+        seen.store_id
+    );
+    let usage = side.usage().await.unwrap();
+    assert!(usage.total.is_some_and(|total| total > 0), "{usage:?}");
+
+    // A rename inside a share is the share's own: the identity survives.
+    let renamed = server
+        .rename(&file, &here.join("b.txt").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(renamed.path, here.join("b.txt").unwrap());
+    assert_eq!(renamed.store_id, written.store_id);
+
+    // Nothing is made, renamed or deleted at the top.
+    for refused in [
+        server
+            .create_dir(&p("ferry-test-no-such-share"))
+            .await
+            .unwrap_err(),
+        server.delete(&p(&share)).await.unwrap_err(),
+        server
+            .rename(&p(&share), &p("ferry-test-other-name"))
+            .await
+            .map(|_| ())
+            .unwrap_err(),
+        server
+            .write_bytes(&p("ferry-test-file.txt"), Bytes::from_static(b"x"))
+            .await
+            .map(|_| ())
+            .unwrap_err(),
+    ] {
+        assert_eq!(refused.kind(), ErrorKind::Unsupported, "{refused}");
+        assert_eq!(refused.reason(), Some(Reason::ShareLevel), "{refused}");
+    }
+    server.create_dir(&p(&share)).await.unwrap();
+    server.disconnect().await;
+    single.disconnect().await;
+    scratch.finish().await;
+}
+
+/// A share's folder taken from the server's connection is a whole store:
+/// it passes the suite every backend passes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_shares_folder_on_the_servers_connection_passes_the_conformance_suite() {
+    let scratch = Scratch::new().await;
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    let server = SmbServer::connect(server_config()).await.unwrap();
+    // Busy the connection with another share first, as a person browsing
+    // would have.
+    server.list_all(&RelPath::root()).await.unwrap();
+    let side = server
+        .share_store(&share, scratch.config().root().clone())
+        .probed()
+        .await
+        .unwrap();
+    let report = conformance::run(&side).await;
+    show("a share's folder on the server's connection", &report);
+    report.assert_passed();
+    assert!(
+        report.passed() >= 40,
+        "the suite ran almost nothing: {report}"
+    );
+    assert_eq!(server.connections_made(), 1);
+    server.disconnect().await;
+    scratch.finish().await;
+}
+
+/// Between two shares a copy is read and written, and a move is that and
+/// then a delete (SPEC §8.11).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn files_are_copied_and_moved_between_two_shares() {
+    let second = need!("FERRY_TEST_SMB_GUEST_SHARE");
+    let share = setting("FERRY_TEST_SMB_SHARE");
+    let server = SmbServer::connect(server_config()).await.unwrap();
+    let name = unique("ferry-test-across");
+    let here = p(&share).join(&name).unwrap();
+    let there = p(&second).join(&name).unwrap();
+
+    // Larger than one read, so that it crosses in pieces.
+    let content = pattern(3 * 1024 * 1024 + 17, 7);
+    let when = Timestamp::from_millis(1_600_000_000_000);
+    let source = here.join("big.bin").unwrap();
+    server
+        .write(
+            &source,
+            Body::from(Bytes::from(content.clone())),
+            WriteOptions::new().modified(when),
+        )
+        .await
+        .unwrap();
+
+    let started = Instant::now();
+    let copied = server
+        .copy(&source, &there.join("copy.bin").unwrap())
+        .await
+        .unwrap();
+    eprintln!("--- across shares: 3 MiB copied in {:?}", started.elapsed());
+    assert_eq!(copied.path, there.join("copy.bin").unwrap());
+    assert_eq!(copied.size, Some(content.len() as u64));
+    assert_eq!(copied.modified, Some(when));
+    let read = server.read_all(&copied.path).await.unwrap();
+    assert_eq!(digest(&read), digest(&content));
+    assert!(server.exists(&source).await.unwrap());
+    // A copy never replaces.
+    let clash = server.copy(&source, &copied.path).await.unwrap_err();
+    assert_eq!(clash.reason(), Some(Reason::AlreadyExists), "{clash}");
+
+    // A file moves: there afterwards, not here.
+    let moved = server
+        .rename(&source, &there.join("moved.bin").unwrap())
+        .await
+        .unwrap();
+    assert_eq!(moved.size, Some(content.len() as u64));
+    assert_eq!(moved.modified, Some(when));
+    assert!(!server.exists(&source).await.unwrap());
+    assert_eq!(
+        digest(&server.read_all(&moved.path).await.unwrap()),
+        digest(&content)
+    );
+
+    // A folder moves with everything in it.
+    let album = here.join("album").unwrap();
+    for (file, bytes) in [
+        ("1.jpg", "one"),
+        ("raw/2.dng", "two"),
+        ("raw/deep/3.txt", "three"),
+    ] {
+        server
+            .write_bytes(&album.join_path(&p(file)), Bytes::from(bytes))
+            .await
+            .unwrap();
+    }
+    server
+        .create_dir(&album.join("empty").unwrap())
+        .await
+        .unwrap();
+    let target = there.join("album").unwrap();
+    let moved = server.rename(&album, &target).await.unwrap();
+    assert!(moved.is_folder());
+    assert_eq!(moved.path, target);
+    assert!(!server.exists(&album).await.unwrap());
+    let arrived: BTreeSet<String> = server
+        .walk_all(&target)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|entry| {
+            entry
+                .path
+                .strip_prefix(&target)
+                .unwrap()
+                .as_str()
+                .to_owned()
+        })
+        .collect();
+    let expected: BTreeSet<String> = [
+        "1.jpg",
+        "empty",
+        "raw",
+        "raw/2.dng",
+        "raw/deep",
+        "raw/deep/3.txt",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(arrived, expected);
+    assert_eq!(
+        server
+            .read_all(&target.join_path(&p("raw/deep/3.txt")))
+            .await
+            .unwrap(),
+        "three"
+    );
+    // A move never replaces either.
+    server
+        .write_bytes(&here.join("x.txt").unwrap(), Bytes::from("x"))
+        .await
+        .unwrap();
+    let clash = server
+        .rename(&here.join("x.txt").unwrap(), &moved.path)
+        .await
+        .unwrap_err();
+    assert_eq!(clash.reason(), Some(Reason::AlreadyExists), "{clash}");
+    assert!(server.exists(&here.join("x.txt").unwrap()).await.unwrap());
+
+    assert_eq!(server.connections_made(), 1, "all of it on one connection");
+    remove_tree(&server, &here).await.unwrap();
+    remove_tree(&server, &there).await.unwrap();
+    server.disconnect().await;
 }

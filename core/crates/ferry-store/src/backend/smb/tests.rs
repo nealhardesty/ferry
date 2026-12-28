@@ -257,12 +257,17 @@ fn a_server_error_does_not_end_the_connection_but_a_lost_session_does() {
         assert!(!error::ends_the_connection(&protocol(code)), "{code:#x}");
     }
     for code in [
-        status::NETWORK_NAME_DELETED,
         status::USER_SESSION_DELETED,
         status::NETWORK_SESSION_EXPIRED,
     ] {
         assert!(error::ends_the_connection(&protocol(code)), "{code:#x}");
+        assert!(!error::ends_the_share(&protocol(code)), "{code:#x}");
     }
+    // A share the server closed is opened again by itself: the connection
+    // and the other shares on it are not disturbed (SPEC §8.11).
+    let closed = protocol(status::NETWORK_NAME_DELETED);
+    assert!(error::ends_the_share(&closed));
+    assert!(!error::ends_the_connection(&closed));
     assert!(!error::ends_the_connection(&smb2::Error::Cancelled));
 }
 

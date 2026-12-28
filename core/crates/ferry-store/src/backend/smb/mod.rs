@@ -34,7 +34,13 @@
 //!   are the file's index number and the share's volume serial number.
 //!   Whether names are case-sensitive depends on the server and is found by
 //!   [`Store::probe`]; [`SmbStore::probed`] makes the declaration match.
-//! * **One connection, brought back when it drops.** See `session`. A
+//! * **One share, or all of them.** [`SmbStore`] is one share, or a
+//!   folder of one. [`SmbServer`] is every share of a server the account
+//!   can open, as folders at its top (SPEC §8.11); its
+//!   [`share_store`](SmbServer::share_store) gives the `SmbStore` of any
+//!   of them on the same connection, which is what a sync's side is.
+//! * **One connection, brought back when it drops.** See `session`. Every
+//!   share in use is open on it, each opened when first used. A
 //!   call that meets a dead connection fails as `Unreachable`; the next
 //!   call dials again, the home address first and then the away one
 //!   (SPEC §8.8). Nothing is repeated here: that is the retry layer's
@@ -57,6 +63,9 @@
 
 mod config;
 mod error;
+mod server;
+#[cfg(test)]
+mod server_tests;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -83,6 +92,7 @@ use crate::walk::walk_by_listing;
 pub use config::{
     DEFAULT_PORT, SmbAddress, SmbConfig, SmbCredentials, SmbEncryption, is_tailnet_host,
 };
+pub use server::SmbServer;
 pub use session::{SmbSessionInfo, SmbShare, list_shares};
 
 use error::status;
@@ -102,12 +112,17 @@ const READ_CHUNK: u64 = 1024 * 1024;
 /// keeping a slow link busy.
 const READ_AHEAD: usize = 4;
 
-/// One location on an SMB share.
+/// One location on an SMB share: the share itself, or a folder inside it.
 ///
-/// Cheap to clone; clones share one connection.
+/// Cheap to clone; clones share one connection. So does every store that
+/// [`SmbServer::share_store`] hands out for the same server.
 #[derive(Clone)]
 pub struct SmbStore {
     sessions: Arc<Sessions>,
+    /// The share, as the caller spelled it.
+    share: Arc<str>,
+    /// The folder inside the share this store is rooted at.
+    root: RelPath,
     abilities: Abilities,
 }
 
@@ -116,8 +131,8 @@ impl std::fmt::Debug for SmbStore {
         let config = self.sessions.config();
         f.debug_struct("SmbStore")
             .field("addresses", &config.addresses())
-            .field("share", &config.share())
-            .field("root", config.root())
+            .field("share", &self.share)
+            .field("root", &self.root)
             .field("credentials", config.credentials())
             .finish_non_exhaustive()
     }
@@ -128,10 +143,37 @@ impl SmbStore {
     /// dials. For building a location without touching the network.
     #[must_use]
     pub fn new(config: SmbConfig) -> Self {
+        let share = Arc::from(config.share());
+        let root = config.root().clone();
+        Self::on(Arc::new(Sessions::new(config)), share, root)
+    }
+
+    /// The folder `root` of `share`, on a connection that other stores
+    /// may be using too.
+    fn on(sessions: Arc<Sessions>, share: Arc<str>, root: RelPath) -> Self {
         Self {
-            sessions: Arc::new(Sessions::new(config)),
+            sessions,
+            share,
+            root,
             abilities: Self::usual_abilities(),
         }
+    }
+
+    /// This store's share, open on the live connection.
+    async fn live(&self) -> Result<Arc<Live>> {
+        self.sessions.live(&self.share).await
+    }
+
+    /// The share this store is on.
+    #[must_use]
+    pub fn share(&self) -> &str {
+        &self.share
+    }
+
+    /// The folder inside the share this store is rooted at.
+    #[must_use]
+    pub fn root(&self) -> &RelPath {
+        &self.root
     }
 
     /// Connects and signs in, so that a wrong password, a missing share or
@@ -145,7 +187,19 @@ impl SmbStore {
     /// [required](SmbEncryption::Required) and the server has none.
     pub async fn connect(config: SmbConfig) -> Result<Self> {
         let store = Self::new(config);
-        store.sessions.live().await?;
+        // The location's root must be a folder.
+        let live = store.live().await?;
+        let top = RelPath::root();
+        let wire = store.wire(&top)?;
+        let found = store
+            .stat_on(&live, &top, &wire)
+            .await
+            .map_err(|error| error.with_path(&store.root))?;
+        if !found.is_folder() {
+            return Err(Error::conflict("the location's root is not a folder")
+                .with_reason(Reason::NotAFolder)
+                .with_path(&store.root));
+        }
         Ok(store)
     }
 
@@ -179,8 +233,8 @@ impl SmbStore {
     #[must_use]
     pub fn with_abilities(&self, abilities: Abilities) -> Self {
         Self {
-            sessions: Arc::clone(&self.sessions),
             abilities,
+            ..self.clone()
         }
     }
 
@@ -194,7 +248,10 @@ impl SmbStore {
         Ok(self.with_abilities(report.abilities))
     }
 
-    /// The settings this store was built from.
+    /// The settings of the connection this store uses. Its share and root
+    /// are [`share`](Self::share) and [`root`](Self::root): the ones in
+    /// the settings are only where a store made by [`new`](Self::new)
+    /// took them from.
     #[must_use]
     pub fn config(&self) -> &SmbConfig {
         self.sessions.config()
@@ -207,7 +264,7 @@ impl SmbStore {
     ///
     /// As [`connect`](Self::connect).
     pub async fn session(&self) -> Result<SmbSessionInfo> {
-        Ok(self.sessions.live().await?.info.clone())
+        Ok(self.live().await?.info.clone())
     }
 
     /// How many times this store has made a connection: one, plus one for
@@ -215,6 +272,13 @@ impl SmbStore {
     #[must_use]
     pub fn connections_made(&self) -> u64 {
         self.sessions.connects()
+    }
+
+    /// How many times a share has been opened on this store's connection,
+    /// by this store or any other that uses it. For Diagnostics and tests.
+    #[must_use]
+    pub fn shares_opened(&self) -> u64 {
+        self.sessions.tree_connects()
     }
 
     /// Closes the connection. The next call opens a new one.
@@ -235,7 +299,7 @@ impl SmbStore {
         read_only: Option<bool>,
     ) -> Result<Entry> {
         let wire = self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         live.closing.settle().await;
         let mut conn = live.conn();
         let info = match live.tree.stat(&mut conn, &wire).await {
@@ -276,13 +340,7 @@ impl SmbStore {
     /// carry. See `wire`.
     fn wire(&self, path: &RelPath) -> Result<String> {
         wire::check(path)?;
-        Ok(self
-            .sessions
-            .config()
-            .root()
-            .join_path(path)
-            .as_str()
-            .to_owned())
+        Ok(self.root.join_path(path).as_str().to_owned())
     }
 
     /// Whether everything in the folder at `dir` is a file already deleted
@@ -315,9 +373,13 @@ impl SmbStore {
 
     // --- failures ------------------------------------------------------
 
-    /// Notes a dead connection, so the next call dials again.
+    /// Notes a dead connection, so the next call dials again; or a share
+    /// the server has closed, so the next call opens it again and the
+    /// other shares on the connection are left alone.
     fn note(&self, live: &Live, refused: &smb2::Error) {
-        if error::ends_the_connection(refused) {
+        if error::ends_the_share(refused) {
+            live.retire();
+        } else if error::ends_the_connection(refused) {
             self.sessions.retire(live.generation);
         }
     }
@@ -525,7 +587,7 @@ impl Store for SmbStore {
 
     async fn list(&self, dir: &RelPath) -> Result<EntryStream> {
         let wire = self.wire(dir)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         let options = ListOptions::new().index_numbers(true);
         let reader = match live
             .tree
@@ -587,13 +649,13 @@ impl Store for SmbStore {
 
     async fn stat(&self, path: &RelPath) -> Result<Entry> {
         let wire = self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         self.stat_on(&live, path, &wire).await
     }
 
     async fn read(&self, path: &RelPath, range: Option<ByteRange>) -> Result<ByteStream> {
         let wire = self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         let reader = match live.tree.open_file_reader(live.conn(), &wire).await {
             Ok(reader) => reader,
             Err(refused) => return Err(self.fail_reading(&live, refused, path)),
@@ -705,7 +767,7 @@ impl Store for SmbStore {
             }
         };
         let wire = self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         live.closing.settle().await;
 
         let mut writer = match self.open_writer(&live, &wire, exclusive).await {
@@ -763,7 +825,7 @@ impl Store for SmbStore {
 
     async fn create_dir(&self, path: &RelPath) -> Result<()> {
         self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         self.make_folders(&live, path).await
     }
 
@@ -772,7 +834,7 @@ impl Store for SmbStore {
             return Err(Error::unsupported("the location's root cannot be deleted").with_path(path));
         }
         let wire = self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         live.closing.settle().await;
         let mut conn = live.conn();
         let refused = match live.tree.delete_file(&mut conn, &wire).await {
@@ -814,7 +876,7 @@ impl Store for SmbStore {
         if from != to && self.is_within(to, from) && to.depth() > from.depth() {
             return Err(Error::unsupported("a folder cannot be moved into itself").with_path(to));
         }
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         live.closing.settle().await;
         let mut conn = live.conn();
         if from == to {
@@ -856,7 +918,7 @@ impl Store for SmbStore {
         }
         let from_wire = self.wire(from)?;
         let to_wire = self.wire(to)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         live.closing.settle().await;
         let source = self.stat_on(&live, from, &from_wire).await?;
         match source.kind {
@@ -920,7 +982,7 @@ impl Store for SmbStore {
 
     async fn set_modified(&self, path: &RelPath, time: Timestamp) -> Result<Entry> {
         let wire = self.wire(path)?;
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         let mut conn = live.conn();
         let times = FileTimes::new().set_modified(SystemTime::from(time));
         if let Err(refused) = live.tree.set_times(&mut conn, &wire, times).await {
@@ -936,7 +998,7 @@ impl Store for SmbStore {
     }
 
     async fn usage(&self) -> Result<Usage> {
-        let live = self.sessions.live().await?;
+        let live = self.live().await?;
         let mut conn = live.conn();
         match live.tree.fs_info(&mut conn).await {
             Ok(info) => Ok(Usage::new(
