@@ -489,6 +489,79 @@ async fn a_move_between_shares_is_a_copy_and_then_a_delete() {
     assert!(missing.is_not_found());
 }
 
+/// The timeout layer gives a rename one allowance. A move between shares
+/// is many reads and writes, so under the layers it is cut off however
+/// well it is going; above them each step has its own allowance.
+#[tokio::test(start_paused = true)]
+async fn under_the_layers_a_long_move_between_shares_is_done_above_them() {
+    use crate::layer::{self, LayerConfig};
+    use std::time::Duration;
+
+    let config = LayerConfig::default().with_timeout(Duration::from_secs(1));
+    let album = |fake: &Fake| {
+        for n in 0..6 {
+            fake.sim("media")
+                .put(&p(&format!("album/{n}.jpg")), "picture")
+                .unwrap();
+        }
+        // Every request to either share takes a third of the allowance.
+        for name in ["media", "docs"] {
+            fake.sim(name)
+                .inject(Fault::delay(Duration::from_millis(300)));
+        }
+    };
+
+    // Under the layers alone: the move is one rename, and it is cut off.
+    let (server, fake) = two_shares();
+    album(&fake);
+    let under = layer::stack(Arc::new(server), &config);
+    let cut = under
+        .rename(&p("media/album"), &p("docs/album"))
+        .await
+        .unwrap_err();
+    assert_eq!(cut.kind(), ErrorKind::Unreachable, "{cut}");
+    assert_eq!(fake.sim("media").files().len(), 6, "the source is whole");
+
+    // Above them: the same move, as slow, arrives.
+    let (server, fake) = two_shares();
+    fake.sim("media")
+        .put(&p("film.mkv"), "a long film")
+        .unwrap();
+    album(&fake);
+    let above = SmbServer::above_layers(layer::stack(Arc::new(server), &config));
+    let moved = above
+        .rename(&p("media/album"), &p("docs/album"))
+        .await
+        .unwrap();
+    assert_eq!(moved.path, p("docs/album"));
+    assert!(moved.is_folder());
+    let copied = above
+        .copy(&p("media/film.mkv"), &p("docs/film.mkv"))
+        .await
+        .unwrap();
+    assert_eq!(copied.path, p("docs/film.mkv"));
+    assert_eq!(fake.sim("docs").files().len(), 7);
+    assert_eq!(fake.sim("media").files().len(), 1, "only the film stays");
+
+    // Inside one share, and at the top, it is the server's own answer.
+    let inside = above
+        .rename(&p("docs/film.mkv"), &p("docs/film2.mkv"))
+        .await
+        .unwrap();
+    assert_eq!(inside.path, p("docs/film2.mkv"));
+    assert_share_level(
+        &above
+            .rename(&p("media"), &p("docs/media"))
+            .await
+            .unwrap_err(),
+    );
+    let folder = above
+        .copy(&p("docs/album"), &p("media/album"))
+        .await
+        .unwrap_err();
+    assert_eq!(folder.reason(), Some(Reason::IsAFolder));
+}
+
 #[tokio::test]
 async fn a_move_that_fails_half_way_loses_nothing_and_leaves_no_litter() {
     let (server, fake) = two_shares();

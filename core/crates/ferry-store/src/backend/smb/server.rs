@@ -27,6 +27,12 @@
 //!   that copy followed by deleting the source, file by file, a source
 //!   deleted only once its copy is whole. Inside one share both are the
 //!   share's own.
+//! * **Under the layers, the work between shares is done above them.**
+//!   The timeout layer gives a rename thirty seconds, which is right for
+//!   a rename and wrong for a film read from one share and written to
+//!   another. [`SmbServer::above_layers`] wraps the layered store so that
+//!   such a move is made of reads, writes and deletes the layers see one
+//!   by one, each timed by its own progress.
 //! * **Abilities are declared for the whole.** Free space belongs to a
 //!   share, so the store as a whole does not declare [`Ability::Usage`]
 //!   ([`SmbServer::share_store`] gives a share's own store, which does).
@@ -269,6 +275,22 @@ impl SmbServer {
         SmbStore::on(sessions, Arc::from(share), root)
     }
 
+    /// Wraps this server's store, once it is under the layers of
+    /// ARCHITECTURE §6.4, so that a copy or a move between two shares is
+    /// carried out above them.
+    ///
+    /// Without this the whole of such a move is one `rename` to the
+    /// timeout layer, cut off after its allowance however well it is
+    /// going, and tried again by the retry layer over what the first try
+    /// left. With it the move is made of the layered store's own reads,
+    /// writes and deletes: a read is timed piece by piece, a write by the
+    /// pieces it takes, and each is retried by its own rule. Everything
+    /// else passes straight through.
+    #[must_use]
+    pub fn above_layers(layered: Arc<dyn Store>) -> Arc<dyn Store> {
+        Arc::new(Across { inner: layered })
+    }
+
     /// How many times a connection has been made: one, plus one for every
     /// drop recovered from. For Diagnostics and tests.
     #[must_use]
@@ -407,7 +429,6 @@ impl SmbServer {
     /// it has been copied, and a source file that changed after it was
     /// copied is left where it is.
     async fn move_across(
-        &self,
         from: (&Arc<dyn Store>, &RelPath),
         to: (&Arc<dyn Store>, &RelPath),
     ) -> Result<()> {
@@ -680,7 +701,7 @@ impl Store for SmbServer {
             };
         }
         let target = self.share(&to_share)?;
-        self.move_across((&source, &rest), (&target, &to_rest))
+        Self::move_across((&source, &rest), (&target, &to_rest))
             .await
             .map_err(|error| {
                 // The error names a path in one share or the other; which
@@ -808,5 +829,97 @@ impl Store for SmbServer {
                 .await
                 .map_err(|error| outward(&share_path(&share), error)),
         }
+    }
+}
+
+/// A layered [`SmbServer`], with the work between two shares done here,
+/// above the layers. See [`SmbServer::above_layers`].
+#[derive(Debug)]
+struct Across {
+    inner: Arc<dyn Store>,
+}
+
+/// Whether two paths are inside two different shares, below the shares
+/// themselves: the case a server cannot do in one step.
+fn between_shares(from: &RelPath, to: &RelPath) -> bool {
+    match (place(from), place(to)) {
+        (
+            Place::In { share, rest },
+            Place::In {
+                share: to_share,
+                rest: to_rest,
+            },
+        ) => !rest.is_root() && !to_rest.is_root() && share_key(&share) != share_key(&to_share),
+        _ => false,
+    }
+}
+
+#[async_trait]
+impl Store for Across {
+    fn abilities(&self) -> Abilities {
+        self.inner.abilities()
+    }
+    async fn list(&self, dir: &RelPath) -> Result<EntryStream> {
+        self.inner.list(dir).await
+    }
+    async fn walk(&self, dir: &RelPath) -> Result<EntryStream> {
+        self.inner.walk(dir).await
+    }
+    async fn stat(&self, path: &RelPath) -> Result<Entry> {
+        self.inner.stat(path).await
+    }
+    async fn read(&self, path: &RelPath, range: Option<ByteRange>) -> Result<ByteStream> {
+        self.inner.read(path, range).await
+    }
+    async fn write(&self, path: &RelPath, body: Body, options: WriteOptions) -> Result<Entry> {
+        self.inner.write(path, body, options).await
+    }
+    async fn create_dir(&self, path: &RelPath) -> Result<()> {
+        self.inner.create_dir(path).await
+    }
+    async fn delete(&self, path: &RelPath) -> Result<()> {
+        self.inner.delete(path).await
+    }
+    async fn rename(&self, from: &RelPath, to: &RelPath) -> Result<Entry> {
+        if !between_shares(from, to) {
+            return self.inner.rename(from, to).await;
+        }
+        SmbServer::move_across((&self.inner, from), (&self.inner, to)).await?;
+        self.inner.stat(to).await
+    }
+    async fn copy(&self, from: &RelPath, to: &RelPath) -> Result<Entry> {
+        if !between_shares(from, to) {
+            return self.inner.copy(from, to).await;
+        }
+        let seen = self.inner.stat(from).await?;
+        match seen.kind {
+            EntryKind::File => {
+                SmbServer::carry(&seen, (&self.inner, from), (&self.inner, to)).await
+            }
+            EntryKind::Folder => Err(Error::conflict("a folder cannot be copied in one step")
+                .with_reason(Reason::IsAFolder)
+                .with_path(from)),
+            _ => Err(Error::unsupported("links are reported, never followed")
+                .with_reason(Reason::IsALink)
+                .with_path(from)),
+        }
+    }
+    async fn set_modified(&self, path: &RelPath, time: Timestamp) -> Result<Entry> {
+        self.inner.set_modified(path, time).await
+    }
+    async fn changes(&self, cursor: Option<&ChangeCursor>) -> Result<ChangePage> {
+        self.inner.changes(cursor).await
+    }
+    async fn usage(&self) -> Result<Usage> {
+        self.inner.usage().await
+    }
+    async fn probe(&self) -> Result<ProbeReport> {
+        self.inner.probe().await
+    }
+    async fn thumbnail(&self, path: &RelPath, pixels: u32) -> Result<Option<Thumbnail>> {
+        self.inner.thumbnail(path, pixels).await
+    }
+    async fn direct_request(&self, path: &RelPath, what: Direct) -> Result<DirectRequest> {
+        self.inner.direct_request(path, what).await
     }
 }

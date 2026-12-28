@@ -337,6 +337,17 @@ impl Shared {
                         .inspect_err(|error| self.note_failure(connection_id.0, error))?,
                 };
                 let stacked = layer::stack(backend, &self.registry.layers_for(&connection));
+                // At the top of all of a server's shares a move from one
+                // share to another is many requests, not one: it is made
+                // above the layers, so each is timed and retried by itself
+                // (SPEC §8.11).
+                #[cfg(feature = "smb")]
+                let stacked =
+                    if location.root_path.is_empty() && backends::is_all_shares(&connection) {
+                        ferry_store::backend::smb::SmbServer::above_layers(stacked)
+                    } else {
+                        stacked
+                    };
                 Ok(self.watched(connection_id.0, stacked))
             }
             LocationKind::ICloud => Err(backends::not_built("iCloud Drive")),
