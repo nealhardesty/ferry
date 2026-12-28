@@ -2435,17 +2435,17 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | `ferry location add\|list\|show\|probe\|usage\|rename\|remove` | Locations: a device folder, or a folder on a connection |
 | `ferry vault create\|add\|list\|info\|detect\|unlock\|lock\|set\|remove\|notices` | Cryptomator vaults: create one in a location, add one that exists, and manage them |
 | `ferry ls`, `stat`, `cat`, `put`, `get`, `cp`, `mkdir`, `mv`, `rm` | Files in any location, a vault's inside included |
-| `ferry import` | Files and folders from this machine into a folder, as one job of the transfer queue (§9.1); `--clash skip\|replace\|keep-both` |
+| `ferry import` | Files and folders from this machine into a folder, as one transfer (§9.1); `--clash skip\|replace\|keep-both` |
 | `ferry save` | Standard input saved as a file of any size, with nothing written to this machine's disk (§9.3). With `--since`, `--size` or `--tag` it is refused (7) if the file has changed since it was read, or with `--keep-both` saved beside it |
 | `ferry errors` | The stable error codes with words for each, or the words for one (ARCHITECTURE §5.1.1) |
 | `ferry play-url` | Serves one file on 127.0.0.1 for a media player, until interrupted |
 | `ferry settings list\|get\|set\|reset` | Settings |
 | `ferry sync add\|list\|show\|set\|plan\|run\|approve\|status\|history\|conflicts\|resolve\|trash\|exclude\|include\|reset\|remove\|due` | Syncs: make one between locations (a vault's name is a location), see its plan with the reason for each item, run it, approve a run a guard stopped, and look at what it did |
-| `ferry due list\|run\|notices` | `list`: where every sync stands (§5.8) and what a wake would run. `run` does what the app does when the system wakes it (§15.4): runs what is owed, longest owed first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
+| `ferry due list\|run\|notices` | `list`: the status of every sync (§5.8) and what a background sync would run. `run` does what the app does when the system wakes it (§15.4): runs what is due, longest overdue first, until `--deadline <seconds>`, and prints what ran, what waits and why, and when to look again. `notices` prints, once, what the app would have notified about (§21.4). The device's state is stated with `--network wifi\|cellular\|wired\|other\|offline`, `--wifi <name>`, `--battery`, `--low-power` and `--tailscale <address>`; with none, the device is on power and on Wi-Fi. `--opened`, `--automation` and `--background` choose the kind of wake, and `--sync <sync>` names one sync |
 | `ferry diff` | Two text files, or with `--conflict <number>` a conflict's two versions, line by line (§6.22). Status 0 when they are the same, 24 when they differ or were not compared |
 | `ferry completions bash\|zsh\|fish` | A completion script |
 
-- **A place is `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
+- **A file or folder is written `<location>:<path>`**, the location by its name (case does not matter, and it must be unambiguous) or by its number, `#3` or `3`. A vault's inside is a location with the vault's name.
 - **A password is never an argument**, because arguments are visible to every user of the machine. It is asked for on the terminal without echo, or read from `FERRY_VAULT_PASSWORD`, or from standard input with `--password-stdin`. A connection's secret likewise, from `FERRY_CONNECTION_SECRET`.
 - **Each command unlocks a vault for itself** and the vault is locked again when the command ends: nothing stays unlocked between commands, because nothing stays running. `ferry vault unlock --keep` stores the password in the secret store so later commands do not ask; `ferry vault lock` forgets it.
 - **Creating or adding a vault prints the unaudited notice** (§10.6), and `ferry vault notices` prints all of them. With `--json` the notices are in the result.
@@ -2460,8 +2460,8 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | 1 | Internal error | 8 | Unsupported, or not built |
 | 2 | The command line was wrong | 9 | Corrupt data |
 | 3 | Sign-in or password refused | 10 | Out of space or quota |
-| 4 | The store could not be reached | 11 | Locked: a vault needs its password |
-| 5 | Not found | 130 | Cancelled |
+| 4 | The server could not be reached | 11 | Locked: a vault needs its password |
+| 5 | Not found | 130 | Canceled |
 | 6 | Permission refused | | |
 
 `ferry sync run`, `approve` and `due --run` say how the run ended, so that a script can tell "nothing to look at" from "look at this" without reading the output:
@@ -2469,8 +2469,8 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 | Status | The run | |
 |---|---|---|
 | 0 | Done | Everything planned was carried out |
-| 20 | Done with issues | It finished, and left something to look at: a conflict, a file skipped or failed. `ferry sync resolve` answers 20 too when the conflict changed while it waited and is still open |
-| 21 | Stopped by a guard | Nothing was changed. `ferry sync plan` shows why; `ferry sync approve` goes ahead. `ferry sync run --yes` approves unseen |
+| 20 | Done with problems | It finished, and left something to look at: a conflict, a file skipped or failed. `ferry sync resolve` answers 20 too when the conflict changed while it waited and is still open |
+| 21 | Needs approval | A guard stopped it. Nothing was changed. `ferry sync plan` shows why; `ferry sync approve` goes ahead. `ferry sync run --yes` approves unseen |
 | 22 | Waiting | A store out of reach, a condition not met, or a vault that is locked (in the app, also one unlocked to skip unreadable entries, §10.4). Not a failure: the next run carries on |
 | 23 | Failed | The run could not be carried out |
 
@@ -2479,10 +2479,11 @@ Commits follow the Conventional Commits form, such as `feat(engine): follow rena
 - **A side of a sync may be a folder inside a location**: `ferry sync add Photos --hub Phone:Photos/2024 --to NAS:Backups/Phone`, and likewise `--add-target` and `--remove-target` (§6.21). A hub's folder must exist; a target's is made. `ferry location list` leaves such folders out; `--all` lists them.
 - **`ferry sync show` says why a run is waiting for approval**, each guard on a line, and when the next scheduled run is. `ferry sync history <sync> --run <id> --targets` shows how that run ended for each target.
 - **A sync that touches a vault unlocks it for the run**, with the kept password or by asking, as every other command does. With no password to be had the command stops at 11 before a run is started.
-- **A run that waits says what for, in code and in words.** `ferry sync run`, `approve` and `due --run` print the detail of §16.3 (`waiting for: locked.skipping_unreadable:target`) and under it the sentence `ferry errors` has for it, where it has one; `ferry sync plan` prints the same for a target that cannot be planned now, and `ferry sync history` shows the detail as a code in its last column. With `--json` the detail is in the result as it is stored.
-- **`--skip-unreadable` belongs to the commands that read: `ferry ls`, `ferry cat` and `ferry get`.** A folder of a vault with an entry that cannot be decrypted is not listed (§10.4); with the flag the command unlocks the vault to leave such entries out, so what is left of a damaged vault can be listed and brought out. A vault's keys last for one command, so the flag is where it can have an effect: it is not a flag of `ferry vault unlock`, where it changed nothing that came after. `ferry sync` and the commands that write unlock the ordinary way, so nothing the tool starts waits for this reason. Where the tool describes a vault that is unlocked so, its state reads "unlocked, skipping unreadable entries: no sync runs through it" (`VaultStatus.skipping_unreadable`); that state matters to a core that stays running, which is the app's.
+- **A run that waits says what for, in code and in words.** `ferry sync run`, `approve` and `due --run` print the detail of §16.3 (`waiting for: locked.skipping_unreadable:target`) and under it the sentence `ferry errors` has for it, where it has one; `ferry sync plan` prints the same for a target that cannot be previewed now, and `ferry sync history` shows the detail as a code in its last column. With `--json` the detail is in the result as it is stored.
+- **`--skip-unreadable` belongs to the commands that read: `ferry ls`, `ferry cat` and `ferry get`.** A folder of a vault with an entry that cannot be decrypted is not listed (§10.4); with the flag the command unlocks the vault to leave such entries out, so what is left of a damaged vault can be listed and brought out. A vault's keys last for one command, so the flag is where it can have an effect: it is not a flag of `ferry vault unlock`, where it changed nothing that came after. `ferry sync` and the commands that write unlock the ordinary way, so nothing the tool starts waits for this reason. Where the tool describes a vault that is unlocked so, its state reads "unlocked, skipping damaged files: no sync runs through it" (`VaultStatus.skipping_unreadable`); that state matters to a core that stays running, which is the app's.
 - **A guard's approval is remembered across commands**: the run that stopped and the plan it stopped on are kept beside the database, so `ferry sync approve` in a later process approves that plan and no other.
 - **`ferry sync run` on a new sync goes ahead** when its first run only copies and matches, and stops at 21 when it would raise a conflict or merge two folders with no file in common (§6.10), naming the guard. `ferry sync add --review-first-run` makes a sync whose first run always stops to show its plan; `ferry sync set --review-first-run` and `--no-review-first-run` change it, and `ferry sync show` says which it is for a sync that has not run.
+- **Help and output use the app's words** (README, "Words Ferry uses"): the first folder and the other folders, changes, safety check, needs approval, problems, resolved, background sync. The names of commands, flags, flag values, error codes and JSON fields keep the working words, because scripts depend on them (§24.3): `--hub`, `--add-target`, `--keep hub|target|both`, `--conflicts hub|target`, `--guard`, `sync plan`, `sync exclude` and `include`, `--unattended`, `--clash`. Help says once what each means in the app's words: `--hub` is the first folder, `--keep hub` keeps the version in the first folder and `--keep target` the one in the other folder.
 
 The tool's own vault files are checked against the official Cryptomator command-line tool in both directions by `make cli-official` (V-10 covers the official apps, which are not yet checked).
 
