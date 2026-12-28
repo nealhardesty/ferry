@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.browse
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.childPath
 import com.roadwaffle.ferry.words.isCancelled
@@ -52,24 +53,39 @@ class FolderModel(
     init {
         viewModelScope.launch { events.collect(::hear) }
         load(BrowseMode.CACHE_THEN_REFRESH)
-        viewModelScope.launch { runCatching { core.noteRecent(locationId, path, isFolder = true) } }
+        viewModelScope.launch { quietly { core.noteRecent(locationId, path, isFolder = true) } }
     }
 
     private fun hear(event: Event) {
         when (event) {
-            is Event.FolderChanged -> if (isHere(event.locationId, event.path)) load(BrowseMode.CACHE_THEN_REFRESH)
-            is Event.ListingRefreshed ->
+            is Event.FolderChanged -> {
+                if (isHere(event.locationId, event.path)) load(BrowseMode.CACHE_THEN_REFRESH)
+            }
+
+            is Event.ListingRefreshed -> {
                 if (isHere(event.locationId, event.path)) {
                     if (event.changed) load(BrowseMode.CACHE_ONLY)
                     mutableState.update { it.copy(refreshing = false, problem = null) }
                 }
-            is Event.ListingRefreshFailed ->
+            }
+
+            is Event.ListingRefreshFailed -> {
                 if (isHere(event.locationId, event.path)) {
                     mutableState.update { it.copy(refreshing = false, problem = event.error.problem()) }
                 }
-            is Event.Missed -> load(BrowseMode.CACHE_THEN_REFRESH)
-            is Event.SyncRunFinished -> load(BrowseMode.CACHE_THEN_REFRESH)
-            else -> Unit
+            }
+
+            is Event.Missed -> {
+                load(BrowseMode.CACHE_THEN_REFRESH)
+            }
+
+            is Event.SyncRunFinished -> {
+                load(BrowseMode.CACHE_THEN_REFRESH)
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
 
@@ -160,7 +176,7 @@ class FolderModel(
             try {
                 val job = core.openFile(locationId, item.path).also { fetch = it }
                 val copy = job.wait()
-                runCatching { core.noteRecent(locationId, item.path, isFolder = false) }
+                quietly { core.noteRecent(locationId, item.path, isFolder = false) }
                 onReady(copy)
             } finally {
                 fetch = null

@@ -22,7 +22,17 @@ val keystore: String? = providers.environmentVariable("FERRY_KEYSTORE_FILE").orN
 
 android {
     namespace = "com.roadwaffle.ferry"
-    compileSdk { version = release(toolchain.getProperty("ANDROID_TARGET_SDK").toInt()) }
+    compileSdk {
+        // "android-37.2"
+        val (major, minor) =
+            toolchain
+                .getProperty(
+                    "ANDROID_PLATFORM",
+                ).removePrefix("android-")
+                .split(".")
+                .map(String::toInt)
+        version = release(major) { minorApiLevel = minor }
+    }
     buildToolsVersion = toolchain.getProperty("ANDROID_BUILD_TOOLS")
     ndkVersion = toolchain.getProperty("ANDROID_NDK_VERSION")
 
@@ -80,6 +90,9 @@ android {
         warningsAsErrors = true
         // Newer versions are taken on purpose, not because one came out.
         disable += listOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
+        // "%d renamed", "%d more": the words do not change with the number in
+        // English, the one language Ferry has.
+        disable += "PluralsCandidate"
     }
 }
 

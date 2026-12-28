@@ -101,37 +101,61 @@ class Syncs(
 
     private fun hear(event: Event) {
         when (event) {
-            is Event.SyncRunStarted ->
+            is Event.SyncRunStarted -> {
                 mutableState.update {
                     it.copy(
                         live = it.live + (event.syncId to LiveRun(event.runId)),
                         refused = it.refused - event.syncId,
                     )
                 }
-            is Event.SyncItemStarted ->
+            }
+
+            is Event.SyncItemStarted -> {
                 mutableState.update { state ->
-                    val (sync, run) = state.live.entries.firstOrNull { it.value.runId == event.runId } ?: return@update state
+                    val (sync, run) =
+                        state.live.entries.firstOrNull { it.value.runId == event.runId }
+                            ?: return@update state
                     state.copy(live = state.live + (sync to run.copy(file = event.path)))
                 }
-            is Event.SyncPairPlanned, is Event.SyncItemProgress, is Event.SyncItemFinished -> progress.trySend(Unit)
+            }
+
+            is Event.SyncPairPlanned, is Event.SyncItemProgress, is Event.SyncItemFinished -> {
+                progress.trySend(Unit)
+            }
+
             is Event.SyncRunFinished -> {
                 mutableState.update { it.copy(live = it.live - event.syncId) }
                 reloads.trySend(Unit)
             }
+
             is Event.SyncsChanged, is Event.Missed, is Event.VaultLocked, is Event.VaultUnlocked,
             is Event.ConnectionStateChanged, is Event.EnvironmentChanged,
-            -> reloads.trySend(Unit)
-            else -> Unit
+            -> {
+                reloads.trySend(Unit)
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
 
     suspend fun reload() {
-        runCatching {
+        quietly {
             val syncs = core.syncs()
             val standings = core.syncStandings().associateBy { it.syncId }
             mutableState.update { state ->
                 val running = syncs.filter { it.running }.map { it.sync.id }.toSet()
-                state.copy(loaded = true, syncs = syncs, standings = standings, live = state.live.filterKeys { it in running })
+                state.copy(
+                    loaded = true,
+                    syncs = syncs,
+                    standings = standings,
+                    live =
+                        state.live.filterKeys {
+                            it in
+                                running
+                        },
+                )
             }
         }
     }
@@ -176,7 +200,7 @@ class Syncs(
 
     /** Runs what asks to run when Ferry opens (SPEC §5.3). */
     fun opened() {
-        runCatching { core.runDue(appOpened = true) }
+        quietly { core.runDue(appOpened = true) }
     }
 
     /** The two sides as a person knows them; several others are counted by the caller. */

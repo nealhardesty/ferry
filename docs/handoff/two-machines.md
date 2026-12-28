@@ -59,7 +59,7 @@ It is an ordinary Intel or AMD PC, so:
 - The recommended way is Ubuntu under WSL2. The scripts are bash and GNU Make; Windows itself is not
   supported by them. Clone inside the Linux file system, not under `/mnt/c`.
 - The emulator image is `x86_64`; the Mac's is `arm64-v8a`. `make android-libs` builds the core for both.
-- Setting up, the emulator and a real phone: `docs/guides/android-on-windows.md`, being written.
+- Setting up, the emulator and a real phone: `docs/guides/android-on-windows.md`.
 
 Not in the repository, to be made on the machine: sign-in to GitHub, `local.properties` (generated),
 and the release key. **The release key is made once, by the owner, and kept offline**
@@ -67,9 +67,9 @@ and the release key. **The release key is made once, by the owner, and kept offl
 
 ## What nobody has proven, 2026-12-28
 
-- That the Android app compiles. Its first screens were written before anything was built;
-  `android.md` says what has been built since.
-- That any script runs on Linux or under WSL. They were written on a Mac.
-- That Ferry runs on an Android phone, or reaches a NAS from one.
+- That any script runs on Linux or under WSL. They were written on a Mac, and run only there.
+- That Ferry opens on an Android phone or an emulator, or reaches a NAS from one. The app compiles,
+  and its unit tests pass over the real core (`android.md`); no screen has been seen.
+- That the release build of the Android app works, or passes `make android-verify`.
 
 Correct this list as soon as one of them is settled.

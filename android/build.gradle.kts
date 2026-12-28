@@ -20,10 +20,14 @@ val toolchain =
 extra["toolchain"] = toolchain
 
 // ---- Formatting: ktlint, run as the plain program it is ---------------------
-val ktlint: Configuration by configurations.creating
+val ktlint =
+    configurations.create("ktlint") {
+        // ktlint is published as one jar and as many: the one with everything in it.
+        attributes { attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.SHADOWED)) }
+    }
 
 dependencies {
-    ktlint(libs.ktlint.cli)
+    "ktlint"(libs.ktlint.cli)
 }
 
 val kotlinFiles = listOf("**/*.kt", "**/*.kts", "!**/build/**", "!core/src/main/java/uniffi/**")

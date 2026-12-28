@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.browse
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
@@ -21,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.foundation.layout.padding
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
@@ -168,13 +168,20 @@ private fun LocationRow(
 @DrawableRes
 fun LocationRecord.icon(places: PlacesState): Int =
     when (kind) {
-        LocationKind.VAULT -> R.drawable.ic_lock
-        LocationKind.REMOTE ->
+        LocationKind.VAULT -> {
+            R.drawable.ic_lock
+        }
+
+        LocationKind.REMOTE -> {
             when (places.connections[connectionId]?.kind) {
                 ConnectionKind.SMB -> R.drawable.ic_dns
                 else -> R.drawable.ic_cloud
             }
-        else -> if (hidden) R.drawable.ic_folder else R.drawable.ic_smartphone
+        }
+
+        else -> {
+            if (hidden) R.drawable.ic_folder else R.drawable.ic_smartphone
+        }
     }
 
 /** Where it is, and what is wrong with it if anything is. A location that works says no more. */
@@ -194,7 +201,7 @@ fun locationDetail(
         }
     val state =
         when (connection?.state) {
-            ConnectionState.UNREACHABLE ->
+            ConnectionState.UNREACHABLE -> {
                 stringResource(
                     if (connection.stateCode == "store.unreachable.tailscale_off") {
                         R.string.state_tailscale
@@ -202,8 +209,15 @@ fun locationDetail(
                         R.string.state_unreachable
                     },
                 )
-            ConnectionState.NEEDS_SIGN_IN -> stringResource(R.string.state_sign_in)
-            else -> return where
+            }
+
+            ConnectionState.NEEDS_SIGN_IN -> {
+                stringResource(R.string.state_sign_in)
+            }
+
+            else -> {
+                return where
+            }
         }
     return stringResource(R.string.home_state, where, state)
 }

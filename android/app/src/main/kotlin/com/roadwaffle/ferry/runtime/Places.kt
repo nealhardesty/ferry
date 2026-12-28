@@ -111,6 +111,7 @@ class Places(
                     is Event.DefinitionsChanged, is Event.ConnectionStateChanged, is Event.Missed,
                     is Event.VaultLocked, is Event.VaultUnlocked,
                     -> reload()
+
                     else -> Unit
                 }
             }
@@ -121,7 +122,7 @@ class Places(
     /** Ferry came to the front: the permission may have been given or taken away meanwhile. */
     suspend fun returned() {
         reload()
-        if (storage.isAllowed()) runCatching { phone() }
+        if (storage.isAllowed()) quietly { phone() }
     }
 
     suspend fun reload() {

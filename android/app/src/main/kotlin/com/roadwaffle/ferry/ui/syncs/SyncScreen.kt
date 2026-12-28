@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.folder
+import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -50,7 +51,6 @@ import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.problemFor
 import com.roadwaffle.ferry.words.title
 import com.roadwaffle.ferry.words.waitingAdvice
-import com.roadwaffle.ferry.ui.browse.icon
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ErrorDetail
 import uniffi.ferry_ffi.ErrorKind
@@ -89,7 +89,15 @@ fun SyncScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(sync?.sync?.settings?.name.orEmpty()) },
+                title = {
+                    Text(
+                        sync
+                            ?.sync
+                            ?.settings
+                            ?.name
+                            .orEmpty(),
+                    )
+                },
                 navigationIcon = { BackButton(onBack) },
             )
         },
@@ -112,17 +120,43 @@ fun SyncScreen(
                     modifier = Modifier.testTag("status"),
                     detail =
                         when (status) {
-                            is SyncStatus.Waiting -> stringResource(waitingAdvice(status.detail))
-                            is SyncStatus.Overdue -> stringResource(waitingAdvice(status.waitingFor))
-                            SyncStatus.NotRunYet -> stringResource(R.string.sync_not_run_body)
-                            SyncStatus.Syncing ->
+                            is SyncStatus.Waiting -> {
+                                stringResource(waitingAdvice(status.detail))
+                            }
+
+                            is SyncStatus.Overdue -> {
+                                stringResource(waitingAdvice(status.waitingFor))
+                            }
+
+                            SyncStatus.NotRunYet -> {
+                                stringResource(R.string.sync_not_run_body)
+                            }
+
+                            SyncStatus.Syncing -> {
                                 when {
-                                    live?.fraction == null -> stringResource(R.string.sync_comparing)
-                                    else ->
-                                        stringResource(R.string.sync_progress, live.done.toLong(), live.total.toLong()) +
+                                    live?.fraction == null -> {
+                                        stringResource(R.string.sync_comparing)
+                                    }
+
+                                    else -> {
+                                        stringResource(
+                                            R.string.sync_progress,
+                                            live.done.toLong(),
+                                            live.total.toLong(),
+                                        ) +
                                             live.file?.let { "\n$it" }.orEmpty()
+                                    }
                                 }
-                            else -> sync.lastRun?.let { "${it.line(context, names)}\n${ago(context, it.endedMs ?: it.startedMs)}" }
+                            }
+
+                            else -> {
+                                sync.lastRun?.let {
+                                    "${it.line(context, names)}\n${ago(
+                                        context,
+                                        it.endedMs ?: it.startedMs,
+                                    )}"
+                                }
+                            }
                         },
                 )
                 if (live != null) RunBar(live, Modifier.padding(horizontal = 16.dp))
@@ -133,28 +167,42 @@ fun SyncScreen(
             item {
                 val wide = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                 when {
-                    live != null ->
+                    live != null -> {
                         OutlinedButton({ ferry.syncs.stop(id) }, wide) { Text(stringResource(R.string.stop)) }
-                    status == SyncStatus.NeedsApproval ->
+                    }
+
+                    status == SyncStatus.NeedsApproval -> {
                         Button({ onReview(id) }, wide) { Text(stringResource(R.string.sync_review_changes)) }
-                    status == SyncStatus.Off ->
+                    }
+
+                    status == SyncStatus.Off -> {
                         Button({
                             attempt {
                                 ferry.core.setSyncEnabled(id, true)
                                 ferry.syncs.run(id)
                             }
                         }, wide) { Text(stringResource(R.string.sync_turn_on)) }
-                    else ->
+                    }
+
+                    else -> {
                         Button({ withLocalNetwork { ferry.syncs.run(id) } }, wide.testTag("sync-now")) {
                             Text(stringResource(R.string.sync_now))
                         }
+                    }
                 }
             }
             item { SectionTitle(R.string.sync_folders) }
             items(listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }) { folder ->
                 FolderRow(places, folder, onFolder)
             }
-            item { Note(stringResource(sync.sync.settings.mode.oneLine())) }
+            item {
+                Note(
+                    stringResource(
+                        sync.sync.settings.mode
+                            .oneLine(),
+                    ),
+                )
+            }
             if (sync.openConflicts > 0u || sync.issues > 0u) {
                 item {
                     SectionTitle(R.string.sync_problems)
@@ -224,7 +272,10 @@ private fun FolderRow(
 /** The words for a run that ended with only a code. */
 private fun failure(code: String): Problem {
     val kind =
-        ErrorKind.entries.firstOrNull { code.startsWith(it.name.lowercase()) || code.startsWith("store.${it.name.lowercase()}") }
+        ErrorKind.entries.firstOrNull {
+            code.startsWith(it.name.lowercase()) ||
+                code.startsWith("store.${it.name.lowercase()}")
+        }
     return problemFor(ErrorDetail(code, false, null, null), kind ?: ErrorKind.INTERNAL)
 }
 

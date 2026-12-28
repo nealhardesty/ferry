@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -53,14 +52,14 @@ fun NewSyncScreen(
     onAdd: () -> Unit,
     onStarted: (Long) -> Unit,
 ) {
-    val context = LocalContext.current
+    val both = stringResource(R.string.new_name_and)
     val model =
         viewModel {
             NewSyncModel(
                 ferry.core,
                 ferry.places,
                 startLocation?.let { SyncFolder.Existing(it, startPath) },
-            ) { one, two -> context.getString(R.string.new_name_and, one, two) }
+            ) { one, two -> both.format(one, two) }
         }
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
@@ -196,7 +195,10 @@ private fun LocationChoice(
         onClick = { if (onlyInside) onInside() else onChoose(whole) },
         trailing =
             if (onlyInside) {
-                { com.roadwaffle.ferry.ui.common.Symbol(R.drawable.ic_chevron_right) }
+                {
+                    com.roadwaffle.ferry.ui.common
+                        .Symbol(R.drawable.ic_chevron_right)
+                }
             } else {
                 { SymbolButton(R.drawable.ic_chevron_right, R.string.picker_title, onClick = onInside) }
             },
@@ -213,14 +215,17 @@ private fun ChosenRow(
 ) {
     val title =
         when (chosen) {
-            is SyncFolder.New ->
+            is SyncFolder.New -> {
                 stringResource(if (chosen.hidden) R.string.new_hidden else R.string.new_on_phone)
-            is SyncFolder.Existing ->
+            }
+
+            is SyncFolder.Existing -> {
                 if (chosen.path.isEmpty()) {
                     places.name(chosen.locationId)
                 } else {
                     "${places.name(chosen.locationId)} › ${chosen.path}"
                 }
+            }
         }
     Row(
         title = title,

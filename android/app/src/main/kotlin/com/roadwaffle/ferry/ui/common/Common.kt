@@ -50,8 +50,8 @@ import com.roadwaffle.ferry.words.Problem
 @Composable
 fun Symbol(
     @DrawableRes icon: Int,
-    description: String? = null,
     modifier: Modifier = Modifier,
+    description: String? = null,
     tint: Color = LocalContentColor.current,
 ) = Icon(painterResource(icon), description, modifier, tint)
 
@@ -61,7 +61,7 @@ fun SymbolButton(
     @StringRes description: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
-) = IconButton(onClick, modifier) { Symbol(icon, stringResource(description)) }
+) = IconButton(onClick, modifier) { Symbol(icon, description = stringResource(description)) }
 
 @Composable
 fun BackButton(onBack: () -> Unit) = SymbolButton(R.drawable.ic_arrow_back, R.string.back, onClick = onBack)
@@ -107,7 +107,6 @@ fun Row(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) = ListItem(
-    headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) },
     modifier =
         if (onClick == null) {
             modifier
@@ -118,7 +117,7 @@ fun Row(
     leadingContent = { Symbol(icon, tint = tint) },
     trailingContent = trailing,
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-)
+) { Text(title, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) }
 
 /** What an empty list says, with the one button that fills it. */
 @Composable
@@ -166,7 +165,6 @@ fun ProblemRow(
     problem: Problem,
     modifier: Modifier = Modifier,
 ) = ListItem(
-    headlineContent = { Text(stringResource(problem.headline)) },
     modifier = modifier.testTag("problem"),
     supportingContent = {
         Column {
@@ -176,7 +174,7 @@ fun ProblemRow(
     },
     leadingContent = { Symbol(R.drawable.ic_error, tint = MaterialTheme.colorScheme.error) },
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-)
+) { Text(stringResource(problem.headline)) }
 
 /** A failure with nowhere of its own on the screen (SPEC §22.4). */
 @Composable

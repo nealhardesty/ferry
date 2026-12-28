@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -24,8 +26,11 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -33,8 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,6 +68,13 @@ fun AddLocationScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hasPhone = places.listed.any { it.kind == LocationKind.DEVICE && !ferry.places.isHiddenFromOthers(it) }
+    val usePhone: () -> Unit = {
+        if (places.storageAllowed) {
+            scope.launch { runCatching { ferry.places.phone() }.onSuccess { onBack() } }
+        } else {
+            context.openFilesAccess()
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(title = { Text(stringResource(R.string.add_title)) }, navigationIcon = { BackButton(onBack) })
@@ -83,16 +93,7 @@ fun AddLocationScreen(
                             else -> R.string.add_phone_body
                         },
                     ),
-                onClick =
-                    when {
-                        !places.storageAllowed -> context::openFilesAccess
-                        hasPhone -> null
-                        else -> {
-                            {
-                                scope.launch { runCatching { ferry.places.phone() }.onSuccess { onBack() } }
-                            }
-                        }
-                    },
+                onClick = if (places.storageAllowed && hasPhone) null else usePhone,
             )
             SectionTitle(R.string.add_servers)
             KindRow(R.string.kind_smb, R.string.kind_smb_body, R.drawable.ic_dns) { onKind(ConnectionKind.SMB) }
@@ -159,19 +160,29 @@ fun ConnectionFormScreen(
                 else -> S3Fields(form, model::change)
             }
             SectionTitle(R.string.form_in_ferry)
-            Field(R.string.form_name, form.name, placeholder = form.suggestedName()) { model.change { f -> f.copy(name = it) } }
+            Field(R.string.form_name, form.name, placeholder = form.suggestedName()) {
+                model.change { f ->
+                    f.copy(name = it)
+                }
+            }
             Field(R.string.form_folder, form.folder) { model.change { f -> f.copy(folder = it) } }
             Note(stringResource(R.string.form_folder_body))
 
             state.problem?.let { ProblemRow(it) }
-            if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN && needsAsking(context)) {
+            if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                needsAsking(context)
+            ) {
                 Note(stringResource(R.string.local_denied), color = MaterialTheme.colorScheme.error)
             }
             if (state.report?.ok == true && state.isCurrent) {
                 Row(
                     title = stringResource(R.string.form_connected),
                     icon = R.drawable.ic_check,
-                    detail = state.report?.shares?.joinToString(", ") { it.name }?.ifEmpty { null },
+                    detail =
+                        state.report
+                            ?.shares
+                            ?.joinToString(", ") { it.name }
+                            ?.ifEmpty { null },
                     tint = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -219,7 +230,7 @@ private fun SmbFields(
     ) { change { f -> f.copy(signIn = it) } }
     if (form.signIn == SmbSignIn.ACCOUNT) {
         Field(R.string.form_user, form.user) { change { f -> f.copy(user = it) } }
-        Field(R.string.form_password, form.password, KeyboardType.Password) { change { f -> f.copy(password = it) } }
+        PasswordField(R.string.form_password, form.password) { change { f -> f.copy(password = it) } }
         Field(R.string.form_domain, form.domain) { change { f -> f.copy(domain = it) } }
     }
     SectionTitle(R.string.form_shares)
@@ -240,7 +251,7 @@ private fun WebDavFields(
     Note(stringResource(R.string.form_dav_body))
     SectionTitle(R.string.form_sign_in)
     Field(R.string.form_user, form.user) { change { f -> f.copy(user = it) } }
-    Field(R.string.form_password, form.password, KeyboardType.Password) { change { f -> f.copy(password = it) } }
+    PasswordField(R.string.form_password, form.password) { change { f -> f.copy(password = it) } }
     if (form.isInTheOpen()) Note(stringResource(R.string.form_http), color = MaterialTheme.colorScheme.error)
 }
 
@@ -255,7 +266,7 @@ private fun S3Fields(
     Field(R.string.form_region, form.region) { change { f -> f.copy(region = it) } }
     SectionTitle(R.string.form_sign_in)
     Field(R.string.form_access_key, form.user) { change { f -> f.copy(user = it) } }
-    Field(R.string.form_secret_key, form.password, KeyboardType.Password) { change { f -> f.copy(password = it) } }
+    PasswordField(R.string.form_secret_key, form.password) { change { f -> f.copy(password = it) } }
 }
 
 /** Addresses and names are typed as they are: nothing corrects or capitalises them. */
@@ -272,8 +283,6 @@ private fun Field(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     label = { Text(stringResource(label)) },
     placeholder = if (placeholder.isEmpty()) null else ({ Text(placeholder) }),
-    visualTransformation =
-        if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
     keyboardOptions =
         KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
@@ -283,6 +292,22 @@ private fun Field(
         ),
     singleLine = true,
 )
+
+@Composable
+private fun PasswordField(
+    @StringRes label: Int,
+    value: String,
+    onChange: (String) -> Unit,
+) {
+    val typed = rememberTextFieldState(value)
+    val change by rememberUpdatedState(onChange)
+    LaunchedEffect(typed) { snapshotFlow { typed.text.toString() }.collect { change(it) } }
+    OutlinedSecureTextField(
+        state = typed,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        label = { Text(stringResource(label)) },
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

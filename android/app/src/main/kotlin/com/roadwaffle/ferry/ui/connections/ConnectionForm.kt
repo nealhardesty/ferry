@@ -35,7 +35,7 @@ data class ConnectionForm(
     @StringRes
     fun missing(): Int? =
         when (kind) {
-            ConnectionKind.SMB ->
+            ConnectionKind.SMB -> {
                 when {
                     host.isBlank() -> R.string.form_missing_address
                     portNumber() == null -> R.string.form_bad_port
@@ -43,14 +43,23 @@ data class ConnectionForm(
                     !allShares && share.isBlank() -> R.string.form_missing_share
                     else -> null
                 }
-            ConnectionKind.WEB_DAV -> if (webAddress(url) == null) R.string.form_missing_address else null
-            ConnectionKind.S3 ->
+            }
+
+            ConnectionKind.WEB_DAV -> {
+                if (webAddress(url) == null) R.string.form_missing_address else null
+            }
+
+            ConnectionKind.S3 -> {
                 when {
                     bucket.isBlank() -> R.string.form_missing_bucket
                     user.isBlank() || password.isEmpty() -> R.string.form_missing_key
                     else -> null
                 }
-            ConnectionKind.GOOGLE_DRIVE -> R.string.kind_drive_body
+            }
+
+            ConnectionKind.GOOGLE_DRIVE -> {
+                R.string.kind_drive_body
+            }
         }
 
     /** Whether a password would travel where others on the network can read it. */
@@ -77,7 +86,7 @@ data class ConnectionForm(
 
     private fun settings(): ConnectionSettings =
         when (kind) {
-            ConnectionKind.SMB ->
+            ConnectionKind.SMB -> {
                 ConnectionSettings.Smb(
                     SmbSettings(
                         host = host.trim(),
@@ -89,9 +98,13 @@ data class ConnectionForm(
                         signIn = signIn,
                     ),
                 )
-            ConnectionKind.WEB_DAV ->
+            }
+
+            ConnectionKind.WEB_DAV -> {
                 ConnectionSettings.WebDav(WebDavSettings(url.trim(), user.optional(), pinnedCertificate = null))
-            else ->
+            }
+
+            else -> {
                 ConnectionSettings.S3(
                     S3Settings(
                         endpoint = endpoint.optional(),
@@ -103,6 +116,7 @@ data class ConnectionForm(
                         virtualHostStyle = endpoint.isBlank(),
                     ),
                 )
+            }
         }
 
     private fun portNumber(): UShort? = port.trim().toUShortOrNull()?.takeIf { it > 0u }

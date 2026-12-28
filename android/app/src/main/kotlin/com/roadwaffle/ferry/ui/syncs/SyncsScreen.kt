@@ -79,7 +79,11 @@ fun SyncsScreen(
                 val status = state.status(sync)
                 val live = state.live[id]
                 val title = stringResource(status.title())
-                val finished = sync.lastRun?.endedMs?.takeIf { status == SyncStatus.UpToDate }?.let { ago(context, it) }
+                val finished =
+                    sync.lastRun
+                        ?.endedMs
+                        ?.takeIf { status == SyncStatus.UpToDate }
+                        ?.let { ago(context, it) }
                 Column {
                     ListRow(
                         title = sync.sync.settings.name,
@@ -163,8 +167,12 @@ fun SyncStrip(
     val waiting = state.syncs.firstOrNull { state.status(it) == SyncStatus.NeedsApproval }
     val (id, words) =
         when {
-            running != null && state.live.size > 1 -> running.key to stringResource(R.string.strip_many, state.live.size)
-            running != null ->
+            running != null && state.live.size > 1 -> {
+                running.key to
+                    stringResource(R.string.strip_many, state.live.size)
+            }
+
+            running != null -> {
                 running.key to
                     stringResource(
                         R.string.strip_syncing,
@@ -175,8 +183,15 @@ fun SyncStrip(
                             ?.name
                             .orEmpty(),
                     )
-            waiting != null -> waiting.sync.id to stringResource(R.string.strip_needs, waiting.sync.settings.name)
-            else -> return
+            }
+
+            waiting != null -> {
+                waiting.sync.id to stringResource(R.string.strip_needs, waiting.sync.settings.name)
+            }
+
+            else -> {
+                return
+            }
         }
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,

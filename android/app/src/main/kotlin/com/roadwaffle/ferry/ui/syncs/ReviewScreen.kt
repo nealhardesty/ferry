@@ -93,6 +93,7 @@ fun ReviewScreen(
     val model = viewModel { ReviewModel(ferry.core, syncId) }
     val state by model.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
+    val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val removed = stringResource(R.string.place_removed)
     val names = syncs.sync(syncId)?.let { ferry.syncs.names(it, removed) } ?: SideNames(removed, removed)
@@ -120,7 +121,11 @@ fun ReviewScreen(
             if (pending != null) {
                 item { Note(stringResource(R.string.review_stopped)) }
                 items(pending.guards) { asked ->
-                    val other = asked.locationId?.let { ferry.places.state.value.name(it, removed) } ?: names.other
+                    val other =
+                        asked.locationId?.let {
+                            places
+                                .name(it, removed)
+                        } ?: names.other
                     ListRow(
                         title = asked.guard.sentence(context, names.copy(other = other)),
                         icon = R.drawable.ic_warning,
@@ -130,14 +135,20 @@ fun ReviewScreen(
             item { SectionTitle(R.string.review_changes) }
             state.problem?.let { item { ProblemRow(it) } }
             val pairs = state.pairs
-            if (pairs == null && state.problem == null) item { Waiting(Modifier.padding(24.dp), R.string.review_working) }
+            if (pairs == null &&
+                state.problem == null
+            ) {
+                item { Waiting(Modifier.padding(24.dp), R.string.review_working) }
+            }
             pairs?.forEach { (pair, changes) ->
                 pair.waiting?.let { why ->
                     item { Note(stringResource(R.string.review_waiting, stringResource(waitingWords(why)))) }
                 }
                 if (changes.isEmpty() && pair.waiting == null) item { Note(stringResource(R.string.review_none)) }
                 items(changes, key = { "${pair.pairId}/${it.path}/${it.action}/${it.side}" }) { change ->
-                    val other = ferry.places.state.value.name(pair.locationId, removed)
+                    val other =
+                        places
+                            .name(pair.locationId, removed)
                     ListRow(
                         title = change.path,
                         icon = R.drawable.ic_draft,

@@ -161,6 +161,7 @@ fun SyncTrigger.isUnattended(): Boolean =
         is SyncTrigger.Every, is SyncTrigger.Daily, is SyncTrigger.Cron, is SyncTrigger.OnChange,
         SyncTrigger.Automation,
         -> true
+
         SyncTrigger.Manual, SyncTrigger.OnOpen -> false
     }
 
@@ -174,13 +175,23 @@ fun SyncGuard.sentence(
 
     fun files(count: ULong?) = (count ?: 0u).toInt().let { plurals.getQuantityString(R.plurals.files, it, it) }
     return when (code) {
-        "first_run" -> context.getString(R.string.guard_first_run)
-        "first_run_conflicts" ->
+        "first_run" -> {
+            context.getString(R.string.guard_first_run)
+        }
+
+        "first_run_conflicts" -> {
             context.getString(R.string.guard_conflicts, files(conflicts), names.first, names.other)
-        "unrelated_folders" ->
+        }
+
+        "unrelated_folders" -> {
             context.getString(R.string.guard_unrelated, names.first, names.other, files(toTarget), files(toHub))
-        "needs_preview" -> context.getString(R.string.guard_changed)
-        "too_many_deletes" ->
+        }
+
+        "needs_preview" -> {
+            context.getString(R.string.guard_changed)
+        }
+
+        "too_many_deletes" -> {
             context.getString(
                 R.string.guard_deletes,
                 (removes ?: 0u).toLong(),
@@ -188,11 +199,28 @@ fun SyncGuard.sentence(
                 where,
                 (percent ?: 0u).toInt(),
             )
-        "empty_side" -> context.getString(R.string.guard_empty, where)
-        "identity" -> context.getString(R.string.guard_identity, where)
-        "no_space" ->
-            context.getString(R.string.guard_space, where, bytes(context, needed ?: 0u), bytes(context, available ?: 0u))
-        else -> message
+        }
+
+        "empty_side" -> {
+            context.getString(R.string.guard_empty, where)
+        }
+
+        "identity" -> {
+            context.getString(R.string.guard_identity, where)
+        }
+
+        "no_space" -> {
+            context.getString(
+                R.string.guard_space,
+                where,
+                bytes(context, needed ?: 0u),
+                bytes(context, available ?: 0u),
+            )
+        }
+
+        else -> {
+            message
+        }
     }
 }
 

@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.connections
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.problem
@@ -71,7 +72,7 @@ class ConnectionFormModel(
                 ).id
         } catch (error: Exception) {
             // A connection with no location would be nowhere to be seen.
-            runCatching { core.removeConnection(connection.id) }
+            quietly { core.removeConnection(connection.id) }
             throw error
         }
     }

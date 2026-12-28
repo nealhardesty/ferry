@@ -52,7 +52,16 @@ class NewSyncModel(
     val state: StateFlow<NewSyncState> = mutableState.asStateFlow()
 
     fun setFirst(folder: SyncFolder?) =
-        mutableState.update { it.copy(first = folder, other = it.other.takeIf { other -> other != folder }, problem = null) }
+        mutableState.update {
+            it.copy(
+                first = folder,
+                other =
+                    it.other.takeIf { other ->
+                        other != folder
+                    },
+                problem = null,
+            )
+        }
 
     fun setOther(folder: SyncFolder?) = mutableState.update { it.copy(other = folder, problem = null) }
 
@@ -86,13 +95,17 @@ class NewSyncModel(
         name: String,
     ): Long =
         when (folder) {
-            is SyncFolder.Existing ->
+            is SyncFolder.Existing -> {
                 if (folder.path.isEmpty()) {
                     folder.locationId
                 } else {
                     core.addSyncFolder(folder.locationId, folder.path, createFolder = false).id
                 }
-            is SyncFolder.New -> (if (folder.hidden) places.newHiddenFolder(name) else places.newVisibleFolder(name)).id
+            }
+
+            is SyncFolder.New -> {
+                (if (folder.hidden) places.newHiddenFolder(name) else places.newVisibleFolder(name)).id
+            }
         }
 
     companion object {

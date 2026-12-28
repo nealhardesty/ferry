@@ -102,17 +102,26 @@ fun FerryRoot(runtime: FerryRuntime) =
         val state by runtime.state.collectAsStateWithLifecycle()
         Surface(Modifier.fillMaxSize()) {
             when (val now = state) {
-                CoreState.Starting -> Waiting(words = R.string.starting)
-                is CoreState.Failed ->
+                CoreState.Starting -> {
+                    Waiting(words = R.string.starting)
+                }
+
+                is CoreState.Failed -> {
                     EmptyState(
                         icon = R.drawable.ic_error,
                         title = stringResource(R.string.start_failed),
-                        detail = "${stringResource(now.problem.advice)}\n${stringResource(R.string.details, now.problem.code)}",
+                        detail = "${stringResource(
+                            now.problem.advice,
+                        )}\n${stringResource(R.string.details, now.problem.code)}",
                         modifier = Modifier.safeDrawingPadding(),
                         action = stringResource(R.string.try_again),
                         onAction = runtime::start,
                     )
-                is CoreState.Ready -> Main(now.ferry)
+                }
+
+                is CoreState.Ready -> {
+                    Main(now.ferry)
+                }
             }
         }
     }
@@ -123,7 +132,11 @@ private fun Main(ferry: Ferry) {
     val nav = rememberNavController()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
-    val current = Tab.entries.firstOrNull { tab -> entry?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } == true }
+    val current =
+        Tab.entries.firstOrNull { tab ->
+            entry?.destination?.hierarchy?.any { it.hasRoute(tab.route::class) } ==
+                true
+        }
     val open: (Tab) -> Unit = { tab ->
         nav.navigate(tab.route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -174,7 +187,9 @@ private fun Main(ferry: Ferry) {
                         }
                     }
                 },
-                contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
+                contentWindowInsets =
+                    androidx.compose.foundation.layout
+                        .WindowInsets(0),
             ) { padding ->
                 Screens(ferry, nav, Modifier.padding(padding).consumeWindowInsets(padding))
             }

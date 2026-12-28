@@ -294,14 +294,33 @@ fun BrowseItem.icon(): Int =
         R.drawable.ic_folder
     } else {
         when (extension.lowercase()) {
-            "jpg", "jpeg", "png", "gif", "heic", "webp", "avif", "bmp", "tiff", "svg" -> R.drawable.ic_image
-            "mp4", "mov", "mkv", "avi", "webm", "m4v" -> R.drawable.ic_movie
-            "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac" -> R.drawable.ic_music_note
-            "zip", "tar", "gz", "7z", "rar", "xz", "zst" -> R.drawable.ic_folder_zip
-            "rs", "kt", "swift", "py", "js", "ts", "c", "h", "java", "sh", "json", "toml", "yaml", "yml" ->
+            "jpg", "jpeg", "png", "gif", "heic", "webp", "avif", "bmp", "tiff", "svg" -> {
+                R.drawable.ic_image
+            }
+
+            "mp4", "mov", "mkv", "avi", "webm", "m4v" -> {
+                R.drawable.ic_movie
+            }
+
+            "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac" -> {
+                R.drawable.ic_music_note
+            }
+
+            "zip", "tar", "gz", "7z", "rar", "xz", "zst" -> {
+                R.drawable.ic_folder_zip
+            }
+
+            "rs", "kt", "swift", "py", "js", "ts", "c", "h", "java", "sh", "json", "toml", "yaml", "yml" -> {
                 R.drawable.ic_code
-            "txt", "md", "pdf", "doc", "docx", "odt", "rtf" -> R.drawable.ic_description
-            else -> R.drawable.ic_draft
+            }
+
+            "txt", "md", "pdf", "doc", "docx", "odt", "rtf" -> {
+                R.drawable.ic_description
+            }
+
+            else -> {
+                R.drawable.ic_draft
+            }
         }
     }
 

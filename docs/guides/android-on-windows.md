@@ -5,7 +5,7 @@ ordinary Linux build; nothing here supports `cmd`, PowerShell or Git Bash as the
 and the iPhone app stay on the Mac. The rules for two machines are in `AGENTS.md`.
 
 > **What has been tried.** Lines marked ⚠ come from the official documentation linked beside them, or
-> from how the tools are known to work, and **nobody has run them for Ferry yet**. Remove the mark when
+> from how the tools are known to work, and **nobody has run them for Ferry yet**. Take the ⚠ away when
 > you have. What has been run, and where, is in `docs/handoff/android.md`.
 
 ## 1. Before you start

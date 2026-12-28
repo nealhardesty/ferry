@@ -8,7 +8,17 @@ val toolchain = rootProject.extra["toolchain"] as Properties
 
 android {
     namespace = "com.roadwaffle.ferry.core"
-    compileSdk { version = release(toolchain.getProperty("ANDROID_TARGET_SDK").toInt()) }
+    compileSdk {
+        // "android-37.2"
+        val (major, minor) =
+            toolchain
+                .getProperty(
+                    "ANDROID_PLATFORM",
+                ).removePrefix("android-")
+                .split(".")
+                .map(String::toInt)
+        version = release(major) { minorApiLevel = minor }
+    }
     buildToolsVersion = toolchain.getProperty("ANDROID_BUILD_TOOLS")
     defaultConfig {
         minSdk = toolchain.getProperty("ANDROID_MIN_SDK").toInt()

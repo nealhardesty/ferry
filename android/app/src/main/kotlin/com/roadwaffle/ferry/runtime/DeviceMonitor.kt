@@ -12,6 +12,7 @@ import android.os.BatteryManager
 import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
+import androidx.core.content.ContextCompat
 import uniffi.ferry_ffi.DeviceEnvironment
 import uniffi.ferry_ffi.NetworkKind
 
@@ -48,7 +49,8 @@ class DeviceMonitor(
                 addAction(Intent.ACTION_POWER_DISCONNECTED)
                 addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
             }
-        context.registerReceiver(
+        ContextCompat.registerReceiver(
+            context,
             object : BroadcastReceiver() {
                 override fun onReceive(
                     context: Context,
@@ -56,7 +58,7 @@ class DeviceMonitor(
                 ) = reportNow()
             },
             filter,
-            Context.RECEIVER_NOT_EXPORTED,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         reportNow()
     }

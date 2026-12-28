@@ -72,7 +72,12 @@ fun RecentsScreen(
                     title = lastName(recent.path).ifEmpty { place },
                     icon = if (recent.isFolder) R.drawable.ic_folder else R.drawable.ic_draft,
                     detail = stringResource(R.string.home_state, place, ago(context, recent.openedMs)),
-                    onClick = { onOpen(recent.locationId, if (recent.isFolder) recent.path else parentPath(recent.path)) },
+                    onClick = {
+                        onOpen(
+                            recent.locationId,
+                            if (recent.isFolder) recent.path else parentPath(recent.path),
+                        )
+                    },
                 )
             }
         }
