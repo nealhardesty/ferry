@@ -220,7 +220,7 @@ Open questions to settle: V-14, V-15, V-16.
 | Git: clone, branch, edit, push · one-button up and down · GitHub pull requests | 5 |
 | WebDAV server · web shares · zip download and upload drop area | 6 |
 | Widgets | 6 |
-| SMB server · Mac and Windows apps · Files app location · Photos | Later (§4, §5) |
+| SMB server · Mac, Windows and Linux apps · Files app location · Photos | Later (§4, §5) |
 
 ---
 
@@ -269,6 +269,9 @@ The design was checked against documentation. These points can only be settled b
 | **V-35** | Does `tailscale://` open the Tailscale app with no query declaration? | The "Tailscale is off" button (SPEC §8.8) | 3 | |
 | **V-36** | Do the Google setup wizard's steps and console addresses match what Google shows a real account, in both paths (only my own Drive; more than one account), and does sign-in with the resulting client work? | The Set Up Google Drive wizard (SPEC §8) | 3 | |
 | **V-37** | Does `shareddocuments://` open the Files app at Ferry's folder on a device as it does in the simulator, and does On My iPhone › Ferry show there and in other apps' pickers? | Show in Files; where synced files are (SPEC §19.6) | 3 | |
+| **V-38** | Is a hidden SMB share (`C$`) that the account can open listed at the top of all shares, marked hidden, on a real server? Proven against simulated shares only | All of a server's shares (SPEC §8.11) | 3 | |
+| **V-39** | When a share is removed from a server while in use, is it reopened by itself while the other shares carry on over the one connection? Only the status mapping is tested | All of a server's shares (SPEC §8.11) | 3 | |
+| **V-40** | Does a server that will not list its shares answer `store.permission.shares_not_listed`, with a named share still working? Proven against simulated shares only | One share on a server that hides its list (SPEC §8.11) | 3 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -282,8 +285,7 @@ Asked for by the owner, after 1.0.
 |---|---|---|
 | Photos, basic support | Medium on iOS; nothing on Android | The Swift backend pattern used for iCloud Drive (ARCHITECTURE §7.2) |
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
-| Mac app | Large | The core as it stands; a new SwiftUI shell. iCloud Drive carries over |
-| Windows app | Large | A new shell over the core |
+| Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 
 ### 4.1 Photos: outline
@@ -316,6 +318,20 @@ Asked for on 2026-12-28. Today a vault's password saved by hand in 1Password or 
 4. Unlocking with Face ID stays the everyday way; the manager is the backup and the way onto a second device.
 
 Steps 2 and 3 can be built without the domain and help a little alone; the suggestions become automatic only with it. Waits for the owner to have a domain.
+
+### 4.4 Mac, Windows and Linux apps: outline
+
+Asked for on 2026-12-28, as far backlog: an app for each desktop, fitting its platform, with the same features as the phone apps.
+
+| Platform | Shell | Notes |
+|---|---|---|
+| Mac | SwiftUI, sharing most of the iPhone and iPad app | iCloud Drive carries over. A menu-bar item for status; syncs run while the app is closed |
+| Windows | A native shell over the core | A tray icon; a service or a start-up task for unattended syncs |
+| Linux | A native shell over the core | The command-line tool's long-running mode (§5) does the unattended part |
+
+A desktop has no limit on background time and can watch folders for changes, so syncs can be instant and unattended there in a way they cannot be on a phone.
+
+**To talk about when it is scheduled: features only a desktop can have.** The first named is **mounting a vault as a drive**, done by Ferry itself (FUSE on Mac and Linux, its counterpart on Windows) over the vault code the core already has, so that a vault opens in any program without waiting on Cryptomator's own app. The rule of SPEC §10.2 holds there too: from the published format, never from Cryptomator's libraries. Other candidates: mounting any location as a drive, and a Finder or Explorer extension showing sync state.
 
 ---
 
