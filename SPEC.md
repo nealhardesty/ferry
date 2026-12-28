@@ -1584,7 +1584,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | In the sidebar | Tapping it |
 |---|---|
 | **Locations**, first, with Add Location and New Vault | The folder, in one or two panes |
-| Favorites, under the locations | The folder or the file |
+| Favorites, under the locations. The heading is there with none too, over a line that says how to add one | The folder or the file |
 | **Recents** | The Recents screen, at full width |
 | **Syncs**, with one line about all of them ("2 need a look") and a count when any needs a look | The Syncs screen, at the full width beside the sidebar |
 | Each sync beneath it, with its status mark and one button: run, stop, or review a run that stopped to ask. The list folds away | The sync's own screen. The button acts without leaving where you are |

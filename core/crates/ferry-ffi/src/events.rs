@@ -39,6 +39,8 @@ pub enum Definition {
     Locations,
     /// Vaults.
     Vaults,
+    /// Favorites, and the order they are in.
+    Favourites,
 }
 
 /// How many undelivered events are kept for a slow listener.
@@ -76,8 +78,8 @@ pub enum Event {
         /// How many checks the run has.
         total: u32,
     },
-    /// An account, connection, location or vault was added, changed or
-    /// removed: read that list again.
+    /// An account, connection, location, vault or favourite was added,
+    /// changed or removed: read that list again.
     DefinitionsChanged {
         /// Which list.
         what: Definition,

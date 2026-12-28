@@ -67,6 +67,24 @@ struct BrowseLiveTests {
             detail: ErrorDetail(code: "test.timeout", retryable: false, path: nil, message: "job \(id) did not end"))
     }
 
+    /// The iPad's sidebar never leaves the screen, so nothing but the
+    /// core's word brings a new favorite into it.
+    @Test("A favorite added or removed elsewhere shows in a sidebar that is already on screen")
+    func favouritesReachTheSidebar() async throws {
+        let place = try await place()
+        let sidebar = BrowseHomeModel(core: place.core)
+        await sidebar.appear()
+        let id = place.location.id
+        func listed() -> Bool { sidebar.favourites.contains { $0.locationId == id && $0.path == "Notes" } }
+        #expect(!listed())
+
+        _ = try await place.core.addFavourite(locationId: id, path: "Notes")
+        await BrowseFixture.eventually("the new favorite is listed") { listed() }
+        _ = try await place.core.removeFavourite(locationId: id, path: "Notes")
+        await BrowseFixture.eventually("the removed favorite is gone") { !listed() }
+        await place.remove()
+    }
+
     @Test("A folder lists, sorts, hides, makes, renames and searches through the real core")
     func folder() async throws {
         let place = try await place()

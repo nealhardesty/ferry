@@ -3,9 +3,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::Path;
+use std::sync::Arc;
 
 use super::*;
 use crate::core::testing::{device_draft, started};
+use crate::events::testing::Recorder;
+use crate::events::{Definition, Event};
 use crate::ops::{BrowseMode, BrowseRequest};
 use crate::sync_runs::{RunOutcome, RunTrigger};
 use crate::syncs::{SyncMode, new_sync_draft};
@@ -282,6 +285,38 @@ fn a_row_says_whether_it_is_a_favourite() {
         Ok::<(), FerryError>(())
     })
     .unwrap();
+}
+
+#[test]
+fn a_change_of_favourites_is_announced() {
+    let (core, dir) = started();
+    let a = dir.path().join("a");
+    write(&a, "docs/one.txt", b"one");
+    let recorder = Arc::new(Recorder::default());
+    let _subscription = core.subscribe(recorder.clone()).unwrap();
+    runtime::block_on(async {
+        let location = folder(&core, "A", &a).await;
+        let one = core.add_favourite(location, "docs".into()).await?;
+        let two = core.add_favourite(location, "docs/one.txt".into()).await?;
+        core.reorder_favourites(vec![two.id, one.id]).await?;
+        assert!(core.remove_favourite(location, "docs".into()).await?);
+        // Not a favourite any more: nothing changes, and nothing is said.
+        assert!(!core.remove_favourite(location, "docs".into()).await?);
+        core.stop().await;
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+    let told = recorder
+        .events()
+        .into_iter()
+        .filter(|event| {
+            *event
+                == Event::DefinitionsChanged {
+                    what: Definition::Favourites,
+                }
+        })
+        .count();
+    assert_eq!(told, 4, "two added, one reorder, one removed");
 }
 
 #[test]

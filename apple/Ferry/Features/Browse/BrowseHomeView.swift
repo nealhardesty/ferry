@@ -216,11 +216,18 @@ struct BrowseHomeView: View {
     }
 
     /// The favorites. First on an iPhone; in the iPad's sidebar under the
-    /// locations, which head it (SPEC §16.1).
+    /// locations, which head it (SPEC §16.1), and there also when there
+    /// are none: a heading that is missing looks like a fault.
     @ViewBuilder
     private func favourites(_ model: BrowseHomeModel) -> some View {
-        if !model.favourites.isEmpty {
+        if !model.favourites.isEmpty || (holdsEverything && model.loaded) {
             Section("Favorites") {
+                if model.favourites.isEmpty {
+                    Text("Long-press a folder or file, then choose Add to Favorites.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("home.favourites.none")
+                }
                 ForEach(model.favourites, id: \.id) { favourite in
                     Button {
                         open(favourite)

@@ -34,7 +34,7 @@ A file in a vault that was cut short, usually by a sync service or another progr
 
 A favorite is a folder or a file you want one tap away. Long-press it and choose **Add to Favorites**; a folder can also be added from its own menu while you are in it.
 
-- Favorites are listed at the top of Browse, with the name of the location each is in. Drag to put them in order.
+- Favorites are listed at the top of Browse on iPhone and under your locations in the sidebar on iPad, with the name of the location each is in. Drag to put them in order.
 - Swipe one to remove it, or choose **Remove from Favorites** on the item. Removing a favorite never touches the file.
 - Files dropped on a favorite folder are copied or moved into it.
 - Only the top of a vault can be a favorite, so that no name from inside a vault is kept on the device.

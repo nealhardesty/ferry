@@ -24,7 +24,7 @@ use tokio::sync::Mutex;
 
 use crate::core::{Core, Shared};
 use crate::error::{ErrorKind, FerryError};
-use crate::events::Event;
+use crate::events::{Definition, Event};
 use crate::runtime;
 
 /// Writes an enum that mirrors one of another crate, variant for variant,
@@ -1069,6 +1069,15 @@ fn translate(event: OpsEvent) -> Option<Event> {
 }
 
 impl Shared {
+    /// Tells every list of favourites on screen to read them again. An
+    /// iPad's sidebar never leaves the screen, so it has no other moment
+    /// at which to look.
+    fn favourites_changed(&self) {
+        self.bus.emit(Event::DefinitionsChanged {
+            what: Definition::Favourites,
+        });
+    }
+
     /// Whether a location is the inside of a vault. Nothing that names
     /// what is in one may be written down (SPEC §10.5), and `ferry-ops`
     /// keeps listings in the database, so Browse goes round it there.
@@ -1576,9 +1585,9 @@ impl Core {
                 return Err(not_in_a_vault("A favorite"));
             }
             let ops = &shared.ops;
-            Ok(favourite(
-                ops.add_favourite(LocationId(location_id), &path).await?,
-            ))
+            let added = ops.add_favourite(LocationId(location_id), &path).await?;
+            shared.favourites_changed();
+            Ok(favourite(added))
         })
         .await
     }
@@ -1593,8 +1602,17 @@ impl Core {
         location_id: i64,
         path: String,
     ) -> Result<bool, FerryError> {
-        let ops = self.shared.ops.clone();
-        runtime::run(async move { Ok(ops.remove_favourite(LocationId(location_id), &path)?) }).await
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let was_one = shared
+                .ops
+                .remove_favourite(LocationId(location_id), &path)?;
+            if was_one {
+                shared.favourites_changed();
+            }
+            Ok(was_one)
+        })
+        .await
     }
 
     /// Puts the favourites in a new order: every favourite's `id`, in
@@ -1604,8 +1622,13 @@ impl Core {
     ///
     /// `Internal` when the database cannot be written.
     pub async fn reorder_favourites(&self, order: Vec<i64>) -> Result<(), FerryError> {
-        let ops = self.shared.ops.clone();
-        runtime::run(async move { Ok(ops.reorder_favourites(&order)?) }).await
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ops.reorder_favourites(&order)?;
+            shared.favourites_changed();
+            Ok(())
+        })
+        .await
     }
 
     /// Searches a folder and everything below it by name (SPEC §17.3).

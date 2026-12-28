@@ -58,6 +58,35 @@ final class SidebarMatrixTests: FlowTestCase {
         }
     }
 
+    /// The Favorites heading stays when the last favorite is removed, and
+    /// says how to add one; one added from the folder beside it shows at
+    /// once, with the sidebar on screen the whole time.
+    func testFavoritesStayInTheSidebarWithNoneInThem() throws {
+        try XCTSkipUnless(
+            UIDevice.current.userInterfaceIdiom == .pad,
+            "SKIPPED: the sidebar is an iPad matter. Run with DEVICE=\"iPad Pro 11-inch (M5)\".")
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch([
+            "-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:Photos", "-FerrySidebar", "open",
+        ])
+        for name in ["Photos", "Documents", "Timetable 2026.pdf"] {
+            let favourite = row(app, "home.favourite.\(name)", "a favorite, \(name)")
+            favourite.swipeLeft()
+            let remove = app.buttons["Remove"].firstMatch
+            XCTAssertTrue(remove.waitForExistence(timeout: 10), "no Remove on \(name)")
+            remove.tap()
+            waitGone(favourite, "\(name), removed")
+        }
+        _ = row(app, "home.favourites.none", "how to add a favorite")
+        attach(app, "sidebar-no-favorites")
+        tap(app, "folder.menu", "the folder's menu")
+        tap(app, "folder.menu.favourite", "Add to Favorites")
+        _ = row(app, "home.favourite.Photos", "the new favorite")
+        waitGone(element(app, "home.favourites.none"), "the hint, with a favorite there")
+        attach(app, "sidebar-favorite-added")
+    }
+
     /// The tab bar does the equivalent: a tab shows its place whatever the
     /// other showed, and each keeps what it had.
     func testEveryTabShowsItsPlaceFromASyncsScreen() throws {
