@@ -8,38 +8,38 @@ Ferry adds actions to the Shortcuts app. Use them in a shortcut of your own, or 
 
 | Action | Takes | Gives back | Opens Ferry |
 |---|---|---|---|
-| Run Sync | A sync | How it ended, with counts | No |
-| Run What Is Due | Nothing | How many ran and how many waited | No |
-| Get Sync Status | A sync | Its state, last run, next run, open conflicts and issues | No |
+| Sync Now | A sync | How it ended, with counts | No |
+| Sync Everything Due | Nothing | How many ran and how many waited | No |
+| Get Sync Status | A sync | Its state, last run, next run, and its conflicts and problems | No |
 | Lock Vault | A vault | Done | No |
 | Lock All Vaults | Nothing | Done | No |
 | Unlock Vault | A vault | Opens Ferry to unlock it | Yes |
-| Save to Ferry | Files and a favourite folder | Done | No |
-| Open Folder | A favourite folder | Opens it | Yes |
+| Save to Ferry | Files and a favorite folder | Done | No |
+| Open Folder | A favorite folder | Opens it | Yes |
 
-Starting and stopping network sharing arrive with sharing itself.
+Actions that start and stop sharing on your network are not available yet, like sharing itself.
 
-## Run Sync
+## Sync Now
 
-Run Sync runs one sync now, whatever its schedule says. The sync's conditions still apply: one set to Wi-Fi only does not run on mobile data, and the action's result says it is waiting and for what. It reports its progress while it works and is built to keep going past the half minute an ordinary action gets.
+Sync Now runs one sync now, whatever its schedule says. The sync's conditions still apply: one set to Wi-Fi only does not run on mobile data, and the action's result says it is waiting and for what. It reports its progress while it works and is built to keep going past the half minute an ordinary action gets.
 
 Its result has an **Outcome** you can branch on with an If action.
 
 | Outcome | Meaning |
 |---|---|
-| Ran | The run finished. Files Copied, Conflicts and Issues say what it did |
-| Nothing to Do | The run finished and both sides already matched |
+| Ran | The run finished. Files Copied, Conflicts and Problems say what it did |
+| Nothing to Do | The run finished and both folders were already the same |
 | Waiting | It could not run now. Reason says why: a locked vault, no network, Tailscale off |
-| Needs Approval | It stopped before changing anything. Open Ferry to see its plan |
+| Needs approval | It stopped before changing anything. Open Ferry to review its changes |
 | Failed | It could not finish. Reason holds the error's code |
 
-## Run What Is Due
+## Sync Everything Due
 
-Runs every sync that is due and whose conditions are met, the same way a background wake does, and also every sync with Run From Shortcuts switched on. This is the action for a nightly automation: one action, however many syncs.
+Runs every sync that is due and whose conditions are met, the same way a background sync does, and also every sync with **Include in Shortcuts’ “Sync Everything Due”** switched on. This is the action for a nightly automation: one action, however many syncs.
 
-## With the app lock on
+## With App Lock on
 
-Run Sync, Run What Is Due, Get Sync Status and the locking actions work while Ferry is locked: they show no file name. Save to Ferry puts files in the inbox, which you file after unlocking. Open Folder and Unlock Vault open Ferry, which asks for Face ID first.
+Sync Now, Sync Everything Due, Get Sync Status and the locking actions work while Ferry is locked: they show no file name. Save to Ferry keeps the files on this device until Ferry is next open and unlocked, and saves them then. Open Folder and Unlock Vault open Ferry, which asks for Face ID first.
 
 ## Phrases
 
