@@ -448,7 +448,6 @@ struct SyncsLiveTests {
         create.name = "ios-syncs-vault-\(made.root.lastPathComponent.suffix(8))"
         create.password = password
         create.confirmation = password
-        create.acknowledged = true
         await create.create()
         guard case .done(let vault) = create.stage else {
             Issue.record("the vault was not created: \(String(describing: create.problem))")
@@ -635,7 +634,6 @@ struct SyncsLiveTests {
             create.name = "ios-syncs-vault-\(made.root.lastPathComponent.suffix(8))"
             create.password = password
             create.confirmation = password
-            create.acknowledged = true
             await create.create()
             guard case .done(let vault) = create.stage else {
                 Issue.record("the vault was not created: \(String(describing: create.problem))")

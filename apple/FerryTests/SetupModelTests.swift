@@ -31,10 +31,7 @@ struct SetupVaultTests {
         #expect(create.mismatch)
         #expect(!create.canCreate)
         create.confirmation = create.password
-        if create.caution != nil {
-            #expect(!create.canCreate, "the notice has to be acknowledged first")
-            create.acknowledged = true
-        }
+        // The notice is read, not switched on: Create is offered at once.
         #expect(create.canCreate)
         await create.create()
         guard case .done(let made) = create.stage else {
@@ -426,7 +423,6 @@ struct SetupFolderTests {
         create.name = "Papers"
         create.password = "correct horse battery staple"
         create.confirmation = create.password
-        create.acknowledged = true
         await create.create()
         guard case .done(let made) = create.stage else {
             Issue.record("not created: \(String(describing: create.problem))")

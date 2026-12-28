@@ -84,7 +84,6 @@ struct SetupLiveTests {
         create.name = name
         create.password = password
         create.confirmation = password
-        create.acknowledged = true
         let clock = ContinuousClock()
         let createTook = await clock.measure { await create.create() }
         guard case .done(let made) = create.stage else {

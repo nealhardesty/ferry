@@ -15,8 +15,7 @@ Choose **New Vault** under Locations in Browse, or in Settings under Locations. 
 1. Give it a name. This is how Ferry lists it.
 2. Choose where its files go: a location, and then either a new folder named for the vault, or the top of the location. The folder must not already hold a vault.
 3. Choose a password of at least 8 characters and type it twice. Ferry shows how strong it is as you type.
-4. Read the notice and switch on **I will keep a second copy of what I put in this vault**.
-5. **Create Vault.**
+4. **Create Vault.** The notice above it says what to keep in mind: the password cannot be reset, and a second copy is wise.
 
 Under Options you can unlock with Face ID from the start, give this vault its own time to lock, and choose the cipher. AES-GCM is the standard for new vaults; choose AES-CTR with HMAC only if an old app must read this vault.
 

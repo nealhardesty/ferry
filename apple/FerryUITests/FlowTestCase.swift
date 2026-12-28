@@ -620,8 +620,6 @@ class FlowTestCase: XCTestCase {
         type(app, "vault.create.name", name, "the vault's name")
         type(app, "vault.create.password", Self.vaultPassword, "the password")
         type(app, "vault.create.confirm", Self.vaultPassword, "the password, again")
-        let acknowledge = reach(app, "vault.create.acknowledge", "the acknowledgement")
-        turnOn(acknowledge, "the acknowledgement did not switch on")
         let create = reach(app, "vault.create.confirm-button", "Create Vault")
         waitFor(create, "isEnabled == true", "Create Vault is not offered")
         create.tap()

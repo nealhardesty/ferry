@@ -11,14 +11,17 @@ findings from the top (`docs/handoff/ui-audit.md`). Branch `simpler-setup`. Noth
   widget, the Live Activity, notifications and Shortcuts; the eighteen Help pages; the guides; the
   command-line tool's help and output; the sentences the core hands the app; SPEC and ARCHITECTURE
   where they quote a label. `make words-check` is part of `make docs-lint` and passes.
-- From the audit: A3, A4, A5 (gating), A6, A7, A8, A17, B1, B2, C1, D1, E1, F1, I1, G1 (in part),
-  C3, C8 (order), four of A18, two of A19. From the last agent's open list: content ends above the
-  status strip; existing locations above "A Folder from Files…"; a replaced Browse path shows the
-  new folder.
+- From the audit, fixed: A3, A4, A6, A7, A8, A17, A20, A21, B1, B2, C1, C3, D1, E1, E3, E7, E8,
+  F1, I1, J. In part: A5, A9, A16, A18, A19, A24, C8, C10, E2, G1, I3, I5. From the last agent's
+  open list: content ends above the status strip; existing locations above "A Folder from
+  Files…"; a replaced Browse path shows the new folder.
+- The CI failure of 2026-12-28 (`0cb1347`), and the two tests my own change to the picker broke
+  (`c7bc6ed`).
 
 **In progress**
 
-- Nothing is half-written in the tree. See "The gate" for what was and was not run at the end.
+- Nothing is half-written in the tree.
+- Nine interface tests fail on an iPad and were not looked into. See "The gate".
 
 **Not started**
 
@@ -120,7 +123,7 @@ file written for people who build Ferry opts out between `<!-- words-check: off 
 | B3–B19 | left | The Drive sign-out item of B19 too |
 | C1 | fixed `ba5d8dc` | Add tests, then adds; stays with the report when the test fails |
 | C2 | left | The SMB form still shows all its controls |
-| C3 | fixed `486c2bc` | Opens in the folder the selection is in; Recent Folders and Favorites head the list one level up. Unit test `DestinationStartTests` |
+| C3 | fixed `486c2bc`, `c7bc6ed` | Opens in the folder the selection is in; **Locations** in the picker's bar goes to the list in one tap (favorites, recent folders, every location). Unit test `DestinationStartTests`; `testSelectingAndCopyingToAnotherLocation` checks where it opens |
 | C4–C7 | left | |
 | C8 | part `9292bd0` | The older picker lists existing locations first. It is still a second picker (I3) |
 | C9 | left | |
@@ -150,7 +153,7 @@ From the last agent's open list:
 
 | Item | State |
 |---|---|
-| A row under the status strip | fixed (last-but-one commit `9292bd0`): `contentMargins(.bottom, 56, for: .scrollContent)` on the tab view while the strip is up. Not looked at on a screen |
+| A row under the status strip | fixed `9292bd0`: `contentMargins(.bottom, 56, for: .scrollContent)` on the tab view while the strip is up. Not looked at on a screen |
 | Existing locations above "A Folder from Files…" in New Sync | fixed `9292bd0` |
 | `BrowsePane.show` shows the old folder | fixed `9292bd0`: each pushed screen has the identity of its folder. No test drives it |
 | Search points at the vault-here flow | left |
@@ -166,6 +169,44 @@ nothing runs; the sheet went with it. Fixed in the app (the sheet is presented b
 (`-FerryPreviewPace <ms>`). `testTheListOfWhatIsSyncingStaysWhenTheLastRunEnds` is the test of
 the fault. Other tests that read the sample's running sync without setting its pace may have the
 same race on a slow machine; none failed.
+
+## The gate, at `c7bc6ed` (the last commit that changes the app)
+
+Logs: `apple/build/logs/plain/gate/` (`summary.txt` first).
+
+| Step | Result | Time |
+|---|---|---|
+| `make lint` | pass | 4 min |
+| `make ios-lint` | pass | 3 s |
+| `make ios-build` | pass | 3 min 40 s |
+| `make ios-test`, iPhone 18 Pro | 534 passed, 0 failed, 15 skipped | 69 min 51 s |
+| `make ios-test ONLY=FerryUITests DEVICE="iPhone 18 Pro Max"` | 63 passed, 0 failed, 9 skipped | 67 min 33 s |
+| Five interface classes on iPad Pro 11-inch (M5) | **20 passed, 9 failed, 3 skipped** | 41 min 27 s |
+| `make ios-release-check` | pass, "fit to archive" | 3 min 57 s |
+| `make ios-build DEVICE=generic` | pass | 4 min 43 s |
+| `make docs-lint` | failed in the gate, passes since `0dda1ce` | 1 min 21 s |
+
+- The fifteen skips: eight tests that need the SMB, WebDAV and S3 containers (Docker was not
+  running), one that needs a server with a certificate of its own, three iPad tests on an iPhone,
+  three pictures of the Live Activity taken only with `SHOTS=`.
+- **The iPad run.** `SmokeTests`, `LocalFlowTests`, `SetupFlowTests`, `VaultFlowTests` and
+  `SyncsFlowTests` had not been run whole on an iPad before (the last round ran the three sidebar
+  tests only; those three pass). Nine failed (`gate/ipad.log`): `testAboutShowsTheVersionFromTheCore`,
+  `testAFolderInsideAPlaceIsASideNamedByItsPlace`, `testAStoppedRunIsReviewedAndApproved`,
+  `testASyncIsMadeInThreeTapsAndRunsAtOnceThenTheDeleteGuardStopsARun`, `testAVaultIsASyncTarget`,
+  `testAVaultIsMadeFilledLockedAndOpenedAgain`, `testMoreOptionsHoldsTheRestAndAReviewedFirstRunWaits`,
+  `testOneTapOnAFoldersMenuMakesASyncAndItSyncs`, `testSomethingSharedToFerryIsAskedAboutAndFiled`.
+  **Not known:** which are tests that assume an iPhone (several go Back with
+  `navigationBars.buttons.firstMatch`, which on an iPad is the sidebar's button) and which are
+  faults of the app on an iPad, mine or older. There is no earlier iPad run of them to compare with.
+  This is the first thing the next agent should do.
+- `make docs-lint` failed after `make ios-release-check` because it read the Markdown of the
+  packages in `apple/build-release`. It skips that folder now.
+- After `make ios-build DEVICE=generic` the core's framework holds the device's slice only, and
+  `make ios-test` fails ("no library was found with identifier 'ios-arm64-simulator'") until
+  `make ios-build` is run again.
+- `make core-test` was not run by me; no file of the core changed in my commits after the helpers'
+  (theirs: 1387 passed, 0 failed, 51 ignored).
 
 ## E1, "Not tested yet" after a passing test
 

@@ -1,8 +1,8 @@
 import FerryCore
 import SwiftUI
 
-/// The top of the iPad's sidebar (SPEC §16.1): Syncs, with each sync
-/// beneath it, and Recents. Browse's own places follow in the same list.
+/// The iPad's sidebar below Browse's locations and favorites (SPEC
+/// §16.1): Recents, then Syncs with each sync beneath it.
 ///
 /// A sync's row says how it stands in a symbol and a word, opens the sync,
 /// and carries the one button that fits its state: run it, stop it, or
@@ -16,6 +16,7 @@ struct SidebarPlaces: View {
 
     var body: some View {
         Section {
+            recentsRow
             syncsRow
             if listed {
                 ForEach(syncs.syncs, id: \.sync.id) { sync in
@@ -31,7 +32,6 @@ struct SidebarPlaces: View {
                 }
                 .accessibilityIdentifier("sidebar.sync.new")
             }
-            recentsRow
         }
     }
 

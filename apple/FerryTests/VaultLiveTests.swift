@@ -64,7 +64,6 @@ struct VaultLiveTests {
         create.name = "ios-vault-\(root.lastPathComponent.suffix(8))"
         create.password = "tide-pool-lantern-42"
         create.confirmation = "tide-pool-lantern-42"
-        create.acknowledged = true
         await create.create()
         guard case .done(let vault) = create.stage, let inside = vault.vault.locationId else {
             Issue.record("the vault was not created: \(String(describing: create.problem))")

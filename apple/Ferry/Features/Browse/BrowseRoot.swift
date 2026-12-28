@@ -163,6 +163,102 @@ struct SidebarSplit: View {
     }
 }
 
+/// The iPad's one sidebar and, beside it, the place chosen there (SPEC §16.1).
+///
+/// Two plain columns, not a `NavigationSplitView`. A split view's detail
+/// column takes a navigation stack inside it for its own, and a stack that
+/// had pushed a screen then did not give way: with a sync's screen showing,
+/// a location's row changed what the sidebar marked and nothing else, until
+/// Back was pressed; a sync chosen from Recents showed the list; and Syncs
+/// chosen after that crashed in `NavigationColumnState.boundPathChange`
+/// (the owner's report on 0.5.0 (306), reproduced on the iPad simulator,
+/// iOS 27.3, 2026-12-28). Here the sidebar is a stack of its own and each
+/// place has an ordinary stack, as on an iPhone, so a row always shows what
+/// it names.
+struct SidebarColumns: View {
+    static let width: CGFloat = 320
+
+    @Environment(BrowseServices.self) private var services
+    @Environment(AppModel.self) private var model
+    @SceneStorage("browse.sidebar.open") private var sidebarOpen = true
+
+    var body: some View {
+        HStack(spacing: 0) {
+            if sidebarOpen {
+                NavigationStack {
+                    BrowseHomeView(pane: services.pane, sidebar: .everything)
+                        .navigationTitle(Text(verbatim: "Ferry"))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button {
+                                    setSidebar(false)
+                                } label: {
+                                    Label("Hide Sidebar", systemImage: "sidebar.left")
+                                }
+                                .accessibilityIdentifier("browse.sidebar.hide")
+                            }
+                            HomeToolbar(settings: true)
+                        }
+                        // The status strip, at the sidebar's foot (SPEC §16.1).
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            SyncStatusStrip(style: .footer)
+                        }
+                }
+                .frame(width: Self.width)
+                .transition(.move(edge: .leading))
+                Divider().ignoresSafeArea()
+            }
+            PlaceArea(showSidebar: showSidebar)
+                // With the sidebar closed, a pill in the corner, in an
+                // inset: the content's last row scrolls above it.
+                .safeAreaInset(edge: .bottom, alignment: .leading, spacing: 0) {
+                    if !sidebarOpen {
+                        SyncStatusStrip(style: .pill)
+                            .padding(.leading, 16)
+                            .padding(.bottom, 8)
+                    }
+                }
+        }
+        .task {
+            // `-FerrySidebar open|closed`: a known state for the interface
+            // tests, whatever the last window left. A person never sets it.
+            switch LaunchArguments.string("FerrySidebar") {
+            case "open": sidebarOpen = true
+            case "closed": sidebarOpen = false
+            default: break
+            }
+        }
+        .background {
+            // Keyboard shortcuts only (SPEC §22.8): the same things are
+            // buttons and rows on screen.
+            Group {
+                Button("Show or Hide the Sidebar") { setSidebar(!sidebarOpen) }
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+                Button("Go to Browse") { model.place = .browse }
+                    .keyboardShortcut("1", modifiers: [.option, .command])
+                Button("Go to Syncs") { model.place = .syncs }
+                    .keyboardShortcut("2", modifiers: [.option, .command])
+                Button("Go to Recents") { model.place = .recents }
+                    .keyboardShortcut("3", modifiers: [.option, .command])
+            }
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// What the content's bar is given while the sidebar is closed.
+    private var showSidebar: (@MainActor () -> Void)? {
+        guard !sidebarOpen else { return nil }
+        return { setSidebar(true) }
+    }
+
+    private func setSidebar(_ open: Bool) {
+        withAnimation { sidebarOpen = open }
+    }
+}
+
 /// The iPad's content beside the sidebar: the place chosen there.
 ///
 /// A tab view with its bar hidden, and not a `switch`: a split view's

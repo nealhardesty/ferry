@@ -1181,7 +1181,7 @@ When a vault locks, its listings, thumbnails and loopback addresses go at once, 
 ### 10.6 In the app
 
 - A vault appears in Locations with a lock. Unlocking asks for the password once; it can then be kept in the Keychain behind Face ID.
-- **The vault screens state that Ferry's implementation is unaudited**, where vaults are created.
+- **The vault screens state that Ferry's implementation is unaudited**, where vaults are created. The notice is all there is: nothing is switched on or typed to acknowledge it (the owner's decision, 2026-12-28: "the warning is enough"; New Vault had a switch, "I will keep a second copy…", until then). Create is offered as soon as the name, the place and the two passwords are in order.
 - Sharing an unlocked vault over the built-in server gives a laptop a decrypted view without installing Cryptomator, and the share stops when the vault locks.
 
 **A vault met while browsing (after 0.4.0).** Through 0.4.0 a vault was noticed only at the top of a location, when the location was added or its detail screen was opened; a vault further down had to be made a location of its own first. Now any folder of any location is recognised as a vault when it is opened.
@@ -1558,7 +1558,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Device | Navigation |
 |---|---|
 | iPhone | A tab bar: Browse, Syncs, Recents, and Settings set apart at its end. Search is in each tab's title area |
-| iPad | One sidebar that holds everything (Syncs and each sync, Recents, favourites, locations) beside the place it shows; it opens and closes. No tab bar. Several windows, drag and drop, and keyboard shortcuts |
+| iPad | One sidebar that holds everything (locations, favorites, Recents, Syncs and each sync, in that order) beside the place it shows; it opens and closes. No tab bar. Several windows, drag and drop, and keyboard shortcuts |
 | Android phone | A bottom bar with the same three places |
 | Android tablet | A side rail, and two panes |
 
@@ -1566,12 +1566,15 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 
 | In the sidebar | Tapping it |
 |---|---|
+| **Locations**, first, with Add Location and New Vault | The folder, in one or two panes |
+| Favorites, under the locations | The folder or the file |
+| **Recents** | The Recents screen, at full width |
 | **Syncs**, with one line about all of them ("2 need a look") and a count when any needs a look | The Syncs screen, at the full width beside the sidebar |
 | Each sync beneath it, with its status mark and one button: run, stop, or review a run that stopped to ask. The list folds away | The sync's own screen. The button acts without leaving where you are |
 | New Sync | The New Sync sheet |
-| **Recents** | The Recents screen, at full width |
-| Favorites, Locations, and the sections Browse home has | The folder, in one or two panes |
+| Recent Folders, last | The folder |
 
+- **The order is Locations, Favorites, Recents, Syncs** (2026-12-28, the owner's). Syncs and Recents headed the sidebar until then. An iPhone's Browse home is as it was: Favorites, Locations, Recent Folders; Recents and Syncs are tabs there.
 - **Where you are is marked** in the sidebar: the place, the sync, or the location and favourite a pane shows.
 - **It closes** by the button at its top, and the content takes the whole width. **It opens** by the same button, which is then at the leading end of the content's top bar on every screen (and in the middle of an empty pane), by a swipe in from the leading edge, and by Control Command S, which also closes it.
 - **Each window remembers** whether its sidebar was open, which place it showed, and whether the list of syncs was folded, across launches.

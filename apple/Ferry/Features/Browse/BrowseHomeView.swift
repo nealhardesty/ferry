@@ -107,39 +107,7 @@ struct BrowseHomeView: View {
     var body: some View {
         let model = holder.model ?? make()
         List {
-            if holdsEverything { SidebarPlaces() }
-            if !model.favourites.isEmpty {
-                Section("Favorites") {
-                    ForEach(model.favourites, id: \.id) { favourite in
-                        Button {
-                            open(favourite)
-                        } label: {
-                            PlaceRow(
-                                title: favourite.name, subtitle: services.locationName(favourite.locationId),
-                                symbol: favourite.isFolder
-                                    ? "star.fill" : FileKind(extension: FileNames.extension(of: favourite.name)).symbol,
-                                tint: .yellow, current: isCurrent(favourite), chevron: !holdsEverything)
-                        }
-                        .buttonStyle(.plain)
-                        .sidebarSelection(isCurrent(favourite), in: sidebar)
-                        .accessibilityIdentifier("home.favourite.\(favourite.name)")
-                        .swipeActions {
-                            Button(role: .destructive) {
-                                Task { await model.removeFavourite(favourite) }
-                            } label: {
-                                Label("Remove", systemImage: "star.slash")
-                            }
-                        }
-                        .dropDestination(for: DroppedThing.self) { things, _ in
-                            guard favourite.isFolder else { return false }
-                            return drop(things, onto: ItemPlace(locationId: favourite.locationId, path: favourite.path))
-                        }
-                    }
-                    .onMove { source, destination in
-                        Task { await model.moveFavourites(from: source, to: destination) }
-                    }
-                }
-            }
+            if !holdsEverything { favourites(model) }
             Section("Locations") {
                 ForEach(services.places, id: \.id) { location in
                     let vault = services.vault(inside: location.id)
@@ -196,6 +164,10 @@ struct BrowseHomeView: View {
                     .accessibilityIdentifier("home.new-vault")
                 }
             }
+            if holdsEverything {
+                favourites(model)
+                SidebarPlaces()
+            }
             if !model.recentFolders.isEmpty {
                 Section("Recent Folders") {
                     ForEach(model.recentFolders, id: \.self) { recent in
@@ -241,6 +213,44 @@ struct BrowseHomeView: View {
         }
         .task { await model.appear() }
         .accessibilityIdentifier("browse.home")
+    }
+
+    /// The favorites. First on an iPhone; in the iPad's sidebar under the
+    /// locations, which head it (SPEC §16.1).
+    @ViewBuilder
+    private func favourites(_ model: BrowseHomeModel) -> some View {
+        if !model.favourites.isEmpty {
+            Section("Favorites") {
+                ForEach(model.favourites, id: \.id) { favourite in
+                    Button {
+                        open(favourite)
+                    } label: {
+                        PlaceRow(
+                            title: favourite.name, subtitle: services.locationName(favourite.locationId),
+                            symbol: favourite.isFolder
+                                ? "star.fill" : FileKind(extension: FileNames.extension(of: favourite.name)).symbol,
+                            tint: .yellow, current: isCurrent(favourite), chevron: !holdsEverything)
+                    }
+                    .buttonStyle(.plain)
+                    .sidebarSelection(isCurrent(favourite), in: sidebar)
+                    .accessibilityIdentifier("home.favourite.\(favourite.name)")
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            Task { await model.removeFavourite(favourite) }
+                        } label: {
+                            Label("Remove", systemImage: "star.slash")
+                        }
+                    }
+                    .dropDestination(for: DroppedThing.self) { things, _ in
+                        guard favourite.isFolder else { return false }
+                        return drop(things, onto: ItemPlace(locationId: favourite.locationId, path: favourite.path))
+                    }
+                }
+                .onMove { source, destination in
+                    Task { await model.moveFavourites(from: source, to: destination) }
+                }
+            }
+        }
     }
 
     private func make() -> BrowseHomeModel {

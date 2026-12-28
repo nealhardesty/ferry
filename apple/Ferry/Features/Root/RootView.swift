@@ -15,7 +15,7 @@ struct RootView: View {
                 if UIDevice.current.userInterfaceIdiom == .pad, sizeClass == .regular {
                     // iPad: one sidebar that holds every place, and no
                     // tab bar (SPEC §16.1).
-                    SidebarSplit(everything: true)
+                    SidebarColumns()
                 } else {
                     // iPhone, and an iPad window too narrow for a sidebar.
                     RootTabs()

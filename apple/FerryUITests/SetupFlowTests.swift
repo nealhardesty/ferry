@@ -113,7 +113,6 @@ final class SetupFlowTests: FlowTestCase {
         type(app, "vault.create.name", "Letters")
         type(app, "vault.create.password", password)
         type(app, "vault.create.confirm", password)
-        turnOn(reach(app, "vault.create.acknowledge"), "the acknowledgement did not switch on")
         reach(app, "vault.create.confirm-button").tap()
 
         wait(app, "vault.created.title", timeout: 120)
@@ -146,7 +145,16 @@ final class SetupFlowTests: FlowTestCase {
         type(app, "connection.smb.user", "sam")
         // The stand-in refuses exactly this password.
         type(app, "connection.smb.password", "wrong")
-        reach(app, "connection.form.test").tap()
+        // Test Connection is directly under the sign-in fields, above the share.
+        let test = reach(app, "connection.form.test")
+        let domain = element(app, "connection.smb.domain")
+        let share = element(app, "connection.smb.share")
+        XCTAssertTrue(domain.exists && share.exists, "the fields around Test Connection are not on the form")
+        XCTAssertGreaterThan(test.frame.minY, domain.frame.maxY - 1, "Test Connection is above the sign-in fields")
+        XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the share")
+        XCTAssertLessThan(
+            test.frame.minY - domain.frame.maxY, 80, "something stands between the sign-in fields and Test Connection")
+        test.tap()
         _ = reach(app, "connection.report.failed")
         keep(app, "Test failed")
         // Add tests before it adds: with the wrong password it stays here,

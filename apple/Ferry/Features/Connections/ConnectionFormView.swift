@@ -55,7 +55,8 @@ struct ConnectionFormView: View {
                 }
             }
 
-            testSection
+            // The servers have it directly under their sign-in fields.
+            if model.kind == .googleDrive { testSection }
 
             if let problem = model.problem {
                 Section {
@@ -156,6 +157,9 @@ struct ConnectionFormView: View {
                     .accessibilityIdentifier("connection.smb.domain")
             }
         }
+        // Directly under the sign-in, where it is looked for (the owner's,
+        // 2026-12-28). What it finds, the shares, is the section below.
+        testSection
         Section {
             TextField(text: $model.share, prompt: Text("Chosen after testing")) { Text("Share") }
                 .address()
@@ -235,6 +239,7 @@ struct ConnectionFormView: View {
         } footer: {
             Text("A key that can only reach this one bucket is safest.")
         }
+        testSection
     }
 
     // MARK: WebDAV
@@ -278,6 +283,7 @@ struct ConnectionFormView: View {
         } footer: {
             Text("With Nextcloud, use an app password made under Settings, Security.")
         }
+        testSection
         if let pinned = model.pinnedCertificate {
             Section {
                 LabeledContent("Trusted certificate") {
