@@ -90,7 +90,7 @@ struct SearchDressTests {
         let spoken = ItemRow.spoken(try #require(hits["Photos/Nets.png"]))
         #expect(spoken.contains(String(localized: "Damaged")))
 
-        search.query = "ferry-id"
+        search.query = "sync-trash"
         await search.finished()
         #expect(search.hits.isEmpty)
     }
@@ -108,7 +108,7 @@ struct SearchDressTests {
         await music.setShowHidden(false)
         #expect(music.hiddenCount == 1, "one hidden file to offer, not two")
         await music.setShowHidden(true)
-        #expect(music.names.contains(".cover") && !music.names.contains(".ferry-id"))
+        #expect(music.names.contains(".cover") && !music.names.contains(".sync-trash"))
     }
 }
 

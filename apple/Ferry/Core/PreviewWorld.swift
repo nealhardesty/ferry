@@ -532,7 +532,7 @@
                 readOnly: false, extension: node.kind == .folder ? "" : FileNames.extension(of: name), mark: nil,
                 source: nil, isFavourite: favourite,
                 // As the core marks them in a folder a sync uses (SPEC §17.5).
-                isFerryInternal: name == ".ferry-id" || name == ".ferry-trash")
+                isFerryInternal: path.split(separator: "/").contains(".sync-trash"))
         }
 
         static func entry(_ path: String, _ node: Node) -> FileEntry {

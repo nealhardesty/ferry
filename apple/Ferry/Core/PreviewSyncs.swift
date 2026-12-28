@@ -557,7 +557,7 @@
                     state.trash.insert(
                         TrashRecord(
                             id: itemId, pairId: pair, side: side, originalPath: item.path,
-                            trashPath: ".ferry-trash/today/" + item.path, isFolder: false, size: 48_000,
+                            trashPath: ".sync-trash/today/" + item.path, isFolder: false, size: 48_000,
                             trashedMs: now, expiresMs: now + 30 * 86_400_000), at: 0)
                 }
             }

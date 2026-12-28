@@ -734,7 +734,7 @@
         {
             let now = PreviewSyncs.now
             return TrashRecord(
-                id: id, pairId: pair, side: side, originalPath: path, trashPath: ".ferry-trash/2026-12-21/" + path,
+                id: id, pairId: pair, side: side, originalPath: path, trashPath: ".sync-trash/2026-12-21/" + path,
                 isFolder: false, size: size, trashedMs: now - age, expiresMs: now - age + 30 * 86_400_000)
         }
     }

@@ -124,11 +124,11 @@ final class GapFlowTests: FlowTestCase {
         app.terminate()
     }
 
-    /// Ferry's own marker is in the sample folder and is not listed.
+    /// A sync's trash is in the sample folder and is not listed.
     func testFerrysOwnFilesAreNotListed() throws {
         let app = preview(["-FerryBrowse", "1:Music"])
         wait(app, "item.Harbour bell.wav", "the folder")
-        XCTAssertFalse(element(app, "item..ferry-id").exists, "Ferry's marker is listed")
+        XCTAssertFalse(element(app, "item..sync-trash").exists, "the sync's trash is listed")
         wait(app, "folder.free", "how much room is left")
     }
 }

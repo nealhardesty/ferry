@@ -49,7 +49,7 @@ When any sync has problems, Syncs shows a line at the top with how many; each sy
 
 Whatever a sync removes or replaces goes to that sync's trash first, and stays for 30 days unless the sync says otherwise.
 
-- Each folder of a sync has its own trash, in a folder named `.ferry-trash` at its top. Ferry does not list that folder in Browse while a sync uses it, and refuses to change it by hand: it is reached from the sync.
+- Each folder of a sync has its own trash, in a folder named `.sync-trash` at its top. Ferry does not list that folder in Browse while a sync uses it, and refuses to change it by hand: it is reached from the sync.
 - Open the sync and choose **Trash**. Files are grouped by the folder they are in and the day they went there, newest first. Each shows where it was and the date it will be deleted permanently.
 - **Put Back** returns a file to where it was. The next run treats it as a new file there. If something is already there, rename or move that first. **Put Back All** does the same for everything one day's runs removed.
 - **Empty…** deletes everything in the sync's trash permanently.

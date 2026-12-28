@@ -58,7 +58,7 @@ enum SyntaxLanguage: String, Sendable, CaseIterable {
         case "js", "jsx", "mjs", "cjs": self = .javascript
         case "ts", "tsx", "mts": self = .typescript
         case "py", "pyi": self = .python
-        case "sh", "bash", "zsh", "fish", "mk", "dockerfile", "gitignore", "ferryignore": self = .shell
+        case "sh", "bash", "zsh", "fish", "mk", "dockerfile", "gitignore", "syncignore": self = .shell
         case "json", "jsonl", "geojson", "webmanifest": self = .json
         case "yaml", "yml": self = .yaml
         case "toml", "lock", "xcconfig", "ini", "cfg", "conf", "env", "properties": self = .toml

@@ -316,7 +316,7 @@ struct TrashDaysTests {
         let day: Int64 = 86_400_000
         func entry(_ id: Int64, _ ms: Int64, _ size: UInt64) -> TrashRecord {
             TrashRecord(
-                id: id, pairId: 7, side: .target, originalPath: "f\(id).txt", trashPath: ".ferry-trash/f\(id).txt",
+                id: id, pairId: 7, side: .target, originalPath: "f\(id).txt", trashPath: ".sync-trash/f\(id).txt",
                 isFolder: false, size: size, trashedMs: ms, expiresMs: ms + 30 * day)
         }
         let entries = [entry(1, 10 * day + 5, 10), entry(2, 12 * day + 9, 20), entry(3, 10 * day + 900, 30)]

@@ -85,7 +85,7 @@ enum QuickSync {
         let path = trimmed(rawPath)
         guard let location = scene.locations.first(where: { $0.id == locationId }) else { return .choose }
         if let name = scene.locked[locationId] { return .refused(.lockedVault(name)) }
-        if path.split(separator: "/").contains(where: { $0 == ".ferry" || $0.hasPrefix(".ferry-") }) {
+        if path.split(separator: "/").contains(".sync-trash") {
             return .refused(.ferrysOwn)
         }
 

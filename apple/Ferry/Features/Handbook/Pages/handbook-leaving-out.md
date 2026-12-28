@@ -6,7 +6,7 @@ A new sync covers everything under its folders. There are two ways to make it sk
 
 ## Filters
 
-A filter is a name or a pattern, written as in a `.gitignore` file. Filters come from three sources, in order: Ferry's own short list, the sync's filter text, and a `.ferryignore` file at the top of the sync's first folder.
+A filter is a name or a pattern, written as in a `.gitignore` file. Filters come from three sources, in order: Ferry's own short list, the sync's filter text, and a `.syncignore` file at the top of the sync's first folder.
 
 - Ferry always skips system litter such as `.DS_Store` and `Thumbs.db`, and its own working files.
 - Hidden files are synced unless you filter them.
