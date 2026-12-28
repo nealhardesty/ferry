@@ -1,7 +1,6 @@
 # Handoff: ios-simpler
 
 What changed in the iOS app after 0.4.0, how to try each part, and what is not proven.
-Results of the last gate are in the supervisor's report for this round, not here.
 
 ## Where things stand
 
@@ -12,8 +11,27 @@ location; picked-folder naming and no second own folder; visible by default, Hid
 Apps as the exception, and the one-step move between them; removal from a row with what depends on
 it; connection state words ("Not used yet", "Connected · 5 minutes ago", "Tailscale is off").
 
-**In progress:** the final gate (full test suite, the larger iPhone, the iPad runs, three
-repetitions of each touched test, screenshots for the strip and sidebar).
+**In progress:** nothing.
+
+**Checked at the end** (2026-12-27; logs in `apple/build/logs/sidebar2/`):
+
+- Full suite, iPhone 18 Pro, at `cced715`: **517 passed, 0 failed, 12 skipped**, 78 min
+  (`gate-2.log`). The run before it found five failures, two of them faults in the app (see
+  Surprises); all five were mended.
+- Full suite, iPhone 18 Pro Max, with every later change to the app in it: 514 passed, 3 failed,
+  12 skipped, 70 min (`promax.log`). The three touched a row that lay under the status strip on
+  the taller screen; the tests now scroll first and passed three times each (`promax-2.log`).
+- iPad Pro 11-inch (M5): the three sidebar tests, three times each, both orientations
+  (`ipad-6.log`). They found Syncs and Recents without a bar; mended.
+- Fourteen tests added or changed in this round, three times each on iPhone 18 Pro
+  (`times3.log`); the copy-from-selection test three times (`test-14.log`).
+- `make lint` (all of it), `make ios-release-check`, `make ios-build DEVICE=generic`,
+  `make docs-lint`: pass.
+- **Not run:** the eight tests that need the store containers (Docker was not running; they
+  skipped, saying so); the full suite on iPhone 18 Pro after `cced715` (what changed since is the
+  iPad's bar for Syncs and Recents, one string constant, and tests).
+- The other four skips are by design: three iPad tests on an iPhone, one needing a server with
+  a certificate of its own.
 
 **Not started:** audit items A7, A8, B1, B2, B19 (Drive sign-out), C8, C10 (strip), F1, I1, I2 and
 group J (terminology); Search pointing at the vault flow; an App Intent for one-tap sync; Sign In
@@ -72,6 +90,9 @@ A location named with the old "(Private in Ferry)" suffix is treated the same.
   did not follow taps). Not adding Ferry's own folder twice is unit-tested only.
 - **The own-folder duplicate note** has unit tests for detection and the repoint decision. It was
   not run against an install that holds a real duplicate.
+- **A row under the status strip** cannot be tapped on an iPhone until the list is scrolled: the
+  strip floats over the list's foot, as the system's accessory does. Three tests met it on the
+  tallest iPhone. Whether a person would mind was not judged.
 - **Hidden ↔ Files** has unit tests and one test against the real core; no interface test.
 - Favourites and syncs were not changed for the "never dead-ends" rule: neither has dependents.
 
