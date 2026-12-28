@@ -55,6 +55,7 @@ struct ConflictDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .problemAlert($bound.problem)
+        .deletingAVersion(model, syncs)
         .accessibilityIdentifier("conflict.detail")
     }
 
@@ -203,7 +204,9 @@ struct ConflictDetailView: View {
             }
             Text(
                 verbatim: ConflictCard.consequence(
-                    conflict, names: names, mode: syncs.sync(conflict.syncId)?.sync.settings.mode)
+                    conflict, names: names, mode: syncs.sync(conflict.syncId)?.sync.settings.mode,
+                    useTrash: syncs.sync(conflict.syncId)?.sync.settings.useTrash ?? true,
+                    trashDays: syncs.sync(conflict.syncId)?.sync.settings.trashDays ?? 30)
             )
             .font(.footnote)
             .foregroundStyle(.secondary)
