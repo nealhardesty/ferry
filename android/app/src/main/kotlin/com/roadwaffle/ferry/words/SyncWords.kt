@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.words
 
 import android.content.Context
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.roadwaffle.ferry.R
 import uniffi.ferry_ffi.RunRecord
@@ -146,7 +147,10 @@ fun SyncMode.title(): Int =
         SyncMode.ADD_ONLY -> R.string.mode_add_only
     }
 
-/** What the mode does, in one line. */
+@DrawableRes
+fun SyncMode.icon(): Int = if (this == SyncMode.TWO_WAY) R.drawable.ic_swap_horiz else R.drawable.ic_arrow_forward
+
+/** What the mode does, in one line, to stand under its title. */
 @StringRes
 fun SyncMode.oneLine(): Int =
     when (this) {

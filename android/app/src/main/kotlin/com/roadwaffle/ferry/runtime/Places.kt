@@ -121,8 +121,9 @@ class Places(
 
     /** Ferry came to the front: the permission may have been given or taken away meanwhile. */
     suspend fun returned() {
-        reload()
+        // The phone first, or Browse would say for a moment that there is nothing.
         if (storage.isAllowed()) quietly { phone() }
+        reload()
     }
 
     suspend fun reload() {

@@ -36,6 +36,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.LocationRecord
@@ -113,7 +114,7 @@ fun NewSyncScreen(
                 items(SyncMode.entries, key = { it.name }) { mode ->
                     Row(
                         title = stringResource(mode.title()),
-                        icon = if (mode == SyncMode.TWO_WAY) R.drawable.ic_swap_horiz else R.drawable.ic_arrow_forward,
+                        icon = mode.icon(),
                         detail = stringResource(mode.oneLine()),
                         onClick = { model.setMode(mode) },
                         trailing = { RadioButton(mode == state.mode, onClick = null) },

@@ -126,26 +126,29 @@ private fun LocationRow(
             ferry.places.reload()
         }
     }
-    Box {
-        Row(
-            title = location.name,
-            icon = location.icon(places),
-            detail = locationDetail(ferry, places, location),
-            onLongClick = { menu = true },
-            onClick = onOpen,
-            trailing = { SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true } },
-        )
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
-                menu = false
-                renames = true
-            })
-            DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
-                menu = false
-                removes = true
-            })
-        }
-    }
+    Row(
+        title = location.name,
+        icon = location.icon(places),
+        detail = locationDetail(ferry, places, location),
+        onLongClick = { menu = true },
+        onClick = onOpen,
+        trailing = {
+            // The menu hangs from its button, not from the row.
+            Box {
+                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
+                        menu = false
+                        renames = true
+                    })
+                    DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
+                        menu = false
+                        removes = true
+                    })
+                }
+            }
+        },
+    )
     if (renames) {
         NameDialog(
             stringResource(R.string.location_rename_title),

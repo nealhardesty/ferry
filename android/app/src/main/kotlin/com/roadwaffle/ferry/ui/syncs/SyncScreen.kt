@@ -45,6 +45,7 @@ import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.line
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.problem
@@ -196,12 +197,8 @@ fun SyncScreen(
                 FolderRow(places, folder, onFolder)
             }
             item {
-                Note(
-                    stringResource(
-                        sync.sync.settings.mode
-                            .oneLine(),
-                    ),
-                )
+                val mode = sync.sync.settings.mode
+                Row(title = stringResource(mode.title()), icon = mode.icon(), detail = stringResource(mode.oneLine()))
             }
             if (sync.openConflicts > 0u || sync.issues > 0u) {
                 item {

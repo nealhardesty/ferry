@@ -188,7 +188,10 @@ release)
     ;;
 verify)
     apk="${2:-}"
-    if [ -z "$apk" ]; then
+    if [ -z "$apk" ] && [ -n "${UNSIGNED:-}" ]; then
+        apk="$outputs/release/app-release-unsigned.apk"
+        [ -f "$apk" ] || die "there is no $apk. Run make android-build CONFIG=release."
+    elif [ -z "$apk" ]; then
         apk="$ROOT/dist/ferry-$(ferry_version).apk"
         CONFIG=release
         [ -f "$apk" ] || die "there is no $apk. Run make android-release, or name another with APK=."

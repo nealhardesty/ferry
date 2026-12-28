@@ -40,23 +40,37 @@ create() {
         note "virtual device $AVD: already there"
         return 0
     fi
-    local dir manager
-    dir="$ANDROID_HOME/$(sdk_path "$(android_system_image)")"
-    [ -d "$dir" ] || die "the emulator's system image is not installed. Run make android-setup."
-    manager="$(dirname "$(find_sdkmanager "$ANDROID_HOME")")/avdmanager"
-    [ -x "$manager" ] || manager="$(command -v avdmanager || true)"
-    [ -n "$manager" ] || die "avdmanager was not found beside sdkmanager."
+    local image arch
+    image="$(sdk_path "$(android_system_image)")"
+    [ -d "$ANDROID_HOME/$image" ] || die "the emulator's system image is not installed. Run make android-setup."
+    case "$(emulator_abi)" in arm64-v8a) arch=arm64 ;; *) arch=x86_64 ;; esac
     say "Making the virtual device $AVD"
-    mkdir -p "$avd_home"
-    # "no": no hardware profile of its own; the values are below.
-    echo no | "$manager" --silent create avd --name "$AVD" --package "$(android_system_image)" --device pixel_7 >/dev/null
-    {
-        echo "hw.keyboard=yes"
-        echo "hw.ramSize=$memory"
-        echo "hw.gpu.enabled=yes"
-        echo "disk.dataPartition.size=4G"
-        echo "sdcard.size=256M"
-    } >>"$avd_home/$AVD.avd/config.ini"
+    # Written here and not by avdmanager, which looks for images only in the
+    # SDK it is installed in, and Homebrew installs it in one of its own.
+    mkdir -p "$avd_home/$AVD.avd"
+    cat >"$avd_home/$AVD.avd/config.ini" <<EOF
+AvdId=$AVD
+avd.ini.displayname=$AVD
+avd.ini.encoding=UTF-8
+PlayStore.enabled=no
+abi.type=$(emulator_abi)
+hw.cpu.arch=$arch
+hw.cpu.ncore=4
+hw.ramSize=$memory
+hw.lcd.width=1080
+hw.lcd.height=2400
+hw.lcd.density=420
+hw.keyboard=yes
+hw.mainKeys=no
+hw.gpu.enabled=yes
+hw.gpu.mode=auto
+disk.dataPartition.size=4G
+image.sysdir.1=$image/
+tag.id=google_apis_ps16k
+tag.display=Google APIs, 16 KB pages
+EOF
+    printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/%s.avd\ntarget=%s\n' \
+        "$avd_home/$AVD.avd" "$AVD" "${ANDROID_SYSTEM_IMAGE#*;}" | sed 's/;.*//' >"$avd_home/$AVD.ini"
 }
 
 start() {

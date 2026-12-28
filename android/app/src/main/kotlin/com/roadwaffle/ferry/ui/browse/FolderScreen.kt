@@ -198,47 +198,50 @@ private fun ItemRow(
     var menu by remember { mutableStateOf(false) }
     var renames by remember { mutableStateOf(false) }
     var deletes by remember { mutableStateOf(false) }
-    Box {
-        Row(
-            title = item.name,
-            icon = item.icon(),
-            detail = itemDetail(context, item),
-            tint =
-                if (item.kind == ItemKind.FOLDER) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            onLongClick = { menu = true },
-            onClick = onClick,
-            trailing = { SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true } },
-        )
-        DropdownMenu(menu, { menu = false }) {
+    Row(
+        title = item.name,
+        icon = item.icon(),
+        detail = itemDetail(context, item),
+        tint =
             if (item.kind == ItemKind.FOLDER) {
-                MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
-                    menu = false
-                    onSync()
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        onLongClick = { menu = true },
+        onClick = onClick,
+        trailing = {
+            // The menu hangs from its button, not from the row.
+            Box {
+                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    if (item.kind == ItemKind.FOLDER) {
+                        MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
+                            menu = false
+                            onSync()
+                        }
+                    }
+                    MenuItem(
+                        if (item.isFavourite) R.string.folder_unfavorite else R.string.folder_favorite,
+                        if (item.isFavourite) R.drawable.ic_star_filled else R.drawable.ic_star,
+                    ) {
+                        menu = false
+                        model.setFavorite(item, !item.isFavourite)
+                    }
+                    if (!item.isShare && !item.readOnly) {
+                        MenuItem(R.string.rename, R.drawable.ic_edit) {
+                            menu = false
+                            renames = true
+                        }
+                        MenuItem(R.string.delete, R.drawable.ic_delete, destructive = true) {
+                            menu = false
+                            deletes = true
+                        }
+                    }
                 }
             }
-            MenuItem(
-                if (item.isFavourite) R.string.folder_unfavorite else R.string.folder_favorite,
-                if (item.isFavourite) R.drawable.ic_star_filled else R.drawable.ic_star,
-            ) {
-                menu = false
-                model.setFavorite(item, !item.isFavourite)
-            }
-            if (!item.isShare && !item.readOnly) {
-                MenuItem(R.string.rename, R.drawable.ic_edit) {
-                    menu = false
-                    renames = true
-                }
-                MenuItem(R.string.delete, R.drawable.ic_delete, destructive = true) {
-                    menu = false
-                    deletes = true
-                }
-            }
-        }
-    }
+        },
+    )
     if (renames) {
         NameDialog(
             stringResource(R.string.rename),
