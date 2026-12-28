@@ -240,6 +240,11 @@ pub(crate) const CODES: &[Code] = &[
         "The file is damaged and cannot be read, so it was left as it is. Delete it, or put a good copy in its place.",
     ),
     row("skipped", Family::Item, "It was skipped."),
+    row(
+        "ignore_unreadable",
+        Family::Item,
+        "This .syncignore file cannot be read, so its folder was left alone. Correct the file or delete it.",
+    ),
     // Whole codes.
     row(
         TLS_UNTRUSTED,
@@ -260,6 +265,32 @@ pub(crate) const CODES: &[Code] = &[
         "cloud.not-uploaded",
         Family::Whole,
         "iCloud does not have this version yet, so the copy on this device is the only one.",
+    ),
+    // Skipping a folder with a file in it (SPEC §6.15).
+    row(
+        "sync.skip.read-only",
+        Family::Whole,
+        "The folder cannot be written to, so no .syncignore file can be put in it or taken away.",
+    ),
+    row(
+        "sync.skip.unreadable",
+        Family::Whole,
+        "The folder has a .syncignore file that cannot be read. Correct the file or delete it.",
+    ),
+    row(
+        "sync.skip.top",
+        Family::Whole,
+        "The top folder of a sync cannot be skipped. Switch the sync off instead.",
+    ),
+    row(
+        "sync.skip.not-a-folder",
+        Family::Whole,
+        "Only a folder can be skipped with a .syncignore file.",
+    ),
+    row(
+        "sync.skip.not-skipped",
+        Family::Whole,
+        "The folder is synced, so its copies were not removed.",
     ),
     // What a sync waits for (SPEC §16.3, §5.7).
     row("offline", Family::Whole, "Waiting for a network."),

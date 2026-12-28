@@ -145,7 +145,7 @@ What Ferry does with each FolderSync idea:
 
 ## 4. Decisions
 
-All nineteen choices are settled and nothing is open. Each has a number so that code and commits can cite it.
+All twenty choices are settled and nothing is open. Each has a number so that code and commits can cite it.
 
 ### 4.1 Settled from the brief
 
@@ -180,6 +180,8 @@ All nineteen choices are settled and nothing is open. Each has a number so that 
 | | Decision | Choice | Why | Alternative not taken |
 |---|---|---|---|---|
 | **D-19** | The first run of a sync (2026-12-27, at the owner's request) | It applies without asking when it is plainly safe: it only copies files to a side that lacks them and records files that already match. It still stops and asks when it would raise a conflict, when it would merge two folders that have no file in common, when any other guard trips (§6.9), or when the sync is set to review its first run, a per-sync setting that is off by default (§6.10) | Setting up a sync had too many steps: "I really just want to do the sync, not wait for an approval. Only if it's a dangerous operation should we be waiting for that review." A first run never deletes (P8), so one with no conflict changes no file that exists | Every first run shows its plan and waits, as built until 0.4.0: safe by construction, and a question nobody needed for an empty target |
+
+| **D-20** | Leaving a folder out of a sync (2026-12-28, by the owner) | A `.syncignore` file in the folder. It counts on either side, in any folder; deleting it, from any device or program, resumes the folder. The same is offered while a sync is being made. A single file is still excluded in the database (§6.14, §6.15) | It can be seen and undone without Ferry, and it holds for every device that syncs the folder. "The easy thing is just to delete the file to resume syncs" | An exclusion in the database for folders too, as built through 0.6.0: invisible outside the app, and gone with it |
 
 Identifiers that follow from D-13: the share extension is `com.roadwaffle.ferry.share`, the widgets `com.roadwaffle.ferry.widgets`, the app group `group.com.roadwaffle.ferry`, the iCloud container `iCloud.com.roadwaffle.ferry`. Whether to list the app publicly on either store waits for phase 6.
 
@@ -529,18 +531,60 @@ It does not matter who started the run: one started by a schedule, a Shortcuts a
 ### 6.14 Filters
 
 - Patterns use `.gitignore` syntax and apply to both sides.
-- They come from three places, in order: Ferry's built-in list, the sync's own filter text, and a `.syncignore` file at the hub's root. Nested `.syncignore` files are later work.
+- They come from three places, in order: Ferry's built-in list, the sync's own filter text, and the `.syncignore` files in the folders themselves, below. A later one outranks an earlier one.
 - The built-in list: `.DS_Store`, `._*`, `Thumbs.db`, `desktop.ini`, `~$*`, `.~lock.*`, `.sync-trash/`, `*.~tmp-*`, `*.~old-*` (§17.5), and `.git/` unless the sync opts in.
 - **Hidden files are included by default.**
 - Optional limits per sync: largest file size, oldest modified date, and a smaller size limit that applies on mobile data.
 - A path that becomes excluded is dropped from the snapshot and left alone on both sides. It is never deleted.
 - A path that becomes included is treated as on a first run.
 
+**A `.syncignore` file may be in any folder, on either side** (D-20). Its patterns are about that folder and what is below it: `/a` is `a` in that folder, `a` is any `a` below it.
+
+- **Within one side**, the file nearest the item outranks the ones above it, and any of them outranks the sync's own text. As in git, nothing below a folder that is left out can be brought back by a file inside it.
+- **Between the sides**, what either side's files leave out is left out on both. A file on the hub therefore counts for every target, a file on a target for that target only.
+- **A file that leaves out everything in its folder skips the folder.** That is the file Ferry writes for Don't Sync This (§6.15): it has a pattern that matches every name (`*`, `**`, `/*` or `/**`) and no `!` pattern after it. The folder itself is then out of the sync too: it is not made on the other side, not removed, and not counted.
+- **Whether the file is itself synced follows from its own patterns, by no other rule.** `*` matches `.syncignore`, so a file that skips its folder stays on the side it was made on: deleting that one file resumes the folder, and no other side can bring it back. A file with patterns for some names only is an ordinary file of the user's and is synced like any other, so both sides come to hold the same rules. A list that begins with `*` and brings names back with `!` leaves itself out and stays where it is, unless it says `!.syncignore`.
+- **A copy does not outvote its original.** Where a run once synced a `.syncignore`, one side's is unchanged since, and the other side's has been edited or deleted, only the edited (or deleted) one speaks. Otherwise taking a pattern away on one side would do nothing until the run after. This holds only while the edited file is itself synced: one that now leaves itself out will not replace the copy, so the copy goes on speaking. In a mirror and an add-only sync the hub's file always speaks: the target's word never undoes the hub's (P6). A file that was emptied does not outvote one with patterns either: like any empty file it is not carried over the other (§6.2), and both speak until the conflict is settled.
+- **When the folder itself is gone from one side**, its file there was not deleted by itself. The other side's file goes on speaking, and stays for as long as its folder holds anything it leaves out. It does not bring the folder back by itself: a `.syncignore` goes to a side that lacks its folder only along with something else in that folder.
+- **A mirror's or an add-only sync's target may hold a `.syncignore` of its own.** It is left alone: not a conflict, and never copied to the hub. In an add-only sync, a file that is deleted on the hub stops speaking, and the target's copy of it stays (P6) and is silent.
+- **A file on one side where the other has a folder** is kept as an open conflict, and not settled by renaming the folder (§6.7), when the target's folder holds something left out by hand or by a `.syncignore`: it would be moved along.
+- A `.syncignore` is never followed as a renamed file. A pattern also applies to the name Ferry gives a conflict copy (§6.7): one that matches it stays on the side it was made on.
+- A run that itself writes, moves or removes a `.syncignore` plans that pair once more before it ends, so that the next run finds nothing to do (P3).
+
+**When a `.syncignore` cannot be read, its folder is skipped, never synced as if the file were not there.** A file that is listed but cannot be opened, is over 1 MB, is damaged, is a link, holds a zero byte or is not UTF-8 text says that somebody wanted something left out, and not what.
+
+- Its folder, with everything below it, is left alone on both sides for that run, and the file is reported under Problems (`ignore_unreadable`). The snapshot keeps what it knows of the folder, so the next run that can read the file carries on where the last one stopped.
+- At the top of a side it is the whole pair that is left alone: the pair fails with `ignore_unreadable` and the side.
+- When the store itself cannot be reached, the pair waits or fails as for any other call (§6.13).
+- A line that is not a pattern git would know is taken as git takes it. No text is malformed for its patterns.
+
+**When the file comes or goes.** The files are read after the listing, and only the ones the listing shows. Between a listing and the end of a run a file can appear:
+
+- Just before a run removes or replaces anything, it looks once for each folder above it, on both sides, for a `.syncignore` the plan did not know of. If there is one, nothing in that folder is removed and the pair is planned again. A file that appears in the instant between that look and the removal is not seen. A copy to a name that was free is not held up by this: it removes nothing.
+- A folder that was skipped at the last run and whose file the listing no longer shows is asked about once more, directly, before it is taken for resumed. A listing that left the file out does not resume a folder.
+- **A skipped folder that is gone, file and all, is not resumed.** If the folder was skipped by a file on one side, and that side no longer has the folder while the other has, it stays skipped, and is listed as such, until the folder is there again without the file or is included by hand (§6.15). So deleting or renaming a skipped folder on the phone neither brings the server's copy back to the phone nor touches it. This is remembered in the database; a first run (§6.10) remembers nothing and copies. A store that has no empty folders (S3) cannot tell a deleted folder from a deleted file, and there the folder is resumed.
+
 ### 6.15 Exclusions
 
 A new sync covers everything under its folders (D-09). Afterwards, any folder or file can be left out by hand. The example from the brief: all of Google Drive on the phone, except `movies/`.
 
-Filters and exclusions are separate. A filter is a pattern that matches names. An exclusion is one specific item, chosen in Browse or in the sync's Choose What Syncs screen.
+**A folder is skipped by a file; a single file is excluded in the database** (D-20).
+
+*Don't Sync This* on a folder puts a `.syncignore` in it, on the side where it was asked for, and does nothing else. From the next run on, the folder is left alone on both sides (§6.14): nothing in it is copied, changed or deleted on either, its rows leave the snapshot, and the copies already made stay (P7).
+
+- **The file holds two lines**, a comment and `*`. The comment is `# This folder is not synced. Delete this file to sync it again.` It names no app (§17.5).
+- **Asked for on the hub, it holds for every target; on a target, for that target.**
+- **Deleting the file, with any program on any device, resumes the folder.** So does *Sync This Again*. Resuming is a first run for that folder: what is there on both sides is matched, what is missing is copied, nothing is deleted, and two different versions are a conflict under the sync's rule (§6.10, §6.7).
+- **A `.syncignore` that is already there is the user's.** Its text is kept, and the two lines are added at its end; Sync This Again takes out the lines that skip the whole folder and leaves the rest. The file is deleted only when no pattern is left in it.
+- **Sync This Again looks at every side the question is about**, removes each file that skips exactly this folder, and takes back an exclusion of it in the database. When the folder is out because a folder above it is, nothing is changed and the answer names that folder.
+- **When the file cannot be written** because the side is read-only, the call refuses with the code `sync.skip.read-only`, and the app offers the exclusion in the database, which works for a folder as it does for a file. Those made before this rule keep working, and are listed with the rest.
+- **The copies can be removed later**, to free space, for a folder that is skipped, by the rules of the table below. The `.syncignore`, and the folder that holds it, stay. If a run has come between, the snapshot no longer knows the folder; then a copy is removed only if both files are read and hold the same bytes, up to the 256 MB limit, and is kept otherwise.
+- **When a sync is made**, folders of its first folder can be switched off before the first run. The files are written when the sync is created and before it can run. If creating it fails, the files that were written are deleted again.
+- **The file is about the folder, not about one sync.** Another sync that has the same folder in it, or as a side, honours it too. Where that is so the app asks first, and offers the exclusion in the database for one sync alone.
+
+Which folders are skipped, by a file on which side, and which are skipped but gone, is kept in the database as the last run found it (`skipped_folder`), so the sync's Not Synced list and the marks in Browse cost no request.
+
+A filter is a pattern that matches names. An exclusion is one specific item, kept in the database:
 
 | Question | Rule |
 |---|---|
@@ -557,7 +601,7 @@ Filters and exclusions are separate. A filter is a pattern that matches names. A
 
 ### 6.16 Placeholders
 
-An excluded item still appears in its place when the target folder is browsed in Ferry, marked Not on This Device. Opening it goes to the source.
+An excluded item, or a folder skipped by a file (§6.15), still appears in its place when the target folder is browsed in Ferry, marked Not on This Device. Opening it goes to the source.
 
 - The core provides a **merged listing** for any folder inside a sync target: the entries really there, plus the hub's entries that are excluded or not yet synced, each flagged.
 - Opening a placeholder folder continues browsing at the same path in the hub location. Opening a placeholder file opens it from the hub, by the rules for opening remote files (§9.3).
@@ -1682,6 +1726,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **Tapping a place takes all of it.** A second button on its row goes inside, for a folder further down, with the picker's own New Folder.
 - **A chosen side folds to one row** with Change. A second target is Add Another Folder….
 - **Options** is one pushed screen: name, mode, when, and every option the sync's Edit screen has, the first-run switch among them.
+- **Skip Folders…** is one pushed screen, and optional: the folders inside the first folder, each with a switch, all on, and a folder deeper down by opening the one above it. One switched off is skipped from the start (§6.15). One that has a `.syncignore` skipping it already is shown off. Nothing is written before Start Syncing.
 - **Start Syncing saves the sync, closes the sheet, shows the sync's own screen and starts the run**, so the run is seen from its first moment. If the run stops to ask, its plan is shown at once, with the reason in words and numbers (§6.9).
 - An overlap that cannot be (a folder with itself) is said under the second side and Start is unavailable.
 
@@ -1792,8 +1837,8 @@ Actions appear in three places with the same names: a long-press menu, the selec
 | Sync Now · Stop | A folder a sync carries | Runs that sync, or stops it; says how the sync stands (§16.2, One tap) |
 | Sync to ‹destination› | A folder no sync carries, when where to is known | Makes a sync with a folder of the same name there and starts it: one tap (§16.2) |
 | Sync This Folder… · Sync to Another Folder… | Any folder | New Sync (§16.2) with this folder as its first side: the other side and Start are all that is left. Through 0.4.0 this was Keep in Sync and was offered for remote folders only |
-| Don't Sync This | Items inside a sync | Excludes the item and asks whether to remove or keep the copies. Shows the space removing would free |
-| Sync This Again | Excluded items | Includes the item again |
+| Don't Sync This | Items inside a sync | On a folder: one tap. It writes the file of §6.15 on the side being browsed, keeps the copies, and says so in a line with **Undo** and **Remove Copies**. It asks first only when the folder is in several syncs and the answer would differ. On a file: excludes it, and asks whether to remove or keep the copies, with the space removing would free |
+| Sync This Again | Excluded items, skipped folders | Deletes the file that skips the folder, or includes the item again |
 | Share on Network | Folders and files | Creates a web share |
 | Download Now, Remove Download | iCloud items | |
 | Copy Link | Any item | A Ferry link to the item (§21.3) |
@@ -2605,6 +2650,10 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-28 | An ignore file that is itself synced has to say when its copy counts. With the plain rule "either side's file leaves out", taking a pattern away on one side did nothing: the other side's old copy still held the pattern. And with the opposite rule for every mode, a mirror's target could undo the hub's file by deleting its copy. So a copy is silent once the other side's was edited, except for the hub's in a mirror and an add-only sync (§6.14) | The generated scenarios (`ferry-engine/tests/scenarios.rs`), whose model of the rules is written apart from the planner's |
+| 2026-12-28 | Removing the copies of a folder ended by deleting the folder on the target, without looking whether it was one. Where the target held a file of the same name, the file was deleted, with no trash. This was so for a folder left out in the database as well, and before folders were skipped by a file. Each is looked at first now | Generated scenario 51431; `spec_6_15_a_file_where_the_skipped_folder_would_be_is_not_a_copy_of_it` |
+| 2026-12-28 | A `.syncignore` can hold its own folder in being. Deleted on one side, a folder whose file leaves out something stayed on the other for what was left out; sent back for the file alone, the folder returned, and the next run took the file for one deleted there and put the hub's in the trash. The file now goes only along with something else in its folder | Generated scenario 1984; `spec_6_14_a_file_goes_to_a_side_without_its_folder_only_along_with_something` |
+| 2026-12-28 | On a pair whose sides ignore case, Browse marked every synced file in a folder with a capital in its name "Waiting to Upload": the snapshot is keyed by the folded path and was asked by the spelled one. It is asked by both now | Found while marking skipped folders; `ferry-ffi/src/marks.rs` |
 | 2026-12-28 | **Decided by the owner: Ferry leaves no fingerprint in a person's folders.** Until today each side of a sync held a marker file, `.ferry-id`, and Ferry's other names carried the app's name (`.ferry-trash`, `.ferryignore`, `.ferry-tmp-`, `.ferry-old-`, `.ferry-probe-`). A file on every share that names the app using it tells anyone who can list the share what is in use there. The marker is gone altogether: a sync knows its folders by the stable ID the store gives each top folder, kept in the database (§6.19), at the cost of one question after a server moves to new disks, and of no recognition at all where a store keeps no IDs. The other names are neutral now (§17.5). Nothing reads the old names any more, and nothing removes them: a `.ferry-id`, a `.ferry-trash` or a `.ferryignore` already in a folder is from now on an ordinary hidden file or folder, synced like one, to be deleted or renamed by hand. An existing sync's next run remembers its folders' IDs without asking; what was in its old trash can no longer be restored from the Trash screen, since the database's record of it points at a folder Ferry no longer treats as its own | The owner, on finding `.ferry-id` on a NAS's shares; `core/crates/ferry-engine/tests/engine.rs` (`spec_6_19_*`), `make test-scenarios COUNT=300`, `make test-smb` |
 | 2026-12-28 | A `NavigationSplitView`'s detail column takes a `NavigationStack` inside it for its own, also through a `TabView`. Once that stack has pushed a screen it does not give way: changing which tab the detail shows changed nothing on screen until Back was pressed; a path set from the sidebar while another tab showed was dropped (a sync chosen from Recents showed the list); and setting the path after that crashed in SwiftUI's `NavigationColumnState.boundPathChange`. An earlier round met the same family twice and worked round it each time (panes that are not stacks; a tab view in the detail). The cure is not to use the split view: a sidebar in a stack of its own beside the place, in an `HStack` | The owner on 0.5.0 (306): with a sync's screen showing, a location's row did nothing until Back. Reproduced with the stand-in on the iPad simulator, iOS 27.3, from a running sync and an idle one alike; the crash report names the function. `SidebarMatrixTests` walks every row from every kind of screen |
 | 2026-12-28 | The system's `stop.circle` is a square in a whole circle, and beside a running sync it reads as a progress ring at 100%. A Stop that sits where progress is expected has to be the progress | The owner: "it's always showing as 100% (the circle is full)". The app had a true fraction all along and drew it elsewhere |

@@ -26,6 +26,7 @@
 
 mod types;
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -35,12 +36,14 @@ use ferry_db::{
 };
 use ferry_store::{Abilities, Ability, Entry, EntryKind, RelPath, Timestamp};
 
-use crate::filter::{FilterMemo, is_internal_name};
+use crate::filter::{
+    Filter, FilterMemo, Standing, is_ignore_name, is_internal_name, skips_everything,
+};
 use crate::names::{conflict_name, join, split_parent};
 
 pub use types::{
-    Action, Compare, Excluded, Guard, Limits, Moved, PairInput, Plan, PlanIssue, PlanItem,
-    PlanSummary, Reason, SideInput, db_hash, hash_kind, side_state,
+    Action, Compare, Excluded, Guard, IgnoreFile, Limits, Moved, PairInput, Plan, PlanIssue,
+    PlanItem, PlanSummary, Reason, SideInput, SkippedFolder, db_hash, hash_kind, side_state,
 };
 
 /// The key a path has in a pair's snapshot (SPEC §6.5): its NFC form,
@@ -145,7 +148,23 @@ struct SideMap<'a> {
     /// path as found. Counts what the sync does not cover too, because a
     /// folder holding such a thing is not empty.
     raw_children: HashMap<String, u32>,
+    /// Folders, by path as found, that hold something at any depth that
+    /// is left out of the sync.
+    holds_left_out: HashSet<String>,
+    /// The same, for what was left out by hand or by a `.syncignore`.
+    holds_skipped: HashSet<String>,
     files: u64,
+}
+
+/// Adds every folder above `path` to `set`.
+fn mark_above(set: &mut HashSet<String>, path: &str) {
+    let mut at = path;
+    loop {
+        at = split_parent(at).0;
+        if at.is_empty() || !set.insert(at.to_owned()) {
+            return;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,8 +195,20 @@ struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    fn out(&mut self, key: &str, is_dir: bool) -> bool {
-        self.memo.excludes(key, is_dir) || self.exclusions.iter().any(|x| x.covers(key))
+    fn standing(&mut self, key: &str, is_dir: bool) -> Standing {
+        if self.exclusions.iter().any(|x| x.covers(key)) {
+            return Standing::Out;
+        }
+        self.memo.standing(key, is_dir)
+    }
+
+    /// Whether somebody left this out in so many words, by hand or in a
+    /// `.syncignore`, and not the built-in list or the sync's own text:
+    /// those are about litter, which goes where its folder goes.
+    fn left_out_on_purpose(&mut self, key: &str, is_dir: bool) -> bool {
+        self.memo.skips(key)
+            || self.exclusions.iter().any(|x| x.covers(key))
+            || self.memo.left_out_by_file(key, is_dir)
     }
 }
 
@@ -205,6 +236,11 @@ struct Planner<'a> {
     claimed: HashSet<String>,
     doomed: HashSet<String>,
     dir_candidates: Vec<(Side, String, String, bool)>,
+    /// `.syncignore` files whose folder the other side does not have: the
+    /// key, the side without it, the file, and why it would be sent.
+    ignore_alone: Vec<(String, Side, Entry, Reason)>,
+    /// The keys of every folder each side lists, made when first asked for.
+    listed_folders: [OnceCell<HashSet<String>>; 2],
     asked: HashSet<String>,
     plan: Plan,
 }
@@ -229,6 +265,8 @@ pub fn plan_pair(input: &PairInput<'_>) -> Plan {
         claimed: HashSet::new(),
         doomed: HashSet::new(),
         dir_candidates: Vec::new(),
+        ignore_alone: Vec::new(),
+        listed_folders: [OnceCell::new(), OnceCell::new()],
         asked: HashSet::new(),
         plan: Plan {
             first_run: input.first_run,
@@ -280,10 +318,12 @@ impl<'a> Planner<'a> {
     }
 
     fn run(&mut self) {
+        let filter = self.lay_ignore_files();
         let mut scope = Scope {
-            memo: FilterMemo::new(self.input.filter),
+            memo: FilterMemo::new(&filter),
             exclusions: self.input.exclusions,
         };
+        self.name_skipped(&mut scope);
         if self.input.first_run {
             // SPEC §6.10: no trustworthy snapshot. Whatever rows an
             // interrupted first run left are set aside; every one that is
@@ -296,13 +336,20 @@ impl<'a> Planner<'a> {
         } else {
             for row in self.input.snapshot {
                 let is_dir = row.kind == RowKind::Folder;
-                if scope.out(&row.path, is_dir) {
-                    // SPEC §6.14: a path that becomes excluded is dropped
-                    // from the snapshot and left alone on both sides.
-                    self.plan
-                        .bookkeeping
-                        .push(SnapshotChange::Forget(row.path.clone()));
-                    continue;
+                match scope.standing(&row.path, is_dir) {
+                    Standing::In => {}
+                    Standing::Out => {
+                        // SPEC §6.14: a path that becomes excluded is
+                        // dropped from the snapshot and left alone on both
+                        // sides.
+                        self.plan
+                            .bookkeeping
+                            .push(SnapshotChange::Forget(row.path.clone()));
+                        continue;
+                    }
+                    // Left alone too, but only until the file that speaks
+                    // about it can be read: the row is still true.
+                    Standing::Held => continue,
                 }
                 if !is_dir {
                     self.snap_files += 1;
@@ -405,6 +452,7 @@ impl<'a> Planner<'a> {
             }
         }
 
+        self.send_with_their_folders();
         self.remove_emptied_folders();
         self.plan.items.sort_by_key(|item| {
             let order = match &item.action {
@@ -416,6 +464,248 @@ impl<'a> Planner<'a> {
         });
         self.summarise();
         self.guards();
+    }
+
+    // ---- .syncignore files (SPEC §6.14) ------------------------------------
+
+    fn is_ignore_file(&self, key: &str) -> bool {
+        is_ignore_name(split_parent(key).1, self.case_sensitive)
+    }
+
+    /// The patterns of this run: the sync's own with every `.syncignore`
+    /// that speaks laid over them.
+    fn lay_ignore_files(&self) -> Filter {
+        let mut filter = self.input.filter.clone();
+        let files = self.input.ignore_files;
+        if files.is_empty() && self.input.gone_skips.is_empty() {
+            return filter;
+        }
+        let key = |entry: &Entry| key_of(&entry.path, self.case_sensitive);
+        let mut by_key: HashMap<(Side, String), &Entry> = HashMap::new();
+        for file in files {
+            by_key.insert((file.side, key(&file.entry)), &file.entry);
+        }
+        let rows: HashMap<&str, &SnapshotEntry> = if self.input.first_run {
+            HashMap::new()
+        } else {
+            self.input
+                .snapshot
+                .iter()
+                .filter(|row| row.kind == RowKind::File && self.is_ignore_file(&row.path))
+                .map(|row| (row.path.as_str(), row))
+                .collect()
+        };
+        let mut hushed: Vec<(Side, String, &str)> = Vec::new();
+        for file in files {
+            let key = key(&file.entry);
+            let dir = split_parent(&key).0;
+            let Some(text) = &file.text else {
+                filter.hold(dir);
+                continue;
+            };
+            // A copy does not outvote its original: the side that still
+            // has what a run put there says nothing when the other side
+            // has changed it, or taken away the file and not the folder.
+            let as_synced = |side: Side, entry: &Entry| {
+                rows.get(key.as_str()).is_some_and(|row| {
+                    let record = match side {
+                        Side::Hub => &row.hub,
+                        Side::Target => &row.target,
+                    };
+                    unchanged(entry, record, row.hash.as_ref())
+                })
+            };
+            let other = file.side.other();
+            // An empty file is not carried over one that says something
+            // (SPEC §6.2), and does not outvote it either: both speak
+            // until the conflict is settled.
+            let emptied =
+                |theirs: &Entry| theirs.size == Some(0) && file.entry.size.unwrap_or(0) > 0;
+            // Outside two-way sync the hub's file is the only original.
+            let silent = (self.input.mode == SyncMode::TwoWay || file.side == Side::Target)
+                && as_synced(file.side, &file.entry)
+                && match by_key.get(&(other, key.clone())) {
+                    Some(theirs) => !as_synced(other, theirs) && !emptied(theirs),
+                    None => self.lists_folder(other, dir),
+                };
+            if silent {
+                hushed.push((file.side, key, text));
+            } else {
+                filter.nest(file.side, dir, text);
+            }
+        }
+        for gone in self.input.gone_skips {
+            if let Ok(path) = RelPath::new(&gone.path) {
+                filter.skip(&key_of(&path, self.case_sensitive));
+            }
+        }
+        // A copy is silent because this run replaces it or takes it away.
+        // Where the other side's file is not synced any more (it names
+        // itself, say), the copy stays, and so do its patterns.
+        loop {
+            let mut memo = FilterMemo::new(&filter);
+            let Some(at) = hushed
+                .iter()
+                .position(|(_, key, _)| memo.standing(key, false) != Standing::In)
+            else {
+                return filter;
+            };
+            let (side, key, text) = hushed.swap_remove(at);
+            filter.nest(side, split_parent(&key).0, text);
+        }
+    }
+
+    /// Whether a side's listing has a folder with this key, whether listed
+    /// itself or by something in it, and whether synced or not.
+    fn lists_folder(&self, side: Side, dir: &str) -> bool {
+        if dir.is_empty() {
+            return true;
+        }
+        let (cell, entries) = match side {
+            Side::Hub => (&self.listed_folders[0], self.input.hub.entries),
+            Side::Target => (&self.listed_folders[1], self.input.target.entries),
+        };
+        cell.get_or_init(|| {
+            let mut folders = HashSet::new();
+            for entry in entries {
+                let key = key_of(&entry.path, self.case_sensitive);
+                mark_above(&mut folders, &key);
+                if entry.kind == EntryKind::Folder {
+                    folders.insert(key);
+                }
+            }
+            folders
+        })
+        .contains(dir)
+    }
+
+    /// Says which folders are skipped, and reports the files that cannot
+    /// be read. What lies inside a folder that is out in any case is not
+    /// worth saying.
+    fn name_skipped(&mut self, scope: &mut Scope<'_>) {
+        for file in self.input.ignore_files {
+            let key = key_of(&file.entry.path, self.case_sensitive);
+            let dir = split_parent(&key).0;
+            let above = split_parent(dir).0;
+            if (!dir.is_empty() && scope.memo.skips(""))
+                || (!above.is_empty() && scope.standing(above, true) != Standing::In)
+                || self.input.exclusions.iter().any(|x| x.covers(dir))
+            {
+                continue;
+            }
+            match &file.text {
+                Some(text) if skips_everything(text) => self.plan.skipped.push(SkippedFolder {
+                    side: file.side,
+                    path: split_parent(file.entry.path.as_str()).0.to_owned(),
+                    gone: false,
+                }),
+                Some(_) => {}
+                None if dir.is_empty() || scope.standing(dir, true) == Standing::Held => {
+                    self.plan.issues.push(PlanIssue {
+                        path: file.entry.path.as_str().to_owned(),
+                        code: "ignore_unreadable".to_owned(),
+                        side: Some(file.side),
+                    });
+                }
+                None => {}
+            }
+        }
+        self.plan
+            .skipped
+            .extend(self.input.gone_skips.iter().cloned());
+        self.plan
+            .skipped
+            .sort_by(|a, b| (&a.path, a.side.as_str()).cmp(&(&b.path, b.side.as_str())));
+    }
+
+    /// Settles a `.syncignore` where the table of SPEC §6.2 would do the
+    /// wrong thing with it (SPEC §6.14). `true` when nothing is left to do.
+    fn ignore_file_key(
+        &mut self,
+        key: &str,
+        (hs, h): (St, Option<&Entry>),
+        (ts, t): (St, Option<&Entry>),
+    ) -> bool {
+        // The other side does not have the folder. The file is sent only
+        // along with something else in the folder, and until then it
+        // speaks where it is: a folder that was deleted there does not
+        // come back for the sake of the file, and what the file leaves out
+        // here goes on being left out.
+        let dir = split_parent(key).0;
+        for (side, entry, here, there) in [(Side::Hub, h, hs, ts), (Side::Target, t, ts, hs)] {
+            // Only two-way sync carries what happens on the target.
+            let carried = self.input.mode == SyncMode::TwoWay;
+            let Some(entry) = entry.filter(|_| !self.lists_folder(side.other(), dir)) else {
+                continue;
+            };
+            let reason = match (here, there) {
+                (St::New, St::Absent) if carried || side == Side::Hub => match side {
+                    Side::Hub => Reason::NewOnHub,
+                    Side::Target => Reason::NewOnTarget,
+                },
+                (St::Unchanged | St::Changed, St::Deleted)
+                    if (carried || side == Side::Target)
+                        && self.input.mode != SyncMode::AddOnly
+                        && matches!(
+                            self.side(side).nodes.get(dir),
+                            Some(Node::Folder { actual })
+                                if self.side(side).holds_left_out.contains(actual)
+                        ) =>
+                {
+                    // Not a copy of anything any more.
+                    self.plan
+                        .bookkeeping
+                        .push(SnapshotChange::Forget(key.to_owned()));
+                    Reason::ChangeBeatsDelete
+                }
+                _ => continue,
+            };
+            if carried || side == Side::Hub {
+                self.ignore_alone
+                    .push((key.to_owned(), side.other(), entry.clone(), reason));
+            }
+            return true;
+        }
+        match (self.input.mode, hs, ts) {
+            (SyncMode::TwoWay, _, _) => false,
+            // The target's own. It speaks for the target and stays there.
+            (_, St::Absent, St::New) => true,
+            (_, St::New, St::New) | (SyncMode::AddOnly, St::Changed, St::Changed) => {
+                matches!((h, t), (Some(h), Some(t)) if !self.same_content(key, h, t))
+            }
+            (SyncMode::Mirror, St::Deleted, St::Changed) => {
+                self.push(key, Action::Forget, Reason::LetGo);
+                true
+            }
+            // P6 keeps the target's copy. The row stays, which is what
+            // says that it is a copy, and silent.
+            (SyncMode::AddOnly, St::Deleted, St::Unchanged) => true,
+            _ => false,
+        }
+    }
+
+    /// Sends the `.syncignore` files whose folder this plan makes on the
+    /// other side.
+    fn send_with_their_folders(&mut self) {
+        for (key, to, entry, reason) in std::mem::take(&mut self.ignore_alone) {
+            let dir = split_parent(&key).0;
+            let inside = |path: &RelPath| {
+                key_of(path, self.case_sensitive)
+                    .strip_prefix(dir)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            };
+            let made = self.plan.items.iter().any(|item| match &item.action {
+                Action::CreateDir { side, path } => {
+                    *side == to && (inside(path) || key_of(path, self.case_sensitive) == dir)
+                }
+                Action::Copy { to: side, dest, .. } => *side == to && inside(dest),
+                Action::Rename { side, to: dest, .. } => *side == to && inside(dest),
+                _ => false,
+            });
+            if made {
+                self.copy(&key, to, &entry, None, reason);
+            }
+        }
     }
 
     // ---- scope -------------------------------------------------------------
@@ -602,7 +892,11 @@ impl<'a> Planner<'a> {
                 lost.push(key);
                 continue;
             }
-            if scope.out(&key, is_dir) {
+            if scope.standing(&key, is_dir) != Standing::In {
+                mark_above(&mut map.holds_left_out, actual);
+                if scope.left_out_on_purpose(&key, is_dir) {
+                    mark_above(&mut map.holds_skipped, actual);
+                }
                 continue;
             }
             match entry.kind {
@@ -944,6 +1238,12 @@ impl<'a> Planner<'a> {
                 if self.snap.contains_key(&**key) {
                     continue;
                 }
+                // A `.syncignore` is not moved out of a folder where it may
+                // still be needed: it is new in one and gone from the
+                // other (SPEC §6.14).
+                if self.is_ignore_file(key) {
+                    continue;
+                }
                 if let Some(id) = &entry.store_id {
                     new_by_id.entry(id.as_str()).or_default().push((key, entry));
                 }
@@ -1105,7 +1405,12 @@ impl<'a> Planner<'a> {
                 && self.folder_is_clean(folder_side, &folder_actual, below)
             {
                 Mixed::RemoveFolder { file_side }
-            } else if self.input.mode == SyncMode::TwoWay {
+            } else if self.input.mode == SyncMode::TwoWay
+                // Keeping both renames the target's folder, and what is
+                // left out inside it would go along (P7).
+                && !(folder_side == Side::Target
+                    && self.target.holds_skipped.contains(&folder_actual))
+            {
                 Mixed::KeepBoth
             } else {
                 Mixed::Open
@@ -1386,6 +1691,9 @@ impl<'a> Planner<'a> {
         let hs = state(h, row.map(|r| &r.hub));
         let ts = state(t, row.map(|r| &r.target));
         let mode = self.input.mode;
+        if self.is_ignore_file(key) && self.ignore_file_key(key, (hs, h), (ts, t)) {
+            return;
+        }
         match (hs, ts, h, t) {
             (St::Unchanged, St::Unchanged, _, _) | (St::Absent, St::Absent, _, _) => {}
             (St::Deleted, St::Deleted, _, _) => {
@@ -1920,6 +2228,26 @@ impl<'a> Planner<'a> {
                 .any(|issue| issue.code.ends_with("_collision"))
         {
             self.plan.needs_follow_up = true;
+        }
+        // SPEC §6.14: this plan was made by the `.syncignore` files as
+        // they are, and it changes one.
+        if self
+            .plan
+            .items
+            .iter()
+            .any(|item| item.stage() <= 4 && self.touches_ignore_file(item))
+        {
+            self.plan.needs_follow_up = true;
+        }
+    }
+
+    fn touches_ignore_file(&self, item: &PlanItem) -> bool {
+        let is = |path: &RelPath| is_ignore_name(path.name(), self.case_sensitive);
+        match &item.action {
+            Action::Copy { dest, .. } => is(dest),
+            Action::Trash { entry, .. } => is(&entry.path),
+            Action::Rename { from, to, .. } => is(&from.path) || is(to),
+            _ => false,
         }
     }
 

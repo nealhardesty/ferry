@@ -80,6 +80,7 @@ pub mod runtime;
 mod save;
 pub mod services;
 mod settings;
+mod skips;
 #[cfg(test)]
 mod stress;
 mod sync_runs;
@@ -142,6 +143,7 @@ pub use crate::play::PlayableFile;
 pub use crate::save::SaveStream;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
+pub use crate::skips::{CopiesRemoved, SkippedFolder, SyncCreatedSkipping, UnskipOutcome};
 pub use crate::sync_runs::{
     ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
     ConflictVersion, DueSync, ExcludeOutcome, ExclusionRecord, IssuePage, MergedListing, MergedRow,

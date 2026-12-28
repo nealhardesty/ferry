@@ -763,17 +763,15 @@ impl Engine {
             // The folders that emptied, deepest first. One that still
             // holds anything stays.
             if target.abilities().has(Ability::Write) {
-                let mut folders: Vec<&Entry> = target_entries
+                let mut folders: Vec<&RelPath> = target_entries
                     .iter()
                     .filter(|e| e.kind == EntryKind::Folder)
+                    .map(|e| &e.path)
                     .collect();
-                folders.sort_by_key(|e| std::cmp::Reverse(e.path.depth()));
-                for entry in folders {
-                    let _ = target.delete(&entry.path).await;
-                }
                 if folder {
-                    let _ = target.delete(&hub_path).await;
+                    folders.push(&hub_path);
                 }
+                delete_emptied(&target, folders).await;
             }
         }
         if !report.kept.is_empty() {
@@ -855,6 +853,16 @@ impl Engine {
                 })
             })
             .collect();
+        let mut excluded = excluded;
+        // SPEC §6.15: and what a `.syncignore` skips, as last known.
+        for skip in db.skipped_folders_of_pair(pair.id)? {
+            if let Ok(path) = RelPath::new(&skip.path) {
+                excluded.push(Excluded {
+                    key: key_of(&path, case_sensitive),
+                    folder: true,
+                });
+            }
+        }
         let filter = Filter::for_sync(&sync.filter_text, None, sync.include_git, !case_sensitive);
         Ok((
             merge_listing(&here, &there, &excluded, &filter, case_sensitive),
@@ -866,3 +874,16 @@ impl Engine {
 // `RunOptions` is part of this module's vocabulary for callers that build
 // on it; named here so the import is used on every feature set.
 const _: fn() -> RunOptions = RunOptions::manual;
+
+/// Deletes the folders of these that are empty, deepest first. Each is
+/// looked at first: where a file has one of the names, it is not a copy
+/// of anything and stays.
+pub(super) async fn delete_emptied(store: &Arc<dyn Store>, mut folders: Vec<&RelPath>) {
+    folders.sort_by_key(|path| std::cmp::Reverse(path.depth()));
+    for folder in folders {
+        if matches!(store.try_stat(folder).await, Ok(Some(entry)) if entry.kind == EntryKind::Folder)
+        {
+            let _ = store.delete(folder).await;
+        }
+    }
+}

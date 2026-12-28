@@ -36,6 +36,7 @@ const TABLES: &[&str] = &[
     "server_log",
     "setting",
     "share",
+    "skipped_folder",
     "snapshot_entry",
     "sync",
     "sync_issue",
@@ -791,7 +792,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 4),
             migrate::backup_path(&path, 5),
             migrate::backup_path(&path, 6),
-            migrate::backup_path(&path, 7)
+            migrate::backup_path(&path, 7),
+            migrate::backup_path(&path, 8)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -964,7 +966,8 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
         report.backups,
         [
             migrate::backup_path(&path, 6),
-            migrate::backup_path(&path, 7)
+            migrate::backup_path(&path, 7),
+            migrate::backup_path(&path, 8)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());

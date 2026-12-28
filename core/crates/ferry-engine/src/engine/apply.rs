@@ -18,7 +18,7 @@
 //! * **Nothing appears under its real name until it is complete and
 //!   verified**, on stores where a partial file would otherwise be seen.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::PoisonError;
@@ -40,9 +40,9 @@ use sha2::{Digest, Sha256};
 
 use super::Inner;
 use crate::event::{Event, FOLDERS_PER_EVENT};
-use crate::filter::TRASH_DIR;
+use crate::filter::{IGNORE_FILE, TRASH_DIR};
 use crate::names::{join, split_parent, temp_name, trash_path};
-use crate::plan::{Action, Moved, Plan, PlanItem, db_hash, side_state};
+use crate::plan::{Action, IgnoreFile, Moved, Plan, PlanItem, db_hash, key_of, side_state};
 
 /// The two stores of a pair.
 #[derive(Clone, Debug)]
@@ -200,6 +200,10 @@ pub(crate) struct Applier<'a> {
     /// against replacing a file with an empty one does not apply, and the
     /// first item that completes settles this conflict.
     pub(crate) resolving: Option<(ConflictId, ConflictResolution)>,
+    /// The `.syncignore` files the plan was made with, by side and folder
+    /// without regard to case (SPEC §6.14). `None` where there is no plan of
+    /// a run behind it.
+    known: Option<HashMap<(Side, String), Vec<Entry>>>,
     state: State,
 }
 
@@ -234,6 +238,8 @@ const SAY_FOLDERS_EVERY: Duration = Duration::from_secs(2);
 #[derive(Default)]
 struct State {
     touched: Mutex<Touched>,
+    /// Folders asked about by [`Applier::newly_ignored`], and the answer.
+    asked: Mutex<HashMap<String, bool>>,
     stop: Mutex<Option<Stop>>,
     streak: AtomicU32,
     replan: AtomicBool,
@@ -270,8 +276,70 @@ impl<'a> Applier<'a> {
             trash_days,
             date,
             resolving: None,
+            known: None,
             state: State::default(),
         }
+    }
+
+    /// Has the applier look, before it removes or replaces anything, for
+    /// a `.syncignore` that is not one of `files`.
+    pub(crate) fn knowing(mut self, files: &[IgnoreFile]) -> Self {
+        let mut known: HashMap<(Side, String), Vec<Entry>> = HashMap::new();
+        for file in files {
+            let key = key_of(&file.entry.path, false);
+            known
+                .entry((file.side, split_parent(&key).0.to_owned()))
+                .or_default()
+                .push(file.entry.clone());
+        }
+        self.known = Some(known);
+        self
+    }
+
+    /// Whether a folder above `path` has a `.syncignore`, on either side,
+    /// that the plan did not know of or that has changed since: somebody
+    /// is saying, now, that something here is not to be touched. Each
+    /// folder is asked about once.
+    async fn newly_ignored(&self, path: &RelPath) -> Result<bool, Fail> {
+        let Some(known) = &self.known else {
+            return Ok(false);
+        };
+        let mut dir = Some(split_parent(path.as_str()).0);
+        while let Some(at) = dir {
+            let seen = self
+                .state
+                .asked
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(at)
+                .copied();
+            let new = match seen {
+                Some(new) => new,
+                None => {
+                    let file = RelPath::new(join(at, IGNORE_FILE))?;
+                    let key = split_parent(&key_of(&file, false)).0.to_owned();
+                    let mut new = false;
+                    for side in [Side::Hub, Side::Target] {
+                        if let Some(now) = self.stores.get(side).try_stat(&file).await? {
+                            new |= !known
+                                .get(&(side, key.clone()))
+                                .is_some_and(|then| then.iter().any(|then| still(then, &now)));
+                        }
+                    }
+                    self.state
+                        .asked
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(at.to_owned(), new);
+                    new
+                }
+            };
+            if new {
+                return Ok(true);
+            }
+            dir = (!at.is_empty()).then(|| split_parent(at).0);
+        }
+        Ok(false)
     }
 
     fn now(&self) -> i64 {
@@ -614,6 +682,21 @@ impl<'a> Applier<'a> {
     async fn exec(&self, id: RunItemId, item: &PlanItem) -> Result<Done, Fail> {
         let key = item.key.as_str();
         let now = self.now();
+        // SPEC §6.14: a folder may have been skipped since the listing.
+        let removes = match &item.action {
+            Action::Trash { entry, .. } => Some(&entry.path),
+            Action::Copy {
+                replaces: Some(old),
+                ..
+            } => Some(&old.path),
+            Action::Rename { from, .. } => Some(&from.path),
+            _ => None,
+        };
+        if let Some(path) = removes
+            && self.newly_ignored(path).await?
+        {
+            return Ok(Done::Changed);
+        }
         match &item.action {
             Action::Copy {
                 to,

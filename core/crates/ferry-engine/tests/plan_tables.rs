@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use ferry_db::{ConflictRule, Side, SnapshotChange, SnapshotEntry, SyncMode};
 use ferry_engine::filter::Filter;
 use ferry_engine::plan::{
-    Action, Excluded, Guard, Limits, PairInput, Plan, SideInput, key_of, plan_pair, side_state,
+    Action, Excluded, Guard, IgnoreFile, Limits, PairInput, Plan, SideInput, SkippedFolder, key_of,
+    plan_pair, side_state,
 };
 use ferry_store::{
     Abilities, Ability, ContentHash, Entry, EntryKind, HashAlgorithm, NameRules, RelPath, StoreId,
@@ -70,6 +71,8 @@ struct Case {
     target_abilities: Abilities,
     filter: Filter,
     exclusions: Vec<Excluded>,
+    ignore_files: Vec<IgnoreFile>,
+    gone_skips: Vec<SkippedFolder>,
     limits: Limits,
     hub_free: Option<u64>,
     target_free: Option<u64>,
@@ -92,6 +95,8 @@ impl Case {
             target_abilities: Abilities::all(),
             filter: Filter::for_sync("", None, false, false),
             exclusions: Vec::new(),
+            ignore_files: Vec::new(),
+            gone_skips: Vec::new(),
             limits: Limits::default(),
             hub_free: None,
             target_free: None,
@@ -158,6 +163,8 @@ impl Case {
             },
             snapshot: &self.snapshot,
             filter: &self.filter,
+            ignore_files: &self.ignore_files,
+            gone_skips: &self.gone_skips,
             exclusions: &self.exclusions,
             limits: self.limits,
             guard_percent: 25,
@@ -1799,6 +1806,8 @@ fn input_of(case: &Case) -> PairInput<'_> {
         },
         snapshot: &case.snapshot,
         filter: &case.filter,
+        ignore_files: &case.ignore_files,
+        gone_skips: &case.gone_skips,
         exclusions: &case.exclusions,
         limits: case.limits,
         guard_percent: 25,

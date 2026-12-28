@@ -23,6 +23,7 @@
 //! |---|---|
 //! | has an open conflict | `Conflict` |
 //! | is left out by the sync's filter | `Skipped` |
+//! | is in a folder a `.syncignore` on this side skips | `KeptNotSyncing` |
 //! | is as the last run recorded it | `Synced` |
 //! | changed since, or was never recorded | `WaitingToUpload` |
 //! | the same, in the target of a mirror | `WaitingToDownload`: the hub's copy will replace it |
@@ -63,6 +64,8 @@ pub(crate) struct SideAt {
 /// when several pairs speak.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Said {
+    /// A `.syncignore` in the hub keeps it out of this pair.
+    LeftOut,
     Synced,
     Skipped,
     Download,
@@ -73,6 +76,7 @@ enum Said {
 impl From<Said> for ItemMark {
     fn from(said: Said) -> Self {
         match said {
+            Said::LeftOut => Self::KeptNotSyncing,
             Said::Synced => Self::Synced,
             Said::Skipped => Self::Skipped,
             Said::Download => Self::WaitingToDownload,
@@ -122,6 +126,9 @@ struct PairView {
     by_fold: HashMap<String, String>,
     conflicts: HashSet<String>,
     excluded: Vec<(String, bool)>,
+    /// Folders skipped by a `.syncignore`, by folded key, and whether the
+    /// file is on the side being looked at.
+    skipped: Vec<(String, bool)>,
     filter: Filter,
 }
 
@@ -140,6 +147,15 @@ impl PairView {
         });
         if left_out {
             return None;
+        }
+        // Skipped by a file (SPEC §6.15): said where the file is. When
+        // another pair does sync it, that is what shows.
+        let mut skips = self.skipped.iter().filter(|(skipped, _)| {
+            skipped.is_empty() || key == *skipped || key.starts_with(&format!("{skipped}/"))
+        });
+        if let Some((_, first)) = skips.next() {
+            let here = *first || skips.any(|(_, here)| *here);
+            return here.then_some(Said::LeftOut);
         }
         if self.filter.excludes(&path, folder) {
             return Some(Said::Skipped);
@@ -219,10 +235,16 @@ impl Shared {
             } else {
                 Side::Hub
             };
-            let rows = self
+            let mut rows = self
                 .db
                 .snapshot_children(pair.id, &side.dir)
                 .unwrap_or_default();
+            // Where a side ignores case the snapshot's paths are folded,
+            // and the folder is browsed as it is spelled.
+            let key = folded(&side.dir);
+            if rows.is_empty() && key != side.dir {
+                rows = self.db.snapshot_children(pair.id, &key).unwrap_or_default();
+            }
             let mut exact = HashMap::with_capacity(rows.len());
             let mut by_fold = HashMap::with_capacity(rows.len());
             for row in rows {
@@ -250,6 +272,13 @@ impl Shared {
                 by_fold,
                 conflicts,
                 excluded,
+                skipped: self
+                    .db
+                    .skipped_folders_of_pair(pair.id)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|skip| (folded(&skip.path), skip.side == role))
+                    .collect(),
                 // Without the hub's `.syncignore`, which is a file in a
                 // store. A row it leaves out reads as waiting until then.
                 filter: Filter::for_sync(&sync.spec.filter_text, None, sync.spec.include_git, true),

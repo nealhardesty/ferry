@@ -36,7 +36,7 @@ use common::{Setup, World, is_internal, p};
 use ferry_db::{ConflictRule, ExclusionId, RunResult, SyncMode};
 use ferry_engine::plan::key_of;
 use ferry_engine::trigger::Environment;
-use ferry_engine::{RunOptions, RunReport};
+use ferry_engine::{RunOptions, RunReport, SkipRow};
 use ferry_store::backend::sim::{SimItem, SimStore};
 use ferry_store::{Abilities, Ability, Bytes, EntryKind, Error as StoreError, RelPath, Store};
 
@@ -109,6 +109,181 @@ const EXCLUDABLE: &[(&str, bool)] = &[
 ];
 const FILTER: &str = "*.log\nskipdir/\n";
 
+/// Folders a `.syncignore` is put in. `` is the side's top.
+const IGNORABLE: &[&str] = &[
+    "d1", "d1", "d1/sub", "d2", "d2/deep", "big", "thing", "Docs", "docs", "",
+];
+/// What the files say that leave out part of their folder. Only the forms
+/// [`Rules`] understands: it is written apart from the engine's matcher.
+const PARTIAL: &[&str] = &[
+    "a.txt\n",
+    "# mine\n*.txt\n!b.txt\n",
+    "sub/\n",
+    "!*.log\n",
+    "*.log\n.syncignore\n",
+    "*\n!a.txt\n",
+    "nothing-here\n",
+];
+/// What the files say that leave out everything.
+const WHOLE: &[&str] = &["*\n", "# why\n*", "a.txt\n**\n"];
+/// What cannot be read as a list of patterns.
+const UNREADABLE: &[&[u8]] = &[b"\xFF\xFE*\0\n\0", b"caf\xE9\n", b"*\n\0"];
+
+/// What the `.syncignore` files of one pair leave out (SPEC §6.14), worked
+/// out from the two stores alone.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Rules {
+    fold: bool,
+    filter: bool,
+    /// Each file: 0 for the hub's side and 1 for the target's, its folder's
+    /// key, and its lines, or `None` when it cannot be read.
+    files: Vec<(usize, String, Option<Vec<String>>)>,
+    /// Skipped folders that are gone from the side whose file skipped them.
+    gone: Vec<String>,
+}
+
+fn above(key: &str) -> &str {
+    key.rfind('/').map_or("", |at| &key[..at])
+}
+
+fn everything(lines: &[String]) -> bool {
+    lines
+        .iter()
+        .rev()
+        .take_while(|line| !line.starts_with('!'))
+        .any(|line| line == "*" || line == "**")
+}
+
+impl Rules {
+    fn of(hub: &View, target: &View, fold: bool, filter: bool, skips: &[SkipRow]) -> Self {
+        let key = |path: &RelPath| key_of(path, !fold);
+        let mut files = Vec::new();
+        for (side, view) in [hub, target].into_iter().enumerate() {
+            for (path, item) in &view.tree {
+                if item.kind == EntryKind::File && path.name() == ".syncignore" {
+                    let bytes = item.content.clone().unwrap_or_default();
+                    let lines = std::str::from_utf8(&bytes)
+                        .ok()
+                        .filter(|text| !text.contains('\0'))
+                        .map(|text| {
+                            text.lines()
+                                .filter(|line| !line.is_empty() && !line.starts_with('#'))
+                                .map(str::to_owned)
+                                .collect()
+                        });
+                    files.push((side, above(&key(path)).to_owned(), lines));
+                }
+            }
+        }
+        let has = |view: &View, folder: &str| {
+            view.tree
+                .iter()
+                .find(|(path, _)| key(path) == folder)
+                .map(|(_, item)| item.kind)
+        };
+        let gone = skips
+            .iter()
+            .filter_map(|row| {
+                let folder = key(&p(&row.path));
+                let (mine, other) = match row.side {
+                    ferry_db::Side::Hub => (hub, target),
+                    ferry_db::Side::Target => (target, hub),
+                };
+                (has(mine, &folder).is_none() && has(other, &folder) == Some(EntryKind::Folder))
+                    .then_some(folder)
+            })
+            .collect();
+        Self {
+            fold,
+            filter,
+            files,
+            gone,
+        }
+    }
+
+    /// What one file's lines say of a path below its folder.
+    fn line_says(lines: &[String], path: &str, is_dir: bool) -> Option<bool> {
+        let name = path.rsplit('/').next().unwrap();
+        lines.iter().rev().find_map(|line| {
+            let (says, glob) = match line.strip_prefix('!') {
+                Some(rest) => (false, rest),
+                None => (true, line.as_str()),
+            };
+            let (glob, dir_only) = match glob.strip_suffix('/') {
+                Some(rest) => (rest, true),
+                None => (glob, false),
+            };
+            let matches = match glob {
+                "*" | "**" => true,
+                _ => match glob.strip_prefix('*') {
+                    Some(ending) => name.ends_with(ending),
+                    None => name == glob,
+                },
+            };
+            (matches && (is_dir || !dir_only)).then_some(says)
+        })
+    }
+
+    /// Whether a path is left alone by this pair.
+    fn out(&self, path: &str, is_dir: bool) -> bool {
+        let path = key_of(&p(path), !self.fold);
+        let mut ends: Vec<usize> = path.match_indices('/').map(|(at, _)| at).collect();
+        ends.push(path.len());
+        if self
+            .files
+            .iter()
+            .any(|(_, dir, lines)| dir.is_empty() && lines.is_none())
+        {
+            return true;
+        }
+        ends.into_iter().any(|end| {
+            let node = &path[..end];
+            let is_dir = is_dir || end < path.len();
+            if self.gone.iter().any(|gone| gone == node)
+                || self.files.iter().any(|(_, dir, lines)| {
+                    dir == node && lines.as_ref().is_none_or(|lines| everything(lines))
+                })
+            {
+                return true;
+            }
+            let mut said = None;
+            for side in 0..2 {
+                let mut at = above(node);
+                let says = loop {
+                    let rest = node[at.len()..].trim_start_matches('/');
+                    let here: Vec<bool> = self
+                        .files
+                        .iter()
+                        .filter(|(of, dir, _)| *of == side && dir == at)
+                        .filter_map(|(_, _, lines)| {
+                            Self::line_says(lines.as_deref().unwrap_or(&[]), rest, is_dir)
+                        })
+                        .collect();
+                    if !here.is_empty() {
+                        break Some(here.contains(&true));
+                    }
+                    if at.is_empty() {
+                        break None;
+                    }
+                    at = above(at);
+                };
+                match says {
+                    Some(true) => return true,
+                    Some(false) => said = Some(false),
+                    None => {}
+                }
+            }
+            if said == Some(false) {
+                return false;
+            }
+            let name = node.rsplit('/').next().unwrap();
+            name == ".DS_Store"
+                || name == ".ds_store"
+                || (self.filter && (name.ends_with(".log") || (name == "skipdir" && is_dir)))
+        })
+    }
+}
+
 /// What one seed decides before anything happens.
 #[derive(Clone, Debug)]
 struct Shape {
@@ -128,6 +303,10 @@ struct Shape {
     /// (SPEC §6.10), so every first run must stop and ask, as all did
     /// before a safe one was let through. Decided from the seed alone.
     review: bool,
+    /// Half the seeds: `.syncignore` files come and go in folders on every
+    /// side (SPEC §6.14). Decided from the seed alone, so that the other
+    /// seeds, those in [`ONCE_FAILED`] among them, play as they did.
+    skips: bool,
 }
 
 fn abilities(rng: &mut Rng) -> Abilities {
@@ -191,6 +370,7 @@ impl Shape {
             rounds: 3 + rng.below(4),
             remote: seed.is_multiple_of(3),
             review: seed % 5 == 4,
+            skips: matches!(seed % 4, 0 | 3),
         }
     }
 }
@@ -225,6 +405,12 @@ struct View {
     /// The contents in this side's trash.
     trash: Vec<Bytes>,
     tree: BTreeMap<RelPath, SimItem>,
+    /// What each pair this side is in leaves out: all of them for the hub,
+    /// one for a target.
+    rules: Vec<Rules>,
+    /// What is excluded in the database, as it is now: an exclusion of a
+    /// folder follows it when it is renamed (SPEC §6.15).
+    excluded: Vec<(String, bool)>,
 }
 
 fn view(store: &SimStore) -> View {
@@ -242,12 +428,26 @@ fn view(store: &SimStore) -> View {
         user,
         trash,
         tree: store.tree(),
+        rules: Vec::new(),
+        excluded: Vec::new(),
     }
 }
 
 impl View {
     fn contents(&self) -> BTreeSet<&Bytes> {
         self.user.values().chain(self.trash.iter()).collect()
+    }
+
+    fn is_excluded(&self, path: &str) -> bool {
+        self.excluded.iter().any(|(root, folder)| {
+            path == root || (*folder && path.starts_with(&format!("{root}/")))
+        })
+    }
+
+    /// Whether no pair of this side syncs the path.
+    fn left_out(&self, path: &str) -> bool {
+        self.is_excluded(path)
+            || (!is_internal(path) && self.rules.iter().all(|rules| rules.out(path, false)))
     }
 }
 
@@ -304,6 +504,10 @@ struct Stats {
     /// checked to have carried no deletion across unasked.
     emptied: u64,
     emptied_checked: u64,
+    /// `.syncignore` files put in place, taken away or changed, and the
+    /// files that were found untouched after a run because of one.
+    ignore_edits: u64,
+    left_alone: u64,
 }
 
 impl Stats {
@@ -325,6 +529,8 @@ impl Stats {
         self.swapped_without_id += other.swapped_without_id;
         self.emptied += other.emptied;
         self.emptied_checked += other.emptied_checked;
+        self.ignore_edits += other.ignore_edits;
+        self.left_alone += other.left_alone;
     }
 }
 
@@ -380,7 +586,76 @@ impl Driver {
     }
 
     fn views(&self) -> Vec<View> {
-        self.stores().into_iter().map(view).collect()
+        let mut views: Vec<View> = self.stores().into_iter().map(view).collect();
+        let skips = self.w.engine.skipped_folders(self.w.sync).unwrap();
+        let mut all = Vec::new();
+        for (i, target) in self.shape.targets.iter().enumerate() {
+            let fold =
+                !(self.shape.hub.has(Ability::CaseSensitive) && target.has(Ability::CaseSensitive));
+            // A store without empty folders cannot say that a folder is
+            // gone, and a first run remembers nothing.
+            let skips: Vec<SkipRow> = skips
+                .iter()
+                .filter(|row| {
+                    let of = match row.side {
+                        ferry_db::Side::Hub => &self.shape.hub,
+                        ferry_db::Side::Target => target,
+                    };
+                    row.pair == self.w.pairs[i] && of.has(Ability::EmptyFolders) && !self.first[i]
+                })
+                .cloned()
+                .collect();
+            let mut rules = Rules::of(&views[0], &views[i + 1], fold, self.shape.filter, &skips);
+            if self.mode == SyncMode::AddOnly && !self.first[i] {
+                self.hush_copies(i, &views[0], &views[i + 1], &mut rules);
+            }
+            views[i + 1].rules = vec![rules.clone()];
+            all.push(rules);
+        }
+        views[0].rules = all;
+        let excluded: Vec<(String, bool)> = self
+            .w
+            .db
+            .exclusions(self.w.sync)
+            .unwrap()
+            .into_iter()
+            .map(|x| (x.path.clone(), x.kind == ferry_db::EntryKind::Folder))
+            .collect();
+        for view in &mut views {
+            view.excluded.clone_from(&excluded);
+        }
+        views
+    }
+
+    /// Add-only never deletes, so when the hub's `.syncignore` goes and its
+    /// folder stays, the copy a run made on the target is there for good.
+    /// It is a copy, and no longer speaks (SPEC §6.14).
+    fn hush_copies(&self, pair: usize, hub: &View, target: &View, rules: &mut Rules) {
+        let fold = rules.fold;
+        let key = |path: &RelPath| key_of(path, !fold);
+        let on_hub: BTreeSet<String> = hub.tree.keys().map(key).collect();
+        rules.files.retain(|(side, dir, _)| {
+            let file = if dir.is_empty() {
+                ".syncignore".to_owned()
+            } else {
+                format!("{dir}/.syncignore")
+            };
+            if *side == 0 || on_hub.contains(&file) || !(dir.is_empty() || on_hub.contains(dir)) {
+                return true;
+            }
+            let row = self.w.db.snapshot_entry(self.w.pairs[pair], &file).unwrap();
+            let item = target
+                .tree
+                .iter()
+                .find(|(path, _)| key(path) == file)
+                .map(|(_, item)| item)
+                .unwrap();
+            !row.is_some_and(|row| {
+                row.target.size == item.content.as_ref().map(|c| c.len() as u64)
+                    && (row.target.modified.is_none()
+                        || row.target.modified == Some(item.modified.as_millis()))
+            })
+        });
     }
 
     fn is_excluded(&self, path: &str) -> bool {
@@ -395,10 +670,6 @@ impl Driver {
             // The built-in list applies with or without the sync's own.
             path.split('/').any(|name| name == ".DS_Store")
         }
-    }
-
-    fn in_scope(&self, path: &str) -> bool {
-        !self.protected(path)
     }
 
     fn content(&mut self, rng: &mut Rng) -> Vec<u8> {
@@ -524,6 +795,164 @@ impl Driver {
         }
     }
 
+    /// What people do with `.syncignore` files between runs, by hand and
+    /// through the engine, on any side.
+    async fn ignore_edits(&mut self, round: usize) {
+        if !self.shape.skips {
+            return;
+        }
+        // Its own dice, so that the rest of the history is the seed's.
+        let mut rng = Rng::new(self.shape.seed ^ 0x5C1F_F0E5 ^ ((round as u64 + 1) << 33));
+        let stores: Vec<SimStore> = self.stores().into_iter().cloned().collect();
+        for _ in 0..rng.below(4) {
+            let side = rng.below(stores.len());
+            let store = &stores[side];
+            let pair = (side > 0).then(|| self.w.pairs[side - 1]);
+            let dir = *rng.pick(IGNORABLE);
+            let is_folder = dir.is_empty()
+                || store
+                    .tree()
+                    .get(&p(dir))
+                    .is_some_and(|item| item.kind == EntryKind::Folder);
+            let file = p(&if dir.is_empty() {
+                ".syncignore".to_owned()
+            } else {
+                format!("{dir}/.syncignore")
+            });
+            let present: Vec<String> = self
+                .user_paths(store)
+                .into_iter()
+                .filter(|path| p(path).name() == ".syncignore")
+                .collect();
+            match rng.below(100) {
+                0..=19 if is_folder && !dir.is_empty() => {
+                    let before = self.views();
+                    let done = self.w.engine.skip_folder(self.w.sync, pair, dir).await;
+                    let after = self.views();
+                    // Skipping writes one file and touches nothing else.
+                    for (i, (b, a)) in before.iter().zip(&after).enumerate() {
+                        let others = |v: &View| {
+                            let mut tree = v.tree.clone();
+                            tree.retain(|path, _| i != side || path.name() != ".syncignore");
+                            tree
+                        };
+                        if others(b) != others(a) {
+                            fail!(
+                                self,
+                                round,
+                                "skipping {dir} on side {side} changed side {i}"
+                            );
+                        }
+                    }
+                    self.note(round, &format!("skip {dir} on side {side}: {done:?}"));
+                    if done.is_ok() && rng.chance(30) {
+                        self.remove_copies(round, dir, pair).await;
+                    }
+                }
+                0..=29 if is_folder => {
+                    let _ = store.put(&file, (*rng.pick(WHOLE)).as_bytes().to_vec());
+                    self.note(
+                        round,
+                        &format!("{file} on side {side} leaves out everything"),
+                    );
+                }
+                30..=54 if is_folder => {
+                    let text = *rng.pick(PARTIAL);
+                    let _ = store.put(&file, text.as_bytes().to_vec());
+                    self.note(round, &format!("{file} on side {side}: {text:?}"));
+                }
+                55..=61 if is_folder && !dir.is_empty() => {
+                    let _ = store.put(&file, rng.pick(UNREADABLE).to_vec());
+                    self.note(round, &format!("{file} on side {side} cannot be read"));
+                }
+                62..=76 => {
+                    if !present.is_empty() {
+                        let path = rng.pick(&present).clone();
+                        store.remove(&p(&path));
+                        self.note(round, &format!("{path} removed from side {side}"));
+                    }
+                }
+                77..=86 => {
+                    let known = self.w.engine.skipped_folders(self.w.sync).unwrap();
+                    if !known.is_empty() {
+                        let row = rng.pick(&known).clone();
+                        if !row.path.is_empty() {
+                            let done = self
+                                .w
+                                .engine
+                                .unskip_folder(self.w.sync, pair, &row.path)
+                                .await;
+                            // An exclusion of the same folder went too.
+                            let left: Vec<ExclusionId> = self
+                                .w
+                                .db
+                                .exclusions(self.w.sync)
+                                .unwrap()
+                                .iter()
+                                .map(|x| x.id)
+                                .collect();
+                            self.excluded.retain(|(_, _, id)| left.contains(id));
+                            self.note(
+                                round,
+                                &format!("{} synced again for {pair:?}: {done:?}", row.path),
+                            );
+                        }
+                    }
+                }
+                87..=93 => {
+                    // A folder that holds one goes, or is renamed, whole.
+                    if let Some(path) = present.iter().find(|path| path.contains('/')) {
+                        let top = path.split('/').next().unwrap();
+                        store.remove(&p(top));
+                        self.note(round, &format!("{top} removed from side {side}"));
+                    }
+                }
+                _ => {
+                    if let Some(path) = present.iter().find(|path| path.contains('/')) {
+                        let top = path.split('/').next().unwrap();
+                        let _ = store.rename(&p(top), &p("moved")).await;
+                        self.note(round, &format!("{top} renamed to moved on side {side}"));
+                    }
+                }
+            }
+            self.stats.ignore_edits += 1;
+        }
+    }
+
+    /// Frees the space of a folder that has just been skipped: nothing
+    /// happens on the hub, and what goes from a target the hub has.
+    async fn remove_copies(&mut self, round: usize, dir: &str, pair: Option<ferry_db::PairId>) {
+        let before = self.views();
+        let report = self
+            .w
+            .engine
+            .remove_skipped_copies(self.w.sync, pair, dir)
+            .await;
+        let after = self.views();
+        if before[0].tree != after[0].tree {
+            fail!(self, round, "removing the copies of {dir} changed the hub");
+        }
+        let hub: BTreeSet<&Bytes> = before[0].user.values().collect();
+        for (i, (b, a)) in before.iter().zip(&after).enumerate().skip(1) {
+            for (file, content) in &b.user {
+                let gone = a.user.get(file) != Some(content);
+                let inside =
+                    key_of(&p(file), false).starts_with(&format!("{}/", key_of(&p(dir), false)));
+                if gone && (!inside || !hub.contains(content)) {
+                    fail!(
+                        self,
+                        round,
+                        "removing the copies of {dir} took {file} from target {i}"
+                    );
+                }
+            }
+            if a.trash != b.trash {
+                fail!(self, round, "removing the copies of {dir} used the trash");
+            }
+        }
+        self.note(round, &format!("copies of {dir} removed: {report:?}"));
+    }
+
     async fn edits(&mut self, round: usize, rng: &mut Rng) {
         let stores: Vec<SimStore> = self.stores().into_iter().cloned().collect();
         for (index, store) in stores.iter().enumerate() {
@@ -593,7 +1022,7 @@ impl Driver {
                 .unwrap();
             let after = self.views();
             // SPEC §6.15: nothing happens on the hub, ever.
-            if before[0] != after[0] {
+            if before[0].tree != after[0].tree {
                 fail!(self, round, "excluding {path} changed the hub");
             }
             for (i, (b, a)) in before.iter().zip(&after).enumerate().skip(1) {
@@ -787,23 +1216,36 @@ impl Driver {
         }
         self.check_p6(round, what, before, after);
         // P7: excluded and filtered paths are never touched, on either side.
+        // One that a `.syncignore` leaves out both before the run and after
+        // it is among them: a run that carries a change of such a file is
+        // free to act on what it no longer leaves out.
         for (i, (b, a)) in before.iter().zip(after).enumerate() {
+            let left_out = |path: &RelPath| b.left_out(path.as_str()) && a.left_out(path.as_str());
             for (path, item) in &b.tree {
-                if item.kind == EntryKind::File
-                    && self.protected(path.as_str())
-                    && a.tree.get(path) != Some(item)
+                if item.kind == EntryKind::File && left_out(path) && a.tree.get(path) != Some(item)
                 {
                     fail!(self, round, "P7 ({what}): side {i} touched {path}");
                 }
             }
             for (path, item) in &a.tree {
+                // A conflict copy takes a name of its own beside the file it
+                // is a copy of (SPEC §6.7), which a pattern may leave out.
+                let conflict_copy = path.name().contains(" (conflict, ");
                 if item.kind == EntryKind::File
-                    && self.protected(path.as_str())
+                    && !conflict_copy
+                    && left_out(path)
                     && !b.tree.contains_key(path)
                 {
                     fail!(self, round, "P7 ({what}): side {i} gained {path}");
                 }
             }
+        }
+        if self.shape.skips {
+            self.stats.left_alone += before
+                .iter()
+                .flat_map(|b| b.user.keys().filter(|path| b.left_out(path)))
+                .filter(|path| !self.protected(path))
+                .count() as u64;
         }
         if what != "outage" && what != "crash" {
             self.check_p8(round, what, before, after, first);
@@ -991,7 +1433,7 @@ impl Driver {
             let scope: Vec<&Bytes> = before[i]
                 .user
                 .iter()
-                .filter(|(path, _)| self.in_scope(path))
+                .filter(|(path, _)| !before[i].left_out(path))
                 .map(|(_, content)| content)
                 .collect();
             let gone = scope.iter().filter(|c| !now.contains(*c)).count();
@@ -1149,6 +1591,7 @@ impl Driver {
             .set_clock(common::T0 + 3_600_000 * (round as i64 + 1));
         self.meddle(round, &mut rng).await;
         self.edits(round, &mut rng).await;
+        self.ignore_edits(round).await;
         let emptied = self.empty_a_side(round, &mut rng);
         if self.trace {
             println!("round {round}: first={:?} cut={cut:?}", self.first);
@@ -1311,6 +1754,78 @@ impl Driver {
         self.views().into_iter().map(|v| v.user).collect()
     }
 
+    /// The list the app shows (SPEC §6.15) names every folder a file skips
+    /// as a whole, unless one above it is out in any case, and no other.
+    fn check_known_skips(&self, round: usize) {
+        let views = self.views();
+        for (i, pair) in self.w.pairs.iter().enumerate() {
+            if self.w.db.pair(*pair).unwrap().is_first_run() {
+                continue;
+            }
+            let rules = &views[i + 1].rules[0];
+            let known: BTreeSet<(usize, String)> = self
+                .w
+                .engine
+                .skipped_folders(self.w.sync)
+                .unwrap()
+                .into_iter()
+                .filter(|row| row.pair == *pair && !row.gone)
+                .map(|row| {
+                    (
+                        usize::from(row.side == ferry_db::Side::Target),
+                        key_of(&p(&row.path), !rules.fold),
+                    )
+                })
+                .collect();
+            let whole =
+                |lines: &Option<Vec<String>>| lines.as_ref().is_some_and(|lines| everything(lines));
+            for (side, dir, lines) in &rules.files {
+                let outer = above(dir);
+                let top_is_out = rules
+                    .files
+                    .iter()
+                    .any(|(_, at, lines)| at.is_empty() && (whole(lines) || lines.is_none()));
+                let reached = dir.is_empty()
+                    || !top_is_out
+                        && (outer.is_empty()
+                            || !(rules.out(outer, true) || views[0].is_excluded(outer)));
+                // A store that gives no folders, read from its change
+                // feed, does not say that a folder was renamed
+                // (SPEC §6.23): what is in it is seen by the next full
+                // listing, and nothing is removed before that.
+                let of = if *side == 0 {
+                    &self.shape.hub
+                } else {
+                    &self.shape.targets[i]
+                };
+                let unseen = self.shape.remote && !of.has(Ability::EmptyFolders);
+                if whole(lines)
+                    && reached
+                    && !unseen
+                    && !views[0].is_excluded(dir)
+                    && !known.contains(&(*side, dir.clone()))
+                {
+                    fail!(
+                        self,
+                        round,
+                        "pair {i} does not list {dir}, skipped by side {side}"
+                    );
+                }
+            }
+            for (side, dir) in &known {
+                if !rules.files.iter().any(|(of, at, lines)| {
+                    of == side && at == dir && (whole(lines) || lines.is_none())
+                }) {
+                    fail!(
+                        self,
+                        round,
+                        "pair {i} lists {dir} on side {side}, not skipped"
+                    );
+                }
+            }
+        }
+    }
+
     /// Runs until a run has nothing to do, then checks P2 and P3.
     async fn settle(&mut self, round: usize, mut report: RunReport, was_cut: bool) {
         // With several targets, SPEC §6.11 allows one extra pass and no
@@ -1359,6 +1874,7 @@ impl Driver {
             }
             report = next;
         }
+        self.check_known_skips(round);
         // The preview agrees: nothing planned.
         let preview = self
             .w
@@ -1410,10 +1926,31 @@ impl Driver {
             for i in 1..views.len() {
                 let case = self.shape.hub.has(Ability::CaseSensitive)
                     && self.shape.targets[i - 1].has(Ability::CaseSensitive);
+                let rules = &views[i].rules[0];
+                // A `.syncignore` whose folder is gone from the other side
+                // goes on speaking for what it leaves out where it is.
+                let folders = |v: &View| -> BTreeSet<String> {
+                    v.tree
+                        .iter()
+                        .filter(|(_, item)| item.kind == EntryKind::Folder)
+                        .map(|(path, _)| key_of(path, case))
+                        .chain([String::new()])
+                        .collect()
+                };
+                let on_both: BTreeSet<String> = folders(&views[0])
+                    .intersection(&folders(&views[i]))
+                    .cloned()
+                    .collect();
+                let speaks_alone =
+                    |key: &str| p(key).name() == ".syncignore" && !on_both.contains(above(key));
                 let scope = |v: &View| -> BTreeMap<String, Bytes> {
                     v.user
                         .iter()
-                        .filter(|(path, _)| self.in_scope(path))
+                        .filter(|(path, _)| {
+                            !v.is_excluded(path)
+                                && !rules.out(path, false)
+                                && !speaks_alone(&key_of(&p(path), case))
+                        })
                         .map(|(path, content)| (key_of(&p(path), case), content.clone()))
                         .collect()
                 };
@@ -1435,6 +1972,7 @@ impl Driver {
                     .into_iter()
                     .filter(|row| row.kind == ferry_db::EntryKind::File)
                     .map(|row| row.path)
+                    .filter(|path| !speaks_alone(path))
                     .collect();
                 let files: BTreeSet<String> = hub.into_keys().collect();
                 if rows != files {
@@ -1536,6 +2074,7 @@ async fn calls_of_round(shape: &Shape, round: usize) -> i64 {
         .set_clock(common::T0 + 3_600_000 * (round as i64 + 1));
     driver.meddle(round, &mut rng).await;
     driver.edits(round, &mut rng).await;
+    driver.ignore_edits(round).await;
     let before = driver.w.gate.calls();
     driver
         .w
@@ -1740,6 +2279,7 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
          P9 bound {}; first runs that went ahead unasked and only added {}, that stopped to ask {}; \
          top folders swapped for another {} where the store gives IDs and {} where it gives none; \
          sides emptied before a run {}, pairs then checked to carry no deletion across unasked {}; \
+         .syncignore files put, changed or taken away {}, files left alone because of one {}; \
          {:.1}s",
         stats.runs,
         stats.interrupted,
@@ -1758,6 +2298,8 @@ fn report(what: &str, seeds: u64, stats: &Stats, started: Instant) {
         stats.swapped_without_id,
         stats.emptied,
         stats.emptied_checked,
+        stats.ignore_edits,
+        stats.left_alone,
         started.elapsed().as_secs_f64()
     );
 }
@@ -1822,6 +2364,43 @@ const ONCE_FAILED: &[(u64, Cut, &str)] = &[
         "a file put where a synced folder was; the run was killed after the folder's file \
          reached trash and before its row was dropped, and the next run took the emptied \
          folder for one that still held something and kept both (SPEC §6.20, 10)",
+    ),
+    (
+        1984,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "a `.syncignore` that leaves out something in its own folder, and the folder deleted on \
+         the other side: the file brought the folder back by itself, and the next run took it \
+         for one deleted there and put the hub's in the trash (SPEC §6.14)",
+    ),
+    (
+        3211,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "a file on the hub where the target has a folder with something a `.syncignore` leaves \
+         out: keeping both renamed the folder, and what was left out with it (SPEC §6.14)",
+    ),
+    (
+        51431,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "the copies of a skipped folder removed where the target held a file of the folder's \
+         name: the file was deleted for an emptied folder (SPEC §6.15)",
+    ),
+    (
+        51543,
+        Cut::Crash {
+            calls: 12,
+            after: true,
+        },
+        "a `.syncignore` emptied on one side: the empty file silenced the other side's patterns \
+         although it was not carried over them (SPEC §6.14)",
     ),
 ];
 
