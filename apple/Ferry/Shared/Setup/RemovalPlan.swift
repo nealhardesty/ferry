@@ -157,7 +157,7 @@ struct RemovalPlan: Equatable, Sendable {
             lines.append(
                 String(
                     localized:
-                        "These only leave Ferry. No file is deleted or changed anywhere\(syncs.isEmpty ? "" : ", on either side")."
+                        "These only leave Ferry. No file is deleted or changed anywhere\(syncs.isEmpty ? "" : ", in any folder")."
                 ))
             if !syncs.isEmpty {
                 lines.append(String(localized: "What these syncs moved to their trash stays where it is."))

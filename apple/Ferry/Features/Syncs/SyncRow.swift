@@ -264,7 +264,7 @@ struct SyncRowButton: View {
                 Button {
                     syncs.cancel(id)
                 } label: {
-                    Label("Cancel", systemImage: "stop.fill")
+                    Label("Stop", systemImage: "stop.fill")
                 }
                 .disabled(!syncs.canCancel(id))
                 .accessibilityLabel(Text("Stop \(name)"))
@@ -299,7 +299,7 @@ struct SyncRowButton: View {
                         Label("Sync Now", systemImage: "play.fill")
                     }
                 }
-                .accessibilityLabel(Text("Run \(name) now"))
+                .accessibilityLabel(Text("Sync \(name) now"))
                 .accessibilityIdentifier("syncs.run.\(name)")
             }
         }

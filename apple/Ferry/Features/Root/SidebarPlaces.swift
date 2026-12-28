@@ -215,7 +215,7 @@ struct SidebarSyncRow: View {
                 mark("play.circle")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel(Text("Run \(name) Now"))
+            .accessibilityLabel(Text("Sync \(name) now"))
             .accessibilityIdentifier("sidebar.sync.run.\(name)")
         }
     }

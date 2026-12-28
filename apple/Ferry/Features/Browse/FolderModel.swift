@@ -83,6 +83,13 @@ final class FolderModel {
     var isEmpty: Bool { phase == .loaded && items.isEmpty }
     var selectedItems: [BrowseItem] { items.filter { selection.contains($0.path) } }
     var names: Set<String> { Set(items.map(\.name)) }
+
+    /// The names beside `item`, for the sheet that renames it: this folder's
+    /// when the item is in it. `nil` when it is somewhere else (a search
+    /// result, a favorite): then the core says whether a name is taken.
+    func names(besides item: BrowseItem) -> Set<String>? {
+        item.locationId == ref.locationId && FileNames.parent(of: item.path) == ref.path ? names : nil
+    }
     var hasMore: Bool { nextOffset != nil }
 
     /// Shows the folder: from the cache at once, then checked against the
@@ -389,7 +396,7 @@ final class FolderModel {
         guard name != item.name else { return true }
         return await attempt("Could not rename “\(item.name)”") {
             _ = try await self.core.rename(
-                locationId: item.locationId, from: item.path, to: FileNames.join(self.ref.path, name))
+                locationId: item.locationId, from: item.path, to: FileNames.join(FileNames.parent(of: item.path), name))
             await self.load(.refresh)
         }
     }

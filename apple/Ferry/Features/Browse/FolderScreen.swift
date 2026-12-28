@@ -340,7 +340,7 @@ private struct FolderPromptsPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $prompts.naming) { request in
-                NameSheet(request: request, taken: model.names) { name in
+                NameSheet(request: request, taken: taken(for: request)) { name in
                     await commit(request, name)
                 }
             }
@@ -393,6 +393,14 @@ private struct FolderPromptsPresenter: ViewModifier {
 
     private func deleteButton(_ request: DeleteRequest) -> LocalizedStringResource {
         request.items.count == 1 ? "Delete" : "Delete \(request.items.count) Items"
+    }
+
+    /// The names the sheet refuses at once. For a file that is not in this
+    /// folder (a search result) none are known here: the core refuses a
+    /// taken name, and nothing is replaced.
+    private func taken(for request: NameRequest) -> Set<String> {
+        if case .rename(let item) = request.purpose { return model.names(besides: item) ?? [] }
+        return model.names
     }
 
     private func commit(_ request: NameRequest, _ name: String) async -> Bool {
