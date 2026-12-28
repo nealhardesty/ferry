@@ -342,7 +342,7 @@ Today each side of a sync carries `.ferry-id` at its top (SPEC §6.19), and the 
 
 1. **Where the store gives a folder a reliable stable ID** (SMB, Google Drive, a folder on the device, iCloud Drive), the database keeps that ID and nothing is written to the folder.
 2. **Where it does not** (WebDAV, S3), the marker file stays, as the only way to know the folder again.
-3. **Markers already written are removed** when a sync next runs under the new rule, and when a sync is removed.
+3. **A marker already on a folder is never removed** (the owner, 2026-12-28: "do NOT remove an existing .ferry-id file"): not when its sync goes by ID, not when the sync is removed. Only the writing of new ones stops.
 4. The check before a run is unchanged in what it protects: a folder that is not the one remembered stops the run and asks (promise 3, SPEC §7).
 
 The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder, where the file would have carried on unasked. To settle when it is built: which stores' IDs are trustworthy enough (a store probe already measures this), and what an SMB server that reuses or does not keep IDs is given. This changes the engine's guard against data loss: it needs the scenario suite extended before it ships.
