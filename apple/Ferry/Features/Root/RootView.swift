@@ -132,26 +132,80 @@ struct SyncsPlace: View {
             SyncsView()
                 .navigationTitle(Text(Place.syncs.title))
                 .toolbar { SidebarToolbarItem() }
-                // Said outright: in the iPad's split view the column this
-                // stack is in hides its own bar, and without this the
-                // first screen of the stack took that for itself.
-                .toolbar(.visible, for: .navigationBar)
+                .placeHeader(Place.syncs.title) {
+                    if syncs.syncs.count > 1 { EditButton().accessibilityIdentifier("syncs.edit") }
+                    Button {
+                        syncs.newSyncStart = nil
+                        syncs.showsNewSync = true
+                    } label: {
+                        Label("New Sync", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("syncs.new")
+                }
         }
     }
 }
 
-/// Recents as a place.
 struct RecentsPlace: View {
     var body: some View {
         NavigationStack {
             RecentsView()
                 .navigationTitle(Text(Place.recents.title))
                 .toolbar { SidebarToolbarItem() }
-                // Said outright: in the iPad's split view the column this
-                // stack is in hides its own bar, and without this the
-                // first screen of the stack took that for itself.
-                .toolbar(.visible, for: .navigationBar)
+                .placeHeader(Place.recents.title) { EmptyView() }
         }
+    }
+}
+
+/// The bar of a place's first screen, beside the iPad's sidebar.
+///
+/// There the system's bar is not to be had: the split view's column takes
+/// the first screen of a stack inside it for its own, and that screen's
+/// bar came up empty, with no title, no buttons and so no way to bring a
+/// closed sidebar back (iPad simulator, iOS 27.3; screens pushed from it
+/// have their bars). So the first screen hides the system's bar and
+/// carries one of its own, as each pane of folders does. On an iPhone
+/// nothing changes: the system's bar, with the same things in it.
+private struct PlaceHeader<Trailing: View>: ViewModifier {
+    @Environment(\.sidebarOpener) private var opener
+    let title: LocalizedStringResource
+    @ViewBuilder var trailing: Trailing
+
+    func body(content: Content) -> some View {
+        if opener.shared {
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    HStack(spacing: 16) {
+                        if let show = opener.show {
+                            Button(action: show) {
+                                Label("Show Sidebar", systemImage: "sidebar.left")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .accessibilityIdentifier("browse.sidebar.show")
+                        }
+                        Text(title)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        trailing.labelStyle(.iconOnly)
+                    }
+                    .font(.title3)
+                    .padding(.horizontal, 20)
+                    .frame(minHeight: 50)
+                    .background(.bar)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    fileprivate func placeHeader(
+        _ title: LocalizedStringResource, @ViewBuilder trailing: () -> some View
+    ) -> some View {
+        modifier(PlaceHeader(title: title, trailing: trailing))
     }
 }
 

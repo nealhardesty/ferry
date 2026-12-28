@@ -28,13 +28,16 @@ final class LocalFlowTests: FlowTestCase {
         line: UInt = #line
     ) {
         let there = NSPredicate(format: "exists == true AND isHittable == true")
-        app.typeKey("s", modifierFlags: [.control, .command])
-        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: there, object: wanted)], timeout: 10)
-            == .completed
-        {
-            return
+        // A press that arrives late and a second press sent meanwhile undo
+        // each other: each press is given its time, twice over, before
+        // another is sent.
+        for _ in 0..<3 {
+            app.typeKey("s", modifierFlags: [.control, .command])
+            for _ in 0..<2 {
+                let seen = XCTNSPredicateExpectation(predicate: there, object: wanted)
+                if XCTWaiter().wait(for: [seen], timeout: 10) == .completed { return }
+            }
         }
-        app.typeKey("s", modifierFlags: [.control, .command])
         waitHittable(wanted, what, file: file, line: line)
     }
 
@@ -123,12 +126,17 @@ final class LocalFlowTests: FlowTestCase {
             let syncs = wait(app, "sidebar.syncs", "Syncs, in the sidebar, \(name)")
             XCTAssertFalse(syncs.isSelected, "Syncs is marked while a folder shows, \(name)")
             syncs.tap()
-            let list = wait(app, "syncs.list", "the list of syncs, \(name)")
+            wait(app, "syncs.list", "the list of syncs, \(name)")
             waitFor(syncs, "isSelected == true", "Syncs is not marked as where the app is, \(name)")
             XCTAssertTrue(element(app, "browse.sidebar.hide").isHittable, "the sidebar left when Syncs was chosen")
             let sidebarEdge = try XCUnwrapFrame(placed(element(app, "browse.home"))).maxX
-            XCTAssertGreaterThanOrEqual(
-                try XCUnwrapFrame(placed(list)).minX, sidebarEdge - 2, "Syncs is drawn under the sidebar, \(name)")
+            // What the list holds is beside the sidebar. (The list's own
+            // frame is the whole window's in landscape: the system lets a
+            // place run under the sidebar's glass and insets what is in it.)
+            let first = wait(app, "syncs.status.Notes", "the first sync in the list, \(name)")
+            eventually("Syncs is drawn under the sidebar, \(name)") {
+                (self.placed(first)?.minX ?? -1) >= sidebarEdge - 2
+            }
             XCTAssertEqual(app.tabBars.count, 0, "Syncs brought a tab bar, \(name)")
             XCTAssertEqual(sidebarControls(app), 1, "Syncs offers a second sidebar control, \(name)")
             attach(app, "sidebar-syncs-\(name)")
