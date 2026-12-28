@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ferry and one wave, for themed icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="1536"
+    android:viewportHeight="1536">
+    <group
+        android:translateX="256"
+        android:translateY="256">
+        <path android:fillColor="#FFFFFF" android:pathData="M532,318h64v88h46v72h50v64h80L716,690H322L262,542h80v-64h70v-72h120Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M200,742C245,768 290,768 335,742S425,716 470,742S560,768 605,742S695,716 740,742S790,768 824,752V800C790,816 785,816 740,790S650,764 605,790S515,816 470,790S380,764 335,790S245,816 200,790Z" />
+    </group>
+</vector>

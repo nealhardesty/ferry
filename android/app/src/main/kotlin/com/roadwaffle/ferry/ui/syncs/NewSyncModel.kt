@@ -1,0 +1,133 @@
+package com.roadwaffle.ferry.ui.syncs
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.runtime.Places
+import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.words.Problem
+import com.roadwaffle.ferry.words.lastName
+import com.roadwaffle.ferry.words.problem
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.CoreInterface
+import uniffi.ferry_ffi.SyncDraft
+import uniffi.ferry_ffi.SyncMode
+import uniffi.ferry_ffi.SyncTrigger
+import uniffi.ferry_ffi.newSyncDraft
+
+/** One of the two folders of a sync that is being made. */
+sealed interface SyncFolder {
+    /** A folder that is there: a location, or one inside it. */
+    data class Existing(
+        val locationId: Long,
+        val path: String,
+    ) : SyncFolder
+
+    /** A folder Ferry makes on this phone when the sync starts, named after the sync. */
+    data class New(
+        val hidden: Boolean,
+    ) : SyncFolder
+}
+
+data class NewSyncState(
+    val first: SyncFolder? = null,
+    val other: SyncFolder? = null,
+    val mode: SyncMode = SyncMode.TWO_WAY,
+    val starting: Boolean = false,
+    val problem: Problem? = null,
+)
+
+/** A new sync in three taps: a folder, another, and Start Syncing (SPEC §16.3). */
+class NewSyncModel(
+    private val core: CoreInterface,
+    private val places: Places,
+    start: SyncFolder?,
+    private val joined: (String, String) -> String,
+) : ViewModel() {
+    private val mutableState = MutableStateFlow(NewSyncState(first = start))
+    val state: StateFlow<NewSyncState> = mutableState.asStateFlow()
+
+    fun setFirst(folder: SyncFolder?) =
+        mutableState.update { it.copy(first = folder, other = it.other.takeIf { other -> other != folder }, problem = null) }
+
+    fun setOther(folder: SyncFolder?) = mutableState.update { it.copy(other = folder, problem = null) }
+
+    fun setMode(mode: SyncMode) = mutableState.update { it.copy(mode = mode) }
+
+    fun start(onStarted: (Long) -> Unit) {
+        val now = state.value
+        val first = now.first ?: return
+        val other = now.other ?: return
+        if (now.starting) return
+        mutableState.update { it.copy(starting = true, problem = null) }
+        viewModelScope.launch {
+            try {
+                val name = suggestedName(first, other, places.state.value, joined)
+                val firstId = place(first, name)
+                val otherId = place(other, name)
+                val made = core.addSync(draft(name, firstId, otherId, now.mode))
+                onStarted(made.sync.sync.id)
+            } catch (stopped: CancellationException) {
+                throw stopped
+            } catch (error: Exception) {
+                mutableState.update { it.copy(problem = error.problem()) }
+            } finally {
+                mutableState.update { it.copy(starting = false) }
+            }
+        }
+    }
+
+    private suspend fun place(
+        folder: SyncFolder,
+        name: String,
+    ): Long =
+        when (folder) {
+            is SyncFolder.Existing ->
+                if (folder.path.isEmpty()) {
+                    folder.locationId
+                } else {
+                    core.addSyncFolder(folder.locationId, folder.path, createFolder = false).id
+                }
+            is SyncFolder.New -> (if (folder.hidden) places.newHiddenFolder(name) else places.newVisibleFolder(name)).id
+        }
+
+    companion object {
+        private const val CHANGE_DELAY_SECS = 5u
+
+        /** The defaults a person never has to see (SPEC §5): the core's, with when it runs. */
+        fun draft(
+            name: String,
+            first: Long,
+            other: Long,
+            mode: SyncMode,
+        ): SyncDraft =
+            newSyncDraft(name, first, listOf(other), mode).copy(
+                triggers = listOf(SyncTrigger.Manual, SyncTrigger.OnOpen, SyncTrigger.OnChange(CHANGE_DELAY_SECS)),
+                reviewFirstRun = false,
+            )
+
+        /** "Photos" when both folders are called that, "Photos and NAS" otherwise. A folder Ferry makes does not name it. */
+        fun suggestedName(
+            first: SyncFolder,
+            other: SyncFolder,
+            places: PlacesState,
+            joined: (String, String) -> String,
+        ): String {
+            fun short(folder: SyncFolder): String? =
+                (folder as? SyncFolder.Existing)?.let {
+                    if (it.path.isEmpty()) places.name(it.locationId) else lastName(it.path)
+                }
+            val one = short(first)
+            val two = short(other)
+            return when {
+                one == null -> two ?: Places.OWN_FOLDER
+                two == null || one.equals(two, ignoreCase = true) -> one
+                else -> joined(one, two)
+            }
+        }
+    }
+}

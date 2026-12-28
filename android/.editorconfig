@@ -1,0 +1,9 @@
+root = true
+
+[*.{kt,kts}]
+max_line_length = 120
+ktlint_code_style = ktlint_official
+# A composable is named like the thing it draws.
+ktlint_function_naming_ignore_when_annotated_with = Composable
+ktlint_standard_function-expression-body = disabled
+ktlint_standard_class-signature = disabled

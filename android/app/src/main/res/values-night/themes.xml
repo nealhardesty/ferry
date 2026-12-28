@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only what shows before Compose draws; the app's own theme is FerryTheme. -->
+    <style name="Theme.Ferry" parent="android:Theme.Material.NoActionBar" />
+</resources>

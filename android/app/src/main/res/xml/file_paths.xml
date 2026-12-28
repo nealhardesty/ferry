@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What other apps can be handed, one file at a time: files Ferry fetched to
+     be opened, and files on the device's own storage. Never Ferry's database
+     or its folder for secrets. -->
+<paths>
+    <cache-path name="opened" path="ops/" />
+    <external-path name="storage" path="." />
+    <files-path name="hidden" path="support/Private/" />
+</paths>

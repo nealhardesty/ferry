@@ -1,0 +1,362 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every word the app shows. One plain word per thing: README, "Words Ferry uses". -->
+<resources>
+    <string name="app_name">Ferry</string>
+
+    <!-- Places -->
+    <string name="place_this_phone">This Phone</string>
+    <string name="place_this_tablet">This Tablet</string>
+    <string name="place_hidden_name">%1$s (Hidden from Other Apps)</string>
+    <string name="place_on_device">On this device</string>
+    <string name="place_hidden">Hidden from other apps</string>
+    <string name="place_vault">A vault</string>
+    <string name="place_removed">A removed location</string>
+
+    <!-- General -->
+    <string name="cancel">Cancel</string>
+    <string name="ok">OK</string>
+    <string name="back">Back</string>
+    <string name="more">More</string>
+    <string name="stop">Stop</string>
+    <string name="try_again">Try Again</string>
+    <string name="remove">Remove</string>
+    <string name="delete">Delete</string>
+    <string name="rename">Rename</string>
+    <string name="save">Save</string>
+    <string name="add">Add</string>
+    <string name="allow">Allow</string>
+    <string name="not_now">Not Now</string>
+    <string name="refresh">Refresh</string>
+    <string name="details">Details: %1$s</string>
+    <string name="just_now">just now</string>
+    <string name="starting">Starting Ferry</string>
+    <string name="start_failed">Ferry could not start</string>
+    <string name="options">Options</string>
+
+    <!-- Navigation -->
+    <string name="nav_browse">Browse</string>
+    <string name="nav_syncs">Syncs</string>
+    <string name="nav_recents">Recents</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Browse home -->
+    <string name="home_favorites">Favorites</string>
+    <string name="home_favorites_none">Long-press a folder or file, then choose Add to Favorites.</string>
+    <string name="home_locations">Locations</string>
+    <string name="home_none">No locations yet</string>
+    <string name="home_none_advice">Servers, accounts and folders on this phone will be listed here.</string>
+    <string name="home_add_location">Add Location</string>
+    <string name="home_allow_title">Use this phone’s files</string>
+    <string name="home_allow_body">Ferry needs All Files Access to show the folders on this phone and keep them in sync.</string>
+    <string name="home_state">%1$s · %2$s</string>
+    <string name="state_unreachable">Can’t reach it</string>
+    <string name="state_sign_in">Needs sign-in</string>
+    <string name="state_tailscale">Tailscale is off</string>
+    <string name="location_remove">Remove Location…</string>
+    <string name="location_remove_title">Remove “%1$s”?</string>
+    <string name="location_remove_body">It leaves Ferry’s list. No file anywhere is touched.</string>
+    <string name="location_rename_title">Rename location</string>
+
+    <!-- Folder -->
+    <string name="folder_empty">This folder is empty</string>
+    <string name="folder_shares_only">Open a share to see its files.</string>
+    <string name="folder_new">New Folder</string>
+    <string name="folder_new_title">New folder</string>
+    <string name="folder_name">Name</string>
+    <string name="folder_show_hidden">Show Hidden Files</string>
+    <string name="folder_hide_hidden">Hide Hidden Files</string>
+    <string name="folder_sync">Sync This Folder…</string>
+    <string name="folder_favorite">Add to Favorites</string>
+    <string name="folder_unfavorite">Remove from Favorites</string>
+    <string name="folder_delete_title">Delete “%1$s”?</string>
+    <string name="folder_delete_body">This cannot be undone. It is not moved to a trash.</string>
+    <string name="folder_opening">Opening %1$s</string>
+    <string name="folder_no_app">No app on this phone can open this file.</string>
+    <string name="folder_share">A share</string>
+    <string name="folder_kind">Folder</string>
+    <string name="folder_damaged">Damaged</string>
+    <string name="mark_waiting_up">Waiting to be sent</string>
+    <string name="mark_waiting_down">Waiting to be fetched</string>
+    <string name="mark_conflict">In conflict</string>
+    <string name="mark_not_here">Not on this device</string>
+    <string name="mark_skipped">Not synced</string>
+
+    <!-- Folder picker -->
+    <string name="picker_use">Use This Folder</string>
+    <string name="picker_title">Choose a folder</string>
+    <string name="picker_open_share">Open a share to choose a folder.</string>
+    <string name="picker_no_folders">No folders inside</string>
+
+    <!-- Add location and connections -->
+    <string name="add_title">Add Location</string>
+    <string name="add_on_phone">On This Phone</string>
+    <string name="add_servers">Servers and Accounts</string>
+    <string name="add_phone_body">All the folders other apps can see</string>
+    <string name="add_phone_done">Already in Ferry</string>
+    <string name="kind_smb">Windows or NAS Share (SMB)</string>
+    <string name="kind_smb_body">A Mac, a Windows PC or a NAS on your network or tailnet.</string>
+    <string name="kind_webdav">WebDAV or Nextcloud</string>
+    <string name="kind_webdav_body">Nextcloud, ownCloud, or any WebDAV server.</string>
+    <string name="kind_s3">S3 Bucket</string>
+    <string name="kind_s3_body">Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO.</string>
+    <string name="kind_drive">Google Drive</string>
+    <string name="kind_drive_body">Not available yet on Android.</string>
+    <string name="form_smb">SMB</string>
+    <string name="form_webdav">WebDAV</string>
+    <string name="form_s3">S3</string>
+    <string name="form_server">Server</string>
+    <string name="form_address">Address</string>
+    <string name="form_away">Away address (optional)</string>
+    <string name="form_away_body">The away address is tried when the first does not answer: a Tailscale name works from anywhere.</string>
+    <string name="form_port">Port</string>
+    <string name="form_sign_in">Sign-in</string>
+    <string name="form_account">A named account</string>
+    <string name="form_guest">Guest</string>
+    <string name="form_user">User name</string>
+    <string name="form_password">Password</string>
+    <string name="form_domain">Domain (optional)</string>
+    <string name="form_shares">Shares</string>
+    <string name="form_all_shares">All Shares</string>
+    <string name="form_one_share">One Share</string>
+    <string name="form_share">Share</string>
+    <string name="form_all_shares_body">Every share you can open on this server appears as a folder.</string>
+    <string name="form_one_share_body">Use this for a single share, or when the server does not list its shares.</string>
+    <string name="form_dav_body">The address of the folder that becomes this location. For Nextcloud it ends in /remote.php/dav/files/ and your user name.</string>
+    <string name="form_http">This address is not encrypted: the password would be readable on the network.</string>
+    <string name="form_endpoint">Endpoint (empty for Amazon)</string>
+    <string name="form_region">Region</string>
+    <string name="form_bucket">Bucket</string>
+    <string name="form_access_key">Access key ID</string>
+    <string name="form_secret_key">Secret access key</string>
+    <string name="form_in_ferry">In Ferry</string>
+    <string name="form_name">Name</string>
+    <string name="form_folder">Folder (optional)</string>
+    <string name="form_folder_body">The folder is where this location starts. Leave it empty for everything.</string>
+    <string name="form_test">Test Connection</string>
+    <string name="form_connected">Connected</string>
+    <string name="form_untested">Add tests the connection first.</string>
+    <string name="form_missing_address">Enter the server’s address.</string>
+    <string name="form_missing_user">Enter a user name.</string>
+    <string name="form_missing_share">Name the share.</string>
+    <string name="form_missing_bucket">Enter the bucket’s name.</string>
+    <string name="form_missing_key">Enter the access key.</string>
+    <string name="form_bad_port">The port is a number from 1 to 65535.</string>
+    <string name="local_title">Reach servers on your network</string>
+    <string name="local_body">Android asks whether Ferry may find and connect to devices on your local network. Without it, Ferry cannot reach a NAS or a computer near you.</string>
+    <string name="local_denied">Ferry may not use the local network. Allow Nearby Devices for Ferry in the phone’s Settings, then try again.</string>
+
+    <!-- Syncs -->
+    <string name="syncs_none">No syncs yet</string>
+    <string name="syncs_none_advice">A sync keeps two folders the same.</string>
+    <string name="syncs_new">New Sync</string>
+    <string name="sync_from_to">%1$s ↔ %2$s</string>
+    <string name="sync_mirror_to">%1$s → %2$s</string>
+    <string name="sync_and_more">%1$s and %2$d more</string>
+    <string name="sync_ago">%1$s · %2$s</string>
+    <string name="sync_now">Sync Now</string>
+    <string name="sync_review_changes">Review Changes</string>
+    <string name="sync_turn_on">Turn On and Sync</string>
+    <string name="sync_progress">%1$d of %2$d</string>
+    <string name="sync_comparing">Working out what to do</string>
+    <string name="sync_gone">This sync is no longer there</string>
+    <string name="sync_folders">Folders</string>
+    <string name="sync_history">History</string>
+    <string name="sync_history_none">It has not run yet.</string>
+    <string name="sync_is_on">This Sync Is On</string>
+    <string name="sync_is_on_body">Off, it never runs, by hand or otherwise. Nothing else changes.</string>
+    <string name="sync_remove">Remove Sync…</string>
+    <string name="sync_remove_title">Remove this sync?</string>
+    <string name="sync_remove_body">The files in every folder stay where they are. Only the sync, its history and what it knows are removed.</string>
+    <string name="sync_remove_confirm">Remove Sync</string>
+    <string name="sync_not_run_body">It has not run yet. Its first run deletes nothing, and asks only if files are different in the two folders.</string>
+    <string name="sync_problems">Problems</string>
+    <string name="strip_syncing">Syncing %1$s</string>
+    <string name="strip_many">Syncing %1$d folders</string>
+    <string name="strip_needs">%1$s is waiting for you. Nothing was changed.</string>
+
+    <!-- New Sync -->
+    <string name="new_title">New Sync</string>
+    <string name="new_this">Sync this</string>
+    <string name="new_with">With this</string>
+    <string name="new_change">Change</string>
+    <string name="new_inside">Choose a folder inside %1$s</string>
+    <string name="new_all_shares">All of this server’s shares. Open one and choose a folder.</string>
+    <string name="new_taken">Already in this sync. Choose a folder inside it.</string>
+    <string name="new_on_phone">A New Folder on This Phone</string>
+    <string name="new_on_phone_body">In the folder Ferry, where other apps can open it.</string>
+    <string name="new_hidden">Hidden from Other Apps</string>
+    <string name="new_hidden_body">Only Ferry can see these files. They go when Ferry is uninstalled.</string>
+    <string name="new_when">Runs when Ferry opens, and whenever you start it.</string>
+    <string name="new_first_run">It starts at once. A first run never deletes anything: files that are the same are matched and the rest are copied. Ferry asks first only if files are different in the two folders, or a run would remove a great deal.</string>
+    <string name="new_start">Start Syncing</string>
+    <string name="new_name_and">%1$s and %2$s</string>
+    <string name="new_how">How</string>
+
+    <!-- Review -->
+    <string name="review_title">Review Changes</string>
+    <string name="review_stopped">Nothing was changed. The run stopped to ask:</string>
+    <string name="review_approve">Approve and Sync</string>
+    <string name="review_dont">Don’t Run</string>
+    <string name="review_changes">What it would do</string>
+    <string name="review_more">and %1$d more</string>
+    <string name="review_none">Nothing to do: the folders are the same.</string>
+    <string name="review_working">Comparing the folders…</string>
+    <string name="review_waiting">It cannot compare the folders now: %1$s</string>
+
+    <!-- Recents -->
+    <string name="recents_none">Nothing here yet</string>
+    <string name="recents_none_advice">Files and folders you open will be listed here.</string>
+    <string name="recents_clear">Clear Recents</string>
+
+    <!-- Settings -->
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_access">Files on this phone</string>
+    <string name="settings_access_on">Ferry may use every folder</string>
+    <string name="settings_access_off">Not allowed. Tap to allow.</string>
+    <string name="settings_locations">Locations</string>
+    <string name="settings_connections">Servers and Accounts</string>
+    <string name="settings_none">None yet</string>
+    <string name="connection_remove_title">Remove “%1$s”?</string>
+    <string name="connection_remove_body">Ferry forgets the address and the password. No file anywhere is touched.</string>
+
+    <!-- Status of a sync -->
+    <string name="status_off">Off</string>
+    <string name="status_syncing">Syncing</string>
+    <string name="status_needs_approval">Needs approval</string>
+    <string name="status_overdue">Overdue</string>
+    <string name="status_due">Due</string>
+    <string name="status_failed">Could not run</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_problems">Done, with problems</string>
+    <string name="status_up_to_date">Up to date</string>
+    <string name="status_not_run">Not run yet</string>
+    <string name="waiting_locked">Waiting for a vault to be unlocked</string>
+    <string name="waiting_skipping">Waiting for a vault to be unlocked without skipping</string>
+    <string name="waiting_offline">Waiting for a network</string>
+    <string name="waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="waiting_named_wifi">Waiting for one of its Wi-Fi networks</string>
+    <string name="waiting_power">Waiting for power</string>
+    <string name="waiting_tailscale">Waiting for Tailscale</string>
+    <string name="waiting_battery_saver">Waiting for Battery Saver to end</string>
+    <string name="waiting_server">Waiting for the server to answer</string>
+    <string name="waiting_out_of_time">Paused, continues later</string>
+    <string name="waiting_retry">Waiting to try again</string>
+    <string name="waiting_open">Waiting for Ferry to be opened</string>
+    <string name="waiting_other">Waiting until it can run</string>
+    <string name="waiting_locked_advice">Unlock the vault and it runs. Nothing is wrong.</string>
+    <string name="waiting_server_advice">It runs when the other folder can be reached. Nothing is wrong.</string>
+    <string name="waiting_tailscale_advice">Its server is reached through Tailscale, and Tailscale is not connected. Connect it and the sync runs. Nothing is wrong.</string>
+    <string name="waiting_out_of_time_advice">Android gave Ferry a limited time and it ran out. What was copied is kept, and the run continues from there.</string>
+    <string name="waiting_retry_advice">The last try could not finish. Ferry tries again by itself, a little later each time.</string>
+    <string name="waiting_other_advice">It runs when that changes, or when you start it by hand. Nothing is wrong.</string>
+    <string name="mode_two_way">Two-way</string>
+    <string name="mode_mirror">Mirror</string>
+    <string name="mode_add_only">Add only</string>
+    <string name="mode_two_way_line">Two-way: a change in either folder is copied to the other.</string>
+    <string name="mode_mirror_line">Mirror: the other folder is made a copy of the first.</string>
+    <string name="mode_add_only_line">Add only: new files are copied from the first folder, and nothing is ever removed.</string>
+    <string name="guard_first_run">This sync is set to show its first run before it applies. The run deletes nothing in either folder: files are matched and copied, never removed.</string>
+    <string name="guard_conflicts">%1$s differ between %2$s and %3$s. Ferry cannot know which is right, so it asks before it starts.</string>
+    <string name="guard_unrelated">No file is in both %1$s and %2$s. Going on merges the two: %3$s would be copied to %2$s and %4$s to %1$s. If one of them is the wrong folder, don’t run it.</string>
+    <string name="guard_changed">The sync was changed since it last ran, so it shows its changes before it goes on.</string>
+    <string name="guard_deletes">This run would move %1$d of the %2$d files in %3$s to trash. That is more than the %4$d%% this sync may remove without asking.</string>
+    <string name="guard_empty">%1$s is empty, and it held files last time. It may not be connected, or not the folder it was. Going on would treat every file as deleted.</string>
+    <string name="guard_identity">%1$s may not be the folder this sync used before. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing.</string>
+    <string name="guard_space">%1$s needs %2$s for this run and has %3$s free.</string>
+    <string name="action_copy">Copy to %1$s</string>
+    <string name="action_trash">Move to trash in %1$s</string>
+    <string name="action_delete">Delete from %1$s</string>
+    <string name="action_rename">Rename in %1$s</string>
+    <string name="action_new_folder">New folder in %1$s</string>
+    <string name="action_remove_folder">Remove the empty folder in %1$s</string>
+    <string name="action_record">Nothing to copy</string>
+    <string name="action_forget">Stop syncing it</string>
+    <string name="action_conflict">Conflict</string>
+    <string name="action_skip">Skip</string>
+    <string name="run_to">%1$d to %2$s</string>
+    <string name="run_trashed">%1$d to trash</string>
+    <string name="run_renamed">%1$d renamed</string>
+    <string name="run_failed">%1$d failed</string>
+    <string name="run_skipped">%1$d skipped</string>
+    <string name="run_nothing">Nothing to do</string>
+    <string name="run_needs_approval">Needs approval; nothing changed</string>
+
+    <!-- Errors: what happened, then what to do next -->
+    <string name="error_ferry_own">That file is Ferry’s own.</string>
+    <string name="error_ferry_own_advice">A sync keeps its record there, so it cannot be changed here.</string>
+    <string name="error_belongs">That folder belongs to a sync or a vault.</string>
+    <string name="error_belongs_advice">Remove the sync or the vault that uses it, and it goes with it.</string>
+    <string name="error_damaged">That file is damaged.</string>
+    <string name="error_damaged_advice">Its content was cut short where it is stored, so it cannot be opened or copied. Restore it from another copy if you have one.</string>
+    <string name="error_exists">Something with that name is already there.</string>
+    <string name="error_exists_advice">Choose another name. Nothing was replaced.</string>
+    <string name="error_changed">The file changed while Ferry was working on it.</string>
+    <string name="error_changed_advice">Nothing was replaced. Refresh the folder and try again.</string>
+    <string name="error_not_empty">That folder is not empty.</string>
+    <string name="error_not_empty_advice">Empty it first, or delete it from the folder that holds it.</string>
+    <string name="error_not_folder">That is a file, not a folder.</string>
+    <string name="error_not_folder_advice">Choose a folder.</string>
+    <string name="error_into_itself">A folder cannot be copied or moved into itself.</string>
+    <string name="error_into_itself_advice">Choose a folder that is not inside it.</string>
+    <string name="error_in_use">A sync or a vault still uses this.</string>
+    <string name="error_in_use_advice">Remove the sync or the vault first.</string>
+    <string name="error_shares_only">Only shares are here.</string>
+    <string name="error_shares_only_advice">Open a share first.</string>
+    <string name="error_shares_not_listed">The server does not list its shares for this account.</string>
+    <string name="error_shares_not_listed_advice">Name one share in the connection.</string>
+    <string name="error_side_all_shares">A sync needs a folder inside a share.</string>
+    <string name="error_side_all_shares_advice">Open a share and choose a folder there.</string>
+    <string name="error_share_in_use">Syncs use this connection, and changing its shares would change where they point.</string>
+    <string name="error_share_in_use_advice">Add a new connection for the other shares, or remove the syncs first.</string>
+    <string name="error_overlap">Those two folders overlap.</string>
+    <string name="error_overlap_advice">One is inside the other, or inside a folder another sync uses. Choose a folder that is apart from them.</string>
+    <string name="error_sync_off">This sync is turned off.</string>
+    <string name="error_sync_off_advice">Turn it on, then sync.</string>
+    <string name="error_not_stopped">This sync is still running.</string>
+    <string name="error_not_stopped_advice">Stop it, or wait until it has finished, then try again.</string>
+    <string name="error_tailscale">Tailscale is off</string>
+    <string name="error_tailscale_advice">Turn Tailscale on, then try again.</string>
+    <string name="error_untrusted">The server’s certificate is not trusted.</string>
+    <string name="error_untrusted_advice">Ferry for Android cannot trust a server’s own certificate yet.</string>
+    <string name="error_too_large">The file is too large for this location.</string>
+    <string name="error_too_large_advice">Choose another location for this file.</string>
+    <string name="error_database">Ferry could not read its own records.</string>
+    <string name="error_database_advice">Close Ferry and open it again.</string>
+    <string name="error_auth">The sign-in was not accepted.</string>
+    <string name="error_auth_advice">Check the user name and the password.</string>
+    <string name="error_unreachable">The server is not answering.</string>
+    <string name="error_unreachable_advice">Check the address, and that this phone is on the same network.</string>
+    <string name="error_not_found">That file or folder is no longer there.</string>
+    <string name="error_refresh_advice">Refresh the folder and try again.</string>
+    <string name="error_permission">Ferry is not allowed to do that here.</string>
+    <string name="error_permission_advice">Check the permissions on the folder, or choose another.</string>
+    <string name="error_conflict">Something there is in the way, or changed.</string>
+    <string name="error_conflict_advice">Nothing was replaced. Refresh and try again.</string>
+    <string name="error_unsupported">This location cannot do that.</string>
+    <string name="error_unsupported_advice">Choose a different location for this.</string>
+    <string name="error_corrupt">The file is damaged.</string>
+    <string name="error_corrupt_advice">Try again. If it keeps happening, check the file where it came from.</string>
+    <string name="error_quota">There is no room left, or the service asked Ferry to slow down.</string>
+    <string name="error_quota_advice">Free some space, or wait a while and try again.</string>
+    <string name="error_locked">This is locked.</string>
+    <string name="error_locked_advice">Unlock it, then try again.</string>
+    <string name="error_cancelled">Canceled.</string>
+    <string name="error_cancelled_advice">Nothing was changed.</string>
+    <string name="error_internal">Something went wrong inside Ferry.</string>
+    <string name="error_internal_advice">Try again. If it keeps happening, close Ferry and open it again.</string>
+
+    <!-- Counted things -->
+    <plurals name="files">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <plurals name="conflicts">
+        <item quantity="one">%1$d conflict</item>
+        <item quantity="other">%1$d conflicts</item>
+    </plurals>
+    <plurals name="problems">
+        <item quantity="one">%1$d problem</item>
+        <item quantity="other">%1$d problems</item>
+    </plurals>
+</resources>
