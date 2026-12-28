@@ -22,6 +22,7 @@ struct NewSyncView: View {
     /// The side whose list is open although it has an answer: "Change".
     @State private var changing: SyncSideRole?
     @State private var unlocking: Unlocking?
+    @State private var addsLocation: SyncSideRole?
     @State private var picksFolder = false
     @State private var showsHiddenChoice = false
     @State private var showsWhy = false
@@ -134,9 +135,29 @@ struct NewSyncView: View {
                 }
                 if role == .target { filesChoice }
                 if places(for: role, model).isEmpty, role == .hub {
-                    Text("There is no location yet. Add one in Browse, then come back.")
+                    Text("There is no location yet.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                }
+                // The server may not be in Ferry yet: add it from here,
+                // over New Sync, and come back to it in the list.
+                if let setup {
+                    Button {
+                        addsLocation = role
+                    } label: {
+                        Label("Add Location…", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("\(prefix).add-location")
+                    .sheet(
+                        isPresented: Binding(
+                            get: { addsLocation == role }, set: { if !$0 { addsLocation = nil } })
+                    ) {
+                        AddConnectionView { _ in
+                            addsLocation = nil
+                            Task { await syncs.reloadPlaces() }
+                        }
+                        .environment(setup)
+                    }
                 }
             }
             if role == .target {
@@ -404,6 +425,22 @@ struct NewSyncView: View {
     }
 
     private func startBar(_ model: SyncFormModel) -> some View {
+        VStack(spacing: 6) {
+            // Why the button is grey, where the button is.
+            if let why = model.whyNot {
+                Text(verbatim: why)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("newsync.why-not")
+            }
+            startButton(model)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
+    }
+
+    private func startButton(_ model: SyncFormModel) -> some View {
         Button {
             Task {
                 guard let made = await model.save() else { return }
@@ -427,10 +464,7 @@ struct NewSyncView: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .disabled(!model.canSave)
-        .padding(.horizontal)
-        .padding(.vertical, 10)
-        .background(.bar)
-        .accessibilityHint(model.canSave ? Text("Saves the sync and runs it now") : Text("Choose both folders first"))
+        .accessibilityHint(model.canSave ? Text("Saves the sync and runs it now") : Text(verbatim: model.whyNot ?? ""))
         .accessibilityIdentifier("newsync.start")
     }
 

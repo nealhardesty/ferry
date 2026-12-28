@@ -35,6 +35,18 @@ struct DestinationPicker: View {
 
     @State private var path: [FolderRef] = []
     @State private var favourites: [FavouritePlace] = []
+    @State private var recents: [RecentPlace] = []
+    @State private var started = false
+
+    /// Where the picker opens: the folder the things are in, with its
+    /// location and the folders above it behind Back. Most moves go
+    /// somewhere near. Something from outside starts at the list.
+    static func start(for request: DestinationRequest, name: String) -> [FolderRef] {
+        guard !request.incoming, let first = request.paths.first else { return [] }
+        let here = FileNames.parent(of: first)
+        let top = FolderRef(locationId: request.locationId, path: "", locationName: name)
+        return [top] + FileNames.crumbs(of: here).map { top.at($0.path) }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -55,6 +67,26 @@ struct DestinationPicker: View {
                                     }
                                 } icon: {
                                     Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                }
+                            }
+                        }
+                    }
+                }
+                if !recents.isEmpty {
+                    Section("Recent Folders") {
+                        ForEach(recents, id: \.path) { recent in
+                            NavigationLink(
+                                value: services.ref(ItemPlace(locationId: recent.locationId, path: recent.path))
+                            ) {
+                                Label {
+                                    VStack(alignment: .leading) {
+                                        Text(verbatim: FileNames.name(of: recent.path))
+                                        Text(verbatim: services.locationName(recent.locationId))
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                } icon: {
+                                    Image(systemName: "clock")
                                 }
                             }
                         }
@@ -90,7 +122,14 @@ struct DestinationPicker: View {
                 }
             }
         }
-        .task { favourites = (try? await services.core.favourites()) ?? [] }
+        .task {
+            if !started {
+                started = true
+                path = Self.start(for: request, name: services.locationName(request.locationId))
+            }
+            favourites = (try? await services.core.favourites()) ?? []
+            recents = ((try? await services.core.recents(folders: true, limit: 5)) ?? []).filter { !$0.path.isEmpty }
+        }
         .accessibilityIdentifier("destination.picker")
     }
 }

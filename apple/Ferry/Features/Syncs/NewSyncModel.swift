@@ -224,6 +224,15 @@ final class SyncFormModel {
         hub != nil && !targets.isEmpty && overlap == nil && !trimmedName.isEmpty && !saving
     }
 
+    /// Why Start Syncing or Save cannot be pressed, said beside it.
+    var whyNot: String? {
+        if saving { return nil }
+        if hub == nil || targets.isEmpty { return String(localized: "Choose both folders first.") }
+        if overlap != nil { return String(localized: "These folders overlap. Choose another.") }
+        if trimmedName.isEmpty { return String(localized: "Give the sync a name.") }
+        return nil
+    }
+
     /// Suggests a name from the first folder, until one is typed.
     func suggestName(from locationName: String) {
         guard !nameIsOwn, editing == nil else { return }

@@ -242,6 +242,8 @@ struct SecuritySettingsView: View {
             } footer: {
                 if let locked {
                     Text("^[\(locked) vault](inflect: true) locked.")
+                } else if !setup.vaults.isEmpty, !setup.vaults.contains(where: \.unlocked) {
+                    Text("No vault is unlocked now, so there is nothing to lock.")
                 } else {
                     Text("How long a vault stays unlocked without use. A vault can have a time of its own.")
                 }
