@@ -1514,7 +1514,7 @@ mod tests {
         );
         let words = lines.next().expect("words under the code");
         assert!(
-            words.contains("skip") && words.contains("Unlock"),
+            words.contains("skipping damaged files") && words.contains("unlock it without"),
             "{words}"
         );
         assert_eq!(exit_of(Some(RunResult::Waiting)), EXIT_SYNC_WAITING);

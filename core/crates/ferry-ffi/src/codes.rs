@@ -93,7 +93,7 @@ pub(crate) const CODES: &[Code] = &[
         "The storage is full or is limiting requests.",
     ),
     row("locked", Family::Kind, "It is locked."),
-    row("cancelled", Family::Kind, "It was cancelled."),
+    row("cancelled", Family::Kind, "It was canceled."),
     row("internal", Family::Kind, "Ferry made a mistake."),
     // The reasons.
     row(
@@ -200,7 +200,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "skipping_unreadable",
         Family::Reason,
-        "The vault is unlocked to skip entries it cannot read, and a sync would take a skipped file for a deleted one. Unlock it the ordinary way and the sync runs.",
+        "The vault is unlocked skipping damaged files, and a sync would take a skipped file for a deleted one. Lock it and unlock it without skipping, and the sync runs.",
     ),
     row(
         "trash_failed",
@@ -222,7 +222,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "duplicate_name",
         Family::Item,
-        "Two names here differ only by case or accents, which the other side cannot tell apart.",
+        "Two names here differ only by case or accents, which the other folder cannot tell apart.",
     ),
     row(
         "damaged",
@@ -269,34 +269,34 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "out_of_time",
         Family::Whole,
-        "Paused when the system's time ran out. It carries on at the next chance.",
+        "Paused when the system's time ran out. It continues the next time it runs.",
     ),
     row(
         "needs_approval",
         Family::Whole,
-        "It stopped to ask before changing anything. Review its plan.",
+        "It needs approval: a safety check stopped it before anything changed. Review the changes.",
     ),
     // Why a run stopped to ask (SPEC §6.9): the codes of `SyncGuard`,
     // which a stopped run's detail and an unattended run's reason carry.
     row(
         "first_run_conflicts",
         Family::Whole,
-        "Its first run found files the two folders disagree about. Review its plan.",
+        "Its first run found files that are different in the two folders. Review the changes.",
     ),
     row(
         "unrelated_folders",
         Family::Whole,
-        "Its two folders have no file in common, and its first run would merge them. Review its plan.",
+        "Its two folders have no file in common, and its first run would merge them. Review the changes.",
     ),
     row(
         "first_run",
         Family::Whole,
-        "This sync reviews its first run. Review its plan.",
+        "This sync reviews its first run. Review the changes.",
     ),
     row(
         "needs_preview",
         Family::Whole,
-        "The sync changed since it last ran. Review its plan.",
+        "The sync changed since it last ran. Review the changes.",
     ),
     row(
         "too_many_deletes",
