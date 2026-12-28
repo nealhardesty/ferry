@@ -162,7 +162,8 @@ final class SetupSession {
         }
         if let sheet = launch.sheet { self.sheet = sheet }
         switch launch.welcome {
-        case .automatic, .show: offersWholePlaces = !showsWelcome && !services.defaults.wholePlacesOffered
+        case .automatic, .show:
+            offersWholePlaces = launch.offersCard && !showsWelcome && !services.defaults.wholePlacesOffered
         case .card: offersWholePlaces = true
         case .skip: offersWholePlaces = false
         }
@@ -674,11 +675,16 @@ struct SetupLaunch: Sendable, Equatable {
     var sheet: SetupSheet?
     /// A screen inside Settings to open on.
     var settings: SettingsRoute?
+    /// Whether an install past Welcome is offered whole places. The
+    /// stand-in core always looks like one, and shows the card only when
+    /// it is asked for by name.
+    var offersCard = true
 
     static let none = SetupLaunch(welcome: .skip, sheet: nil, settings: nil)
 
     static func fromProcess() -> SetupLaunch {
         var launch = SetupLaunch()
+        launch.offersCard = !LaunchArguments.bool("FerryPreviewCore")
         if let welcome = LaunchArguments.string("FerryWelcome").flatMap(Welcome.init(rawValue:)) {
             launch.welcome = welcome
         }
