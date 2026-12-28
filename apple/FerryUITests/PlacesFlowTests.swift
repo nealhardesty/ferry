@@ -36,4 +36,61 @@ final class PlacesFlowTests: FlowTestCase {
         tap(app, "wholeplaces.close", "Close, on the card")
         waitGone(element(app, "wholeplace.onDevice"), "the card")
     }
+
+    /// The real core and the system's own folder picker, at the top of On
+    /// My iPhone: all of it becomes a location with the bare name.
+    func testAllOfOnMyIPhoneIsTakenThroughTheSystemsPicker() throws {
+        let app = launch(["-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySheet", "add-connection"])
+        reach(app, "wholeplace.onDevice", "Use All of On My iPhone").tap()
+        try openAtTheTop(app)
+        waitGone(element(app, "wholeplace.onDevice"), "Add Location")
+        goToBrowseHome(app)
+        reach(app, "home.location.\(Self.wholeDevice)", "all of On My iPhone, as a location").tap()
+        attach(app, "places-real-whole-device")
+    }
+
+    /// The same folder by way of A Folder from Files. Its path does not say
+    /// whether it is the Files app's or another app's, so Ferry asks once
+    /// what to call it, over the sheet that is up.
+    func testAFolderNothingNamesIsAskedAboutOnce() throws {
+        let app = launch(["-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySheet", "add-connection"])
+        reach(app, "connection.kind.folder", "A Folder from Files").tap()
+        try openAtTheTop(app)
+        let field = wait(app, "foldername.field", "the question what the folder is called")
+        XCTAssertEqual(field.value as? String, Self.wholeDevice, "a name is suggested")
+        attach(app, "places-real-question")
+        field.tap()
+        field.typeText(" Files")
+        app.alerts.buttons["Save"].tap()
+        goToBrowseHome(app)
+        _ = reach(app, "home.location.\(Self.wholeDevice) Files", "the location, by the name that was given")
+        attach(app, "places-real-named")
+    }
+
+    private static let wholeDevice = deviceFolder.replacingOccurrences(of: "Ferry on", with: "On")
+
+    /// Taps Open in the system's picker at the top of On My iPhone, going
+    /// there first when the picker was not pointed at it.
+    private func openAtTheTop(_ app: XCUIApplication) throws {
+        let open = app.buttons["DOCPicker.actionButton"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: Self.patience), "the system's folder picker did not come")
+        // Ferry's folder is listed at the top and nowhere else. The picker
+        // opens where it was last when it is not pointed anywhere.
+        let ferry = app.cells.matching(NSPredicate(format: "identifier == 'Ferry, Container'")).firstMatch
+        let row = app.cells.containing(.staticText, identifier: Self.wholeDevice).firstMatch
+        for _ in 0..<4 where !ferry.waitForExistence(timeout: 5) {
+            if row.exists && row.isHittable {
+                row.tap()
+            } else {
+                app.buttons.matching(identifier: "Browse").allElementsBoundByIndex.last { $0.isHittable }?.tap()
+            }
+        }
+        guard ferry.exists, open.isEnabled else {
+            print(app.debugDescription)
+            attach(app, "places-real-picker-elsewhere")
+            throw XCTSkip("SKIPPED: the top of On My iPhone could not be reached in the system's picker.")
+        }
+        attach(app, "places-real-picker")
+        open.tap()
+    }
 }

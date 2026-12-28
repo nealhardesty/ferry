@@ -28,8 +28,9 @@ app. `SetupSession.ownLocationName` is the location's name. Do not mix them.
 ## Tests
 
 `make ios-test ONLY=FerryTests/PickedNameTests,FerryTests/WholePlaceTests` and
-`ONLY=FerryUITests/PlacesFlowTests`. The interface tests use the stand-in core, whose picker chooses
-at once; the system's picker was driven by a separate throwaway app, not kept.
+`ONLY=FerryUITests/PlacesFlowTests`. Two of its tests use the stand-in core, whose picker chooses at
+once. The other two use the real core and the system's own picker, at the top of On My iPhone; they
+skip when that cannot be reached. No test opens another app's folder: no simulated touch did so.
 
 ## Not known
 
