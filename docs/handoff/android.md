@@ -57,8 +57,3 @@ when it is empty. A waiting sync is never called failed. The words are README's,
   keep `make android-build android-test android-lint`, adding `make android-verify UNSIGNED=1`
   after `make android-build CONFIG=release`. `release.yml`'s `check` job runs `make check`, which will
   then include Android's lint and unit tests, so it needs the same setup step.
-- **`mk/bindings.mk`** (not this agent's file): the stubs of `bindings-kotlin` and `android-libs`
-  should call the script that is now there. The recipes, replacing each `$(call pending,…)` line:
-  `@$(SCRIPTS)/bindings/kotlin.sh bindings` and `@CONFIG=$(CONFIG) $(SCRIPTS)/bindings/kotlin.sh libs`.
-  Until then those two targets still say "pending"; `make android-build` and `make android-test`
-  call the script themselves and do not need them.
