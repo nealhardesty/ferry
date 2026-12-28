@@ -53,6 +53,7 @@ DerivedData/
 .gradle/
 /android/build/
 /android/*/build/
+/android/.kotlin/
 /android/captures/
 .cxx/
 *.apk

@@ -121,30 +121,20 @@ fi
 
 # ---- Phase 4: the Android app ----------------------------------------------
 printf '\n%sAndroid app (phase 4)%s\n' "$BOLD" "$RESET"
-java_found=""
-if have java && java -version >/dev/null 2>&1; then
-    java_found="$(first_version "$(java -version 2>&1 | head -n 1)")"
-fi
-check JDK 4 "$JDK_MIN" "$java_found" "install a JDK, such as Temurin $JDK_MIN"
-
-sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-if [ -z "$sdk" ] && [ -d "$HOME/Library/Android/sdk" ]; then sdk="$HOME/Library/Android/sdk"; fi
-if [ -z "$sdk" ] && [ -d "$HOME/Android/Sdk" ]; then sdk="$HOME/Android/Sdk"; fi
-check "Android SDK" 4 - "$([ -n "$sdk" ] && [ -d "$sdk/platform-tools" ] && echo yes)" "install Android Studio or the command-line tools"
-if [ -n "$sdk" ] && [ -z "${ANDROID_HOME:-}" ]; then
-    row warn ANDROID_HOME "unset" "" "found an SDK at $sdk; export ANDROID_HOME so builds find it"
-fi
-
-ndk_found=""
-ndk_root="${ANDROID_NDK_HOME:-}"
-if [ -z "$ndk_root" ] && [ -n "$sdk" ] && [ -d "$sdk/ndk" ]; then
-    # The newest NDK under the SDK. Directory names are versions, e.g. 28.2.13676358.
-    ndk_root="$(find "$sdk/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1)"
-fi
-if [ -n "$ndk_root" ] && [ -f "$ndk_root/source.properties" ]; then
-    ndk_found="$(sed -n 's/^Pkg.Revision *= *//p' "$ndk_root/source.properties")"
-fi
-check "Android NDK" 4 "$ANDROID_NDK_MIN" "$ndk_found" "install NDK r$ANDROID_NDK_MIN or later with sdkmanager"
+# The same search the make targets do: nothing has to be on PATH or exported.
+# shellcheck source=scripts/android/env.sh
+. "$ROOT/scripts/android/env.sh"
+jdk="$(find_java_home)"
+check JDK 4 "$JDK_MIN" "$([ -n "$jdk" ] && java_version "$jdk")" "make android-setup"
+sdk="$(find_android_sdk)"
+# sdk_has PATH-IN-SDK
+sdk_has() { [ -n "$sdk" ] && [ -e "$sdk/$1" ] && echo yes; }
+check "Android SDK" 4 - "$(sdk_has platform-tools/adb)" "make android-setup"
+check "$ANDROID_PLATFORM" 4 - "$(sdk_has "platforms/$ANDROID_PLATFORM")" "make android-setup"
+check "build tools" 4 - "$(sdk_has "build-tools/$ANDROID_BUILD_TOOLS")" "$ANDROID_BUILD_TOOLS. make android-setup"
+check "Android NDK" 4 "$ANDROID_NDK_MIN" "$([ -n "$(find_android_ndk "$sdk")" ] && echo "$ANDROID_NDK_VERSION")" "$ANDROID_NDK_VERSION. make android-setup"
+check "Android emulator" 4 - "$(sdk_has emulator/emulator)" "make android-setup. Not needed to build"
+check "emulator image" 4 - "$(sdk_has "$(printf '%s' "$ANDROID_SYSTEM_IMAGE" | tr ';' '/')")" "make android-setup. Not needed to build"
 check cargo-ndk 4 "$CARGO_NDK_VERSION" "$(have cargo-ndk && version_of cargo ndk --version)" "make setup"
 installed_targets="$(rustup target list --installed --toolchain "$channel" 2>/dev/null || true)"
 for t in $ANDROID_RUST_TARGETS; do
