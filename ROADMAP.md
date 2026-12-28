@@ -284,6 +284,7 @@ Asked for by the owner, after 1.0.
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac app | Large | The core as it stands; a new SwiftUI shell. iCloud Drive carries over |
 | Windows app | Large | A new shell over the core |
+| Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 
 ### 4.1 Photos: outline
 
@@ -304,6 +305,17 @@ Questions to settle when it is scheduled: whether a backup takes the original, t
 ### 4.2 SMB server: outline
 
 Feasible only as a foreground experiment. Two apps ship one on iOS today. A young Rust crate, [smb-server](https://github.com/paltaio/rust-smb-server), exists with pluggable storage. The evidence on using the standard port 445 on iOS conflicts: Apple engineers say the restriction does not apply on devices, while a shipping app says the port is unavailable and uses 4455. Nothing else in the design depends on it.
+
+### 4.3 Vault passwords from a password manager: outline
+
+Asked for on 2026-12-28. Today a vault's password saved by hand in 1Password or Apple Passwords is not offered on Ferry's unlock screen: on iPhone and iPad a password manager matches an item to an app through a website domain the app declares, and Ferry declares none.
+
+1. **A domain for Ferry.** The app declares it (the associated-domains entitlement, `webcredentials:`), and the website publishes the small file that names the app. That file holds the Apple team ID; it lives on the website, never in this repository (SPEC §25).
+2. **The vault's name as the user name.** A read-only user-name field beside the password on the unlock screen, so each vault is its own item and the right one is offered.
+3. **New-password marks on the screen that makes a vault**, so the manager offers to generate the password and save it.
+4. Unlocking with Face ID stays the everyday way; the manager is the backup and the way onto a second device.
+
+Steps 2 and 3 can be built without the domain and help a little alone; the suggestions become automatic only with it. Waits for the owner to have a domain.
 
 ---
 
