@@ -29,14 +29,14 @@ Only pictures and films are shown. The line under the controls says how many oth
 
 ## On iPad
 
-There is one sidebar, and everything is in it: **Syncs**, with each of your syncs beneath it, **Recents**, your favourites and your locations. There are no tabs along the top.
+There is one sidebar, and everything is in it: **Syncs**, with each of your syncs beneath it, **Recents**, your favorites and your locations. There are no tabs along the top.
 
-- Tap a location or a favourite and its folder fills the rest of the screen. Tap **Syncs** or **Recents** and that screen does. The sidebar marks where you are.
-- Each sync in the sidebar shows how it stands, and has a button of its own: run it, stop it, or review a run that stopped to ask. Tap its name for its screen. The arrow beside **Syncs** folds the list away.
+- Tap a location or a favorite and its folder fills the rest of the screen. Tap **Syncs** or **Recents** and that screen does. The sidebar highlights where you are.
+- Each sync in the sidebar shows its status, and has a button of its own: Sync Now, Stop, or Review for a sync that needs approval. Tap its name for its screen. The arrow beside **Syncs** folds the list away.
 - The button at the top of the sidebar closes it, and what you were looking at takes the whole width. The same button, now at the top left, brings it back. So does a swipe in from the left edge.
 - Each window remembers whether its sidebar was open.
 - In a narrow window (Slide Over, or a third of the screen) Ferry looks as it does on iPhone, with tabs at the bottom.
-- **Two Panes**, in a folder's menu, puts a second folder beside the first. Drag files from one to the other to copy them.
+- **Show Two Panes**, in a folder's menu, puts a second folder beside the first. Drag files from one to the other to copy them.
 
 | Keys | Does |
 |---|---|
@@ -53,13 +53,13 @@ There is one sidebar, and everything is in it: **Syncs**, with each of your sync
 Ferry appears in the share sheet of other apps. It takes files, pictures, films, text and links.
 
 1. In the other app, choose **Share**, then **Ferry**.
-2. Choose where it should go: a favourite folder, the top of a location, or **Decide in Ferry**.
+2. Choose where it should go: a favorite folder, the top of a location, or **Decide in Ferry**.
 3. Tap **Save**.
 
-What you shared is copied to a holding place on this device, at once and without a connection. The next time Ferry is open and unlocked, it files each item through Transfers, like any other copy: a name that is already taken asks what to do, and a failure is listed there with its reason.
+What you shared is copied to a holding folder on this device, at once and without a connection. The next time Ferry is open and unlocked, it files each item through Transfers, like any other copy: a name that is already taken asks what to do, and a failure is listed there with its reason.
 
-- **Decide in Ferry** asks where when Ferry is next opened. So does a place that has since been removed, or one that could not be written.
+- **Decide in Ferry** asks where when Ferry is next opened. So does a folder that has since been removed, or one that could not be written.
 - Text becomes a `.txt` file and a link becomes a `.webloc` file, which the Files app and a Mac both open.
-- Vaults are not offered in the share sheet, since a vault can only be written while it is unlocked. Choose **Decide in Ferry**, then pick the vault in Ferry.
-- With the app lock on, the share sheet lists no places at all, only **Decide in Ferry**: the names of your places stay behind the lock.
+- Vaults are not offered in the share sheet, since a vault can only be written while it is unlocked. Choose **Decide in Ferry**, then choose the vault in Ferry.
+- With App Lock on, the share sheet lists no locations at all, only **Decide in Ferry**: the names of your locations stay behind the lock.
 - Nothing shared is uploaded by the share sheet itself, and nothing waits anywhere but on this device.

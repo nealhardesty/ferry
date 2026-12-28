@@ -10,7 +10,7 @@ Ferry reads, writes and creates vaults in the Cryptomator format, so the Cryptom
 
 ## Creating a vault
 
-Choose **New Vault** under Locations in Browse, or in Settings under Locations. **New Vault Here** on a location's own screen starts with that location chosen.
+Choose **New Vault** under Locations in Browse, or in Settings under Locations. **New Vault Here…** on a location's own screen starts with that location chosen.
 
 1. Give it a name. This is how Ferry lists it.
 2. Choose where its files go: a location, and then either a new folder named for the vault, or the top of the location. The folder must not already hold a vault.

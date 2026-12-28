@@ -8,8 +8,8 @@ Ferry notifies only when a sync that runs by itself needs you. A run you started
 
 | Notification | Button | To start with |
 |---|---|---|
-| A scheduled sync is overdue | Run Now | On |
-| A sync stopped to ask you | Review | On |
+| A scheduled sync is overdue | Sync Now | On |
+| A sync needs approval | Review | On |
 | A sync found conflicts | Review | On |
 | A sync failed | Open | On |
 | An account's sign-in expired | Open | Always on |
@@ -20,13 +20,13 @@ Each can be switched off in Settings › Notifications. Switching one off change
 
 ## The buttons
 
-- **Run Now** runs the sync without opening Ferry.
-- **Review** opens the plan that needs your approval, or the conflicts.
+- **Sync Now** runs the sync without opening Ferry.
+- **Review** opens the changes that need your approval, or the conflicts.
 - **Unlock** opens Ferry to unlock the vault. Face ID is asked inside Ferry, never from the notification.
 
 ## When Ferry asks permission
 
-Not at first launch. Ferry asks when you first give a sync a schedule, because that is when there is something to tell. If you said no, the sync form and Settings › Notifications both say so and lead to the system's Settings.
+Not at first launch. When you give a sync a schedule, the form shows **Tell Me When a Run Is Late or Needs Me…**, because that is when there is something to tell. Tap it and iOS asks for the permission. If you said no, the sync form and Settings › Notifications both say so and lead to the system's Settings.
 
 ## What a notification never holds
 
@@ -34,7 +34,7 @@ No file name, from a vault or from anywhere else. It names the sync and says wha
 
 ## The number on the icon
 
-It counts the syncs that have stopped to ask you and the conflicts not yet settled. It is zero when nothing needs you.
+It counts the syncs that need approval and the conflicts not yet resolved. It is zero when nothing needs you.
 
 ## Overdue, even when Ferry got no time
 

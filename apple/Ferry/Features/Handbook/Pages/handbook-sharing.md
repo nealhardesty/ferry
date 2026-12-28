@@ -2,9 +2,9 @@
 
 *Shares, addresses and certificates.*
 
-> **Note:** Arrives in a later build. This page describes how it will work.
+> **Note:** Not available yet. This page describes how it will work.
 
-Ferry can serve a folder or a file to the devices around you: a laptop on the same Wi-Fi opens an address in its browser and sees the files. No app is needed on the other side.
+Ferry can serve a folder or a file to the devices around you: a laptop on the same Wi-Fi opens an address in its browser and sees the files. The laptop needs no app.
 
 ## Shares
 
@@ -16,7 +16,7 @@ Long-press a folder or file in Browse and choose Share on Network. Each share ha
 | Access | Anyone who can reach the phone, a password, or a secret link | Password |
 | Writing | Read-only, or uploads allowed | Read-only |
 | WebDAV | Also mountable as a drive, or browser only | Browser only |
-| Hidden files | Left out, or included | Left out |
+| Hidden files | Not shown, or shown | Not shown |
 
 Any location can be shared, an unlocked vault included, which gives a laptop a decrypted view without installing Cryptomator. That share stops when the vault locks.
 
