@@ -1,0 +1,59 @@
+# Handoff: ops-shards
+
+The iOS tests divided between simulators that run at once. How it works: ARCHITECTURE §13.5.
+
+## What exists
+
+| Part | Where |
+|---|---|
+| `make ios-test SHARDS=2`: builds once, tests on two simulators, one summary | `scripts/ios/shards.sh`, called by `app.sh` |
+| The division, the check that every listed test ran once, the summary | `scripts/ios/shards.py` |
+| `ios-test-plan`, `ios-test-shard`, `ios-test-merge`: the same in steps, for CI | `mk/ios.mk` |
+| CI: `iOS build`, `iOS tests (1..3)`, `iOS` (adds up), `iOS lint and device build`; "CI passed" needs all of them | `.github/workflows/ci.yml` |
+
+`SHARDS` is 1 when not given, and then nothing has changed. `ONLY`, `TIMES`, `SHOTS`, `DEVICE` and
+`IOS_BUILD_DIR` work with shards too. Results: `$IOS_BUILD_DIR/shards/` (`summary.txt` names the
+skipped tests as well; `shard-1.log`, `shard-1.xcresult`). `REUSE=1 SHARDS=2 scripts/ios/app.sh test`
+tests again what was last built.
+
+## Proven, and how
+
+- `ONLY`, `SHOTS`, a failing test, one summary from two shards: small runs on this Mac.
+- `plan`, `shard`, `merge` with nothing but the packed products (113 MB) in another folder, the
+  build's own folder moved away: passes; with one shard left out, `merge` fails and names its tests.
+- A missing test, a test run twice, an empty shard, a missing report, an xcodebuild that died:
+  each makes `merge` fail (made-up reports).
+- Interrupted (SIGTERM) twice in the middle: no process and no simulator was left.
+- The full run: see "Measured".
+
+## Measured
+
+Nothing yet: the full run waits for a release that is being tested on the same Mac (2026-12-28).
+
+## Not proven
+
+- **The CI jobs have never run.** `actionlint` passes. The time it saves there is not measured.
+- **Runners may be the limit in CI.** On 2026-12-28 GitHub gave no `xcode-27` machine within 15
+  minutes, twice. Each shard asks for one more, so there are three and not more. The number is
+  `SHARDS=` in the `iOS build` job and nowhere else. "Re-run failed jobs" should run only the shards
+  that failed or got no machine, with the plan, products (kept 7 days) and other reports of the
+  first try; that is how GitHub documents it, and it has not been tried here.
+- `TIMES` with shards was not run.
+
+## Surprises
+
+- Three simulators at once are too many here: load average over 400 and 5 GB of swap, with other
+  agents working. Two is the ceiling, and the script waits while more than three simulators would be
+  booted on the Mac. It looks before it boots, so two people who look at the same moment can both
+  go ahead: five were booted once.
+- `xcodebuild -enumerate-tests` lists a base class with no tests (`FerryUITests/FlowTestCase`) as if
+  it were a test, writes `testX()` where the result bundle writes `testX`, and answers a wrong
+  `-only-testing` name with silence. `shards.py` handles all three.
+- In a script, a background job ignores Ctrl-C, so the xcodebuilds are ended by their process IDs.
+
+## For the owner of ARCHITECTURE §11.3 and §12.3
+
+Not mine to edit, and now out of date: the row of iOS targets (add `ios-test-plan`, `ios-test-shard`,
+`ios-test-merge`, `ios-test-durations`), and the `ci.yml` row, which still has one iOS job. It should
+say: iOS on `xcode-27`: `make ios-test-plan SHARDS=3` on one runner, `make ios-test-shard` on three,
+`make ios-test-merge` on Linux, and `make ios-lint ios-build DEVICE=generic` beside them.
