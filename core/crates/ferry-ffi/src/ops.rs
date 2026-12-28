@@ -1562,7 +1562,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             if !path.is_empty() && shared.is_inside_vault(location_id)? {
-                return Err(not_in_a_vault("A favourite"));
+                return Err(not_in_a_vault("A favorite"));
             }
             let ops = &shared.ops;
             Ok(favourite(

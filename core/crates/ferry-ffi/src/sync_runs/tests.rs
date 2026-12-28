@@ -1149,7 +1149,7 @@ fn a_new_sync_runs_at_once_unless_its_first_run_is_risky_or_it_is_set_to_review_
             ("first_run_conflicts", Some(1))
         );
         assert!(
-            guard.message.contains("disagree about 1 file:"),
+            guard.message.contains("different versions of 1 file:"),
             "{guard:?}"
         );
         assert!(!c.join("docs/one.txt").exists(), "nothing was changed");

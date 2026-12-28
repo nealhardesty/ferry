@@ -750,7 +750,7 @@ fn check_keeping(keep_password: bool, unattended: bool) -> Result<(), FerryError
     if unattended && !keep_password {
         return Err(
             FerryError::new(ErrorKind::Unsupported, "vault.unattended.needs-password")
-                .with_message("unattended runs need the password kept"),
+                .with_message("background runs need the password kept"),
         );
     }
     Ok(())

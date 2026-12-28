@@ -289,8 +289,8 @@ fn files(n: u64) -> String {
 
 fn side_word(side: ferry_db::Side) -> &'static str {
     match side {
-        ferry_db::Side::Hub => "hub",
-        ferry_db::Side::Target => "target",
+        ferry_db::Side::Hub => "first folder",
+        ferry_db::Side::Target => "other folder",
     }
 }
 
@@ -312,14 +312,15 @@ impl From<&Guard> for SyncGuard {
         match guard {
             Guard::FirstRun => {
                 out.message = "This is the first run, and this sync reviews its first run. It \
-                               deletes nothing; look at the plan, then approve."
+                               deletes nothing; review the changes, then approve."
                     .to_owned();
             }
             Guard::FirstRunConflicts { conflicts } => {
                 out.conflicts = Some(*conflicts);
                 out.message = format!(
-                    "The two folders disagree about {}: this first run would raise a conflict \
-                     for each. That can mean a wrong folder. Look at the plan, then approve.",
+                    "The two folders have different versions of {}: this first run would raise a \
+                     conflict for each. That can mean a wrong folder. Review the changes, then \
+                     approve.",
                     files(*conflicts)
                 );
             }
@@ -328,14 +329,16 @@ impl From<&Guard> for SyncGuard {
                 out.to_target = Some(*to_target);
                 out.message = format!(
                     "The two folders have no file in common. This first run would copy {} to \
-                     the hub and {} to the target, merging them. Look at the plan, then approve.",
+                     the first folder and {} to the other folder, merging them. Review the changes, \
+                     then approve.",
                     files(*to_hub),
                     files(*to_target)
                 );
             }
             Guard::NeedsPreview => {
-                out.message = "The sync changed since it last ran. Look at the plan, then approve."
-                    .to_owned();
+                out.message =
+                    "The sync changed since it last ran. Review the changes, then approve."
+                        .to_owned();
             }
             Guard::TooManyDeletes {
                 side,
@@ -348,7 +351,7 @@ impl From<&Guard> for SyncGuard {
                 out.files = Some(*files);
                 out.percent = Some(*percent);
                 out.message = format!(
-                    "The plan removes {removes} of {files} files on the {}, more than the \
+                    "The run would remove {removes} of {files} files in the {}, more than the \
                      {percent}% this sync allows without asking.",
                     side_word(*side)
                 );
@@ -383,7 +386,7 @@ impl From<&Guard> for SyncGuard {
                 );
             }
             other => {
-                out.message = format!("The run stopped to ask ({}).", other.code());
+                out.message = format!("The run needs approval ({}).", other.code());
             }
         }
         out
@@ -1799,8 +1802,9 @@ impl Core {
             .remove(&run.sync_id.0.to_string())
             .filter(|pending| pending.run_id == run_id)
             .ok_or_else(|| {
-                FerryError::new(ErrorKind::Conflict, "sync.not_stopped")
-                    .with_message("only the sync's latest run, stopped by a guard, can be approved")
+                FerryError::new(ErrorKind::Conflict, "sync.not_stopped").with_message(
+                    "only the sync's latest run, when it needs approval, can be approved",
+                )
             })?;
         let guards: Vec<(PairId, Guard)> = pending
             .guards

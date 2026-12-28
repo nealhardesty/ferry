@@ -309,7 +309,7 @@ impl Shared {
                 let connection_id = location.connection_id.ok_or_else(|| {
                     FerryError::internal(
                         "location.connection.missing",
-                        "a remote location names no connection",
+                        "a location on a server names no connection",
                     )
                 })?;
                 let connection = self.db.connection(connection_id)?;

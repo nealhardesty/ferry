@@ -383,7 +383,7 @@ impl Shared {
                     FerryError::new(ErrorKind::Conflict, "location.path.not-a-folder")
                         .with_retryable(false)
                         .with_path(path.as_str())
-                        .with_message("a sync's side is a folder"),
+                        .with_message("a sync joins folders, and this is not a folder"),
                 );
             }
             Err(error) if error.is_not_found() && create_folder => {
@@ -405,7 +405,7 @@ impl Shared {
                 let connection = parent.connection_id.ok_or_else(|| {
                     FerryError::internal(
                         "location.connection.missing",
-                        "a remote location names no connection",
+                        "a location on a server names no connection",
                     )
                 })?;
                 let root = rel_path(&parent.root_path)?.join_path(&path);

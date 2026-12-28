@@ -443,6 +443,16 @@ fn target_name(settings: &ConnectionSettings) -> String {
     }
 }
 
+/// A kind of connection, as a person calls it.
+const fn kind_name(kind: ConnectionKind) -> &'static str {
+    match kind {
+        ConnectionKind::Smb => "SMB",
+        ConnectionKind::S3 => "S3",
+        ConnectionKind::GoogleDrive => "Google Drive",
+        ConnectionKind::WebDav => "WebDAV",
+    }
+}
+
 fn failure_words(error: &FerryError) -> &'static str {
     match error.kind() {
         ErrorKind::Auth => "the sign-in was refused",
@@ -451,7 +461,7 @@ fn failure_words(error: &FerryError) -> &'static str {
         ErrorKind::Permission => "access was refused",
         ErrorKind::Unsupported => "this build cannot use it",
         ErrorKind::Quota => "it is full or limiting requests",
-        ErrorKind::Cancelled => "the test was cancelled",
+        ErrorKind::Cancelled => "the test was canceled",
         _ => "something went wrong",
     }
 }
@@ -570,11 +580,7 @@ async fn examine(
     let mut shares = Vec::new();
     let target = target_name(&candidate.settings);
     let kind = candidate.settings.kind();
-    lines.push(line(
-        "Backend",
-        format!("{kind:?}"),
-        backends::is_built(kind),
-    ));
+    lines.push(line("Kind", kind_name(kind), backends::is_built(kind)));
 
     let outcome: Result<String, FerryError> = async {
         job.check()?;

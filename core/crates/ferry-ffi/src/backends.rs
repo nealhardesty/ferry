@@ -63,7 +63,7 @@ pub(crate) fn is_built(kind: ConnectionKind) -> bool {
 /// The error for a backend this build lacks.
 pub(crate) fn not_built(what: &str) -> FerryError {
     FerryError::new(ErrorKind::Unsupported, "store.backend.not-built")
-        .with_message(format!("this build of Ferry has no {what} backend"))
+        .with_message(format!("this build of Ferry cannot connect to {what}"))
 }
 
 /// The error for a connection that needs a secret the secret store no
