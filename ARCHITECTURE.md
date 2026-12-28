@@ -759,7 +759,7 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 
 **Not exported yet:** watching a folder for changes (the app watches and calls `note_changed`), Git and GitHub, the built-in server and its shares, and configuration export.
 
-**Background, as built** (SPEC §5.7, SPEC §5.8, SPEC §15.4, SPEC §21.4). The rule for what is owed is pure and lives in `ferry-engine` (`schedule.rs`: a sync's triggers, its last twelve runs and the time in, a `Standing` out), so the command-line tool and both apps read the same answer. `ferry-ffi` (`background.rs`) adds what only the running process knows: which syncs are running, what the device last reported, and which folders changed. One wake is one `DueRun`: it looks at every enabled sync, starts the owed ones longest owed first and two at a time through the same `spawn_run` that Run Now uses, and cuts them off at the deadline by setting the run's `out_of_time` flag and then cancelling it, which is what makes the engine end the run as waiting and not as failed. `due_syncs`, `run_due` and `next_sync_run` are the same rule with the old shapes. The app's part is to report the environment and the time zone before each wake, pass the system's deadline, call `expire` from the expiration handler, schedule its next background task for `next_wake_ms`, and take notices when `NoticesWaiting` arrives or a report says some wait.
+**Background, as built** (SPEC §5.7, SPEC §5.8, SPEC §15.4, SPEC §21.4). The rule for what is owed is pure and lives in `ferry-engine` (`schedule.rs`: a sync's triggers, its last twelve runs and the time in, a `Standing` out), so the command-line tool and both apps read the same answer. `ferry-ffi` (`background.rs`) adds what only the running process knows: which syncs are running, what the device last reported, and which folders changed. One wake is one `DueRun`: it looks at every enabled sync, starts the owed ones longest owed first and two at a time through the same `spawn_run` that Sync Now uses, and cuts them off at the deadline by setting the run's `out_of_time` flag and then cancelling it, which is what makes the engine end the run as waiting and not as failed. `due_syncs`, `run_due` and `next_sync_run` are the same rule with the old shapes. The app's part is to report the environment and the time zone before each wake, pass the system's deadline, call `expire` from the expiration handler, schedule its next background task for `next_wake_ms`, and take notices when `NoticesWaiting` arrives or a report says some wait.
 
 What the screens should know:
 
@@ -811,7 +811,7 @@ How the app keeps §9.1 while doing everything SPEC §15.1 lists: the core decid
 | Shortcuts | `Services/Intents/FerryIntents.swift`, `IntentActions.swift` | `IntentHost` gives the intents their core | Open a second core: an action run in the app's process uses the runtime's |
 | The Live Activity | `Services/Activity/SyncActivityCentre.swift`, `ContinuedRuns.swift`; `apple/SharedActivity/`; `apple/FerryWidgets/` | `ActivityPresenting` | Link the core into the extension. `SharedActivity` is compiled into both targets and holds the attributes, the words and the Stop action, whose body runs in the app |
 
-- **A background task's whole handler is callable.** `BackgroundTasks` only adapts `BGTask` to `WakeSession.run(source:)` and `expire()`; `-FerryWake <source>` in a debug build and the button in Background Runs call the same function.
+- **A background task's whole handler is callable.** `BackgroundTasks` only adapts `BGTask` to `WakeSession.run(source:)` and `expire()`; `-FerryWake <source>` in a debug build and the button in Background Activity (Test Background Sync) call the same function.
 - **The stand-ins are debug-only** (`RecordingTaskScheduler`, `RecordingNotificationCentre`, `RecordingActivities`, `PreviewBackground`), and `make ios-release-check` fails a release binary that holds their names.
 - **The transfer session in a test process** is of the default configuration, not the background one: a test process is not relaunched by the system and makes many cores. Everything above the `URLSession` is the same code (SPEC §15.5 says what that proves).
 
@@ -962,7 +962,7 @@ ferry/
     version.properties      generated, not in git
     app/                    phase 4: the Compose app; jniLibs are generated
     core/                   generated Kotlin bindings, not in git
-  docs/                     ● setup guides, handoffs; the handbook from phase 2
+  docs/                     ● setup guides, handoffs; the list of Help's pages
   dist/                     build outputs, not in git
 ```
 
