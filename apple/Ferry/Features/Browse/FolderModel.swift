@@ -28,6 +28,8 @@ final class FolderModel {
         let id = UUID()
         var title: LocalizedStringResource
         var error: FerryError
+        /// Where it happened, when that is not this folder's location.
+        var locationId: Int64?
     }
 
     let ref: FolderRef

@@ -371,18 +371,14 @@ private struct FolderPromptsPresenter: ViewModifier {
             } message: { _ in
                 Text("This cannot be undone.")
             }
-            .alert(
-                Text(model.problem?.title ?? "That did not work"),
-                isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }),
-                presenting: model.problem
-            ) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { problem in
-                Text(
-                    verbatim:
-                        "\(String(localized: problem.error.headline)) \(String(localized: problem.error.advice))\n\(problem.error.code)"
-                )
-            }
+            .problemAlert(
+                Binding(
+                    get: {
+                        model.problem.map {
+                            Problem($0.error, title: $0.title, in: $0.locationId ?? model.ref.locationId)
+                        }
+                    },
+                    set: { if $0 == nil { model.problem = nil } }))
     }
 
     private var deleteTitle: Text {

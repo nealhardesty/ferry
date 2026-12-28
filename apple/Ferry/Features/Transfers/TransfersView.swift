@@ -53,15 +53,10 @@ struct TransfersView: View {
                     TransferDetailView(record: record)
                 }
             }
-            .alert(
-                "That did not work",
-                isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }),
-                presenting: model.problem
-            ) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { error in
-                Text("\(String(localized: error.headline)) \(String(localized: error.advice))")
-            }
+            .problemAlert(
+                Binding(
+                    get: { model.problem.map { Problem($0, title: "That did not work", in: nil) } },
+                    set: { if $0 == nil { model.problem = nil } }))
         }
         .sheet(item: $asking) { question in
             ClashSheet(question: question)
