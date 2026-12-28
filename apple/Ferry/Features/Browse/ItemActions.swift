@@ -148,6 +148,13 @@ struct ItemMenu: View {
         }
     }
 
+    /// Why a text file cannot be edited here, or `nil` when it can.
+    static func cannotEdit(canWrite: Bool, size: UInt64?) -> String? {
+        if !canWrite { return String(localized: "Read-only") }
+        if let size, size > UInt64(EditorModel.editLimit) { return String(localized: "Too large to edit") }
+        return nil
+    }
+
     /// What is offered on a damaged file (SPEC §10.4): a file cut short,
     /// which cannot be read. Nothing that reads it is offered: not Open,
     /// Copy, Move, Share, Duplicate or Compress.
@@ -217,11 +224,15 @@ struct ItemMenu: View {
                 Label("Open", systemImage: item.kind == .folder ? "folder" : "eye")
             }
             if kind.isText {
+                // Offered only where Save can work; otherwise shown with why.
+                let why = Self.cannotEdit(canWrite: canWrite, size: item.size)
                 Button {
                     actions.services.open(item, among: [item], editing: true)
                 } label: {
                     Label("Edit", systemImage: "square.and.pencil")
+                    if let why { Text(why) }
                 }
+                .disabled(why != nil)
             }
             if !inFolder {
                 Button {

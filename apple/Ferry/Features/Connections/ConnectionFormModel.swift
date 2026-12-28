@@ -237,6 +237,24 @@ final class ConnectionFormModel {
 
     // MARK: Testing
 
+    /// Whether Add (or Save) can be pressed: whenever the form is complete.
+    /// Add tests first when the form has not passed its test as it stands.
+    var canAdd: Bool {
+        isEditing ? canSave : missing == nil && !isTesting && !isSaving
+    }
+
+    /// Add: tests the form if it has not passed as it stands, and adds the
+    /// connection when the test passes. When it does not, the form stays
+    /// with the reason on it (the report), and nothing is added.
+    func add() async {
+        if isEditing || testedAndUnchanged {
+            await save()
+            return
+        }
+        await runTest()
+        if canSave { await save() }
+    }
+
     /// Tests the form as it stands. When a WebDAV server's certificate is
     /// one nobody vouches for, the core refuses it, and the certificate is
     /// fetched and shown for the user to decide (SPEC §8.7).

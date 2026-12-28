@@ -72,9 +72,9 @@ struct ConnectionFormView: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(model.isEditing ? "Save" : "Add") {
-                    Task { await model.save() }
+                    Task { await model.add() }
                 }
-                .disabled(!model.canSave)
+                .disabled(!model.canAdd)
                 .accessibilityIdentifier("connection.form.save")
             }
         }
