@@ -522,7 +522,7 @@ struct QuickSyncTests {
         var locked = scene(nas)
         locked.locked = [3: "Papers"]
         #expect(QuickSync.offer(locationId: 3, path: "", in: locked) == .refused(.lockedVault("Papers")))
-        #expect(QuickSync.offer(locationId: 1, path: ".ferry/trash", in: scene(nas)) == .refused(.ferrysOwn))
+        #expect(QuickSync.offer(locationId: 1, path: ".sync-trash/2026-12-21", in: scene(nas)) == .refused(.ferrysOwn))
         // A destination that is gone, or is a locked vault, is no destination.
         #expect(
             QuickSync.offer(locationId: 1, path: "Photos", in: scene(.init(locationId: 99, folder: ""))) == .choose)

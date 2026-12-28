@@ -181,7 +181,12 @@ struct SetupLiveTests {
         edit.port = "11399"  // nothing listens there
         await edit.runTest()
         #expect(edit.report?.ok == false)
-        #expect(session.connection(connection.id) == connection, "testing saved nothing")
+        // What is saved, that is: the state follows real use (SPEC §8.10),
+        // and the shares were listed over this connection above.
+        let kept = session.connection(connection.id)
+        #expect(kept?.settings == connection.settings, "testing saved nothing")
+        #expect(kept?.name == connection.name)
+        #expect(kept?.hasSecret == connection.hasSecret)
 
         try await vaultRoundTrip(session, in: top)
         await forget(session, connection: connection.id)
