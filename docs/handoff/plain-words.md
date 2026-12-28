@@ -156,6 +156,17 @@ From the last agent's open list:
 | Search points at the vault-here flow | left |
 | ⌘R on iPad | already there; not tried |
 
+## The CI failure of 2026-12-28 (`0cb1347`)
+
+`LocalFlowTests.testTheStatusStripSitsAboveTheTabBarAndCoversNothing` failed on CI at "Show All
+Syncs" after passing here. Cause, measured with a probe: the stand-in's sample run ends about
+twenty seconds after launch, and the sheet was presented by the strip, which is removed when
+nothing runs; the sheet went with it. Fixed in the app (the sheet is presented by `SyncsHost`,
+`SyncsSession.showsRunning`, and stays), and the tests no longer race the sample
+(`-FerryPreviewPace <ms>`). `testTheListOfWhatIsSyncingStaysWhenTheLastRunEnds` is the test of
+the fault. Other tests that read the sample's running sync without setting its pace may have the
+same race on a slow machine; none failed.
+
 ## E1, "Not tested yet" after a passing test
 
 Read, not reproduced: the core records "Connected" whenever a store of the connection answers
