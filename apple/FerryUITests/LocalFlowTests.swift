@@ -123,7 +123,7 @@ final class LocalFlowTests: FlowTestCase {
             wait(app, "item.Photos", "a folder, to begin with, \(name)")
 
             // Syncs: the list, beside the sidebar, which stays.
-            let syncs = wait(app, "sidebar.syncs", "Syncs, in the sidebar, \(name)")
+            let syncs = sidebarRow(app, "sidebar.syncs", "Syncs, in the sidebar, \(name)")
             XCTAssertFalse(syncs.isSelected, "Syncs is marked while a folder shows, \(name)")
             syncs.tap()
             wait(app, "syncs.list", "the list of syncs, \(name)")
@@ -143,7 +143,7 @@ final class LocalFlowTests: FlowTestCase {
 
             // One sync, straight from the sidebar: its own screen, and it
             // is the one marked.
-            let row = reach(app, "sidebar.sync.Notes", "a sync, in the sidebar")
+            let row = sidebarRow(app, "sidebar.sync.Notes", "a sync, in the sidebar")
             row.tap()
             wait(app, "syncdetail", "the sync's own screen, \(name)")
             waitFor(row, "isSelected == true", "the sync is not marked as the one shown, \(name)")
@@ -152,7 +152,7 @@ final class LocalFlowTests: FlowTestCase {
             attach(app, "sidebar-sync-\(name)")
 
             // Recents, the same way.
-            let recents = reach(app, "sidebar.recents", "Recents, in the sidebar")
+            let recents = sidebarRow(app, "sidebar.recents", "Recents, in the sidebar")
             recents.tap()
             wait(app, "recents.list", "Recents, \(name)")
             waitFor(recents, "isSelected == true", "Recents is not marked as where the app is, \(name)")
@@ -167,7 +167,7 @@ final class LocalFlowTests: FlowTestCase {
             waitHittable(element(app, "browse.sidebar.hide"), "the sidebar, back, \(name)")
 
             // And back to a folder, by a location.
-            reach(app, "home.location.\(Self.deviceFolder)", "a location, in the sidebar").tap()
+            sidebarRow(app, "home.location.\(Self.deviceFolder)", "a location, in the sidebar").tap()
             wait(app, "item.Photos", "the folder again, \(name)")
             waitFor(recents, "isSelected == false", "Recents is still marked, \(name)")
             app.terminate()

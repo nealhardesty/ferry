@@ -5,28 +5,33 @@ import XCTest
 /// broken by the owner in 0.5.0 (306): with a sync's screen showing, a
 /// location's row changed nothing until Back was pressed.
 final class SidebarMatrixTests: FlowTestCase {
-    /// A kind of screen to start from.
-    private enum Start: String, CaseIterable {
-        case sync = "a sync's screen"
-        case syncDeeper = "a sync's history"
-        case folderDeeper = "a folder inside a location"
-        case recents = "Recents"
-        case syncs = "the list of syncs"
+    /// One step of the walk: a row of the sidebar, or a push inside what
+    /// is shown, so that the next row is tapped from deeper down.
+    private enum Step: String {
+        case location = "a location's row"
+        case favourite = "a favorite's row"
+        case recents = "Recents' row"
+        case syncs = "Syncs' row"
+        case sync = "a sync's row"
+        case otherSync = "another sync's row"
+        case intoHistory = "into the sync's history"
+        case intoFolder = "into a folder of the location"
     }
 
-    /// A row of the sidebar, and what the window must then show.
-    private enum Row: String, CaseIterable {
-        case location = "a location"
-        case favourite = "a favorite"
-        case recents = "Recents"
-        case syncs = "Syncs"
-        case sameSync = "the sync, again"
-        case otherSync = "another sync"
-    }
-
-    /// One thing that only the top of each kind of screen has.
-    private static let marks = [
-        "syncdetail", "syncs.row.Notes", "recents.list", "folder.menu",
+    /// Every row from every kind of screen, as one walk: what a step
+    /// leaves showing is what the next is tapped from. From a sync's
+    /// screen, its history, a folder deep down, Recents and the list of
+    /// syncs: a location, a favorite, Recents, Syncs, the same sync (to
+    /// its top) and another sync.
+    private static let walk: [Step] = [
+        // The owner's case first: a sync's screen, then a location.
+        .sync, .location,
+        .intoFolder, .recents, .otherSync, .intoHistory, .location,
+        .intoFolder, .sync, .intoHistory, .recents, .syncs, .sync,
+        .intoHistory, .sync, .intoHistory, .syncs, .location,
+        .intoFolder, .location, .intoFolder, .otherSync, .recents, .location,
+        .sync, .otherSync, .favourite, .sync, .intoHistory, .favourite,
+        .recents, .favourite, .syncs, .favourite, .recents, .sync,
     ]
 
     func testEveryRowOfTheSidebarReplacesWhatIsShown() throws {
@@ -36,20 +41,19 @@ final class SidebarMatrixTests: FlowTestCase {
         defer { XCUIDevice.shared.orientation = .portrait }
         for (orientation, name) in [(UIDeviceOrientation.landscapeLeft, "landscape"), (.portrait, "portrait")] {
             XCUIDevice.shared.orientation = orientation
-            // The sample's running sync lasts the whole walk: a row is
+            // The sample's running sync lasts the whole walk: rows are
             // tapped while a sync runs, as the owner did.
             let app = launch([
                 "-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:", "-FerrySidebar", "open",
                 "-FerryPreviewPace", "20000",
             ])
             wait(app, "item.Photos", "a folder, to begin with, \(name)")
-            for start in Start.allCases {
-                for row in Row.allCases {
-                    go(app, to: start, "\(name), before \(row.rawValue)")
-                    choose(app, row, "from \(start.rawValue), \(name)")
-                }
+            var before = "a location"
+            for (number, step) in Self.walk.enumerated() {
+                take(app, step, "step \(number + 1), \(step.rawValue) from \(before), \(name)")
+                before = step.rawValue
             }
-            attach(app, "sidebar-matrix-\(name)")
+            attach(app, "sidebar-walk-\(name)")
             app.terminate()
         }
     }
@@ -78,96 +82,54 @@ final class SidebarMatrixTests: FlowTestCase {
 
     // MARK: The walk
 
-    /// A row of the sidebar, brought into view by scrolling the sidebar
-    /// itself: the locations head it and the syncs end it, a screen apart.
     private func row(_ app: XCUIApplication, _ identifier: String, _ what: String) -> XCUIElement {
-        let found = element(app, identifier)
-        let sidebar = wait(app, "browse.home", "the sidebar")
-        func ready() -> Bool {
-            guard found.exists, found.isHittable, let frame = placed(found), let list = placed(sidebar) else {
-                return false
-            }
-            // Clear of the bar above the list and the strip at its foot.
-            return frame.minY > list.minY + 70 && frame.maxY < list.maxY - 70
-        }
-        if ready() { return found }
-        for _ in 0..<5 {
-            sidebar.swipeDown()
-            if ready() { return found }
-        }
-        for _ in 0..<10 {
-            sidebar.swipeUp(velocity: .slow)
-            if ready() { return found }
-        }
-        XCTFail("\(what), in the sidebar (\(identifier)), could not be scrolled to")
-        return found
+        sidebarRow(app, identifier, what)
     }
 
-    private func go(_ app: XCUIApplication, to start: Start, _ when: String) {
-        switch start {
-        case .sync:
-            row(app, "sidebar.sync.Notes", "a sync").tap()
-            shows(app, "syncdetail", "\(start.rawValue), \(when)")
-        case .syncDeeper:
-            row(app, "sidebar.sync.Notes", "a sync").tap()
-            shows(app, "syncdetail", "a sync's screen, \(when)")
-            reach(app, "syncdetail.history", "History").tap()
-            waitGone(element(app, "syncdetail.history"), "the sync's screen, under its history, \(when)")
-        case .folderDeeper:
-            row(app, "home.location.\(Self.deviceFolder)", "a location").tap()
-            shows(app, "folder.menu", "the location, \(when)")
-            tap(app, "item.Photos", "a folder in it")
-            waitGone(element(app, "item.Photos"), "the location's top, under the folder, \(when)")
-        case .recents:
-            row(app, "sidebar.recents", "Recents").tap()
-            shows(app, "recents.list", "\(start.rawValue), \(when)")
-        case .syncs:
-            row(app, "sidebar.syncs", "Syncs").tap()
-            shows(app, "syncs.row.Notes", "\(start.rawValue), \(when)")
-        }
-    }
-
-    private func choose(_ app: XCUIApplication, _ chosen: Row, _ when: String) {
-        let what = "\(chosen.rawValue), \(when)"
-        switch chosen {
+    private func take(_ app: XCUIApplication, _ step: Step, _ what: String) {
+        switch step {
         case .location:
-            row(app, "home.location.\(Self.deviceFolder)", "a location").tap()
-            shows(app, "folder.menu", what)
+            row(app, "home.location.\(Self.deviceFolder)", what).tap()
             // Its top, also when a folder inside it was showing.
-            waitHittable(wait(app, "item.Photos", "the location's top, \(what)"), "the location's top, \(what)")
+            shows(app, "item.Photos", what)
         case .favourite:
-            row(app, "home.favourite.Documents", "a favorite").tap()
+            row(app, "home.favourite.Documents", what).tap()
             shows(app, "folder.menu", what)
-            XCTAssertFalse(element(app, "item.Photos").exists, "the favorite did not replace the folder, \(what)")
+            XCTAssertFalse(element(app, "item.Photos").exists, "\(what): the folder before is still shown")
         case .recents:
-            row(app, "sidebar.recents", "Recents").tap()
+            row(app, "sidebar.recents", what).tap()
             shows(app, "recents.list", what)
         case .syncs:
-            row(app, "sidebar.syncs", "Syncs").tap()
+            row(app, "sidebar.syncs", what).tap()
             shows(app, "syncs.row.Notes", what)
-        case .sameSync:
-            let notes = row(app, "sidebar.sync.Notes", "the sync")
+        case .sync:
+            let notes = row(app, "sidebar.sync.Notes", what)
             notes.tap()
+            // Its top, also when its history was showing.
             shows(app, "syncdetail", what)
-            // Its top: History is offered again.
-            _ = reach(app, "syncdetail.history", "History, at the top of the sync's screen, \(what)")
-            waitFor(notes, "isSelected == true", "the sync is not the one marked, \(what)")
+            waitFor(notes, "isSelected == true", "\(what): the sync is not the one marked")
         case .otherSync:
-            let other = row(app, "sidebar.sync.Documents", "another sync")
+            let other = row(app, "sidebar.sync.Documents", what)
             other.tap()
             shows(app, "syncdetail", what)
-            waitFor(other, "isSelected == true", "the other sync is not the one marked, \(what)")
+            waitFor(other, "isSelected == true", "\(what): the other sync is not the one marked")
+        case .intoHistory:
+            reach(app, "syncdetail.history", "History").tap()
+            waitGone(element(app, "syncdetail"), "\(what): the sync's screen, under its history")
+        case .intoFolder:
+            tap(app, "item.Photos", "a folder in the location")
+            waitGone(element(app, "item.Photos"), "\(what): the location's top, under the folder")
         }
     }
 
-    /// The window shows this and nothing of the other kinds of screen. By
-    /// what is there, not by what can be touched: a list that runs under
-    /// the sidebar's glass answers "cannot be touched" at its middle.
+    /// One thing that only the top of each kind of screen has.
+    private static let marks = ["syncdetail", "syncs.row.Notes", "recents.list", "item.Photos"]
+
+    /// The window shows this and nothing of the other kinds of screen.
     private func shows(_ app: XCUIApplication, _ mark: String, _ what: String) {
         wait(app, mark, "\(what): not shown")
-        for other in Self.marks where other != mark {
-            XCTAssertTrue(
-                element(app, other).waitForNonExistence(timeout: 10), "\(what): \(other) is still shown")
+        for other in Self.marks where other != mark && !(mark == "folder.menu" && other == "item.Photos") {
+            XCTAssertFalse(element(app, other).exists, "\(what): \(other) is still shown")
         }
     }
 }

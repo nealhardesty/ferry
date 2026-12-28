@@ -539,6 +539,38 @@ class FlowTestCase: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: FlowTestCase.patience), "the list of syncs is missing")
     }
 
+    /// A row of the iPad's sidebar, brought into view by scrolling the
+    /// sidebar itself: the locations head it and the syncs end it, and
+    /// they can be a screen apart. (`reach` drags the middle of the
+    /// window, which there is the place beside the sidebar.)
+    @discardableResult
+    func sidebarRow(
+        _ app: XCUIApplication, _ identifier: String, _ what: String, file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        let found = element(app, identifier)
+        let strip = element(app, "strip.running")
+        // Clear of the strip at the sidebar's foot: a row half under it
+        // answers that it can be tapped, and the tap lands on the strip.
+        func ready() -> Bool {
+            guard found.exists, found.isHittable else { return false }
+            guard strip.exists, let row = placed(found), let foot = placed(strip) else { return true }
+            return row.maxY <= foot.minY
+        }
+        if ready() { return found }
+        let sidebar = wait(app, "browse.home", "the sidebar", file: file, line: line)
+        for _ in 0..<4 {
+            sidebar.swipeDown()
+            if ready() { return found }
+        }
+        for _ in 0..<8 {
+            sidebar.swipeUp(velocity: .slow)
+            if ready() { return found }
+        }
+        XCTFail("\(what): the sidebar's row \(identifier) could not be scrolled to", file: file, line: line)
+        return found
+    }
+
     func go(_ app: XCUIApplication, to place: String) {
         let tab = app.tabBars.buttons[place].firstMatch
         if tab.waitForExistence(timeout: 5) {
@@ -551,8 +583,8 @@ class FlowTestCase: XCTestCase {
         let show = app.buttons["browse.sidebar.show"].firstMatch
         if show.exists, show.isHittable { show.tap() }
         switch place {
-        case "Syncs": reach(app, "sidebar.syncs", "Syncs, in the sidebar").tap()
-        case "Recents": reach(app, "sidebar.recents", "Recents, in the sidebar").tap()
+        case "Syncs": sidebarRow(app, "sidebar.syncs", "Syncs, in the sidebar").tap()
+        case "Recents": sidebarRow(app, "sidebar.recents", "Recents, in the sidebar").tap()
         default: wait(app, "browse.home", "the sidebar, where Browse's places are")
         }
     }
