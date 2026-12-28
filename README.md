@@ -2,7 +2,7 @@
 
 <img src="docs/design/icon.svg" alt="The Ferry icon: a brass porthole looking out at a ferry in the waves" width="128" align="right">
 
-**A file manager for iPhone, iPad and Android whose main job is sync.**
+**A file manager for iPhone, iPad and Android made for syncing.**
 
 Ferry keeps folders on servers and cloud accounts the same as folders you choose on your device, in either direction, on a schedule or when a file changes. SMB shares, Google Drive, S3, WebDAV, iCloud Drive, git repositories and Cryptomator vaults are all just *locations*, and any location can sync with any other.
 
@@ -77,6 +77,7 @@ Things Ferry makes are **New** (New Sync, New Vault, New Folder) and confirmed w
 
 The specification and the code have a few working words of their own that the app never shows: *hub* and *target* (a sync's first folder and its others), *plan* (the changes a run would make), *guard* (a safety check), *store* and *backend* (the code that talks to one kind of location), *wake* (iOS giving Ferry time in the background). On the command line the names of commands and flags keep these words (`--keep hub|target|both`, `sync exclude`, `--unattended`) because scripts depend on them; their help text and output use the words above.
 
+<!-- words-check: off -->
 ## How it is built
 
 One Rust core does the work; each platform gets a thin native app.
@@ -102,6 +103,7 @@ flowchart TB
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to work in this repository |
 | [docs/](docs/README.md) | Setup guides, design, and the handoff notes for each area |
 
+<!-- words-check: on -->
 ## Getting Ferry
 
 No version has been released yet: nothing is tagged, and there is nothing to download.
@@ -119,6 +121,7 @@ apksigner verify --print-certs ferry-<version>.apk
 gh attestation verify ferry-<version>.apk -R nealhardesty/ferry
 ```
 
+<!-- words-check: off -->
 ## Building
 
 Every task in this repository is a make target. `make` alone lists them all.
@@ -175,11 +178,12 @@ ferry: 'make android-build' is not built yet.
 | `make hooks` | Checks commit messages before they are made |
 | `make bump-minor` then `make release` | Cuts a release. CI builds, signs and publishes from the tag |
 
+<!-- words-check: on -->
 ## Releases
 
 A release is a tag. `make release` checks everything and pushes the tag; CI does the rest, so every release can be traced to a commit and nothing is ever published from a laptop. No release has been tagged yet. The builds on TestFlight so far are test builds of untagged commits. Ferry has one version number for the core, the tool and both apps, following semantic versioning as [SPEC.md §24](SPEC.md#24-versioning-and-the-public-surface) defines it for an app.
 
-## Licence
+## License
 
 [Apache-2.0](LICENSE). Nothing in the dependency list is GPL without a linking exception, and `make core-deny` keeps it that way.
 

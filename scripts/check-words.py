@@ -67,17 +67,24 @@ def catalogue(path: Path) -> list[tuple[str, str]]:
 
 
 def markdown(path: Path) -> list[tuple[str, str]]:
-    out, fenced = [], False
+    out, fenced, off = [], False, False
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if line.lstrip().startswith("```"):
             fenced = not fenced
             continue
-        if fenced or WORKING_WORDS.match(line):
+        # A part written for people who build Ferry, not for people who use
+        # it, says so: <!-- words-check: off --> ... <!-- words-check: on -->.
+        switch = re.fullmatch(r"\s*<!--\s*words-check:\s*(on|off)\s*-->\s*", line)
+        if switch:
+            off = switch.group(1) == "off"
+            continue
+        if fenced or off or WORKING_WORDS.match(line):
             continue
         # Code spans, link addresses and image addresses are not prose.
         line = re.sub(r"`[^`]*`", " ", line)
         line = re.sub(r"\]\([^)]*\)", "]", line)
         line = re.sub(r"<img[^>]*>", " ", line)
+        line = re.sub(r"<?https?://[^\s>)]+>?", " ", line)
         out.append((f"line {number}", line))
     return out
 
