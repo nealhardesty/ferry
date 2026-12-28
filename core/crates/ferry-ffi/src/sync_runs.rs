@@ -2364,19 +2364,23 @@ impl Core {
                     remove_copies,
                 )
                 .await?;
-            if report.removed > 0 {
-                // The copies went from the targets: the folder they were
-                // in is not what any list has kept.
-                let folder = path
-                    .trim_matches('/')
-                    .rsplit_once('/')
-                    .map_or("", |(folder, _)| folder);
-                let targets = match pair_id {
-                    Some(pair) => vec![shared.db.pair(PairId(pair))?],
-                    None => shared.db.pairs(SyncId(sync_id))?,
-                };
-                for target in targets {
-                    shared.folder_written(target.target_location_id.0, folder, true);
+            // The item has another mark now. And where the copies went from
+            // the targets, the folder they were in is not what any list
+            // has kept.
+            let folder = path
+                .trim_matches('/')
+                .rsplit_once('/')
+                .map_or("", |(folder, _)| folder);
+            let targets = match pair_id {
+                Some(pair) => vec![shared.db.pair(PairId(pair))?],
+                None => shared.db.pairs(SyncId(sync_id))?,
+            };
+            for target in targets {
+                let target = target.target_location_id.0;
+                if report.removed > 0 {
+                    shared.folder_written(target, folder, true);
+                } else {
+                    shared.drop_and_tell(target, folder, false);
                 }
             }
             shared.syncs_changed();

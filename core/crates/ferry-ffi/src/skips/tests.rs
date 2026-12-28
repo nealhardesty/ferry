@@ -7,6 +7,8 @@ use std::sync::Arc;
 use crate::core::Core;
 use crate::core::testing::{device_draft, started};
 use crate::error::FerryError;
+use crate::events::Event;
+use crate::events::testing::Recorder;
 use crate::ops::{BrowseMode, BrowsePage, BrowseRequest, ItemMark};
 use crate::sync_runs::{RunOutcome, RunResult, RunTrigger};
 use crate::syncs::{SyncDraft, SyncMode, SyncSide, new_sync_draft};
@@ -135,6 +137,8 @@ fn spec_6_15_a_folder_is_skipped_and_synced_again_on_either_side() {
         assert_eq!(run(core, sync).await.run.result, Some(RunResult::Done));
         // On the phone, by the hub's file; in the vault, by its own.
         for on in [None, Some(pair)] {
+            let recorder = Arc::new(Recorder::default());
+            let subscription = core.subscribe(recorder.clone()).unwrap();
             core.skip_folder(sync, on, "Films".into()).await.unwrap();
             let (side, here, there) = match on {
                 None => (SyncSide::Hub, w.hub, w.vault),
@@ -146,6 +150,19 @@ fn spec_6_15_a_folder_is_skipped_and_synced_again_on_either_side() {
             assert_eq!((known[0].path.as_str(), known[0].is_gone), ("Films", false));
             let inside = browse(core, here, "Films").await;
             assert!(names(&inside).contains(&".syncignore"), "seen at once");
+            // The folder above is told too: it shows the folder's mark.
+            let told = Event::FolderChanged {
+                location_id: here,
+                path: String::new(),
+            };
+            for _ in 0..200 {
+                if recorder.events().contains(&told) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            assert!(recorder.events().contains(&told), "{:?}", recorder.events());
+            drop(subscription);
             // Said where the file is, without waiting for a run.
             assert_eq!(
                 mark(&browse(core, here, "").await, "Films"),

@@ -13,7 +13,7 @@ use std::sync::Arc;
 use ferry_db::{LocationId, PairId, SyncId};
 use serde::Serialize;
 
-use crate::core::Core;
+use crate::core::{Core, Shared};
 use crate::error::FerryError;
 use crate::runtime;
 use crate::syncs::{SyncCreated, SyncDraft, SyncSide};
@@ -79,6 +79,15 @@ pub struct SyncCreatedSkipping {
 
 fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(parent, _)| parent)
+}
+
+impl Shared {
+    /// A folder is skipped, or synced again: what it lists has changed by
+    /// a file, and its own row, in the folder above, has another mark.
+    fn skip_changed(&self, location: i64, path: &str) {
+        self.folder_written(location, path, false);
+        self.drop_and_tell(location, parent(path), false);
+    }
 }
 
 #[uniffi::export]
@@ -152,7 +161,7 @@ impl Core {
                 Some(pair) => shared.db.pair(PairId(pair))?.target_location_id,
                 None => shared.db.sync(SyncId(sync_id))?.spec.hub_location_id,
             };
-            shared.folder_written(location.0, &path, false);
+            shared.skip_changed(location.0, &path);
             shared.syncs_changed();
             Ok(())
         })
@@ -181,12 +190,12 @@ impl Core {
                 .engine()?
                 .unskip_folder(SyncId(sync_id), pair_id.map(PairId), &path)
                 .await?;
-            if done.files > 0 {
+            if done.files + done.exclusions > 0 {
                 let sync = shared.db.sync(SyncId(sync_id))?;
-                shared.folder_written(sync.spec.hub_location_id.0, &path, false);
+                shared.skip_changed(sync.spec.hub_location_id.0, &path);
                 for pair in shared.db.pairs(SyncId(sync_id))? {
                     if pair_id.is_none_or(|id| id == pair.id.0) {
-                        shared.folder_written(pair.target_location_id.0, &path, false);
+                        shared.skip_changed(pair.target_location_id.0, &path);
                     }
                 }
             }
@@ -284,7 +293,7 @@ impl Core {
                 .create_sync_skipping(&spec, &targets, &skip)
                 .await?;
             for path in &done.by_file {
-                shared.folder_written(hub, path, false);
+                shared.skip_changed(hub, path);
             }
             shared.syncs_changed();
             Ok(SyncCreatedSkipping {
