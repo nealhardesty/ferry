@@ -663,6 +663,43 @@ fn a_discard_writes_files_as_the_attributes_after_it_say() {
     }
 }
 
+/// Only what git itself does to line ends is not taken for an edit while a
+/// move that changes `.gitattributes` is finished: not another byte of a
+/// binary file, and not the end of one line.
+#[test]
+fn an_edit_with_a_return_in_it_is_kept_when_attributes_change() {
+    let cases: [(&str, &[u8], &[u8], bool); 5] = [
+        ("x.bin", b"\x00\x01\n\x02", b"\x00\r\x01\r\n\x02", true),
+        ("x.txt", b"a\nb\n", b"a\r\nb\n", true),
+        ("x.txt", b"a\nb\n", b"a\rb\n", true),
+        ("x.txt", b"ab", b"a\rb", true),
+        // The one that cannot be told from what git wrote.
+        ("x.txt", b"a\nb\n", b"a\r\nb\r\n", false),
+    ];
+    for (name, committed, edit, is_kept) in cases {
+        for cut in [(Cut::AfterNote, 0), (Cut::Between, 0)] {
+            let text = std::str::from_utf8(committed).unwrap();
+            let dir = two_branches(
+                &[(".gitattributes", "*.bin binary\n"), (name, text)],
+                &[(".gitattributes", "*.bin binary\n# 2\n"), (name, "side")],
+            );
+            let root = dir.path();
+            CUT.with(|at| at.set(Some(cut)));
+            Repo::change(root)
+                .unwrap()
+                .switch("side", NO_WORD)
+                .unwrap_err();
+            fs::write(root.join(name), edit).unwrap();
+            Repo::change(root).unwrap();
+            let kept = fs::read_dir(root)
+                .unwrap()
+                .filter_map(|entry| fs::read(entry.unwrap().path()).ok())
+                .any(|content| content == edit);
+            assert_eq!(kept, is_kept, "{name} {edit:?} {cut:?}");
+        }
+    }
+}
+
 /// A move that changes `.gitattributes` is cut off: files written before
 /// and after that differ in how lines end, and none of them is an edit.
 #[test]

@@ -50,7 +50,8 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
   touched: the folder may be half of one commit and half of another, and a
   Sync would commit that. The way out is a new clone, as the app advises.
 - A move that changes a `.gitattributes`, cut off and finished later, takes a
-  file that differs only in how its lines end for its own.
+  text whose every line ends as on Windows, and that is the committed one
+  otherwise, for its own.
 - Memory: restoring a discarded file loads it whole, and nothing limits the
   list of branches a server sends. A file of hundreds of megabytes, or a
   hostile server, could end the app on a phone. Not measured.

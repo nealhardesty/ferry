@@ -480,7 +480,10 @@ impl Repo {
         self.line_ends_change.load(Ordering::Relaxed)
             && fs::symlink_metadata(file).is_ok_and(|found| found.is_file())
             && self.git.find_blob(id).is_ok_and(|blob| {
-                fs::read(file).is_ok_and(|text| without_cr(&text) == without_cr(blob.content()))
+                fs::read(file)
+                    .ok()
+                    .and_then(|text| with_gits_line_ends(&text))
+                    .is_some_and(|kept| kept == blob.content())
             })
     }
 
@@ -1177,12 +1180,12 @@ impl Repo {
         let Ok(content) = content_of(file) else {
             return Ok(false);
         };
-        let ids = [content.clone(), without_cr(&content)]
-            .map(|content| Oid::hash_object(ObjectType::Blob, &content).ok());
+        let ids = [with_gits_line_ends(&content), Some(content)]
+            .map(|content| Oid::hash_object(ObjectType::Blob, &content?).ok());
         let mut found = false;
         for tree in trees {
             tree.walk(TreeWalkMode::PreOrder, |_, entry| {
-                found |= ids.contains(&Some(entry.id()));
+                found |= ids.iter().flatten().any(|id| *id == entry.id());
                 if found {
                     TreeWalkResult::Abort
                 } else {
@@ -1479,12 +1482,22 @@ fn content_of(file: &Path) -> std::io::Result<Vec<u8>> {
     fs::read(file)
 }
 
-fn without_cr(bytes: &[u8]) -> Vec<u8> {
-    bytes
-        .iter()
-        .copied()
-        .filter(|byte| *byte != b'\r')
-        .collect()
+/// A text whose every line ends as on Windows, with the line ends git keeps:
+/// what git may have made of a file it has the other way. `None`: it is no
+/// such text, so whatever it differs in is somebody's.
+fn with_gits_line_ends(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.contains(&0) || !bytes.contains(&b'\n') {
+        return None;
+    }
+    let mut kept = Vec::with_capacity(bytes.len());
+    for (at, byte) in bytes.iter().enumerate() {
+        match byte {
+            b'\n' if at == 0 || bytes[at - 1] != b'\r' => return None,
+            b'\r' if bytes.get(at + 1) == Some(&b'\n') => {}
+            byte => kept.push(*byte),
+        }
+    }
+    Some(kept)
 }
 
 /// Renames to where nothing is. `false`: something is.
