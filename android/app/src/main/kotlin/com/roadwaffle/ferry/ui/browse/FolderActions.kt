@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
+import com.roadwaffle.ferry.ui.viewers.Viewer
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.isCancelled
@@ -54,8 +55,8 @@ import java.io.File
 fun rememberFetch(
     ferry: Ferry,
     locationId: Long,
-    use: suspend (List<File>, List<BrowseItem>) -> Boolean,
-): (List<BrowseItem>) -> Unit {
+    use: suspend (List<File>, List<String>) -> Boolean,
+): (List<String>) -> Unit {
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Job?>(null) }
     var name by remember { mutableStateOf("") }
@@ -69,15 +70,15 @@ fun rememberFetch(
         )
     }
     ProblemDialog(problem, { problem = null })
-    return { items ->
+    return { paths ->
         if (work == null) {
             work =
                 scope.launch {
                     try {
                         val files =
-                            items.map { item ->
-                                name = item.name
-                                val job = ferry.core.openFile(locationId, item.path)
+                            paths.map { path ->
+                                name = lastName(path)
+                                val job = ferry.core.openFile(locationId, path)
                                 try {
                                     File(job.wait().localPath)
                                 } catch (stopped: CancellationException) {
@@ -85,8 +86,8 @@ fun rememberFetch(
                                     throw stopped
                                 }
                             }
-                        items.forEach { quietly { ferry.core.noteRecent(locationId, it.path, isFolder = false) } }
-                        if (!use(files, items)) problem = noApp
+                        paths.forEach { quietly { ferry.core.noteRecent(locationId, it, isFolder = false) } }
+                        if (!use(files, paths)) problem = noApp
                     } catch (error: Exception) {
                         if (!error.isCancelled()) problem = error.problem()
                     } finally {
@@ -100,16 +101,16 @@ fun rememberFetch(
 private val noApp =
     problemFor(ErrorDetail("app.no-app", false, null, null), ErrorKind.UNSUPPORTED)
 
-/** Opens a file: fetches it, then shows it in the app the person has for it. */
+/** Opens a file: in Ferry when it can show it, or else in the app the person has for it. */
 @Composable
 fun rememberFileOpener(
     ferry: Ferry,
     locationId: Long,
+    onView: (String) -> Unit,
 ): (BrowseItem) -> Unit {
     val context = LocalContext.current
-    val fetch =
-        rememberFetch(ferry, locationId) { files, items -> context.show(files.single(), items.single().extension) }
-    return { fetch(listOf(it)) }
+    val fetch = rememberFetch(ferry, locationId) { files, paths -> context.show(files.single(), paths.single()) }
+    return { item -> if (Viewer.of(item.path) != null) onView(item.path) else fetch(listOf(item.path)) }
 }
 
 /** Sends files to another app, through the system's own sheet. */
@@ -119,7 +120,8 @@ fun rememberSharer(
     locationId: Long,
 ): (List<BrowseItem>) -> Unit {
     val context = LocalContext.current
-    return rememberFetch(ferry, locationId) { files, items -> context.share(files, items.map { it.extension }) }
+    val fetch = rememberFetch(ferry, locationId) { files, paths -> context.share(files, paths) }
+    return { items -> fetch(items.map { it.path }) }
 }
 
 /** One question with the count before anything is deleted: there is no trash here (SPEC §17.1). */
@@ -190,20 +192,22 @@ fun SharedToFerry(ferry: Ferry) {
     ProblemDialog(problem, { problem = null })
 }
 
-private fun type(extension: String) =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.lowercase()) ?: "application/octet-stream"
+private fun type(path: String) =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+        path.substringAfterLast('/').substringAfterLast('.', "").lowercase(),
+    ) ?: "application/octet-stream"
 
 private fun Context.address(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.files", file)
 
 /** Opens a file in the app the person has for it. Whether there was one. */
-private fun Context.show(
+fun Context.show(
     file: File,
-    extension: String,
+    path: String,
 ): Boolean =
     try {
         startActivity(
             Intent(Intent.ACTION_VIEW)
-                .setDataAndType(address(file), type(extension))
+                .setDataAndType(address(file), type(path))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
         )
         true
@@ -211,12 +215,12 @@ private fun Context.show(
         false
     }
 
-private fun Context.share(
+fun Context.share(
     files: List<File>,
-    extensions: List<String>,
+    paths: List<String>,
 ): Boolean {
     val uris = ArrayList(files.map(::address))
-    val types = extensions.map(::type).toSet()
+    val types = paths.map(::type).toSet()
     val send =
         if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.single())

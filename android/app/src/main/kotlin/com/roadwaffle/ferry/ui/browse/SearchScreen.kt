@@ -109,11 +109,12 @@ fun SearchScreen(
     path: String,
     onBack: () -> Unit,
     onFolder: (String) -> Unit,
+    onView: (String) -> Unit,
 ) {
     val model = viewModel { SearchModel(ferry.core, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
-    val opener = rememberFileOpener(ferry, locationId)
+    val opener = rememberFileOpener(ferry, locationId, onView)
     val focus = remember { FocusRequester() }
     val here = if (path.isEmpty()) places.name(locationId) else lastName(path)
     Scaffold(topBar = {

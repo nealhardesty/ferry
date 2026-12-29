@@ -93,6 +93,7 @@ private val byCode: Map<String, Pair<Int, Int>> =
         "vault.locked" to (R.string.error_vault_locked to R.string.error_vault_locked_advice),
         "vault.unsupported" to (R.string.error_vault_kind to R.string.error_vault_kind_advice),
         "vault.corrupt" to (R.string.error_vault_damaged to R.string.error_vault_damaged_advice),
+        "app.unreadable" to (R.string.viewer_cannot to R.string.viewer_cannot_advice),
         "app.no-app" to (R.string.error_no_app to R.string.error_no_app_advice),
         "sync.overlap" to (R.string.error_overlap to R.string.error_overlap_advice),
         "sync.sync_disabled" to (R.string.error_sync_off to R.string.error_sync_off_advice),
@@ -118,3 +119,8 @@ private val byKind: Map<ErrorKind, Pair<Int, Int>> =
         ErrorKind.CANCELLED to (R.string.error_cancelled to R.string.error_cancelled_advice),
         ErrorKind.INTERNAL to (R.string.error_internal to R.string.error_internal_advice),
     )
+
+/** Problems the app finds by itself, in the same words and with a code as the core's. */
+private fun own(code: String) = problemFor(ErrorDetail(code, false, null, null), ErrorKind.UNSUPPORTED)
+
+val unreadable: Problem = own("app.unreadable")

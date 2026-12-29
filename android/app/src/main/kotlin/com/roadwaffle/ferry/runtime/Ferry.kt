@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
@@ -19,7 +20,7 @@ class Ferry(
     context: Context,
     private val live: Core,
     val folders: AppFolders,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
 ) {
     val core: CoreInterface get() = live
 
@@ -37,6 +38,12 @@ class Ferry(
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
     val transfers = Transfers(core, events, scope, Inbox.folder(context))
+
+    /** Work that ends something and must not stop with the screen that asked for it. */
+    fun launch(work: suspend () -> Unit) {
+        scope.launch { quietly { work() } }
+    }
+
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
     val background = Background(context, core, scope, syncs, transfers, device, changes, notices)

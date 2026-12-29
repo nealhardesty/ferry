@@ -67,6 +67,7 @@ import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
+import com.roadwaffle.ferry.ui.viewers.ViewerScreen
 import kotlinx.serialization.Serializable
 
 @Serializable data object BrowseRoute
@@ -104,6 +105,11 @@ import kotlinx.serialization.Serializable
 @Serializable data object TransfersRoute
 
 @Serializable data object NewVaultRoute
+
+@Serializable data class ViewerRoute(
+    val locationId: Long,
+    val path: String,
+)
 
 /** Asks for a vault's password: one Ferry has, or the one a folder holds. */
 @Serializable data class UnlockVaultRoute(
@@ -295,6 +301,7 @@ private fun Screens(
                 onOpen = { path -> nav.navigate(FolderRoute(route.locationId, path)) },
                 onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
                 onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
+                onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
                 onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
                 onSyncScreen = { nav.navigate(SyncRoute(it)) },
             )
@@ -350,6 +357,10 @@ private fun Screens(
                 onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
             )
         }
+        composable<ViewerRoute> { entry ->
+            val route = entry.toRoute<ViewerRoute>()
+            ViewerScreen(ferry, route.locationId, route.path, back)
+        }
         composable<NewVaultRoute> {
             NewVaultScreen(ferry, back) { inside ->
                 nav.popBackStack<BrowseRoute>(inclusive = false)
@@ -369,9 +380,14 @@ private fun Screens(
         composable<TransfersRoute> { TransfersScreen(ferry, back) }
         composable<SearchRoute> { entry ->
             val route = entry.toRoute<SearchRoute>()
-            SearchScreen(ferry, route.locationId, route.path, back) { path ->
-                nav.navigate(FolderRoute(route.locationId, path))
-            }
+            SearchScreen(
+                ferry,
+                route.locationId,
+                route.path,
+                back,
+                onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
+                onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
+            )
         }
         composable<SyncListRoute> { entry ->
             val route = entry.toRoute<SyncListRoute>()

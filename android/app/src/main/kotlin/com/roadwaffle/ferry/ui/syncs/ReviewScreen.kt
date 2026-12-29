@@ -129,6 +129,8 @@ fun ReviewScreen(
                     ListRow(
                         title = asked.guard.sentence(context, names.copy(other = other)),
                         icon = R.drawable.ic_warning,
+                        // Why it stopped is what a person decides by: never cut.
+                        lines = Int.MAX_VALUE,
                     )
                 }
             }

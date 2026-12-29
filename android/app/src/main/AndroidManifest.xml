@@ -24,6 +24,7 @@
          database would believe in syncs whose folders are not there. Moving
          to another phone is Ferry's own export (SPEC §13). -->
     <application
+        android:networkSecurityConfig="@xml/network_security"
         android:name=".FerryApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

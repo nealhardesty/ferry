@@ -84,6 +84,7 @@ fun FolderScreen(
     onSearch: () -> Unit,
     onSyncScreen: (Long) -> Unit,
     onUnlock: () -> Unit,
+    onView: (String) -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -91,7 +92,7 @@ fun FolderScreen(
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
-    val open = rememberFileOpener(ferry, locationId)
+    val open = rememberFileOpener(ferry, locationId, onView)
     val share = rememberSharer(ferry, locationId)
 
     /** The paths that are ticked; `null` while nothing is being selected. */

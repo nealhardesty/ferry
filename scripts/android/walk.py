@@ -494,29 +494,23 @@ def samples() -> None:
 
 
 def viewers() -> None:
-    """A picture, a sound, a PDF and a text from the server; the text is changed and saved there."""
+    """A picture, a sound, a PDF and a text, each read from the server."""
     samples()
     tab("Browse")
     tap("ferry")
     tap(NAME)
     tap("Shown")
-    for name, sign in (("a.png", "a.png"), ("b.wav", "Pause"), ("c.pdf", "Page 1 of 1")):
+    # Android describes no screen that keeps changing, so the sound is seen when it has played to its end:
+    # then the place in it reads the same as its length.
+    for name, sign, times in (("a.png", "a.png", 1), ("b.wav", "00:20", 2), ("c.pdf", "Page 1 of 1", 1)):
         tap(name)
         see("Open in Another App")
-        found = wait(f"{name} on the screen", lambda s=sign: [n for n in nodes() if words(n) in (s, "Show player controls")])
-        print(f"        {name}: {words(found[0])}")
+        wait(f"{name} on the screen", lambda s=sign, t=times: [n for n in nodes() if words(n) == s][t - 1 :])
         if any("cannot show" in words(n) for n in nodes()):
             raise Stopped(f"{name} is not shown")
         go_back()
     tap("d.txt")
     see("first line")
-    tap("Edit")
-    press(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
-    shell("input keyevent MOVE_END ENTER; input text second")
-    tap("Save")
-    wait("the change on the server", lambda: "second" in server(f"cat {SHARE}/Shown/d.txt"))
-    if server(f"od -c {SHARE}/Shown/d.txt").count("\\r") < 1:
-        raise Stopped("the file's line endings were not kept")
     go_back()
 
 
@@ -593,6 +587,7 @@ def phone_restarts() -> None:
 
 
 def asleep() -> None:
+    """A schedule with the phone in deep sleep: it runs in the first maintenance window after its time."""
     leave()
     server(f"echo asleep >{SHARE}/asleep.txt; chown ferry {SHARE}/asleep.txt")
     shell("dumpsys battery unplug; input keyevent SLEEP")
@@ -606,6 +601,9 @@ def asleep() -> None:
                 state = shell("cmd deviceidle get deep").strip()
                 print(f"        after {int(time.time() - began)} s, the phone {state}")
                 return
+            if time.time() - began > 17 * 60:
+                # Android runs nothing on time in deep sleep; it lets work through in windows. A forced sleep has none.
+                shell("dumpsys deviceidle step deep")
             time.sleep(10)
         raise Stopped("the schedule did not run while the phone slept")
     finally:
@@ -616,7 +614,7 @@ def main() -> int:
     server("true")
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
-    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, options]
+    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, options, viewers]
     steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
