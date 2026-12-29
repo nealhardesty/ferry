@@ -41,6 +41,8 @@ pub enum Definition {
     Vaults,
     /// Favorites, and the order they are in.
     Favourites,
+    /// Repositories (SPEC §11).
+    Repositories,
 }
 
 /// How many undelivered events are kept for a slow listener.
@@ -278,6 +280,23 @@ pub enum Event {
         result: crate::sync_runs::RunResult,
         /// The numbers of its history line.
         counts: crate::sync_runs::RunCounts,
+    },
+    /// A clone, or a run on a repository, got further. At most ten a
+    /// second for each run.
+    RepoProgress {
+        /// The run this belongs to: its handle's `id()`.
+        job: u64,
+        /// The repository. `None` for a clone, which is not one yet.
+        repo_id: Option<i64>,
+        /// How far.
+        progress: crate::git::RepoProgress,
+    },
+    /// Something about a repository may have changed: its files, its
+    /// commits, its branch, or how its last sync went. Read its status
+    /// again. Sent for a run that began or ended by itself too.
+    RepoChanged {
+        /// The repository.
+        repo_id: i64,
     },
     /// A file being fetched for a viewer got further (SPEC §9.3).
     OpenProgress {

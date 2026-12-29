@@ -284,6 +284,11 @@ mirror!(
         LockedVault,
         /// A run finished normally. Off unless the user asks.
         RunFinished,
+        /// A repository that syncs by itself needs a person: both sides
+        /// changed the same files, or it cannot be synced as it is
+        /// (SPEC §11.2). `NoticeRecord.repo_id` says which. Button:
+        /// Review.
+        RepoAttention,
     }
 );
 
@@ -316,6 +321,12 @@ pub struct NoticeRecord {
     pub count: u64,
     /// When it was raised, in Unix milliseconds.
     pub raised_ms: i64,
+    /// The repository, when it is about one.
+    #[uniffi(default = None)]
+    pub repo_id: Option<i64>,
+    /// That repository's name, to show.
+    #[uniffi(default = None)]
+    pub repo_name: Option<String>,
 }
 
 /// What the core keeps for unattended work.
@@ -835,6 +846,11 @@ impl Shared {
         })
     }
 
+    fn repo_name(&self, id: ferry_db::RepoId) -> Option<String> {
+        let repo = self.db.repo(id).ok()?;
+        Some(self.db.location(repo.location_id).ok()?.name.clone())
+    }
+
     fn notice_record(&self, notice: ferry_db::Notice) -> NoticeRecord {
         let sync_name = notice
             .sync_id
@@ -852,6 +868,8 @@ impl Shared {
             detail: notice.detail,
             count: notice.count,
             raised_ms: notice.raised_at,
+            repo_id: notice.repo_id.map(|id| id.0),
+            repo_name: notice.repo_id.and_then(|id| self.repo_name(id)),
         }
     }
 

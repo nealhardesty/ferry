@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::Db;
 use crate::error::Result;
-use crate::types::{Cols, ConnectionId, NoticeId, RunId, SyncId, UnixMillis, VaultId, text_enum};
+use crate::types::{
+    Cols, ConnectionId, NoticeId, RepoId, RunId, SyncId, UnixMillis, VaultId, text_enum,
+};
 
 text_enum!(
     /// What a notice says (SPEC §21.4).
@@ -34,6 +36,8 @@ text_enum!(
         LockedVault => "locked_vault",
         /// A run finished normally.
         RunFinished => "run_finished",
+        /// A repository's sync by itself needs a person (SPEC §11.2).
+        RepoAttention => "repo_attention",
     }
 );
 
@@ -52,6 +56,8 @@ pub struct NewNotice {
     pub connection_id: Option<ConnectionId>,
     /// The vault, when it is about one.
     pub vault_id: Option<VaultId>,
+    /// The repository, when it is about one.
+    pub repo_id: Option<RepoId>,
     /// A code: the waiting reason, the guard, the error. Never a file
     /// name (SPEC §14.4).
     pub detail: Option<String>,
@@ -70,6 +76,7 @@ impl NewNotice {
             run_id: None,
             connection_id: None,
             vault_id: None,
+            repo_id: None,
             detail: None,
             count: 0,
         }
@@ -121,6 +128,8 @@ pub struct Notice {
     pub connection_id: Option<ConnectionId>,
     /// The vault, when it is about one.
     pub vault_id: Option<VaultId>,
+    /// The repository, when it is about one.
+    pub repo_id: Option<RepoId>,
     /// A code.
     pub detail: Option<String>,
     /// How many.
@@ -132,7 +141,7 @@ pub struct Notice {
 }
 
 const COLUMNS: &str = "id, kind, subject, sync_id, run_id, connection_id, vault_id, detail, count, \
-                       raised_at, taken_at";
+                       raised_at, taken_at, repo_id";
 
 fn notice_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notice> {
     let mut c = Cols::new(row);
@@ -148,6 +157,7 @@ fn notice_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Notice> {
         count: c.get()?,
         raised_at: c.get()?,
         taken_at: c.get()?,
+        repo_id: c.get()?,
     })
 }
 
@@ -166,7 +176,8 @@ impl Db {
             let added = tx
                 .prepare_cached(
                     "INSERT INTO notice (kind, subject, sync_id, run_id, connection_id, vault_id, \
-                     detail, count, raised_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+                     detail, count, raised_at, repo_id) \
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10) \
                      ON CONFLICT (kind, subject) DO NOTHING",
                 )?
                 .execute(params![
@@ -178,7 +189,8 @@ impl Db {
                     notice.vault_id,
                     notice.detail,
                     notice.count,
-                    now
+                    now,
+                    notice.repo_id
                 ])?;
             if added == 0 {
                 return Ok(None);

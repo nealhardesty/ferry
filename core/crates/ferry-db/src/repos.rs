@@ -48,6 +48,11 @@ pub struct RepoSpec {
     /// The name of the Keychain or Keystore item holding a token, for a
     /// host that is not a signed-in account.
     pub secret_ref: Option<String>,
+    /// Whose token that is: a name, sent beside the token.
+    pub user_name: Option<String>,
+    /// The fingerprint of the one certificate to trust, for a server with
+    /// one of its own (SPEC §8.7).
+    pub pinned_certificate: Option<String>,
     /// The branch checked out.
     pub branch: String,
     /// When it syncs by itself.
@@ -77,6 +82,8 @@ impl RepoSpec {
             remote_url: remote_url.into(),
             account_id: None,
             secret_ref: None,
+            user_name: None,
+            pinned_certificate: None,
             branch: branch.into(),
             auto_sync: AutoSync::Off,
             schedule: None,
@@ -115,17 +122,20 @@ impl std::ops::Deref for Repo {
 }
 
 const COLS: &str = "id, location_id, remote_url, account_id, secret_ref, branch, auto_sync, schedule, author_name, \
-     author_email, commit_message, state, last_sync_at, last_result, created_at, updated_at";
+     author_email, commit_message, state, last_sync_at, last_result, created_at, updated_at, \
+     user_name, pinned_certificate";
 
 fn repo_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Repo> {
     let mut c = Cols::new(row);
-    Ok(Repo {
+    let mut repo = Repo {
         id: c.get()?,
         spec: RepoSpec {
             location_id: c.get()?,
             remote_url: c.get()?,
             account_id: c.get()?,
             secret_ref: c.get()?,
+            user_name: None,
+            pinned_certificate: None,
             branch: c.get()?,
             auto_sync: c.get()?,
             schedule: c.opt_json()?,
@@ -138,7 +148,11 @@ fn repo_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Repo> {
         last_result: c.get()?,
         created_at: c.get()?,
         updated_at: c.get()?,
-    })
+    };
+    // Added by migration 9, so last in the list of columns.
+    repo.spec.user_name = c.get()?;
+    repo.spec.pinned_certificate = c.get()?;
+    Ok(repo)
 }
 
 fn get_repo(c: &Sqlite, id: RepoId) -> Result<Repo> {
@@ -160,8 +174,9 @@ impl Db {
         self.write(|tx| {
             tx.execute(
                 "INSERT INTO repo (location_id, remote_url, account_id, secret_ref, branch, auto_sync, schedule, \
-                 author_name, author_email, commit_message, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                 author_name, author_email, commit_message, created_at, updated_at, \
+                 user_name, pinned_certificate) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13)",
                 params![
                     spec.location_id,
                     spec.remote_url,
@@ -173,7 +188,9 @@ impl Db {
                     spec.author_name,
                     spec.author_email,
                     spec.commit_message,
-                    now
+                    now,
+                    spec.user_name,
+                    spec.pinned_certificate
                 ],
             )
             .map_err(|e| Error::from(e).on("repo"))?;
@@ -233,7 +250,7 @@ impl Db {
                 .execute(
                     "UPDATE repo SET location_id = ?2, remote_url = ?3, account_id = ?4, secret_ref = ?5, branch = ?6, \
                      auto_sync = ?7, schedule = ?8, author_name = ?9, author_email = ?10, commit_message = ?11, \
-                     updated_at = ?12 WHERE id = ?1",
+                     updated_at = ?12, user_name = ?13, pinned_certificate = ?14 WHERE id = ?1",
                     params![
                         id,
                         spec.location_id,
@@ -246,7 +263,9 @@ impl Db {
                         spec.author_name,
                         spec.author_email,
                         spec.commit_message,
-                        now
+                        now,
+                        spec.user_name,
+                        spec.pinned_certificate
                     ],
                 )
                 .map_err(|e| Error::from(e).on("repo"))?;
@@ -336,6 +355,8 @@ mod tests {
         spec.author_email = Some("ada@example.org".into());
         spec.commit_message = Some("Notes from {device}".into());
         spec.secret_ref = Some("ferry.repo.1".into());
+        spec.user_name = Some("ada".into());
+        spec.pinned_certificate = Some("ab".repeat(32));
         assert_eq!(db.update_repo(repo.id, &spec, 7).unwrap().spec, spec);
 
         db.record_repo_sync(
