@@ -82,7 +82,9 @@ fn worker() {
                 "git.pull.changes",
                 "git.push.behind",
                 "git.switch.changes",
-                "git.remote.other"
+                "git.remote.other",
+                // It became shorter while it was read.
+                "git.commit.unreadable"
             ]
             .contains(&code.as_str()),
             "{error:?}"
