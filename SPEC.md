@@ -2175,6 +2175,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Fingerprint | The certificate's SHA-256 is published in the README so anyone can check an APK with `apksigner verify --print-certs` |
 | Page size | Native libraries are aligned to 16 KB, which newer devices require. `make android-verify` checks the result (⚠ V-12) |
 | Release assets | `ferry-<version>.apk` and `ferry-<version>.apk.sha256` |
+| Builds for testers | GitHub pre-releases of the APK alone, tagged `apk-v<version>`, signed with the same key, so that a later release installs over them. The notes say what was tested and on what (ARCHITECTURE §12) |
 | Provenance | CI attaches a GitHub build attestation |
 | Updates | There is no store to update the app. Ferry can check GitHub for a newer release from Settings; the check is off by default. The tag equals `versionName`, which is what the Obtainium updater compares |
 | Developer verification | Ferry registers with Google's free limited-distribution account (D-18), which ties the package name to the signing key's fingerprint |
@@ -2190,6 +2191,8 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Automation | Requests from automation apps, in place of Shortcuts |
 | Viewers | Ferry's own (§22.1), in place of Quick Look |
 | Screenshots | Blocked while the app lock applies |
+| Folders on the device | With All Files Access the shared storage is one location, This Phone. A sync's new folder is made in `Ferry/` there, numbered if the name is taken. **Hidden from Other Apps** is the exception, and goes when Ferry is uninstalled |
+| Passwords and accessibility services | A password field reports one bullet for each character, never the text |
 
 ---
 
