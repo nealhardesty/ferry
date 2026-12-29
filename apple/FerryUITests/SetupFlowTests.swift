@@ -173,7 +173,8 @@ final class SetupFlowTests: FlowTestCase {
     func testAnSMBConnectionFailsItsTestThenPasses() {
         let app = launch(["-FerryPreviewCore", "YES", "-FerrySheet", "add-connection"])
 
-        wait(app, "connection.kind.smb").tap()
+        // Below the fold on an iPhone: this device and Git come first.
+        reach(app, "connection.kind.smb").tap()
         type(app, "connection.smb.host", "nas.local")
         type(app, "connection.smb.user", "sam")
         // The stand-in refuses exactly this password.

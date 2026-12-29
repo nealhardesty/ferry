@@ -105,7 +105,8 @@ final class AllSharesFlowTests: FlowTestCase {
 
     func testTheFormOffersAllSharesAndOneShare() {
         let app = preview(["-FerrySheet", "add-connection"])
-        tap(app, "connection.kind.smb", "SMB")
+        // Below the fold on an iPhone: this device and Git come first.
+        reach(app, "connection.kind.smb", "SMB").tap()
         type(app, "connection.smb.host", "nas.local", "the address")
         type(app, "connection.smb.user", "sam", "the user name")
         type(app, "connection.smb.password", "right-password", "the password")
