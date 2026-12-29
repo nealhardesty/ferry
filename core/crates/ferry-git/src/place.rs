@@ -241,7 +241,9 @@ impl Repo {
         #[cfg(test)]
         testing::cut(testing::Cut::AfterNote)?;
         let ours = |path: &str, _: Step| {
-            let now = self.stamp_at(path);
+            let Ok(now) = self.stamp_at(path) else {
+                return (Here::Somebodys, None);
+            };
             // Where nothing is, nothing can be lost. What was there may
             // have gone just now under its other spelling: `readme` and
             // `README` are one file to some file systems.
@@ -431,8 +433,10 @@ impl Repo {
     /// What a file holds, told by its content, and its stamp from before it
     /// was read.
     fn here(&self, path: &str, step: Step) -> (Here, Stamp) {
-        let seen = self.stamp_at(path);
-        (self.content(path, step), seen)
+        match self.stamp_at(path) {
+            Ok(seen) => (self.content(path, step), seen),
+            Err(_) => (Here::Somebodys, None),
+        }
     }
 
     /// Where a path of the working copy is. `None`: nothing is there, and
@@ -445,9 +449,13 @@ impl Repo {
         Error::io(&self.root.join(path), error)
     }
 
-    /// What is at a path of the working copy.
-    pub(crate) fn stamp_at(&self, path: &str) -> Stamp {
-        self.spot(path).ok()??.stamp().ok()?
+    /// What is at a path of the working copy. `None`: nothing, for certain.
+    /// What cannot be asked, such as a folder that is shut, is an error, and
+    /// never a file that is gone.
+    pub(crate) fn stamp_at(&self, path: &str) -> Result<Stamp> {
+        self.spot(path)?.map_or(Ok(None), |spot| {
+            spot.stamp().map_err(|error| self.failed(path, &error))
+        })
     }
 
     fn content(&self, path: &str, step: Step) -> Here {
@@ -558,8 +566,8 @@ impl Repo {
         let mut already = Vec::new();
         let stamps: HashMap<String, Stamp> = steps
             .keys()
-            .map(|path| (path.clone(), self.stamp_at(path)))
-            .collect();
+            .map(|path| Ok((path.clone(), self.stamp_at(path)?)))
+            .collect::<Result<_>>()?;
         let changed: HashMap<String, Status> = self.every_status()?.into_iter().collect();
         #[cfg(test)]
         testing::meanwhile(&self.root);
@@ -594,7 +602,7 @@ impl Repo {
             }
             // Below a link nothing is there, or `go_back` would take what is
             // behind it for somebody's.
-            let there = self.stamp_at(path);
+            let there = self.stamp_at(path)?;
             let is_dir = there.is_some_and(|(_, _, is_dir, _)| is_dir);
             let holds = |version: Version| version.is_some_and(|(id, _)| self.holds(path, id));
             if step.old.is_some() && !is_link(step.old) {
@@ -649,7 +657,7 @@ impl Repo {
         let mut above = path;
         while let Some((next, _)) = above.rsplit_once('/') {
             above = next;
-            if self.is_no_folder(above) && !going.has(above) {
+            if self.is_no_folder(above)? && !going.has(above) {
                 return Err(refuse(above));
             }
         }
@@ -657,8 +665,10 @@ impl Repo {
     }
 
     /// Whether something is there that is not a folder.
-    fn is_no_folder(&self, path: &str) -> bool {
-        self.stamp_at(path).is_some_and(|(_, _, is_dir, _)| !is_dir)
+    fn is_no_folder(&self, path: &str) -> Result<bool> {
+        Ok(self
+            .stamp_at(path)?
+            .is_some_and(|(_, _, is_dir, _)| !is_dir))
     }
 
     /// The first file under a folder that is not on its way out.
@@ -876,7 +886,7 @@ impl Repo {
             let (what, seen) = here(path, *step);
             let settled = match what {
                 Here::Done => true,
-                Here::Ours => self.has_room(path) && self.put(&new.join(path), path, &seen)?,
+                Here::Ours => self.has_room(path)? && self.put(&new.join(path), path, &seen)?,
                 Here::Somebodys => false,
             };
             if !settled {
@@ -1079,7 +1089,7 @@ impl Repo {
         let mut near = path;
         for n in 1.. {
             let at = beside(&self.root, near, n);
-            if self.stamp_at(&at).is_some() {
+            if matches!(self.stamp_at(&at), Ok(Some(_))) {
                 continue;
             }
             self.gives_back(path, &at);
@@ -1170,7 +1180,7 @@ impl Repo {
                 }
             } else {
                 // The stamp first: a save after it is not what was read.
-                let there = self.stamp_at(&inside);
+                let there = self.stamp_at(&inside)?;
                 let may_go = there.is_some()
                     && self
                         .spot(&inside)?
@@ -1252,7 +1262,7 @@ impl Repo {
     fn is_beside(&self, path: &str, id: Oid) -> bool {
         (1..)
             .map(|n| beside(&self.root, path, n))
-            .take_while(|at| self.stamp_at(at).is_some())
+            .take_while(|at| matches!(self.stamp_at(at), Ok(Some(_))))
             .any(|at| {
                 self.spot(&at).ok().flatten().is_some_and(|spot| {
                     spot::read(spot.at()).is_ok_and(|(content, _)| {
@@ -1376,16 +1386,16 @@ impl Repo {
 
     /// Whether a file can go here: every folder above it is one or does
     /// not exist, and it would not replace a folder with files in it.
-    fn has_room(&self, path: &str) -> bool {
+    fn has_room(&self, path: &str) -> Result<bool> {
         let mut above = path;
         while let Some((next, _)) = above.rsplit_once('/') {
             above = next;
-            if self.is_no_folder(above) {
-                return false;
+            if self.is_no_folder(above)? {
+                return Ok(false);
             }
         }
-        let is_dir = self.stamp_at(path).is_some_and(|(_, _, is_dir, _)| is_dir);
-        !is_dir || !holds_files(&self.root, path)
+        let is_dir = self.stamp_at(path)?.is_some_and(|(_, _, is_dir, _)| is_dir);
+        Ok(!is_dir || !holds_files(&self.root, path))
     }
 
     /// Renames a prepared file into place. `seen` is what was found there.

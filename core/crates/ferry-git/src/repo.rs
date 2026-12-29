@@ -81,6 +81,13 @@ impl Repo {
         setup::ready()?;
         let not_one =
             || Error::new(Kind::NotFound, "git.open.not-a-repository").at(root.to_string_lossy());
+        // A folder may be handed over by a link to it. It is followed once,
+        // here, and never again.
+        let resolved = fs::symlink_metadata(root)
+            .is_ok_and(|found| found.is_symlink())
+            .then(|| fs::canonicalize(root).ok())
+            .flatten();
+        let root = resolved.as_deref().unwrap_or(root);
         match fs::symlink_metadata(root) {
             Ok(found) if found.is_dir() => {}
             Ok(_) => return Err(not_one()),

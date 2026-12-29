@@ -68,7 +68,7 @@ impl Repo {
             let committed = tree
                 .as_ref()
                 .is_some_and(|tree| tree.get_path(Path::new(&path)).is_ok());
-            let there = self.stamp_at(&path).is_some();
+            let there = self.stamp_at(&path)?.is_some();
             match (committed, there) {
                 (true, true) => preview.changed.push(path),
                 (true, false) => preview.restored.push(path),
@@ -206,7 +206,7 @@ impl Changing {
             .chain(&preview.new_files)
             .chain(&preview.restored)
         {
-            seen.insert(path.as_str(), self.stamp_at(path));
+            seen.insert(path.as_str(), self.stamp_at(path)?);
             let here = self.present(path)?;
             let only_there = index.get_path(Path::new(path), 0).filter(|entry| {
                 let committed = head
@@ -246,7 +246,7 @@ impl Changing {
             self.write_out(tree, &back, &then)?;
             let ready = self.is_whole()?;
             for path in &back {
-                let now = self.stamp_at(path);
+                let now = self.stamp_at(path)?;
                 // Where nothing is, or a folder, nothing can be lost.
                 let loose = now.is_none_or(|(_, _, is_dir, _)| is_dir);
                 let seen = if loose {
@@ -284,7 +284,7 @@ impl Changing {
         let mut losing = Vec::new();
         let mut seen = HashMap::new();
         for (path, id, _) in &files {
-            seen.insert(path.clone(), self.stamp_at(path));
+            seen.insert(path.clone(), self.stamp_at(path)?);
             // What is committed is kept already.
             let committed = head
                 .as_ref()

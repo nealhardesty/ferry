@@ -379,7 +379,7 @@ impl Repo {
             && delta.status() != Delta::Deleted
             && new.path().is_some_and(|path| {
                 self.stamp_at(&path.to_string_lossy())
-                    .is_some_and(|(long, _, _, _)| long > FILE_LIMIT)
+                    .is_ok_and(|there| there.is_some_and(|(long, _, _, _)| long > FILE_LIMIT))
             });
         stored(old.id()) || stored(new.id()) || on_disk
     }

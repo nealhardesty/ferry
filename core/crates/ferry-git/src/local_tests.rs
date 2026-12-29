@@ -766,6 +766,194 @@ fn an_edit_is_not_given_back_through_a_link() {
     );
 }
 
+/// A folder nobody may look into, or only by a name one knows already. Git
+/// says its files are gone, and they are not.
+#[test]
+fn a_folder_that_is_shut_is_not_committed_as_deleted() {
+    use std::os::unix::fs::PermissionsExt;
+    for mode in [0o311, 0o000] {
+        let main = [("a", "main\n"), ("p/d/f", "main\n"), ("p/d/g", "main\n")];
+        let dir = two_branches(&main, &[("a", "side\n")]);
+        let root = dir.path();
+        write(root, "a", "my edit\n");
+        let had = git(root, &["ls-files", "-s"]);
+        let may = |mode| {
+            fs::set_permissions(root.join("p/d"), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may(mode);
+        if fs::read_dir(root.join("p/d")).is_ok() {
+            #[allow(clippy::print_stderr)]
+            let () = eprintln!("SKIPPED: nothing can be shut here");
+            return;
+        }
+        let repo = Repo::change(root).unwrap();
+        let staged = repo.stage(&[]).unwrap_err();
+        let previewed = repo.discard_preview(&all(&[""]));
+        let discarded = repo.discard(&all(&[""]), 1);
+        let switched = repo.switch("side", NO_WORD);
+        may(0o755);
+        assert_eq!(staged.code(), Some("git.commit.unreadable"), "{mode:o}");
+        assert!(previewed.is_err() && discarded.is_err() && switched.is_err());
+        assert_eq!(git(root, &["ls-files", "-s"]), had, "{mode:o}");
+        assert_eq!(read(root, "a"), "my edit\n");
+        assert_eq!(git(root, &["status", "--porcelain"]), " M a", "{mode:o}");
+    }
+}
+
+/// What Ferry stages is what `git add` stages: the content after the
+/// attributes, the mode, and the spelling.
+#[test]
+fn ferry_stages_what_git_stages() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let attributes = [
+        "",
+        "* text=auto\n",
+        "* text eol=crlf\n",
+        "*.txt -text\n",
+        "*.c ident\n",
+        "* text=auto eol=lf\n*.bin binary\n",
+    ];
+    let settings = [
+        ("core.autocrlf", "true"),
+        ("core.autocrlf", "input"),
+        ("core.filemode", "false"),
+        ("core.symlinks", "false"),
+        ("core.ignorecase", "true"),
+    ];
+    let texts: [(&str, &[u8]); 6] = [
+        ("a.txt", b"one\r\ntwo\r\n"),
+        ("mixed.txt", b"one\r\ntwo\n"),
+        ("x.c", b"/* $Id: old $ */\nint x;\n"),
+        ("b.bin", b"\0one\r\n\xff"),
+        ("empty", b""),
+        ("Deep/er/new.txt", b"new\r\n"),
+    ];
+    let mut links = true;
+    for (i, before) in attributes.into_iter().enumerate() {
+        for (j, after) in attributes.into_iter().enumerate() {
+            // Each setting with several pairs; all with all takes a minute.
+            let (name, value) = settings[(i + j) % settings.len()];
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            git(root, &["init", "-q", "-b", "main"]);
+            write(root, ".gitattributes", before);
+            for (path, text) in &texts[..5] {
+                write(root, path, "");
+                fs::write(root.join(path), text).unwrap();
+            }
+            write(root, "run.sh", "#!/bin/sh\n");
+            write(root, "plain.sh", "#!/bin/sh\n");
+            write(root, "deep/old.txt", "old\n");
+            let may = |path: &str, mode| {
+                let _ = fs::set_permissions(root.join(path), fs::Permissions::from_mode(mode));
+            };
+            may("run.sh", 0o755);
+            links &= symlink("a.txt", root.join("link")).is_ok();
+            links &= symlink("nowhere", root.join("becomes")).is_ok();
+            git(root, &["add", "-A"]);
+            git(root, &["commit", "-qm", "one"]);
+            git(root, &["config", name, value]);
+            // Where `Deep` and `deep` are one, the folder is spelled otherwise
+            // on the disk than in the index.
+            if root.join("DEEP").exists() {
+                fs::rename(root.join("deep"), root.join("Deep")).unwrap();
+            }
+            // Everything is another now.
+            write(root, "Deep/.gitattributes", after);
+            write(root, ".gitattributes", after);
+            for (path, text) in texts {
+                write(root, path, "");
+                fs::write(root.join(path), [text, b"more\r\n"].concat()).unwrap();
+            }
+            write(root, "run.sh", "#!/bin/sh\nmore\n");
+            may("run.sh", 0o644);
+            may("plain.sh", 0o755);
+            if links {
+                fs::remove_file(root.join("link")).unwrap();
+                symlink("x.c", root.join("link")).unwrap();
+                fs::remove_file(root.join("becomes")).unwrap();
+                write(root, "becomes", "a file\r\n");
+                symlink("Deep", root.join("folder")).unwrap();
+            }
+            Repo::change(root).unwrap().stage(&[]).unwrap();
+            let ferrys = git(root, &["ls-files", "-s"]);
+            // What Ferry noted of the files is right too.
+            let shown = git(root, &["diff", "--name-only"]);
+            let what = format!("{before:?} {after:?} {name}={value}");
+            // The library's own way, which goes by the whole path.
+            git(root, &["reset", "-q"]);
+            let library = git2::Repository::open(root).unwrap();
+            let mut index = library.index().unwrap();
+            for line in ferrys.lines() {
+                let path = line.split_once('\t').unwrap().1;
+                index.add_path(Path::new(path)).unwrap();
+            }
+            index.write().unwrap();
+            assert_eq!(ferrys, git(root, &["ls-files", "-s"]), "{what}");
+            // git itself. The library leaves the line endings of a file that
+            // was a link as they are, and git does not.
+            let but_becomes = |all: &str| {
+                all.lines()
+                    .filter(|line| !line.ends_with("\tbecomes"))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            git(root, &["reset", "-q"]);
+            git(root, &["add", "-A"]);
+            let gits = git(root, &["ls-files", "-s"]);
+            assert_eq!(but_becomes(&ferrys), but_becomes(&gits), "{what}");
+            assert_eq!(shown, git(root, &["diff", "--name-only"]), "{what}");
+        }
+    }
+    if !links {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED in part: this file system has no links");
+    }
+}
+
+/// Between the look and the reading the folder is moved away and linked.
+#[test]
+fn nothing_behind_a_link_is_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().join("repo");
+    write(root, "d/f", "main\n");
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "main"]);
+    write(root, "d/f", "my edit\n");
+    write(root, "d/new", "new\n");
+    let had = git(root, &["ls-files", "-s"]);
+    MEANWHILE.with(|act| {
+        act.set(Some(|root| {
+            let moved = root.with_file_name("moved");
+            fs::rename(root.join("d"), &moved).unwrap();
+            // Without links the folder is gone, which is as good here.
+            let _ = std::os::unix::fs::symlink(&moved, root.join("d"));
+        }));
+    });
+    let repo = Repo::change(root).unwrap();
+    repo.stage(&[]).unwrap();
+    assert_eq!(git(root, &["ls-files", "-s"]), had);
+}
+
+/// The system may hand over a folder by a link to it.
+#[test]
+fn a_repository_is_opened_through_a_link_to_it() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let place = tempfile::tempdir().unwrap();
+    let link = place.path().join("link");
+    if std::os::unix::fs::symlink(dir.path(), &link).is_err() {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system has no links");
+        return;
+    }
+    let repo = Repo::change(&link).unwrap();
+    repo.switch("side", NO_WORD).unwrap();
+    assert_eq!(read(dir.path(), "a"), "side\n");
+    fs::remove_dir_all(dir.path()).unwrap();
+    assert!(Repo::open(&link).is_err());
+}
+
 /// `main` has a folder `d`, and `side` a link of that name to a folder that
 /// holds the same files: one of the repository, or one outside it. `None`:
 /// this file system has no links.

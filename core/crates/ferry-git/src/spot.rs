@@ -16,6 +16,7 @@ use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
+use git2::{IndexEntry, IndexTime};
 use rustix::fs::{
     AtFlags, CWD, FileType, Mode, OFlags, RenameFlags, Stat, mkdirat, open, openat, readlinkat,
     renameat, statat, unlinkat,
@@ -161,6 +162,68 @@ pub(crate) fn is_one(root: &Path, a: &str, b: &str) -> bool {
         stat(spot.at()).ok()?.map(|found| number(&found))
     };
     known(a).is_some_and(|it| known(b) == Some(it))
+}
+
+/// Fills in what git remembers of a file, so that it need not read it again
+/// to know that nothing changed.
+#[allow(
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation,
+    clippy::unnecessary_cast
+)]
+fn remember(found: &Stat, entry: &mut IndexEntry) {
+    entry.ctime = IndexTime::new(found.st_ctime as i32, found.st_ctime_nsec as u32);
+    entry.mtime = IndexTime::new(found.st_mtime as i32, found.st_mtime_nsec as u32);
+    entry.dev = found.st_rdev as u32;
+    entry.ino = found.st_ino as u32;
+    entry.uid = found.st_uid as u32;
+    entry.gid = found.st_gid as u32;
+    entry.file_size = found.st_size as u32;
+}
+
+/// Something in the working copy that can be committed.
+pub(crate) struct Candidate {
+    pub(crate) content: Content,
+    pub(crate) is_executable: bool,
+    found: Stat,
+}
+
+impl Candidate {
+    /// `None`: nothing is there, or what is no file and no link.
+    pub(crate) fn at(at: At<'_>) -> std::io::Result<Option<Self>> {
+        let Some(content) = content(at)? else {
+            return Ok(None);
+        };
+        // Of the very file that is read.
+        let found = match &content {
+            Content::File(file, _) => rustix::fs::fstat(file)?,
+            Content::Link(_) => stat(at)?.ok_or(Io::NotFound)?,
+        };
+        Ok(Some(Self {
+            content,
+            is_executable: found.st_mode & 0o100 != 0,
+            found,
+        }))
+    }
+
+    /// What git remembers of it, once it was read. Nothing when it was
+    /// written to meanwhile: then git reads it again.
+    pub(crate) fn remember(&self, entry: &mut IndexEntry) {
+        let same = match &self.content {
+            Content::File(file, _) => rustix::fs::fstat(file).is_ok_and(|now| {
+                (now.st_size, now.st_mtime, now.st_mtime_nsec)
+                    == (
+                        self.found.st_size,
+                        self.found.st_mtime,
+                        self.found.st_mtime_nsec,
+                    )
+            }),
+            Content::Link(_) => true,
+        };
+        if same {
+            remember(&self.found, entry);
+        }
+    }
 }
 
 /// A file that is there to be read.
