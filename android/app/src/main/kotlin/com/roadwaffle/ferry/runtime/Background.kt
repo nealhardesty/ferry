@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.DueReport
 import uniffi.ferry_ffi.DueRequest
+import uniffi.ferry_ffi.RepoAutoSync
 import uniffi.ferry_ffi.SyncTrigger
 import uniffi.ferry_ffi.WakeKind
 import java.time.Duration
@@ -40,6 +41,7 @@ class Background(
     private val scope: CoroutineScope,
     private val syncs: Syncs,
     private val transfers: Transfers,
+    private val repositories: Repositories,
     private val device: DeviceMonitor,
     private val changes: ChangeWatcher,
     private val notices: Notices,
@@ -63,6 +65,18 @@ class Background(
             transfers.state.map { it.active.isNotEmpty() }.distinctUntilChanged().collect { running ->
                 if (running && Visibility.isVisible) SyncService.hold(context)
             }
+        }
+        scope.launch {
+            repositories.state
+                .map { it.cloning != null || it.syncing.isNotEmpty() }
+                .distinctUntilChanged()
+                .collect { running -> if (running && Visibility.isVisible) SyncService.hold(context) }
+        }
+        scope.launch {
+            repositories.state
+                .map { state -> state.all.map { Triple(it.id, it.autoSync, it.lastSyncMs) } }
+                .distinctUntilChanged()
+                .collect { asks.trySend(Unit) }
         }
         scope.launch {
             // Whatever changes a sync, or ends a run, may change when the next one is.
@@ -100,7 +114,11 @@ class Background(
                     syncId = syncId,
                     inBackground = !Visibility.isVisible,
                 )
-            val starts = syncId != null || core.dueReport(request).waiting.any { it.reason == "due" }
+            val due = core.dueReport(request)
+            // A repository that is owed a sync is not in the list of what waits, only in the time of the next wake.
+            val now = System.currentTimeMillis()
+            val starts =
+                syncId != null || due.waiting.any { it.reason == "due" } || due.nextWakeMs?.let { it <= now } == true
             if (starts) SyncService.hold(context)
             val run = core.runDueUntil(request)
             val limit =
@@ -130,12 +148,18 @@ class Background(
     }
 
     /** Android takes the time away: every run stops between files, and the next one goes on from there (SPEC §7, P4). */
-    fun stopAtSafePoint() = core.runningSyncs().forEach { it.expire() }
+    fun stopAtSafePoint() {
+        core.runningSyncs().forEach { it.expire() }
+        repositories.stopAll()
+    }
 
     /** Asks Android for the next wake. [from]: the piece of work this is called in, which must not be replaced. */
     private suspend fun arrange(from: String?) {
         val all = core.syncs().associateBy { it.sync.id }
-        val any = core.syncStandings().any { it.runsInBackground && all[it.syncId]?.sync?.settings?.enabled == true }
+        val automatic = core.repos().filter { it.isAutomatic }
+        val any =
+            automatic.isNotEmpty() ||
+                core.syncStandings().any { it.runsInBackground && all[it.syncId]?.sync?.settings?.enabled == true }
         val report = core.dueReport(DueRequest(WakeKind.BACKGROUND_PROCESSING, null, null, inBackground = true))
         val plan = WakePlan.of(report, any)
         if (from == null && plan == asked) return
@@ -157,11 +181,15 @@ class Background(
         once(WIFI, from, WAIT_MS.takeIf { plan.onWifi }, onWifi)
         once(POWER, from, WAIT_MS.takeIf { plan.onPower }, Constraints(requiresCharging = true))
         val watches =
-            changes.isWatching(all.values.filter { it.sync.settings.enabled }) &&
-                all.values.any { sync ->
-                    sync.sync.settings.triggers
-                        .any { it is SyncTrigger.OnChange }
-                }
+            changes.canWatch() &&
+                (
+                    automatic.any { it.autoSync is RepoAutoSync.OnChange } ||
+                        all.values.any { sync ->
+                            sync.sync.settings.enabled &&
+                                sync.sync.settings.triggers
+                                    .any { it is SyncTrigger.OnChange }
+                        }
+                )
         once(CHANGED, from, 0L.takeIf { watches }, onChange)
     }
 

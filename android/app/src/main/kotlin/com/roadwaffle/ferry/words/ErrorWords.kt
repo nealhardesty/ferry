@@ -34,7 +34,7 @@ fun Throwable.isCancelled(): Boolean =
 /** The words for a run that ended with only a code. */
 fun failure(code: String): Problem {
     val kind =
-        ErrorKind.entries.firstOrNull {
+        ErrorKind.AUTH.takeIf { GitWords.isSignIn(code) } ?: ErrorKind.entries.firstOrNull {
             code.startsWith(it.name.lowercase()) ||
                 code.startsWith("store.${it.name.lowercase()}")
         }
@@ -45,7 +45,9 @@ fun problemFor(
     detail: ErrorDetail,
     kind: ErrorKind,
 ): Problem {
-    val (headline, advice) = byCode[detail.code] ?: byPrefix(detail.code) ?: byKind.getValue(kind)
+    val (headline, advice) =
+        byCode[detail.code] ?: gitError(detail.code, kind) ?: byPrefix(detail.code)
+            ?: byKind.getValue(kind)
     return Problem(headline, advice, detail.code, detail.retryable)
 }
 

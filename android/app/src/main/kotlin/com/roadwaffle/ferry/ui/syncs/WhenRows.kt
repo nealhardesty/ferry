@@ -126,12 +126,12 @@ private fun ScheduleDialog(
                 TimePicker(time)
             } else {
                 LazyColumn(Modifier.heightIn(max = 440.dp).testTag("schedules")) {
-                    item { Choice(stringResource(R.string.when_never), current == null) { choose(null) } }
+                    item { RadioChoice(stringResource(R.string.when_never), current == null) { choose(null) } }
                     items(intervals) { minutes ->
                         val each = SyncTrigger.Every(minutes)
-                        Choice(each.scheduleWords(context).orEmpty(), current == each) { choose(each) }
+                        RadioChoice(each.scheduleWords(context).orEmpty(), current == each) { choose(each) }
                     }
-                    item { Choice(stringResource(R.string.when_daily), daily != null) { asksTime = true } }
+                    item { RadioChoice(stringResource(R.string.when_daily), daily != null) { asksTime = true } }
                 }
             }
         },
@@ -139,7 +139,7 @@ private fun ScheduleDialog(
 }
 
 @Composable
-private fun Choice(
+internal fun RadioChoice(
     title: String,
     selected: Boolean,
     onClick: () -> Unit,

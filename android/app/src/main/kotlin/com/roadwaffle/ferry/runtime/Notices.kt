@@ -71,7 +71,7 @@ class Notices(
                 when (event) {
                     is Event.NoticesWaiting -> quietly { deliver() }
                     is Event.SyncRunFinished -> quietly { finished(event.syncId, event.runId, event.result) }
-                    is Event.SyncsChanged -> quietly { withdrawSettled() }
+                    is Event.SyncsChanged, is Event.RepoChanged -> quietly { withdrawSettled() }
                     else -> Unit
                 }
             }
@@ -86,14 +86,16 @@ class Notices(
                 if (isAllowed(context)) {
                     for (notice in notices) {
                         val sync = notice.syncId
+                        val repository = notice.repoId
                         val to =
                             when {
+                                repository != null -> Destination.Repository(repository)
                                 sync == null -> Destination.Syncs
                                 notice.kind == NoticeKind.NEEDS_APPROVAL -> Destination.Review(sync)
                                 notice.kind == NoticeKind.CONFLICT -> Destination.Conflicts(sync)
                                 else -> Destination.Sync(sync)
                             }
-                        post(notice.identifier, notice.text(context), to, sync, notice.kind)
+                        post(notice.identifier, notice.text(context), to, sync, notice.kind, repository)
                     }
                 }
                 if (notices.size < AT_ONCE.toInt()) return@withLock
@@ -138,6 +140,7 @@ class Notices(
         val shown = manager.activeNotifications.filter { it.tag != null }
         if (shown.isEmpty()) return
         val standings = core.syncStandings().associateBy { it.syncId }
+        val repositories = core.repos().associateBy { it.id }
         for (notification in shown) {
             val extras = notification.notification.extras
             val standing = standings[extras.getLong(SYNC)]
@@ -146,6 +149,7 @@ class Notices(
                     NoticeKind.NEEDS_APPROVAL.name -> standing?.state != StandingState.NEEDS_APPROVAL
                     NoticeKind.OVERDUE.name -> standing?.overdue != true
                     NoticeKind.CONFLICT.name -> core.openConflictCount(extras.getLong(SYNC)) == 0uL
+                    NoticeKind.REPO_ATTENTION.name -> repositories[extras.getLong(REPOSITORY)]?.attention == null
                     else -> standing == null && extras.getLong(SYNC) != 0L
                 }
             if (stale) manager.cancel(notification.tag, ID)
@@ -159,6 +163,7 @@ class Notices(
         to: Destination,
         syncId: Long?,
         kind: NoticeKind,
+        repositoryId: Long? = null,
     ) {
         val open = Destination.intent(context, to)
         val builder =
@@ -173,6 +178,7 @@ class Notices(
                 .addExtras(
                     Bundle().apply {
                         putLong(SYNC, syncId ?: 0L)
+                        putLong(REPOSITORY, repositoryId ?: 0L)
                         putString(KIND, kind.name)
                     },
                 )
@@ -218,6 +224,7 @@ class Notices(
         private const val AT_ONCE = 20u
         private const val MOST_CALLS = 5
         private const val SYNC = "sync"
+        private const val REPOSITORY = "repository"
         private const val KIND = "kind"
 
         fun isAllowed(context: Context): Boolean {

@@ -69,6 +69,7 @@ fun AddLocationScreen(
     onBack: () -> Unit,
     onKind: (ConnectionKind) -> Unit,
     onVault: () -> Unit,
+    onRepository: () -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -108,6 +109,8 @@ fun AddLocationScreen(
             }
             KindRow(R.string.kind_s3, R.string.kind_s3_body, R.drawable.ic_cloud) { onKind(ConnectionKind.S3) }
             KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud, null)
+            SectionTitle(R.string.git_repositories)
+            KindRow(R.string.git_repository, R.string.git_repository_note, R.drawable.ic_fork_right, onRepository)
             SectionTitle(R.string.vaults)
             KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
             Note(stringResource(R.string.vault_existing))

@@ -45,6 +45,7 @@ import uniffi.ferry_ffi.buildInfo
 @Composable
 fun SettingsScreen(
     ferry: Ferry,
+    onGit: () -> Unit,
     onAcknowledgements: () -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
@@ -80,6 +81,13 @@ fun SettingsScreen(
                 )
             }
             item {
+                SectionTitle(R.string.git_repositories)
+                Row(
+                    title = stringResource(R.string.git_section),
+                    icon = R.drawable.ic_fork_right,
+                    detail = stringResource(R.string.git_section_line),
+                    onClick = onGit,
+                )
                 SectionTitle(R.string.settings_about)
                 Row(
                     title = stringResource(R.string.settings_version),

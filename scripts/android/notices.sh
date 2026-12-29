@@ -21,6 +21,7 @@ out="$ANDROID/build/notices/assets/notices"
 here="$ROOT/scripts/android"
 maker="$ROOT/scripts/ios/notices.py"
 config="$ROOT/core/about.toml"
+copying="$ROOT/apple/Ferry/Resources/Acknowledgements-libgit2.txt"
 
 stale() { # stale OUT MADE_FROM...
     local made="$1" from
@@ -37,7 +38,7 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/ferry-notices.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 if stale "$out/core.json" "$ROOT/core/Cargo.lock" "$config" "$ROOT/core/crates/ferry-ffi/Cargo.toml" "$maker" \
-    "$ROOT/scripts/toolchain.env" "$here/notices.sh"; then
+    "$ROOT/scripts/toolchain.env" "$here/notices.sh" "$here/notices.py" "$copying"; then
     python3 "$maker" accepted "$config" "$ROOT/deny.toml"
     version="$(first_version "$(cargo about --version 2>/dev/null || true)")"
     case "$version" in
@@ -56,6 +57,8 @@ if stale "$out/core.json" "$ROOT/core/Cargo.lock" "$config" "$ROOT/core/crates/f
         die "cargo-about could not account for every crate. A licence that is not allowed is decided in deny.toml and core/about.toml together."
     fi
     python3 "$maker" write "$work/about.json" "$work/core.json" | sed 's/^/    /'
+    # The iPhone app's copy: a unit test there fails when libgit2 moves on without it.
+    python3 "$here/notices.py" libgit2 "$copying" "$ROOT/core/Cargo.lock" "$work/core.json"
     mv "$work/core.json" "$out/core.json"
 fi
 

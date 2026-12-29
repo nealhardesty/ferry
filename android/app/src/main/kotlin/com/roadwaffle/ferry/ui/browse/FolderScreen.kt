@@ -56,6 +56,8 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.git.RepositoryBar
+import com.roadwaffle.ferry.ui.git.rememberGitHere
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
@@ -70,6 +72,7 @@ import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemMark
+import uniffi.ferry_ffi.RepoMark
 
 /** One folder and what can be done in it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,9 +88,11 @@ fun FolderScreen(
     onSyncScreen: (Long) -> Unit,
     onUnlock: () -> Unit,
     onView: (String) -> Unit,
+    onRepository: (Long) -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
+    val git by rememberGitHere(ferry, locationId, path).state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
@@ -161,6 +166,7 @@ fun FolderScreen(
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().testTag("folder")) {
+                item(key = "git") { RepositoryBar(ferry, git.value, locationId, path, onRepository) }
                 val locked = state.problem?.code?.startsWith("vault.locked") == true
                 state.problem?.let { problem ->
                     item {
@@ -189,6 +195,7 @@ fun FolderScreen(
                 items(state.items, key = { it.path }) { item ->
                     ItemRow(
                         item,
+                        git.value?.mark(item.name),
                         model,
                         onClick = {
                             val picked = selected
@@ -234,6 +241,15 @@ fun FolderScreen(
     ProblemDialog(state.failed, model::failureSeen)
 }
 
+/** Never by colour alone: the mark is a word in the row. */
+@StringRes
+private fun RepoMark.words(): Int =
+    when (this) {
+        RepoMark.CHANGED -> R.string.git_mark_changed
+        RepoMark.NEW -> R.string.git_mark_new
+        RepoMark.CONFLICTED -> R.string.mark_conflict
+    }
+
 @Composable
 private fun MenuItem(
     @StringRes words: Int,
@@ -252,6 +268,7 @@ private fun MenuItem(
 @Composable
 private fun ItemRow(
     item: BrowseItem,
+    git: RepoMark?,
     model: FolderModel,
     onClick: () -> Unit,
     onSync: () -> Unit,
@@ -267,7 +284,7 @@ private fun ItemRow(
     Row(
         title = item.name,
         icon = item.icon(),
-        detail = itemDetail(context, item),
+        detail = listOfNotNull(git?.let { stringResource(it.words()) }, itemDetail(context, item)).joinToString(" · "),
         tint =
             if (item.kind == ItemKind.FOLDER) {
                 MaterialTheme.colorScheme.primary

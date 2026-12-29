@@ -40,13 +40,19 @@ class SyncService : Service() {
         if (intent?.action == STOP) {
             ferry()?.let { ferry ->
                 ferry.core.runningSyncs().forEach { it.cancel() }
+                ferry.repositories.stopAll()
                 ferry.transfers.state.value.active
                     .forEach { ferry.transfers.stop(it.id) }
             }
             return START_NOT_STICKY
         }
         try {
-            ServiceCompat.startForeground(this, ID, notification(null), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            ServiceCompat.startForeground(
+                this,
+                ID,
+                notification(null as SyncsState?),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
             isHolding = true
         } catch (_: IllegalStateException) {
             // Today's six hours are used up (Android 15). The run stops before the job's own limit instead.
@@ -74,8 +80,13 @@ class SyncService : Service() {
                     ?.value
                     ?.active
                     .orEmpty()
-            idle = if (runs.isEmpty() && copies.isEmpty()) idle + 1 else 0
-            if (runs.isEmpty() && copies.isNotEmpty()) {
+            val repositories = ferry?.repositories?.state?.value
+            val clones = repositories?.cloning != null
+            val works = clones || repositories?.working.orEmpty().isNotEmpty()
+            idle = if (runs.isEmpty() && copies.isEmpty() && !works) idle + 1 else 0
+            if (runs.isEmpty() && copies.isEmpty() && works) {
+                manager.notify(ID, notification(repositories))
+            } else if (runs.isEmpty() && copies.isNotEmpty()) {
                 manager.notify(ID, notification(copies.first()))
             } else if (state != null && runs.isNotEmpty()) {
                 manager.notify(ID, notification(state))
@@ -118,6 +129,20 @@ class SyncService : Service() {
             }
         val to = sync?.let { Destination.Sync(it) } ?: Destination.Syncs
         return notification(title, words, run?.fraction, to)
+    }
+
+    private fun notification(state: RepositoriesState?): Notification {
+        val progress = state?.cloning?.progress
+        val total = progress?.total?.takeIf { it > 0uL }
+        val one = state?.working?.firstOrNull()
+        return notification(
+            title =
+                getString(if (state?.cloning != null) R.string.git_cloning_notice else R.string.git_syncing_notice),
+            words = "",
+            fraction = total?.let { (progress.done.toDouble() / it.toDouble()).toFloat() },
+            // A clone has no screen of its own yet: Ferry opens where it was.
+            to = one?.let { Destination.Repository(it) } ?: Destination.Syncs,
+        )
     }
 
     private fun notification(job: TransferRecord): Notification {

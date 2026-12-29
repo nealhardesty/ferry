@@ -51,6 +51,12 @@ import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.connections.AddLocationScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
+import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
+import com.roadwaffle.ferry.ui.git.GitSettingsRoute
+import com.roadwaffle.ferry.ui.git.RepositoryDialogs
+import com.roadwaffle.ferry.ui.git.RepositoryRoute
+import com.roadwaffle.ferry.ui.git.openRepository
+import com.roadwaffle.ferry.ui.git.repositories
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
@@ -177,6 +183,7 @@ fun FerryRoot(runtime: FerryRuntime) =
                 is CoreState.Ready -> {
                     Main(now.ferry)
                     ClashDialog(now.ferry)
+                    RepositoryDialogs(now.ferry)
                     SharedToFerry(now.ferry)
                 }
             }
@@ -205,9 +212,10 @@ private fun Main(ferry: Ferry) {
     LaunchedEffect(destination) {
         val to = destination ?: return@LaunchedEffect
         Destination.pending.value = null
+        if (to is Destination.Repository) return@LaunchedEffect nav.openRepository(to)
         open(Tab.SYNCS)
         when (to) {
-            Destination.Syncs -> {}
+            Destination.Syncs, is Destination.Repository -> {}
 
             Destination.Transfers -> {
                 nav.navigate(TransfersRoute) { launchSingleTop = true }
@@ -313,12 +321,19 @@ private fun Screens(
                 onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
                 onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
                 onSyncScreen = { nav.navigate(SyncRoute(it)) },
+                onRepository = { nav.navigate(RepositoryRoute(it)) },
             )
         }
         composable<RecentsRoute> {
             RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
         }
-        composable<SettingsRoute> { SettingsScreen(ferry) { nav.navigate(AcknowledgementsRoute) } }
+        composable<SettingsRoute> {
+            SettingsScreen(ferry, onGit = { nav.navigate(GitSettingsRoute) }) { nav.navigate(AcknowledgementsRoute) }
+        }
+        repositories(ferry, nav, back) { location ->
+            nav.popBackStack<BrowseRoute>(inclusive = false)
+            nav.navigate(FolderRoute(location))
+        }
         composable<AcknowledgementsRoute> {
             AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
         }
@@ -332,6 +347,7 @@ private fun Screens(
                 onBack = back,
                 onKind = { kind -> nav.navigate(ConnectionFormRoute(kind.name)) },
                 onVault = { nav.navigate(NewVaultRoute) },
+                onRepository = { nav.navigate(AddRepositoryRoute) },
             )
         }
         composable<ConnectionFormRoute> { entry ->

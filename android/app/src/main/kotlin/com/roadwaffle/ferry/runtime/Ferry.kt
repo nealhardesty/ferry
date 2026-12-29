@@ -37,6 +37,10 @@ class Ferry(
     private val storage = PhoneStorage(context)
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
+    val repositories =
+        Repositories(core, events, scope) { id, page ->
+            Destination.pending.value = Destination.Repository(id, page)
+        }
     val transfers = Transfers(core, events, scope, Inbox.folder(context))
 
     /** Work that ends something and must not stop with the screen that asked for it. */
@@ -46,7 +50,7 @@ class Ferry(
 
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
-    val background = Background(context, core, scope, syncs, transfers, device, changes, notices)
+    val background = Background(context, core, scope, syncs, transfers, repositories, device, changes, notices)
 
     fun begin() {
         // The engine is built with this on first use: before anything syncs.
@@ -63,6 +67,7 @@ class Ferry(
         places.begin()
         syncs.begin()
         transfers.begin()
+        repositories.begin()
         notices.begin()
         background.begin()
     }
