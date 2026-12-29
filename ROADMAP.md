@@ -27,7 +27,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
 | `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 457 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
-| `android/` | An app over the real core, since 2026-12-28: browsing and file operations, SMB, WebDAV and S3 connections, New Sync, syncing while Ferry is closed, review, conflicts, trash, skipped folders, vaults, and viewers for images, PDF, text, sound and video. Proven in emulators with Android 12 and 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist |
+| `android/` | An app over the real core, since 2026-12-28: browsing and file operations, SMB, WebDAV and S3 connections, New Sync, syncing while Ferry is closed, review, conflicts, trash, skipped folders, vaults, viewers for images, PDF, text, sound and video, and a sidebar on wide windows (0.9.0). Google Drive, Git and GitHub are written and in no release yet. Proven in emulators with Android 12 and 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist |
 
 ```mermaid
 flowchart LR
@@ -178,7 +178,7 @@ Open questions to settle: V-11, V-12.
 - [x] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
 - [x] Git marks in Browse, in the same slots as sync marks
 
-Built on 2026-12-29 in the core and the iPhone and iPad app, for 0.8.0; Android has no Git screens yet. Tested against local Git servers and a stand-in for GitHub: **the gate is not met until it has been used with GitHub itself on a phone.** `docs/handoff/git-core.md` has the known limits. The OAuth app exists; its client ID is compiled in.
+Built on 2026-12-29 in the core and the iPhone and iPad app, for 0.8.0; Android has its Git and GitHub screens since the same day, in no release yet (`docs/handoff/android.md`). Tested against local Git servers and a stand-in for GitHub: **the gate is not met until it has been used with GitHub itself on a phone.** `docs/handoff/git-core.md` has the known limits. The OAuth app exists; its client ID is compiled in.
 
 Open question left from V-13: the same build on Linux, which GitHub's checks will show.
 

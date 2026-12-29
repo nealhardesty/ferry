@@ -98,6 +98,11 @@ Git's steps that have never run: `git_saved_meanwhile`, `git_conflict`, `git_whi
 10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
 11. The rest of the list in its order: sync options (11), Markdown (12), and 15 to 23.
 
+**Being mended on the Mac, in the core:** when a branch switch turns a folder into a symbolic link and Ferry is ended
+in the middle, the next change of that repository can delete files through the link. Shared storage has no links, so it
+should not happen there; a repository in Ferry's private storage could meet it. No Android release with Git goes out
+before that is on `master` and reviewed.
+
 **Open faults:** a branch switch that was cut off (1, above); paths in lower case in Review Changes
 (`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log
 that holds `not-a-repository` now says which part was missing).
