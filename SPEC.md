@@ -2018,7 +2018,7 @@ Platform requirements in this section were checked against Apple's documentation
 | Capability: Keychain Sharing | Extensions never need secrets today; reserved for the Files app location |
 | Capability: iCloud Documents | iCloud Drive |
 | Capability: Access Wi-Fi Information | The Wi-Fi name |
-| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space and user defaults. The share extension's names file timestamps alone, which is all its binary imports |
+| A privacy manifest in each target | The required-reason APIs Ferry uses: file timestamps, disk space, user defaults and, for libgit2, the system boot time (35F9.1). The share extension's names file timestamps alone, which is all its binary imports |
 | An exported type for a drag of Ferry's own items, `com.roadwaffle.ferry.items` | Dragging files between panes and windows of Ferry (§17.4) |
 | Home Screen quick actions: Syncs, Recents, Transfers | A long press on the app's icon goes straight to one of them |
 | Multiple scenes | Several windows on iPad (§16.1) |

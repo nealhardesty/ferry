@@ -169,17 +169,17 @@ Open questions to settle: V-11, V-12.
 
 > **Gate: clone, edit, push and open a pull request from a phone.**
 
-- [ ] **First: libgit2 built with HTTPS for both platforms.** Before any feature work
-- [ ] Clone (with a shallow option), fetch, pull, push; branches; stage, commit, history, diffs
-- [ ] The one-button Sync, which never forces (SPEC §11.2)
-- [ ] Auto-sync per repository, on the sync trigger system
-- [ ] A working copy as the hub or target of an ordinary sync
-- [ ] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
-- [ ] Git marks in Browse, in the same slots as sync marks
+- [x] **First: libgit2 built with HTTPS for both platforms.** Before any feature work
+- [x] Clone (with a shallow option), fetch, pull, push; branches; stage, commit, history, diffs
+- [x] The one-button Sync, which never forces (SPEC §11.2)
+- [x] Auto-sync per repository, on the sync trigger system
+- [x] A working copy as the hub or target of an ordinary sync
+- [x] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
+- [x] Git marks in Browse, in the same slots as sync marks
 
-Before this phase: a GitHub OAuth app, for its public client ID.
+Built on 2026-12-29 in the core and the iPhone and iPad app, for 0.8.0; Android has no Git screens yet. Tested against local Git servers and a stand-in for GitHub: **the gate is not met until it has been used with GitHub itself on a phone.** `docs/handoff/git-core.md` has the known limits. The OAuth app exists; its client ID is compiled in.
 
-Open questions to settle: V-13.
+Open question left from V-13: the same build on Linux, which GitHub's checks will show.
 
 ### Phase 6 · Version 1.0 · 1.0.0
 
