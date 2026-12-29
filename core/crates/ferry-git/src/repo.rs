@@ -145,6 +145,7 @@ impl Repo {
             // what is left, and is enough for one app.
             Err(_) => {}
         }
+        let lock = Lock(lock);
         let running = own.join(RUNNING);
         let cut_off = fs::metadata(&running)
             .and_then(|found| found.modified())
@@ -159,7 +160,7 @@ impl Repo {
         let changing = Changing {
             repo,
             running,
-            lock,
+            _lock: lock,
         };
         changing.finish_move()?;
         Ok(changing)
@@ -443,7 +444,19 @@ fn seen_name(branch: &str) -> String {
 pub struct Changing {
     repo: Repo,
     running: PathBuf,
-    lock: File,
+    /// Let go after the mark is gone.
+    _lock: Lock,
+}
+
+/// A lock that is taken. Closing the file is not enough to let go of it
+/// while a process that is being started at this moment still has a copy.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock);
+    }
 }
 
 impl std::ops::Deref for Changing {
@@ -456,9 +469,6 @@ impl std::ops::Deref for Changing {
 impl Drop for Changing {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.running);
-        // Closing the file is not enough while a process that was being
-        // started at this moment still has a copy of it.
-        let _ = rustix::fs::flock(&self.lock, rustix::fs::FlockOperation::Unlock);
     }
 }
 

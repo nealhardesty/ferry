@@ -454,6 +454,25 @@ fn a_file_where_another_repository_was_is_not_written_over() {
     assert_eq!(read(root, "lib"), "my file\n");
 }
 
+/// A folder without files is nothing to git, so the file is gone.
+#[test]
+fn a_file_that_became_an_empty_folder_is_deleted() {
+    let dir = two_branches(&[("a", "main\n"), ("b", "b\n")], &[("b", "b\n")]);
+    let root = dir.path();
+    fs::remove_file(root.join("a")).unwrap();
+    fs::create_dir(root.join("a")).unwrap();
+    let repo = Repo::change(root).unwrap();
+    repo.switch("side", NO_WORD).unwrap();
+    repo.switch("main", NO_WORD).unwrap();
+    assert_eq!(read(root, "a"), "main\n");
+    fs::remove_file(root.join("a")).unwrap();
+    fs::create_dir(root.join("a")).unwrap();
+    repo.stage(&[]).unwrap();
+    repo.commit("words", Some(&me())).unwrap();
+    assert_eq!(git(root, &["ls-files"]), "b");
+    assert_eq!(repo.changes().unwrap(), []);
+}
+
 /// The queue and an ordinary sync write beside a file, then change places
 /// (SPEC §6.6). A Sync in that moment sees no change of anybody's.
 #[test]

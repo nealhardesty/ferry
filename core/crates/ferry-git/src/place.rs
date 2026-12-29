@@ -420,7 +420,9 @@ impl Repo {
                     }
                     None => {}
                     // Deleted by hand, and to be deleted: fine.
-                    Some(_) if there.is_none() && step.new.is_none() => {}
+                    Some(_)
+                        if step.new.is_none()
+                            && there.as_ref().is_none_or(fs::Metadata::is_dir) => {}
                     Some(_) if holds(step.new) => {}
                     Some(_) => return Err(refuse(path)),
                 }

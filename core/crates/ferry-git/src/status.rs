@@ -424,8 +424,10 @@ impl Changing {
                 return Err(Error::new(Kind::Permission, "git.commit.unreadable").at(path));
             }
             if bits.is_wt_deleted() {
-                // Back since the list was made: the next look sees it.
-                if fs::symlink_metadata(self.root.join(&path)).is_err() {
+                // Back since the list was made: the next look sees it. A
+                // folder of that name is not the file.
+                let back = fs::symlink_metadata(self.root.join(&path));
+                if !back.is_ok_and(|found| !found.is_dir()) {
                     index.remove_path(Path::new(&path))?;
                 }
                 continue;
