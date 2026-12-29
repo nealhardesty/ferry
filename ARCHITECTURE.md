@@ -1013,7 +1013,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
 | iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
-| Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-key` `android-release` `android-verify` `android-publish` |
+| Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-key` `android-release` `android-verify` `android-publish` `android-testers` `android-testers-sign-in` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
 
@@ -1043,6 +1043,8 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 - `make bump-pre` on a released version puts the label on the next minor version, since `0.2.0-beta.1` would sort before `0.2.0`. `PART=patch` or `PART=major` chooses another part.
 
 **The Android app can also be released by itself, from a laptop**, for people who install the APK by hand: `make android-publish`. It builds a commit that is already on GitHub, in a git worktree of its own, runs the unit tests and lint, signs the APK, checks its signature, alignment and version, and makes a GitHub pre-release tagged `apk-v<version>`: a draft unless `PUBLISH=1`. The tag does not match `v[0-9]*`, so `release.yml` does not start. `DRY=1` stops before the tag, and `WALK=1` walks the signed file in an emulator first (§13). Gradle builds the release unsigned and `apksigner` signs it afterwards, so that the key's password is never in a build folder, a cache or an argument (`android/README.md`).
+
+**Testers get that same APK by email.** `make android-testers` takes a published `apk-v` release from GitHub, checks it against its checksum, and sends that file and its notes to a group in Firebase App Distribution. It builds nothing and refuses a draft, so the two places never differ. Nothing of Firebase's is linked into the app. The Firebase app's ID and the group are in `~/.config/ferry/firebase.properties`, and the sign-in is Firebase's own (`make android-testers-sign-in`): neither is in the repository. A build there expires after 150 days; the GitHub release stays. TestFlight does this for iOS (§12.2).
 
 ### 12.2 TestFlight
 
