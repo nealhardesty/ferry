@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +103,7 @@ fun FolderScreen(
     onView: (Long, String) -> Unit,
     onDriveAccount: (Long) -> Unit,
     onRepository: (Long) -> Unit,
+    onGone: () -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -109,6 +111,15 @@ fun FolderScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
+    // One that was added a moment ago may not be in the list yet; one that was there and is not was removed.
+    var wasThere by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(places.loaded, location == null) {
+        if (location != null) {
+            wasThere = true
+        } else if (places.loaded && wasThere) {
+            onGone()
+        }
+    }
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
     // A damaged file is never read (SPEC §10.4): tapping it says what it is.
     var damaged by remember { mutableStateOf(false) }

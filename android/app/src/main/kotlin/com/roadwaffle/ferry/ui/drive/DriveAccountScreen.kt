@@ -84,7 +84,7 @@ fun NavGraphBuilder.driveScreens(
         }
     }
     composable<DriveAccountRoute> { entry ->
-        DriveAccountScreen(ferry, entry.toRoute<DriveAccountRoute>().connectionId) { nav.popBackStack() }
+        DriveAccountScreen(ferry, entry.toRoute<DriveAccountRoute>().connectionId) { nav.close(entry) }
     }
 }
 

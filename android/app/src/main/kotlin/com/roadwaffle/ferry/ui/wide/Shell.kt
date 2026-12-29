@@ -306,7 +306,15 @@ class Navigator(
         to.navigate(route, options)
     }
 
-    fun popBackStack(): Boolean = controller.popBackStack()
+    /** The first screen of a stack stays: without it nothing could be opened there any more. */
+    fun popBackStack(): Boolean = controller.previousBackStackEntry != null && controller.popBackStack()
+
+    /** Closes a screen that has done its work, unless the person has closed it already. */
+    fun close(screen: NavBackStackEntry): Boolean =
+        controller.currentBackStackEntry?.id == screen.id && popBackStack()
+
+    /** Leaves the folders of a place that was removed. */
+    fun leaveRemoved() = if (area == Area.SECOND) shell.closeSecond() else toTop()
 
     fun popBackStack(
         route: Any,
