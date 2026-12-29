@@ -207,14 +207,11 @@ class ChangeWatcher(
         if (place.kind != LocationKind.DEVICE || !path.startsWith(storage.root.path + "/")) return false
         val now = withContext(Dispatchers.IO) { trace(path, isRepository) } ?: return false
         val key = if (isRepository) "$GIT:$path" else path
-        val before = told[key] ?: seen.getString(key, null)
-        if (before == now) return false
-        if (remember) {
-            told[key] = now
-            // The first look has nothing to compare with; a new sync runs by itself anyway.
-            if (before == null) seen.edit { putString(key, now) }
-        }
-        return before != null
+        // The first look has nothing to compare with, so what changed since the person asked for this would go
+        // unseen: it counts as a change. A run that finds nothing to do does nothing.
+        if ((told[key] ?: seen.getString(key, null)) == now) return false
+        if (remember) told[key] = now
+        return true
     }
 
     private fun trace(

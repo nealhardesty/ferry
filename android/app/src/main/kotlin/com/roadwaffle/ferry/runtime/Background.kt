@@ -132,6 +132,11 @@ class Background(
             val report = run.wait()
             // Runs the core began by itself, after a change, end with the process too.
             core.runningSyncs().forEach { quietly { it.wait() } }
+            // So do a repository's, for which the core has nothing to wait on.
+            while (repositories.anyRunning()) {
+                SyncService.hold(context)
+                delay(LOOK_MS)
+            }
             limit.cancel()
             notices.deliver()
             if (wakes.decrementAndGet() == 0) quietly { arrange(name) }
@@ -224,6 +229,9 @@ class Background(
         /** A condition that Android calls met and the core does not is then looked at every five minutes, not for ever. */
         private const val WAIT_MS = 5 * 60_000L
         private const val EVERY_MINUTES = 15L
+
+        /** Between two looks at whether a repository is still at work. */
+        private const val LOOK_MS = 1_000L
         private const val CHANGE_QUIET_S = 10L
         private const val CHANGE_LATEST_S = 120L
 
