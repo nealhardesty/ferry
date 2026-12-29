@@ -326,6 +326,18 @@ fn a_move_cut_off_anywhere_is_finished_by_the_next_call() {
 }
 
 /// What of a text is in the files of a working copy, `.git` left out.
+/// The files whose names have a text in them, by their paths.
+fn named(root: &Path, text: &str) -> Vec<String> {
+    let all = git(root, &["ls-files", "-co"]);
+    let mut found: Vec<String> = all
+        .lines()
+        .filter(|path| path.contains(text))
+        .map(str::to_owned)
+        .collect();
+    found.sort();
+    found
+}
+
 fn files_with(folder: &Path, text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for entry in fs::read_dir(folder).unwrap() {
@@ -730,6 +742,77 @@ fn an_edit_is_not_given_back_through_a_link() {
     );
 }
 
+/// The note of a move is damaged, so nothing will finish it. The edits that
+/// wait are put beside their places, once each however often Ferry comes by
+/// and wherever it ends, and told of until they were read, once.
+#[test]
+fn edits_that_wait_for_a_move_nothing_can_finish_are_put_beside_once() {
+    for note in ["", "{\"from\":"] {
+        for cut in [None, Some(Cut::GivingBack), Some(Cut::Beside)] {
+            let main = [("a", "main\n"), ("b", "main\n"), ("d/c", "main\n")];
+            let dir = two_branches(&main, &[("a", "side\n")]);
+            let root = dir.path();
+            let waiting = [("a", "my edit\n"), ("b", "main\n"), ("d/c", "another\n")];
+            for (path, text) in waiting {
+                write(root, &format!(".git/ferry/moved-out/{path}"), text);
+            }
+            write(root, ".git/ferry/move.json", note);
+            CUT.with(|at| at.set(cut.map(|cut| (cut, 1))));
+            let mut seen = Vec::new();
+            for run in 0..4 {
+                let error = Repo::change(root).map(drop).unwrap_err();
+                let ended = run == 0 && cut.is_some();
+                assert_eq!(error.code() == Some("git.corrupt"), !ended, "{cut:?} {run}");
+                let told = Repo::open(root).unwrap().given_back();
+                if !ended && run < 2 {
+                    let mut now: Vec<_> = told.iter().map(|one| one.now_at.clone()).collect();
+                    now.sort();
+                    assert_eq!(now, ["a (kept by Ferry)", "d/c (kept by Ferry)"], "{cut:?}");
+                    seen = told;
+                    if run == 1 {
+                        // It is read, and one of them is thrown away.
+                        fs::remove_file(root.join(".git/ferry/given-back.json")).unwrap();
+                        fs::remove_file(root.join("a (kept by Ferry)")).unwrap();
+                    }
+                } else if run >= 2 {
+                    assert!(told.is_empty(), "{cut:?} {run}");
+                }
+            }
+            assert_eq!(seen.len(), 2);
+            assert_eq!(named(root, "kept by"), ["d/c (kept by Ferry)"], "{cut:?}");
+            for (path, text) in main {
+                assert_eq!(read(root, path), text);
+            }
+            for (path, text) in waiting {
+                assert_eq!(read(root, &format!(".git/ferry/moved-out/{path}")), text);
+            }
+            // Another edit of the same file is another file.
+            write(root, ".git/ferry/moved-out/d/c", "a third\n");
+            Repo::change(root).unwrap_err();
+            assert_eq!(read(root, "d/c (kept by Ferry) 2"), "a third\n");
+        }
+    }
+}
+
+/// There is no room for the copy: nothing of it is beside, and the error
+/// says why.
+#[test]
+fn an_edit_that_cannot_be_copied_leaves_nothing_half_written() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/a", "my edit\n");
+    write(root, ".git/ferry/move.json", "");
+    // Stands for a full disk: the copy cannot be written.
+    write(root, ".git/ferry/again-waited.json/in-the-way", "");
+    let error = Repo::change(root).map(drop).unwrap_err();
+    assert_ne!(error.code(), Some("git.corrupt"));
+    assert!(named(root, "kept by").is_empty());
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    fs::remove_dir_all(root.join(".git/ferry/again-waited.json")).unwrap();
+    Repo::change(root).unwrap_err();
+    assert_eq!(read(root, "a (kept by Ferry)"), "my edit\n");
+}
+
 /// A move that changes `.gitattributes` is cut off: files written before
 /// and after that differ in how lines end, and none of them is an edit.
 #[test]
@@ -759,7 +842,7 @@ fn a_change_of_line_ends_is_no_edit() {
                 let repo = Repo::change(root).unwrap();
                 assert_eq!(repo.branch_name().as_deref(), Some("side"), "{what}");
                 assert!(repo.given_back().is_empty(), "{what}");
-                assert_eq!(files_with(root, "kept by").len(), 0, "{what}");
+                assert_eq!(named(root, "kept by").len(), 0, "{what}");
                 assert_eq!(read(root, "a").trim_end(), "side", "{what}");
                 assert_eq!(read(root, "b").trim_end(), "side", "{what}");
             }

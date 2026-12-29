@@ -72,6 +72,17 @@ const OUT: &str = "moved-out";
 /// What a discarded file is written to before it goes back, with a number.
 pub(crate) const AGAIN: &str = "again-";
 
+/// Which files of `moved-out` were copied beside their places, when the note
+/// is damaged.
+const WAITED: &str = "waited.json";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Waited {
+    path: String,
+    /// Of its content: the same path may get another edit.
+    id: String,
+}
+
 /// A file that was taken out of the working copy.
 #[derive(Debug)]
 pub(crate) struct Taken {
@@ -284,7 +295,15 @@ impl Repo {
 
     /// Finishes a move that was cut off.
     pub(crate) fn finish_move(&self) -> Result<()> {
-        let note = self.read_note()?;
+        let note = match self.read_note() {
+            // Damaged, not only unreadable for now: nothing will finish that
+            // move, so what waits for it is put where a person finds it.
+            Err(damaged) if damaged.code() == Some("git.corrupt") => {
+                self.keep_what_waits()?;
+                return Err(damaged);
+            }
+            note => note?,
+        };
         if let Some(note) = &note
             && let Ok(Some(to)) = self.tree_of(&note.to)
         {
@@ -1157,6 +1176,78 @@ impl Repo {
         fs::remove_dir(&here).map_err(|error| Error::io(&here, &error))
     }
 
+    /// Copies the edits in `moved-out` beside their places, each once, and
+    /// tells of them. This happens again at every try, for the repository
+    /// stays as it is: the originals stay too, and a list says which were
+    /// done. Nothing is replaced or removed.
+    fn keep_what_waits(&self) -> Result<()> {
+        let own = self.own_folder()?;
+        let out = own.join(OUT);
+        let mut waiting = Vec::new();
+        files_below(&out, "", &mut waiting)?;
+        // What was about to be told when Ferry ended.
+        self.settle_given_back();
+        if waiting.is_empty() {
+            return Ok(());
+        }
+        let mut known = self.every_tip()?;
+        known.extend(self.head_commit()?.iter().flat_map(Commit::tree));
+        let list = own.join(WAITED);
+        let mut done: Vec<Waited> = fs::read(&list)
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default();
+        for path in waiting {
+            let from = out.join(&path);
+            let read = stamp(&from);
+            if self.is_known(&from, &path, &known) && stamp(&from) == read {
+                continue;
+            }
+            let id = content_of(&from)
+                .map_err(|error| Error::io(&from, &error))
+                .and_then(|content| Ok(Oid::hash_object(ObjectType::Blob, &content)?))?;
+            let one = Waited {
+                path,
+                id: id.to_string(),
+            };
+            if done.contains(&one) {
+                continue;
+            }
+            // Ferry may have ended between putting it there and saying so.
+            if !self.is_beside(&one.path, id) {
+                let copy = own.join(format!("{AGAIN}{WAITED}"));
+                copy_whole(&from, &copy).map_err(|error| {
+                    let _ = fs::remove_file(&copy);
+                    Error::io(&from, &error)
+                })?;
+                self.keep_beside(&copy, &one.path)?;
+                #[cfg(test)]
+                testing::cut(testing::Cut::Beside)?;
+            }
+            done.push(one);
+            let making = list.with_extension("new");
+            serde_json::to_vec(&done)
+                .map_err(std::io::Error::from)
+                .and_then(|text| fs::write(&making, text))
+                .and_then(|()| fs::File::open(&making)?.sync_all())
+                .and_then(|()| fs::rename(&making, &list))
+                .map_err(|error| Error::io(&list, &error))?;
+        }
+        Ok(())
+    }
+
+    /// Whether a content is beside a path already.
+    fn is_beside(&self, path: &str, id: Oid) -> bool {
+        (1..)
+            .map(|n| self.root.join(beside(&self.root, path, n)))
+            .take_while(|file| fs::symlink_metadata(file).is_ok())
+            .any(|file| {
+                content_of(&file).is_ok_and(|content| {
+                    Oid::hash_object(ObjectType::Blob, &content).ok() == Some(id)
+                })
+            })
+    }
+
     /// 0.8.0 and 0.8.1 moved a file to `out`, and exchanged one with `back-N`,
     /// before they looked at it. Whose it was is not written anywhere.
     fn bring_back_nameless(&self, own: &Path, known: &[Tree<'_>]) -> Result<()> {
@@ -1523,6 +1614,52 @@ fn check_out_into(git: &Repository, into: &Path, tree: &Tree<'_>, paths: &[&str]
     Ok(())
 }
 
+/// The files below a folder, by their paths in it. A link is a file.
+fn files_below(top: &Path, path: &str, found: &mut Vec<String>) -> Result<()> {
+    let here = if path.is_empty() {
+        top.to_owned()
+    } else {
+        top.join(path)
+    };
+    let entries = match fs::read_dir(&here) {
+        Err(error) if error.kind() == Io::NotFound => return Ok(()),
+        entries => entries.map_err(|error| Error::io(&here, &error))?,
+    };
+    for entry in entries {
+        let entry = entry.map_err(|error| Error::io(&here, &error))?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| Error::internal("a name Ferry did not give"))?;
+        let inside = if path.is_empty() {
+            name
+        } else {
+            format!("{path}/{name}")
+        };
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            files_below(top, &inside, found)?;
+        } else {
+            found.push(inside);
+        }
+    }
+    found.sort();
+    Ok(())
+}
+
+/// Copies a file, or a link as a link, and has it on the disk.
+fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
+    match fs::remove_file(to) {
+        Err(error) if error.kind() != Io::NotFound => return Err(error),
+        _ => {}
+    }
+    #[cfg(unix)]
+    if fs::symlink_metadata(from)?.is_symlink() {
+        return std::os::unix::fs::symlink(fs::read_link(from)?, to);
+    }
+    fs::copy(from, to)?;
+    fs::OpenOptions::new().append(true).open(to)?.sync_all()
+}
+
 /// What a file holds, or where a link points.
 fn content_of(file: &Path) -> std::io::Result<Vec<u8>> {
     #[cfg(unix)]
@@ -1684,6 +1821,8 @@ pub(crate) mod testing {
         BeforeLast,
         /// An edit is in the list and not beside its place yet.
         GivingBack,
+        /// A copy is beside its place, and not in the list of those yet.
+        Beside,
         AfterIndex,
         AfterBranch,
     }

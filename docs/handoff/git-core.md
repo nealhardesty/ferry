@@ -47,8 +47,12 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
   other two did not keep the name (`File kept by Ferry`).
 - `move.json` that is there and cannot be read, or is damaged, stops every
   change with an error (`git.corrupt` for a damaged one) and nothing is
-  touched: the folder may be half of one commit and half of another, and a
-  Sync would commit that. The way out is a new clone, as the app advises.
+  replaced: the folder may be half of one commit and half of another, and a
+  Sync would commit that. The way out is a new clone, as the app advises. For
+  a damaged one (not for one that cannot be read) the edits in `moved-out` are
+  copied beside their places first; `waited.json` says which were, so that it
+  happens once. If somebody deletes `move.json` by hand after that, the
+  originals are given back too: a file too many.
 - A move that changes a `.gitattributes`, cut off and finished later, takes a
   text whose every line ends as on Windows, and that is the committed one
   otherwise, for its own.
