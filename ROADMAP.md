@@ -368,6 +368,7 @@ Android draws its pages in one long list, without zoom, search or links. Both ac
    the viewer's menu. An upright phone may show one page where two would be too small to read, and two again on its side.
 2. **Remembered for each file**: the layout and the page, so that a book opens where it was left. In the app's own
    database, never in a file beside the PDF (SPEC §17.5).
+   The owner welcomed the additions 2 to 6 on 2026-12-29.
 3. **Getting about**: search in the text, the table of contents, a strip of page pictures, go to a page, links inside
    the document, "Page 12 of 240".
 4. **Reading comfort**: zoom kept from page to page, a tap that hides the bars, dark pages, margins cut off, the screen

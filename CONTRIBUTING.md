@@ -28,6 +28,7 @@ A change is finished when:
 - [ ] The documents are true again: SPEC.md for behaviour, ARCHITECTURE.md for structure. Code that cites a rule cites its section (`// SPEC §6.6`), and `make docs-lint` keeps the citation honest.
 - [ ] Anything learned by running code and being surprised is in SPEC §27, with the date.
 - [ ] An open question that the change settles is ticked in ROADMAP §3, and its `⚠ V-nn` marks are removed.
+- [ ] What a person sees or can do has changed in one app: the other has it too, or has a row in `docs/handoff/parity.md`.
 - [ ] A new script or build step has a make target, with a description.
 - [ ] Nothing secret and nothing generated is committed. `make secrets-check` is part of `make lint`.
 - [ ] What could not be tested is said plainly in the commit or pull request.

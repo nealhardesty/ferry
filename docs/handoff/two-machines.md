@@ -25,6 +25,11 @@ entry for Android, with the first commands, where the code stands and what is ne
 the other, on phones too, with the arrangement chosen by the person. The behavior is in SPEC §16.1, "Two panes", and what
 is missing is in `android-parity.md`, "iPhone and iPad: two panes". It is built on the Mac.
 
+## When one app has something the other lacks
+
+[parity.md](parity.md) holds what each platform owes the other. Read it, from the newest `master`, at the start of a
+session; add a row in the commit that builds something on one side only. What is owed usually comes before new features.
+
 ## When Android needs something from the core
 
 The core is shared, and the iPhone app breaks when its interface changes shape. So:
