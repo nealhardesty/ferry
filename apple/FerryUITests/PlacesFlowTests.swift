@@ -67,8 +67,6 @@ final class PlacesFlowTests: FlowTestCase {
         attach(app, "places-real-named")
     }
 
-    private static let wholeDevice = deviceFolder.replacingOccurrences(of: "Ferry on", with: "On")
-
     /// Taps Open in the system's picker at the top of On My iPhone, going
     /// there first when the picker was not pointed at it.
     private func openAtTheTop(_ app: XCUIApplication) throws {

@@ -50,32 +50,46 @@ struct FolderFacts: Sendable, Equatable {
 
     static func kind(of value: String?, path: String) -> String {
         guard let value, !value.isEmpty else { return "nothing" }
-        if value == "Documents" { return "\"Documents\"" }
         if UUID(uuidString: value) != nil { return "an ID" }
         if value.contains("/") { return "a path" }
         if value == path.split(separator: "/").last.map(String.init) { return "as on disk" }
+        if value == "Documents" { return "<documents>" }
         return "another name (\(value.count) letters)"
     }
 
-    /// The path with only the system's own words left in it.
+    /// Where the folder is, in the system's own words and no others:
+    /// `Containers > Data > Application > <id> > <documents>`. Below the
+    /// top of a place every part is `<folder>`, also one that happens to
+    /// be called what the system calls something, such as "Library".
     static func shape(_ path: String) -> String {
-        let known: Set<String> = [
-            "private", "var", "mobile", "Containers", "Data", "Shared", "Application", "AppGroup", "Documents",
-            "Library", "Mobile Documents", "com~apple~CloudDocs", "File Provider Storage", "CloudStorage", "Volumes",
+        let known = [
+            "private": "private", "var": "var", "mobile": "mobile", "Containers": "Containers", "Data": "Data",
+            "Shared": "Shared", "Application": "Application", "AppGroup": "AppGroup", "Library": "Library",
+            "Documents": "<documents>", "Mobile Documents": "<iCloud>", "com~apple~CloudDocs": "<iCloud Drive>",
+            "File Provider Storage": "File Provider Storage", "CloudStorage": "CloudStorage", "Volumes": "Volumes",
         ]
-        return "/"
-            + path.split(separator: "/").map { part in
-                let part = String(part)
-                if known.contains(part) { return part }
-                if UUID(uuidString: part) != nil { return "<id>" }
-                return part.contains("~") ? "<container>" : "<folder>"
-            }.joined(separator: "/")
+        let parts = path.split(separator: "/").map(String.init)
+        let below =
+            switch PickedPlace.of(path) {
+            case .app(_, let below), .appInICloud(_, let below), .iCloudDrive(let below), .provider(_, let below): below
+            case .elsewhere: ""
+            }
+        let top = parts.count - below.split(separator: "/").count
+        var theirs = false
+        return parts.enumerated().map { index, part in
+            if index >= top || theirs { return "<folder>" }
+            if let word = known[part] { return word }
+            if UUID(uuidString: part) != nil { return "<id>" }
+            if part.contains("~") { return "<container>" }
+            theirs = true
+            return "<folder>"
+        }.joined(separator: " > ")
     }
 
     // MARK: Kept for the report
 
     private static let opened = Mutex<[String: String]>([:])
-    private static let key = "FerryPickedFolderFacts"
+    private static let key = "FerryPickedFolders"
 
     /// A folder opened from its bookmark in this session.
     static func noteOpened(_ facts: FolderFacts) {

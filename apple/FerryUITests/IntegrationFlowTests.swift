@@ -75,7 +75,7 @@ final class IntegrationFlowTests: FlowTestCase {
     func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
         wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
-        button(app, "Mirror to \(Self.deviceFolder)…").tap()
+        button(app, "Mirror to \(Self.wholeDevice)…").tap()
         wait(app, "newsync", "New Sync")
         chosen(app, "Documents")
         attach(app, "keep-on-this-device")

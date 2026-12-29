@@ -15,6 +15,10 @@ class FlowTestCase: XCTestCase {
         (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? "").hasPrefix("iPad")
         ? "Ferry on My iPad" : "Ferry on My iPhone"
 
+    /// The place that folder is in, as the Files app names it: "On My
+    /// iPhone" or "On My iPad".
+    static let wholeDevice = deviceFolder.replacingOccurrences(of: "Ferry on", with: "On")
+
     override func setUp() {
         continueAfterFailure = false
     }
@@ -483,7 +487,7 @@ class FlowTestCase: XCTestCase {
         // screen. On an iPad a folder's rows are on the right and the menu
         // reaches that edge, so there it is the sidebar's.
         let spots =
-            Self.deviceFolder == "On My iPad"
+            Self.wholeDevice == "On My iPad"
             ? [CGVector(dx: 0.01, dy: 0.75), CGVector(dx: 0.01, dy: 0.3)]
             : [CGVector(dx: 0.94, dy: 0.62), CGVector(dx: 0.94, dy: 0.2), CGVector(dx: 0.5, dy: 0.97)]
         for spot in spots where item.exists {

@@ -82,11 +82,20 @@ struct PickedNameTests {
             ])
         let line = facts.line
         for word in ["Secret", "Plans", "Diary", Seen.id] { #expect(!line.contains(word), "\(line)") }
-        #expect(line.contains("/private/var/mobile/Containers/Data/Application/<id>/Documents/<folder>"))
+        #expect(line.contains("> Containers > Data > Application > <id> > <documents> > <folder>;"))
         #expect(line.contains("localized name as on disk"))
         #expect(line.contains("localized name an ID"))
         #expect(line.contains("another name (5 letters)"))
-        #expect(FolderFacts.shape(Seen.cloud + "/iCloud~md~obsidian/Documents").contains("<container>/Documents"))
+        #expect(FolderFacts.shape(Seen.cloud + "/iCloud~md~obsidian/Documents").hasSuffix("<container> > <documents>"))
+    }
+
+    @Test("A person's folder called what the system calls one of its own is still not named")
+    func borrowedNames() {
+        #expect(FolderFacts.shape(Seen.cloudDrive + "/Library/Data").hasSuffix("<iCloud Drive> > <folder> > <folder>"))
+        #expect(FolderFacts.shape(Seen.app + "/Documents").hasSuffix("<id> > <documents> > <folder>"))
+        let stick = FolderFacts.shape("/private/var/mobile/Stick/Shared/Documents")
+        #expect(stick == "private > var > mobile > <folder> > <folder> > <folder>")
+        #expect(FolderFacts.kind(of: "Documents", path: Seen.app + "/Library") == "<documents>")
     }
 
     @Test("A folder really picked and opened is asked about, and its last four answers are kept")
