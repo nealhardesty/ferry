@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.runtime
 
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.ui.browse.FolderModel
 import com.roadwaffle.ferry.ui.vaults.VaultFormState
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
 import com.roadwaffle.ferry.ui.vaults.VaultsModel
@@ -60,13 +61,24 @@ class VaultsTest : CoreFixture() {
                     .vaults()
                     .single()
                     .vault.id
+            places.reload()
+            assertTrue(
+                places.state.value.vaults
+                    .single()
+                    .unlocked,
+            )
+            val folder = FolderModel(core, events, inside, "")
+            withTimeout(2.minutes) { folder.state.first { it.items.isNotEmpty() } }
             assertTrue(core.lockVault(vault))
+            withTimeout(2.minutes) { places.state.first { !it.vaults.single().unlocked } }
+            withTimeout(2.minutes) { folder.state.first { it.items.isEmpty() && it.problem != null } }
             model.edit { it.copy(password = "wrong horse") }
             model.unlock(vault) {}
             val refused = withTimeout(2.minutes) { model.state.first { it.problem != null } }
             assertEquals("vault.password.wrong", refused.problem?.code)
             model.edit { it.copy(password = "correct horse") }
             assertEquals(inside, model.done { unlock(vault, it) })
+            withTimeout(2.minutes) { folder.state.first { it.items.isNotEmpty() && it.problem == null } }
             assertEquals(listOf("Taxes"), list(inside).map { it.name })
         }
 

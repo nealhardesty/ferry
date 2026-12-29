@@ -54,6 +54,7 @@ import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
 import com.roadwaffle.ferry.ui.syncs.ConflictsScreen
 import com.roadwaffle.ferry.ui.syncs.NewSyncScreen
+import com.roadwaffle.ferry.ui.syncs.OptionsScreen
 import com.roadwaffle.ferry.ui.syncs.ProblemsScreen
 import com.roadwaffle.ferry.ui.syncs.ReviewScreen
 import com.roadwaffle.ferry.ui.syncs.SkippedScreen
@@ -66,7 +67,6 @@ import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
-import com.roadwaffle.ferry.ui.vaults.rememberVaults
 import kotlinx.serialization.Serializable
 
 @Serializable data object BrowseRoute
@@ -123,7 +123,7 @@ import kotlinx.serialization.Serializable
 )
 
 @Keep @Serializable
-enum class SyncList { CONFLICTS, PROBLEMS, TRASH, SKIPPED }
+enum class SyncList { OPTIONS, CONFLICTS, PROBLEMS, TRASH, SKIPPED }
 
 private enum class Tab(
     val route: Any,
@@ -359,9 +359,8 @@ private fun Screens(
         composable<UnlockVaultRoute> { entry ->
             val route = entry.toRoute<UnlockVaultRoute>()
             val places by ferry.places.state.collectAsStateWithLifecycle()
-            val vaults = rememberVaults(ferry)
             val vault =
-                vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
+                places.vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
             UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
                 nav.popBackStack()
                 nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
@@ -377,6 +376,10 @@ private fun Screens(
         composable<SyncListRoute> { entry ->
             val route = entry.toRoute<SyncListRoute>()
             when (route.list) {
+                SyncList.OPTIONS -> {
+                    OptionsScreen(ferry, route.syncId, back)
+                }
+
                 SyncList.CONFLICTS -> {
                     ConflictsScreen(ferry, route.syncId, back) { location, path ->
                         nav.navigate(FolderRoute(location, path))

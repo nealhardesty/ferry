@@ -46,6 +46,8 @@ class Transfers(
     val state: StateFlow<TransfersState> = mutableState.asStateFlow()
 
     fun begin() {
+        // Looked at before anything can be shared: what comes in from now on is wanted.
+        val left = inbox.listFiles().orEmpty()
         scope.launch {
             events.collect { event ->
                 when (event) {
@@ -60,7 +62,8 @@ class Transfers(
         scope.launch {
             reload()
             // What was shared to Ferry and never got anywhere, because Ferry was closed under it.
-            if (mutableState.value.jobs.none { it.kind == TransferKind.UPLOAD && !it.isOver }) inbox.deleteRecursively()
+            val unfinished = mutableState.value.jobs.any { it.kind == TransferKind.UPLOAD && !it.isOver }
+            if (!unfinished) left.forEach { it.deleteRecursively() }
         }
     }
 

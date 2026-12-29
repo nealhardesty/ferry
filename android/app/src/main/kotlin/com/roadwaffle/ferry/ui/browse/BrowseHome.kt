@@ -35,7 +35,6 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
-import com.roadwaffle.ferry.ui.vaults.rememberVaults
 import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.parentPath
@@ -57,7 +56,6 @@ fun BrowseHome(
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val vaults = rememberVaults(ferry)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -94,7 +92,7 @@ fun BrowseHome(
                 }
             }
             items(places.listed, key = { it.id }) { location ->
-                val vault = vaults.firstOrNull { it.vault.locationId == location.id }
+                val vault = places.vaults.firstOrNull { it.vault.locationId == location.id }
                 LocationRow(ferry, places, location, vault) { onOpen(location.id, "") }
             }
             if (places.listed.isEmpty() && places.storageAllowed) {

@@ -241,13 +241,4 @@ fun VaultHere(
     }
 }
 
-/** The vault whose encrypted files are in this folder, when Ferry has it. */
-@Composable
-fun rememberVaults(ferry: Ferry): List<VaultStatus> {
-    val places by ferry.places.state.collectAsStateWithLifecycle()
-    var vaults by remember { mutableStateOf<List<VaultStatus>>(emptyList()) }
-    LaunchedEffect(places) { quietly { vaults = ferry.core.vaults() } }
-    return vaults
-}
-
 private const val OWN_FOLDER = "Ferry"

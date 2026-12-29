@@ -10,12 +10,16 @@ object Visibility : Application.ActivityLifecycleCallbacks {
 
     val isVisible: Boolean get() = started > 0
 
+    /** Called when the last of Ferry's screens is gone. */
+    @Volatile var whenLeft: () -> Unit = {}
+
     override fun onActivityStarted(activity: Activity) {
         started += 1
     }
 
     override fun onActivityStopped(activity: Activity) {
         started -= 1
+        if (started == 0) whenLeft()
     }
 
     override fun onActivityCreated(

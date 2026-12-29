@@ -3,18 +3,25 @@ somewhere else the same.
 
 ### What works
 
-- Browse the files on your phone and on a Windows or NAS share (SMB).
+- Browse the files on your phone and on a Windows or NAS share (SMB): copy, move, rename, delete, make
+  folders, search, and share files to and from other apps.
 - Sync a folder on the phone with a folder on a share: two-way, a mirror, or add only.
-- Deleted files go to a trash folder first. A first run never deletes anything, and Ferry asks before a
-  run that looks risky.
+- **It syncs while Ferry is closed:** on a schedule, and when a file changes on the phone. Android decides
+  the exact moment, so "every 15 minutes" can be later while the phone sleeps. Ferry asks once for the two
+  permissions this needs.
+- Deleted files go to a trash folder first, and you can put them back. A first run never deletes anything.
+  Ferry asks before a run that looks risky, with a notification when it is closed.
+- Files changed in both folders, problems, and folders you do not want synced each have a screen.
+- Encrypted vaults, in the format Cryptomator uses. Nobody outside has checked Ferry's encryption: keep a
+  second copy.
 - WebDAV, Nextcloud and S3 can be added, but nobody has tried them on Android yet.
 
 ### What does not exist yet
 
-- **It syncs only while Ferry is open.** There is no schedule and nothing runs in the background.
-- Files open in other apps; Ferry shows and edits none itself. You cannot copy or move files in Browse.
-- No vaults, no Google Drive, no screen for files changed in both folders, no trash screen.
+- Files open in other apps; Ferry shows and edits none itself.
+- No Google Drive, and no Git or GitHub.
 - No tablet layout: it runs on a tablet with the phone's screens.
+- Tried only in an emulator with Android 17, never on a real phone.
 
 ### Before you start
 

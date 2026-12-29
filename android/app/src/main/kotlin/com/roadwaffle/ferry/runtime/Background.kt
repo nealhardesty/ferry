@@ -51,6 +51,8 @@ class Background(
 
     @OptIn(FlowPreview::class)
     fun begin() {
+        Visibility.whenLeft = ::left
+        changes.begin { now(context) }
         scope.launch {
             // A run begun by hand goes on when the person leaves.
             syncs.state.map { it.live.isNotEmpty() }.distinctUntilChanged().collect { running ->
@@ -90,7 +92,7 @@ class Background(
         try {
             device.reportNow()
             // On change: what other apps did while nobody was looking. The core waits for quiet, then runs it.
-            changes.look()?.let { delay(it) }
+            changes.lookAndWait()?.let { delay(it) }
             val request =
                 DueRequest(
                     wake = WakeKind.BACKGROUND_PROCESSING,
@@ -120,6 +122,11 @@ class Background(
         } finally {
             if (!arranged) wakes.decrementAndGet()
         }
+    }
+
+    /** Nobody looks at Ferry any more: what the core waits to run needs a process that stays. */
+    private fun left() {
+        if (changes.isOwed) now(context)
     }
 
     /** Android takes the time away: every run stops between files, and the next one goes on from there (SPEC §7, P4). */

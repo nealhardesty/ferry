@@ -21,6 +21,7 @@ import uniffi.ferry_ffi.LocationDraft
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
 import uniffi.ferry_ffi.VaultRecord
+import uniffi.ferry_ffi.VaultStatus
 import java.io.File
 
 /** The phone's shared storage: what every file manager shows, and Ferry may once it is allowed. */
@@ -64,6 +65,8 @@ data class PlacesState(
     val all: List<LocationRecord> = emptyList(),
     val connections: Map<Long, ConnectionRecord> = emptyMap(),
     val favourites: List<FavouritePlace> = emptyList(),
+    /** Part of this state, so that a vault that locks changes it like anything else. */
+    val vaults: List<VaultStatus> = emptyList(),
     val storageAllowed: Boolean = false,
 ) {
     /** The places a person added (SPEC §16.5). */
@@ -146,6 +149,7 @@ class Places(
                     all = core.locations(),
                     connections = core.connections().associateBy { it.id },
                     favourites = core.favourites(),
+                    vaults = core.vaults(),
                     storageAllowed = storage.isAllowed(),
                 )
             }.getOrNull()

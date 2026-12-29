@@ -57,7 +57,6 @@ class Ferry(
         syncs.begin()
         transfers.begin()
         notices.begin()
-        changes.begin()
         background.begin()
     }
 

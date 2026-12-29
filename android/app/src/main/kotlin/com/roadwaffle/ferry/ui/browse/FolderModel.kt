@@ -80,9 +80,27 @@ class FolderModel(
                 load(BrowseMode.CACHE_THEN_REFRESH)
             }
 
+            is Event.VaultLocked -> {
+                viewModelScope.launch { quietly { if (isIn(event.vaultId)) forget() } }
+            }
+
+            is Event.VaultUnlocked -> {
+                viewModelScope.launch { quietly { if (isIn(event.vaultId)) load(BrowseMode.REFRESH) } }
+            }
+
             else -> {}
         }
     }
+
+    /** The names in a vault leave the screen with its keys. */
+    private fun forget() {
+        loading?.cancel()
+        mutableState.update { it.copy(items = emptyList()) }
+        load(BrowseMode.REFRESH)
+    }
+
+    private suspend fun isIn(vault: Long) =
+        core.vaults().any { it.vault.id == vault && it.vault.locationId == locationId }
 
     private fun isHere(
         location: Long,

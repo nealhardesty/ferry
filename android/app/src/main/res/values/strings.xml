@@ -365,7 +365,7 @@
     <string name="when_change">When a file changes on this phone</string>
     <string name="when_change_body">Soon after, also while Ferry is closed.</string>
     <string name="when_open">When Ferry opens</string>
-    <string name="when_server_note">With a schedule, Ferry also looks for what changed on the other side while it is closed.</string>
+    <string name="when_server_note">With a schedule, Ferry also looks for what changed in the other folder while it is closed.</string>
     <string name="when_next">Next run: %1$s</string>
     <string name="every_day">Every day at %1$s</string>
     <string name="schedule_other">On a schedule set outside the app (%1$s)</string>
@@ -483,7 +483,7 @@
     <string name="skipped_title">Not Synced</string>
     <string name="skipped_line">Folders and files this sync leaves alone</string>
     <string name="skipped_none">Everything syncs</string>
-    <string name="skipped_none_body">To leave out a folder or a file, choose Don’t Sync This in its menu in Browse.</string>
+    <string name="skipped_none_body">Choose Don’t Sync This in the menu of a folder or a file in Browse, and it is listed here.</string>
     <string name="skipped_folders">Skipped folders</string>
     <string name="skipped_folders_note">Each has a .syncignore file in it. Delete that file, here or with any other program, and the folder is synced again. Nothing is deleted.</string>
     <string name="skipped_everything">Everything</string>
@@ -566,7 +566,7 @@
     <string name="vault_again">Password again</string>
     <string name="vault_keep">Keep the Password on This Phone</string>
     <string name="vault_keep_note">Encrypted. Syncs can then use the vault while Ferry is closed.</string>
-    <string name="vault_forgotten">Nobody can open a vault without its password. If it is forgotten, what is in the vault is lost.</string>
+    <string name="vault_forgotten">Nobody can open a vault without its password. If you lose the password, you lose what is in the vault.</string>
     <string name="vault_make">Create Vault</string>
     <string name="vault_making">Creating the vault…</string>
     <string name="vault_missing_name">Give the vault a name.</string>
@@ -600,4 +600,27 @@
     <string name="error_vault_kind_advice">Open it once in Cryptomator, which brings an older vault up to date.</string>
     <string name="error_vault_damaged">This vault’s own files are damaged.</string>
     <string name="error_vault_damaged_advice">Bring back masterkey.cryptomator and vault.cryptomator from a second copy.</string>
+    <!-- A sync's options -->
+    <string name="option_more">How It Syncs</string>
+    <string name="option_more_line">Name, Wi-Fi, charging, trash, names not synced</string>
+    <string name="option_rename">Rename this sync</string>
+    <string name="option_only">Sync only</string>
+    <string name="option_wifi">On Wi-Fi</string>
+    <string name="option_wifi_note">Off: it also uses mobile data</string>
+    <string name="option_charging">While charging</string>
+    <string name="option_charging_note">It waits until the phone has power</string>
+    <string name="option_files">Files</string>
+    <string name="option_both">When a file changed in both folders</string>
+    <string name="rule_both">Keep both versions</string>
+    <string name="rule_newest">Keep the newest</string>
+    <string name="rule_first">Keep the first folder’s</string>
+    <string name="rule_other">Keep the other folder’s</string>
+    <plurals name="option_trash_days">
+        <item quantity="one">What a run removes is kept for %1$d day</item>
+        <item quantity="other">What a run removes is kept for %1$d days</item>
+    </plurals>
+    <string name="option_trash_off">Off: what a run removes is deleted permanently</string>
+    <string name="option_filter">Names Not Synced</string>
+    <string name="option_filter_none">None</string>
+    <string name="option_filter_note">One on each line. *.tmp means every file that ends in .tmp; Cache/ means every folder of that name.</string>
 </resources>

@@ -236,17 +236,14 @@ fun SyncScreen(
                     }
                 }
             }
-            item { SectionTitle(R.string.sync_history) }
-            if (runs.isEmpty()) item { Note(stringResource(R.string.sync_history_none)) }
-            items(runs, key = { "run-${it.id}" }) { run ->
-                Row(
-                    title = run.line(context, names),
-                    icon = R.drawable.ic_history,
-                    detail = ago(context, run.startedMs),
-                )
-            }
             item {
                 SectionTitle(R.string.options)
+                Row(
+                    title = stringResource(R.string.option_more),
+                    icon = R.drawable.ic_settings,
+                    detail = stringResource(R.string.option_more_line),
+                    onClick = { onList(id, SyncList.OPTIONS) },
+                )
                 Row(
                     title = stringResource(R.string.trash_title),
                     icon = R.drawable.ic_delete,
@@ -270,6 +267,15 @@ fun SyncScreen(
                 TextButton({ removes = true }, Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
                     Text(stringResource(R.string.sync_remove), color = MaterialTheme.colorScheme.error)
                 }
+            }
+            item { SectionTitle(R.string.sync_history) }
+            if (runs.isEmpty()) item { Note(stringResource(R.string.sync_history_none)) }
+            items(runs, key = { "run-${it.id}" }) { run ->
+                Row(
+                    title = run.line(context, names),
+                    icon = R.drawable.ic_history,
+                    detail = ago(context, run.startedMs),
+                )
             }
         }
     }

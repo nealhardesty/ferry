@@ -2,10 +2,15 @@ package com.roadwaffle.ferry.runtime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import uniffi.ferry_ffi.RunProgress
+import java.io.File
 
 class PlacesTest {
+    @get:Rule val temporary = TemporaryFolder()
+
     @Test
     fun `a folder's name holds nothing a phone cannot store`() {
         assertEquals("a-b-c", FolderNames.safe("a/b:c"))
@@ -18,6 +23,27 @@ class PlacesTest {
         val taken = setOf("Photos", "Photos 2")
         assertEquals("Photos 3", FolderNames.free("Photos") { it in taken })
         assertEquals("Music", FolderNames.free("Music") { it in taken })
+    }
+
+    @Test
+    fun `a new, an edited and a removed file each change a folder's trace, and Ferry's trash does not`() {
+        val folder = temporary.newFolder()
+        val traces = mutableListOf(folderTrace(folder, 10))
+        val file = File(folder, "Deep/a.txt").apply { parentFile!!.mkdirs() }
+        file.writeText("one")
+        traces += folderTrace(folder, 10)
+        file.writeText("three")
+        traces += folderTrace(folder, 10)
+        file.setLastModified(1_000_000)
+        traces += folderTrace(folder, 10)
+        file.renameTo(File(folder, "Deep/b.txt"))
+        traces += folderTrace(folder, 10)
+        assertEquals("each one differs", traces.size, traces.toSet().size)
+
+        File(folder, ".sync-trash/x.txt").apply { parentFile!!.mkdirs() }.writeText("x")
+        assertEquals(traces.last(), folderTrace(folder, 10))
+        assertNull("too many files", folderTrace(folder, 0))
+        assertNull("no folder", folderTrace(File(folder, "none"), 10))
     }
 
     @Test

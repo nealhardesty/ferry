@@ -19,12 +19,16 @@ Standard library only.
 
 from __future__ import annotations
 
+import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
+import wave
 import xml.etree.ElementTree as ET
+import zlib
 
 SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
 WAIT = 240  # seconds: a busy computer is slow, not broken
@@ -233,13 +237,31 @@ def restart() -> None:
     shell(f"am force-stop {PACKAGE}")
     launch()
     wait("the new file on the phone", lambda: "again" == shell(f"cat {PHONE}/again.txt 2>/dev/null").strip())
-    tap("Syncs")
+    tab("Syncs")
     see("Up to date", part=True)
 
 
 def top_button(button: str) -> ET.Element:
     """The one in the bar at the top, above those of the rows."""
     return min((n for n in nodes() if words(n) == button), key=lambda n: int(re.findall(r"\d+", n.get("bounds", ""))[1]))
+
+
+def sync_now() -> None:
+    """The button is at the top of the sync's screen, which may have been scrolled."""
+    for _ in range(4):
+        shell("input swipe 540 900 540 2000 300")
+    tap("Sync Now")
+
+
+def tab(name: str) -> None:
+    """One of the tabs, from wherever Ferry is: a screen opened from a tab hides them."""
+    for _ in range(6):
+        shown = [n.get("text") for n in wait("a screen", nodes)]
+        if "Recents" in shown and "Settings" in shown:
+            break
+        shell("input keyevent BACK")
+        time.sleep(1)
+    tap(name)
 
 
 def go_back() -> None:
@@ -274,8 +296,8 @@ def put_back() -> None:
 def settle_conflict() -> None:
     """A file emptied on the phone never replaces the one with something in it: Ferry asks."""
     shell(f": >{PHONE}/server.txt")
-    press(see("Sync Now"))
-    tap("1 conflict")
+    sync_now()
+    reach("1 conflict")
     see("server.txt")
     see("Empty (0 bytes)", part=True)
     if server(f"cat {SHARE}/server.txt").strip() != "from-the-server":
@@ -288,7 +310,7 @@ def settle_conflict() -> None:
 
 def leave_out() -> None:
     """Don't Sync This on a folder, in Browse; then Sync This Again from the sync's own list."""
-    tap("Browse")
+    tab("Browse")
     tap("This Phone")
     tap("Ferry")
     tap(NAME)
@@ -296,9 +318,9 @@ def leave_out() -> None:
     tap("Don’t Sync This")
     wait("the file that skips the folder", lambda: ".syncignore" in shell(f"ls -a {PHONE}/Sub"))
     shell(f"echo left-out >{PHONE}/Sub/left-out.txt; echo taken >{PHONE}/taken.txt")
-    tap("Syncs")
+    tab("Syncs")
     tap(NAME)
-    tap("Sync Now")
+    sync_now()
     wait("the other file on the server", lambda: on_server("taken.txt"))
     if "left-out.txt" in server(f"ls {SHARE}/Sub"):
         raise Stopped("a folder that is not synced was synced")
@@ -307,7 +329,7 @@ def leave_out() -> None:
     tap("Sync This Again")
     see("Everything syncs")
     go_back()
-    tap("Sync Now")
+    sync_now()
     wait("the folder's file on the server", lambda: "left-out.txt" in server(f"ls {SHARE}/Sub"))
     go_back()
 
@@ -316,7 +338,7 @@ def files_in_browse() -> None:
     """Copies two files at once to the server, answers a name that is taken, moves, searches, deletes."""
     shell(f"mkdir -p {PHONE}-own; echo one >{PHONE}-own/one.txt; echo two >{PHONE}-own/two.txt")
     server(f"mkdir -p {SHARE}/Kept; echo already >{SHARE}/Kept/two.txt; chown -R ferry {SHARE}/Kept")
-    tap("Browse")
+    tab("Browse")
     tap("This Phone")
     tap("Ferry")
     tap(f"{NAME}-own")
@@ -374,7 +396,7 @@ def shared_in() -> None:
 
 def vault() -> None:
     """Makes a vault on the phone, puts a folder in it, locks it and opens it again."""
-    tap("Browse")
+    tab("Browse")
     tap("Add Location")
     reach("New Vault")
     fill("Name", f"{NAME}-vault")
@@ -389,7 +411,7 @@ def vault() -> None:
     see("Secret")
     if "vault.cryptomator" not in shell(f"ls {PHONE}-vault") or "Secret" in shell(f"ls -R {PHONE}-vault"):
         raise Stopped("the vault's files are not on the phone, or show a name")
-    tap("Browse")
+    tab("Browse")
     button_of(f"{NAME}-vault", "More")
     tap("Lock")
     see("Locked")
@@ -401,11 +423,101 @@ def vault() -> None:
     fill("Password", "walk-the-plank", clear=20)
     tap("Unlock")
     see("Secret")
-    tap("Browse")
+    tab("Browse")
     button_of(f"{NAME}-vault", "More")
     tap("Remove Location…")
     tap("Remove")
     shell(f"rm -rf {PHONE}-vault")
+
+
+def options() -> None:
+    """A name to leave out, and a rule, are kept by the sync."""
+    tab("Syncs")
+    press(see(NAME, part=True))
+    reach("How It Syncs")
+    tap("Names Not Synced")
+    shell("input text .skip")  # the field has the focus only once it is tapped
+    if not any(words(n) == ".skip" for n in nodes()):
+        press(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
+        shell("input text .skip")
+    tap("Save")
+    see(".skip")
+    tap("When a file changed in both folders")
+    tap("Keep the newest")
+    see("Keep the newest")
+    go_back()
+    shell(f"echo out >{PHONE}/.skip; echo in >{PHONE}/in.txt")
+    sync_now()
+    wait("the file that is synced", lambda: on_server("in.txt"))
+    if ".skip" in server(f"ls -a {SHARE}").split():
+        raise Stopped("a name that is left out was synced")
+    go_back()
+
+
+def put(name: str, content: bytes) -> None:
+    """Puts a made file on the server."""
+    found = subprocess.run(["docker", "ps", "-q", "--filter", "publish=11445"], capture_output=True, text=True)
+    command = ["docker", "exec", "-i", found.stdout.split()[0], "sh", "-c", f"cat >{SHARE}/Shown/{name}"]
+    subprocess.run(command, input=content, check=True)
+
+
+def samples() -> None:
+    server(f"mkdir -p {SHARE}/Shown")
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + bytes((x * 4 % 256, y * 4 % 256, 120)[i] for x in range(64) for i in range(3)) for y in range(64))
+    header = struct.pack(">IIBBBBB", 64, 64, 8, 2, 0, 0, 0)
+    put("a.png", b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+    sound = io.BytesIO()
+    with wave.open(sound, "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(8000)
+        out.writeframes(b"".join(struct.pack("<h", 3000 if i // 20 % 2 else -3000) for i in range(8000 * 20)))
+    put("b.wav", sound.getvalue())
+    body, places = b"%PDF-1.4\n", []
+    stream = b"BT /F1 24 Tf 40 100 Td (Ferry) Tj ET"
+    parts = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>"]
+    parts.append(b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>")
+    parts.append(b"<</Length %d>>stream\n%s\nendstream" % (len(stream), stream))
+    parts.append(b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>")
+    for number, part in enumerate(parts, 1):
+        places.append(len(body))
+        body += b"%d 0 obj%s endobj\n" % (number, part)
+    table = b"".join(b"%010d 00000 n \n" % at for at in places)
+    end = b"xref\n0 6\n0000000000 65535 f \n" + table + b"trailer<</Size 6/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % len(body)
+    put("c.pdf", body + end)
+    put("d.txt", b"first line\r\n")
+    server(f"chown -R ferry {SHARE}/Shown")
+
+
+def viewers() -> None:
+    """A picture, a sound, a PDF and a text from the server; the text is changed and saved there."""
+    samples()
+    tab("Browse")
+    tap("ferry")
+    tap(NAME)
+    tap("Shown")
+    for name, sign in (("a.png", "a.png"), ("b.wav", "Pause"), ("c.pdf", "Page 1 of 1")):
+        tap(name)
+        see("Open in Another App")
+        found = wait(f"{name} on the screen", lambda s=sign: [n for n in nodes() if words(n) in (s, "Show player controls")])
+        print(f"        {name}: {words(found[0])}")
+        if any("cannot show" in words(n) for n in nodes()):
+            raise Stopped(f"{name} is not shown")
+        go_back()
+    tap("d.txt")
+    see("first line")
+    tap("Edit")
+    press(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
+    shell("input keyevent MOVE_END ENTER; input text second")
+    tap("Save")
+    wait("the change on the server", lambda: "second" in server(f"cat {SHARE}/Shown/d.txt"))
+    if server(f"od -c {SHARE}/Shown/d.txt").count("\\r") < 1:
+        raise Stopped("the file's line endings were not kept")
+    go_back()
 
 
 def running() -> str:
@@ -430,7 +542,6 @@ def on_server(name: str) -> bool:
 def schedule() -> None:
     """The first schedule explains and asks, once, for the two things Android has to allow."""
     tap(NAME)
-    see("Sync Now")
     reach("On a schedule")
     tap("Every 15 minutes")
     see("Sync while Ferry is closed")
@@ -505,7 +616,8 @@ def main() -> int:
     server("true")
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
-    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, schedule, change_while_closed, ask_while_closed, phone_restarts]
+    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, options]
+    steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
     only = os.environ.get("ONLY")

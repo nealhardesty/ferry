@@ -1,39 +1,64 @@
 package com.roadwaffle.ferry.runtime
 
+import android.content.ContentResolver
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
 import uniffi.ferry_ffi.SyncOverview
 import uniffi.ferry_ffi.SyncTrigger
+import java.io.File
 
-/** What Android's index of the shared storage says of one folder: how many files, and the last change among them. */
-data class FolderTrace(
-    val files: Int,
-    val generation: Long,
-) {
-    override fun toString() = "$files/$generation"
+/**
+ * The names, sizes and times of everything in a folder, as one short text that differs when any of them does.
+ * `null` when there are more than [most] files, or the folder is not there.
+ */
+fun folderTrace(
+    folder: File,
+    most: Int,
+): String? {
+    if (!folder.isDirectory) return null
+    var files = 0
+    var sum = 0L
+    // What Ferry itself puts in its trash is no reason to sync.
+    for (file in folder.walkTopDown().onEnter { it.name != TRASH }) {
+        if (file.isDirectory) continue
+        files += 1
+        if (files > most) return null
+        val one = 31L * (31L * file.path.hashCode() + file.length()) + file.lastModified()
+        // Folders are listed in any order, so the order must not count.
+        sum += one * -0x61c8864680b583ebL xor (one ushr 29)
+    }
+    return "$files/$sum"
 }
+
+private const val TRASH = ".sync-trash"
 
 /**
  * Notices what other apps changed in a sync's folder on this phone (SPEC §5.7,
  * "On change"). Android keeps an index of the shared storage and can start
- * Ferry when it changes; the index then says, without reading a folder,
- * whether one of Ferry's was meant.
+ * Ferry when it changes. Whether one of Ferry's folders was meant is read in
+ * the folder: the index hides what another app wrote by its path until Android
+ * has scanned it, and an edit made that way may never be in it.
  */
 class ChangeWatcher(
     private val context: Context,
@@ -45,8 +70,14 @@ class ChangeWatcher(
     private val signals = Channel<Unit>(Channel.CONFLATED)
     private val looking = Mutex()
 
+    /** What the core was told of, until its wait is over; only then is it written down as seen. */
+    private val told = mutableMapOf<String, String>()
+
+    /** When the core may run what it was told of, on the clock that goes on while the phone sleeps. */
+    @Volatile private var ready = 0L
+
     @OptIn(FlowPreview::class)
-    fun begin() {
+    fun begin(askForWake: () -> Unit) {
         context.contentResolver.registerContentObserver(
             files,
             true,
@@ -59,7 +90,19 @@ class ChangeWatcher(
                 }
             },
         )
-        scope.launch { signals.receiveAsFlow().debounce(QUIET_MS).collect { quietly { look() } } }
+        scope.launch {
+            signals.receiveAsFlow().debounce(QUIET_MS).collect {
+                // Android freezes a process nobody looks at, and the core's wait with it: a wake holds it.
+                quietly {
+                    if (Visibility.isVisible) {
+                        look()
+                    } else if (hasMissed()) {
+                        askForWake()
+                    }
+                }
+            }
+        }
+        scope.launch { quietly { if (hasMissed()) askForWake() } }
     }
 
     fun isWatching(syncs: Collection<SyncOverview>): Boolean = storage.isAllowed() && syncs.isNotEmpty()
@@ -81,40 +124,95 @@ class ChangeWatcher(
                         .firstOrNull()
                         ?.delaySecs ?: continue
                 for (side in listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }) {
-                    val changed = looked.getOrPut(side) { places[side]?.let(::hasChanged) ?: false }
+                    val changed = looked.getOrPut(side) { places[side]?.let { hasChanged(it) } ?: false }
                     if (changed) wait = maxOf(wait ?: 0L, delay.toLong() * SECOND_MS + SECOND_MS)
                 }
             }
             looked.filterValues { it }.keys.forEach(core::noteChanged)
+            wait?.let { ready = maxOf(ready, SystemClock.elapsedRealtime() + it) }
+            if (wait != null) settle(wait)
             wait
         }
 
-    private fun hasChanged(place: LocationRecord): Boolean {
+    /** Looks, and returns how long to wait for the core to begin what it was told of: now, or shortly before. */
+    suspend fun lookAndWait(): Long? {
+        look()
+        return (ready - SystemClock.elapsedRealtime()).takeIf { it > 0 }
+    }
+
+    /** Whether the core still waits to run something: true too when Ferry leaves the screen in that time. */
+    val isOwed: Boolean get() = ready > SystemClock.elapsedRealtime()
+
+    /** If the process ends before the wait does, the next one finds the change again. */
+    private fun settle(wait: Long) {
+        val until = told.toMap()
+        scope.launch {
+            delay(wait)
+            seen.edit { until.forEach(::putString) }
+        }
+    }
+
+    /**
+     * Whether a folder that is synced when it changes did so since the last look; that look stays the last.
+     * WorkManager forgets what it was started for when it believes Ferry was stopped by force, and nothing
+     * watches while Ferry really is.
+     */
+    suspend fun hasMissed(): Boolean =
+        looking.withLock {
+            if (!storage.isAllowed()) return false
+            val places = core.locations().associateBy { it.id }
+            core
+                .syncs()
+                .filter { sync ->
+                    sync.sync.settings.enabled &&
+                        sync.sync.settings.triggers
+                            .any { it is SyncTrigger.OnChange }
+                }.flatMap { sync -> listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId } }
+                .mapNotNull { places[it] }
+                .any { hasChanged(it, remember = false) }
+        }
+
+    private suspend fun hasChanged(
+        place: LocationRecord,
+        remember: Boolean = true,
+    ): Boolean {
         val path = place.path.trimEnd('/')
         if (place.kind != LocationKind.DEVICE || !path.startsWith(storage.root.path + "/")) return false
-        val now = trace(path) ?: return false
-        val before = seen.getString(path, null)
-        if (before == now.toString()) return false
-        seen.edit { putString(path, now.toString()) }
-        // The first look has nothing to compare with; a new sync runs by itself anyway.
+        val now = withContext(Dispatchers.IO) { trace(path) } ?: return false
+        val before = told[path] ?: seen.getString(path, null)
+        if (before == now) return false
+        if (remember) {
+            told[path] = now
+            // The first look has nothing to compare with; a new sync runs by itself anyway.
+            if (before == null) seen.edit { putString(path, now) }
+        }
         return before != null
     }
 
-    private fun trace(path: String): FolderTrace? {
+    private fun trace(path: String): String? = folderTrace(File(path), MOST_FILES) ?: indexTrace(path)
+
+    /** For a folder too large to read at every change: how many files the index has, and the last change among them. */
+    private fun indexTrace(path: String): String? {
         val escaped = path.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        val which =
+            Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'")
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf("$escaped/%"))
+                putString(
+                    ContentResolver.QUERY_ARG_SQL_SORT_ORDER,
+                    "${MediaStore.MediaColumns.GENERATION_MODIFIED} DESC",
+                )
+                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            }
         return context.contentResolver
-            .query(
-                files,
-                arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED),
-                "${MediaStore.MediaColumns.DATA} LIKE ? ESCAPE '\\'",
-                arrayOf("$escaped/%"),
-                "${MediaStore.MediaColumns.GENERATION_MODIFIED} DESC",
-            )?.use { rows -> FolderTrace(rows.count, if (rows.moveToFirst()) rows.getLong(0) else 0L) }
+            .query(files, arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED), which, null)
+            ?.use { rows -> "index ${rows.count}/${if (rows.moveToFirst()) rows.getLong(0) else 0L}" }
     }
 
     private companion object {
         val files: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         const val QUIET_MS = 2_000L
+        const val MOST_FILES = 20_000
         const val SECOND_MS = 1_000L
     }
 }

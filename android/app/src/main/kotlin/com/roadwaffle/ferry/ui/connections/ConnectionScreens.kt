@@ -164,9 +164,24 @@ fun ConnectionFormScreen(
                 .testTag("form"),
         ) {
             when (kind) {
-                ConnectionKind.SMB -> SmbFields(form, model::change)
-                ConnectionKind.WEB_DAV -> WebDavFields(form, model::change)
-                else -> S3Fields(form, model::change)
+                ConnectionKind.SMB -> {
+                    SmbFields(
+                        form,
+                        state.report
+                            ?.shares
+                            .orEmpty()
+                            .map { it.name },
+                        model::change,
+                    )
+                }
+
+                ConnectionKind.WEB_DAV -> {
+                    WebDavFields(form, model::change)
+                }
+
+                else -> {
+                    S3Fields(form, model::change)
+                }
             }
             SectionTitle(R.string.form_in_ferry)
             Field(R.string.form_name, form.name, placeholder = form.suggestedName()) {
@@ -225,6 +240,7 @@ fun ConnectionFormScreen(
 @Composable
 private fun SmbFields(
     form: ConnectionForm,
+    offered: List<String>,
     change: ((ConnectionForm) -> ConnectionForm) -> Unit,
 ) {
     SectionTitle(R.string.form_server)
@@ -246,7 +262,13 @@ private fun SmbFields(
     Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares) {
         change { f -> f.copy(allShares = it) }
     }
-    if (!form.allShares) Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+    if (!form.allShares) {
+        Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+        // What the server listed when it was last tried.
+        offered.forEach { name ->
+            Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+        }
+    }
     Note(stringResource(if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body))
 }
 

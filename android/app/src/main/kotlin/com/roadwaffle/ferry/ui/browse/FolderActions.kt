@@ -173,10 +173,12 @@ fun SharedToFerry(ferry: Ferry) {
                 confirm = stringResource(R.string.share_in_here),
                 onCancel = { Inbox.pending.value = emptyList() },
             ) { location, folder ->
+                // Kept here: [given] is empty as soon as the inbox is.
+                val uris = given
                 Inbox.pending.value = emptyList()
                 scope.launch {
                     try {
-                        val files = Inbox.take(context, given)
+                        val files = Inbox.take(context, uris)
                         ferry.transfers.bringIn(files, location, folder)
                     } catch (error: Exception) {
                         if (!error.isCancelled()) problem = error.problem()
