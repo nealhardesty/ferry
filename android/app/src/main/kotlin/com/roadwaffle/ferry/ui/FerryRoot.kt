@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -35,6 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.CoreState
+import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.FerryRuntime
 import com.roadwaffle.ferry.ui.browse.BrowseHome
@@ -142,6 +144,26 @@ private fun Main(ferry: Ferry) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+    val destination by Destination.pending.collectAsStateWithLifecycle()
+    LaunchedEffect(destination) {
+        val to = destination ?: return@LaunchedEffect
+        Destination.pending.value = null
+        open(Tab.SYNCS)
+        when (to) {
+            Destination.Syncs -> {
+                Unit
+            }
+
+            is Destination.Sync -> {
+                nav.navigate(SyncRoute(to.id)) { launchSingleTop = true }
+            }
+
+            is Destination.Review -> {
+                nav.navigate(SyncRoute(to.id)) { launchSingleTop = true }
+                nav.navigate(ReviewRoute(to.id))
+            }
         }
     }
     val icon: @Composable (Tab) -> Unit = { tab ->

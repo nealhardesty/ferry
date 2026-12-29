@@ -1,11 +1,13 @@
 package com.roadwaffle.ferry
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import com.roadwaffle.ferry.runtime.CoreState
+import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.ui.FerryRoot
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -17,7 +19,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Not again when the screen is turned: only the notification itself says where to go.
+        if (savedInstanceState == null) Destination.of(intent)?.let { Destination.pending.value = it }
         setContent { FerryRoot(runtime) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Destination.of(intent)?.let { Destination.pending.value = it }
     }
 
     override fun onStart() {

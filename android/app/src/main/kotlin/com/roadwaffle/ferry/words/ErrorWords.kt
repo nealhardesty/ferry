@@ -31,6 +31,16 @@ fun Throwable.problem(): Problem {
 fun Throwable.isCancelled(): Boolean =
     this is kotlinx.coroutines.CancellationException || this is FerryException.Cancelled
 
+/** The words for a run that ended with only a code. */
+fun failure(code: String): Problem {
+    val kind =
+        ErrorKind.entries.firstOrNull {
+            code.startsWith(it.name.lowercase()) ||
+                code.startsWith("store.${it.name.lowercase()}")
+        }
+    return problemFor(ErrorDetail(code, false, null, null), kind ?: ErrorKind.INTERNAL)
+}
+
 fun problemFor(
     detail: ErrorDetail,
     kind: ErrorKind,

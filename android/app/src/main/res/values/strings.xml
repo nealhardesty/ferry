@@ -186,7 +186,6 @@
     <string name="new_on_phone_body">In the folder Ferry, where other apps can open it.</string>
     <string name="new_hidden">Hidden from Other Apps</string>
     <string name="new_hidden_body">Only Ferry can see these files. They go when Ferry is uninstalled.</string>
-    <string name="new_when">Runs when Ferry opens, and whenever you start it.</string>
     <string name="new_first_run">It starts at once. A first run never deletes anything: files that are the same are matched and the rest are copied. Ferry asks first only if files are different in the two folders, or a run would remove a great deal.</string>
     <string name="new_start">Start Syncing</string>
     <string name="new_name_and">%1$s and %2$s</string>
@@ -359,4 +358,74 @@
         <item quantity="one">%1$d problem</item>
         <item quantity="other">%1$d problems</item>
     </plurals>
+    <!-- When a sync runs -->
+    <string name="when_title">When</string>
+    <string name="when_schedule">On a schedule</string>
+    <string name="when_never">Off</string>
+    <string name="when_daily">Every day at a time…</string>
+    <string name="when_change">When a file changes on this phone</string>
+    <string name="when_change_body">Soon after, also while Ferry is closed.</string>
+    <string name="when_open">When Ferry opens</string>
+    <string name="when_server_note">With a schedule, Ferry also looks for what changed on the other side while it is closed.</string>
+    <string name="when_next">Next run: %1$s</string>
+    <string name="every_day">Every day at %1$s</string>
+    <string name="schedule_other">On a schedule set outside the app (%1$s)</string>
+    <plurals name="every_hours">
+        <item quantity="one">Every hour</item>
+        <item quantity="other">Every %1$d hours</item>
+    </plurals>
+    <plurals name="every_minutes">
+        <item quantity="one">Every minute</item>
+        <item quantity="other">Every %1$d minutes</item>
+    </plurals>
+    <string name="go_on">Continue</string>
+    <string name="unattended_title">Sync while Ferry is closed</string>
+    <string name="unattended_body">Android asks two things. Notifications tell you when a sync needs you. Running in the background lets a sync start on time while the phone sleeps; without it, Android can delay one by hours.</string>
+
+    <!-- Notifications -->
+    <string name="channel_attention">Needs you</string>
+    <string name="channel_running">Syncing now</string>
+    <string name="channel_finished">Finished</string>
+    <string name="notice_syncing">Syncing</string>
+    <string name="notice_a_sync">A sync</string>
+    <string name="notice_overdue">“%1$s” is overdue</string>
+    <string name="notice_overdue_waiting">%1$s. Sync Now tries anyway.</string>
+    <string name="notice_overdue_body">Android has not given Ferry time to run it. Use Sync Now, or open Ferry.</string>
+    <string name="notice_approval">“%1$s” needs approval</string>
+    <string name="notice_nothing_changed">Nothing has been changed.</string>
+    <string name="notice_guard_deletes">It would remove many files.</string>
+    <string name="notice_guard_empty">A folder that held files is empty.</string>
+    <string name="notice_guard_identity">A folder may not be the one it was.</string>
+    <string name="notice_guard_space">There is not enough room for this run.</string>
+    <string name="notice_guard_conflicts">Some files are different in the two folders.</string>
+    <string name="notice_guard_unrelated">The two folders have no file in common.</string>
+    <string name="notice_guard_other">Look at what it would do before it goes on.</string>
+    <string name="notice_conflict_body">The same file changed in both folders. Both versions are kept.</string>
+    <string name="notice_failed">“%1$s” could not run</string>
+    <string name="notice_failed_body">Open Ferry to see what went wrong. Nothing was lost.</string>
+    <string name="notice_sign_in">“%1$s” needs you to sign in again</string>
+    <string name="notice_sign_in_body">The sign-in was refused, so the sync is not running.</string>
+    <string name="notice_vault">“%1$s” is waiting for a vault</string>
+    <string name="notice_finished">“%1$s” finished</string>
+    <string name="notice_problems">“%1$s” finished with problems</string>
+    <plurals name="notice_conflict">
+        <item quantity="one">“%1$s” has %2$d conflict</item>
+        <item quantity="other">“%1$s” has %2$d conflicts</item>
+    </plurals>
+    <plurals name="notice_finished_body">
+        <item quantity="one">%1$d file synced.</item>
+        <item quantity="other">%1$d files synced.</item>
+    </plurals>
+    <plurals name="notice_problems_body">
+        <item quantity="one">%1$d file could not be synced. The rest is done.</item>
+        <item quantity="other">%1$d files could not be synced. The rest is done.</item>
+    </plurals>
+    <string name="settings_background">While Ferry Is Closed</string>
+    <string name="settings_notices">Notifications</string>
+    <string name="settings_notices_on">Ferry tells you when a sync needs you</string>
+    <string name="settings_notices_off">Off. Tap to allow.</string>
+    <string name="settings_asleep">Run while the phone sleeps</string>
+    <string name="settings_asleep_on">Allowed</string>
+    <string name="settings_asleep_off">Android may delay syncs for hours. Tap to allow.</string>
+    <string name="settings_finished">Tell me when a background sync finishes</string>
 </resources>

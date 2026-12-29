@@ -37,6 +37,7 @@ data class NewSyncState(
     val first: SyncFolder? = null,
     val other: SyncFolder? = null,
     val mode: SyncMode = SyncMode.TWO_WAY,
+    val triggers: List<SyncTrigger> = NewSyncModel.usualTriggers,
     val starting: Boolean = false,
     val problem: Problem? = null,
 )
@@ -67,6 +68,8 @@ class NewSyncModel(
 
     fun setMode(mode: SyncMode) = mutableState.update { it.copy(mode = mode) }
 
+    fun setTriggers(triggers: List<SyncTrigger>) = mutableState.update { it.copy(triggers = triggers) }
+
     fun start(onStarted: (Long) -> Unit) {
         val now = state.value
         val first = now.first ?: return
@@ -78,7 +81,7 @@ class NewSyncModel(
                 val name = suggestedName(first, other, places.state.value, joined)
                 val firstId = place(first, name)
                 val otherId = place(other, name)
-                val made = core.addSync(draft(name, firstId, otherId, now.mode))
+                val made = core.addSync(draft(name, firstId, otherId, now.mode, now.triggers))
                 onStarted(made.sync.sync.id)
             } catch (stopped: CancellationException) {
                 throw stopped
@@ -111,15 +114,19 @@ class NewSyncModel(
     companion object {
         private const val CHANGE_DELAY_SECS = 5u
 
+        val onChange = SyncTrigger.OnChange(CHANGE_DELAY_SECS)
+        val usualTriggers = listOf(SyncTrigger.Manual, SyncTrigger.OnOpen, onChange)
+
         /** The defaults a person never has to see (SPEC §5): the core's, with when it runs. */
         fun draft(
             name: String,
             first: Long,
             other: Long,
             mode: SyncMode,
+            triggers: List<SyncTrigger> = usualTriggers,
         ): SyncDraft =
             newSyncDraft(name, first, listOf(other), mode).copy(
-                triggers = listOf(SyncTrigger.Manual, SyncTrigger.OnOpen, SyncTrigger.OnChange(CHANGE_DELAY_SECS)),
+                triggers = triggers,
                 reviewFirstRun = false,
             )
 

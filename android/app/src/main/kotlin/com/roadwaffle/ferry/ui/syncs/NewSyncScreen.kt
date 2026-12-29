@@ -121,7 +121,8 @@ fun NewSyncScreen(
                     )
                 }
                 item {
-                    Note(stringResource(R.string.new_when))
+                    SectionTitle(R.string.when_title)
+                    WhenRows(state.triggers, onChange = model::setTriggers)
                     Note(stringResource(R.string.new_first_run))
                 }
             }

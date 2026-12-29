@@ -2,6 +2,7 @@ package com.roadwaffle.ferry
 
 import android.app.Application
 import com.roadwaffle.ferry.runtime.FerryRuntime
+import com.roadwaffle.ferry.runtime.Visibility
 
 /** Holds what the app has one of for as long as the process lives. */
 class FerryApplication : Application() {
@@ -10,6 +11,7 @@ class FerryApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        registerActivityLifecycleCallbacks(Visibility)
         runtime = FerryRuntime(this)
         runtime.start()
     }

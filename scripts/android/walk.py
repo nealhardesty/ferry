@@ -4,7 +4,10 @@
     walk.py SERIAL APK PACKAGE FAILED.png
 
 Allow files, add a server, sync a folder both ways, delete a file, close
-Ferry, open it again. The app is driven from outside, through the screen, so
+Ferry, open it again. Then with Ferry closed and its process gone: a file
+changed on the phone, a run that must stop and ask, and a restart of the phone.
+LONG=1 adds a scheduled run with the phone asleep, which takes a quarter of an
+hour, because that is the shortest schedule there is. The app is driven from outside, through the screen, so
 any APK can be walked: the very file that is going to be released too, which
 is shrunk and has no test code in it. What reached the server is read on the
 server, the Samba container of `make stores-up` (its made-up account is in
@@ -16,6 +19,7 @@ Standard library only.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -23,7 +27,7 @@ import time
 import xml.etree.ElementTree as ET
 
 SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
-WAIT = 90  # seconds: a busy computer is slow, not broken
+WAIT = 240  # seconds: a busy computer is slow, not broken
 NAME = f"walk{int(time.time())}"
 PHONE = f"/sdcard/Ferry/{NAME}"
 SHARE = f"/shares/ferry/{NAME}"
@@ -203,10 +207,107 @@ def restart() -> None:
     see("Up to date", part=True)
 
 
+def running() -> str:
+    return shell(f"pidof {PACKAGE}").strip()
+
+
+def leave() -> None:
+    """Goes home and ends Ferry's process as Android does when it needs the memory. Not a forced stop."""
+    shell("input keyevent HOME")
+
+    def gone():
+        shell(f"am kill {PACKAGE}")
+        return not running()
+
+    wait("Ferry's process to end", gone)
+
+
+def on_server(name: str) -> bool:
+    return name in server(f"ls {SHARE}").split()
+
+
+def schedule() -> None:
+    """The first schedule explains and asks, once, for the two things Android has to allow."""
+    tap("Up to date")
+    see("Sync Now")
+    reach("On a schedule")
+    tap("Every 15 minutes")
+    see("Sync while Ferry is closed")
+    tap("Continue")
+    if int(shell("getprop ro.build.version.sdk")) >= 33:
+        see("send you notifications", part=True)
+        tap("Allow")
+    see("background", part=True)
+    tap("Allow")
+    see("Every 15 minutes")
+    if PACKAGE not in shell("cmd deviceidle whitelist"):
+        raise Stopped("Ferry is not exempt from battery optimisation after Allow")
+
+
+def change_while_closed() -> None:
+    leave()
+    shell(f"echo while-closed >{PHONE}/closed.txt")
+    wait("the phone's change on the server, with Ferry closed", lambda: on_server("closed.txt"))
+    if server(f"cat {SHARE}/closed.txt").strip() != "while-closed":
+        raise Stopped("the file on the server is not the phone's")
+
+
+def ask_while_closed() -> None:
+    """Most of the files vanish from the phone: the run must stop, change nothing, and say so."""
+    shell(f"for i in $(seq 40); do echo $i >{PHONE}/many$i.txt; done")
+    wait("forty files on the server", lambda: on_server("many40.txt") and on_server("many1.txt"))
+    time.sleep(20)  # until the run that sent them has ended
+    leave()
+    shell(f"rm {PHONE}/many*.txt")
+    wait("the notification", lambda: "needs approval" in shell("dumpsys notification --noredact"))
+    if server(f"ls {SHARE} | grep -c many").strip() != "40":
+        raise Stopped("a run nobody approved removed files")
+    shell("cmd statusbar expand-notifications")
+    tap("Review Changes")
+    see("What it would do")
+    see("Approve and Sync")
+    tap("Approve and Sync")
+    wait("the approved run", lambda: server(f"ls {SHARE} | grep -c many").strip() == "0")
+
+
+def phone_restarts() -> None:
+    adb("reboot")
+    time.sleep(20)
+    adb("wait-for-device")
+    wait("the phone to start", lambda: shell("getprop sys.boot_completed").strip() == "1")
+    wait("the phone's storage", lambda: "closed.txt" in shell(f"ls {PHONE}"))
+    shell(f"echo after-restart >{PHONE}/restarted.txt")
+    wait("a change after a restart, with Ferry never opened", lambda: on_server("restarted.txt"))
+
+
+def asleep() -> None:
+    leave()
+    server(f"echo asleep >{SHARE}/asleep.txt; chown ferry {SHARE}/asleep.txt")
+    shell("dumpsys battery unplug; input keyevent SLEEP")
+    if "deep idle mode" not in shell("cmd deviceidle force-idle deep"):
+        raise Stopped("the emulator does not go to sleep")
+    end = time.time() + 25 * 60
+    began = time.time()
+    try:
+        while time.time() < end:
+            if shell(f"cat {PHONE}/asleep.txt 2>/dev/null").strip() == "asleep":
+                state = shell("cmd deviceidle get deep").strip()
+                print(f"        after {int(time.time() - began)} s, the phone {state}")
+                return
+            time.sleep(10)
+        raise Stopped("the schedule did not run while the phone slept")
+    finally:
+        shell("cmd deviceidle unforce; dumpsys battery reset; input keyevent WAKEUP; wm dismiss-keyguard")
+
+
 def main() -> int:
     server("true")
     stopped = None
-    for step in (fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart):
+    steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
+    steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
+    if os.environ.get("LONG"):
+        steps.append(asleep)
+    for step in steps:
         print(f"    {step.__name__.replace('_', ' ')}", flush=True)
         try:
             step()

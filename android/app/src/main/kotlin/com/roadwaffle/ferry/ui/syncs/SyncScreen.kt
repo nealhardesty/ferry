@@ -45,16 +45,15 @@ import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.line
+import com.roadwaffle.ferry.words.moment
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.problem
-import com.roadwaffle.ferry.words.problemFor
 import com.roadwaffle.ferry.words.title
 import com.roadwaffle.ferry.words.waitingAdvice
 import kotlinx.coroutines.launch
-import uniffi.ferry_ffi.ErrorDetail
-import uniffi.ferry_ffi.ErrorKind
 import uniffi.ferry_ffi.RunRecord
 
 /** One sync: how it is, its folders, what it did, and the switch that stops it. */
@@ -200,6 +199,16 @@ fun SyncScreen(
                 val mode = sync.sync.settings.mode
                 Row(title = stringResource(mode.title()), icon = mode.icon(), detail = stringResource(mode.oneLine()))
             }
+            item {
+                SectionTitle(R.string.when_title)
+                val settings = sync.sync.settings
+                WhenRows(settings.triggers) { triggers ->
+                    attempt { ferry.core.updateSync(id, settings.copy(triggers = triggers)) }
+                }
+                state.standings[id]?.nextRunMs?.let { next ->
+                    if (settings.enabled) Note(stringResource(R.string.when_next, moment(context, next)))
+                }
+            }
             if (sync.openConflicts > 0u || sync.issues > 0u) {
                 item {
                     SectionTitle(R.string.sync_problems)
@@ -264,16 +273,6 @@ private fun FolderRow(
         icon = top?.icon(places) ?: R.drawable.ic_warning,
         onClick = top?.let { { onFolder(it.id, location?.folder.orEmpty()) } },
     )
-}
-
-/** The words for a run that ended with only a code. */
-private fun failure(code: String): Problem {
-    val kind =
-        ErrorKind.entries.firstOrNull {
-            code.startsWith(it.name.lowercase()) ||
-                code.startsWith("store.${it.name.lowercase()}")
-        }
-    return problemFor(ErrorDetail(code, false, null, null), kind ?: ErrorKind.INTERNAL)
 }
 
 private const val HISTORY = 20u
