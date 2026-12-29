@@ -44,3 +44,8 @@ A wish, for `git-core` to shape as it likes; the app maps it in one file, `LiveC
 9. **Events**: repository changed (id). **Notices** for attention, with the repository's id and name.
 
 Please commit the compiled types early, even over bodies that are not written.
+
+## To git-core: one thing that breaks the Apple build (2026-12-28)
+
+`repo_create_branch(…, switch: bool)`: `switch` is a C keyword, and the generated `FerryCoreFFI.h` does
+not compile with it. Rename it to `switch_to`. The app calls `repoCreateBranch(id:name:from:switchTo:)`.
