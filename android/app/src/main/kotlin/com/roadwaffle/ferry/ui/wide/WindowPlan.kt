@@ -28,10 +28,16 @@ data class WindowPlan(
     val sidebar: SidebarPlace,
     /** The sidebar's width where there is one, in dp. */
     val sidebarWidth: Int,
+    /** Two panes side by side, over all of the width or what the sidebar leaves of it. */
     val twoPanes: Boolean,
     /** Whether a short task (Settings, New Sync) is a card over the rest and not a whole screen. */
     val card: Boolean,
+    /** Whether the sidebar and two panes side by side all fit. */
+    val roomForAll: Boolean = false,
 ) {
+    /** Two panes have the width to themselves, and the sidebar only lies over them. */
+    val cramped: Boolean get() = twoPanes && !roomForAll
+    val sidebarShown: Boolean get() = sidebar == SidebarPlace.BESIDE || sidebar == SidebarPlace.OVER
     val wide: Boolean get() = sidebar != SidebarPlace.NONE
 
     companion object {
@@ -56,17 +62,19 @@ data class WindowPlan(
             open: Boolean,
             wantsTwo: Boolean,
             fold: Fold? = null,
+            /** Asked for just now, where it can only lie over two panes. */
+            called: Boolean = false,
         ): WindowPlan {
             if (width < WIDE) return WindowPlan(SidebarPlace.NONE, 0, twoPanes = false, card = false)
             val two = wantsTwo && width >= TWO
             val side = sidebarWidth(width, fold)
             val place =
                 when {
+                    two && width - side < TWO -> if (called) SidebarPlace.OVER else SidebarPlace.CLOSED
                     !open -> SidebarPlace.CLOSED
-                    two && width - side < TWO -> SidebarPlace.OVER
                     else -> SidebarPlace.BESIDE
                 }
-            return WindowPlan(place, side, two, card = height >= CARD_HEIGHT)
+            return WindowPlan(place, side, two, height >= CARD_HEIGHT, roomForAll = width - side >= TWO)
         }
 
         /** A third of the window or so. Half open like a book, the sidebar ends at the fold when it can. */

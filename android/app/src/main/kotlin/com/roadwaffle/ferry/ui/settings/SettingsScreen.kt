@@ -39,7 +39,7 @@ import com.roadwaffle.ferry.ui.common.openNotificationSettings
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.wide.BarButtons
-import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.problem
@@ -55,7 +55,7 @@ fun SettingsScreen(
     onGit: () -> Unit,
     onAcknowledgements: () -> Unit,
 ) {
-    val shell = LocalShell.current
+    val nav = LocalNavigator.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -88,7 +88,7 @@ fun SettingsScreen(
                     title = connection.name,
                     icon = R.drawable.ic_dns,
                     detail = connection.stateWords() ?: connection.kind.words(),
-                    onClick = { shell.task.navigate(ConnectionRoute(connection.id)) },
+                    onClick = { nav.navigate(ConnectionRoute(connection.id)) },
                     trailing = {
                         SymbolButton(R.drawable.ic_delete, R.string.remove) { removing = connection }
                     },

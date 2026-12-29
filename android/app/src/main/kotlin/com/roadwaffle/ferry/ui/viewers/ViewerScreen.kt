@@ -25,6 +25,8 @@ import com.roadwaffle.ferry.ui.browse.show
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.PanesButton
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.lastName
 import uniffi.ferry_ffi.ItemPlace
@@ -49,6 +51,9 @@ fun ViewerScreen(
             title = { Text(lastName(path), maxLines = 1) },
             navigationIcon = { BackButton(onBack) },
             actions = {
+                val shell = LocalShell.current
+                // The list stays at hand beside what is looked at.
+                if (!shell.two) PanesButton(shell)
                 SymbolButton(R.drawable.ic_share, R.string.share) { share(here) }
                 SymbolButton(R.drawable.ic_open_in_new, R.string.viewer_other_app) { open(here) }
             },

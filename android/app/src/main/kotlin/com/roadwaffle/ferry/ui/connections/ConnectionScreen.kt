@@ -42,7 +42,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
-import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.ago
@@ -265,12 +265,12 @@ fun SignInAgain(
     /** Also for a Drive, where nothing else offers it. */
     drive: Boolean = false,
 ) {
-    val shell = LocalShell.current
+    val nav = LocalNavigator.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val connection = places.connections[places.location(locationId)?.connectionId] ?: return
     if (connection.state != ConnectionState.NEEDS_SIGN_IN) return
     if (connection.kind == ConnectionKind.GOOGLE_DRIVE && !drive) return
-    Button({ shell.task.navigate(ConnectionRoute(connection.id)) }, Modifier.padding(horizontal = 16.dp)) {
+    Button({ nav.navigate(ConnectionRoute(connection.id)) }, Modifier.padding(horizontal = 16.dp)) {
         Text(stringResource(R.string.connection_sign_in))
     }
 }

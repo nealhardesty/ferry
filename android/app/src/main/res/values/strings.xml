@@ -55,9 +55,31 @@
     <string name="sidebar_choose">Choose a location</string>
     <string name="sidebar_choose_advice">Choose a location or a favorite from the sidebar.</string>
     <string name="close">Close</string>
-    <string name="pane_close">Close This Folder</string>
+    <string name="pane_close">Close Pane</string>
+    <string name="pane_two">Show Two Panes</string>
+    <string name="pane_one">Show One Pane</string>
+    <string name="pane_first">First pane</string>
+    <string name="pane_second">Second pane</string>
+    <string name="pane_divider">Divider between the panes</string>
+    <string name="pane_swap">Swap Panes</string>
+    <string name="pane_enlarge">Enlarge This Pane</string>
+    <string name="pane_both">Show the Other Pane</string>
+    <string name="pane_auto">Arrange Automatically</string>
+    <string name="pane_side">Side by Side</string>
+    <string name="pane_stacked">One Above the Other</string>
+    <string name="pane_open_other">Open in Other Pane</string>
+    <string name="pane_copy_to">Copy to “%1$s”</string>
+    <string name="pane_move_to">Move to “%1$s”</string>
+    <string name="viewer_sound_on">Turn Sound On</string>
+    <string name="viewer_sound_off">Turn Sound Off</string>
+    <string name="chosen">Chosen</string>
     <string name="percent">%1$d%%</string>
     <string name="key_sidebar">Show or Hide the Sidebar</string>
+    <string name="key_two_panes">Show One or Two Panes</string>
+    <string name="key_other_pane">Use the Other Pane</string>
+    <string name="key_enlarge">Enlarge This Pane, or Show Both</string>
+    <string name="key_copy_over">Copy to the Other Pane</string>
+    <string name="key_move_over">Move to the Other Pane</string>
     <string name="key_hidden">Show or Hide Hidden Files</string>
     <plurals name="need_attention">
         <item quantity="one">%1$d needs attention</item>
@@ -92,6 +114,7 @@
 
     <!-- Folder -->
     <string name="folder_empty">This folder is empty</string>
+    <string name="folder_empty_kind">On this kind of storage a folder exists once something is in it.</string>
     <string name="folder_shares_only">Open a share to see its files.</string>
     <string name="folder_new">New Folder</string>
     <string name="folder_new_title">New folder</string>

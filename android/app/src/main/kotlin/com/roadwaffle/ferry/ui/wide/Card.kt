@@ -41,11 +41,9 @@ private const val SCRIM = 0.4f
 fun Card(
     shown: Boolean,
     onDismiss: () -> Unit,
-    /** All of the window, whatever its size: a picture. */
-    whole: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val card = LocalShell.current.plan.card && !whole
+    val card = LocalShell.current.plan.card
     val there by animateFloatAsState(if (shown) 1f else 0f, label = "card")
     val colors = MaterialTheme.colorScheme
     Box(

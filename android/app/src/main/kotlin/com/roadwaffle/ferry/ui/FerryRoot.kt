@@ -3,11 +3,22 @@ package com.roadwaffle.ferry.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.Keep
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
@@ -17,9 +28,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -75,6 +93,7 @@ import com.roadwaffle.ferry.ui.wide.Layout
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.Navigator
 import com.roadwaffle.ferry.ui.wide.NothingChosen
+import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.ui.wide.Shell
 import com.roadwaffle.ferry.ui.wide.StatusStrip
 import com.roadwaffle.ferry.ui.wide.StripStyle
@@ -218,6 +237,7 @@ private fun Main(
     ferry: Ferry,
     shell: Shell,
 ) {
+    // The one bar works on the pane in use.
     val nav = shell.place.controller
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
@@ -227,6 +247,7 @@ private fun Main(
                 true
         }
     val open: (Tab) -> Unit = { tab ->
+        val nav = shell.place.controller
         nav.navigate(tab.route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -240,6 +261,7 @@ private fun Main(
         shell.closeTasks()
         if (to is Destination.Repository) return@LaunchedEffect shell.place.openRepository(to)
         open(Tab.SYNCS)
+        val nav = shell.place.controller
         when (to) {
             Destination.Syncs, is Destination.Repository -> {}
 
@@ -275,14 +297,23 @@ private fun Main(
         }) { Symbol(tab.icon) }
     }
     // Only where a tab begins: a task on its own screen has the whole height.
+    // With two panes it stays, so that nothing moves when the other is used.
+    val shown = current ?: if (shell.two) shell.tabOf(entry) else null
     val tabs: (@Composable () -> Unit)? =
-        if (current == null) {
+        if (shown == null) {
             null
         } else {
             {
                 Column {
                     TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
                     StatusStrip(ferry, StripStyle.FOOT)
+                    if (shell.two) {
+                        SmallBar(shown, icon) { tab ->
+                            // The one it is in: back to where it begins.
+                            if (tab == shown) shell.place.toTop() else open(tab)
+                        }
+                        return@Column
+                    }
                     NavigationBar {
                         Tab.entries.forEach { tab ->
                             NavigationBarItem(
@@ -297,6 +328,49 @@ private fun Main(
             }
         }
     Layout(ferry, shell, tabs) { navigator -> screens(ferry, navigator) }
+}
+
+/** Which tab a screen that is deeper belongs to. */
+private fun Shell.tabOf(entry: NavBackStackEntry?): Tab =
+    when (fact(entry)?.place) {
+        Place.Syncs, is Place.Sync -> Tab.SYNCS
+        Place.Recents -> Tab.RECENTS
+        else -> Tab.BROWSE
+    }
+
+/** The bar at the foot with two panes above it: symbols alone, since both want the height. */
+@Composable
+private fun SmallBar(
+    shown: Tab,
+    icon: @Composable (Tab) -> Unit,
+    onOpen: (Tab) -> Unit,
+) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Row(
+        Modifier
+            .navigationBarsPadding()
+            .fillMaxWidth()
+            .height(48.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Tab.entries.forEach { tab ->
+            val words = stringResource(tab.title)
+            val chosen = tab == shown
+            Box(
+                Modifier
+                    .size(64.dp, 48.dp)
+                    .selectable(chosen, role = Role.Tab) { onOpen(tab) }
+                    .semantics { contentDescription = words },
+                Alignment.Center,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                ) { Box(Modifier.size(56.dp, 32.dp), Alignment.Center) { icon(tab) } }
+            }
+        }
+    }
 }
 
 /** Every screen, in whichever stack it is opened: [nav] says where what it opens goes. */

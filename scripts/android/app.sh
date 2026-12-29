@@ -7,6 +7,7 @@
 #   app.sh test             unit tests on this machine, against the real core
 #   app.sh connected-test   tests on a device or emulator
 #   app.sh walk [APK]       the first minutes with Ferry, on a fresh install in an emulator
+#   app.sh panes-walk [APK] two panes, on a phone's screen and a tablet's; needs no server
 #   app.sh drive-walk [APK] Google Drive in an emulator, against a stand-in for Google
 #   app.sh lint             formatting, then Android lint
 #   app.sh fmt              formats the Kotlin sources
@@ -210,7 +211,7 @@ connected-test)
         gradle :app:connectedDebugAndroidTest
     fi
     ;;
-walk)
+walk | panes-walk)
     android_sdk
     choose_device
     # It removes Ferry's debug copy first, with everything it knows: never from a phone.
@@ -229,6 +230,11 @@ walk)
     package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
     say "Walking $(basename "$apk") ($package)"
     mkdir -p "$ANDROID/build"
+    if [ "$mode" = panes-walk ]; then
+        PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_panes.py" "$serial" "$apk" "$package" \
+            "$ANDROID/build/walk-failed.png" "$ANDROID/build/panes"
+        exit
+    fi
     PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
     ;;
 drive-walk)

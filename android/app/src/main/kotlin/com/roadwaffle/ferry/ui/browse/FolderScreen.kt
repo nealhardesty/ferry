@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -27,11 +30,13 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,6 +53,7 @@ import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Selection
 import com.roadwaffle.ferry.runtime.carrying
+import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
@@ -71,10 +77,24 @@ import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.vaults.VaultHere
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
+import com.roadwaffle.ferry.ui.viewers.Viewer
 import com.roadwaffle.ferry.ui.wide.AwayFromFold
 import com.roadwaffle.ferry.ui.wide.Card
+import com.roadwaffle.ferry.ui.wide.Carrying
+import com.roadwaffle.ferry.ui.wide.DropPlan
+import com.roadwaffle.ferry.ui.wide.DropSpot
 import com.roadwaffle.ferry.ui.wide.Key
+import com.roadwaffle.ferry.ui.wide.LocalArea
+import com.roadwaffle.ferry.ui.wide.LocalDrops
+import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.OnKey
+import com.roadwaffle.ferry.ui.wide.Place
+import com.roadwaffle.ferry.ui.wide.carried
+import com.roadwaffle.ferry.ui.wide.carry
+import com.roadwaffle.ferry.ui.wide.nameOf
+import com.roadwaffle.ferry.ui.wide.otherFolder
+import com.roadwaffle.ferry.ui.wide.takesDrops
+import com.roadwaffle.ferry.ui.wide.takesFiles
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
@@ -115,6 +135,7 @@ fun FolderScreen(
     val opener = rememberFileOpener(ferry, onView)
     val open = { item: BrowseItem -> if (item.isDamaged) damaged = true else opener(item) }
     val share = rememberSharer(ferry)
+    val resources = LocalResources.current
 
     /** The paths that are ticked; `null` while nothing is being selected. */
     var selected by rememberSaveable(stateSaver = listSaver({ it.orEmpty().toList() }, { it.toSet() })) {
@@ -123,6 +144,53 @@ fun FolderScreen(
     var acts by remember { mutableStateOf<Act?>(null) }
     var menu by remember { mutableStateOf(false) }
     var makes by remember { mutableStateOf(false) }
+
+    val shell = LocalShell.current
+    val area = LocalArea.current ?: shell.active
+    val drops = LocalDrops.current
+    val here = Place.Folder(locationId, path)
+    // Where the other pane is, when files can go there from here.
+    val across = otherFolder()?.takeIf { it != here && places.takesFiles(it) }
+    val acrossName = across?.let(places::nameOf)
+
+    fun carry(
+        kind: ActKind,
+        paths: List<String>,
+    ) {
+        val to = across ?: return
+        if (paths.isEmpty()) return
+        // A folder is not put into itself.
+        val plan = DropPlan.of(Selection(locationId, paths), to) ?: return
+        model.trying {
+            ferry.transfers.carry(plan.copy(moves = kind == ActKind.MOVE), to)
+            selected = null
+        }
+    }
+
+    /** What is ticked and can be copied; with [moving], only when all of it can be moved. */
+    fun ticked(moving: Boolean): List<String> {
+        val items = places.withContent(state.items.filter { it.path in selected.orEmpty() })
+        val fits = items.all { it.isCarried && !(moving && it.readOnly) }
+        return if (fits) items.map { it.path } else emptyList()
+    }
+    val list = rememberLazyListState()
+    val rows by rememberUpdatedState(state.items)
+    val base by rememberUpdatedState(here.takeIf(places::takesFiles))
+    val goOn by rememberUpdatedState(onOpen)
+    val spot =
+        remember(list, area) {
+            DropSpot(
+                area,
+                list,
+                base = { base },
+                row = { key ->
+                    rows
+                        .firstOrNull { it.path == key && it.kind == ItemKind.FOLDER && it.source == null }
+                        ?.let { Place.Folder(it.locationId, it.path) }
+                },
+                open = { goOn(it.locationId, it.path) },
+            )
+        }
 
     Scaffold(
         topBar = {
@@ -136,6 +204,8 @@ fun FolderScreen(
                     onClose = { selected = null },
                     onAll = { selected = state.items.map { it.path }.toSet() },
                     onShare = share,
+                    across = acrossName,
+                    onAcross = { kind -> carry(kind, ticked(moving = kind == ActKind.MOVE)) },
                 ) { kind ->
                     val paths = if (kind == ActKind.DELETE) picked.toList() else content.map { it.path }
                     acts = Act(kind, Selection(locationId, paths))
@@ -181,13 +251,28 @@ fun FolderScreen(
                             menu = false
                             model.refresh()
                         }
+                        MenuItem(
+                            if (shell.two) R.string.pane_one else R.string.pane_two,
+                            if (shell.two) R.drawable.ic_splitscreen_one else R.drawable.ic_splitscreen_side,
+                        ) {
+                            menu = false
+                            if (shell.two) shell.other(area)?.let(shell::close) else shell.openOther(area)
+                        }
                     }
                 },
             )
         },
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
-            LazyColumn(Modifier.fillMaxSize().testTag("folder")) {
+            val lands = drops.over?.takeIf { it.first == area && !drops.overRow } != null
+            LazyColumn(
+                Modifier
+                    .fillMaxSize()
+                    .takesDrops(spot)
+                    .then(if (lands) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
+                    .testTag("folder"),
+                list,
+            ) {
                 item(key = "git") { RepositoryBar(ferry, git.value, locationId, path, onRepository) }
                 val locked = state.problem?.code?.startsWith("vault.locked") == true
                 state.problem?.let { problem ->
@@ -248,17 +333,84 @@ fun FolderScreen(
                             },
                         sourceName = item.source?.let { places.name(it.locationId) }.orEmpty(),
                         onAct = { acts = Act(it, Selection(locationId, listOf(item.path))) },
+                        across =
+                            acrossName?.takeIf {
+                                DropPlan.of(Selection(locationId, listOf(item.path)), across) !=
+                                    null
+                            },
+                        onAcross = { carry(it, listOf(item.path)) },
+                        onOther =
+                            if (item.kind == ItemKind.FOLDER) {
+                                { item.opensFrom.let { shell.openOther(area, Place.Folder(it.locationId, it.path)) } }
+                            } else if (!item.isDamaged && Viewer.of(item.path) != null) {
+                                {
+                                    val from = item.opensFrom
+                                    // With one pane the file is shown beside the list it is in. The other pane,
+                                    // when there is one, stays in its folder and shows the file over it.
+                                    shell.openOther(
+                                        area,
+                                        if (shell.two) null else here,
+                                        ViewerRoute(from.locationId, from.path),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        modifier =
+                            Modifier
+                                .then(
+                                    if (drops.overRow &&
+                                        drops.over == area to Place.Folder(item.locationId, item.path)
+                                    ) {
+                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                        onCarry = {
+                            val picked = selected
+                            val paths =
+                                if (picked != null &&
+                                    item.path in picked
+                                ) {
+                                    ticked(moving = false)
+                                } else {
+                                    listOf(item.path)
+                                }
+                            when {
+                                paths.isEmpty() || !item.isCarried -> {
+                                    null
+                                }
+
+                                paths.size == 1 -> {
+                                    Carrying(Selection(locationId, paths), lastName(paths.single()))
+                                }
+
+                                else -> {
+                                    Carrying(
+                                        Selection(locationId, paths),
+                                        resources.getString(R.string.select_count, paths.size),
+                                    )
+                                }
+                            }
+                        },
                     )
                 }
             }
             if (!state.loaded) {
                 Waiting()
             } else if (state.items.isEmpty() && state.problem == null && !state.refreshing) {
-                EmptyState(R.drawable.ic_folder_open, stringResource(R.string.folder_empty), null)
+                val kind =
+                    stringResource(
+                        R.string.folder_empty_kind,
+                    ).takeUnless { places.keepsEmptyFolders(locationId) }
+                EmptyState(R.drawable.ic_folder_open, stringResource(R.string.folder_empty), kind)
             }
         }
     }
     BackHandler(selected != null) { selected = null }
+    OnKey(Key.COPY_OVER, across != null && selected != null) { carry(ActKind.COPY, ticked(moving = false)) }
+    OnKey(Key.MOVE_OVER, across != null && selected != null) { carry(ActKind.MOVE, ticked(moving = true)) }
     OnKey(Key.SEARCH, work = onSearch)
     OnKey(Key.NEW_FOLDER, !onlyShares) { makes = true }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
@@ -285,7 +437,12 @@ fun FolderScreen(
             stringResource(R.string.folder_new_title),
             stringResource(R.string.folder_new),
             onDismiss = { makes = false },
-            onName = model::newFolder,
+            onName = { name ->
+                model.newFolder(name) { made ->
+                    // It would be in no list until something is in it, so it is opened to be filled.
+                    if (!places.keepsEmptyFolders(locationId)) onOpen(locationId, made)
+                }
+            },
         )
     }
     ProblemDialog(state.failed, model::failureSeen)
@@ -316,6 +473,18 @@ private fun MenuItem(
 }
 
 @Composable
+private fun CarryItem(
+    @StringRes words: Int,
+    to: String,
+    @DrawableRes icon: Int,
+    onClick: () -> Unit,
+) = DropdownMenuItem(
+    text = { Text(stringResource(words, to), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+    onClick = onClick,
+    leadingIcon = { Symbol(icon) },
+)
+
+@Composable
 private fun ItemRow(
     item: BrowseItem,
     /** For a Google document or a Drive shortcut: opens it in the browser. */
@@ -332,6 +501,13 @@ private fun ItemRow(
     onOpenSource: (() -> Unit)?,
     sourceName: String,
     onAct: (ActKind) -> Unit,
+    /** The folder of the other pane, when this can go there. */
+    across: String?,
+    onAcross: (ActKind) -> Unit,
+    /** Shows it in the other pane, which is made when there is none. */
+    onOther: (() -> Unit)?,
+    onCarry: () -> Carrying?,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -339,6 +515,10 @@ private fun ItemRow(
     Row(
         title = item.name,
         icon = item.icon(),
+        modifier =
+            modifier.carried(item.isCarried && onPage == null) {
+                onCarry()?.also { menu = false }
+            },
         detail = listOfNotNull(git?.let { stringResource(it.words()) }, itemDetail(context, item)).joinToString(" · "),
         tint =
             if (item.kind == ItemKind.FOLDER) {
@@ -375,6 +555,12 @@ private fun ItemRow(
                             }
                         }
                         return@DropdownMenu
+                    }
+                    if (onOther != null) {
+                        MenuItem(R.string.pane_open_other, R.drawable.ic_splitscreen_side) {
+                            menu = false
+                            onOther()
+                        }
                     }
                     if (item.kind == ItemKind.FOLDER) {
                         val by = carried.firstOrNull()
@@ -419,6 +605,18 @@ private fun ItemRow(
                             onShare()
                         }
                     }
+                    if (across != null && item.isCarried && onPage == null) {
+                        CarryItem(R.string.pane_copy_to, across, R.drawable.ic_content_copy) {
+                            menu = false
+                            onAcross(ActKind.COPY)
+                        }
+                        if (!item.readOnly) {
+                            CarryItem(R.string.pane_move_to, across, R.drawable.ic_drive_file_move) {
+                                menu = false
+                                onAcross(ActKind.MOVE)
+                            }
+                        }
+                    }
                     if (item.isReadable && !item.isShare && onPage == null) {
                         MenuItem(R.string.copy_to, R.drawable.ic_content_copy) {
                             menu = false
@@ -457,6 +655,9 @@ private fun ItemRow(
 
 /** A file cut short in a vault is not whole, and nothing that would read it is offered: rename and delete only. */
 internal val BrowseItem.isReadable: Boolean get() = !isDamaged
+
+/** Whether it can be taken somewhere: not a whole share, and not what is not on this device. */
+internal val BrowseItem.isCarried: Boolean get() = isReadable && !isShare && source == null && !isFerryInternal
 
 /** What is done to a selection. */
 private enum class ActKind { COPY, MOVE, DELETE }
@@ -519,6 +720,33 @@ private fun ActOn(
     }
 }
 
+/** Copy or Move. With a folder in the other pane it asks which: there, or somewhere else. */
+@Composable
+private fun CarryButton(
+    @DrawableRes icon: Int,
+    @StringRes elsewhere: Int,
+    @StringRes there: Int,
+    across: String?,
+    onChoose: (across: Boolean) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        SymbolButton(icon, elsewhere) { if (across == null) onChoose(false) else menu = true }
+        if (across != null) {
+            DropdownMenu(menu, { menu = false }) {
+                CarryItem(there, across, icon) {
+                    menu = false
+                    onChoose(true)
+                }
+                MenuItem(elsewhere, R.drawable.ic_folder_open) {
+                    menu = false
+                    onChoose(false)
+                }
+            }
+        }
+    }
+}
+
 /** What takes the title's place while things are being ticked. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -529,6 +757,9 @@ private fun SelectionBar(
     onClose: () -> Unit,
     onAll: () -> Unit,
     onShare: (List<BrowseItem>) -> Unit,
+    /** The folder of the other pane, when there is one to copy to. */
+    across: String?,
+    onAcross: (ActKind) -> Unit,
     onAct: (ActKind) -> Unit,
 ) = TopAppBar(
     title = { Text(stringResource(R.string.select_count, picked.size)) },
@@ -543,9 +774,26 @@ private fun SelectionBar(
             if (readable && content.all { it.kind == ItemKind.FILE }) {
                 SymbolButton(R.drawable.ic_share, R.string.share) { onShare(content) }
             }
-            if (here && readable) SymbolButton(R.drawable.ic_content_copy, R.string.copy_to) { onAct(ActKind.COPY) }
+            val carried = here && readable && content.all { it.isCarried }
+            if (here && readable) {
+                CarryButton(
+                    R.drawable.ic_content_copy,
+                    R.string.copy_to,
+                    R.string.pane_copy_to,
+                    across?.takeIf { carried },
+                ) {
+                    if (it) onAcross(ActKind.COPY) else onAct(ActKind.COPY)
+                }
+            }
             if (writable) {
-                if (readable) SymbolButton(R.drawable.ic_drive_file_move, R.string.move_to) { onAct(ActKind.MOVE) }
+                if (readable) {
+                    CarryButton(
+                        R.drawable.ic_drive_file_move,
+                        R.string.move_to,
+                        R.string.pane_move_to,
+                        across?.takeIf { carried },
+                    ) { if (it) onAcross(ActKind.MOVE) else onAct(ActKind.MOVE) }
+                }
                 SymbolButton(R.drawable.ic_delete, R.string.delete) { onAct(ActKind.DELETE) }
             }
         }

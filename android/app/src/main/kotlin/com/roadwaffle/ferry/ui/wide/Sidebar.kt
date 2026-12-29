@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -124,11 +126,20 @@ fun Sidebar(
                     Modifier.weight(1f).padding(horizontal = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
                 )
+                PanesButton(shell)
                 TransfersButton(ferry) { shell.task.navigate(TransfersRoute) }
                 SymbolButton(R.drawable.ic_settings, R.string.nav_settings, onClick = shell::openSettings)
             }
+            val list = rememberLazyListState()
+            val there by rememberUpdatedState(places)
+            val lately by rememberUpdatedState(recent)
+            val spot =
+                remember(list) {
+                    DropSpot(null, list, base = { null }, row = { key -> folderOfRow(key.toString(), there, lately) })
+                }
             LazyColumn(
-                Modifier.weight(1f).testTag("sidebar-rows"),
+                Modifier.weight(1f).takesDrops(spot).testTag("sidebar-rows"),
+                list,
                 contentPadding = PaddingValues(bottom = 16.dp),
             ) {
                 locations(ferry, places, marked)
@@ -154,6 +165,46 @@ fun Sidebar(
         }
     }
 }
+
+/** The folder a row of the sidebar stands for, which takes what is dropped on it. */
+private fun folderOfRow(
+    key: String,
+    places: PlacesState,
+    recent: List<RecentPlace>,
+): Place.Folder? {
+    val id = key.substringAfter('-').toLongOrNull()
+    val folder =
+        when {
+            key.startsWith("location-") -> {
+                places.listed.firstOrNull { it.id == id }?.let { Place.Folder(it.id, "") }
+            }
+
+            key.startsWith("favorite-") -> {
+                places.favourites
+                    .firstOrNull { it.id == id && it.isFolder }
+                    ?.let { Place.Folder(it.locationId, it.path) }
+            }
+
+            key.startsWith("recent-") -> {
+                recent
+                    .firstOrNull { key == "recent-${it.locationId}/${it.path}" }
+                    ?.let { Place.Folder(it.locationId, it.path) }
+            }
+
+            else -> {
+                null
+            }
+        }
+    return folder?.takeIf(places::takesFiles)
+}
+
+/** Two panes from any place, and back to one. */
+@Composable
+fun PanesButton(shell: Shell) =
+    SymbolButton(
+        if (shell.two) R.drawable.ic_splitscreen_one else R.drawable.ic_splitscreen_side,
+        if (shell.two) R.string.pane_one else R.string.pane_two,
+    ) { if (shell.two) shell.other(shell.active)?.let(shell::close) else shell.openOther(shell.active) }
 
 private suspend fun recentFolders(ferry: Ferry): List<RecentPlace>? =
     runCatching { ferry.core.recents(true, RECENTS) }.getOrNull()
@@ -287,11 +338,20 @@ private fun LazyListScope.favorites(
     }
 }
 
+private fun Shell.openFile(
+    locationId: Long,
+    path: String,
+) {
+    closeTasks()
+    if (plan.sidebar == SidebarPlace.OVER) setSidebar(false)
+    place.navigate(ViewerRoute(locationId, path))
+}
+
 /** A folder beside the sidebar; a file over it all when Ferry can show it, or else the folder it is in. */
 private fun Shell.open(favorite: FavouritePlace) {
     when {
         favorite.isFolder -> show(Place.Folder(favorite.locationId, favorite.path))
-        Viewer.of(favorite.path) != null -> task.navigate(ViewerRoute(favorite.locationId, favorite.path))
+        Viewer.of(favorite.path) != null -> openFile(favorite.locationId, favorite.path)
         else -> show(Place.Folder(favorite.locationId, parentPath(favorite.path)))
     }
 }
