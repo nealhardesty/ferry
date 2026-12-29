@@ -38,12 +38,17 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
   Only an explicit push (`repo_push`, `ferry repo push`) sends the history
   again.
 - A process killed at the wrong moment leaves files in `.git/ferry` (`making`,
-  `new`, `moved-out`, `again-N`). The next change sees to them all, and gives
+  `ready`, `moved-out`, `again-N`). The next change sees to them all, and gives
   back what no commit has.
-- 0.8.0 and 0.8.1 could leave an edit in `new`, `out` or `back-N`. It is given
-  back too; the last two did not keep its name (`File kept by Ferry`). A short
-  or empty file they left in `new` may be half-written or somebody's: it goes
-  beside the good one.
+- 0.8.0 and 0.8.1 could leave an edit in `new`, `out` or `back-N`, with a note
+  or without one. Only they made a folder `new`, so all of it that no branch
+  and no commit has is given back, always beside the file and never over it. A
+  short or empty one may be half-written or somebody's: nobody can tell. The
+  other two did not keep the name (`File kept by Ferry`).
+- `move.json` that is there and cannot be read, or is damaged, stops every
+  change with an error (`git.corrupt` for a damaged one) and nothing is
+  touched: the folder may be half of one commit and half of another, and a
+  Sync would commit that. The way out is a new clone, as the app advises.
 - A move that changes a `.gitattributes`, cut off and finished later, takes a
   file that differs only in how its lines end for its own.
 - Memory: restoring a discarded file loads it whole, and nothing limits the

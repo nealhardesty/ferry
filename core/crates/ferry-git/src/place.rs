@@ -9,7 +9,8 @@
 //!    holds, and where a new one goes there must be nothing. An ignored
 //!    file counts as something. One file that does not: refused, and
 //!    nothing has been touched.
-//! 2. **Prepare.** The new files are written into `.git/ferry/new`.
+//! 2. **Prepare.** The new files are written into `.git/ferry/making`,
+//!    which becomes `.git/ferry/ready` when all of them are whole.
 //! 3. **Write down** where it is going, in `.git/ferry/move.json`.
 //! 4. **Go.** Old files are removed, new ones renamed into place. A rename
 //!    is whole or not at all, so a file is never half one thing. Then the
@@ -19,8 +20,9 @@
 //! A file that leaves goes to `.git/ferry/moved-out` and is looked at there,
 //! for between a look and a rename another program could save it. It stays
 //! until the last look: a program that had it open may still write to it.
-//! `new` holds only what Ferry itself has prepared, whole, and is never
-//! searched for edits ([`Move::apart`] has the one exception).
+//! `ready` holds only what Ferry itself has prepared, whole, and is never
+//! searched for edits. 0.8.0 and 0.8.1 prepared files in `new`, and could
+//! leave an edit there ([`Repo::bring_back_from_new`]).
 //! `moved-out` holds only whole files, and one found there later is wiped
 //! only if a commit has it: anything else is somebody's edit, and goes back
 //! to its place, or beside it when that is taken ([`Repo::bring_back`]).
@@ -58,8 +60,10 @@ use crate::status::is_twin;
 
 const NOTE: &str = "move.json";
 /// The files of the commit it goes to, all of them and whole.
+const READY: &str = "ready";
+/// Where 0.8.0 and 0.8.1 had them. Nothing else has made this folder.
 const NEW: &str = "new";
-/// Those that are being written. It becomes `new` in one step.
+/// Those that are being written. It becomes `ready` in one step.
 const MAKING: &str = "making";
 /// Where a file that is replaced or removed waits for the last look, under
 /// its own path. Only whole files get here, by a rename.
@@ -98,11 +102,6 @@ struct Move {
     /// somebody's, and stay if it is undone.
     #[serde(default)]
     already: Vec<String>,
-    /// That files which leave go to `moved-out`, so that `new` has nothing
-    /// but what Ferry prepared. 0.8.0 and 0.8.1 did not say so, and could
-    /// leave an edit in `new`.
-    #[serde(default)]
-    apart: bool,
 }
 
 /// One version of a file: its content and its mode.
@@ -229,11 +228,7 @@ impl Repo {
         let from_tree = from.as_ref().map(Commit::tree).transpose()?;
         let to_tree = to.tree()?;
         let reference = format!("refs/heads/{branch}");
-        let at = self
-            .git
-            .find_reference(&reference)
-            .ok()
-            .and_then(|found| found.target());
+        let at = self.tip(&reference)?;
         let mut note = Move {
             from: from
                 .as_ref()
@@ -243,7 +238,6 @@ impl Repo {
             branch: reference,
             at: at.map(|at| at.to_string()).unwrap_or_default(),
             already: Vec::new(),
-            apart: true,
         };
         let steps = self.differences(from_tree.as_ref(), &to_tree)?;
         let twins = self.twins(&to_tree)?;
@@ -289,19 +283,42 @@ impl Repo {
 
     /// Finishes a move that was cut off.
     pub(crate) fn finish_move(&self) -> Result<()> {
-        let text = fs::read(self.own_folder()?.join(NOTE)).ok();
-        let note = text
-            .as_ref()
-            .and_then(|text| serde_json::from_slice::<Move>(text).ok());
+        let note = self.read_note()?;
         if let Some(note) = &note
             && let Ok(Some(to)) = self.tree_of(&note.to)
         {
             let from = self.tree_of(&note.from).ok().flatten();
             self.expect_line_ends(&self.differences(from.as_ref(), &to)?);
         }
-        let done = self.finish(note, text.is_some());
+        let done = self.finish(note);
         self.line_ends_change.store(false, Ordering::Relaxed);
         done
+    }
+
+    /// The note of a move that was cut off. One that is there and cannot be
+    /// read stops everything: the folder may be half of one commit and half
+    /// of another, and what is done to it next could be committed.
+    fn read_note(&self) -> Result<Option<Move>> {
+        let path = self.own_folder()?.join(NOTE);
+        match fs::read(&path) {
+            Ok(text) => serde_json::from_slice(&text).map(Some).map_err(|_| {
+                Error::new(Kind::Corrupt, "git.corrupt")
+                    .at(path.to_string_lossy())
+                    .saying("the note of a move that was cut off is damaged")
+            }),
+            Err(error) if error.kind() == Io::NotFound => Ok(None),
+            Err(error) => Err(Error::io(&path, &error)),
+        }
+    }
+
+    /// What a reference is at. `None`: there is no such reference. One that
+    /// cannot be read is an error, not a missing one.
+    fn tip(&self, reference: &str) -> Result<Option<Oid>> {
+        match self.git.find_reference(reference) {
+            Ok(found) => Ok(found.target()),
+            Err(error) if error.code() == git2::ErrorCode::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     fn expect_line_ends(&self, steps: &Steps) {
@@ -317,49 +334,43 @@ impl Repo {
         Ok(Some(self.git.find_commit(Oid::from_str(id)?)?.tree()?))
     }
 
-    fn finish(&self, mut note: Option<Move>, is_noted: bool) -> Result<()> {
+    fn finish(&self, note: Option<Move>) -> Result<()> {
         let own = self.own_folder()?;
         let tree = |id: &str| self.tree_of(id);
-        // Before anything is prepared or put anywhere.
-        let mut known: Vec<Tree<'_>> = self.head_commit()?.iter().flat_map(Commit::tree).collect();
+        // Where things stand, before anything is touched. Without a note a
+        // branch that cannot be read only makes less known, which keeps a
+        // file too many.
+        let head = match self.head_commit() {
+            Err(error) if note.is_some() => return Err(error),
+            head => head.ok().flatten(),
+        };
+        let now = match &note {
+            Some(note) => self.tip(&note.branch)?,
+            None => None,
+        };
+        let mut known: Vec<Tree<'_>> = head.iter().flat_map(Commit::tree).collect();
         if let Some(note) = &note {
             for id in [&note.from, &note.to] {
                 known.extend(tree(id).ok().flatten());
             }
         }
         self.bring_back(&own.join(OUT), "", &known)?;
-        if let Some(note) = note.as_mut().filter(|note| !note.apart) {
-            // The only case in which anything in `new` can be an edit. It is
-            // prepared again below, and could be cut off half way there: from
-            // then on nobody may look for edits in it.
-            self.bring_back_edits(&own.join(NEW), "", &known)?;
-            note.apart = true;
-            self.write_note(note)?;
+        if fs::symlink_metadata(own.join(NEW)).is_ok() {
+            let mut known = known.clone();
+            known.extend(self.every_tip()?);
+            self.bring_back_from_new(&own.join(NEW), "", &known)?;
         }
         self.bring_back_nameless(&own, &known)?;
         self.settle_given_back();
         let Some(note) = note else {
-            if is_noted {
-                // The note is renamed into place, so half of one is not ours.
-                let _ = fs::remove_file(own.join(NOTE));
-            }
             // Files that were prepared for a move that never began.
-            let _ = fs::remove_dir_all(own.join(NEW));
+            let _ = fs::remove_dir_all(own.join(READY));
             let _ = fs::remove_dir_all(own.join(MAKING));
             return Ok(());
         };
-        let now = self
-            .git
-            .find_reference(&note.branch)
-            .ok()
-            .and_then(|found| found.target())
-            .map(|at| at.to_string())
-            .unwrap_or_default();
+        let now = now.map(|at| at.to_string()).unwrap_or_default();
         let on = format!("refs/heads/{}", self.branch_name().unwrap_or_default());
-        let head = self
-            .head_id()
-            .map(|head| head.to_string())
-            .unwrap_or_default();
+        let head = head.map(|head| head.id().to_string()).unwrap_or_default();
         if now == note.to && on == note.branch {
             // It had arrived: what differs by now is an edit.
             return self.end_move();
@@ -417,7 +428,7 @@ impl Repo {
         let own = self.own_folder()?;
         let path = own.join(NOTE);
         fs::remove_file(&path).map_err(|error| Error::io(&path, &error))?;
-        let _ = fs::remove_dir_all(own.join(NEW));
+        let _ = fs::remove_dir_all(own.join(READY));
         let _ = fs::remove_dir_all(own.join(MAKING));
         Ok(())
     }
@@ -646,10 +657,10 @@ impl Repo {
         self.is_whole().map(drop)
     }
 
-    /// Everything is written: `making` becomes `new`, which is returned.
+    /// Everything is written: `making` becomes `ready`, which is returned.
     pub(crate) fn is_whole(&self) -> Result<PathBuf> {
         let own = self.own_folder()?;
-        let whole = own.join(NEW);
+        let whole = own.join(READY);
         remove_folder(&whole)?;
         fs::rename(own.join(MAKING), &whole).map_err(|error| Error::io(&whole, &error))?;
         Ok(whole)
@@ -742,7 +753,7 @@ impl Repo {
         stop: bool,
         files: Files<'_>,
     ) -> Result<Option<String>> {
-        let new = self.own_folder()?.join(NEW);
+        let new = self.own_folder()?.join(READY);
         let total = u64::try_from(steps.len()).unwrap_or(u64::MAX);
         let mut done = 0;
         let mut blocked = None;
@@ -1142,16 +1153,31 @@ impl Repo {
         Ok(found)
     }
 
+    /// The files of every branch, here and as last fetched, and of what
+    /// else has a name, such as what was discarded.
+    fn every_tip(&self) -> Result<Vec<Tree<'_>>> {
+        let mut trees = Vec::new();
+        for found in self.git.references()? {
+            // One that cannot be read makes something less known, which
+            // keeps a file too many and never one too few.
+            trees.extend(found.and_then(|found| found.peel_to_tree()));
+        }
+        Ok(trees)
+    }
+
     /// Gives back the edits that 0.8.0 or 0.8.1 left among the files it had
     /// prepared. It may have been cut off while it prepared them, too, and a
     /// half-written file looks just like one whose end somebody deleted. So
-    /// one that holds the beginning of what a commit has, or nothing, never
-    /// takes the place of another: it goes beside it, and is told of.
-    fn bring_back_edits(&self, new: &Path, path: &str, known: &[Tree<'_>]) -> Result<()> {
-        for entry in fs::read_dir(new.join(path)).into_iter().flatten().flatten() {
-            let Ok(name) = entry.file_name().into_string() else {
-                continue;
-            };
+    /// what no commit has never takes the place of another file: it goes
+    /// beside it, and is told of.
+    fn bring_back_from_new(&self, new: &Path, path: &str, known: &[Tree<'_>]) -> Result<()> {
+        let here = new.join(path);
+        for entry in fs::read_dir(&here).map_err(|error| Error::io(&here, &error))? {
+            let entry = entry.map_err(|error| Error::io(&here, &error))?;
+            let name = entry
+                .file_name()
+                .into_string()
+                .map_err(|_| Error::internal("a name Ferry did not give"))?;
             let inside = if path.is_empty() {
                 name
             } else {
@@ -1159,19 +1185,17 @@ impl Repo {
             };
             let from = entry.path();
             if fs::symlink_metadata(&from).is_ok_and(|found| found.is_dir()) {
-                self.bring_back_edits(new, &inside, known)?;
-            } else if self.is_known(&from, &inside, known) {
-                // Prepared, and it will be again.
-            } else if self.is_beginning(&from, &inside, known) {
-                self.keep_beside(&from, &inside)?;
+                self.bring_back_from_new(new, &inside, known)?;
+                continue;
+            }
+            let read = stamp(&from);
+            if self.is_known(&from, &inside, known) && stamp(&from) == read {
+                fs::remove_file(&from).map_err(|error| Error::io(&from, &error))?;
             } else {
-                let there = stamp(&self.root.join(&inside));
-                let may_go =
-                    there.is_some() && self.is_known(&self.root.join(&inside), &inside, known);
-                self.give_back(&from, &inside, &|now| may_go && *now == there)?;
+                self.keep_beside(&from, &inside)?;
             }
         }
-        Ok(())
+        fs::remove_dir(&here).map_err(|error| Error::io(&here, &error))
     }
 
     /// Whether what a file holds is at this path in one of the trees or in
@@ -1208,19 +1232,6 @@ impl Repo {
         in_trees
             .chain(staged)
             .any(|id| found.contains(&id) || self.is_but_for_line_ends(file, id))
-    }
-
-    /// Whether a file holds the beginning of what one of the trees has at
-    /// this path, whatever the line endings.
-    fn is_beginning(&self, file: &Path, path: &str, trees: &[Tree<'_>]) -> bool {
-        let Ok(half) = content_of(file).map(|content| without_cr(&content)) else {
-            return false;
-        };
-        trees
-            .iter()
-            .filter_map(|tree| tree.get_path(Path::new(path)).ok())
-            .filter_map(|entry| self.git.find_blob(entry.id()).ok())
-            .any(|blob| without_cr(blob.content()).starts_with(&half))
     }
 
     /// Makes the folders a file goes into. `false`: something else is where

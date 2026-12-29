@@ -302,10 +302,15 @@ impl Repo {
     }
 
     pub(crate) fn head_commit(&self) -> Result<Option<Commit<'_>>> {
-        Ok(match self.head_id() {
-            Some(id) => Some(self.git.find_commit(id)?),
-            None => None,
-        })
+        use git2::ErrorCode;
+        match self.git.head() {
+            Ok(head) => Ok(Some(head.peel_to_commit()?)),
+            Err(error) if matches!(error.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => {
+                Ok(None)
+            }
+            // One that cannot be read is not one without a commit.
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub(crate) fn local(&self, name: &str) -> Option<Branch<'_>> {
