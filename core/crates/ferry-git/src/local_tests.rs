@@ -233,6 +233,8 @@ fn a_tree_cannot_write_outside_or_into_git() {
         let tree = odb.write(git2::ObjectType::Tree, &tree).unwrap();
         let commit = git(root, &["commit-tree", &tree.to_string(), "-m", "bad"]);
         git(root, &["update-ref", "refs/heads/bad", &commit]);
+        // Off Apple's systems the first opening adds core.protectHFS.
+        Repo::change(root).unwrap();
         let config = read(root, ".git/config");
         assert!(Repo::change(root).unwrap().switch("bad", NO_WORD).is_err());
         assert_eq!(read(root, ".git/config"), config);
@@ -526,6 +528,8 @@ fn a_link_is_never_followed_out_of_the_folder() {
         let tree = write_object(git2::ObjectType::Tree, &tree).to_string();
         let commit = git(root, &["commit-tree", &tree, "-m", "bad"]);
         git(root, &["update-ref", "refs/heads/bad", &commit]);
+        // Off Apple's systems the first opening adds core.protectHFS.
+        Repo::change(root).unwrap();
         let config = read(root, ".git/config");
         let _ = Repo::change(root).unwrap().switch("bad", NO_WORD);
         assert_eq!(read(root, ".git/config"), config);

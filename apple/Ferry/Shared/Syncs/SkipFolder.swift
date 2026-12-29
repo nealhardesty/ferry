@@ -144,7 +144,9 @@ enum SkipFolder {
             canUndo: canUndo)
         syncs.skipNotice = notice
         Task {
-            try? await Task.sleep(for: .seconds(UIAccessibility.isVoiceOverRunning ? 30 : 10))
+            // A test on a slow machine needs longer than a person to find Undo.
+            let shown = LaunchArguments.bool("FerryNoticeStays") ? 60 : UIAccessibility.isVoiceOverRunning ? 30 : 10
+            try? await Task.sleep(for: .seconds(shown))
             if syncs.skipNotice?.id == notice.id { syncs.skipNotice = nil }
         }
     }

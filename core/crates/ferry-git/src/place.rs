@@ -828,13 +828,8 @@ fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<Rena
             Err(Errno::EXIST | Errno::NOENT) => return Ok(Renamed::No),
             // Compared, not matched: Linux has one number for the last two.
             Err(error)
-                if [
-                    Errno::INVAL,
-                    Errno::NOSYS,
-                    Errno::NOTSUP,
-                    Errno::OPNOTSUPP,
-                ]
-                .contains(&error) => {}
+                if [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP, Errno::OPNOTSUPP]
+                    .contains(&error) => {}
             Err(error) => return Err(error.into()),
         }
     }

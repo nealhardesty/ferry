@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 
 use git2::transport::Transport;
-use git2::{ConfigLevel, opts};
+use git2::{ConfigLevel, Repository, opts};
 
 use crate::error::{Error, Result};
 use crate::transport::Http;
@@ -59,4 +59,19 @@ fn prepare() -> std::result::Result<(), git2::Error> {
         }
     }
     Ok(())
+}
+
+/// Refuses, on every system, the names an Apple disk takes for `.git`
+/// (`.g\u{200c}it`). libgit2 does so by itself only on Apple's: elsewhere
+/// such a folder is an ordinary one until a sync carries it to a Mac.
+pub(crate) fn refuse_look_alikes(repo: &Repository) -> std::result::Result<(), git2::Error> {
+    const KEY: &str = "core.protectHFS";
+    if cfg!(target_vendor = "apple") {
+        return Ok(());
+    }
+    let mut config = repo.config()?;
+    if config.get_bool(KEY).unwrap_or(false) {
+        return Ok(());
+    }
+    config.set_bool(KEY, true)
 }
