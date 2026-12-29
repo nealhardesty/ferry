@@ -298,6 +298,7 @@ Asked for by the owner, after 1.0.
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
+| A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | Nothing. High priority, the owner's word of 2026-12-29, not after 1.0. On iPhone and iPad it comes after two panes; where it comes on Android is for the Windows machine to say |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -356,6 +357,31 @@ Decided by the owner on 2026-12-28: Ferry writes no file of its own at the top o
 The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder. This changes the engine's guard against data loss: the scenario suite is extended before it ships.
 
 ---
+
+### 4.6 PDF reader: outline
+
+Asked for on 2026-12-29: "I intend to use this to read PDFs on the fly." Today iOS shows a PDF in Quick Look, and
+Android draws its pages in one long list, without zoom, search or links. Both act the same afterwards (SPEC §16.1).
+
+1. **Layouts**, asked for by the owner: continuous scroll as now; one page at a time, turned by a swipe; two pages side
+   by side; two pages with the title page alone, so that a book's left and right pages stand as printed. Chosen from
+   the viewer's menu. An upright phone may show one page where two would be too small to read, and two again on its side.
+2. **Remembered for each file**: the layout and the page, so that a book opens where it was left. In the app's own
+   database, never in a file beside the PDF (SPEC §17.5).
+   The owner welcomed the additions 2 to 6 on 2026-12-29.
+3. **Getting about**: search in the text, the table of contents, a strip of page pictures, go to a page, links inside
+   the document, "Page 12 of 240".
+4. **Reading comfort**: zoom kept from page to page, a tap that hides the bars, dark pages, margins cut off, the screen
+   kept awake, right-to-left page order.
+5. **A PDF with a password** asks for it. Android cannot open one today.
+6. **Bookmarks**, kept by Ferry. The file is never changed: editing and annotating PDFs stays out (§7).
+
+| Platform | How |
+|---|---|
+| iOS and iPadOS | The system's PDFKit in place of Quick Look. `PDFView` has all four layouts (`displayMode`, `displaysAsBook`, `usePageViewController`), search, outline, thumbnails and passwords. Not tried: turning pages by swipe in two-page layout |
+| Android | The system's renderer draws pages only. Layouts and page pictures can be built on it. Text search, links and passwords need newer system interfaces or Google's `androidx.pdf`, which was in alpha in July 2026. First a trial: what works on Android 12 |
+
+Order: layouts and the remembered page first, on both; then search and contents; then the rest.
 
 ## 5. Ideas
 
