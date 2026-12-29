@@ -116,11 +116,11 @@ text_enum!(
     /// unreachable and needing sign-in is what lets the interface tell
     /// waiting from failed (SPEC §16.3).
     ConnectionState {
-        /// Never tried.
+        /// Never reached, by a test or by use (SPEC §8.10).
         Unknown => "unknown",
-        /// The last attempt worked.
+        /// The last request was answered.
         Ok => "ok",
-        /// The last attempt could not reach it. Waiting, not failed.
+        /// The last request could not reach it. Waiting, not failed.
         Unreachable => "unreachable",
         /// Its credentials were refused.
         NeedsSignIn => "needs_sign_in",

@@ -40,7 +40,7 @@ fn library(store: &SimStore) {
     put(store, "docs/notes.md", "x");
     put(store, "docs/.secret/resume-draft.txt", "x");
     put(store, "photos/resume.jpg", "x");
-    put(store, "docs/.resume.txt.ferry-tmp-9", "x");
+    put(store, "docs/.resume.txt.~tmp-9", "x");
     store.mkdir(&p("docs/resumes")).unwrap();
 }
 
@@ -77,7 +77,7 @@ async fn hidden_files_and_what_is_inside_hidden_folders_are_asked_for() {
     assert!(found.contains(&"docs/.secret/resume-draft.txt".to_owned()));
     assert_eq!(found.len(), 5);
     assert!(
-        found.iter().all(|path| !path.contains(".ferry-")),
+        found.iter().all(|path| !path.contains(".~")),
         "never a temporary file"
     );
 }

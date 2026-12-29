@@ -17,7 +17,7 @@ struct AboutView: View {
                         .accessibilityHidden(true)
                     Text(verbatim: "Ferry")
                         .font(.title.bold())
-                    Text("Files that make the crossing on their own.")
+                    Text("Files that sync by themselves.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -58,7 +58,7 @@ struct AboutView: View {
                 NavigationLink {
                     AcknowledgementsView()
                 } label: {
-                    Label("Acknowledgements", systemImage: "heart.text.square")
+                    Label("Acknowledgments", systemImage: "heart.text.square")
                 }
                 .accessibilityIdentifier("about.acknowledgements")
             }

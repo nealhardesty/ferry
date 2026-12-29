@@ -1,5 +1,5 @@
 //! Getting a pair ready to plan: conditions, stores, leftovers, listings,
-//! identity markers, and the plan itself (SPEC §5.5 steps 2 and 3).
+//! identity of each top folder, and the plan itself (SPEC §5.5 steps 2 and 3).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,9 +8,7 @@ use ferry_db::{
     ItemAction, Location, LocationKind, LocationMarker, MarkerKind, NewTrashEntry, RunResult, Side,
     SnapshotEntry, SyncPair, keys,
 };
-use ferry_store::{
-    Ability, Entry, EntryKind, HashAlgorithm, Reason, RelPath, Store, StoreExt, Timestamp,
-};
+use ferry_store::{Ability, Entry, EntryKind, HashAlgorithm, Reason, RelPath, Store, StoreExt};
 
 use super::apply::{
     delete_from_trash, hash_equals, hash_file, move_file, partial_leftovers, resume_move,
@@ -19,7 +17,7 @@ use super::feed::Made;
 use super::{Engine, PairReport, RunCtx, pair_unmet, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
-use crate::filter::{Filter, IGNORE_FILE, MARKER_FILE, is_temp_name};
+use crate::filter::{Filter, IGNORE_FILE, is_temp_name};
 use crate::names::{date_stamp, split_parent, trash_path};
 use crate::plan::{
     Compare, Excluded, Limits, PairInput, Plan, SideInput, key_of, pair_case_sensitive, plan_pair,
@@ -43,9 +41,9 @@ pub(crate) struct Scan {
     /// the last listing (SPEC §6.23).
     pub(crate) made: Made,
     pub(crate) free: Option<u64>,
-    /// The identity marker as read (SPEC §6.19).
-    pub(crate) marker: Option<String>,
-    /// The hub's `.ferryignore`, when this is a hub and it has one.
+    /// The top folder's stable ID, where the store has one (SPEC §6.19).
+    pub(crate) top_id: Option<String>,
+    /// The hub's `.syncignore`, when this is a hub and it has one.
     pub(crate) ignore: Option<String>,
 }
 
@@ -54,8 +52,9 @@ pub(crate) struct Prepared {
     pub(crate) pair: SyncPair,
     pub(crate) target_location: Location,
     pub(crate) target: Arc<dyn Store>,
-    pub(crate) hub_marker: Option<String>,
-    pub(crate) target_marker: Option<String>,
+    /// Each top folder's stable ID as the listing found it (SPEC §6.19).
+    pub(crate) hub_id: Option<String>,
+    pub(crate) target_id: Option<String>,
     pub(crate) plan: Plan,
 }
 
@@ -195,7 +194,7 @@ impl Engine {
         } else {
             None
         };
-        let marker = read_marker(store).await?;
+        let top_id = read_top_id(store).await?;
         let ignore = if is_hub {
             read_small(store, IGNORE_FILE).await?
         } else {
@@ -205,7 +204,7 @@ impl Engine {
             entries: Arc::new(entries),
             made,
             free,
-            marker,
+            top_id,
             ignore,
         })
     }
@@ -322,14 +321,21 @@ impl Engine {
         let case_sensitive = pair_case_sensitive(&hub_abilities, &target_abilities);
 
         // SPEC §6.19: is each folder the one the snapshot was taken from?
+        // A side with no ID remembered is not judged here: its store has
+        // none, and the guards of SPEC §6.9 stand alone for it.
+        let mut pair = pair;
+        if touch && !pair.is_first_run() {
+            self.remember_ids(ctx, &mut pair, &target, &hub.top_id, &theirs.top_id)
+                .await?;
+        }
         let identity_ok = |recorded: &Option<String>, found: &Option<String>| match recorded {
             None => true,
             Some(recorded) => found.as_ref() == Some(recorded),
         };
-        let hub_ok = pair.is_first_run() || identity_ok(&pair.hub_marker, &hub.marker);
-        let target_ok = pair.is_first_run() || identity_ok(&pair.target_marker, &theirs.marker);
-        // A missing or wrong marker sets the snapshot aside: the run
-        // behaves as a first run, which never deletes.
+        let hub_ok = pair.is_first_run() || identity_ok(&pair.hub_marker, &hub.top_id);
+        let target_ok = pair.is_first_run() || identity_ok(&pair.target_marker, &theirs.top_id);
+        // A folder that is not the one remembered sets the snapshot
+        // aside: the run behaves as a first run, which never deletes.
         let first_run = pair.is_first_run() || !hub_ok || !target_ok;
 
         // SPEC §6.15: an exclusion follows its item by stable ID.
@@ -408,6 +414,7 @@ impl Engine {
             rule: sync.conflict_rule,
             first_run,
             needs_preview: sync.needs_preview,
+            review_first_run: sync.review_first_run,
             hub_entries: Arc::clone(&hub.entries),
             hub_abilities,
             hub_label,
@@ -446,8 +453,8 @@ impl Engine {
                 pair,
                 target_location,
                 target,
-                hub_marker: hub.marker.clone(),
-                target_marker: theirs.marker,
+                hub_id: hub.top_id.clone(),
+                target_id: theirs.top_id,
                 plan,
             },
             by_feed,
@@ -687,43 +694,22 @@ impl Engine {
         }
     }
 
-    /// Declares the pair's snapshot trustworthy, writing identity markers
-    /// where a side has none (SPEC §6.10, §6.19).
+    /// Declares the pair's snapshot trustworthy, remembering the stable ID
+    /// of each top folder where its store has one (SPEC §6.10, §6.19).
+    /// Nothing is written to either folder.
     pub(crate) async fn establish(&self, ctx: &RunCtx<'_>, prepared: &Prepared) -> Result<()> {
         let now = self.inner.clock.now();
-        let (mut wrote_hub, mut wrote_target) = (false, false);
         let hub = self
-            .ensure_marker(
-                ctx.hub_location,
-                &ctx.hub,
-                prepared.hub_marker.clone(),
-                now,
-                &mut wrote_hub,
-            )
+            .settle_id(ctx.hub_location, &ctx.hub, &prepared.hub_id, now)
             .await?;
         let target = self
-            .ensure_marker(
+            .settle_id(
                 &prepared.target_location,
                 &prepared.target,
-                prepared.target_marker.clone(),
+                &prepared.target_id,
                 now,
-                &mut wrote_target,
             )
             .await?;
-        // A marker written is a file written at the top of that side.
-        if let Some(run) = ctx.run {
-            for (side, wrote) in [(Side::Hub, wrote_hub), (Side::Target, wrote_target)] {
-                if wrote {
-                    self.inner.emit(Event::FoldersChanged {
-                        run,
-                        pair: prepared.pair.id,
-                        side,
-                        folders: vec![String::new()],
-                        everything: false,
-                    });
-                }
-            }
-        }
         self.inner.db.establish_snapshot(
             prepared.pair.id,
             hub.as_deref(),
@@ -733,91 +719,89 @@ impl Engine {
         Ok(())
     }
 
-    async fn ensure_marker(
+    /// The ID to remember for a top folder: the one the listing found, if
+    /// the store gives the same one again now. An ID that is not the same
+    /// twice in one run is not one to judge a folder by, and then the side
+    /// has none.
+    async fn settle_id(
         &self,
         location: &Location,
         store: &Arc<dyn Store>,
-        found: Option<String>,
+        found: &Option<String>,
         now: i64,
-        wrote: &mut bool,
     ) -> Result<Option<String>> {
-        let db = &self.inner.db;
-        // The marker may have been written since the scan, by an earlier
-        // pair of this run that shares the location.
-        let found = match found {
-            Some(found) if !found.starts_with(ID_PREFIX) => Some(found),
-            other => match read_marker(store).await {
-                Ok(Some(now_there)) => Some(now_there),
-                _ => other,
-            },
+        let again = match found {
+            Some(_) => read_top_id(store).await.ok().flatten(),
+            None => None,
         };
-        if let Some(value) = &found
-            && !value.starts_with(ID_PREFIX)
-        {
-            db.set_location_marker(
-                location.id,
-                Some(&LocationMarker {
-                    kind: MarkerKind::File,
-                    value: value.clone(),
-                }),
-                now,
-            )?;
-            return Ok(found);
+        let id = found.clone().filter(|found| again.as_ref() == Some(found));
+        let marker = id.as_ref().map(|value| LocationMarker {
+            kind: MarkerKind::StoreId,
+            value: value.clone(),
+        });
+        self.inner
+            .db
+            .set_location_marker(location.id, marker.as_ref(), now)?;
+        Ok(id)
+    }
+
+    /// Remembers a top folder's ID for a side of a trusted snapshot that
+    /// has none yet: the store began to give IDs after the first run, or
+    /// the sync is older than this rule. The snapshot is already trusted
+    /// and stays so; from the next run on the folder is judged by the ID.
+    async fn remember_ids(
+        &self,
+        ctx: &RunCtx<'_>,
+        pair: &mut SyncPair,
+        target: &Arc<dyn Store>,
+        hub_id: &Option<String>,
+        target_id: &Option<String>,
+    ) -> Result<()> {
+        let hub_new = pair.hub_marker.is_none() && hub_id.is_some();
+        let target_new = pair.target_marker.is_none() && target_id.is_some();
+        if !hub_new && !target_new {
+            return Ok(());
         }
-        // No file yet. Write one where the root can be written.
-        if store.abilities().has(Ability::Write) {
-            let id = uuid_v7(now);
-            if let Ok(path) = RelPath::new(MARKER_FILE)
-                && store.write_bytes(&path, id.clone().into()).await.is_ok()
-            {
-                *wrote = true;
-                db.set_location_marker(
-                    location.id,
-                    Some(&LocationMarker {
-                        kind: MarkerKind::File,
-                        value: id.clone(),
-                    }),
-                    now,
-                )?;
-                return Ok(Some(id));
-            }
+        let now = self.inner.clock.now();
+        let db = &self.inner.db;
+        if hub_new {
+            pair.hub_marker = self
+                .settle_id(ctx.hub_location, &ctx.hub, hub_id, now)
+                .await?;
         }
-        // Where the root cannot be written, its stable ID stands in; where
-        // neither exists the pair has no marker.
-        match &found {
-            Some(value) => db.set_location_marker(
-                location.id,
-                Some(&LocationMarker {
-                    kind: MarkerKind::StoreId,
-                    value: value.clone(),
-                }),
-                now,
-            )?,
-            None => db.set_location_marker(location.id, None, now)?,
+        if target_new {
+            let location = db.location(pair.target_location_id)?;
+            pair.target_marker = self.settle_id(&location, target, target_id, now).await?;
         }
-        Ok(found)
+        db.establish_snapshot(
+            pair.id,
+            pair.hub_marker.as_deref(),
+            pair.target_marker.as_deref(),
+            now,
+        )?;
+        Ok(())
     }
 }
 
-/// The prefix of a marker that is the root's stable ID, not a file.
-const ID_PREFIX: &str = "id:";
-
-/// Reads a side's identity marker (SPEC §6.19): the content of
-/// `.ferry-id`, or failing that the root's stable ID.
-pub(crate) async fn read_marker(store: &Arc<dyn Store>) -> ferry_store::Result<Option<String>> {
-    if let Some(text) = read_small(store, MARKER_FILE).await? {
-        let value = text.trim();
-        if !value.is_empty() {
-            return Ok(Some(value.to_owned()));
-        }
+/// Reads the stable ID of a side's top folder (SPEC §6.19): `None` where
+/// the store keeps no IDs (its abilities, as the probe found them, say),
+/// or gives none for this folder.
+///
+/// A top folder that is not there is `None` too; the listing has already
+/// failed on it by then. Any other failure is the run's: a folder is not
+/// called a stranger because the network dropped.
+pub(crate) async fn read_top_id(store: &Arc<dyn Store>) -> ferry_store::Result<Option<String>> {
+    if !store.abilities().has(Ability::StableIds) {
+        return Ok(None);
     }
-    if store.abilities().has(Ability::StableIds)
-        && let Ok(root) = store.stat(&RelPath::root()).await
-        && let Some(id) = root.store_id
-    {
-        return Ok(Some(format!("{ID_PREFIX}{}", id.as_str())));
+    match store.stat(&RelPath::root()).await {
+        Ok(top) => Ok(top
+            .store_id
+            .map(|id| id.as_str().to_owned())
+            .filter(|id| id.chars().any(|c| c != '0' && c != '-' && c != ':'))),
+        Err(error) if error.is_not_found() => Ok(None),
+        Err(error) => Err(error),
     }
-    Ok(None)
 }
 
 /// Reads a small text file at the root, if it is there.
@@ -837,34 +821,6 @@ async fn read_small(store: &Arc<dyn Store>, name: &str) -> ferry_store::Result<O
     }
 }
 
-/// A UUID version 7 (SPEC §3): the time in the first 48 bits, random
-/// after.
-pub(crate) fn uuid_v7(now_ms: i64) -> String {
-    let mut bytes = [0_u8; 16];
-    if getrandom::fill(&mut bytes).is_err() {
-        // No randomness from the system: fall back on the address of a
-        // fresh allocation and the time, which is unique enough for a
-        // folder marker and never used as a secret.
-        let seed = Timestamp::now().as_millis() as u64 ^ (&raw const bytes as u64);
-        for (i, byte) in bytes.iter_mut().enumerate() {
-            *byte = (seed.rotate_left((i as u32) * 7) & 0xff) as u8;
-        }
-    }
-    let ms = (now_ms.max(0) as u64).to_be_bytes();
-    bytes[..6].copy_from_slice(&ms[2..]);
-    bytes[6] = (bytes[6] & 0x0f) | 0x70;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &hex[0..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..32]
-    )
-}
-
 /// Everything a plan is a function of, owned, so that planning a large
 /// pair can leave the async threads.
 struct PlanJob {
@@ -872,6 +828,7 @@ struct PlanJob {
     rule: ferry_db::ConflictRule,
     first_run: bool,
     needs_preview: bool,
+    review_first_run: bool,
     hub_entries: Arc<Vec<Entry>>,
     hub_abilities: ferry_store::Abilities,
     hub_label: String,
@@ -898,6 +855,7 @@ impl PlanJob {
             rule: self.rule,
             first_run: self.first_run,
             needs_preview: self.needs_preview,
+            review_first_run: self.review_first_run,
             hub: SideInput {
                 entries: &self.hub_entries,
                 abilities: self.hub_abilities,

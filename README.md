@@ -2,9 +2,9 @@
 
 <img src="docs/design/icon.svg" alt="The Ferry icon: a brass porthole looking out at a ferry in the waves" width="128" align="right">
 
-**A file manager for iPhone, iPad and Android whose main job is sync.**
+**A file manager for iPhone, iPad and Android made for syncing.**
 
-Ferry keeps folders on remote stores mirrored to folders you choose on your device, in either direction, on a schedule or on change. SMB shares, Google Drive, S3, WebDAV, iCloud Drive, git repositories and Cryptomator vaults are all just *locations*, and any location can sync with any other.
+Ferry keeps folders on servers and cloud accounts the same as folders you choose on your device, in either direction, on a schedule or when a file changes. SMB shares, Google Drive, S3, WebDAV, iCloud Drive, git repositories and Cryptomator vaults are all just *locations*, and any location can sync with any other.
 
 That is the design. The notice below says how much of it exists today.
 
@@ -32,10 +32,52 @@ Five good apps were studied: Documents, FileBrowser, Owlfiles, Solid Explorer an
 
 And on three promises about your files, which the engine's tests assert after every run:
 
-- **Nothing is lost.** Whatever a sync removes or overwrites goes to that sync's trash for 30 days. When both sides change a file, Ferry keeps both.
+- **Nothing is lost.** Whatever a sync removes or overwrites goes to that sync's trash for 30 days. When a file changes in both folders, Ferry keeps both versions.
 - **A first run never deletes.** Nor does a run against a folder that suddenly lists as empty; it stops and asks.
 - **Waiting is not failing.** A sync that cannot run says what it is waiting for.
 
+## Words Ferry uses
+
+Ferry uses one plain word for each thing, everywhere: in the app, in Help, on the command line and in these documents. The pictures may have a theme (a small ferry crosses the status strip); the words never do. `make words-check` fails when a retired word comes back; the list is in [`scripts/words/retired.tsv`](scripts/words/retired.tsv).
+
+| Word | What it means |
+|---|---|
+| **Location** | A folder Ferry can open: on this device, on a server, in a cloud account, or inside a vault. |
+| **Connection** | The saved address and sign-in for one server or account. One connection can have several locations. |
+| **Server**, **account** | What a connection reaches. A server is a NAS, a computer or a web address; an account is Google Drive or iCloud. |
+| **On My iPhone**, **On My iPad** | Ferry's folder on the device, the one the Files app shows under On My iPhone › Ferry. |
+| **A folder from Files** | A folder of another app or drive, chosen once in the system's folder picker. |
+| **Hidden from Other Apps** | A folder kept inside Ferry that the Files app does not show. |
+| **Sync** | Two or more folders that Ferry keeps the same. |
+| **Folder** (of a sync) | What a sync joins, called by its own name ("NAS › Photos"). A sync has a **first folder** and one or more **other folders**; the order matters only for Mirror and Add Only, where files go from the first folder to the others. |
+| **Run** | One time a sync compared its folders and copied what changed. **Sync Now** starts one; **Stop** ends it, and what was already copied stays. |
+| **Changes** | What a run would copy, replace and delete. **Preview Changes** shows them without doing them. |
+| **Needs approval** | A sync found something risky, changed nothing, and waits for you to **Review** the changes and **Approve**, or choose **Don't Run**. |
+| **Safety check** | A rule that stops a run before it deletes or replaces too much. |
+| **Waiting** | A sync that will run when something clears: the server answers, a vault is unlocked, Wi-Fi returns. Always shown with the reason. |
+| **Overdue** | A scheduled run that has not happened yet. |
+| **Off** | A sync that is switched off. **Turn On** and **Turn Off**. |
+| **Problems** | Files a sync could not copy, each with its reason. |
+| **Conflict** | A file that changed in both folders since the last run. You **Resolve** it by keeping one version or with **Keep Both**; the version set aside is a **conflict copy**. |
+| **Don't Sync This** | Tells a sync to skip a file or folder; **Sync This Again** undoes it, and the list is **Not Synced**. **Filters** skip by name. |
+| **Trash** | Where a sync puts files it deleted or replaced, for a number of days. **Put Back** returns one; **Empty Trash** and **Delete Permanently** do what they say. |
+| **Delete** | Destroys a file. |
+| **Remove** | Takes a location, connection, vault or sync out of Ferry. No file anywhere is touched. |
+| **Vault** | A folder whose contents are encrypted with a password. Its **encrypted files** are what is stored; Cryptomator can open them too. **Lock** and **Unlock** close and open it. |
+| **Damaged** | A file that cannot be read whole. |
+| **Transfer** | One copy, move, upload or download in progress. |
+| **Favorites**, **Recents** | Folders and files you bookmarked, and the ones you opened lately. |
+| **Status icon** | The small symbol on a file: synced, waiting, in conflict, not on this device. |
+| **Background sync** | A run made while Ferry is closed. |
+| **App Lock** | Locks Ferry itself, with Face ID, the device **passcode** or a **PIN** of Ferry's own. |
+| **Help** | The manual inside the app. |
+| **Not available yet** | Something this build does not do. |
+
+Things Ferry makes are **New** (New Sync, New Vault, New Folder) and confirmed with **Create** (a sync: **Start Syncing**); things that already exist are **Added** (Add Location, Add Existing Vault). **Edit** opens a form, and its lesser choices are under **Options**. Spelling is American.
+
+The specification and the code have a few working words of their own that the app never shows: *hub* and *target* (a sync's first folder and its others), *plan* (the changes a run would make), *guard* (a safety check), *store* and *backend* (the code that talks to one kind of location), *wake* (iOS giving Ferry time in the background). On the command line the names of commands and flags keep these words (`--keep hub|target|both`, `sync exclude`, `--unattended`) because scripts depend on them; their help text and output use the words above.
+
+<!-- words-check: off -->
 ## How it is built
 
 One Rust core does the work; each platform gets a thin native app.
@@ -61,6 +103,7 @@ flowchart TB
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to work in this repository |
 | [docs/](docs/README.md) | Setup guides, design, and the handoff notes for each area |
 
+<!-- words-check: on -->
 ## Getting Ferry
 
 No version has been released yet: nothing is tagged, and there is nothing to download.
@@ -78,6 +121,7 @@ apksigner verify --print-certs ferry-<version>.apk
 gh attestation verify ferry-<version>.apk -R nealhardesty/ferry
 ```
 
+<!-- words-check: off -->
 ## Building
 
 Every task in this repository is a make target. `make` alone lists them all.
@@ -134,11 +178,12 @@ ferry: 'make android-build' is not built yet.
 | `make hooks` | Checks commit messages before they are made |
 | `make bump-minor` then `make release` | Cuts a release. CI builds, signs and publishes from the tag |
 
+<!-- words-check: on -->
 ## Releases
 
 A release is a tag. `make release` checks everything and pushes the tag; CI does the rest, so every release can be traced to a commit and nothing is ever published from a laptop. No release has been tagged yet. The builds on TestFlight so far are test builds of untagged commits. Ferry has one version number for the core, the tool and both apps, following semantic versioning as [SPEC.md §24](SPEC.md#24-versioning-and-the-public-surface) defines it for an app.
 
-## Licence
+## License
 
 [Apache-2.0](LICENSE). Nothing in the dependency list is GPL without a linking exception, and `make core-deny` keeps it that way.
 

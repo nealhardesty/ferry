@@ -8,8 +8,8 @@
 //! picked elsewhere nothing else is true. So the core remembers where its
 //! own folders were when it last started, and when they are somewhere
 //! else it rewrites the path of every device location that was inside
-//! them, before anything opens one. The folder is the same folder: its
-//! identity marker travels with it, and every sync carries on.
+//! them, before anything opens one. The folder is the same folder, with
+//! the same stable ID (SPEC §6.19), and every sync carries on.
 //!
 //! **A picked folder is reached through a bookmark** the platform issued
 //! (a security-scoped bookmark on iOS). The core stores it and never

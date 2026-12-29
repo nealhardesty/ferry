@@ -9,7 +9,9 @@
 #   WebDAV  http://127.0.0.1:18080   user ferry / ferry-test-secret
 #   SMB     127.0.0.1 port 11445     share "ferry"       user ferry / ferry-test-secret
 #           the same folder again as "ferry-ro" (read-only) and "ferry-enc"
-#           (encryption required), and "ferry-guest", which admits guests
+#           (encryption required), and "ferry-guest", which admits guests;
+#           "ferry-locked" is listed to everyone and opens only for another
+#           account (user other / other-test-secret)
 #   SMB 2   127.0.0.1 port 11446     the same "ferry" share from a server
 #           held to SMB 2.1: no encryption, older signing, as an old NAS
 #
@@ -81,9 +83,11 @@ services:
       timeout: 2s
       retries: 30
 
-  # Samba, with four views for the SMB backend's tests (ARCHITECTURE §7.3):
+  # Samba, with five shares for the SMB backend's tests (ARCHITECTURE §7.3):
   # the share itself; the same folder read-only; the same folder with
-  # encryption demanded; and a separate folder that admits guests. A failed
+  # encryption demanded; a separate folder that admits guests; and one that
+  # the server lists and the account under test may not open (SPEC §8.11),
+  # which is empty and kept in memory. A failed
   # sign-in is mapped to guest (the image's default, and many a NAS's), which
   # is exactly the case in which a wrong password must still be an error.
   smb:
@@ -98,15 +102,20 @@ services:
       NETBIOS_DISABLE: "1"
       ACCOUNT_ferry: "ferry-test-secret"
       UID_ferry: "1000"
+      ACCOUNT_other: "other-test-secret"
+      UID_other: "1001"
       SAMBA_VOLUME_CONFIG_ferry: "[ferry]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry"
       SAMBA_VOLUME_CONFIG_ferryro: "[ferry-ro]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = yes; browseable = yes; force user = ferry"
       SAMBA_VOLUME_CONFIG_ferryenc: "[ferry-enc]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry; smb encrypt = required"
       SAMBA_VOLUME_CONFIG_ferryguest: "[ferry-guest]; path=/shares/guest; guest ok = yes; read only = no; browseable = yes; force user = ferry"
+      SAMBA_VOLUME_CONFIG_ferrylocked: "[ferry-locked]; path=/shares/locked; valid users = other; guest ok = no; read only = no; browseable = yes"
     ports:
       - "127.0.0.1:11445:445"
     volumes:
       - smb:/shares/ferry
       - smb-guest:/shares/guest
+    tmpfs:
+      - /shares/locked
     healthcheck:
       test: ["CMD", "nc", "-z", "127.0.0.1", "445"]
       interval: 2s

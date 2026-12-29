@@ -65,6 +65,14 @@ async fn sync_of(
     (sync, hub, target)
 }
 
+/// Sets a sync to review its first run (SPEC §6.10), so that its first
+/// run stops to ask whatever it would do.
+async fn review_first_run(core: &Core, sync: i64) {
+    let mut settings = core.sync(sync).await.unwrap().sync.settings;
+    settings.review_first_run = true;
+    core.update_sync(sync, settings).await.unwrap();
+}
+
 /// Runs a sync by hand to its end, approving its first plan.
 async fn settle(core: &Core, sync: i64) {
     let first = core
@@ -116,6 +124,72 @@ fn environment(on_power: bool, network: NetworkKind) -> DeviceEnvironment {
     }
 }
 
+/// SPEC §6.10, D-19: a wake in the background follows the same rule as a
+/// person. A new sync whose first run only copies is run by the first
+/// wake, to its end, and nobody is asked or told to come and look; one
+/// whose first run is risky waits, and says why.
+#[test]
+fn a_new_scheduled_sync_is_run_by_the_first_wake_unless_its_first_run_is_risky() {
+    let (core, dir) = started();
+    crate::runtime::block_on(async {
+        let (safe, _, _) = sync_of(
+            &core,
+            dir.path(),
+            "Safe",
+            vec![SyncTrigger::Every { minutes: 30 }],
+            no_conditions(),
+        )
+        .await;
+        let (risky, _, _) = sync_of(
+            &core,
+            dir.path(),
+            "Risky",
+            vec![SyncTrigger::Every { minutes: 30 }],
+            no_conditions(),
+        )
+        .await;
+        write(&dir.path().join("Safe-a"), "one.txt", b"one");
+        write(&dir.path().join("Risky-a"), "one.txt", b"one");
+        write(
+            &dir.path().join("Risky-b"),
+            "one.txt",
+            b"another one entirely",
+        );
+
+        let first = run_wake(&core, wake(WakeKind::BackgroundProcessing)).await;
+        assert_eq!(first.ran.len(), 2, "{first:?}");
+        let of = |sync: i64| first.ran.iter().find(|ran| ran.sync_id == sync).unwrap();
+        assert_eq!(of(safe).result, Some(RunResult::Done), "{first:?}");
+        assert!(!of(safe).needs_approval);
+        assert!(dir.path().join("Safe-b/one.txt").exists());
+        assert_eq!(of(risky).result, Some(RunResult::StoppedByGuard));
+        assert!(of(risky).needs_approval);
+        assert_eq!(
+            std::fs::read(dir.path().join("Risky-b/one.txt")).unwrap(),
+            b"another one entirely"
+        );
+
+        // One notice, for the one that waits, with the reason as a code
+        // the core has words for.
+        let notices = core.take_notices(10).await?;
+        assert_eq!(notices.len(), 1, "{notices:?}");
+        assert_eq!(notices[0].kind, NoticeKind::NeedsApproval);
+        assert_eq!(notices[0].sync_id, Some(risky));
+        assert_eq!(notices[0].detail.as_deref(), Some("first_run_conflicts"));
+        assert!(crate::error_words("first_run_conflicts".into()).is_some());
+        assert_eq!(
+            core.sync_standing(risky).await?.state,
+            StandingState::NeedsApproval
+        );
+        assert_ne!(
+            core.sync_standing(safe).await?.state,
+            StandingState::NeedsApproval
+        );
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
 #[test]
 fn a_new_scheduled_sync_stops_to_ask_once_says_so_once_and_then_keeps_its_schedule() {
     let (core, dir) = started();
@@ -130,6 +204,7 @@ fn a_new_scheduled_sync_stops_to_ask_once_says_so_once_and_then_keeps_its_schedu
             no_conditions(),
         )
         .await;
+        review_first_run(&core, sync).await;
         write(&dir.path().join("Nightly-a"), "one.txt", b"one");
 
         // Never run, an interval is owed at once (SPEC §5.3).
@@ -144,8 +219,9 @@ fn a_new_scheduled_sync_stops_to_ask_once_says_so_once_and_then_keeps_its_schedu
         assert_eq!(dry.waiting[0].reason, "due");
         assert!(dry.next_wake_ms.is_some_and(|at| at <= now_ms()));
 
-        // The first wake runs it; its first plan stops to ask (P8), and
-        // a notice says so, since nobody is looking.
+        // The first wake runs it; the sync reviews its first run, so its
+        // first plan stops to ask, and a notice says so, since nobody is
+        // looking.
         let first = run_wake(&core, wake(WakeKind::BackgroundProcessing)).await;
         assert_eq!(first.ran.len(), 1, "{first:?}");
         assert_eq!(first.ran[0].result, Some(RunResult::StoppedByGuard));
@@ -185,10 +261,7 @@ fn a_new_scheduled_sync_stops_to_ask_once_says_so_once_and_then_keeps_its_schedu
         assert_eq!(notices[0].kind, NoticeKind::NeedsApproval);
         assert_eq!(notices[0].sync_name.as_deref(), Some("Nightly"));
         assert_eq!(notices[0].run_id, first.ran[0].run_id);
-        assert_eq!(
-            notices[0].detail.as_deref(),
-            Some("first_run,needs_preview")
-        );
+        assert_eq!(notices[0].detail.as_deref(), Some("first_run"));
         assert!(core.take_notices(10).await?.is_empty());
         assert_eq!(core.notices_waiting(), 0);
 
@@ -424,7 +497,7 @@ fn a_run_the_system_expires_is_waiting_loses_nothing_and_the_next_wake_finishes_
             "the run was cut off, {there} of {files} arrived"
         );
         assert!(
-            !names(&b).iter().any(|name| name.contains(".ferry-tmp-")),
+            !names(&b).iter().any(|name| name.contains(".~tmp-")),
             "no temporary file is left"
         );
         // Still owed, at once, and not held to be anybody's fault.
@@ -465,10 +538,10 @@ fn names(root: &Path) -> Vec<String> {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
             if entry.path().is_dir() {
-                if name != ".ferry-trash" {
+                if name != ".sync-trash" {
                     stack.push(entry.path());
                 }
-            } else if name != ".ferry-id" {
+            } else {
                 out.push(name);
             }
         }
@@ -739,6 +812,7 @@ fn a_notice_nobody_took_survives_a_restart_and_one_taken_is_never_given_again() 
             no_conditions(),
         )
         .await;
+        review_first_run(&core, sync).await;
         let first = run_wake(&core, wake(WakeKind::BackgroundProcessing)).await;
         assert!(first.ran[0].needs_approval);
         assert_eq!(core.notices_waiting(), 1);
@@ -777,6 +851,7 @@ fn a_run_someone_is_watching_raises_no_notice_and_a_finished_one_only_when_asked
         )
         .await;
         // By hand: its first plan stops to ask, on the screen.
+        review_first_run(&core, sync).await;
         let first = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
         assert!(first.needs_approval);
         assert_eq!(core.notices_waiting(), 0);

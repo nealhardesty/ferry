@@ -80,6 +80,11 @@ pub struct SyncSpec {
     pub use_trash: bool,
     /// Whether its triggers fire. A disabled sync still runs by hand.
     pub enabled: bool,
+    /// Review the first run before it applies (SPEC §6.10). Off unless
+    /// the sync opts in: a first run then asks only when it would raise
+    /// a conflict or merge two folders that share nothing.
+    #[serde(default)]
+    pub review_first_run: bool,
 }
 
 impl SyncSpec {
@@ -103,6 +108,7 @@ impl SyncSpec {
             trash_days: 30,
             use_trash: true,
             enabled: true,
+            review_first_run: false,
         }
     }
 }
@@ -115,10 +121,11 @@ pub struct Sync {
     /// What was chosen.
     #[serde(flatten)]
     pub spec: SyncSpec,
-    /// The next run must show its plan before applying it: the sync is
-    /// new, or its mode or targets changed, or it was reset (SPEC §6.10,
-    /// §6.18). Cleared by [`Db::set_sync_needs_preview`] once a plan has
-    /// been approved.
+    /// The next run must show its plan before applying it: the mode or
+    /// the targets of a sync that has run changed, or it was reset
+    /// (SPEC §6.18). A new sync is not flagged: its first run asks only
+    /// when it is risky (SPEC §6.10). Cleared by
+    /// [`Db::set_sync_needs_preview`] once a plan has been approved.
     pub needs_preview: bool,
     /// Its place in the list.
     pub position: i64,
@@ -137,7 +144,7 @@ impl std::ops::Deref for Sync {
 
 const SYNC_COLS: &str = "id, name, hub_location_id, mode, conflict_rule, triggers, conditions, filter_text, \
      include_git, max_file_size, oldest_modified, mobile_max_size, guard_percent, trash_days, use_trash, enabled, \
-     needs_preview, position, created_at, updated_at";
+     review_first_run, needs_preview, position, created_at, updated_at";
 
 fn sync_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sync> {
     let mut c = Cols::new(row);
@@ -159,6 +166,7 @@ fn sync_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Sync> {
             trash_days: c.get()?,
             use_trash: c.get()?,
             enabled: c.get()?,
+            review_first_run: c.get()?,
         },
         needs_preview: c.get()?,
         position: c.get()?,
@@ -316,8 +324,9 @@ pub struct SyncOverview {
 /// Syncs.
 impl Db {
     /// Makes a sync and its pairs, one per target, in one transaction. The
-    /// new sync has no snapshot, so its first run is a first run and shows
-    /// its plan (SPEC §6.10).
+    /// new sync has no snapshot, so its first run is a first run
+    /// (SPEC §6.10). It is not flagged to show its plan: whether a first
+    /// run asks is the engine's to decide from what the run would do.
     ///
     /// # Errors
     ///
@@ -337,8 +346,8 @@ impl Db {
             tx.execute(
                 "INSERT INTO sync (name, hub_location_id, mode, conflict_rule, triggers, conditions, filter_text, \
                  include_git, max_file_size, oldest_modified, mobile_max_size, guard_percent, trash_days, use_trash, \
-                 enabled, needs_preview, position, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 1, \
+                 enabled, review_first_run, needs_preview, position, created_at, updated_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?17, 0, \
                  (SELECT ifnull(max(position), -1) + 1 FROM sync), ?16, ?16)",
                 params![
                     spec.name,
@@ -356,7 +365,8 @@ impl Db {
                     spec.trash_days,
                     spec.use_trash,
                     spec.enabled,
-                    now
+                    now,
+                    spec.review_first_run
                 ],
             )
             .map_err(|e| Error::from(e).on("sync"))?;
@@ -441,6 +451,10 @@ impl Db {
     /// * a changed **mode** keeps the snapshots and makes the next run show
     ///   its plan.
     ///
+    /// Either flags the sync to show its plan only if it has run: a sync
+    /// with no trusted snapshot on any pair has nothing a change could be
+    /// measured against, and is still new (SPEC §6.20, 26).
+    ///
     /// # Errors
     ///
     /// [`Error::NotFound`] if there is none with this ID; [`Error::Invalid`]
@@ -453,12 +467,13 @@ impl Db {
             if pairs.iter().any(|p| p.target_location_id == spec.hub_location_id) {
                 return Err(Error::Invalid("a sync's hub and target are the same location"));
             }
-            let preview = before.needs_preview || hub_changed || before.mode != spec.mode;
+            let preview = before.needs_preview
+                || ((hub_changed || before.mode != spec.mode) && has_run(&pairs));
             tx.execute(
                 "UPDATE sync SET name = ?2, hub_location_id = ?3, mode = ?4, conflict_rule = ?5, triggers = ?6, \
                  conditions = ?7, filter_text = ?8, include_git = ?9, max_file_size = ?10, oldest_modified = ?11, \
                  mobile_max_size = ?12, guard_percent = ?13, trash_days = ?14, use_trash = ?15, enabled = ?16, \
-                 needs_preview = ?17, updated_at = ?18 WHERE id = ?1",
+                 needs_preview = ?17, updated_at = ?18, review_first_run = ?19 WHERE id = ?1",
                 params![
                     id,
                     spec.name,
@@ -477,7 +492,8 @@ impl Db {
                     spec.use_trash,
                     spec.enabled,
                     preview,
-                    now
+                    now,
+                    spec.review_first_run
                 ],
             )
             .map_err(|e| Error::from(e).on("sync"))?;
@@ -579,6 +595,24 @@ impl Db {
     }
 }
 
+/// Whether any of a sync's pairs has a trusted snapshot. A change to a
+/// sync's mode, hub or targets makes the next run show its plan only then
+/// (SPEC §6.18, and §6.20, 26): a sync that has never finished a run is
+/// still new, and its first run asks for the reasons of SPEC §6.10 alone.
+fn has_run(pairs: &[SyncPair]) -> bool {
+    pairs.iter().any(|pair| !pair.is_first_run())
+}
+
+/// Notes that a sync's definition changed and, if `flag`, makes its next
+/// run show its plan. The flag is only ever raised here, never lowered.
+fn touch_sync(tx: &Sqlite, sync: SyncId, flag: bool, now: UnixMillis) -> Result<()> {
+    tx.execute(
+        "UPDATE sync SET needs_preview = max(needs_preview, ?3), updated_at = ?2 WHERE id = ?1",
+        params![sync, now, flag],
+    )?;
+    Ok(())
+}
+
 /// Pairs.
 impl Db {
     /// One pair.
@@ -629,11 +663,9 @@ impl Db {
     pub fn add_pair(&self, sync: SyncId, target: LocationId, now: UnixMillis) -> Result<SyncPair> {
         self.write(|tx| {
             let hub = get_sync(tx, sync)?.hub_location_id;
+            let flag = has_run(&pairs_of(tx, sync)?);
             let id = insert_pair(tx, sync, hub, target, now)?;
-            tx.execute(
-                "UPDATE sync SET needs_preview = 1, updated_at = ?2 WHERE id = ?1",
-                params![sync, now],
-            )?;
+            touch_sync(tx, sync, flag, now)?;
             get_pair(tx, id)
         })
     }
@@ -649,11 +681,9 @@ impl Db {
     pub fn remove_pair(&self, id: PairId, now: UnixMillis) -> Result<()> {
         self.write(|tx| {
             let pair = get_pair(tx, id)?;
+            let flag = has_run(&pairs_of(tx, pair.sync_id)?);
             tx.execute("DELETE FROM sync_pair WHERE id = ?1", [id])?;
-            tx.execute(
-                "UPDATE sync SET needs_preview = 1, updated_at = ?2 WHERE id = ?1",
-                params![pair.sync_id, now],
-            )?;
+            touch_sync(tx, pair.sync_id, flag, now)?;
             Ok(())
         })
     }
@@ -687,11 +717,9 @@ impl Db {
                 params![id, target],
             )
             .map_err(|e| Error::from(e).on("sync_pair"))?;
+            let flag = has_run(&pairs_of(tx, pair.sync_id)?);
             discard_snapshot(tx, id)?;
-            tx.execute(
-                "UPDATE sync SET needs_preview = 1, updated_at = ?2 WHERE id = ?1",
-                params![pair.sync_id, now],
-            )?;
+            touch_sync(tx, pair.sync_id, flag, now)?;
             get_pair(tx, id)
         })
     }
@@ -864,8 +892,8 @@ pub(crate) mod tests {
             (25, 30, true, true)
         );
         assert!(
-            sync.needs_preview,
-            "a new sync always shows its plan first (SPEC §6.10)"
+            !sync.needs_preview && !sync.review_first_run,
+            "a new sync is not flagged: its first run asks only when it is risky (SPEC §6.10)"
         );
         assert!(pair.is_first_run());
         assert_eq!(db.sync(sync.id).unwrap(), sync);
@@ -893,6 +921,7 @@ pub(crate) mod tests {
             trash_days: 7,
             use_trash: false,
             enabled: false,
+            review_first_run: true,
         };
         let updated = db.update_sync(sync.id, &spec, 9).unwrap();
         assert_eq!(updated.spec, spec);
@@ -970,6 +999,64 @@ pub(crate) mod tests {
         assert!(db.update_sync(sync.id, &spec, 61).unwrap().needs_preview);
         assert_eq!(db.snapshot_count(pair.id).unwrap(), 2);
         assert!(!db.pair(pair.id).unwrap().is_first_run());
+    }
+
+    /// SPEC §6.20, 26: a sync with no trusted snapshot is still new.
+    /// Changing it before it has run flags nothing, so its first run asks
+    /// for the reasons of SPEC §6.10 alone. A reset is the exception, and
+    /// its flag survives whatever is changed afterwards.
+    #[test]
+    fn changing_a_sync_that_has_never_run_asks_for_no_preview() {
+        let db = Db::open_in_memory().unwrap();
+        let (sync, pair) = fixture(&db);
+        let other = db
+            .create_location(&LocationSpec::device("Other", "/other"), 1)
+            .unwrap();
+        let third = db
+            .create_location(&LocationSpec::device("Third", "/third"), 1)
+            .unwrap();
+        let hub2 = db
+            .create_location(&LocationSpec::device("Hub 2", "/hub2"), 1)
+            .unwrap();
+        let flagged = || db.sync(sync.id).unwrap().needs_preview;
+
+        let mut spec = sync.spec.clone();
+        spec.mode = SyncMode::Mirror;
+        assert!(!db.update_sync(sync.id, &spec, 2).unwrap().needs_preview);
+        spec.hub_location_id = hub2.id;
+        assert!(!db.update_sync(sync.id, &spec, 3).unwrap().needs_preview);
+        let second = db.add_pair(sync.id, other.id, 4).unwrap();
+        assert!(!flagged());
+        db.set_pair_target(second.id, third.id, 5).unwrap();
+        assert!(!flagged());
+        db.remove_pair(second.id, 6).unwrap();
+        assert!(!flagged());
+        assert_eq!(db.sync(sync.id).unwrap().updated_at, 6);
+
+        // Once a pair has a snapshot, each of them flags the sync.
+        db.establish_snapshot(pair.id, Some("H"), Some("T"), 50)
+            .unwrap();
+        let second = db.add_pair(sync.id, other.id, 7).unwrap();
+        assert!(flagged(), "adding a target to a sync that has run");
+        db.set_sync_needs_preview(sync.id, false).unwrap();
+        db.set_pair_target(second.id, third.id, 8).unwrap();
+        assert!(flagged(), "changing a folder of a sync that has run");
+        db.set_sync_needs_preview(sync.id, false).unwrap();
+        db.remove_pair(second.id, 9).unwrap();
+        assert!(flagged(), "removing a target of a sync that has run");
+        db.set_sync_needs_preview(sync.id, false).unwrap();
+        // The one pair with a snapshot loses it with its folder: the
+        // change is still flagged, because the sync had run.
+        db.set_pair_target(pair.id, third.id, 10).unwrap();
+        assert!(flagged());
+
+        // A reset sync has no snapshot either, and keeps asking.
+        db.set_sync_needs_preview(sync.id, false).unwrap();
+        db.reset_sync(sync.id, 11).unwrap();
+        spec.mode = SyncMode::TwoWay;
+        assert!(db.update_sync(sync.id, &spec, 12).unwrap().needs_preview);
+        db.add_pair(sync.id, other.id, 13).unwrap();
+        assert!(flagged());
     }
 
     #[test]

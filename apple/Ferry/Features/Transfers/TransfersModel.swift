@@ -325,7 +325,7 @@ enum TransferWords {
         case .interrupted: "Interrupted"
         case .done: "Done"
         case .failed: "Finished with problems"
-        case .cancelled: "Cancelled"
+        case .cancelled: "Canceled"
         }
     }
 }

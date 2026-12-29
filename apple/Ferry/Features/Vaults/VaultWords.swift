@@ -49,17 +49,17 @@ enum VaultWords {
         case (.unreachable, _):
             if let storage {
                 return Problem(
-                    "The place this vault is stored is not answering.",
+                    "The server that holds this vault's encrypted files is not answering.",
                     advice: "Its files are on \(storage). Check the connection, then try again.",
                     error: error)
             }
             return Problem(
-                "The place this vault is stored is not answering.",
+                "The server that holds this vault's encrypted files is not answering.",
                 advice: "Check the connection, then try again.", error: error)
         case (.auth, _):
             if let storage {
                 return Problem(
-                    "The place this vault is stored needs you to sign in again.",
+                    "The account that holds this vault's encrypted files needs you to sign in again.",
                     advice: "Its files are on \(storage). Open that connection and sign in.", error: error)
             }
             return Problem(error)
@@ -126,6 +126,6 @@ extension VaultStatus {
     /// The vault's state in a word or two, for its row and its screen.
     var stateWords: LocalizedStringResource {
         if !unlocked { return "Locked" }
-        return skippingUnreadable ? "Unlocked, skipping unreadable entries" : "Unlocked"
+        return skippingUnreadable ? "Unlocked, skipping damaged files" : "Unlocked"
     }
 }

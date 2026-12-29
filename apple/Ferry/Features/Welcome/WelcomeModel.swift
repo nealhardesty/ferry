@@ -55,7 +55,8 @@ final class WelcomeModel {
             step = .done
         } catch {
             problem = Problem(
-                "Ferry could not set up its own folder.", advice: "Try again, or skip this and add a location later.",
+                "Ferry could not set up its folder on this device.",
+                advice: "Try again, or skip this and add a location later.",
                 error: FerryError.from(error))
         }
     }

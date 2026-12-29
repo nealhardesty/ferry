@@ -52,16 +52,19 @@
 
         func addFavourite(locationId: Int64, path: String) async throws -> FavouritePlace {
             let made = try files.addFavourite(ItemPlace(locationId: locationId, path: path))
-            send(.definitionsChanged(what: .locations))
+            send(.definitionsChanged(what: .favourites))
             return made
         }
 
         func removeFavourite(locationId: Int64, path: String) async throws -> Bool {
-            files.removeFavourite(ItemPlace(locationId: locationId, path: path))
+            let wasOne = files.removeFavourite(ItemPlace(locationId: locationId, path: path))
+            if wasOne { send(.definitionsChanged(what: .favourites)) }
+            return wasOne
         }
 
         func reorderFavourites(order: [Int64]) async throws {
             files.reorderFavourites(order)
+            send(.definitionsChanged(what: .favourites))
         }
 
         func stat(locationId: Int64, path: String) async throws -> FileEntry {

@@ -157,7 +157,7 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
     ),
     (
         8,
-        "this store, this vault format or this build cannot do that",
+        "this kind of location, this vault format or this build cannot do that",
     ),
     (
         9,
@@ -167,22 +167,22 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
     (11, "locked: a vault that needs its password"),
     (
         EXIT_SYNC_ISSUES,
-        "a sync ran, and left something to look at: a conflict, a skipped or failed file",
+        "a sync ran and had problems: a conflict, a skipped or failed file",
     ),
     (
         EXIT_SYNC_STOPPED,
-        "a sync stopped to ask before changing anything: 'ferry sync approve'",
+        "a sync needs approval and has changed nothing: 'ferry sync approve'",
     ),
     (
         EXIT_SYNC_WAITING,
-        "a sync is waiting: a store out of reach, or a condition unmet",
+        "a sync is waiting: a server out of reach, or a condition unmet",
     ),
     (EXIT_SYNC_FAILED, "a sync run failed"),
     (
         EXIT_DIFFERENT,
         "'ferry diff' compared two files and they differ, or could not be compared as text",
     ),
-    (130, "cancelled"),
+    (130, "canceled"),
 ];
 
 const fn describe(kind: ErrorKind) -> &'static str {
@@ -196,7 +196,7 @@ const fn describe(kind: ErrorKind) -> &'static str {
         ErrorKind::Corrupt => "the data is damaged",
         ErrorKind::Quota => "there is no space left",
         ErrorKind::Locked => "it is locked",
-        ErrorKind::Cancelled => "cancelled",
+        ErrorKind::Cancelled => "canceled",
         ErrorKind::Internal => "something went wrong inside ferry",
     }
 }

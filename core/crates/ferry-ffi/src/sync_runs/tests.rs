@@ -85,7 +85,18 @@ fn a_two_way_sync_shows_its_first_plan_waits_for_approval_and_then_converges() {
             (plan.summary.copy_to_target, plan.summary.copy_to_hub),
             (2, 1)
         );
-        assert_eq!(plan.guards[0].code, "first_run");
+        // Two folders with no file in common, about to be merged: that
+        // is why this first run will ask (SPEC §6.10).
+        assert_eq!(plan.guards.len(), 1, "{:?}", plan.guards);
+        let guard = &plan.guards[0];
+        assert_eq!(guard.code, "unrelated_folders");
+        assert_eq!((guard.to_hub, guard.to_target), (Some(1), Some(2)));
+        assert!(guard.message.contains("no file in common"));
+        assert_eq!(
+            crate::error_words(guard.code.clone()).as_deref(),
+            crate::codes::words_for("unrelated_folders")
+        );
+        assert!(!made.sync.sync.needs_preview, "a new sync is not flagged");
         let page = preview.items(pair, 0, 2, true);
         assert_eq!(
             (page.items.len(), page.total, page.next_offset),
@@ -98,6 +109,7 @@ fn a_two_way_sync_shows_its_first_plan_waits_for_approval_and_then_converges() {
         let stopped = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
         assert_eq!(stopped.run.result, Some(RunResult::StoppedByGuard));
         assert!(stopped.needs_approval);
+        assert_eq!(stopped.run.detail.as_deref(), Some("unrelated_folders"));
         assert!(!b.join("two.txt").exists(), "a stopped run changed nothing");
         assert_eq!(
             core.pending_approval(sync).await?.unwrap().id,
@@ -424,10 +436,7 @@ fn no_sync_runs_through_a_vault_unlocked_to_skip_unreadable_entries() {
             // deleted, and nothing was written into the vault.
             assert_eq!(std::fs::read(plain.join("a.txt")).unwrap(), [b'a'; 1000]);
             assert!(plain.join("b.txt").exists());
-            assert!(
-                !plain.join(".ferry-trash").exists(),
-                "nothing went to trash"
-            );
+            assert!(!plain.join(".sync-trash").exists(), "nothing went to trash");
             let mut expected: Vec<_> = files
                 .iter()
                 .map(|path| if path == victim { &damaged } else { path })
@@ -784,8 +793,11 @@ fn syncs_that_run_on_open_are_due_when_the_app_opens_and_a_disabled_one_never_is
         assert!(core.due_syncs(false).await?.is_empty());
         let runs = core.run_due(true)?;
         assert_eq!(runs.len(), 1);
-        // A first run by itself stops for approval like any other.
-        assert!(runs[0].wait().await?.needs_approval);
+        // A first run nobody is watching follows the same rule as one
+        // started by hand (SPEC §6.10): this one has nothing to ask.
+        let opened = runs[0].wait().await?;
+        assert!(!opened.needs_approval, "{opened:?}");
+        assert_eq!(opened.run.result, Some(RunResult::Done));
 
         core.set_sync_enabled(on_open, false).await?;
         assert!(core.due_syncs(true).await?.is_empty());
@@ -819,17 +831,11 @@ fn a_run_names_its_sync_and_its_run_and_every_running_run_can_be_found_and_cance
     crate::runtime::block_on(async {
         let hub = folder(&core, "A", &a).await;
         let target = folder(&core, "B", &b).await;
-        let sync = core
-            .add_sync(new_sync_draft(
-                "Pair".into(),
-                hub,
-                vec![target],
-                SyncMode::TwoWay,
-            ))
-            .await?
-            .sync
-            .sync
-            .id;
+        // Set to review its first run, so that there is a stopped run
+        // to approve and then cancel.
+        let mut draft = new_sync_draft("Pair".into(), hub, vec![target], SyncMode::TwoWay);
+        draft.review_first_run = true;
+        let sync = core.add_sync(draft).await?.sync.sync.id;
         assert!(core.running_syncs().is_empty());
 
         // The handle says what it is a run of, before and after.
@@ -902,19 +908,16 @@ fn a_stopped_run_says_which_guards_stopped_it_with_their_numbers_and_each_target
         let hub = folder(&core, "A", &a).await;
         let one = folder(&core, "B", &b).await;
         let two = folder(&core, "C", &c).await;
-        let made = core
-            .add_sync(new_sync_draft(
-                "M".into(),
-                hub,
-                vec![one, two],
-                SyncMode::Mirror,
-            ))
-            .await?;
+        let mut draft = new_sync_draft("M".into(), hub, vec![one, two], SyncMode::Mirror);
+        draft.review_first_run = true;
+        let made = core.add_sync(draft).await?;
+        assert!(made.sync.sync.settings.review_first_run);
         let sync = made.sync.sync.id;
         let pairs: Vec<i64> = made.sync.targets.iter().map(|t| t.pair_id).collect();
         assert!(core.pending_approval_detail(sync).await?.is_none());
 
-        // The first run: stopped on both targets, as a first run.
+        // The first run of a sync set to review it: stopped on both
+        // targets, as a first run.
         let first = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
         let waiting = core.pending_approval_detail(sync).await?.unwrap();
         assert_eq!(waiting.run.id, first.run.id);
@@ -1085,4 +1088,132 @@ fn an_items_failure_carries_words_beside_its_code() {
     let unknown = RunItemRecord::from(item(Some("flux_capacitor")));
     assert_eq!(unknown.error_message, None);
     assert_eq!(unknown.error_code.as_deref(), Some("flux_capacitor"));
+}
+
+/// SPEC §6.10, D-19: making a sync and starting it is the whole of
+/// setting it up, unless the first run is risky.
+#[test]
+fn a_new_sync_runs_at_once_unless_its_first_run_is_risky_or_it_is_set_to_review_it() {
+    let (core, dir) = started();
+    let (a, b, c, d) = (
+        dir.path().join("a"),
+        dir.path().join("b"),
+        dir.path().join("c"),
+        dir.path().join("d"),
+    );
+    write(&a, "docs/one.txt", b"one");
+    write(&a, "same.txt", b"same");
+    write(&b, "same.txt", b"same");
+    write(&c, "same.txt", b"not the same at all");
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "A", &a).await;
+        let safe = folder(&core, "B", &b).await;
+        let differs = folder(&core, "C", &c).await;
+        let empty = folder(&core, "D", &d).await;
+
+        // Plainly safe: it copies what the target lacks and notes what
+        // already matches. Nobody is asked, and nothing waits.
+        let draft = new_sync_draft("Safe".into(), hub, vec![safe], SyncMode::TwoWay);
+        assert!(!draft.review_first_run, "off unless asked for");
+        let made = core.add_sync(draft).await?;
+        let sync = made.sync.sync.id;
+        assert!(made.sync.targets[0].first_run && !made.sync.sync.needs_preview);
+        assert!(core.preview_sync(sync).await?.pairs()[0].guards.is_empty());
+        let done = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+        assert_eq!(done.run.result, Some(RunResult::Done), "{done:?}");
+        assert!(!done.needs_approval && done.pairs[0].guards.is_empty());
+        assert_eq!(std::fs::read(b.join("docs/one.txt")).unwrap(), b"one");
+        assert!(core.pending_approval(sync).await?.is_none());
+        assert!(!core.sync(sync).await?.targets[0].first_run);
+
+        // A file that differs: the run stops, says why with the number,
+        // and has changed nothing. The reason survives as a record.
+        let made = core
+            .add_sync(new_sync_draft(
+                "Differs".into(),
+                hub,
+                vec![differs],
+                SyncMode::TwoWay,
+            ))
+            .await?;
+        let sync = made.sync.sync.id;
+        let stopped = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+        assert!(stopped.needs_approval);
+        assert_eq!(stopped.run.detail.as_deref(), Some("first_run_conflicts"));
+        let guard = &stopped.pairs[0].guards[0];
+        assert_eq!(
+            (guard.code.as_str(), guard.conflicts),
+            ("first_run_conflicts", Some(1))
+        );
+        assert!(
+            guard.message.contains("different versions of 1 file:"),
+            "{guard:?}"
+        );
+        assert!(!c.join("docs/one.txt").exists(), "nothing was changed");
+        let waiting = core.pending_approval_detail(sync).await?.unwrap();
+        assert_eq!(waiting.guards[0].guard, *guard);
+        assert!(crate::error_words("first_run_conflicts".into()).is_some());
+        // Approved, both versions are kept (P1).
+        let done = core.approve_run(stopped.run.id)?.wait().await?;
+        assert_eq!(done.run.result, Some(RunResult::DoneWithIssues), "{done:?}");
+        assert_eq!(std::fs::read(c.join("same.txt")).unwrap(), b"same");
+        let kept = std::fs::read_dir(&c)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains("conflict"))
+            .count();
+        assert_eq!(kept, 1, "the target's version is beside it");
+
+        // Set to review its first run: even a copy into an empty folder
+        // waits. The setting is saved, edited and read back.
+        let mut draft = new_sync_draft("Careful".into(), hub, vec![empty], SyncMode::AddOnly);
+        draft.review_first_run = true;
+        let made = core.add_sync(draft).await?;
+        let sync = made.sync.sync.id;
+        assert!(made.sync.sync.settings.review_first_run);
+        let stopped = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+        assert!(stopped.needs_approval);
+        assert_eq!(stopped.pairs[0].guards.len(), 1);
+        assert_eq!(stopped.pairs[0].guards[0].code, "first_run");
+        assert!(!d.join("same.txt").exists());
+        // Switched off before anybody answered, the next run goes ahead.
+        let mut settings = core.sync(sync).await?.sync.settings;
+        settings.review_first_run = false;
+        let edited = core.update_sync(sync, settings).await?;
+        assert!(!edited.sync.settings.review_first_run && !edited.sync.needs_preview);
+        let done = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
+        assert_eq!(done.run.result, Some(RunResult::Done), "{done:?}");
+        assert!(d.join("same.txt").exists());
+        assert!(core.pending_approval(sync).await?.is_none());
+        Ok::<_, FerryError>(())
+    })
+    .unwrap();
+}
+
+/// A record of a stopped run written by a build from before D-19 has no
+/// numbers for the new guards, and still loads.
+#[test]
+fn a_guard_kept_by_an_older_build_still_loads() {
+    let old = r#"{"code":"first_run","side":null,"removes":null,"files":null,"percent":null,
+                  "needed":null,"available":null,"message":"x"}"#;
+    let guard: SyncGuard = serde_json::from_str(old).unwrap();
+    assert_eq!(
+        (guard.conflicts, guard.to_hub, guard.to_target),
+        (None, None, None)
+    );
+    assert_eq!(guard.to_engine(), Some(ferry_engine::plan::Guard::FirstRun));
+    // And each new guard goes to the engine and back with its numbers.
+    for engine in [
+        ferry_engine::plan::Guard::FirstRunConflicts { conflicts: 3 },
+        ferry_engine::plan::Guard::UnrelatedFolders {
+            to_hub: 4,
+            to_target: 5,
+        },
+    ] {
+        let record = SyncGuard::from(&engine);
+        let json = serde_json::to_string(&record).unwrap();
+        let back: SyncGuard = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.to_engine(), Some(engine));
+        assert!(!record.message.is_empty());
+    }
 }

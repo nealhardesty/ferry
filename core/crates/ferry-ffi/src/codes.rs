@@ -93,7 +93,7 @@ pub(crate) const CODES: &[Code] = &[
         "The storage is full or is limiting requests.",
     ),
     row("locked", Family::Kind, "It is locked."),
-    row("cancelled", Family::Kind, "It was cancelled."),
+    row("cancelled", Family::Kind, "It was canceled."),
     row("internal", Family::Kind, "Ferry made a mistake."),
     // The reasons.
     row(
@@ -150,6 +150,16 @@ pub(crate) const CODES: &[Code] = &[
         "The server's certificate is not trusted.",
     ),
     row("tailscale_off", Family::Reason, "Tailscale is off."),
+    row(
+        "share_level",
+        Family::Reason,
+        "Only shares are here. Open a share first.",
+    ),
+    row(
+        "shares_not_listed",
+        Family::Reason,
+        "The server does not list its shares for this account. Name one share in the connection.",
+    ),
     row("too_large", Family::Reason, "It is too large for this."),
     row(
         "names_not_kept",
@@ -200,7 +210,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "skipping_unreadable",
         Family::Reason,
-        "The vault is unlocked to skip entries it cannot read, and a sync would take a skipped file for a deleted one. Unlock it the ordinary way and the sync runs.",
+        "The vault is unlocked skipping damaged files, and a sync would take a skipped file for a deleted one. Lock it and unlock it without skipping, and the sync runs.",
     ),
     row(
         "trash_failed",
@@ -222,7 +232,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "duplicate_name",
         Family::Item,
-        "Two names here differ only by case or accents, which the other side cannot tell apart.",
+        "Two names here differ only by case or accents, which the other folder cannot tell apart.",
     ),
     row(
         "damaged",
@@ -269,12 +279,54 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "out_of_time",
         Family::Whole,
-        "Paused when the system's time ran out. It carries on at the next chance.",
+        "Paused when the system's time ran out. It continues the next time it runs.",
     ),
     row(
         "needs_approval",
         Family::Whole,
-        "It stopped to ask before changing anything. Review its plan.",
+        "It needs approval: a safety check stopped it before anything changed. Review the changes.",
+    ),
+    // Why a run stopped to ask (SPEC §6.9): the codes of `SyncGuard`,
+    // which a stopped run's detail and an unattended run's reason carry.
+    row(
+        "first_run_conflicts",
+        Family::Whole,
+        "Its first run found files that are different in the two folders. Review the changes.",
+    ),
+    row(
+        "unrelated_folders",
+        Family::Whole,
+        "Its two folders have no file in common, and its first run would merge them. Review the changes.",
+    ),
+    row(
+        "first_run",
+        Family::Whole,
+        "This sync reviews its first run. Review the changes.",
+    ),
+    row(
+        "needs_preview",
+        Family::Whole,
+        "The sync changed since it last ran. Review the changes.",
+    ),
+    row(
+        "too_many_deletes",
+        Family::Whole,
+        "It would remove or replace more files than this sync allows without asking.",
+    ),
+    row(
+        "empty_side",
+        Family::Whole,
+        "A folder that held files is now empty. It may not be the folder it was.",
+    ),
+    row(
+        "identity",
+        Family::Whole,
+        "A folder is not the one this sync last saw.",
+    ),
+    row(
+        "no_space",
+        Family::Whole,
+        "There is not enough free space for what it would copy.",
     ),
     row(
         "foreground_only",
@@ -342,6 +394,14 @@ pub(crate) fn words_for(code: &str) -> Option<&'static str> {
     if let Some(whole) = find(code).filter(|known| known.family == Family::Whole) {
         return Some(whole.words);
     }
+    // A run that several guards stopped names them all, with commas
+    // between (SPEC §6.9). The first one's words stand for the list; the
+    // guards themselves, each with its numbers, are in the run's record.
+    if let Some((first, _rest)) = code.split_once(',')
+        && let Some(whole) = find(first).filter(|known| known.family == Family::Whole)
+    {
+        return Some(whole.words);
+    }
     // What a waiting run or pair carries names the side after the code:
     // `locked:target`, `locked.skipping_unreadable:hub`.
     let code = code.split_once(':').map_or(code, |(code, _side)| code);
@@ -399,8 +459,10 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 22] = [
+    const REASONS: [Reason; 24] = [
         Reason::TailscaleOff,
+        Reason::ShareLevel,
+        Reason::SharesNotListed,
         Reason::NotAFolder,
         Reason::IsAFolder,
         Reason::FolderNotEmpty,
@@ -503,6 +565,50 @@ mod tests {
         // What nobody knows has no words, and says so, not something vague.
         assert_eq!(words_for("flux.capacitor"), None);
         assert_eq!(error_words(String::new()), None);
+    }
+
+    /// SPEC §6.9: every reason a run stops to ask has words, alone and at
+    /// the head of a list.
+    #[test]
+    fn every_guard_has_words() {
+        use ferry_db::Side;
+        use ferry_engine::plan::Guard;
+        let side = Side::Target;
+        let guards = [
+            Guard::FirstRun,
+            Guard::FirstRunConflicts { conflicts: 2 },
+            Guard::UnrelatedFolders {
+                to_hub: 1,
+                to_target: 2,
+            },
+            Guard::NeedsPreview,
+            Guard::TooManyDeletes {
+                side,
+                removes: 11,
+                files: 20,
+                percent: 25,
+            },
+            Guard::EmptySide { side },
+            Guard::Identity { side },
+            Guard::NoSpace {
+                side,
+                needed: 2,
+                available: 1,
+            },
+        ];
+        let mut seen = HashSet::new();
+        for guard in &guards {
+            let code = guard.code();
+            let known = find(code).unwrap_or_else(|| panic!("{code} has no words"));
+            assert_eq!(known.family, Family::Whole, "{code}");
+            assert!(seen.insert(known.words), "{code} says what another says");
+            assert_eq!(words_for(&format!("{code},no_space")), Some(known.words));
+        }
+        assert_eq!(
+            error_words("first_run_conflicts".into()).as_deref(),
+            Some(find("first_run_conflicts").unwrap().words)
+        );
+        assert_eq!(words_for("flux,first_run"), None);
     }
 
     #[test]

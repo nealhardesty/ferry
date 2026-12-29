@@ -69,7 +69,20 @@ async fn handoffs(w: &World) -> Vec<Handoff> {
 async fn only_new_files_of_a_plan_nobody_must_approve_are_handed_over() {
     let w = World::new(SyncMode::TwoWay);
     put(&w.hub, "docs/a.txt", "alpha");
-    // A first run stops to ask (SPEC §6.10): nothing goes behind that.
+    // A first run is a run's to make, whether or not it would stop to
+    // ask (SPEC §6.10): here it would not, and still nothing is handed
+    // over before the snapshot is trusted.
+    assert!(
+        w.engine
+            .preview(w.sync, &Environment::default())
+            .await
+            .unwrap()[0]
+            .plan
+            .as_ref()
+            .unwrap()
+            .guards
+            .is_empty()
+    );
     assert!(handoffs(&w).await.is_empty());
     w.first_run().await;
     assert!(handoffs(&w).await.is_empty(), "in step");

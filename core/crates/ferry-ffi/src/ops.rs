@@ -24,7 +24,7 @@ use tokio::sync::Mutex;
 
 use crate::core::{Core, Shared};
 use crate::error::{ErrorKind, FerryError};
-use crate::events::Event;
+use crate::events::{Definition, Event};
 use crate::runtime;
 
 /// Writes an enum that mirrors one of another crate, variant for variant,
@@ -310,9 +310,8 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_favourite: bool,
-    /// It is one of Ferry's own files in a folder a sync uses: the
-    /// identity marker `.ferry-id` at the root of a side, that side's
-    /// `.ferry-trash`, or anything inside the trash (SPEC §17.5). An app
+    /// It is one of Ferry's own files in a folder a sync uses: a side's
+    /// `.sync-trash`, or anything inside the trash (SPEC §17.5). An app
     /// leaves such a row out of a folder's list whatever the hidden-files
     /// switch says, and the file calls refuse to change it (code
     /// `files.ferry-own`). Filled by [`Core::browse`] and for every hit of
@@ -328,6 +327,15 @@ pub struct BrowseItem {
     #[uniffi(default = false)]
     #[serde(default)]
     pub is_damaged: bool,
+    /// This folder is a share of a server: a row at the top of an SMB
+    /// connection to all of a server's shares (SPEC §8.11). It is opened
+    /// like any folder. It cannot be renamed, moved or deleted, and
+    /// nothing can be made beside it (code
+    /// `store.unsupported.share_level`), so an app draws it as a share
+    /// and offers none of those. Filled by [`Core::browse`].
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub is_share: bool,
     /// For a row of a folder iCloud keeps (SPEC §8.2): where its content
     /// is, and whether it has gone up. `None` everywhere else, and when
     /// iCloud could not say. A file that is `NotDownloaded` is a whole
@@ -359,6 +367,7 @@ impl From<ferry_ops::Item> for BrowseItem {
             is_favourite: false,
             is_ferry_internal: false,
             is_damaged: item.damaged,
+            is_share: false,
             cloud: None,
         }
     }
@@ -493,7 +502,7 @@ pub struct BrowsePage {
     /// How many rows are hidden and were left out.
     pub hidden_count: u32,
     /// How many of `hidden_count` are Ferry's own files for a sync of
-    /// this folder (SPEC §17.5): its `.ferry-id`, its `.ferry-trash`, or,
+    /// this folder (SPEC §17.5): its `.sync-trash`, or,
     /// inside the trash, every one. A person never sees those, with
     /// hidden files shown or not, so "N hidden" on a screen is
     /// `hidden_count - hidden_ferry_own`. With hidden files shown both
@@ -1060,6 +1069,15 @@ fn translate(event: OpsEvent) -> Option<Event> {
 }
 
 impl Shared {
+    /// Tells every list of favourites on screen to read them again. An
+    /// iPad's sidebar never leaves the screen, so it has no other moment
+    /// at which to look.
+    fn favourites_changed(&self) {
+        self.bus.emit(Event::DefinitionsChanged {
+            what: Definition::Favourites,
+        });
+    }
+
     /// Whether a location is the inside of a vault. Nothing that names
     /// what is in one may be written down (SPEC §10.5), and `ferry-ops`
     /// keeps listings in the database, so Browse goes round it there.
@@ -1126,6 +1144,7 @@ impl Shared {
                 is_favourite: false,
                 is_ferry_internal: false,
                 is_damaged: entry.damaged,
+                is_share: entry.share,
                 cloud: None,
             });
         }
@@ -1165,6 +1184,7 @@ impl Shared {
                         is_favourite: false,
                         is_ferry_internal: false,
                         is_damaged: false,
+                        is_share: false,
                         cloud: None,
                         name: entry.name,
                     });
@@ -1562,12 +1582,12 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             if !path.is_empty() && shared.is_inside_vault(location_id)? {
-                return Err(not_in_a_vault("A favourite"));
+                return Err(not_in_a_vault("A favorite"));
             }
             let ops = &shared.ops;
-            Ok(favourite(
-                ops.add_favourite(LocationId(location_id), &path).await?,
-            ))
+            let added = ops.add_favourite(LocationId(location_id), &path).await?;
+            shared.favourites_changed();
+            Ok(favourite(added))
         })
         .await
     }
@@ -1582,8 +1602,17 @@ impl Core {
         location_id: i64,
         path: String,
     ) -> Result<bool, FerryError> {
-        let ops = self.shared.ops.clone();
-        runtime::run(async move { Ok(ops.remove_favourite(LocationId(location_id), &path)?) }).await
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let was_one = shared
+                .ops
+                .remove_favourite(LocationId(location_id), &path)?;
+            if was_one {
+                shared.favourites_changed();
+            }
+            Ok(was_one)
+        })
+        .await
     }
 
     /// Puts the favourites in a new order: every favourite's `id`, in
@@ -1593,8 +1622,13 @@ impl Core {
     ///
     /// `Internal` when the database cannot be written.
     pub async fn reorder_favourites(&self, order: Vec<i64>) -> Result<(), FerryError> {
-        let ops = self.shared.ops.clone();
-        runtime::run(async move { Ok(ops.reorder_favourites(&order)?) }).await
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ops.reorder_favourites(&order)?;
+            shared.favourites_changed();
+            Ok(())
+        })
+        .await
     }
 
     /// Searches a folder and everything below it by name (SPEC §17.3).
@@ -1604,7 +1638,7 @@ impl Core {
     /// sync mark, `is_favourite`, `is_ferry_internal` and `is_damaged`
     /// that [`Core::browse`] would give it in its own folder, from the
     /// database alone. With `include_hidden` a search can reach a sync's
-    /// `.ferry-id` and what is in its `.ferry-trash`; they come marked
+    /// `.sync-trash` and what is in it; they come marked
     /// `is_ferry_internal`, and the app leaves them out as it does in a
     /// folder. They are not left out here, so that a tool that wants
     /// them can have them.
@@ -1785,7 +1819,7 @@ impl Core {
     ///
     /// The copy is made in the folder the item is in, so nothing in a
     /// sync's trash can be duplicated: that would make something in it
-    /// (SPEC §17.5). A sync's marker can be: its copy is an ordinary file.
+    /// (SPEC §17.5).
     ///
     /// # Errors
     ///
@@ -1864,8 +1898,8 @@ impl Core {
     /// entry can be written outside that folder, whatever it is called.
     ///
     /// Nothing is extracted into a sync's trash, and an archive that
-    /// holds a `.ferry-id` or a `.ferry-trash` at its top is not
-    /// extracted into a folder where those are Ferry's own (SPEC §17.5):
+    /// holds a `.sync-trash` at its top is not
+    /// extracted into a folder where that is Ferry's own (SPEC §17.5):
     /// the whole job is refused before anything is written, as a copy of
     /// such a name into that folder is.
     ///
@@ -1891,12 +1925,9 @@ impl Core {
                     shared.refuse_ferry_own(location, folder)?;
                     // Only where one of the two names would be Ferry's
                     // own is the archive looked into before the job.
-                    let guarded = [
-                        ferry_engine::filter::MARKER_FILE,
-                        ferry_engine::filter::TRASH_DIR,
-                    ]
-                    .iter()
-                    .any(|name| shared.refuse_ferry_own_in(location, folder, name).is_err());
+                    let guarded = shared
+                        .refuse_ferry_own_in(location, folder, ferry_engine::filter::TRASH_DIR)
+                        .is_err();
                     if guarded {
                         // What lands at the top of the folder: the
                         // chosen entries by their names, or the top of

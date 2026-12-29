@@ -340,7 +340,7 @@ async fn what_this_crate_changes_is_seen_at_once() {
 async fn temporary_files_are_never_listed() {
     let w = World::new();
     put(&w.sa, "d/real.txt", "r");
-    put(&w.sa, "d/.real.txt.ferry-tmp-1f-2", "half");
+    put(&w.sa, "d/.real.txt.~tmp-1f-2", "half");
     let listing = w
         .ops
         .list(ListRequest::new(w.a, "d").hidden(true))
@@ -352,8 +352,8 @@ async fn temporary_files_are_never_listed() {
 #[tokio::test]
 async fn a_file_stranded_by_a_cut_off_replace_gets_its_name_back_when_listed() {
     let w = World::new();
-    put(&w.sa, "d/.notes.md.ferry-old-job7", "the old notes");
-    put(&w.sa, "d/.done.md.ferry-old-job7", "replaced already");
+    put(&w.sa, "d/.notes.md.~old-job7", "the old notes");
+    put(&w.sa, "d/.done.md.~old-job7", "replaced already");
     put(&w.sa, "d/done.md", "the new one");
     let listing = w
         .ops
@@ -378,10 +378,10 @@ async fn a_jobs_orphaned_temporary_file_is_removed_by_a_listing_after_a_day() {
     let hours_ago = |h: i64| ferry_store::Timestamp::from_millis(now - h * 3_600_000);
     put(&w.sa, "d/kept.txt", "a real file");
     for (path, age) in [
-        ("d/.movie.mkv.ferry-tmp-job4", 25),
-        ("d/.fresh.mkv.ferry-tmp-job5", 1),
-        ("d/.synced.txt.ferry-tmp-1a-2b", 25),
-        ("d/.saved.txt.ferry-tmp-18f0c-3", 25),
+        ("d/.movie.mkv.~tmp-job4", 25),
+        ("d/.fresh.mkv.~tmp-job5", 1),
+        ("d/.synced.txt.~tmp-1a-2b", 25),
+        ("d/.saved.txt.~tmp-18f0c-3", 25),
     ] {
         w.sa.put_at(&p(path), "part of it", hours_ago(age)).unwrap();
     }
@@ -394,9 +394,9 @@ async fn a_jobs_orphaned_temporary_file_is_removed_by_a_listing_after_a_day() {
     assert_eq!(
         files(&w.sa).into_keys().collect::<Vec<_>>(),
         [
-            "d/.fresh.mkv.ferry-tmp-job5",
-            "d/.saved.txt.ferry-tmp-18f0c-3",
-            "d/.synced.txt.ferry-tmp-1a-2b",
+            "d/.fresh.mkv.~tmp-job5",
+            "d/.saved.txt.~tmp-18f0c-3",
+            "d/.synced.txt.~tmp-1a-2b",
             "d/kept.txt"
         ]
     );
@@ -408,7 +408,7 @@ async fn a_large_folder_streams_and_is_cached_when_it_ends() {
     for n in 0..1200 {
         put(&w.sa, &format!("big/f{n:04}.txt"), "x");
     }
-    put(&w.sa, "big/.x.ferry-tmp-1", "x");
+    put(&w.sa, "big/.x.~tmp-1", "x");
     let mut stream = w.ops.open_listing(w.a, "big").await.unwrap();
     let mut count = 0;
     let mut batches = 0;

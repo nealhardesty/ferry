@@ -90,7 +90,7 @@ struct SearchDressTests {
         let spoken = ItemRow.spoken(try #require(hits["Photos/Nets.png"]))
         #expect(spoken.contains(String(localized: "Damaged")))
 
-        search.query = "ferry-id"
+        search.query = "sync-trash"
         await search.finished()
         #expect(search.hits.isEmpty)
     }
@@ -108,7 +108,7 @@ struct SearchDressTests {
         await music.setShowHidden(false)
         #expect(music.hiddenCount == 1, "one hidden file to offer, not two")
         await music.setShowHidden(true)
-        #expect(music.names.contains(".cover") && !music.names.contains(".ferry-id"))
+        #expect(music.names.contains(".cover") && !music.names.contains(".sync-trash"))
     }
 }
 
@@ -211,7 +211,7 @@ struct PlaceholderFolderTests {
     }
 }
 
-@Suite("A vault open skipping unreadable entries: nothing is removed for good (SPEC §10.4)")
+@Suite("A vault open skipping damaged files: nothing is removed for good (SPEC §10.4)")
 @MainActor
 struct SkippingVaultTests {
     @Test("The session says which syncs are held, each conflict too, and it ends when the vault is unlocked normally")

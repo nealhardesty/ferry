@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ferry: hand a Google client ID to your phone</title>
+<!--
+  A page for people who made their Google client ID on a computer
+  (docs/guides/google-client-id.md). It turns the ID into a link and a QR
+  code that Ferry's Google Drive wizard takes without typing.
+
+  It is one file. It loads nothing, sends nothing and stores nothing: open
+  it from disk and it works with the network off. The client ID you paste
+  stays in this tab.
+
+  The QR encoder below is written for this page from the published
+  standard (ISO/IEC 18004): byte mode, error correction level M, versions
+  1 to 10. `make ios-client-link-check` runs it under Node and has
+  macOS read the result back.
+-->
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 -apple-system, system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; }
+  textarea { width: 100%; box-sizing: border-box; font: 15px ui-monospace, monospace; padding: .6rem; border-radius: .5rem; border: 1px solid #8886; }
+  #out { margin-top: 1.5rem; }
+  #code { background: #fff; padding: 16px; border-radius: .75rem; display: inline-block; line-height: 0; }
+  #link { font: 14px ui-monospace, monospace; word-break: break-all; }
+  .note { color: #666; font-size: .9rem; }
+  .bad { color: #b00020; }
+  button { font: inherit; padding: .4rem .9rem; border-radius: .5rem; border: 1px solid #8886; background: transparent; }
+</style>
+</head>
+<body>
+<h1>Hand a Google client ID to Ferry</h1>
+<p>Paste the client ID from the Google Cloud console, or the whole line it is on. This page makes a QR code and a link from it. In Ferry, open <strong>Add Location › Google Drive</strong> and choose <strong>Scan a QR Code</strong>; or point the iPhone's Camera at the code and tap the link it offers; or send yourself the link and tap it on the phone.</p>
+<label for="id">Client ID</label>
+<textarea id="id" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1234567890-abc….apps.googleusercontent.com"></textarea>
+<p class="note">Nothing you type here leaves this page. A client ID is not a password, but it is yours: do not post the code or the link anywhere public.</p>
+<div id="out" hidden>
+  <div id="code" role="img" aria-label="QR code of the link below"></div>
+  <p id="link"></p>
+  <p><button id="copy" type="button">Copy the link</button> <span id="copied" class="note" role="status"></span></p>
+</div>
+<p id="problem" class="bad" role="alert" hidden>That text holds no Google client ID. One ends in <code>.apps.googleusercontent.com</code>.</p>
+
+<script>
+"use strict";
+// ---- The client ID, found in whatever was pasted ------------------------------
+function findClientID(text) {
+  text = String(text).toLowerCase();
+  var plain = /([0-9]{6,})-([a-z0-9_]{8,})\.apps\.googleusercontent\.com/.exec(text);
+  if (plain) return plain[1] + "-" + plain[2] + ".apps.googleusercontent.com";
+  var reversed = /com\.googleusercontent\.apps\.([0-9]{6,})-([a-z0-9_]{8,})/.exec(text);
+  if (reversed) return reversed[1] + "-" + reversed[2] + ".apps.googleusercontent.com";
+  return null;
+}
+function ferryLink(clientID) { return "ferry://google-client?id=" + encodeURIComponent(clientID); }
+
+// ---- QR code: byte mode, level M, versions 1 to 10 ---------------------------
+var QR = (function () {
+  // [error-correction codewords per block, [blocks, data codewords each]...]
+  var BLOCKS = [null,
+    [10, [1, 16]], [16, [1, 28]], [26, [1, 44]], [18, [2, 32]], [24, [2, 43]],
+    [16, [4, 27]], [18, [4, 31]], [22, [2, 38], [2, 39]], [22, [3, 36], [2, 37]], [26, [4, 43], [1, 44]]];
+  var ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  var REMAINDER = [0, 0, 7, 7, 7, 7, 7, 0, 0, 0, 0];
+
+  // GF(256), polynomial 0x11D.
+  var EXP = new Array(512), LOG = new Array(256);
+  (function () {
+    var x = 1;
+    for (var i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11D; }
+    for (var j = 255; j < 512; j++) EXP[j] = EXP[j - 255];
+  })();
+  function mul(a, b) { return a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]]; }
+  function generator(degree) {
+    var poly = [1];
+    for (var i = 0; i < degree; i++) {
+      var next = new Array(poly.length + 1).fill(0);
+      for (var j = 0; j < poly.length; j++) {
+        next[j] ^= poly[j];
+        next[j + 1] ^= mul(poly[j], EXP[i]);
+      }
+      poly = next;
+    }
+    return poly;
+  }
+  function remainder(data, degree) {
+    var gen = generator(degree), rem = new Array(degree).fill(0);
+    for (var i = 0; i < data.length; i++) {
+      var factor = data[i] ^ rem.shift();
+      rem.push(0);
+      for (var j = 0; j < degree; j++) rem[j] ^= mul(gen[j + 1], factor);
+    }
+    return rem;
+  }
+  function dataCapacity(version) {
+    var spec = BLOCKS[version], total = 0;
+    for (var i = 1; i < spec.length; i++) total += spec[i][0] * spec[i][1];
+    return total;
+  }
+  function utf8(text) {
+    return Array.prototype.slice.call(new TextEncoder().encode(text));
+  }
+
+  function codewords(bytes, version) {
+    var capacity = dataCapacity(version), bits = [];
+    function push(value, length) { for (var i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1); }
+    push(4, 4);                                   // byte mode
+    push(bytes.length, version < 10 ? 8 : 16);
+    bytes.forEach(function (b) { push(b, 8); });
+    push(0, Math.min(4, capacity * 8 - bits.length));
+    while (bits.length % 8) bits.push(0);
+    var data = [];
+    for (var i = 0; i < bits.length; i += 8) {
+      var byte = 0;
+      for (var j = 0; j < 8; j++) byte = (byte << 1) | bits[i + j];
+      data.push(byte);
+    }
+    for (var pad = 0xEC; data.length < capacity; pad ^= 0xEC ^ 0x11) data.push(pad);
+
+    // Split into blocks, add error correction, interleave.
+    var spec = BLOCKS[version], ecLength = spec[0], blocks = [], offset = 0;
+    for (var g = 1; g < spec.length; g++) {
+      for (var n = 0; n < spec[g][0]; n++) {
+        var part = data.slice(offset, offset + spec[g][1]);
+        offset += spec[g][1];
+        blocks.push({ data: part, ec: remainder(part, ecLength) });
+      }
+    }
+    var out = [], longest = 0;
+    blocks.forEach(function (b) { longest = Math.max(longest, b.data.length); });
+    for (var c = 0; c < longest; c++) blocks.forEach(function (b) { if (c < b.data.length) out.push(b.data[c]); });
+    for (var e = 0; e < ecLength; e++) blocks.forEach(function (b) { out.push(b.ec[e]); });
+    return out;
+  }
+
+  function bch(value, generatorBits, width) {
+    var rem = value;
+    for (var i = 0; i < width; i++) rem = (rem << 1) ^ (((rem >>> (width - 1)) & 1) ? generatorBits : 0);
+    return rem & ((1 << width) - 1);
+  }
+
+  function matrix(text) {
+    var bytes = utf8(text), version = 0;
+    for (var v = 1; v <= 10; v++) {
+      if (bytes.length <= dataCapacity(v) - (v < 10 ? 2 : 3)) { version = v; break; }
+    }
+    if (!version) throw new Error("too long for this page's QR codes");
+    var size = 17 + 4 * version;
+    var dark = [], fixed = [];
+    for (var r = 0; r < size; r++) { dark.push(new Array(size).fill(false)); fixed.push(new Array(size).fill(false)); }
+    function set(row, col, on) { dark[row][col] = on; fixed[row][col] = true; }
+
+    function finder(row, col) {
+      for (var dr = -1; dr <= 7; dr++) for (var dc = -1; dc <= 7; dc++) {
+        var rr = row + dr, cc = col + dc;
+        if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
+        var ring = Math.max(Math.abs(dr - 3), Math.abs(dc - 3));
+        set(rr, cc, ring !== 2 && ring !== 4);
+      }
+    }
+    finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
+    for (var t = 8; t < size - 8; t++) { set(6, t, t % 2 === 0); set(t, 6, t % 2 === 0); }
+    var centres = ALIGN[version];
+    centres.forEach(function (ar) { centres.forEach(function (ac) {
+      if ((ar === 6 && ac === 6) || (ar === 6 && ac === size - 7) || (ar === size - 7 && ac === 6)) return;
+      for (var dr = -2; dr <= 2; dr++) for (var dc = -2; dc <= 2; dc++) {
+        set(ar + dr, ac + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+      }
+    }); });
+    set(size - 8, 8, true);                        // the dark module
+
+    function format(mask) {
+      var data = (0 << 3) | mask;                  // level M is 00
+      var word = ((data << 10) | bch(data, 0x537, 10)) ^ 0x5412;
+      function bit(i) { return ((word >>> i) & 1) === 1; }
+      for (var i = 0; i <= 5; i++) set(8, i, bit(14 - i));
+      set(8, 7, bit(8)); set(8, 8, bit(7)); set(7, 8, bit(6));
+      for (var j = 0; j <= 5; j++) set(5 - j, 8, bit(5 - j));
+      for (var k = 0; k <= 6; k++) set(size - 1 - k, 8, bit(14 - k));
+      for (var m = 0; m <= 7; m++) set(8, size - 8 + m, bit(7 - m));
+    }
+    format(0);                                     // reserves the cells
+    if (version >= 7) {
+      var info = (version << 12) | bch(version, 0x1F25, 12);
+      for (var b = 0; b < 18; b++) {
+        var on = ((info >>> b) & 1) === 1, a = Math.floor(b / 3), c = b % 3 + size - 11;
+        set(a, c, on); set(c, a, on);
+      }
+    }
+
+    // The data, in the zigzag from the bottom right.
+    var words = codewords(bytes, version), stream = [];
+    words.forEach(function (w) { for (var i = 7; i >= 0; i--) stream.push((w >>> i) & 1); });
+    for (var x = 0; x < REMAINDER[version]; x++) stream.push(0);
+    var at = 0, upward = true;
+    for (var right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (var step = 0; step < size; step++) {
+        var row = upward ? size - 1 - step : step;
+        for (var side = 0; side < 2; side++) {
+          var col = right - side;
+          if (!fixed[row][col]) { dark[row][col] = stream[at] === 1; at++; }
+        }
+      }
+      upward = !upward;
+    }
+    if (at !== stream.length) throw new Error("the data does not fill the code");
+
+    var MASKS = [
+      function (r, c) { return (r + c) % 2 === 0; },
+      function (r) { return r % 2 === 0; },
+      function (r, c) { return c % 3 === 0; },
+      function (r, c) { return (r + c) % 3 === 0; },
+      function (r, c) { return (Math.floor(r / 2) + Math.floor(c / 3)) % 2 === 0; },
+      function (r, c) { return (r * c) % 2 + (r * c) % 3 === 0; },
+      function (r, c) { return ((r * c) % 2 + (r * c) % 3) % 2 === 0; },
+      function (r, c) { return ((r + c) % 2 + (r * c) % 3) % 2 === 0; }];
+    function apply(mask) {
+      for (var r = 0; r < size; r++) for (var c = 0; c < size; c++) {
+        if (!fixed[r][c] && MASKS[mask](r, c)) dark[r][c] = !dark[r][c];
+      }
+    }
+    function penalty() {
+      var score = 0, r, c, run, total = 0;
+      for (r = 0; r < size; r++) {
+        for (c = 0, run = 1; c < size; c++) {
+          if (dark[r][c]) total++;
+          if (c > 0 && dark[r][c] === dark[r][c - 1]) { run++; if (run === 5) score += 3; else if (run > 5) score++; } else run = 1;
+        }
+      }
+      for (c = 0; c < size; c++) {
+        for (r = 0, run = 1; r < size; r++) {
+          if (r > 0 && dark[r][c] === dark[r - 1][c]) { run++; if (run === 5) score += 3; else if (run > 5) score++; } else run = 1;
+        }
+      }
+      for (r = 0; r < size - 1; r++) for (c = 0; c < size - 1; c++) {
+        var d = dark[r][c];
+        if (d === dark[r][c + 1] && d === dark[r + 1][c] && d === dark[r + 1][c + 1]) score += 3;
+      }
+      var pattern = [true, false, true, true, true, false, true, false, false, false, false];
+      function matches(get) {
+        var hit = 0;
+        for (var s = 0; s + 11 <= size; s++) {
+          var forward = true, backward = true;
+          for (var i = 0; i < 11; i++) {
+            if (get(s + i) !== pattern[i]) forward = false;
+            if (get(s + i) !== pattern[10 - i]) backward = false;
+          }
+          if (forward) hit++;
+          if (backward) hit++;
+        }
+        return hit;
+      }
+      for (r = 0; r < size; r++) score += 40 * matches(function (i) { return dark[r][i]; });
+      for (c = 0; c < size; c++) score += 40 * matches(function (i) { return dark[i][c]; });
+      score += 10 * Math.floor(Math.abs(total * 20 - size * size * 10) / (size * size));
+      return score;
+    }
+    var best = 0, lowest = Infinity;
+    for (var mask = 0; mask < 8; mask++) {
+      apply(mask); format(mask);
+      var p = penalty();
+      if (p < lowest) { lowest = p; best = mask; }
+      apply(mask);                                 // a mask undoes itself
+    }
+    apply(best); format(best);
+    return dark;
+  }
+
+  function svg(text, moduleSize) {
+    var m = matrix(text), size = m.length, quiet = 4, side = (size + quiet * 2) * moduleSize, path = "";
+    for (var r = 0; r < size; r++) for (var c = 0; c < size; c++) {
+      if (m[r][c]) path += "M" + (c + quiet) + " " + (r + quiet) + "h1v1h-1z";
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + side + '" height="' + side + '" viewBox="0 0 ' +
+      (size + quiet * 2) + " " + (size + quiet * 2) + '" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/>' +
+      '<path d="' + path + '" fill="#000"/></svg>';
+  }
+  return { matrix: matrix, svg: svg };
+})();
+
+// ---- The page -----------------------------------------------------------------
+if (typeof document !== "undefined") {
+  var field = document.getElementById("id"), out = document.getElementById("out"),
+      problem = document.getElementById("problem"), link = document.getElementById("link"),
+      code = document.getElementById("code"), copied = document.getElementById("copied");
+  field.addEventListener("input", function () {
+    var found = findClientID(field.value);
+    copied.textContent = "";
+    out.hidden = !found;
+    problem.hidden = !!found || field.value.trim() === "";
+    if (!found) return;
+    var address = ferryLink(found);
+    link.textContent = address;
+    code.innerHTML = QR.svg(address, 6);
+  });
+  document.getElementById("copy").addEventListener("click", function () {
+    navigator.clipboard.writeText(link.textContent).then(function () { copied.textContent = "Copied."; });
+  });
+}
+if (typeof module !== "undefined") module.exports = { QR: QR, findClientID: findClientID, ferryLink: ferryLink };
+</script>
+</body>
+</html>

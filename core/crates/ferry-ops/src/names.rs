@@ -6,6 +6,7 @@
 //! (SPEC §9.3) and the hidden temporary name of a file being written
 //! (SPEC §6.6).
 
+use ferry_store::own::{BACKUP_INFIX, TEMP_INFIX};
 use std::cmp::Ordering;
 
 use ferry_store::Timestamp;
@@ -109,35 +110,36 @@ pub fn numbered_name(name: &str, is_folder: bool, n: u32) -> String {
 }
 
 /// The hidden name a file is written under until it is complete
-/// (SPEC §6.6): `.<name>.ferry-tmp-<id>`.
+/// (SPEC §6.6): `.<name>.~tmp-<id>`.
 #[must_use]
 pub fn temp_name(name: &str, id: &str) -> String {
-    format!(".{name}.ferry-tmp-{id}")
+    format!(".{name}{TEMP_INFIX}{id}")
 }
 
 /// The hidden name the old file waits under while its replacement is moved
 /// into place.
 #[must_use]
 pub fn backup_name(name: &str, id: &str) -> String {
-    format!(".{name}.ferry-old-{id}")
+    format!(".{name}{BACKUP_INFIX}{id}")
 }
 
 /// The name a backup name was made from: `notes.md` for
-/// `.notes.md.ferry-old-<id>`. `None` for any other name.
+/// `.notes.md.~old-<id>`. `None` for any other name.
 #[must_use]
 pub fn backed_up_name(name: &str) -> Option<&str> {
-    let (original, _) = name.strip_prefix('.')?.rsplit_once(".ferry-old-")?;
+    let (original, _) = name.strip_prefix('.')?.rsplit_once(BACKUP_INFIX)?;
     (!original.is_empty()).then_some(original)
 }
 
 /// Whether a name is the temporary file of a queued job
-/// (`.<name>.ferry-tmp-job<n>`), and not of a save, an archive or a sync,
+/// (`.<name>.~tmp-job<n>`), and not of a save, an archive or a sync,
 /// whose names end otherwise.
 #[must_use]
 pub fn is_job_temp(name: &str) -> bool {
     name.strip_prefix('.')
-        .and_then(|rest| rest.rsplit_once(".ferry-tmp-job"))
-        .is_some_and(|(original, n)| {
+        .and_then(|rest| rest.rsplit_once(TEMP_INFIX))
+        .is_some_and(|(original, id)| {
+            let n = id.strip_prefix("job").unwrap_or("");
             !original.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
         })
 }
@@ -325,10 +327,10 @@ mod tests {
     fn invented_names_follow_the_documents() {
         assert_eq!(numbered_name("notes.md", false, 2), "notes 2.md");
         assert_eq!(numbered_name("photos.2024", true, 3), "photos.2024 3");
-        assert_eq!(temp_name("a.txt", "7"), ".a.txt.ferry-tmp-7");
-        assert!(is_temporary(".a.txt.ferry-tmp-7"));
-        assert!(is_temporary(".a.txt.ferry-old-7"));
-        assert!(!is_temporary("a.ferry-tmp-7"));
+        assert_eq!(temp_name("a.txt", "7"), ".a.txt.~tmp-7");
+        assert!(is_temporary(".a.txt.~tmp-7"));
+        assert!(is_temporary(".a.txt.~old-7"));
+        assert!(!is_temporary("a.~tmp-7"));
         let at = Timestamp::from_millis(from_civil(2026, 12, 22, 14, 32, 5));
         assert_eq!(
             conflict_name("notes.md", "iPhone", at),

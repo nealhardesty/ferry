@@ -157,6 +157,14 @@ pub enum Reason {
     /// device reports that Tailscale is not connected (SPEC §8.8). Said
     /// at once, without trying: the answer would be a timeout.
     TailscaleOff,
+    /// `Unsupported`: the top of a connection to all of a server's shares
+    /// holds shares and nothing else (SPEC §8.11). A share cannot be made,
+    /// renamed or deleted there, and a file cannot be put there: folders
+    /// and files go inside a share.
+    ShareLevel,
+    /// `Permission`: the server does not let this account list its
+    /// shares (SPEC §8.11). A share can still be used by naming it.
+    SharesNotListed,
 }
 
 impl Reason {
@@ -181,6 +189,8 @@ impl Reason {
             Self::Injected => "injected",
             Self::UntrustedCertificate => "untrusted_certificate",
             Self::TailscaleOff => "tailscale_off",
+            Self::ShareLevel => "share_level",
+            Self::SharesNotListed => "shares_not_listed",
         }
     }
 }

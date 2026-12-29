@@ -220,7 +220,7 @@ Open questions to settle: V-14, V-15, V-16.
 | Git: clone, branch, edit, push · one-button up and down · GitHub pull requests | 5 |
 | WebDAV server · web shares · zip download and upload drop area | 6 |
 | Widgets | 6 |
-| SMB server · Mac and Windows apps · Files app location · Photos | Later (§4, §5) |
+| SMB server · Mac, Windows and Linux apps · Files app location · Photos | Later (§4, §5) |
 
 ---
 
@@ -267,6 +267,13 @@ The design was checked against documentation. These points can only be settled b
 | **V-33** | Does a continued processing task keep a Sync Now going after the app is left, does iOS show its own progress beside the Live Activity, and does an activity started by a Shortcuts action in the background appear? | Sync Now that finishes (SPEC §19) | 3 | |
 | **V-34** | Do file presenters report changes made by Files and other apps promptly enough for on-change triggers, and does a notification's Run Now get the 25 seconds asked for? | On-change triggers and notification actions | 3 | |
 | **V-35** | Does `tailscale://` open the Tailscale app with no query declaration? | The "Tailscale is off" button (SPEC §8.8) | 3 | |
+| **V-36** | Do the Google setup wizard's steps and console addresses match what Google shows a real account, in both paths (only my own Drive; more than one account), and does sign-in with the resulting client work? | The Set Up Google Drive wizard (SPEC §8) | 3 | |
+| **V-37** | Does `shareddocuments://` open the Files app at Ferry's folder on a device as it does in the simulator, and does On My iPhone › Ferry show there and in other apps' pickers? | Show in Files; where synced files are (SPEC §19.6) | 3 | |
+| **V-38** | Is a hidden SMB share (`C$`) that the account can open listed at the top of all shares, marked hidden, on a real server? Proven against simulated shares only | All of a server's shares (SPEC §8.11) | 3 | |
+| **V-39** | When a share is removed from a server while in use, is it reopened by itself while the other shares carry on over the one connection? Only the status mapping is tested | All of a server's shares (SPEC §8.11) | 3 | |
+| **V-40** | Does a server that will not list its shares answer `store.permission.shares_not_listed`, with a named share still working? Proven against simulated shares only | One share on a server that hides its list (SPEC §8.11) | 3 | |
+| **V-41** | Does a NAS keep SMB file numbers and the volume serial across a restart and a firmware update? If not, a sync asks whether its folder is the same after each | A sync's folders are known by their ID (SPEC §6.19) | 3 | |
+| **V-42** | Does iCloud Drive keep a folder's file number when it is evicted and fetched again, and does a device folder's hold on iOS across an app update or a restore? | A sync's folders are known by their ID (SPEC §6.19) | 3 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -280,8 +287,11 @@ Asked for by the owner, after 1.0.
 |---|---|---|
 | Photos, basic support | Medium on iOS; nothing on Android | The Swift backend pattern used for iCloud Drive (ARCHITECTURE §7.2) |
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
-| Mac app | Large | The core as it stands; a new SwiftUI shell. iCloud Drive carries over |
-| Windows app | Large | A new shell over the core |
+| Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
+| Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
+| Exclude from Sync, in one tap (asked 2026-12-28) | Small | The filters a sync already has (SPEC §6.7). On a folder or file that lies inside a sync, its menu offers "Exclude from Sync" (and "Include in Sync" to undo it); the sync's own screen lists what is excluded |
+| Skip folders and files when making a sync (asked 2026-12-28) | Small | The same filters. New Sync shows the folder's contents with a switch on each, before the first run; still three taps for anyone who skips nothing |
+| No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
 
@@ -302,6 +312,41 @@ Questions to settle when it is scheduled: whether a backup takes the original, t
 ### 4.2 SMB server: outline
 
 Feasible only as a foreground experiment. Two apps ship one on iOS today. A young Rust crate, [smb-server](https://github.com/paltaio/rust-smb-server), exists with pluggable storage. The evidence on using the standard port 445 on iOS conflicts: Apple engineers say the restriction does not apply on devices, while a shipping app says the port is unavailable and uses 4455. Nothing else in the design depends on it.
+
+### 4.3 Vault passwords from a password manager: outline
+
+Asked for on 2026-12-28. Today a vault's password saved by hand in 1Password or Apple Passwords is not offered on Ferry's unlock screen: on iPhone and iPad a password manager matches an item to an app through a website domain the app declares, and Ferry declares none.
+
+1. **A domain for Ferry.** The app declares it (the associated-domains entitlement, `webcredentials:`), and the website publishes the small file that names the app. That file holds the Apple team ID; it lives on the website, never in this repository (SPEC §25).
+2. **The vault's name as the user name.** A read-only user-name field beside the password on the unlock screen, so each vault is its own item and the right one is offered.
+3. **New-password marks on the screen that makes a vault**, so the manager offers to generate the password and save it.
+4. Unlocking with Face ID stays the everyday way; the manager is the backup and the way onto a second device.
+
+Steps 2 and 3 can be built without the domain and help a little alone; the suggestions become automatic only with it. Waits for the owner to have a domain.
+
+### 4.4 Mac, Windows and Linux apps: outline
+
+Asked for on 2026-12-28, as far backlog: an app for each desktop, fitting its platform, with the same features as the phone apps.
+
+| Platform | Shell | Notes |
+|---|---|---|
+| Mac | SwiftUI, sharing most of the iPhone and iPad app | iCloud Drive carries over. A menu-bar item for status; syncs run while the app is closed |
+| Windows | A native shell over the core | A tray icon; a service or a start-up task for unattended syncs |
+| Linux | A native shell over the core | The command-line tool's long-running mode (§5) does the unattended part |
+
+A desktop has no limit on background time and can watch folders for changes, so syncs can be instant and unattended there in a way they cannot be on a phone.
+
+**To talk about when it is scheduled: features only a desktop can have.** The first named is **mounting a vault as a drive**, done by Ferry itself (FUSE on Mac and Linux, its counterpart on Windows) over the vault code the core already has, so that a vault opens in any program without waiting on Cryptomator's own app. The rule of SPEC §10.2 holds there too: from the published format, never from Cryptomator's libraries. Other candidates: mounting any location as a drive, and a Finder or Explorer extension showing sync state.
+
+### 4.5 No marker file on a sync's folders: outline
+
+Decided by the owner on 2026-12-28: Ferry writes no file of its own at the top of a sync's folders, and the code keeps no trace of ever having done so.
+
+1. **Where the store gives a folder a reliable stable ID** (SMB, Google Drive, a folder on the device, iCloud Drive), the database keeps that ID and compares it before each run.
+2. **Where it does not** (WebDAV, S3), a side has no identity mark; a missing top folder still stops the run, and the guard against mass deletion carries the rest.
+3. A marker left on a folder by an earlier build is an ordinary hidden file from then on: Ferry neither reads nor removes it.
+
+The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder. This changes the engine's guard against data loss: the scenario suite is extended before it ships.
 
 ---
 

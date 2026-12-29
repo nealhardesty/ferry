@@ -250,7 +250,7 @@ proptest! {
                 let somewhere = all.values().any(|have| have == content);
                 prop_assert!(somewhere, "from/{} was lost", path);
             }
-            prop_assert!(all.keys().all(|path| !path.contains(".ferry-")));
+            prop_assert!(all.keys().all(|path| !path.contains(".~")));
             Ok(())
         })?;
     }

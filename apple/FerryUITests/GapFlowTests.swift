@@ -17,7 +17,7 @@ final class GapFlowTests: FlowTestCase {
         let stale = app.alerts.buttons["Discard"]
         if stale.waitForExistence(timeout: 3) { stale.tap() }
 
-        tap(app, "item.Shopping.txt", "the text file")
+        reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
         let text = element(app, "editor.text")
         waitFor(text, "value CONTAINS 'Brass polish'", "the file's text is not shown")
@@ -124,11 +124,11 @@ final class GapFlowTests: FlowTestCase {
         app.terminate()
     }
 
-    /// Ferry's own marker is in the sample folder and is not listed.
+    /// A sync's trash is in the sample folder and is not listed.
     func testFerrysOwnFilesAreNotListed() throws {
         let app = preview(["-FerryBrowse", "1:Music"])
         wait(app, "item.Harbour bell.wav", "the folder")
-        XCTAssertFalse(element(app, "item..ferry-id").exists, "Ferry's marker is listed")
+        XCTAssertFalse(element(app, "item..sync-trash").exists, "the sync's trash is listed")
         wait(app, "folder.free", "how much room is left")
     }
 }

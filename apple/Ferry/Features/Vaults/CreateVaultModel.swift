@@ -3,8 +3,9 @@ import Observation
 import SwiftUI
 
 /// Creating a vault (SPEC §10.7): a name, where its encrypted files go, a
-/// password typed twice, and the acknowledgement that Ferry's vault code is
-/// unaudited and that there is no way back from a forgotten password.
+/// password typed twice, beside the notice that Ferry's vault code is
+/// unaudited and that there is no way back from a forgotten password. The
+/// notice asks for nothing: no switch (SPEC §10.6).
 ///
 /// The password is held only while the sheet is up and is cleared the moment
 /// the core has taken it.
@@ -39,7 +40,6 @@ final class CreateVaultModel {
     /// Lock after this many seconds without use. `nil`: the setting.
     var lockAfterSecs: UInt32?
     /// The user has read the unaudited notice and the no-recovery warning.
-    var acknowledged = false
 
     private(set) var stage: Stage = .editing
     private(set) var problem: Problem?
@@ -90,7 +90,6 @@ final class CreateVaultModel {
         }
         if confirmation.isEmpty { return "Type the password again." }
         if mismatch { return "The two passwords are different." }
-        if !acknowledged { return "Read the notice and switch on the acknowledgement." }
         return nil
     }
 

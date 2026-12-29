@@ -33,7 +33,7 @@ pub(crate) const COMMAND: Command = Command {
             ferry location add NAS --connection nas --path backups\n  \
             ferry ls Papers:\n\n\
             Adding a location probes it: ferry writes, renames and deletes a few small files\n\
-            in a folder of its own to learn what the store can really do, and removes them.",
+            in a folder of its own to learn what the location can really do, and removes them.",
     actions: &[
         action!(
             "add",
@@ -60,7 +60,7 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "probe",
             "<location>",
-            "find out again what the store can do",
+            "find out again what the location can do",
             &[],
             probe
         ),
@@ -81,17 +81,14 @@ pub(crate) const COMMAND: Command = Command {
     ],
 };
 
-const LIST: &[Flag] = &[Flag::switch(
-    "all",
-    "also the folders inside locations that syncs have as sides",
-)
-.short('a')];
+const LIST: &[Flag] =
+    &[Flag::switch("all", "also the folders inside locations that syncs join").short('a')];
 
 fn kind(location: &LocationRecord) -> &'static str {
     match location.kind {
         LocationKind::Device => "device",
         LocationKind::ICloud => "icloud",
-        LocationKind::Remote => "remote",
+        LocationKind::Remote => "connection",
         LocationKind::Vault => "vault",
     }
 }
@@ -129,7 +126,8 @@ fn describe(location: &LocationRecord) -> String {
     }
     if let (Some(parent), Some(path)) = (location.parent_location_id, &location.parent_path) {
         text.push_str(&format!(
-            "folder of location #{parent}, at {path}: a sync's side, not a place of its own\n"
+            "folder of location #{parent}, at {path}: one of a sync's folders, not a location of its \
+             own\n"
         ));
     }
     match &location.abilities {

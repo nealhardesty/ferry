@@ -246,6 +246,30 @@ pub struct StorageUsage {
 }
 
 impl Shared {
+    /// The space of the store where `path` of a location is.
+    async fn usage_at(&self, id: i64, path: &str) -> Result<ferry_store::Usage, FerryError> {
+        #[cfg(feature = "smb")]
+        if self.is_all_shares_top(id) {
+            let path = rel_path(path)?;
+            let location = self.db.location(LocationId(id))?;
+            if let (Some(share), Some(connection)) =
+                (path.segments().next(), location.connection_id)
+            {
+                let connection = self.db.connection(connection)?;
+                if let crate::connections::ConnectionSettings::Smb { smb } =
+                    crate::backends::settings_of(&connection)?
+                {
+                    let secret = self.connection_secret(&connection).await?;
+                    let server = self.smb_server(connection.id.0, &smb, secret)?;
+                    let side = server.share_store(share, ferry_store::RelPath::root());
+                    return Ok(ferry_store::Store::usage(&side).await?);
+                }
+            }
+        }
+        let _ = path;
+        Ok(self.store(id).await?.usage().await?)
+    }
+
     /// Probes a location and keeps what was found with it.
     pub(crate) async fn probe_location(&self, id: i64) -> Result<ProbeSummary, FerryError> {
         let store = self.store(id).await?;
@@ -383,7 +407,7 @@ impl Shared {
                     FerryError::new(ErrorKind::Conflict, "location.path.not-a-folder")
                         .with_retryable(false)
                         .with_path(path.as_str())
-                        .with_message("a sync's side is a folder"),
+                        .with_message("a sync joins folders, and this is not a folder"),
                 );
             }
             Err(error) if error.is_not_found() && create_folder => {
@@ -405,7 +429,7 @@ impl Shared {
                 let connection = parent.connection_id.ok_or_else(|| {
                     FerryError::internal(
                         "location.connection.missing",
-                        "a remote location names no connection",
+                        "a location on a server names no connection",
                     )
                 })?;
                 let root = rel_path(&parent.root_path)?.join_path(&path);
@@ -431,8 +455,21 @@ impl Shared {
         let created = self
             .db
             .create_sub_location(parent.id, path.as_str(), &spec, now_ms())?;
-        // It can do what its parent can: the same store, a folder down.
-        if let Some(abilities) = &parent.abilities {
+        if self.is_all_shares_top(parent.id.0) {
+            // A folder of a share, under the top of all of a server's
+            // shares (SPEC §8.11). The top declares only what is true of
+            // every share; this folder's share is tested by itself: it
+            // may be read-only, or tell names apart by case, where
+            // another is not. A share that cannot be tested now is not
+            // one a sync should be set up on.
+            if let Err(error) = self.probe_location(created.id.0).await {
+                self.registry.forget_location(created.id.0);
+                let _ = self.db.delete_location(created.id);
+                return Err(error);
+            }
+        } else if let Some(abilities) = &parent.abilities {
+            // It can do what its parent can: the same store, a folder
+            // down.
             self.db
                 .set_location_abilities(created.id, abilities, now_ms())?;
         }
@@ -714,6 +751,32 @@ impl Core {
             },
         )?;
         Ok(ProbeRun::new(job))
+    }
+
+    /// How much space the store has where `path` is. The same as
+    /// [`location_usage`](Self::location_usage) everywhere but on an SMB
+    /// connection to all of a server's shares (SPEC §8.11), where space
+    /// belongs to a share: there `path` says which, and the top itself
+    /// has no answer.
+    ///
+    /// # Errors
+    ///
+    /// As [`location_usage`](Self::location_usage).
+    pub async fn location_usage_at(
+        &self,
+        id: i64,
+        path: String,
+    ) -> Result<StorageUsage, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let usage = shared.usage_at(id, &path).await?;
+            Ok(StorageUsage {
+                used: usage.used,
+                available: usage.available,
+                total: usage.total,
+            })
+        })
+        .await
     }
 
     /// Space used and free at a location.

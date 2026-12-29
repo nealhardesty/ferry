@@ -25,5 +25,6 @@ export FERRY_TEST_SMB_PASSWORD=ferry-test-secret
 export FERRY_TEST_SMB_READONLY_SHARE=ferry-ro
 export FERRY_TEST_SMB_ENCRYPTED_SHARE=ferry-enc
 export FERRY_TEST_SMB_GUEST_SHARE=ferry-guest
+export FERRY_TEST_SMB_LOCKED_SHARE=ferry-locked
 export FERRY_TEST_SMB_OLD_PORT=11446
 EOF

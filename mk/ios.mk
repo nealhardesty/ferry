@@ -74,6 +74,10 @@ ios-lint: ## Swift format check; no team ID or signing identity in the project; 
 ios-fmt: ## Rewrites the Swift sources in place with swift-format
 	@$(IOS)/lint.sh format
 
+.PHONY: ios-client-link-check
+ios-client-link-check: ## Reads back the QR codes docs/guides/google-client-link.html draws for a Google client ID (needs Node)
+	@$(IOS)/client-link-check.sh
+
 .PHONY: ios-strings
 ios-strings: ios-build ## Brings the string catalogue in step with the text in the source
 	@python3 $(IOS)/strings.py sync

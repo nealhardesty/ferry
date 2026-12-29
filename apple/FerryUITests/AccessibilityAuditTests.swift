@@ -50,6 +50,11 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(name: "security", arguments: ["-FerrySettings", "security"], landmark: "settings.security.app-lock"),
         Screen(name: "new-vault", arguments: ["-FerrySheet", "create-vault:1"], landmark: "vault.create.name"),
         Screen(name: "add-location", arguments: ["-FerrySheet", "add-connection"], landmark: "connection.add.cancel"),
+        // After 0.4.0: the Google Drive wizard, One-Tap Sync's setting, and
+        // the status strip's sheet. The strip itself is on every screen
+        // above: one of the sample syncs is always running.
+        Screen(name: "drive-wizard", arguments: ["-FerrySheet", "drive-setup"], landmark: "drive.wizard"),
+        Screen(name: "one-tap-sync", arguments: ["-FerrySettings", "quicksync"], landmark: "settings.quicksync.last"),
     ]
 
     func testTheMainScreensPassTheAuditAtTheDefaultTextSize() throws {

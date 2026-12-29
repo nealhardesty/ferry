@@ -62,7 +62,7 @@ struct WelcomeView: View {
             .frame(width: 96, height: 96)
             .clipShape(.rect(cornerRadius: 22, style: .continuous))
             .accessibilityHidden(true)
-        heading("Welcome to Ferry", "Your files, wherever they live, kept in step.")
+        heading("Welcome to Ferry", "Your files, wherever they are, kept the same.")
             .accessibilityIdentifier("welcome.hello")
         VStack(alignment: .leading, spacing: 18) {
             point(
@@ -93,23 +93,29 @@ struct WelcomeView: View {
 
     @ViewBuilder private var location: some View {
         symbol("externaldrive.badge.plus")
-        heading("Add your first location", "A location is anywhere your files live. You can add more at any time.")
+        heading(
+            "Where your files are",
+            "\(model.ownFolderName) is ready: Ferry's folder on this device. Add what is elsewhere now, or at any time."
+        )
         VStack(spacing: 12) {
             choice(
                 symbol: UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone",
                 title: "\(model.ownFolderName)",
-                blurb: "Ferry's own folder. It also appears in the Files app.", identifier: "welcome.location.own"
+                blurb:
+                    "Already here. The Files app shows it under Ferry, and it is the one folder on this device Ferry can sync while the app is closed. Tap to start with it.",
+                identifier: "welcome.location.own"
             ) {
                 Task { await model.useOwnFolder() }
             }
             choice(
-                symbol: "folder", title: "Another Folder on This Device",
-                blurb: "Any folder in Files, such as another app's.", identifier: "welcome.location.folder"
+                symbol: "folder", title: "A Folder from Files",
+                blurb: "Any folder in Files, such as another app's. It syncs only while Ferry is open.",
+                identifier: "welcome.location.folder"
             ) {
                 picksFolder = true
             }
             choice(
-                symbol: "server.rack", title: "A Server or Cloud Storage",
+                symbol: "server.rack", title: "A Server or Account",
                 blurb: "A NAS or computer (SMB), an S3 bucket, WebDAV or Nextcloud.",
                 identifier: "welcome.location.connection"
             ) {
@@ -121,7 +127,7 @@ struct WelcomeView: View {
         if model.offersICloud {
             choice(
                 symbol: "icloud", title: "iCloud Drive",
-                blurb: "Ferry's own folder in iCloud Drive, which your other devices see too.",
+                blurb: "Ferry's folder in iCloud Drive, which your other devices see too.",
                 identifier: "welcome.location.icloud"
             ) {
                 Task { await model.useICloud() }
@@ -271,7 +277,7 @@ struct WelcomeView: View {
 private struct HandbookTeaser: View {
     var body: some View {
         Label {
-            Text("The handbook, in Settings, explains each part of Ferry in plain words.")
+            Text("Help, in Settings, explains each part of Ferry in plain words.")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         } icon: {

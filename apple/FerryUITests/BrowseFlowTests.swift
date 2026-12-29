@@ -27,7 +27,9 @@ final class BrowseFlowTests: FlowTestCase {
 
     func testRenamingAFile() throws {
         let app = preview(["-FerryBrowse", "1:"])
-        let row = wait(app, "item.Shopping.txt", "the file")
+        // Brought to the middle first: at the foot of a tall screen the row
+        // lies under the status strip, which takes the touch.
+        let row = reach(app, "item.Shopping.txt", "the file")
         pressForMenu(app, row)
         button(app, "Rename").tap()
 
@@ -84,6 +86,9 @@ final class BrowseFlowTests: FlowTestCase {
         tap(app, "folder.selection.copy", "Copy in the selection bar")
 
         wait(app, "destination.picker", "the destination picker")
+        // The picker opens in the folder the pictures are in: one tap to the list.
+        wait(app, "destination.choose", "Copy Here, for the folder the picker opened in")
+        tap(app, "destination.locations", "Locations, in the picker")
         tap(app, "destination.location.NAS", "the NAS in the picker")
         tap(app, "destination.folder.Shared", "the Shared folder")
         tap(app, "destination.choose", "the button that copies here")
@@ -109,7 +114,9 @@ final class BrowseFlowTests: FlowTestCase {
 
     func testOpeningATextFileAndEditingIt() throws {
         let app = preview(["-FerryBrowse", "1:"])
-        tap(app, "item.Shopping.txt", "the text file")
+        // Brought to the middle first: at the foot of a tall screen the row
+        // lies under the status strip, which takes the touch.
+        reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
         let text = element(app, "editor.text")
         XCTAssertTrue(text.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")

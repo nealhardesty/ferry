@@ -8,7 +8,6 @@ struct VaultDetailView: View {
     @State private var model: VaultDetailModel
     @State private var name = ""
     @State private var showsUnlock = false
-    @State private var confirmsRemove = false
     @State private var asksPassword = false
     @State private var passwordToKeep = ""
 
@@ -26,6 +25,7 @@ struct VaultDetailView: View {
         }
         .navigationTitle(Text(verbatim: model.status?.vault.name ?? ""))
         .navigationBarTitleDisplayMode(.inline)
+        .removeInToolbar(.vault(model.vaultId), title: "Remove from Ferry…") { dismiss() }
         .sheet(isPresented: $showsUnlock) {
             UnlockVaultView(session: setup, vaultId: model.vaultId)
         }
@@ -57,14 +57,14 @@ struct VaultDetailView: View {
                     // Open in the mode that hides what cannot be read:
                     // no sync runs through it (SPEC §10.4).
                     Text(
-                        "Entries this vault cannot read are hidden, so syncs through it wait. Unlock it normally and they run."
+                        "Files this vault cannot read are hidden, so its syncs wait. Lock it, then unlock it without skipping, and they run."
                     )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     Button {
                         showsUnlock = true
                     } label: {
-                        Label("Unlock Normally…", systemImage: "lock.open")
+                        Label("Unlock Without Skipping…", systemImage: "lock.open")
                     }
                     .accessibilityIdentifier("vault.detail.unlock-normally")
                 }
@@ -142,7 +142,7 @@ struct VaultDetailView: View {
                 Text("Locking")
             } footer: {
                 Text(
-                    "A vault also locks when Ferry's app lock applies and when you lock it. Locking drops its keys at once. A kept password stays in this device's Keychain and is given up only to \(Text(model.biometry.name))."
+                    "A vault also locks when App Lock applies and when you lock it. Locking drops its keys at once. A kept password stays in this device's Keychain and is given up only to \(Text(model.biometry.name))."
                 )
             }
 
@@ -186,30 +186,14 @@ struct VaultDetailView: View {
             }
 
             Section {
-                Button(role: .destructive) {
-                    confirmsRemove = true
-                } label: {
-                    Label("Remove from Ferry…", systemImage: "minus.circle")
-                }
-                .accessibilityIdentifier("vault.detail.remove")
+                RemoveFromFerryButton(subject: .vault(status.vault.id)) { dismiss() }
             } footer: {
                 Text(
-                    "Removing a vault only makes Ferry forget it. Its encrypted files stay exactly where they are, and it can be added again."
+                    "Removing a vault only takes it out of Ferry. Its encrypted files stay exactly where they are, and it can be added again."
                 )
             }
         }
         .disabled(model.isWorking)
-        .confirmationDialog(
-            "Remove \(status.vault.name) from Ferry?", isPresented: $confirmsRemove, titleVisibility: .visible
-        ) {
-            Button("Remove from Ferry", role: .destructive) {
-                Task { await model.remove() }
-            }
-            .accessibilityIdentifier("vault.detail.remove.confirm")
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("No file is deleted. The encrypted files stay where they are, and the vault can be added again.")
-        }
         .alert("Keep the Password", isPresented: $asksPassword) {
             SecureField("Password", text: $passwordToKeep)
                 .accessibilityIdentifier("vault.detail.keep.password")
@@ -227,11 +211,11 @@ struct VaultDetailView: View {
     private func stateLine(_ status: VaultStatus) -> LocalizedStringResource {
         if !status.unlocked {
             return status.vault.keepPassword
-                ? "Its keys are not in memory. The password is kept in the Keychain."
-                : "Its keys are not in memory. Only the password opens it."
+                ? "Locked. The password is kept in the Keychain."
+                : "Locked. Only the password opens it."
         }
         if status.lockAfterSecs == 0 {
-            return "Stays unlocked until you lock it or the app lock applies."
+            return "Stays unlocked until you lock it or App Lock applies."
         }
         return "Locks after \(VaultWords.lockAfter(status.lockAfterSecs)) without use."
     }

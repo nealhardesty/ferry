@@ -18,7 +18,7 @@ const FLAGS: &[Flag] = &[
 pub(crate) const COMMAND: Command = Command {
     name: "cp",
     summary: "copy files and folders between locations, or within one",
-    about: "Content goes from store to store without touching this machine's disk. Into or\n\
+    about: "Content goes from location to location without touching this machine's disk. Into or\n\
             out of a vault it is encrypted or decrypted on the way: 'ferry cp -r Photos:\n\
             Backup:photos' with Backup a vault is an encrypted backup. When the destination\n\
             is a folder that is there, the copy goes into it under its own name. In a folder,\n\

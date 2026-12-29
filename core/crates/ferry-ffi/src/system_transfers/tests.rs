@@ -232,10 +232,15 @@ fn nothing_is_handed_over_without_a_session_or_behind_a_plan_that_waits_for_appr
         assert_eq!(error.detail().code, "transfers.system.none");
         assert_eq!(error.kind(), ErrorKind::Unsupported);
 
-        // A first run asks before it changes anything (SPEC §6.10): the
-        // system is not given what a person has not been shown.
+        // A first run is a run's to make, whether or not it would ask
+        // (SPEC §6.20, 29): nothing of it is given to the system.
         rig.core.set_system_transfers(rig.system.clone());
         assert!(rig.core.hand_over_transfers(rig.sync, 10).await?.is_empty());
+        // Nor is anything given behind a plan that waits for a person:
+        // here, a sync set to review its first run.
+        let mut settings = rig.core.sync(rig.sync).await?.sync.settings;
+        settings.review_first_run = true;
+        rig.core.update_sync(rig.sync, settings).await?;
         let asked = rig
             .core
             .start_sync(rig.sync, RunTrigger::Manual)?

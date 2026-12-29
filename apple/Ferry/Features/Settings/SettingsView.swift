@@ -17,6 +17,7 @@ enum SettingsRoute: Hashable, Sendable {
     case handbook
     case notifications
     case backgroundRuns
+    case quickSync
 }
 
 /// The screen a route names.
@@ -29,6 +30,7 @@ struct SettingsRouteView: View {
         case .about: AboutView()
         case .diagnostics: DiagnosticsView()
         case .places: PlacesView()
+        case .quickSync: QuickSyncSettingsView()
         case .vaults: VaultsView()
         case .vault(let id): VaultDetailView(session: setup, vaultId: id)
         case .connection(let id): ConnectionDetailView(connectionId: id)
@@ -66,6 +68,10 @@ struct SettingsView: View {
                         row("Vaults", "lock.shield", .green, detail: Text(verbatim: "\(setup.vaults.count)"))
                     }
                     .accessibilityIdentifier("settings.vaults")
+                    NavigationLink(value: SettingsRoute.quickSync) {
+                        row("One-Tap Sync", "arrow.triangle.2.circlepath", .teal)
+                    }
+                    .accessibilityIdentifier("settings.quicksync")
                 }
 
                 Section {
@@ -89,7 +95,7 @@ struct SettingsView: View {
                     NavigationLink(value: SettingsRoute.security) {
                         row(
                             "Security", "lock", .red,
-                            detail: setup.appLock.isEnabled ? Text("App lock on") : Text("App lock off"))
+                            detail: setup.appLock.isEnabled ? Text("App Lock on") : Text("App Lock off"))
                     }
                     .accessibilityIdentifier("settings.security")
                     NavigationLink(value: SettingsRoute.files) {
@@ -104,7 +110,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink(value: SettingsRoute.handbook) {
-                        row("Handbook", "book", .teal)
+                        row("Help", "book", .teal)
                     }
                     .accessibilityIdentifier("settings.handbook")
                     NavigationLink(value: SettingsRoute.diagnostics) {

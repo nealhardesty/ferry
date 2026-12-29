@@ -110,7 +110,7 @@ struct ItemMarkView: View {
         case .notOnThisDevice: "Not on this device"
         case .keptNotSyncing: "Kept, not syncing"
         case .skipped: "Skipped"
-        case .other: "Marked"
+        case .other: "Has a status"
         }
     }
 }

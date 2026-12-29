@@ -168,6 +168,22 @@ struct BrowseFolderTests {
         #expect(core.world.node(BrowseFixture.place(1, "Crossing log.md"))?.content == before)
     }
 
+    @Test("Rename from a search result renames the file in its own folder, not into the folder searched from")
+    func renameFromElsewhere() async throws {
+        let core = BrowseFixture.core()
+        // The folder searched from is the top; the file is one folder down.
+        let top = await BrowseFixture.folder(core, 2)
+        let inside = await BrowseFixture.folder(core, 2, "Documents")
+        let notes = try #require(inside.items.first { $0.name == "Notes.txt" })
+        #expect(await top.rename(notes, to: "Minutes.txt"))
+        #expect(core.world.node(BrowseFixture.place(2, "Documents/Minutes.txt")) != nil)
+        #expect(core.world.node(BrowseFixture.place(2, "Documents/Notes.txt")) == nil)
+        #expect(core.world.node(BrowseFixture.place(2, "Minutes.txt")) == nil, "it did not move to the top")
+        // The names taken where the sheet is shown are the file's own folder's, or none known.
+        #expect(top.names(besides: notes) == nil)
+        #expect(inside.names(besides: notes) == inside.names)
+    }
+
     @Test("New folder and new file appear in the folder; a new file never replaces one")
     func newThings() async throws {
         let core = BrowseFixture.core()

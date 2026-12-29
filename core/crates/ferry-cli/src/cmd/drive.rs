@@ -65,7 +65,7 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "logout",
             "<account>",
-            "revoke the sign-in at Google and forget it here",
+            "revoke the sign-in at Google and remove it here",
             &[],
             logout
         ),

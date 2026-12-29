@@ -64,26 +64,26 @@ const WAKE: &[Flag] = &[
 
 pub(crate) const COMMAND: Command = Command {
     name: "due",
-    summary: "see what is owed a run, and run it as a background wake would",
-    about: "A sync with a schedule is owed a run when its time has come, and stays owed until a\n\
-            run settles it. 'ferry due list' shows where every sync stands; 'ferry due run' does what\n\
-            the app does when the system wakes it: runs what is owed, longest owed first, until\n\
-            a deadline, and reports what ran, what waits and why, and when to look again.\n\n\
+    summary: "see which syncs are due, and run them as a background sync would",
+    about: "A sync with a schedule is due when its time has come, and overdue until it has\n\
+            run. 'ferry due list' shows the status of every sync; 'ferry due run' does what the\n\
+            app does in a background sync: runs what is due, longest overdue first, until a\n\
+            deadline, and reports what ran, what waits and why, and when to look again.\n\n\
             A terminal has no battery and no Wi-Fi name, so the device's state is whatever the\n\
             flags say: on power and on Wi-Fi unless told otherwise. That makes the conditions of\n\
             a sync testable: 'ferry due list --battery' shows a sync that wants power as waiting for\n\
-            it. Run from cron or launchd, 'ferry due run' is unattended sync on a computer.\n\n\
+            it. Run from cron or launchd, 'ferry due run' is background sync on a computer.\n\n\
             'ferry due notices' prints what the app would have notified about, once: a notice\n\
             that has been printed is not printed again.",
     actions: &[
         action!(
             "list",
             "",
-            "where every sync stands, and what a wake would run",
+            "the status of every sync, and what a background sync would run",
             WAKE,
             list
         ),
-        action!("run", "", "run what is owed, until the deadline", WAKE, run),
+        action!("run", "", "run what is due, until the deadline", WAKE, run),
         action!(
             "notices",
             "",
@@ -172,9 +172,9 @@ const fn result_word(result: Option<RunResult>) -> &'static str {
     match result {
         None => "did not end",
         Some(RunResult::Done) => "done",
-        Some(RunResult::DoneWithIssues) => "done with issues",
+        Some(RunResult::DoneWithIssues) => "done with problems",
         Some(RunResult::Waiting) => "waiting",
-        Some(RunResult::StoppedByGuard) => "stopped by a guard",
+        Some(RunResult::StoppedByGuard) => "needs approval",
         Some(RunResult::Failed) => "failed",
     }
 }
@@ -254,7 +254,7 @@ fn describe_wake(
         text.push_str("Nothing is due.\n");
     }
     if report.cut_off {
-        text.push_str("Cut off at the deadline; the rest carries on at the next wake.\n");
+        text.push_str("Stopped at the deadline; the rest continues at the next background sync.\n");
     }
     text.push_str(&format!("Look again: {}", when(report.next_wake_ms)));
     if report.next_wake_ms.is_none() {
@@ -312,7 +312,7 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
             "No syncs.\n".to_owned()
         } else {
             out::table(
-                &["SYNC", "STANDING", "WAITS FOR", "NEXT", "UNATTENDED"],
+                &["SYNC", "STATUS", "WAITS FOR", "NEXT", "IN BACKGROUND"],
                 &rows,
             )
         };

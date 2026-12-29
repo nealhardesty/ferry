@@ -20,23 +20,50 @@ extension FerryError {
         case "files.ferry-own": return "That file is Ferry's own."
         case "location.hidden": return "That folder belongs to a sync or a vault."
         case "store.corrupt.damaged": return "That file is damaged."
-        case "sync.locked.skipping_unreadable": return "The vault is open skipping unreadable entries."
+        case "sync.locked.skipping_unreadable": return "The vault is unlocked skipping damaged files."
         case CloudCode.notUploaded: return "iCloud does not have this file yet."
         case CloudCode.unavailable: return "iCloud Drive is not available."
         case "cloud.quota": return "iCloud is full."
+        case "files.exists", "store.conflict.already_exists", "taken":
+            return "Something with that name is already there."
+        case "files.changed", "store.conflict.something_new":
+            return "The file changed while Ferry was working on it."
+        case "store.conflict.folder_not_empty": return "That folder is not empty."
+        case "store.conflict.not_a_folder", "location.path.not-a-folder": return "That is a file, not a folder."
+        case "files.copy.into-itself": return "A folder cannot be copied or moved into itself."
+        case "location.in-use", "connection.in-use", "account.in-use", "vault.in-use":
+            return "A sync or a vault still uses this."
+        case "location.is-vault": return "That folder is a vault's inside."
+        case "vault.exists": return "There is already a vault in that folder."
+        case "vault.already-added": return "That vault is already in Ferry."
+        case "sync.overlap": return "Those two folders overlap."
+        case "sync.sync_disabled": return "This sync is turned off."
+        case "sync.not_stopped": return "This sync is still running."
+        case "sync.trash.in-the-way": return "Something is already where this was."
+        case "sync.trash.gone": return "That is no longer in the trash."
+        case "save.ended": return "The file was closed before it was saved."
+        case "transfers.system.busy": return "The system is already running as many transfers as it allows."
+        case "store.unreachable.tailscale_off": return "Tailscale is off."
+        case "store.tls.untrusted", "store.permission.untrusted_certificate", "store.unreachable.untrusted_certificate":
+            return "The server's certificate is not trusted."
+        case "store.unsupported.too_large": return "The file is too large for this location."
+        case "drive.readonly", "drive.readonly.scope": return "Ferry may only read this Google Drive."
+        case "vault.password.wrong": return "That password does not open this vault."
+        case "vault.unattended.needs-password": return "This vault needs its password."
         default: break
         }
+        if detail().code.hasPrefix("db.") { return "Ferry could not read its own records." }
         return switch kind() {
         case .auth: "The sign-in was not accepted."
         case .unreachable: "The server is not answering."
         case .notFound: "That file or folder is no longer there."
         case .permission: "Ferry is not allowed to do that here."
-        case .conflict: "The file changed while Ferry was working on it."
+        case .conflict: "Something there is in the way, or changed."
         case .unsupported: "This location cannot do that."
-        case .corrupt: "The data did not arrive intact."
+        case .corrupt: "The file is damaged."
         case .quota: "There is no room left, or the service asked Ferry to slow down."
         case .locked: "This is locked."
-        case .cancelled: "Cancelled."
+        case .cancelled: "Canceled."
         case .internal: "Something went wrong inside Ferry."
         }
     }
@@ -52,22 +79,55 @@ extension FerryError {
                 "Its content was cut short where it is stored, so it cannot be opened or copied. It can be renamed or deleted. Restore it from another copy if you have one."
         case "sync.locked.skipping_unreadable":
             return
-                "A file that cannot be read looks deleted, so nothing is removed for good while the vault is open this way. Lock the vault, unlock it without skipping, then try again."
+                "A file that cannot be read looks deleted, so nothing is deleted permanently while the vault is open this way. Lock the vault, unlock it without skipping, then try again."
         case CloudCode.notUploaded:
             return "Removing the download now would remove the only copy. Try again when it has finished uploading."
         case CloudCode.unavailable:
             return "Sign in to iCloud and turn on iCloud Drive in the Settings app, then try again."
         case "cloud.quota": return "Free some space in iCloud, or the file stays on this device only."
+        case "files.exists", "store.conflict.already_exists", "taken":
+            return "Choose another name. Nothing was replaced."
+        case "files.changed", "store.conflict.something_new":
+            return "Nothing was replaced. Refresh the folder and try again."
+        case "store.conflict.folder_not_empty": return "Empty it first, or delete it from the folder that holds it."
+        case "store.conflict.not_a_folder", "location.path.not-a-folder": return "Choose a folder."
+        case "files.copy.into-itself": return "Choose a folder that is not inside it."
+        case "location.in-use", "connection.in-use", "account.in-use", "vault.in-use":
+            return
+                "Remove it from its own screen: Ferry lists what uses it and removes those with it, after asking once."
+        case "location.is-vault": return "Open the vault instead, or choose another folder."
+        case "vault.exists": return "Add it as an existing vault, or choose another folder for the new one."
+        case "vault.already-added": return "It is in Browse and in Settings, under Vaults."
+        case "sync.overlap":
+            return
+                "One is inside the other, or inside a folder another sync uses. Choose a folder that is apart from them."
+        case "sync.sync_disabled": return "Turn it on, then sync."
+        case "sync.not_stopped": return "Stop it, or wait until it has finished, then try again."
+        case "sync.trash.in-the-way": return "Rename or move the file that is there now, then put this one back."
+        case "sync.trash.gone": return "It was put back or deleted already."
+        case "save.ended": return "Nothing was changed. Open it and save again."
+        case "transfers.system.busy": return "Try again when one of them has finished."
+        case "store.unreachable.tailscale_off": return "Turn Tailscale on, then try again."
+        case "store.tls.untrusted", "store.permission.untrusted_certificate", "store.unreachable.untrusted_certificate":
+            return "Look at the certificate in the connection's settings, and trust it there if it is the server's own."
+        case "store.unsupported.too_large": return "Choose another location for this file."
+        case "drive.readonly", "drive.readonly.scope":
+            return "Sign in to Google again and allow Ferry to change files."
+        case "vault.password.wrong": return "Check the keyboard and try again."
+        case "vault.unattended.needs-password": return "Unlock it once with its password."
         default: break
+        }
+        if detail().code.hasPrefix("db.") {
+            return "Close Ferry and open it again. If it keeps happening, share the report from Settings, Diagnostics."
         }
         return switch kind() {
         case .auth: "Sign in again."
         case .unreachable: "Ferry will try again when it can be reached."
         case .notFound: "Refresh the folder and try again."
         case .permission: "Check the permissions on the folder, or choose another."
-        case .conflict: "Try again."
+        case .conflict: "Nothing was replaced. Refresh and try again."
         case .unsupported: "Choose a different location for this."
-        case .corrupt: "Try again. If it keeps happening, check the file at its source."
+        case .corrupt: "Try again. If it keeps happening, check the file where it came from."
         case .quota: "Free some space, or wait a while and try again."
         case .locked: "Unlock it, then try again."
         case .cancelled: "Nothing was changed."

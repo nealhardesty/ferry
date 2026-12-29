@@ -148,6 +148,13 @@ struct ItemMenu: View {
         }
     }
 
+    /// Why a text file cannot be edited here, or `nil` when it can.
+    static func cannotEdit(canWrite: Bool, size: UInt64?) -> String? {
+        if !canWrite { return String(localized: "Read-only") }
+        if let size, size > UInt64(EditorModel.editLimit) { return String(localized: "Too large to edit") }
+        return nil
+    }
+
     /// What is offered on a damaged file (SPEC §10.4): a file cut short,
     /// which cannot be read. Nothing that reads it is offered: not Open,
     /// Copy, Move, Share, Duplicate or Compress.
@@ -201,6 +208,7 @@ struct ItemMenu: View {
             } label: {
                 Label("Get Info", systemImage: "info.circle")
             }
+            ShowInFilesButton(location: actions.services.location(item.locationId), inside: item.path)
         }
         Section {
             SyncEntryMenuItems(
@@ -216,11 +224,15 @@ struct ItemMenu: View {
                 Label("Open", systemImage: item.kind == .folder ? "folder" : "eye")
             }
             if kind.isText {
+                // Offered only where Save can work; otherwise shown with why.
+                let why = Self.cannotEdit(canWrite: canWrite, size: item.size)
                 Button {
                     actions.services.open(item, among: [item], editing: true)
                 } label: {
                     Label("Edit", systemImage: "square.and.pencil")
+                    if let why { Text(why) }
                 }
+                .disabled(why != nil)
             }
             if !inFolder {
                 Button {
@@ -281,6 +293,7 @@ struct ItemMenu: View {
             } label: {
                 Label("Get Info", systemImage: "info.circle")
             }
+            ShowInFilesButton(location: actions.services.location(item.locationId), inside: item.path)
             // Download Now and Remove Download (SPEC §17.1): iCloud items.
             if item.kind != .folder, let cloud = item.cloud {
                 if cloud.offersDownload {
@@ -302,7 +315,7 @@ struct ItemMenu: View {
             } label: {
                 // The row says whether it is one already (`is_favourite`).
                 Label(
-                    item.isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                    item.isFavourite ? "Remove from Favorites" : "Add to Favorites",
                     systemImage: item.isFavourite ? "star.slash" : "star")
             }
         }
@@ -313,11 +326,14 @@ struct ItemMenu: View {
                 locationId: item.locationId, path: item.path, isFolder: item.kind == .folder, mark: item.mark)
         }
         Section {
-            Button {
-                actions.model.isSelecting = true
-                actions.model.selection = [item.path]
-            } label: {
-                Label("Select", systemImage: "checkmark.circle")
+            // Only where selecting works: a row of the folder on screen.
+            if inFolder {
+                Button {
+                    actions.model.isSelecting = true
+                    actions.model.selection = [item.path]
+                } label: {
+                    Label("Select", systemImage: "checkmark.circle")
+                }
             }
             if canWrite {
                 Button(role: .destructive) {

@@ -71,7 +71,7 @@ struct SyncsSessionTests {
         let notes = try SyncFixture.sync(session, 1)
         #expect(session.names(notes) == SideNames(hub: "On My iPhone", target: "Nextcloud"))
         let photos = try SyncFixture.sync(session, 2)
-        #expect(session.names(photos).target == "2 places")
+        #expect(session.names(photos).target == "2 folders")
         #expect(session.names(photos, pair: 22).target == "Archive")
         #expect(SyncSidesLine.spoken(.mirror, session.names(photos, pair: 21)) == "Mirror of On My iPhone in NAS")
     }
@@ -121,7 +121,7 @@ struct SyncsSessionTests {
         await SyncFixture.eventually("the run is over") { session.live[2] == nil }
     }
 
-    @Test("Run Now runs a healthy sync, and a second run has nothing to do")
+    @Test("Sync Now runs a healthy sync, and a second run has nothing to do")
     func run() async throws {
         let core = SyncFixture.core()
         let session = await SyncFixture.session(core)
@@ -165,7 +165,7 @@ struct SyncsSessionTests {
         let outcome = try #require(await running)
         #expect(outcome.run.wasCancelled)
         #expect(session.status(of: try SyncFixture.sync(session, 1)) == .cancelled)
-        #expect(outcome.run.line(SideNames(hub: "a", target: "b")).contains("Cancelled"))
+        #expect(outcome.run.line(SideNames(hub: "a", target: "b")).contains("Stopped"))
     }
 
     @Test("A sync is switched off and on, moved, reset and deleted")
@@ -371,7 +371,7 @@ struct PlanPreviewTests {
         for detail in ["locked.skipping_unreadable:hub", "locked.skipping_unreadable:target"] {
             #expect(SyncWaiting.isSkipping(detail))
             #expect(String(localized: SyncWaiting.words(detail)) != String(localized: SyncWaiting.words("locked")))
-            #expect(String(localized: SyncWaiting.advice(detail)).contains("normally"))
+            #expect(String(localized: SyncWaiting.advice(detail)).contains("without skipping"))
             #expect(SyncWaiting.symbol(detail) != SyncWaiting.symbol("locked"))
         }
         #expect(!SyncWaiting.isSkipping("locked:target"))
@@ -488,7 +488,7 @@ struct SyncInboxTests {
         let app = AppModel(core: core)
         await SyncEntry.start(.mirror, locationId: 2, path: "Films", syncs: session, app: app)
         #expect(session.problem == nil)
-        #expect(app.place == .syncs)
+        // The sheet comes up over the folder the person is in.
         #expect(session.showsNewSync)
         let start = try #require(session.newSyncStart)
         #expect(start.mode == .mirror)
@@ -523,7 +523,7 @@ struct SyncFormTests {
         #expect(model.name == "Notes")
         #expect(model.overlap == nil)
         #expect(model.canSave)
-        #expect(model.draft.triggers == [.manual, .onOpen])
+        #expect(model.draft.triggers == [.manual, .onOpen, .onChange(delaySecs: 5)])
         #expect(model.draft.conflictRule == .keepBoth)
         #expect(model.draft.guardPercent == 25)
         #expect(model.draft.conditions == nil, "a new sync follows the default conditions")
@@ -668,7 +668,7 @@ struct RunDetailTests {
         let waiting = try await core.syncRun(id: 301)
         #expect(waiting.line(names) == "Waiting for a vault to be unlocked")
         let held = try await core.syncRun(id: 401)
-        #expect(held.line(names) == "Stopped to ask; nothing changed")
+        #expect(held.line(names) == "Needs approval; nothing changed")
         let paged = try await core.syncRuns(syncId: 1, after: nil, limit: 2)
         #expect(paged.runs.count == 2)
         #expect(try await core.syncRuns(syncId: 1, after: paged.next, limit: 2).runs.map(\.id) == [98])

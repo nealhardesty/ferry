@@ -8,6 +8,18 @@ struct Problem: Equatable, Sendable {
     var headline: LocalizedStringResource
     var advice: LocalizedStringResource?
     var error: FerryError?
+    /// What was being done, when the screen says so: "Could not rename …".
+    var title: LocalizedStringResource?
+    /// Where it happened. With it the alert can offer Unlock or Sign In.
+    var locationId: Int64?
+    /// What to do again, for Try Again and after Unlock or Sign In.
+    var retry: Retry?
+
+    /// Something to do again.
+    /// Made and run on the main actor only, by the screen that failed.
+    struct Retry: @unchecked Sendable {
+        var run: @MainActor () async -> Void
+    }
 
     init(_ headline: LocalizedStringResource, advice: LocalizedStringResource? = nil, error: FerryError? = nil) {
         self.headline = headline
@@ -15,11 +27,22 @@ struct Problem: Equatable, Sendable {
         self.error = error
     }
 
+    /// The error's own words, where it happened, and how to try again.
+    init(
+        _ error: FerryError, title: LocalizedStringResource? = nil, in locationId: Int64?,
+        retry: (@MainActor () async -> Void)? = nil
+    ) {
+        self.init(error)
+        self.title = title
+        self.locationId = locationId
+        self.retry = retry.map(Retry.init)
+    }
+
     /// The error's own words.
     init(_ error: FerryError) {
         if error.isNotBuilt {
             self.init(
-                "This is not in this build of Ferry yet.", advice: "It arrives in a later build.", error: error)
+                "This is not in this build of Ferry yet.", advice: "It is not available yet.", error: error)
         } else {
             self.init(error.headline, advice: error.advice, error: error)
         }
@@ -60,26 +83,6 @@ struct ProblemRow: View {
             }
         }
         .padding(.vertical, 2)
-    }
-}
-
-extension View {
-    /// Shows a problem as an alert, for a failure with nowhere of its own on
-    /// the screen.
-    func problemAlert(_ problem: Binding<Problem?>) -> some View {
-        alert(
-            Text(problem.wrappedValue?.headline ?? "Something went wrong."),
-            isPresented: Binding(
-                get: { problem.wrappedValue != nil }, set: { if !$0 { problem.wrappedValue = nil } }),
-            presenting: problem.wrappedValue
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { problem in
-            VStack {
-                if let advice = problem.advice { Text(advice) }
-                if let code = problem.error?.detail().code { Text(verbatim: code) }
-            }
-        }
     }
 }
 

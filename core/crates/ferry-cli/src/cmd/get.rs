@@ -21,12 +21,12 @@ const FLAGS: &[Flag] = &[
 pub(crate) const COMMAND: Command = Command {
     name: "get",
     summary: "bring files from a location down to this machine",
-    about: "Without a destination the file lands in the current folder under its own name;\n\
+    about: "Without a destination the file is saved in the current folder under its own name;\n\
             a destination that is a folder takes it the same way. A file appears only when\n\
             it is whole. Out of a vault, content is decrypted on the way. Nothing is\n\
             replaced without --force. Modified times are kept.\n\n\
             Out of a damaged vault, --skip-unreadable brings what can still be decrypted and\n\
-            leaves out the entries that cannot, where the command would otherwise fail.",
+            skips the damaged files, where the command would otherwise fail.",
     actions: &[action!(
         "",
         "<location>:<path> [<file-or-folder>]",

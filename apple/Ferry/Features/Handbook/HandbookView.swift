@@ -39,8 +39,8 @@ struct HandbookView: View {
                     .accessibilityIdentifier("handbook.search.empty")
             }
         }
-        .searchable(text: $query, prompt: Text("Search the handbook"))
-        .navigationTitle("Handbook")
+        .searchable(text: $query, prompt: Text("Search Help"))
+        .navigationTitle("Help")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -94,7 +94,7 @@ enum HandbookPreview {
             A vault locks:
 
             - after 10 minutes without use;
-            - when the app lock applies;
+            - when App Lock applies;
             - when you lock it yourself.
 
             1. Choose a location.
@@ -112,7 +112,7 @@ enum HandbookPreview {
         page,
         HandbookPage(
             id: "sync", title: "How a sync works",
-            summary: "A hub, its targets, and why a first crossing never deletes anything.",
+            summary: "Two folders and Start Syncing, and why a first run never deletes anything.",
             body: "A sync keeps a folder here and a folder somewhere else the same."),
         HandbookPage(
             id: "troubles", title: "When something goes wrong",
@@ -122,7 +122,7 @@ enum HandbookPreview {
 }
 
 #if DEBUG
-    #Preview("The handbook") {
+    #Preview("Help") {
         NavigationStack {
             HandbookView(library: HandbookPreview.library)
         }

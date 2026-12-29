@@ -1001,6 +1001,48 @@ fn locations_are_listed_shown_renamed_probed_and_removed() {
         .fails(2);
 }
 
+/// SPEC §8.11: with no share named, an SMB connection is to all of the
+/// server's shares, and says so.
+#[test]
+fn an_smb_connection_without_a_share_is_to_all_of_the_servers_shares() {
+    let bench = Bench::new();
+    let add = |name: &str, extra: &[&str]| {
+        let mut args = vec![
+            "connection",
+            "add",
+            name,
+            "--kind",
+            "smb",
+            "--host",
+            "nas.invalid",
+            "--user",
+            "me",
+            "--no-test",
+            "--json",
+        ];
+        args.extend(extra);
+        let mut command = bench.command(&args);
+        command.env("FERRY_CONNECTION_SECRET", "s3cr3t-for-the-nas");
+        Bench::finish(command.output().unwrap()).ok().json()
+    };
+    let all = add("nas", &[]);
+    assert_eq!(all["settings"]["smb"]["share"], "");
+    let one = add("films", &["--share", "media"]);
+    assert_eq!(one["settings"]["smb"]["share"], "media");
+    let shown = |name: &str| bench.run(&["connection", "show", name]).ok().out;
+    assert!(
+        shown("nas").contains("smb://me@nas.invalid (all shares)"),
+        "{}",
+        shown("nas")
+    );
+    assert!(shown("films").contains("smb://me@nas.invalid/media"));
+    let help = bench.run(&["connection", "add", "--help"]).ok().out;
+    assert!(
+        help.contains("one share only; without it, all the shares you can open"),
+        "{help}"
+    );
+}
+
 #[test]
 fn a_connection_keeps_its_secret_in_the_secret_store_and_a_dead_server_is_unreachable() {
     let bench = Bench::new();
@@ -1234,6 +1276,107 @@ fn what_is_not_built_says_so_and_completions_cover_every_command() {
     );
 }
 
+/// SPEC §6.10, D-19: `sync add` and `sync run` are the whole of setting a
+/// sync up when its first run only copies and matches. A file that
+/// differs brings the question back, and so does `--review-first-run`.
+#[test]
+fn a_new_sync_runs_without_asking_unless_its_first_run_is_risky_or_reviewed() {
+    let bench = two_folders();
+    bench.write("a/docs/one.txt", b"one");
+    bench.write("a/same.txt", b"same");
+    bench.write("b/same.txt", b"same");
+
+    let made = bench
+        .run(&["sync", "add", "Pair", "--hub", "A", "--to", "B", "--json"])
+        .ok()
+        .json();
+    assert_eq!(made["sync"]["settings"]["review_first_run"], false);
+    assert_eq!(made["sync"]["needs_preview"], false);
+    let shown = bench.run(&["sync", "show", "Pair"]).ok().out;
+    assert!(
+        shown.contains("first run     goes ahead unless a file is different"),
+        "{shown}"
+    );
+    let plan = bench.run(&["sync", "plan", "Pair", "--json"]).ok().json();
+    assert_eq!(plan["targets"][0]["guards"], serde_json::json!([]));
+    let done = bench.run(&["sync", "run", "Pair", "--json"]).ok().json();
+    assert_eq!(done["run"]["result"], "done");
+    assert_eq!(done["needs_approval"], false);
+    assert_eq!(std::fs::read(bench.path("b/docs/one.txt")).unwrap(), b"one");
+    let shown = bench.run(&["sync", "show", "Pair"]).ok().out;
+    assert!(!shown.contains("first run"), "it has run: {shown}");
+
+    // A file that differs on the two sides: stopped (21), with the guard
+    // named in code and in words, and nothing changed.
+    bench
+        .run(&["location", "add", "C", &bench.text("c"), "--create"])
+        .ok();
+    bench.write("c/same.txt", b"not the same at all");
+    bench
+        .run(&["sync", "add", "Other", "--hub", "A", "--to", "C"])
+        .ok();
+    let stopped = bench.run(&["sync", "run", "Other", "--json"]).fails(21);
+    let stopped = stopped.json();
+    assert_eq!(stopped["run"]["detail"], "first_run_conflicts");
+    assert_eq!(
+        stopped["pairs"][0]["guards"][0]["code"],
+        "first_run_conflicts"
+    );
+    assert_eq!(stopped["pairs"][0]["guards"][0]["conflicts"], 1);
+    assert!(!bench.path("c/docs/one.txt").exists());
+    let shown = bench.run(&["sync", "show", "Other"]).ok().out;
+    assert!(shown.contains("different versions of 1 file:"), "{shown}");
+    let words = bench.run(&["errors", "first_run_conflicts"]).ok().out;
+    assert!(words.contains("different in the two folders"), "{words}");
+
+    // Made to review its first run, a sync into an empty folder waits
+    // too; told not to, it goes ahead.
+    bench
+        .run(&["location", "add", "D", &bench.text("d"), "--create"])
+        .ok();
+    let made = bench
+        .run(&[
+            "sync",
+            "add",
+            "Careful",
+            "--hub",
+            "A",
+            "--to",
+            "D",
+            "--mode",
+            "add-only",
+            "--review-first-run",
+            "--json",
+        ])
+        .ok()
+        .json();
+    assert_eq!(made["sync"]["settings"]["review_first_run"], true);
+    let shown = bench.run(&["sync", "show", "Careful"]).ok().out;
+    assert!(
+        shown.contains("shows its changes and waits for approval"),
+        "{shown}"
+    );
+    let stopped = bench.run(&["sync", "run", "Careful", "--json"]).fails(21);
+    assert_eq!(stopped.json()["pairs"][0]["guards"][0]["code"], "first_run");
+    assert!(!bench.path("d/same.txt").exists());
+    bench
+        .run(&[
+            "sync",
+            "set",
+            "Careful",
+            "--review-first-run",
+            "--no-review-first-run",
+        ])
+        .fails(2);
+    let set = bench
+        .run(&["sync", "set", "Careful", "--no-review-first-run", "--json"])
+        .ok()
+        .json();
+    assert_eq!(set["sync"]["settings"]["review_first_run"], false);
+    bench.run(&["sync", "run", "Careful"]).ok();
+    assert!(bench.path("d/same.txt").exists());
+}
+
 /// Two device locations, `A` and `B`, in folders `a` and `b`.
 fn two_folders() -> Bench {
     let bench = Bench::new();
@@ -1272,7 +1415,10 @@ fn a_two_way_sync_plans_stops_on_its_first_run_is_approved_and_converges() {
     let target = &plan["targets"][0];
     assert_eq!(target["summary"]["copy_to_target"], 2);
     assert_eq!(target["summary"]["copy_to_hub"], 1);
-    assert_eq!(target["guards"][0]["code"], "first_run");
+    // Two folders with no file in common: that is why it will ask.
+    assert_eq!(target["guards"][0]["code"], "unrelated_folders");
+    assert_eq!(target["guards"][0]["to_hub"], 1);
+    assert_eq!(target["guards"][0]["to_target"], 2);
     assert!(
         target["items"]
             .as_array()
@@ -1291,11 +1437,12 @@ fn a_two_way_sync_plans_stops_on_its_first_run_is_approved_and_converges() {
     let stopped = bench.run(&["sync", "run", "Pair", "--json"]).fails(21);
     let stopped = stopped.json();
     assert_eq!(stopped["run"]["result"], "stopped_by_guard");
+    assert_eq!(stopped["run"]["detail"], "unrelated_folders");
     assert_eq!(stopped["needs_approval"], true);
     assert_eq!(stopped["exit"], 21);
     assert!(!bench.path("b/two.txt").exists());
     let listed = bench.run(&["sync", "list"]).ok().out;
-    assert!(listed.contains("waiting for approval"), "{listed}");
+    assert!(listed.contains("needs approval"), "{listed}");
 
     // Approved, in another process, it does the plan.
     let done = bench
@@ -1396,7 +1543,7 @@ fn a_mirror_deletes_nothing_on_its_first_run_asks_about_a_stray_file_and_stops_b
         .json();
     assert_eq!(settled["open"], false);
     assert!(!bench.path("b/only-on-the-target.txt").exists());
-    let kept = files_under(&bench.path("b/.ferry-trash"));
+    let kept = files_under(&bench.path("b/.sync-trash"));
     assert!(
         kept.values().any(|bytes| bytes == b"mine"),
         "it is in trash"
@@ -1572,11 +1719,9 @@ fn a_sync_into_a_vault_ferry_created_reads_back_decrypted_and_waits_when_locked(
         locked.err
     );
 
-    bench
-        .with_password(PASSWORD, &["sync", "run", "Safe"])
-        .fails(21);
+    // A first run into an empty vault only copies: nobody is asked.
     let done = bench
-        .with_password(PASSWORD, &["sync", "approve", "Safe", "--json"])
+        .with_password(PASSWORD, &["sync", "run", "Safe", "--json"])
         .ok()
         .json();
     assert_eq!(done["run"]["result"], "done");
@@ -1670,10 +1815,12 @@ fn a_sync_between_folders_inside_locations_adds_no_place_and_says_why_it_stopped
             "B:Backups/Phone photos",
             "--on",
             "every:30",
+            "--review-first-run",
             "--json",
         ])
         .ok()
         .json();
+    assert_eq!(made["sync"]["settings"]["review_first_run"], true);
     assert_eq!(made["hub"], "A:Photos/2024");
     assert_eq!(made["targets_named"][0], "B:Backups/Phone photos");
     // The target's folder was made; the places are still two.
@@ -1699,8 +1846,8 @@ fn a_sync_between_folders_inside_locations_adds_no_place_and_says_why_it_stopped
     assert_eq!(hidden.len(), 2, "{all}");
     assert_eq!(hidden[0]["parent_path"], "Photos/2024");
 
-    // The first run stops; the sync then says which guard stopped it, in
-    // another process, without planning again.
+    // The first run of a sync made to review it stops; the sync then says
+    // which guard stopped it, in another process, without planning again.
     bench.run(&["sync", "run", "P"]).fails(21);
     let shown = bench.run(&["sync", "show", "P", "--json"]).ok().json();
     assert_eq!(

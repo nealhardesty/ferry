@@ -498,6 +498,18 @@ class FlowTestCase: XCTestCase {
     /// `FERRY_SHOTS` set to a folder (`make ios-test SHOTS=<folder>`), the
     /// picture is also saved there, under the device and the appearance:
     /// `iphone-dark/Vault created.png`.
+    /// What the screen showed when a test failed, kept beside the other
+    /// pictures as `FAILED-‹test›.png`: the first thing anyone asks for.
+    override func record(_ issue: XCTIssue) {
+        if let folder = ProcessInfo.processInfo.environment["FERRY_SHOTS"], !folder.isEmpty {
+            let home = URL(fileURLWithPath: folder).appendingPathComponent("failed")
+            try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+            let file = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: " ", with: "_")
+            try? XCUIScreen.main.screenshot().pngRepresentation.write(to: home.appendingPathComponent("\(file).png"))
+        }
+        super.record(issue)
+    }
+
     func attach(_ app: XCUIApplication, _ name: String) {
         let screenshot = XCUIScreen.main.screenshot()
         let shot = XCTAttachment(screenshot: screenshot)
@@ -527,12 +539,73 @@ class FlowTestCase: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: FlowTestCase.patience), "the list of syncs is missing")
     }
 
+    /// A row of the iPad's sidebar, brought into view by scrolling the
+    /// sidebar itself: the locations head it and the syncs end it, and
+    /// they can be a screen apart. (`reach` drags the middle of the
+    /// window, which there is the place beside the sidebar.)
+    @discardableResult
+    func sidebarRow(
+        _ app: XCUIApplication, _ identifier: String, _ what: String, file: StaticString = #filePath,
+        line: UInt = #line
+    ) -> XCUIElement {
+        let found = element(app, identifier)
+        let strip = element(app, "strip.running")
+        // Clear of the strip at the sidebar's foot: a row half under it
+        // answers that it can be tapped, and the tap lands on the strip.
+        func ready() -> Bool {
+            guard found.exists, found.isHittable else { return false }
+            guard strip.exists, let row = placed(found), let foot = placed(strip) else { return true }
+            return row.maxY <= foot.minY
+        }
+        if ready() { return found }
+        let sidebar = wait(app, "browse.home", "the sidebar", file: file, line: line)
+        for _ in 0..<4 {
+            sidebar.swipeDown()
+            if ready() { return found }
+        }
+        for _ in 0..<8 {
+            sidebar.swipeUp(velocity: .slow)
+            if ready() { return found }
+        }
+        XCTFail("\(what): the sidebar's row \(identifier) could not be scrolled to", file: file, line: line)
+        return found
+    }
+
     func go(_ app: XCUIApplication, to place: String) {
         let tab = app.tabBars.buttons[place].firstMatch
         if tab.waitForExistence(timeout: 5) {
             tab.tap()
+            return
+        }
+        // iPad at full width: no tab bar, one sidebar that holds every
+        // place (SPEC §16.1). Opened first if it is closed. Browse has no
+        // row of its own there: its locations are the sidebar's rows.
+        let show = app.buttons["browse.sidebar.show"].firstMatch
+        if show.exists, show.isHittable { show.tap() }
+        switch place {
+        case "Syncs": sidebarRow(app, "sidebar.syncs", "Syncs, in the sidebar").tap()
+        case "Recents": sidebarRow(app, "sidebar.recents", "Recents, in the sidebar").tap()
+        default: wait(app, "browse.home", "the sidebar, where Browse's places are")
+        }
+    }
+
+    /// Opens Settings from wherever the app is: the gear set apart in the
+    /// tab bar, or on iPad at full width the gear at the top of the sidebar.
+    func openSettings(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let gear = app.buttons["root.settings"].firstMatch
+        let inBar = app.tabBars.buttons["Settings"].firstMatch
+        let found = NSPredicate { _, _ in (gear.exists && gear.isHittable) || (inBar.exists && inBar.isHittable) }
+        let appeared = XCTNSPredicateExpectation(predicate: found, object: nil)
+        if XCTWaiter().wait(for: [appeared], timeout: FlowTestCase.patience) != .completed {
+            // On iPad the gear is in the sidebar, which may be closed.
+            let show = app.buttons["browse.sidebar.show"].firstMatch
+            if show.exists, show.isHittable { show.tap() }
+        }
+        if gear.waitForExistence(timeout: 5), gear.isHittable {
+            gear.tap()
         } else {
-            button(app, place).tap()
+            XCTAssertTrue(inBar.waitForExistence(timeout: 5), "there is no way into Settings", file: file, line: line)
+            inBar.tap()
         }
     }
 
@@ -579,8 +652,6 @@ class FlowTestCase: XCTestCase {
         type(app, "vault.create.name", name, "the vault's name")
         type(app, "vault.create.password", Self.vaultPassword, "the password")
         type(app, "vault.create.confirm", Self.vaultPassword, "the password, again")
-        let acknowledge = reach(app, "vault.create.acknowledge", "the acknowledgement")
-        turnOn(acknowledge, "the acknowledgement did not switch on")
         let create = reach(app, "vault.create.confirm-button", "Create Vault")
         waitFor(create, "isEnabled == true", "Create Vault is not offered")
         create.tap()

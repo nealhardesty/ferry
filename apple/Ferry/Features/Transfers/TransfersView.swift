@@ -17,14 +17,14 @@ struct TransfersView: View {
             Group {
                 if model.records.isEmpty {
                     if let error = model.loadError {
-                        ErrorState(title: "Could not read the transfer queue", error: error) {
+                        ErrorState(title: "Could not read the transfers", error: error) {
                             Task { await model.reload() }
                         }
                     } else {
                         ContentUnavailableView {
-                            Label("No crossings under way", systemImage: "ferry")
+                            Label("No Transfers", systemImage: "ferry")
                         } description: {
-                            Text("Copies, moves and other long jobs show here while they run, and after.")
+                            Text("Copies, moves and other long transfers show here while they run, and after.")
                         }
                         .accessibilityIdentifier("transfers.empty")
                     }
@@ -53,15 +53,10 @@ struct TransfersView: View {
                     TransferDetailView(record: record)
                 }
             }
-            .alert(
-                "That did not work",
-                isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }),
-                presenting: model.problem
-            ) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { error in
-                Text("\(String(localized: error.headline)) \(String(localized: error.advice))")
-            }
+            .problemAlert(
+                Binding(
+                    get: { model.problem.map { Problem($0, title: "That did not work", in: nil) } },
+                    set: { if $0 == nil { model.problem = nil } }))
         }
         .sheet(item: $asking) { question in
             ClashSheet(question: question)
@@ -85,7 +80,7 @@ struct TransfersView: View {
                     Text("In Progress")
                 } footer: {
                     if model.active.count > 2 {
-                        Text("Two jobs run at once; the rest wait their turn.")
+                        Text("Two transfers run at once; the rest wait their turn.")
                     }
                 }
             }
@@ -318,7 +313,7 @@ struct TransferDetailView: View {
                         if let path = record.errorPath {
                             Text(verbatim: FileNames.name(of: path)).font(.body.weight(.medium))
                         }
-                        Text("The list of failed items is not kept after Ferry restarts.")
+                        Text("Ferry was closed since, so the failed items are no longer listed.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Text(verbatim: code)
@@ -350,8 +345,8 @@ struct ClashSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    side(title: "Arriving", item: question.incoming)
-                    side(title: "Already There", item: question.existing)
+                    side(title: "New File", item: question.incoming)
+                    side(title: "Existing File", item: question.existing)
                 } header: {
                     Text(
                         "“\(question.existing.name)” is already in \(services.describe(locationId: question.existing.locationId, path: FileNames.parent(of: question.existing.path)))."
@@ -361,7 +356,7 @@ struct ClashSheet: View {
                     .foregroundStyle(.primary)
                 }
                 Section {
-                    Toggle("Apply to the rest of this job", isOn: $applyToRest)
+                    Toggle("Apply to the rest of this transfer", isOn: $applyToRest)
                         .accessibilityIdentifier("clash.rest")
                 }
                 Section {
@@ -384,7 +379,7 @@ struct ClashSheet: View {
                     }
                     .accessibilityIdentifier("clash.skip")
                 } footer: {
-                    Text("Keep Both gives the arriving file a numbered name.")
+                    Text("Keep Both gives the new file a numbered name.")
                 }
             }
             .navigationTitle("Name Already Taken")
@@ -485,7 +480,7 @@ struct TransfersIndicator: View {
     }
 
     private func value(_ model: TransfersModel) -> String {
-        if !model.questions.isEmpty { return String(localized: "A job needs an answer") }
+        if !model.questions.isEmpty { return String(localized: "A transfer needs an answer") }
         if model.active.isEmpty { return String(localized: "\(model.failedCount) finished with problems") }
         if let fraction = model.overallFraction {
             return String(

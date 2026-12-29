@@ -51,8 +51,20 @@
                 let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 let settings = draft.with(name: name, targets: state.syncs[index].targets.map(\.locationId))
                 let record = state.syncs[index].record
+                // A sync that has never run has no last plan to differ
+                // from: changing it asks for no preview (D-19).
+                let hasRun = state.syncs[index].targets.contains { !$0.firstRun }
                 let changesPlan =
-                    settings.mode != record.settings.mode || settings.filterText != record.settings.filterText
+                    hasRun
+                    && (settings.mode != record.settings.mode || settings.filterText != record.settings.filterText)
+                if !hasRun, settings.reviewFirstRun != record.settings.reviewFirstRun {
+                    for target in state.syncs[index].targets {
+                        var plan = state.plans[target.pairId] ?? PreviewSyncs.Plan()
+                        plan.guards.removeAll { $0.code == "first_run" }
+                        if settings.reviewFirstRun { plan.guards.insert(PreviewSyncs.guardRecord("first_run"), at: 0) }
+                        state.plans[target.pairId] = plan
+                    }
+                }
                 state.syncs[index].record = record.with(
                     settings: settings, needsPreview: changesPlan ? true : nil, updatedMs: PreviewSyncs.now)
                 return syncWorld.overview(state.syncs[index], in: state)
@@ -93,7 +105,8 @@
                     plan.summary = PreviewSyncs.summary(
                         toTarget: old.copyToTarget, toHub: old.copyToHub, bytesToTarget: old.bytesToTarget,
                         bytesToHub: old.bytesToHub, hubFiles: old.hubFiles, targetFiles: old.targetFiles)
-                    plan.guards = [PreviewSyncs.guardRecord("first_run")]
+                    plan.guards =
+                        state.syncs[index].record.settings.reviewFirstRun ? [PreviewSyncs.guardRecord("first_run")] : []
                     state.plans[pair] = plan
                 }
                 state.pending[id] = nil
@@ -133,7 +146,7 @@
                 let settings = record.settings.with(targets: state.syncs[index].targets.map(\.locationId))
                 state.syncs[index].record = record.with(settings: settings)
                 state.plans[target.pairId] = PreviewSyncs.firstRunPlan(
-                    hub: hubFiles, target: targetFiles, mode: settings.mode)
+                    hub: hubFiles, target: targetFiles, mode: settings.mode, review: settings.reviewFirstRun)
                 return target
             }
             send(.syncsChanged)
@@ -459,14 +472,17 @@
             let hour = 60 * minute
             let day = 24 * hour
 
-            func draft(_ name: String, hub: Int64, _ targets: [Int64], _ mode: SyncMode, enabled: Bool = true)
+            func draft(
+                _ name: String, hub: Int64, _ targets: [Int64], _ mode: SyncMode, enabled: Bool = true,
+                review: Bool = false
+            )
                 -> SyncDraft
             {
                 SyncDraft(
                     name: name, hubLocationId: hub, targetLocationIds: targets, mode: mode, conflictRule: .keepBoth,
                     triggers: [.manual, .onOpen], conditions: nil, filterText: "", includeGit: false, maxFileSize: nil,
                     oldestModifiedMs: nil, mobileMaxSize: nil, guardPercent: 25, trashDays: 30, useTrash: true,
-                    enabled: enabled)
+                    enabled: enabled, reviewFirstRun: review)
             }
             func add(
                 _ id: Int64, _ draft: SyncDraft, targets: [SyncTarget], running: Bool = false, issues: [SyncIssue] = []
@@ -672,9 +688,10 @@
                     createdMs: now - 12 * day),
             ]
 
-            // 6. Scans inbox: never run.
+            // 6. Scans inbox: never run, and set to show its first run
+            // before it applies (D-19).
             add(
-                6, draft("Scans inbox", hub: 6, [1], .addOnly),
+                6, draft("Scans inbox", hub: 6, [1], .addOnly, review: true),
                 targets: [target(pair: 61, sync: 6, location: 1, position: 0)])
             let scans = (1...9).map { number in
                 item(
@@ -717,7 +734,7 @@
         {
             let now = PreviewSyncs.now
             return TrashRecord(
-                id: id, pairId: pair, side: side, originalPath: path, trashPath: ".ferry-trash/2026-12-21/" + path,
+                id: id, pairId: pair, side: side, originalPath: path, trashPath: ".sync-trash/2026-12-21/" + path,
                 isFolder: false, size: size, trashedMs: now - age, expiresMs: now - age + 30 * 86_400_000)
         }
     }

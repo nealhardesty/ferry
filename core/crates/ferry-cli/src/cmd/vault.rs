@@ -33,7 +33,7 @@ const KEEP: Flag = Flag::switch(
 );
 const UNATTENDED: Flag = Flag::switch(
     "unattended",
-    "with --keep: let a sync unlock the vault by itself",
+    "with --keep: let a sync unlock the vault by itself, in the background",
 );
 const LOCK_AFTER: Flag = Flag::value(
     "lock-after",
@@ -75,7 +75,7 @@ pub(crate) const COMMAND: Command = Command {
             ferry ls -l Papers:2026\n\n\
             A vault's keys never outlive the command, so each command that looks inside one\n\
             unlocks it: with the password ferry was asked to keep ('vault unlock NAME\n\
-            --keep'), or by asking. 'vault lock' forgets a kept password.\n\n\
+            --keep'), or by asking. 'vault lock' stops keeping a password.\n\n\
             CAUTION: Ferry's vault code is written from Cryptomator's published format and\n\
             has not been audited. Keep a second copy of anything you cannot lose. 'ferry\n\
             vault notices' has this and what the format does and does not hide.",
@@ -97,7 +97,7 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "detect",
             "<location>[:<path>]",
-            "say whether a folder holds a vault, without a password",
+            "say whether a folder is a vault's encrypted files, without a password",
             &[],
             detect
         ),
@@ -106,14 +106,14 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "unlock",
             "<vault>",
-            "check the password; with --keep, store it for later commands",
+            "check the password; with --keep, keep it for later commands",
             UNLOCK,
             unlock
         ),
         action!(
             "lock",
             "<vault> | --all",
-            "forget the kept password, so the next command asks again",
+            "stop keeping the password, so the next command asks again",
             LOCK,
             lock
         ),
@@ -175,7 +175,7 @@ fn describe(shown: &Shown) -> String {
     text.push_str(&format!(
         "state     {}\n",
         if status.skipping_unreadable {
-            "unlocked, skipping unreadable entries: no sync runs through it"
+            "unlocked, skipping damaged files: no sync runs through it"
         } else if status.unlocked {
             "unlocked"
         } else {
@@ -201,7 +201,7 @@ fn describe(shown: &Shown) -> String {
     text.push_str(&format!(
         "password  {}\n",
         match (vault.keep_password, vault.unattended) {
-            (true, true) => "kept; syncs may unlock it unattended",
+            (true, true) => "kept; syncs may unlock it in the background",
             (true, false) => "kept",
             (false, _) => "not kept: asked for each time",
         }
@@ -323,7 +323,7 @@ async fn create(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         _ => {
             return Err(FerryError::new(ErrorKind::Conflict, "vault.exists")
                 .with_message(format!(
-                    "{place} already holds a vault: add it with 'ferry vault add'"
+                    "{place} is already a vault: add it with 'ferry vault add'"
                 ))
                 .into());
         }
@@ -451,7 +451,7 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
                     status.vault.name.clone(),
                     stored,
                     match (status.vault.keep_password, status.vault.unattended) {
-                        (true, true) => "kept, unattended",
+                        (true, true) => "kept, for background sync",
                         (true, false) => "kept",
                         (false, _) => "asked for",
                     }
@@ -554,7 +554,7 @@ async fn lock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             "locked; no password was being kept".to_owned()
         } else {
             format!(
-                "locked; the kept password was forgotten for: {}",
+                "locked; the password is no longer kept for: {}",
                 locked.forgotten.join(", ")
             )
         }

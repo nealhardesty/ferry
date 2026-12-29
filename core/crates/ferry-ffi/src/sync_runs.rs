@@ -245,8 +245,9 @@ impl From<ferry_db::Run> for RunRecord {
 /// The numbers are set for the guards they belong to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct SyncGuard {
-    /// `first_run`, `needs_preview`, `too_many_deletes`, `empty_side`,
-    /// `identity` or `no_space`.
+    /// `first_run_conflicts`, `unrelated_folders`, `first_run`,
+    /// `needs_preview`, `too_many_deletes`, `empty_side`, `identity` or
+    /// `no_space`. [`crate::error_words`] has a sentence for each.
     pub code: String,
     /// The side it is about.
     pub side: Option<SyncSide>,
@@ -260,14 +261,36 @@ pub struct SyncGuard {
     pub needed: Option<u64>,
     /// `no_space`: bytes that side has free.
     pub available: Option<u64>,
+    /// `first_run_conflicts`: how many conflicts the first run would
+    /// raise (SPEC §6.10).
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub conflicts: Option<u64>,
+    /// `unrelated_folders`: how many files the first run would copy to
+    /// the hub.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub to_hub: Option<u64>,
+    /// `unrelated_folders`: how many it would copy to the target.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub to_target: Option<u64>,
     /// The guard in a sentence.
     pub message: String,
 }
 
+fn files(n: u64) -> String {
+    if n == 1 {
+        "1 file".to_owned()
+    } else {
+        format!("{n} files")
+    }
+}
+
 fn side_word(side: ferry_db::Side) -> &'static str {
     match side {
-        ferry_db::Side::Hub => "hub",
-        ferry_db::Side::Target => "target",
+        ferry_db::Side::Hub => "first folder",
+        ferry_db::Side::Target => "other folder",
     }
 }
 
@@ -281,17 +304,41 @@ impl From<&Guard> for SyncGuard {
             percent: None,
             needed: None,
             available: None,
+            conflicts: None,
+            to_hub: None,
+            to_target: None,
             message: String::new(),
         };
         match guard {
             Guard::FirstRun => {
-                out.message =
-                    "This is the first run. It deletes nothing; look at the plan, then approve."
-                        .to_owned();
+                out.message = "This is the first run, and this sync reviews its first run. It \
+                               deletes nothing; review the changes, then approve."
+                    .to_owned();
+            }
+            Guard::FirstRunConflicts { conflicts } => {
+                out.conflicts = Some(*conflicts);
+                out.message = format!(
+                    "The two folders have different versions of {}: this first run would raise a \
+                     conflict for each. That can mean a wrong folder. Review the changes, then \
+                     approve.",
+                    files(*conflicts)
+                );
+            }
+            Guard::UnrelatedFolders { to_hub, to_target } => {
+                out.to_hub = Some(*to_hub);
+                out.to_target = Some(*to_target);
+                out.message = format!(
+                    "The two folders have no file in common. This first run would copy {} to \
+                     the first folder and {} to the other folder, merging them. Review the changes, \
+                     then approve.",
+                    files(*to_hub),
+                    files(*to_target)
+                );
             }
             Guard::NeedsPreview => {
-                out.message = "The sync changed since it last ran. Look at the plan, then approve."
-                    .to_owned();
+                out.message =
+                    "The sync changed since it last ran. Review the changes, then approve."
+                        .to_owned();
             }
             Guard::TooManyDeletes {
                 side,
@@ -304,7 +351,7 @@ impl From<&Guard> for SyncGuard {
                 out.files = Some(*files);
                 out.percent = Some(*percent);
                 out.message = format!(
-                    "The plan removes {removes} of {files} files on the {}, more than the \
+                    "The run would remove {removes} of {files} files in the {}, more than the \
                      {percent}% this sync allows without asking.",
                     side_word(*side)
                 );
@@ -320,8 +367,9 @@ impl From<&Guard> for SyncGuard {
             Guard::Identity { side } => {
                 out.side = Some((*side).into());
                 out.message = format!(
-                    "The {} is not the folder this sync last saw: its marker is missing or \
-                     different.",
+                    "The {} does not look like the folder this sync used before. If the \
+                     server was moved to new disks or restored from a backup, confirm it is \
+                     the same folder.",
                     side_word(*side)
                 );
             }
@@ -339,7 +387,7 @@ impl From<&Guard> for SyncGuard {
                 );
             }
             other => {
-                out.message = format!("The run stopped to ask ({}).", other.code());
+                out.message = format!("The run needs approval ({}).", other.code());
             }
         }
         out
@@ -351,6 +399,13 @@ impl SyncGuard {
         let side = self.side.map(Into::into);
         Some(match self.code.as_str() {
             "first_run" => Guard::FirstRun,
+            "first_run_conflicts" => Guard::FirstRunConflicts {
+                conflicts: self.conflicts?,
+            },
+            "unrelated_folders" => Guard::UnrelatedFolders {
+                to_hub: self.to_hub.unwrap_or(0),
+                to_target: self.to_target.unwrap_or(0),
+            },
             "needs_preview" => Guard::NeedsPreview,
             "too_many_deletes" => Guard::TooManyDeletes {
                 side: side?,
@@ -991,7 +1046,7 @@ pub struct TrashRecord {
     pub side: SyncSide,
     /// Where it was.
     pub original_path: String,
-    /// Where it is, under `.ferry-trash`.
+    /// Where it is, under `.sync-trash`.
     pub trash_path: String,
     /// Whether it is a folder.
     pub is_folder: bool,
@@ -1748,8 +1803,9 @@ impl Core {
             .remove(&run.sync_id.0.to_string())
             .filter(|pending| pending.run_id == run_id)
             .ok_or_else(|| {
-                FerryError::new(ErrorKind::Conflict, "sync.not_stopped")
-                    .with_message("only the sync's latest run, stopped by a guard, can be approved")
+                FerryError::new(ErrorKind::Conflict, "sync.not_stopped").with_message(
+                    "only the sync's latest run, when it needs approval, can be approved",
+                )
             })?;
         let guards: Vec<(PairId, Guard)> = pending
             .guards

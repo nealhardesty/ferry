@@ -40,18 +40,18 @@ extension SyncMode {
     /// What the mode does, in one sentence (SPEC §5.1).
     var blurb: LocalizedStringResource {
         switch self {
-        case .twoWay: "Changes on either side reach the other."
-        case .mirror: "The second folder becomes a copy of the first. Nothing flows back."
-        case .addOnly: "New and changed files are copied across. Nothing is ever deleted."
+        case .twoWay: "A change in either folder is copied to the other."
+        case .mirror: "The other folder becomes a copy of the first. Nothing is copied back."
+        case .addOnly: "New and changed files are copied. Nothing is ever deleted."
         }
     }
 
     /// What the mode does with a deletion: the question people ask first.
     var deletionLine: LocalizedStringResource {
         switch self {
-        case .twoWay: "Delete a file on one side and it goes to trash on the other."
+        case .twoWay: "Delete a file in one folder and it goes to trash in the other."
         case .mirror: "Delete a file in the first folder and its copy goes to trash. Delete the copy and it comes back."
-        case .addOnly: "Delete a file on either side and nothing happens to the other."
+        case .addOnly: "Delete a file in either folder and nothing happens to the other."
         }
     }
 }
@@ -59,20 +59,20 @@ extension SyncMode {
 extension ConflictRule {
     var title: LocalizedStringResource {
         switch self {
-        case .keepBoth: "Keep both"
-        case .newestWins: "Newest wins"
-        case .hubWins: "First folder wins"
-        case .targetWins: "Second folder wins"
+        case .keepBoth: "Keep both versions"
+        case .newestWins: "Keep the newer version"
+        case .hubWins: "Keep the first folder's version"
+        case .targetWins: "Keep the other folder's version"
         }
     }
 
     /// The rule's name with the sides named (SPEC §6.7).
     func title(_ names: SideNames) -> String {
         switch self {
-        case .keepBoth: String(localized: "Keep both")
-        case .newestWins: String(localized: "Newest wins")
-        case .hubWins: String(localized: "\(names.hub) wins")
-        case .targetWins: String(localized: "\(names.target) wins")
+        case .keepBoth: String(localized: "Keep both versions")
+        case .newestWins: String(localized: "Keep the newer version")
+        case .hubWins: String(localized: "Keep the version in \(names.hub)")
+        case .targetWins: String(localized: "Keep the version in \(names.target)")
         }
     }
 
@@ -80,7 +80,7 @@ extension ConflictRule {
         switch self {
         case .keepBoth: "Both versions stay, one under a name that says it is a conflict copy. Nothing is lost."
         case .newestWins: "The version changed last stays. The other goes to trash."
-        case .hubWins, .targetWins: "That side's version stays. The other goes to trash."
+        case .hubWins, .targetWins: "That folder's version stays. The other goes to trash."
         }
     }
 }
@@ -116,7 +116,7 @@ enum SyncWaiting {
     }
 
     static func words(_ detail: String?) -> LocalizedStringResource {
-        if isSkipping(detail) { return "Waiting for a vault to be unlocked normally" }
+        if isSkipping(detail) { return "Waiting for a vault to be unlocked without skipping" }
         return switch code(in: detail) {
         case "locked": "Waiting for a vault to be unlocked"
         case "offline": "Waiting for a network"
@@ -127,11 +127,11 @@ enum SyncWaiting {
         case "tailscale_off": "Tailscale is off"
         case "low_power": "Waiting for Low Power Mode to end"
         case "unreachable": "Waiting for the server to answer"
-        case "out_of_time": "Paused, and will carry on"
+        case "out_of_time": "Paused, continues later"
         case "handed_over": "iOS is finishing its transfers"
         case "retry_later": "Waiting to try again"
         case "foreground_only": "Waiting for Ferry to be opened"
-        case "needs_approval": "Waiting for your approval"
+        case "needs_approval": "Needs approval"
         case "running": "Already running"
         case "cancelled": "Stopped before it started"
         case "due": "Due"
@@ -159,19 +159,19 @@ enum SyncWaiting {
     static func advice(_ detail: String?) -> LocalizedStringResource {
         if isSkipping(detail) {
             return
-                "The vault is open in a mode that hides the entries it cannot read. Unlock it normally and the sync runs. Nothing was changed."
+                "The vault is unlocked skipping damaged files. Lock it and unlock it without skipping, and the sync runs. Nothing was changed."
         }
         return switch code(in: detail) {
         case "locked": "Unlock the vault and it runs. Nothing is wrong."
-        case "offline", "unreachable": "It runs when the other side can be reached. Nothing is wrong."
+        case "offline", "unreachable": "It runs when the other folder can be reached. Nothing is wrong."
         case "wrong_wifi":
             "It runs on the Wi-Fi networks named in its conditions. A network whose name Ferry cannot read is not one of them."
         case "tailscale_off":
             "Its server is reached through Tailscale, and Tailscale is not connected. Connect it and the sync runs. Nothing is wrong."
         case "out_of_time":
-            "iOS gave Ferry a limited time and it ran out. What was copied is kept, and the run carries on from there the next time Ferry is given time, or now if you run it."
+            "iOS gave Ferry a limited time and it ran out. What was copied is kept, and the run continues from there the next time Ferry is given time, or now with Sync Now."
         case "handed_over":
-            "Ferry gave this sync's new files to iOS, which carries them while Ferry is closed. The sync runs again when they have arrived. Run it now to take them back and run at once."
+            "Ferry gave this sync's new files to iOS, which uploads them while Ferry is closed. The sync runs again when they are uploaded. Sync Now takes them back and runs at once."
         case "retry_later": "The last try could not finish. Ferry tries again by itself, a little later each time."
         case "foreground_only":
             "This sync cannot run while Ferry is closed. It runs when you open Ferry, or when you start it by hand."
@@ -192,19 +192,23 @@ enum SyncWaiting {
 extension SyncGuard {
     var title: LocalizedStringResource {
         switch code {
-        case "first_run": "First run"
+        case "first_run": "This sync reviews its first run"
+        case "first_run_conflicts": "The two folders are different"
+        case "unrelated_folders": "These folders have nothing in common"
         case "needs_preview": "The sync changed"
         case "too_many_deletes": "Many files would be removed"
         case "empty_side": "A folder is unexpectedly empty"
         case "identity": "This may not be the same folder"
         case "no_space": "Not enough room"
-        default: "Ferry stopped to ask"
+        default: "Needs approval"
         }
     }
 
     var symbol: String {
         switch code {
         case "first_run": "sparkles"
+        case "first_run_conflicts": "arrow.triangle.branch"
+        case "unrelated_folders": "rectangle.2.swap"
         case "needs_preview": "slider.horizontal.3"
         case "too_many_deletes": "trash"
         case "empty_side": "questionmark.folder"
@@ -221,10 +225,20 @@ extension SyncGuard {
         case "first_run":
             return String(
                 localized:
-                    "This is the first run. It deletes nothing on either side: files are matched and copied, never removed."
+                    "This sync is set to show its first run before it applies. The run deletes nothing in either folder: files are matched and copied, never removed."
+            )
+        case "first_run_conflicts":
+            let count = conflicts ?? 0
+            return SyncFormat.inflected(
+                "^[\(count) file](inflect: true) in \(names.hub) and \(names.target): each is different in the two, or is in \(names.target) alone where a mirror would not keep it. Ferry cannot know which is right, so it asks before it starts. Nothing is deleted either way, and each is listed below."
+            )
+        case "unrelated_folders":
+            return SyncFormat.inflected(
+                "No file is in both \(names.hub) and \(names.target). Going on merges the two: ^[\(toTarget ?? 0) file](inflect: true) would be copied to \(names.target) and ^[\(toHub ?? 0) file](inflect: true) to \(names.hub). If one of them is the wrong folder, go back."
             )
         case "needs_preview":
-            return String(localized: "The sync was changed since it last ran, so it shows its plan before it goes on.")
+            return String(
+                localized: "The sync was changed since it last ran, so it shows its changes before it goes on.")
         case "too_many_deletes":
             return String(
                 localized:
@@ -238,7 +252,7 @@ extension SyncGuard {
         case "identity":
             return String(
                 localized:
-                    "\(where_) does not carry the marker this sync left in it. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing."
+                    "\(where_) may not be the folder this sync used before: the file Ferry left in it is missing. If you go on, Ferry treats this as a first run: it matches what is the same and deletes nothing."
             )
         case "no_space":
             let need = (needed ?? 0).formatted(.byteCount(style: .file))
@@ -276,7 +290,7 @@ extension SyncAction {
         case .createDir: "New folders"
         case .removeDir: "Removed folders"
         case .record: "Already the same"
-        case .forget: "Forgotten"
+        case .forget: "No longer synced"
         case .conflict: "Conflicts"
         case .skip: "Skipped"
         }
@@ -297,7 +311,7 @@ extension SyncAction {
             return place.map { String(localized: "Remove the empty folder in \($0)") }
                 ?? String(localized: "Remove the empty folder")
         case .record: return String(localized: "Nothing to copy")
-        case .forget: return String(localized: "Stop tracking")
+        case .forget: return String(localized: "Stop syncing it")
         case .conflict: return String(localized: "Conflict")
         case .skip: return String(localized: "Skip")
         }
@@ -320,37 +334,38 @@ enum SyncReason {
         case "mirror_restores":
             return String(localized: "Changed in \(target); a mirror restores the version from \(hub)")
         case "change_beats_delete":
-            return String(localized: "Changed on one side and deleted on the other: the change wins")
-        case "same_content": return String(localized: "Changed on both sides to the same content")
-        case "already_in_sync": return String(localized: "Already the same on both sides")
-        case "gone_from_both": return String(localized: "Gone from both sides")
+            return String(localized: "Changed in one folder and deleted in the other: the changed file is kept")
+        case "same_content": return String(localized: "Changed in both folders to the same content")
+        case "already_in_sync": return String(localized: "Already the same in both folders")
+        case "gone_from_both": return String(localized: "Gone from both folders")
         case "let_go":
             return String(localized: "Deleted in \(hub); the copy in \(target) stays and is no longer tracked")
         case "hub_wins_in_mirror":
-            return String(localized: "Changed on both sides; in a mirror the version from \(hub) wins")
-        case "both_changed": return String(localized: "Changed on both sides, differently")
+            return String(localized: "Changed in both folders; a mirror keeps the version from \(hub)")
+        case "both_changed": return String(localized: "Changed in both folders, differently")
         case "conflict_copy":
             return String(localized: "The version from \(target), kept beside the other as a conflict copy")
         case "conflict_hub_version": return String(localized: "The version from \(hub) of a file in conflict")
         case "rule_hub_wins":
-            return String(localized: "Changed on both sides; this sync's rule keeps the version from \(hub)")
+            return String(localized: "Changed in both folders; this sync's rule keeps the version from \(hub)")
         case "rule_target_wins":
-            return String(localized: "Changed on both sides; this sync's rule keeps the version from \(target)")
-        case "rule_newest_wins": return String(localized: "Changed on both sides; this sync's rule keeps the newer one")
+            return String(localized: "Changed in both folders; this sync's rule keeps the version from \(target)")
+        case "rule_newest_wins":
+            return String(localized: "Changed in both folders; this sync's rule keeps the newer one")
         case "unknown_in_mirror": return String(localized: "\(target) holds a file Ferry never put there. It is kept")
         case "empty_replacement":
             return String(localized: "An empty file would replace one with content. Nothing is replaced")
-        case "type_changed": return String(localized: "A file on one side, a folder on the other")
+        case "type_changed": return String(localized: "A file in one folder, a folder in the other")
         case "replaced_by_folder": return String(localized: "A file was replaced by a folder of the same name")
         case "replaced_by_file": return String(localized: "A folder was replaced by a file of the same name")
         case "renamed_on_hub": return String(localized: "Renamed or moved in \(hub)")
         case "renamed_on_target": return String(localized: "Renamed or moved in \(target)")
         case "new_folder": return String(localized: "A new folder")
-        case "folder_deleted": return String(localized: "The folder was deleted on the other side and is empty here")
+        case "folder_deleted": return String(localized: "The folder was deleted in the other folder and is empty here")
         case "link": return String(localized: "A link: not followed and not copied")
-        case "name_not_allowed": return String(localized: "The other side cannot hold a file with this name")
-        case "read_only": return String(localized: "The other side cannot be written to")
-        case "exclusion_removed": return String(localized: "Left out of this sync; its copy is being removed")
+        case "name_not_allowed": return String(localized: "The other folder cannot hold a file with this name")
+        case "read_only": return String(localized: "The other folder cannot be written to")
+        case "exclusion_removed": return String(localized: "Not synced; its copy is being removed")
         default: return fallback
         }
     }
@@ -366,15 +381,15 @@ enum SyncReason {
     static func failure(code: String?, message: String? = nil) -> String {
         switch code {
         case nil: return message ?? String(localized: "No reason was recorded")
-        case "cancelled": return String(localized: "The run was cancelled before this file")
-        case "name_not_allowed": return String(localized: "The other side cannot hold a file with this name")
+        case "cancelled": return String(localized: "The run was stopped before this file")
+        case "name_not_allowed": return String(localized: "The other folder cannot hold a file with this name")
         case "link": return String(localized: "A link: not followed and not copied")
-        case "read_only": return String(localized: "The other side cannot be written to")
-        case "too_long": return String(localized: "The path is longer than the other side allows")
+        case "read_only": return String(localized: "The other folder cannot be written to")
+        case "too_long": return String(localized: "The path is longer than the other folder allows")
         case "case_clash": return String(localized: "Another file differs from this one only by capital letters")
         case let code?:
             if let message, !message.isEmpty { return message }
-            return errorWords(code: code) ?? String(localized: "This file could not be handled")
+            return errorWords(code: code) ?? String(localized: "This file could not be copied")
         }
     }
 }
@@ -382,10 +397,10 @@ enum SyncReason {
 extension ConflictKind {
     var title: LocalizedStringResource {
         switch self {
-        case .bothChanged: "Changed on both sides"
+        case .bothChanged: "Changed in both folders"
         case .unknownInMirror: "A file Ferry did not put there"
         case .emptyReplacement: "An empty file would replace this"
-        case .typeChanged: "A file on one side, a folder on the other"
+        case .typeChanged: "A file in one folder, a folder in the other"
         }
     }
 
@@ -401,10 +416,10 @@ extension ConflictKind {
         case .emptyReplacement:
             String(
                 localized:
-                    "One side now holds an empty file where the other has content. That usually means a write failed somewhere, so Ferry replaced nothing."
+                    "One folder now holds an empty file where the other has content. That usually means a write failed somewhere, so Ferry replaced nothing."
             )
         case .typeChanged:
-            String(localized: "This name is a file on one side and a folder on the other, and both changed.")
+            String(localized: "This name is a file in one folder and a folder in the other, and both changed.")
         }
     }
 }
@@ -424,7 +439,7 @@ extension RunResult {
     var title: LocalizedStringResource {
         switch self {
         case .done: "Done"
-        case .doneWithIssues: "Done with issues"
+        case .doneWithIssues: "Done, with problems"
         case .waiting: "Waiting"
         case .stoppedByGuard: "Needs approval"
         case .failed: "Failed"
@@ -456,9 +471,9 @@ extension RunRecord {
             switch result {
             case .done, .doneWithIssues: parts.append(String(localized: "Nothing to do"))
             case .waiting: parts.append(String(localized: SyncWaiting.words(detail)))
-            case .stoppedByGuard: parts.append(String(localized: "Stopped to ask; nothing changed"))
+            case .stoppedByGuard: parts.append(String(localized: "Needs approval; nothing changed"))
             case .failed:
-                parts.append(wasCancelled ? String(localized: "Cancelled") : String(localized: "Could not run"))
+                parts.append(wasCancelled ? String(localized: "Stopped") : String(localized: "Could not run"))
             case nil: parts.append(String(localized: "Running"))
             }
         }

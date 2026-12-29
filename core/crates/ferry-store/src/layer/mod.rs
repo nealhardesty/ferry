@@ -36,13 +36,16 @@
 //! ```
 //!
 //! [`Subtree`] is not one of the four: it presents one folder of a store
-//! as a store, and goes outside the stack (SPEC §6.21).
+//! as a store, and goes outside the stack (SPEC §6.21). Nor is [`Watch`]:
+//! it changes nothing, and tells a [`Watcher`] how each request ended, which
+//! is how a connection's state follows real use (SPEC §8.10).
 
 mod limit;
 mod names;
 mod retry;
 mod subtree;
 mod timeout;
+mod watch;
 
 #[cfg(test)]
 mod tests;
@@ -58,6 +61,7 @@ pub use names::Names;
 pub use retry::{Retry, RetryPolicy};
 pub use subtree::Subtree;
 pub use timeout::Timeout;
+pub use watch::{Watch, Watcher};
 
 /// How the four layers are set for one connection (ARCHITECTURE §6.4).
 ///

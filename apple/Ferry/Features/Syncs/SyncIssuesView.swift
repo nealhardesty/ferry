@@ -69,7 +69,7 @@ enum IssueAdvice {
     static func next(code: String) -> String {
         switch code {
         case "name_not_allowed":
-            String(localized: "Rename it to something the other side can hold, and the next run takes it.")
+            String(localized: "Rename it to something the other folder can hold, and the next run takes it.")
         case "too_long":
             String(localized: "Shorten its name or move it nearer the top of the folder.")
         case "case_clash":
@@ -77,9 +77,9 @@ enum IssueAdvice {
         case "link":
             String(localized: "Nothing to do. Links are left where they are.")
         case "read_only":
-            String(localized: "Check that the other side can be written to, then run the sync again.")
+            String(localized: "Check that the other folder can be written to, then use Sync Now again.")
         default:
-            String(localized: "Run the sync again. If it comes back, leave the file out of the sync or move it.")
+            String(localized: "Use Sync Now again. If it comes back, choose Don't Sync This on the file, or move it.")
         }
     }
 }
@@ -103,13 +103,13 @@ struct SyncIssuesView: View {
         let model = holder.model ?? make()
         Group {
             if let failure = model.failure {
-                ErrorState(title: "Could not read the issues", error: failure) { Task { await model.load() } }
+                ErrorState(title: "Could not read the problems", error: failure) { Task { await model.load() } }
             } else if !model.loaded {
                 LoadingState()
             } else if model.total == 0 {
                 ContentUnavailableView(
-                    "No issues", systemImage: "checkmark.circle",
-                    description: Text("Files a sync cannot carry across are listed here, with the reason.")
+                    "No problems", systemImage: "checkmark.circle",
+                    description: Text("Files a sync cannot copy are listed here, with the reason.")
                 )
                 .accessibilityIdentifier("issues.empty")
             } else {
@@ -133,14 +133,14 @@ struct SyncIssuesView: View {
                     Section {
                     } footer: {
                         Text(
-                            "Ferry never renames a file to make it fit. These stay where they are and are left out, until the name or the file changes. Everything else in the sync is carried as usual."
+                            "Ferry never renames a file to make it fit. These stay where they are and are not synced, until the name or the file changes. Everything else in the sync is copied as usual."
                         )
                     }
                 }
                 .refreshable { await model.load() }
             }
         }
-        .navigationTitle("Issues")
+        .navigationTitle("Problems")
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .accessibilityIdentifier("issues")

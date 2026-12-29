@@ -28,8 +28,8 @@ final class AppLockFlowTests: FlowTestCase {
             "-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerrySettings", "security", "-FerryBiometrics",
             "none",
         ])
-        let toggle = wait(app, "settings.security.app-lock", "the app lock switch")
-        turnOn(toggle, "the app lock did not switch on")
+        let toggle = wait(app, "settings.security.app-lock", "App Lock switch")
+        turnOn(toggle, "App Lock did not switch on")
 
         // A first PIN: the warning, then the PIN twice.
         tap(app, "settings.security.pin.adopt", "Use a Ferry PIN")
@@ -44,7 +44,7 @@ final class AppLockFlowTests: FlowTestCase {
         tap(app, "pin.next", "Set the PIN")
         waitGone(element(app, "pin.sheet"), "the PIN sheet")
         let fallback = wait(app, "settings.security.fallback", "what stands behind the lock")
-        waitFor(fallback, "label CONTAINS 'Ferry PIN' OR value CONTAINS 'Ferry PIN'", "the PIN is not in force")
+        waitFor(fallback, "label CONTAINS 'PIN' OR value CONTAINS 'PIN'", "the PIN is not in force")
 
         // Left and come back to: locked, with Ferry's keypad and no system prompt.
         leaveAndReturn(app)

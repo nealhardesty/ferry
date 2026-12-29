@@ -5,8 +5,10 @@ import SwiftUI
 ///
 /// | Action | On | Does |
 /// |---|---|---|
-/// | Keep on This Device | a remote folder | New Sync, mirror, with the folder filled in: one question left, where to put it |
-/// | Keep in Sync | a remote folder | The same, two-way |
+/// | Mirror to ‹On My iPhone›… | a remote folder | New Sync, mirror, with the folder filled in: one question left, where to put it |
+/// | Sync Now / Stop Sync | a folder a sync carries | Runs that sync, or stops it (`QuickSync`) |
+/// | Sync to ‹destination› | a folder not yet synced, when where to is known | Makes the sync and starts it, in one tap |
+/// | Sync This Folder… / Sync to Another Place… | any folder | New Sync, two-way, with the folder filled in |
 /// | Don't Sync This | an item inside a sync | Leaves it out, asking whether to remove or keep the copies |
 ///
 /// Browse puts them in a context menu with one line:
@@ -29,16 +31,19 @@ struct SyncEntryMenuItems: View {
 
     var body: some View {
         if let syncs {
-            if isFolder, SyncEntry.canBeSynced(locationId: locationId, syncs: syncs) {
-                Button {
-                    Task { await SyncEntry.start(.mirror, locationId: locationId, path: path, syncs: syncs, app: app) }
-                } label: {
-                    Label("Keep on This Device", systemImage: "arrow.down.to.line")
-                }
-                Button {
-                    Task { await SyncEntry.start(.twoWay, locationId: locationId, path: path, syncs: syncs, app: app) }
-                } label: {
-                    Label("Keep in Sync", systemImage: "arrow.left.arrow.right")
+            if isFolder {
+                // One tap (SPEC §16.2): run the sync that carries this
+                // folder, or make one to where this person syncs to.
+                QuickSyncMenuItems(locationId: locationId, path: path)
+                if SyncEntry.canBeSynced(locationId: locationId, syncs: syncs) {
+                    Button {
+                        Task {
+                            await SyncEntry.start(.mirror, locationId: locationId, path: path, syncs: syncs, app: app)
+                        }
+                    } label: {
+                        // Not "Sync to …": that is the one-tap, two-way row above.
+                        Label("Mirror to \(SetupSession.ownFolderName)…", systemImage: "arrow.down.to.line")
+                    }
                 }
             }
             if isLeftOut {
@@ -81,7 +86,7 @@ struct ExcludeRequest: Identifiable, Equatable, Sendable {
 
 @MainActor
 enum SyncEntry {
-    /// Keep on This Device and Keep in Sync are for remote folders.
+    /// Keep on This Device is for remote folders.
     static func canBeSynced(locationId: Int64, syncs: SyncsSession) -> Bool {
         guard let location = syncs.location(locationId) else { return false }
         return location.kind == .remote || location.kind == .iCloud
@@ -128,7 +133,8 @@ enum SyncEntry {
             await syncs.reloadPlaces()
             syncs.newSyncStart = NewSyncStart(
                 hub: hub.id, target: nil, mode: mode, name: path.isEmpty ? location.name : FileNames.name(of: path))
-            app.place = .syncs
+            // The sheet is the whole app's (`SyncsHost`): it comes up over
+            // the folder the user is in, and Syncs is shown once it starts.
             syncs.showsNewSync = true
         } catch {
             syncs.problem = Problem(FerryError.from(error))
@@ -196,7 +202,7 @@ struct DontSyncThisSheet: View {
                         Image(systemName: request.isFolder ? "folder" : "doc")
                     }
                     if request.memberships.count > 1 {
-                        Picker("Leave Out Of", selection: Binding(get: { membership?.id }, set: { chosen = $0 })) {
+                        Picker("Don't Sync In", selection: Binding(get: { membership?.id }, set: { chosen = $0 })) {
                             ForEach(request.memberships) { membership in
                                 Text(verbatim: membership.sync.sync.settings.name).tag(Optional(membership.id))
                             }
@@ -206,7 +212,7 @@ struct DontSyncThisSheet: View {
                     if let membership {
                         let hub = syncs.name(of: membership.sync.sync.settings.hubLocationId)
                         Text(
-                            "“\(membership.sync.sync.settings.name)” will stop carrying this. Nothing happens to it in \(hub), now or later."
+                            "“\(membership.sync.sync.settings.name)” will stop syncing this. Nothing happens to it in \(hub), now or later."
                         )
                     }
                 }
@@ -232,7 +238,7 @@ struct DontSyncThisSheet: View {
                             SkippingNotice(
                                 syncId: membership.sync.sync.id, what: "The copies cannot be removed now.")
                         } footer: {
-                            Text("Leaving this out and keeping the copies still works.")
+                            Text("Don't Sync This, keeping the copies, still works.")
                         }
                     }
                     Section {
@@ -287,9 +293,9 @@ struct DontSyncThisSheet: View {
     }
 
     private func summary(_ outcome: ExcludeOutcome) -> String {
-        if outcome.removed == 0 { return String(localized: "Left out. The copies were kept.") }
+        if outcome.removed == 0 { return String(localized: "Not synced now. The copies were kept.") }
         return SyncFormat.inflected(
-            "Left out. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
+            "Not synced now. ^[\(outcome.removed) copy](inflect: true) removed, \(SyncFormat.bytes(outcome.freed)) freed."
         )
     }
 

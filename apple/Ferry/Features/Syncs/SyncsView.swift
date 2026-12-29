@@ -39,26 +39,19 @@ struct SyncsView: View {
         .navigationDestination(item: $syncs.launchRoute) { route in
             SyncRouteView(route: route)
         }
-        .sheet(isPresented: $syncs.showsNewSync) {
-            NewSyncView(start: syncs.newSyncStart)
-        }
-        .sheet(item: Binding(get: { syncs.editing.map(EditTarget.init) }, set: { syncs.editing = $0?.id })) { target in
-            SyncEditView(syncId: target.id)
-        }
-        .problemAlert($syncs.problem)
+        // New Sync, Edit and the alert for what a row could not do are
+        // presented by `SyncsHost`, over the whole app: on iPad they are
+        // asked for from the sidebar and from Browse, where this screen
+        // may never have been shown.
         .refreshable { await syncs.refresh() }
-    }
-
-    private struct EditTarget: Identifiable {
-        let id: Int64
     }
 
     private var empty: some View {
         ContentUnavailableView {
-            Label("No crossings scheduled", systemImage: "ferry")
+            Label("No Syncs", systemImage: "ferry")
         } description: {
             Text(
-                "A sync keeps a folder here and a folder somewhere else the same. You see what each run will do before it does it."
+                "A sync keeps a folder here and a folder somewhere else the same. Choose the two folders and it starts; Ferry asks first only when a run looks risky."
             )
         } actions: {
             Button("New Sync") {
@@ -85,7 +78,7 @@ struct SyncsView: View {
                     NavigationLink(value: SyncRoute.conflicts(nil)) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("^[\(syncs.openConflicts) conflict](inflect: true) to decide")
+                                Text("^[\(syncs.openConflicts) conflict](inflect: true) to resolve")
                                     .font(.body.weight(.medium))
                                 Text("Both versions are safe. Choose which to keep.")
                                     .font(.footnote)
@@ -104,7 +97,7 @@ struct SyncsView: View {
                     NavigationLink(value: SyncRoute.issues(nil)) {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("^[\(totalIssues) file](inflect: true) Ferry could not carry across")
+                                Text("^[\(totalIssues) file](inflect: true) Ferry could not copy")
                                     .font(.body.weight(.medium))
                                 Text("Each is still where it was. See why, and what to do.")
                                     .font(.footnote)
@@ -135,6 +128,11 @@ struct SyncsView: View {
                             }
                         }
                         .tint(sync.sync.settings.enabled ? .gray : .green)
+                        Button(role: .destructive) {
+                            syncs.removing = sync.sync.id
+                        } label: {
+                            Label("Remove", systemImage: "minus.circle")
+                        }
                     }
                     .contextMenu { SyncRowMenu(sync: sync) }
                 }
@@ -167,44 +165,6 @@ struct SyncRouteView: View {
         case .trash(let id): SyncTrashView(syncId: id)
         case .issues(let id): SyncIssuesView(syncId: id)
         case .exclusions(let id): SyncExclusionsView(syncId: id)
-        }
-    }
-}
-
-/// What a long press on a sync offers.
-struct SyncRowMenu: View {
-    @Environment(SyncsSession.self) private var syncs
-    let sync: SyncOverview
-
-    var body: some View {
-        let id = sync.sync.id
-        if syncs.status(of: sync) == .syncing {
-            Button {
-                syncs.cancel(id)
-            } label: {
-                Label("Cancel Run", systemImage: "stop.circle")
-            }
-            .disabled(!syncs.canCancel(id))
-        } else if sync.sync.settings.enabled {
-            Button {
-                Task { await syncs.run(id) }
-            } label: {
-                Label("Run Now", systemImage: "play.circle")
-            }
-        }
-        Button {
-            syncs.editing = id
-        } label: {
-            Label("Edit", systemImage: "slider.horizontal.3")
-        }
-        Button {
-            Task { await syncs.setEnabled(id, !sync.sync.settings.enabled) }
-        } label: {
-            if sync.sync.settings.enabled {
-                Label("Turn Off", systemImage: "pause.circle")
-            } else {
-                Label("Turn On", systemImage: "play.circle")
-            }
         }
     }
 }

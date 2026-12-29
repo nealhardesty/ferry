@@ -1,18 +1,18 @@
 # iCloud Drive
 
-*Ferry's own folder, the rest of iCloud Drive, and downloads.*
+*Ferry's folder in iCloud Drive, the rest of iCloud Drive, and downloads.*
 
 > **Caution:** Nothing on this page has yet been tried against a real iCloud account. It is built from Apple's documentation and tested against a stand-in. Until that changes, keep another copy of anything you put in an iCloud folder through Ferry.
 
 ## Ferry's folder
 
-A folder named Ferry appears in iCloud Drive on every device signed in to your Apple account, and in the Files app. It needs no picking: choose **iCloud Drive** in Add Location, or at first launch. It is the easy way to get a copy onto a Mac.
+A folder named Ferry appears in iCloud Drive on every device signed in to your Apple account, and in the Files app. It needs no choosing: tap **iCloud Drive** in Add Location, or at first launch. It is the easy way to get a copy onto a Mac.
 
 It is offered only while the device is signed in to iCloud with iCloud Drive switched on. If it is not, Ferry says so and it can be added later.
 
 ## The rest of iCloud Drive
 
-Any other iCloud folder is picked once in the system's picker, with A Folder on This Device in Add Location. Ferry remembers the choice. Syncs to a picked folder run while Ferry is open.
+Any other iCloud folder is chosen once in the system's folder picker, with **A Folder from Files** in Add Location. Ferry remembers the choice. Syncs with a folder from Files run while Ferry is open.
 
 ## Files that are not downloaded
 
@@ -24,12 +24,12 @@ Each row says where the file is:
 - **A dotted circle, with a percentage.** Downloading.
 - **A cloud with an arrow up, with a percentage.** Uploading.
 - **A cloud with a circling arrow.** On this device, and iCloud does not have this version yet.
-- **A cloud with an exclamation mark.** iCloud could not bring the file down, or could not take it. Get Info on the row gives iCloud's own reason.
-- **No mark.** On this device, and iCloud has it.
+- **A cloud with an exclamation point.** iCloud could not bring the file down, or could not take it. Get Info on the row gives iCloud's own reason.
+- **No icon.** On this device, and iCloud has it.
 
 Opening a file downloads it first. So does copying it somewhere else.
 
-In Browse an iCloud file has two extra actions. **Download Now** asks iCloud for the file and lets you carry on. **Remove Download** gives the space back and keeps the file in iCloud. It is offered only for a file iCloud already has as it is now. Anything else would remove the only copy, so Ferry refuses.
+In Browse an iCloud file has two extra actions. **Download Now** asks iCloud for the file and lets you go on working. **Remove Download** gives the space back and keeps the file in iCloud. It is offered only for a file iCloud already has as it is now. Anything else would remove the only copy, so Ferry refuses.
 
 Renaming, moving and deleting a file work whether it is downloaded or not, and download nothing.
 
@@ -43,7 +43,7 @@ If iCloud cannot yet say how big a file is, the run stops and tries again later.
 
 iCloud uploads on its own schedule after Ferry writes a file. Browse shows the file as not uploaded yet, then as uploading, or as failed.
 
-> **Note:** Releasing the local copy once iCloud confirms an upload, as a choice for each sync, arrives in a later build.
+> **Note:** Removing the download once iCloud confirms an upload, as a choice for each sync, is not available yet.
 
 ## Good to know
 

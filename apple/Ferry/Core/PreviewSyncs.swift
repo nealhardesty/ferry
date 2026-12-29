@@ -7,8 +7,9 @@
     /// each state a list has to show, behaving as the core's do in the ways the
     /// screens depend on.
     ///
-    /// - A first run, and a run whose plan trips a guard, changes nothing and
-    ///   waits for `approve`.
+    /// - A run whose plan trips a guard changes nothing and waits for
+    ///   `approve`. A first run is such a run only when the two folders
+    ///   disagree or share nothing, or the sync reviews its first run (D-19).
     /// - A sync with a side in a locked vault ends as waiting, never as failed.
     /// - A run sends the events a real one sends, at `pace` per item.
     /// - A stopped run records the guards that stopped it. Approving it
@@ -27,7 +28,7 @@
     /// | 3 | Papers backup | waiting: its target is a locked vault |
     /// | 4 | Documents | stopped by the mass-change guard |
     /// | 5 | Travel plans | done with issues: three open conflicts, an issue |
-    /// | 6 | Scans inbox | never run: its first run shows its plan |
+    /// | 6 | Scans inbox | never run: set to review its first run |
     /// | 7 | Old archive | switched off |
     ///
     /// A sync made through `addSync` gets a first-run plan from the files
@@ -76,7 +77,9 @@
             var pairs: [Int64: [PairOutcome]] = [:]
             /// The runs under way, by sync.
             var active: [Int64: PreviewSyncRun] = [:]
-            var pace: Duration = .milliseconds(450)
+            /// `-FerryPreviewPace <ms>`: an interface test that needs the
+            /// sample run to last, or to end soon, says so and does not race it.
+            var pace: Duration = .milliseconds(Int64(LaunchArguments.string("FerryPreviewPace") ?? "") ?? 450)
             var animated = false
             /// What a preview answers with next, to see a screen's error state.
             var fault: FerryError?
@@ -280,7 +283,8 @@
                     let pair = state.nextId
                     entry.targets.append(
                         Self.target(pair: pair, sync: id, location: location, position: entry.targets.count))
-                    state.plans[pair] = Self.firstRunPlan(hub: hubFiles, target: targetFiles[index], mode: draft.mode)
+                    state.plans[pair] = Self.firstRunPlan(
+                        hub: hubFiles, target: targetFiles[index], mode: draft.mode, review: draft.reviewFirstRun)
                 }
                 state.syncs.append(entry)
                 return SyncCreated(sync: overview(entry, in: state), warnings: warnings)
@@ -288,11 +292,14 @@
         }
 
         /// The plan of a pair that has never run: copy what one side lacks,
-        /// note what both hold, delete nothing (SPEC §6.10).
-        static func firstRunPlan(hub: [String: PreviewWorld.Node], target: [String: PreviewWorld.Node], mode: SyncMode)
-            -> Plan
-        {
-            var plan = Plan(guards: [guardRecord("first_run")], copiesFiles: true)
+        /// note what both hold, delete nothing (SPEC §6.10). It asks only
+        /// when the sync reviews its first run, or when the two folders
+        /// have nothing in common (D-19); the stand-in's files have no
+        /// content to differ, so it raises no first-run conflicts.
+        static func firstRunPlan(
+            hub: [String: PreviewWorld.Node], target: [String: PreviewWorld.Node], mode: SyncMode, review: Bool
+        ) -> Plan {
+            var plan = Plan(guards: review ? [guardRecord("first_run")] : [], copiesFiles: true)
             var toTarget: UInt64 = 0
             var toHub: UInt64 = 0
             var bytesToTarget: UInt64 = 0
@@ -320,6 +327,10 @@
                 toTarget: toTarget, toHub: toHub, bytesToTarget: bytesToTarget, bytesToHub: bytesToHub,
                 hubFiles: hubFiles,
                 targetFiles: targetFiles)
+            let shared = plan.items.contains { $0.action == .record }
+            if !review, !shared, toHub > 0, toTarget > 0 {
+                plan.guards = [guardRecord("unrelated_folders", toHub: toHub, toTarget: toTarget)]
+            }
             return plan
         }
 
@@ -546,7 +557,7 @@
                     state.trash.insert(
                         TrashRecord(
                             id: itemId, pairId: pair, side: side, originalPath: item.path,
-                            trashPath: ".ferry-trash/today/" + item.path, isFolder: false, size: 48_000,
+                            trashPath: ".sync-trash/today/" + item.path, isFolder: false, size: 48_000,
                             trashedMs: now, expiresMs: now + 30 * 86_400_000), at: 0)
                 }
             }
@@ -653,7 +664,8 @@
                 mode: mode ?? self.mode, conflictRule: conflictRule, triggers: triggers ?? self.triggers,
                 conditions: conditions ?? self.conditions, filterText: filterText, includeGit: includeGit,
                 maxFileSize: maxFileSize, oldestModifiedMs: oldestModifiedMs, mobileMaxSize: mobileMaxSize,
-                guardPercent: guardPercent, trashDays: trashDays, useTrash: useTrash, enabled: enabled ?? self.enabled)
+                guardPercent: guardPercent, trashDays: trashDays, useTrash: useTrash, enabled: enabled ?? self.enabled,
+                reviewFirstRun: reviewFirstRun)
         }
     }
 
@@ -828,11 +840,13 @@
 
         static func guardRecord(
             _ code: String, side: SyncSide? = nil, removes: UInt64? = nil, files: UInt64? = nil, percent: UInt8? = nil,
-            needed: UInt64? = nil, available: UInt64? = nil
+            needed: UInt64? = nil, available: UInt64? = nil, conflicts: UInt64? = nil, toHub: UInt64? = nil,
+            toTarget: UInt64? = nil
         ) -> SyncGuard {
             SyncGuard(
                 code: code, side: side, removes: removes, files: files, percent: percent, needed: needed,
-                available: available, message: code.replacingOccurrences(of: "_", with: " "))
+                available: available, conflicts: conflicts, toHub: toHub, toTarget: toTarget,
+                message: code.replacingOccurrences(of: "_", with: " "))
         }
 
         static func outcome(

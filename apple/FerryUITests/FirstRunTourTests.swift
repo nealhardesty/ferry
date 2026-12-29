@@ -23,31 +23,32 @@ final class FirstRunTourTests: FlowTestCase {
         wait(app, "syncs.empty", "the Syncs place, empty")
         attach(app, "tour-04-syncs-empty")
         button(app, "New Sync").tap()
-        tap(app, "newsync.hub", "the first question")
+        wait(app, "newsync", "New Sync")
         attach(app, "tour-05-sync-what")
-        tap(app, SetupNames.ownFolder(app, prefix: "syncpicker.location."), "Ferry's own folder")
-        tap(app, "syncpicker.choose", "the button that chooses this folder")
-        tap(app, "newsync.target", "the second question")
-        wait(app, "syncpicker.private", "Private in Ferry")
+        tap(app, SetupNames.ownFolder(app, prefix: "newsync.hub.place."), "Ferry's own folder")
+        reach(app, "syncpicker.more-device", "More Choices on This Device").tap()
+        wait(app, "syncpicker.private", "Hidden from Other Apps")
         attach(app, "tour-06-sync-where")
-        tap(app, "syncpicker.private", "Private in Ferry")
-        _ = reach(app, "newsync.mode.twoWay", "the two-way choice")
+        tap(app, "syncpicker.private", "Hidden from Other Apps")
+        _ = reach(app, "newsync.summary", "what will happen")
         attach(app, "tour-07-new-sync")
-        // The name is further down the form, suggested from the folder.
+        // The name has an answer already; More Options changes it.
+        reach(app, "newsync.more", "Options").tap()
         retype(app, "newsync.name", "Everyday", "the sync's name")
-        reach(app, "newsync.save", "Continue").tap()
+        attach(app, "tour-08-more-options")
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app, "newsync.start", "Start Syncing")
 
-        // The plan first: a first run deletes nothing, and nothing has happened yet.
-        wait(app, "plan.firstrun", "the first-run note")
-        attach(app, "tour-08-plan")
-        reach(app, "plan.approve", "Approve").tap()
-        wait(app, "plan.result", "the run's result", timeout: 120)
+        // It runs at once: a first run deletes nothing, and there is
+        // nothing here to ask about.
+        wait(app, "syncdetail", "the sync's own screen")
+        wait(app, "syncdetail.lastrun", "the run's result", timeout: 120)
         attach(app, "tour-09-ran")
 
         // The file is in the other folder.
         goToBrowseHome(app)
         attach(app, "tour-10-browse-home")
-        tap(app, "home.location.Everyday (Private in Ferry)", "the private folder")
+        tap(app, "home.location.Everyday (Hidden from Other Apps)", "the private folder")
         wait(app, "item.Journal.txt", "the file the sync copied")
 
         // An edit on the first side.
@@ -77,7 +78,7 @@ final class FirstRunTourTests: FlowTestCase {
         attach(app, "tour-13-sync-detail")
 
         goToBrowseHome(app)
-        tap(app, "home.location.Everyday (Private in Ferry)", "the private folder")
+        tap(app, "home.location.Everyday (Hidden from Other Apps)", "the private folder")
         tap(app, "item.Journal.txt", "the synced file")
         wait(app, "viewer.text", "the text viewer")
         waitFor(
@@ -102,7 +103,7 @@ final class FirstRunTourTests: FlowTestCase {
 
         // Settings, screen by screen.
         goToBrowseHome(app)
-        tap(app, "root.settings", "Settings")
+        openSettings(app)
         wait(app, "settings.places", "Settings")
         attach(app, "tour-17-settings")
         for (row, name) in [
@@ -120,7 +121,7 @@ final class FirstRunTourTests: FlowTestCase {
         // The app lock: a simulator has no passcode, and the app says what
         // is missing instead of switching on a lock nothing could open.
         reach(app, "settings.security", "Security").tap()
-        let lock = wait(app, "settings.security.app-lock", "the app lock's switch")
+        let lock = wait(app, "settings.security.app-lock", "App Lock's switch")
         let notice = element(app, "settings.security.notice")
         let answered = NSPredicate { _, _ in notice.exists || (lock.value as? String) == "1" }
         // A tap that lands while the form is still settling is taken by
@@ -131,10 +132,10 @@ final class FirstRunTourTests: FlowTestCase {
             if XCTWaiter().wait(for: [heard], timeout: 5) == .completed { break }
         }
         if notice.exists {
-            waitFor(lock, "value == '0'", "the app lock went on with nothing to unlock it")
+            waitFor(lock, "value == '0'", "App Lock went on with nothing to unlock it")
         } else if (lock.value as? String) == "1" {
             // A device that knew its owner without asking: off again.
-            set(lock, on: false, "the app lock did not go off again")
+            set(lock, on: false, "App Lock did not go off again")
         } else {
             // The system is asking for the device's passcode, in a sheet
             // of its own that the test cannot answer. Closed unanswered,
@@ -147,8 +148,8 @@ final class FirstRunTourTests: FlowTestCase {
             } else {
                 system.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.108)).tap()
             }
-            waitHittable(lock, "the app lock's switch, after the system's question was closed")
-            waitFor(lock, "value == '0'", "the app lock went on though nobody proved who they were")
+            waitHittable(lock, "App Lock's switch, after the system's question was closed")
+            waitFor(lock, "value == '0'", "App Lock went on though nobody proved who they were")
         }
         attach(app, "tour-19-security")
     }

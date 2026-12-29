@@ -24,9 +24,21 @@ final class SmokeTests: XCTestCase {
                 "\(place) is missing")
         }
 
-        app.buttons["root.settings"].firstMatch.tap()
+        // Settings: the gear in the tab bar, or at the top of the iPad's sidebar.
+        let inBar = app.tabBars.buttons["Settings"].firstMatch
+        if inBar.waitForExistence(timeout: 10) {
+            inBar.tap()
+        } else {
+            app.buttons["root.settings"].firstMatch.tap()
+        }
         let about = app.descendants(matching: .any)["settings.about"].firstMatch
-        XCTAssertTrue(about.waitForExistence(timeout: 60), "Settings did not open")
+        // About is the last row: below the fold, where a list has no row yet.
+        var swipes = 0
+        while !about.waitForExistence(timeout: swipes == 0 ? 20 : 3), swipes < 6 {
+            app.swipeUp()
+            swipes += 1
+        }
+        XCTAssertTrue(about.exists, "Settings did not open")
         about.tap()
 
         // The row reads as one element to VoiceOver: "Version, 0.2.0 (412) a1b2c3d".

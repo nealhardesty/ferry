@@ -30,21 +30,18 @@ text_enum!(
 text_enum!(
     /// How a location's root is recognised again (SPEC §6.19).
     MarkerKind {
-        /// A `.ferry-id` file at the root holds the value.
-        File => "file",
-        /// The root cannot be written, so the value is its stable ID.
+        /// The value is the stable ID the store gives the top folder.
         StoreId => "store_id",
     }
 );
 
-/// A location's identity marker (SPEC §6.19): what Ferry wrote at, or read
-/// from, the location's root so that it can tell the folder from another of
-/// the same name.
+/// A location's identity (SPEC §6.19): what Ferry last read of the
+/// location's top folder so that it can tell the folder from another of
+/// the same name. Nothing is written to the folder for it.
 ///
-/// The marker belongs to the location. Each pair separately records the
-/// markers its snapshot was taken against ([`crate::SyncPair`]), so two
-/// syncs sharing a folder share one `.ferry-id` and still judge their own
-/// snapshots.
+/// Each pair separately records the identities its snapshot was taken
+/// against ([`crate::SyncPair`]), so two syncs sharing a folder each judge
+/// their own snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LocationMarker {
     /// Where the value comes from.
@@ -826,7 +823,7 @@ mod tests {
         db.set_location_abilities(loc.id, &serde_json::json!({ "set_modified": true }), 6)
             .unwrap();
         let marker = LocationMarker {
-            kind: MarkerKind::File,
+            kind: MarkerKind::StoreId,
             value: "abc123".into(),
         };
         db.set_location_marker(loc.id, Some(&marker), 7).unwrap();

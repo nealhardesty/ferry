@@ -236,7 +236,7 @@ struct NotifierTests {
             #expect(!notice.title.isEmpty && !notice.body.isEmpty)
             #expect(notice.userInfo["sync"] == "1")
         }
-        #expect(NoticeAction.runNow.opensApp == false, "Run Now runs behind the lock screen")
+        #expect(NoticeAction.runNow.opensApp == false, "Sync Now runs behind the lock screen")
         #expect(NoticeAction.unlock.opensApp, "a vault is unlocked inside Ferry")
     }
 
@@ -303,7 +303,7 @@ struct NotifierTests {
         #expect(rig.centre.badge == approvals + conflicts)
     }
 
-    @Test("A tap goes where the notice is about; Run Now runs and opens nothing")
+    @Test("A tap goes where the notice is about; Sync Now runs and opens nothing")
     func responses() {
         func info(_ category: NoticeCategory, _ more: [String: String] = [:]) -> [AnyHashable: Any] {
             var info: [String: String] = ["kind": category.rawValue, "sync": "4"]
@@ -367,7 +367,7 @@ struct StandingStatusTests {
         func words(_ code: String) -> String { String(localized: SyncWaiting.words(code)) }
         #expect(words("tailscale_off:hub") == "Tailscale is off")
         #expect(words("handed_over") == "iOS is finishing its transfers")
-        #expect(words("out_of_time") == "Paused, and will carry on")
+        #expect(words("out_of_time") == "Paused, continues later")
         #expect(words("retry_later") == "Waiting to try again")
         #expect(words("foreground_only") == "Waiting for Ferry to be opened")
         #expect(words("wrong_wifi") == "Waiting for one of its Wi-Fi networks")
@@ -407,7 +407,7 @@ struct StandingStatusTests {
         #expect(String(localized: SyncBackgroundKind.whenOpen.words) == "Syncs when open")
         #expect(session.runsInBackground(background) == true)
         let footer = SyncScheduleWords.footer(kind: .whenOpen, reason: "picked_folder", triggers: [.onOpen])
-        #expect(footer.contains("picked from another app"))
+        #expect(footer.contains("chosen from another app"))
     }
 
     @Test("A retry time is said beside what the sync waits for")
@@ -439,6 +439,7 @@ struct TriggerFormTests {
     func triggers() {
         let form = SyncFormModel(core: SyncFixture.core())
         form.runsOnOpen = true
+        form.runsOnChange = false
         #expect(form.triggers == [.manual, .onOpen])
         #expect(!form.runsUnattended)
         form.schedule = .daily(hour: 2, minute: 30)
@@ -485,8 +486,9 @@ struct TriggerFormTests {
     @Test("Triggers and conditions are said in sentences")
     func words() {
         let lines = SyncScheduleWords.triggers([.manual, .onOpen, .every(minutes: 120), .automation])
-        #expect(lines.map(\.words) == ["When Ferry opens", "Every 2 hours", "When Shortcuts runs “Run What Is Due”"])
-        #expect(SyncScheduleWords.triggers([.manual]).map(\.words) == ["Only when you run it"])
+        #expect(
+            lines.map(\.words) == ["When Ferry opens", "Every 2 hours", "When Shortcuts runs “Sync Everything Due”"])
+        #expect(SyncScheduleWords.triggers([.manual]).map(\.words) == ["Only when you start it"])
         #expect(SyncScheduleWords.every(60) == "Every hour")
         #expect(SyncScheduleWords.every(15) == "Every 15 minutes")
         #expect(SyncScheduleWords.conditions(nil) == "The default conditions: only on Wi-Fi")
@@ -503,7 +505,8 @@ struct TriggerFormTests {
     @Test("The form says what a schedule means on an iPhone before it is saved")
     func footer() {
         let form = SyncFormModel(core: SyncFixture.core())
-        #expect(SyncWhenSections.footer(form) == "You can always run it yourself.")
+        form.runsOnChange = false
+        #expect(SyncWhenSections.footer(form) == "Sync Now always works.")
         form.schedule = .daily(hour: 2, minute: 0)
         #expect(SyncWhenSections.footer(form).contains("a schedule is a request"))
         form.runsOnChange = true
@@ -589,7 +592,7 @@ struct BackgroundWordsTests {
         ]
         #expect(
             BackgroundRunWords.summary(entries, now: now)
-                == "In the last 7 days iOS or Shortcuts woke Ferry 3 times: 1 ran a sync, 1 found nothing due, 1 could only wait."
+                == "In the last 7 days iOS or Shortcuts started Ferry in the background 3 times: 1 ran a sync, 1 found nothing due, 1 could only wait."
         )
         let text = BackgroundRunWords.text(entries)
         #expect(text.contains("ran: Notes"))

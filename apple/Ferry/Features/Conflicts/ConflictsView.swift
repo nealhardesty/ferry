@@ -25,13 +25,13 @@ struct ConflictsView: View {
                 LoadingState()
             } else if model.open.isEmpty && model.settled.isEmpty {
                 ContentUnavailableView {
-                    Label("Nothing to decide", systemImage: "checkmark.circle")
+                    Label("Nothing to resolve", systemImage: "checkmark.circle")
                 } description: {
                     // With the rule "keep both", a file changed on both sides is
                     // settled by the run itself: both versions stay. What lands
                     // here is what no rule can settle.
                     Text(
-                        "When a file changes on both sides, Ferry keeps both versions by itself. Only what it cannot settle waits here: a file in a mirror that Ferry did not put there, a file against a folder, or an empty file that would replace a full one."
+                        "When a file changes in both folders, Ferry keeps both versions by itself. Only what it cannot resolve waits here: a file in a mirror that Ferry did not put there, a file against a folder, or an empty file that would replace a full one."
                     )
                 }
                 .accessibilityIdentifier("conflicts.empty")
@@ -43,6 +43,7 @@ struct ConflictsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .problemAlert($bound.problem)
+        .deletingAVersion(model, syncs)
         .accessibilityIdentifier("conflicts")
     }
 
@@ -60,7 +61,7 @@ struct ConflictsView: View {
         List {
             if model.open.isEmpty {
                 Section {
-                    Label("Nothing waits for a decision", systemImage: "checkmark.circle")
+                    Label("No conflicts", systemImage: "checkmark.circle")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("conflicts.none")
                 }
@@ -69,11 +70,13 @@ struct ConflictsView: View {
                 Section {
                     let skipping = syncs.isSkipping(conflict)
                     if skipping {
-                        SkippingNotice(syncId: conflict.syncId, what: "This cannot be settled now.")
+                        SkippingNotice(syncId: conflict.syncId, what: "This cannot be resolved now.")
                     }
                     ConflictCard(
                         conflict: conflict, names: names(conflict),
                         mode: syncs.sync(conflict.syncId)?.sync.settings.mode,
+                        useTrash: syncs.sync(conflict.syncId)?.sync.settings.useTrash ?? true,
+                        trashDays: syncs.sync(conflict.syncId)?.sync.settings.trashDays ?? 30,
                         busy: model.resolving == conflict.id, skipping: skipping, listSyncId: syncId
                     ) { choice in
                         Task {
@@ -109,16 +112,16 @@ struct ConflictsView: View {
                         .accessibilityIdentifier("conflicts.settled")
                     }
                 } header: {
-                    Text("Settled")
+                    Text("Resolved")
                 } footer: {
-                    Text("Settled conflicts are listed for 30 days.")
+                    Text("Resolved conflicts are listed for 30 days.")
                 }
             }
         }
     }
 
     private func settledLine(_ conflict: ConflictRecord) -> String {
-        let how = conflict.resolution?.words(names(conflict)) ?? String(localized: "Settled")
+        let how = conflict.resolution?.words(names(conflict)) ?? String(localized: "Resolved")
         guard let when = conflict.resolvedMs else { return how }
         return "\(how) · \(SyncFormat.ago(when))"
     }
@@ -132,6 +135,9 @@ struct ConflictCard: View {
     let conflict: ConflictRecord
     let names: SideNames
     let mode: SyncMode?
+    /// The sync's trash: whether it keeps one, and for how long.
+    var useTrash = true
+    var trashDays: UInt32 = 30
     let busy: Bool
     /// A vault of the sync is open skipping unreadable entries: no choice
     /// can be carried out, and the core would refuse each (SPEC §10.4).
@@ -172,8 +178,8 @@ struct ConflictCard: View {
         }
         .accessibilityIdentifier("conflicts.compare")
 
-        choice(.keepHub, "Keep the One in \(names.hub)", "conflicts.keephub")
-        choice(.keepTarget, "Keep the One in \(names.target)", "conflicts.keeptarget")
+        choice(.keepHub, "Keep the Version in \(names.hub)", "conflicts.keephub")
+        choice(.keepTarget, "Keep the Version in \(names.target)", "conflicts.keeptarget")
         choice(.keepBoth, "Keep Both", "conflicts.keepboth")
         Text(verbatim: consequence)
             .font(.footnote)
@@ -207,10 +213,20 @@ struct ConflictCard: View {
     }
 
     /// What the choices do, said before one is made.
-    private var consequence: String { Self.consequence(conflict, names: names, mode: mode) }
+    private var consequence: String {
+        Self.consequence(conflict, names: names, mode: mode, useTrash: useTrash, trashDays: trashDays)
+    }
 
-    static func consequence(_ conflict: ConflictRecord, names: SideNames, mode: SyncMode?) -> String {
-        if conflict.isFolder {
+    static func consequence(
+        _ conflict: ConflictRecord, names: SideNames, mode: SyncMode?, useTrash: Bool = true, trashDays: UInt32 = 30
+    ) -> String {
+        consequence(isFolder: conflict.isFolder, names: names, mode: mode, useTrash: useTrash, trashDays: trashDays)
+    }
+
+    static func consequence(isFolder: Bool, names: SideNames, mode: SyncMode?, useTrash: Bool, trashDays: UInt32)
+        -> String
+    {
+        if isFolder {
             return String(
                 localized:
                     "A folder is involved, so only Keep Both is offered: one is renamed beside the other and nothing is removed."
@@ -219,12 +235,17 @@ struct ConflictCard: View {
         if mode == .mirror || mode == .addOnly {
             return String(
                 localized:
-                    "The version you do not keep goes to trash. This sync never changes \(names.hub), so keeping the one in \(names.target) leaves this file out of the sync, as it is."
+                    "The version you do not keep goes to trash. This sync never changes \(names.hub), so keeping the version in \(names.target) stops syncing this file, as it is."
             )
         }
-        return String(
-            localized:
-                "The version you do not keep goes to trash, where it stays for 30 days. Keep Both renames one beside the other."
+        if !useTrash {
+            return String(
+                localized:
+                    "This sync keeps no trash: the version you do not keep is deleted permanently. Keep Both renames one beside the other and deletes nothing."
+            )
+        }
+        return SyncFormat.inflected(
+            "The version you do not keep goes to trash, where it stays for ^[\(trashDays) day](inflect: true). Keep Both renames one beside the other."
         )
     }
 
@@ -237,6 +258,11 @@ struct ConflictCard: View {
                     locationId: locationId, path: FileNames.parent(of: conflict.path), sort: nil, showHidden: true,
                     mode: .refresh, offset: 0, limit: 1000))
             guard let item = page?.items.first(where: { $0.path == conflict.path && $0.kind != .folder }) else {
+                browse.problem = Problem(
+                    "That version could not be opened.",
+                    advice:
+                        "It is not where the conflict says it is, or its folder cannot be read now. Refresh the list and try again."
+                )
                 return
             }
             browse.viewer = ViewerRequest(items: [item], index: 0)

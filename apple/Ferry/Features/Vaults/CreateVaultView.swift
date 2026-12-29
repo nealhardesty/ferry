@@ -97,10 +97,6 @@ struct CreateVaultView: View {
                 if let caution = model.caution {
                     VaultNoticeCard(notice: caution)
                 }
-                Toggle(isOn: $model.acknowledged) {
-                    Text("I will keep a second copy of what I put in this vault")
-                }
-                .accessibilityIdentifier("vault.create.acknowledge")
                 HandbookLink(.vaults)
             } header: {
                 Text("Before you rely on it")

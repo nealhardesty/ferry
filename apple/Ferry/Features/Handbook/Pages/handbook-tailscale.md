@@ -6,14 +6,14 @@ Tailscale joins your devices into a private network of their own. With it, the p
 
 ## A connection with two addresses
 
-An SMB or WebDAV connection can have a second address, under Away Address in its settings.
+An SMB or WebDAV connection can have a second address, under Away address in its settings.
 
 | Address | Used |
 |---|---|
 | The address | First, always. Usually the one on your home network |
 | Away address | When the first does not answer. Usually the server's Tailscale name, such as `nas.tail1234.ts.net`, or its `100.` address |
 
-At home Ferry uses the fast local address; away it falls back to Tailscale by itself. A connection whose address is a Tailscale one is marked in Browse.
+At home Ferry uses the fast local address; away it falls back to Tailscale by itself. A connection whose address is a Tailscale one says so in Browse.
 
 ## Tailscale is off
 

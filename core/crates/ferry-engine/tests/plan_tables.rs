@@ -62,6 +62,7 @@ struct Case {
     mode: SyncMode,
     rule: ConflictRule,
     first_run: bool,
+    review_first_run: bool,
     hub: Vec<Entry>,
     target: Vec<Entry>,
     snapshot: Vec<SnapshotEntry>,
@@ -83,6 +84,7 @@ impl Case {
             mode,
             rule: ConflictRule::KeepBoth,
             first_run: false,
+            review_first_run: false,
             hub: Vec::new(),
             target: Vec::new(),
             snapshot: Vec::new(),
@@ -139,6 +141,7 @@ impl Case {
             rule: self.rule,
             first_run: self.first_run,
             needs_preview: false,
+            review_first_run: self.review_first_run,
             hub: SideInput {
                 entries: &self.hub,
                 abilities: self.hub_abilities,
@@ -1665,13 +1668,12 @@ fn spec_6_7_a_second_conflict_in_the_same_minute_gets_its_own_name() {
 // =============================================================================
 
 #[test]
-fn spec_6_8_trash_markers_and_temporary_files_are_never_planned() {
+fn spec_6_8_trash_and_temporary_files_are_never_planned() {
     let case = Case::new(SyncMode::TwoWay)
-        .hub(folder(".ferry-trash"))
-        .hub(file(".ferry-trash/2027-01-01/old.txt", "trashed", 0))
-        .hub(file(".ferry-id", "0190-marker", 0))
-        .hub(file("dir/.report.pdf.ferry-tmp-1f-2a", "partial", 0))
-        .hub(file("sub/.ferry-trash/2027-01-01/x", "nested", 0))
+        .hub(folder(".sync-trash"))
+        .hub(file(".sync-trash/2027-01-01/old.txt", "trashed", 0))
+        .hub(file("dir/.report.pdf.~tmp-1f-2a", "partial", 0))
+        .hub(file("sub/.sync-trash/2027-01-01/x", "nested", 0))
         .hub(file("real.txt", "real", 0));
     expect(&case, &["copy real.txt to target"]);
 }
@@ -1679,9 +1681,9 @@ fn spec_6_8_trash_markers_and_temporary_files_are_never_planned() {
 #[test]
 fn spec_6_8_internal_names_cannot_be_included_again_by_a_filter() {
     let mut case = Case::new(SyncMode::TwoWay)
-        .hub(file(".ferry-trash/2027-01-01/old.txt", "trashed", 0))
-        .hub(file(".ferry-id", "0190-marker", 0));
-    case.filter = Filter::for_sync("!.ferry-trash/\n!.ferry-id\n!*\n", None, false, false);
+        .hub(file(".sync-trash/2027-01-01/old.txt", "trashed", 0))
+        .hub(file("a/.b.txt.~old-job7", "aside", 0));
+    case.filter = Filter::for_sync("!.sync-trash/\n!*.~old-*\n!*\n", None, false, false);
     expect(&case, &[]);
 }
 
@@ -1780,6 +1782,7 @@ fn input_of(case: &Case) -> PairInput<'_> {
         rule: case.rule,
         first_run: case.first_run,
         needs_preview: false,
+        review_first_run: case.review_first_run,
         hub: SideInput {
             entries: &case.hub,
             abilities: case.hub_abilities,
@@ -1825,7 +1828,7 @@ fn spec_6_9_bullet_2_a_side_that_had_files_and_lists_empty() {
 }
 
 #[test]
-fn spec_6_9_bullet_3_a_missing_or_wrong_identity_marker() {
+fn spec_6_9_bullet_3_a_folder_that_is_not_the_one_remembered() {
     let files = many(3);
     let mut case = Case::new(SyncMode::TwoWay);
     for f in &files {
@@ -1848,12 +1851,209 @@ fn spec_6_9_bullet_3_a_missing_or_wrong_identity_marker() {
 }
 
 #[test]
-fn spec_6_9_bullet_4_the_first_run_of_a_pair() {
-    let plan = Case::new(SyncMode::TwoWay).first().hub(was()).plan();
-    assert_eq!(plan.guards, [Guard::FirstRun]);
-    // Even with nothing to do.
-    let plan = Case::new(SyncMode::TwoWay).first().plan();
-    assert_eq!(plan.guards, [Guard::FirstRun]);
+fn spec_6_9_a_first_run_that_only_copies_and_records_does_not_ask() {
+    for mode in MODES {
+        // Nothing at all.
+        assert!(Case::new(mode).first().plan().guards.is_empty(), "{mode:?}");
+        // One side holds files, the other none.
+        let plan = Case::new(mode).first().hub(was()).plan();
+        assert!(plan.guards.is_empty(), "{mode:?}");
+        assert_eq!(plan.summary.copy_to_target, 1);
+        // Both hold the same file, and the hub one more.
+        let plan = Case::new(mode)
+            .first()
+            .hub(was())
+            .target(was())
+            .hub(file("more.txt", "new", 0))
+            .plan();
+        assert!(plan.guards.is_empty(), "{mode:?}");
+        assert_eq!((plan.summary.records, plan.summary.copy_to_target), (1, 1));
+    }
+    // A two-way sync whose target alone holds files brings them to the
+    // hub, and one where each side has files the other lacks copies both
+    // ways, so long as they have a file in common.
+    let plan = Case::new(SyncMode::TwoWay).first().target(was()).plan();
+    assert!(plan.guards.is_empty());
+    assert_eq!(plan.summary.copy_to_hub, 1);
+    let plan = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(was())
+        .target(was())
+        .hub(file("h.txt", "hub only", 0))
+        .target(file("t.txt", "target only", 0))
+        .plan();
+    assert!(plan.guards.is_empty());
+    assert_eq!(
+        (plan.summary.copy_to_hub, plan.summary.copy_to_target),
+        (1, 1)
+    );
+}
+
+#[test]
+fn spec_6_9_a_first_run_asks_when_the_sync_is_set_to_review_it() {
+    for mode in MODES {
+        let mut case = Case::new(mode).first().hub(was());
+        case.review_first_run = true;
+        assert_eq!(case.plan().guards, [Guard::FirstRun], "{mode:?}");
+        // Even with nothing to do.
+        let mut case = Case::new(mode).first();
+        case.review_first_run = true;
+        assert_eq!(case.plan().guards, [Guard::FirstRun], "{mode:?}");
+        // The setting is about first runs only.
+        let mut case = Case::new(mode).hub(was());
+        case.review_first_run = true;
+        assert!(case.plan().guards.is_empty(), "{mode:?}");
+    }
+    // What makes a first run risky is still named beside it.
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(hub_edit())
+        .target(target_edit());
+    case.review_first_run = true;
+    assert_eq!(
+        case.plan().guards,
+        [Guard::FirstRun, Guard::FirstRunConflicts { conflicts: 1 }]
+    );
+}
+
+#[test]
+fn spec_6_9_a_first_run_that_would_raise_a_conflict_asks() {
+    // The same path, different content: in every mode and under every
+    // rule, the rules that settle a conflict by overwriting included.
+    for mode in MODES {
+        for rule in [
+            ConflictRule::KeepBoth,
+            ConflictRule::HubWins,
+            ConflictRule::TargetWins,
+            ConflictRule::NewestWins,
+        ] {
+            let plan = Case::new(mode)
+                .rule(rule)
+                .first()
+                .hub(hub_edit())
+                .target(target_edit())
+                .hub(file("same.txt", "same", 0))
+                .target(file("same.txt", "same", 0))
+                .plan();
+            assert_eq!(
+                plan.guards,
+                [Guard::FirstRunConflicts { conflicts: 1 }],
+                "{mode:?} {rule:?}"
+            );
+        }
+    }
+    // A mirror target that holds a file the hub lacks (SPEC §6.10).
+    let plan = Case::new(SyncMode::Mirror)
+        .first()
+        .hub(was())
+        .target(file("stranger.txt", "not the hub's", 0))
+        .plan();
+    assert_eq!(plan.guards, [Guard::FirstRunConflicts { conflicts: 1 }]);
+    // A file on one side where the other has a folder that holds a file.
+    for mode in MODES {
+        let plan = Case::new(mode)
+            .first()
+            .hub(file("x", "a file", 0))
+            .target(folder("x"))
+            .target(file("x/inside.txt", "in a folder", 0))
+            .plan();
+        assert!(
+            matches!(plan.guards[..], [Guard::FirstRunConflicts { conflicts: 1 }]),
+            "{mode:?} {:?}",
+            plan.guards
+        );
+    }
+    // An empty folder that makes way for a file is no conflict and
+    // deletes no file (SPEC §6.20, 10).
+    let plan = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(file("x", "a file", 0))
+        .target(folder("x"))
+        .plan();
+    assert!(plan.guards.is_empty(), "{:?}", plan.guards);
+    // The count is the plan's.
+    let mut case = Case::new(SyncMode::TwoWay).first();
+    for i in 0..7 {
+        case.hub.push(file(&format!("f{i}.txt"), "hub's", 0));
+        case.target
+            .push(file(&format!("f{i}.txt"), "the target's", 50));
+    }
+    assert_eq!(
+        case.plan().guards,
+        [Guard::FirstRunConflicts { conflicts: 7 }]
+    );
+}
+
+#[test]
+fn spec_6_9_a_first_run_that_would_merge_two_folders_with_nothing_in_common_asks() {
+    let unrelated = |mode| {
+        Case::new(mode)
+            .first()
+            .hub(file("h1.txt", "hub only", 0))
+            .hub(file("h2.txt", "hub only too", 0))
+            .target(file("t.txt", "target only", 0))
+    };
+    assert_eq!(
+        unrelated(SyncMode::TwoWay).plan().guards,
+        [Guard::UnrelatedFolders {
+            to_hub: 1,
+            to_target: 2
+        }]
+    );
+    // One file in common is enough to say the folders belong together.
+    let plan = unrelated(SyncMode::TwoWay).hub(was()).target(was()).plan();
+    assert!(plan.guards.is_empty());
+    // Folders of the same name are not files in common.
+    let plan = unrelated(SyncMode::TwoWay)
+        .hub(folder("Docs"))
+        .target(folder("Docs"))
+        .plan();
+    assert_eq!(plan.guards.len(), 1);
+    // Add-only copies one way and changes nothing that is there: it does
+    // not ask. A mirror asks about the file it does not know.
+    assert!(unrelated(SyncMode::AddOnly).plan().guards.is_empty());
+    assert_eq!(
+        unrelated(SyncMode::Mirror).plan().guards,
+        [Guard::FirstRunConflicts { conflicts: 1 }]
+    );
+    // What a filter leaves out is not there to be merged.
+    let mut case = unrelated(SyncMode::TwoWay);
+    case.filter = Filter::for_sync("t.txt\n", None, false, false);
+    assert!(case.plan().guards.is_empty());
+    // An ordinary run never asks this, however little the sides share.
+    let mut case = unrelated(SyncMode::TwoWay);
+    case.first_run = false;
+    assert!(case.plan().guards.is_empty());
+}
+
+#[test]
+fn spec_6_9_a_first_run_is_held_by_every_other_guard_too() {
+    // Free space (SPEC §6.17).
+    let mut case = Case::new(SyncMode::TwoWay)
+        .first()
+        .hub(file("a.bin", &"a".repeat(600), 0));
+    case.target_free = Some(100);
+    assert_eq!(
+        case.plan().guards,
+        [Guard::NoSpace {
+            side: Side::Target,
+            needed: 600,
+            available: 100
+        }]
+    );
+    // A folder that is not the one remembered (SPEC §6.19): the run is a first
+    // run because the snapshot was set aside, and asks as it always did.
+    let mut case = Case::new(SyncMode::TwoWay).first().hub(was()).target(was());
+    case.snapshot.push(synced(&was(), &was()));
+    case.hub_ok = false;
+    assert_eq!(case.plan().guards, [Guard::Identity { side: Side::Hub }]);
+    // A sync flagged to show its plan: reset, or changed (SPEC §6.18).
+    let case = Case::new(SyncMode::TwoWay).first().hub(was());
+    let plan = plan_pair(&PairInput {
+        needs_preview: true,
+        ..input_of(&case)
+    });
+    assert_eq!(plan.guards, [Guard::NeedsPreview]);
 }
 
 #[test]

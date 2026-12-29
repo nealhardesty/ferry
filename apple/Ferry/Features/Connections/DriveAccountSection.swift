@@ -71,7 +71,7 @@ struct DriveAccountSection: View {
             Text("Google account")
         } footer: {
             Text(
-                "Signing out forgets the sign-in on this device and tells Google. The connection and its locations stay, and work again when you sign in."
+                "Signing out removes the sign-in from this device and tells Google. The connection and its locations stay, and work again when you sign in."
             )
         }
         .task {

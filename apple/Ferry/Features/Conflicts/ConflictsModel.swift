@@ -17,6 +17,24 @@ final class ConflictsModel {
     /// The conflict a choice is being carried out for.
     private(set) var resolving: Int64?
     var problem: Problem?
+    /// Whether a sync keeps no trash: set by the screen, which knows the syncs.
+    var withoutTrash: (Int64) -> Bool = { _ in false }
+    /// The question asked before a version is deleted permanently.
+    struct Asking: Identifiable, Equatable {
+        let id: Int64
+        var name: String
+    }
+    var asking: Asking? {
+        didSet { if asking == nil { answer(false) } }
+    }
+    @ObservationIgnored private var asked: CheckedContinuation<Bool, Never>?
+
+    func answer(_ agreed: Bool) {
+        guard let waiting = asked else { return }
+        asked = nil
+        asking = nil
+        waiting.resume(returning: agreed)
+    }
 
     init(core: any CoreClient, syncId: Int64?) {
         self.core = core
@@ -56,6 +74,15 @@ final class ConflictsModel {
     /// copy that is not kept goes to trash.
     func resolve(_ conflict: ConflictRecord, _ choice: ConflictChoice) async {
         guard resolving == nil else { return }
+        // With the sync's trash off, the version not kept is deleted, not
+        // kept for a while: that is asked once, plainly.
+        if choice != .keepBoth, withoutTrash(conflict.syncId) {
+            let agreed = await withCheckedContinuation { (waiting: CheckedContinuation<Bool, Never>) in
+                asked = waiting
+                asking = Asking(id: conflict.id, name: FileNames.name(of: conflict.path))
+            }
+            guard agreed else { return }
+        }
         resolving = conflict.id
         defer { resolving = nil }
         do {
@@ -74,5 +101,39 @@ final class ConflictsModel {
                     advice: "Choose Keep Both. Then tidy the two by hand in Browse.", error: error) : Problem(error)
         }
         await load()
+    }
+}
+
+/// The one question before a conflict is resolved by deleting a version:
+/// asked only when the sync keeps no trash (SPEC §6.7).
+private struct DeletingAVersion: ViewModifier {
+    @Bindable var model: ConflictsModel
+    let syncs: SyncsSession
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                Text("Delete the other version of “\(model.asking?.name ?? "")”?"),
+                isPresented: Binding(get: { model.asking != nil }, set: { if !$0 { model.asking = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Keep This One and Delete the Other", role: .destructive) { model.answer(true) }
+                    .accessibilityIdentifier("conflict.delete.confirm")
+                Button("Cancel", role: .cancel) { model.answer(false) }
+            } message: {
+                Text(
+                    "This sync keeps no trash, so the version you do not keep is deleted permanently. Keep Both deletes nothing."
+                )
+            }
+            .onAppear {
+                let syncs = syncs
+                model.withoutTrash = { id in syncs.sync(id)?.sync.settings.useTrash == false }
+            }
+    }
+}
+
+extension View {
+    func deletingAVersion(_ model: ConflictsModel, _ syncs: SyncsSession) -> some View {
+        modifier(DeletingAVersion(model: model, syncs: syncs))
     }
 }

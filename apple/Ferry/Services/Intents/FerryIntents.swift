@@ -86,7 +86,7 @@ struct VaultEntityQuery: EntityQuery {
 /// offered: its name is a file name from a vault, and Shortcuts shows
 /// parameters with the app locked (SPEC §14.3).
 struct FavouriteEntity: AppEntity {
-    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Favourite Folder"
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Favorite Folder"
     static let defaultQuery = FavouriteEntityQuery()
 
     let id: Int
@@ -128,7 +128,7 @@ enum SyncOutcomeValue: String, AppEnum {
         .ran: "Ran",
         .nothingToDo: "Nothing to Do",
         .waiting: "Waiting",
-        .needsApproval: "Needs Approval",
+        .needsApproval: "Needs approval",
         .failed: "Failed",
     ]
 
@@ -152,7 +152,7 @@ struct SyncRunResult: TransientAppEntity {
     @Property(title: "Reason") var reason: String
     @Property(title: "Files Copied") var files: Int
     @Property(title: "Conflicts") var conflicts: Int
-    @Property(title: "Had Issues") var hadIssues: Bool
+    @Property(title: "Had Problems") var hadIssues: Bool
     @Property(title: "Summary") var summary: String
 
     init() {
@@ -224,7 +224,7 @@ struct SyncStatusResult: TransientAppEntity {
     @Property(title: "Last Result") var lastResult: String
     @Property(title: "Next Run") var nextRun: Date?
     @Property(title: "Open Conflicts") var conflicts: Int
-    @Property(title: "Issues") var issues: Int
+    @Property(title: "Problems") var issues: Int
     @Property(title: "Summary") var summary: String
 
     init() {
@@ -259,12 +259,12 @@ struct SyncStatusResult: TransientAppEntity {
 
 // MARK: Running syncs
 
-/// Run Sync (SPEC §21.1): one sync, now, whether or not it is due. The
+/// Sync Now, in code Run Sync (SPEC §21.1): one sync, now, whether or not it is due. The
 /// long-running form of action: it carries on past the half minute an
 /// ordinary background action gets, reports progress, and stops the run
 /// cleanly if the system or the person ends it.
 struct RunSyncIntent: LongRunningIntent, CancellableIntent {
-    static let title: LocalizedStringResource = "Run Sync"
+    static let title: LocalizedStringResource = "Sync Now"
     static let description = IntentDescription(
         "Runs one of your syncs now and says how it ended.", categoryName: "Syncs")
     static let supportedModes: IntentModes = .background
@@ -272,7 +272,7 @@ struct RunSyncIntent: LongRunningIntent, CancellableIntent {
     @Parameter(title: "Sync") var sync: SyncEntity
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Run \(\.$sync)")
+        Summary("Sync \(\.$sync) now")
     }
 
     init() {}
@@ -307,10 +307,10 @@ struct RunSyncIntent: LongRunningIntent, CancellableIntent {
     }
 }
 
-/// Run What Is Due: every sync that is owed and can run, and every sync
+/// Sync Everything Due, in code Run Due Syncs: every sync that is owed and can run, and every sync
 /// with the automation trigger. The action for a nightly automation.
 struct RunDueSyncsIntent: LongRunningIntent, CancellableIntent {
-    static let title: LocalizedStringResource = "Run What Is Due"
+    static let title: LocalizedStringResource = "Sync Everything Due"
     static let description = IntentDescription(
         "Runs every sync that is due, and every sync set to run from Shortcuts. Does nothing when nothing is due.",
         categoryName: "Syncs")
@@ -338,7 +338,7 @@ struct RunDueSyncsIntent: LongRunningIntent, CancellableIntent {
 struct GetSyncStatusIntent: AppIntent {
     static let title: LocalizedStringResource = "Get Sync Status"
     static let description = IntentDescription(
-        "Says where a sync stands: its state, last run, next run, and open conflicts and issues.",
+        "Says a sync's status: its state, last run, next run, and its conflicts and problems.",
         categoryName: "Syncs")
     static let supportedModes: IntentModes = .background
 
@@ -439,7 +439,7 @@ struct UnlockVaultIntent: AppIntent {
 /// app lock first when it is on.
 struct OpenFolderIntent: AppIntent {
     static let title: LocalizedStringResource = "Open Folder"
-    static let description = IntentDescription("Opens one of your favourite folders in Ferry.", categoryName: "Files")
+    static let description = IntentDescription("Opens one of your favorite folders in Ferry.", categoryName: "Files")
     static let supportedModes: IntentModes = .foreground(.immediate)
 
     @Parameter(title: "Folder") var folder: FavouriteEntity
@@ -462,7 +462,7 @@ struct OpenFolderIntent: AppIntent {
 /// they wait in the inbox and are filed when Ferry is next open.
 struct SaveToFerryIntent: AppIntent {
     static let title: LocalizedStringResource = "Save to Ferry"
-    static let description = IntentDescription("Saves files into one of your favourite folders.", categoryName: "Files")
+    static let description = IntentDescription("Saves files into one of your favorite folders.", categoryName: "Files")
     static let supportedModes: IntentModes = .background
 
     @Parameter(title: "Files", supportedContentTypes: [.item]) var files: [IntentFile]
@@ -510,18 +510,18 @@ struct FerryShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: RunDueSyncsIntent(),
             phrases: [
-                "Run my \(.applicationName) syncs",
-                "Run what is due in \(.applicationName)",
+                "Sync everything due in \(.applicationName)",
                 "Sync with \(.applicationName)",
+                "Run my \(.applicationName) syncs",
             ],
-            shortTitle: "Run What Is Due", systemImageName: "moon.stars")
+            shortTitle: "Sync Everything Due", systemImageName: "moon.stars")
         AppShortcut(
             intent: RunSyncIntent(),
             phrases: [
                 "Sync \(\.$sync) in \(.applicationName)",
-                "Run \(\.$sync) in \(.applicationName)",
+                "Sync \(\.$sync) now in \(.applicationName)",
             ],
-            shortTitle: "Run Sync", systemImageName: "arrow.triangle.2.circlepath")
+            shortTitle: "Sync Now", systemImageName: "arrow.triangle.2.circlepath")
         AppShortcut(
             intent: GetSyncStatusIntent(),
             phrases: [

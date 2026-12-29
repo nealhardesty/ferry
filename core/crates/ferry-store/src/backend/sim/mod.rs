@@ -454,6 +454,31 @@ impl SimStore {
         })
     }
 
+    /// The stable ID of the top folder, as a listing would report it, or
+    /// `None` when the store keeps no IDs. No call is counted or logged.
+    #[must_use]
+    pub fn top_id(&self) -> Option<String> {
+        self.with(|state| {
+            state
+                .tree
+                .abilities
+                .has(Ability::StableIds)
+                .then(|| state.tree.root_id.to_string())
+        })
+    }
+
+    /// Makes the top folder another folder: it answers at the same
+    /// address with a stable ID never seen before, as a share re-created
+    /// on the server or moved to new disks does (SPEC §6.19). The files
+    /// are untouched; remove them as well for a folder swapped for an
+    /// empty one.
+    pub fn replace_root(&self) {
+        self.with(|state| {
+            state.tree.root_id = state.tree.next_id;
+            state.tree.next_id += 1;
+        });
+    }
+
     /// Removes whatever is at a path, with everything below it. Returns
     /// whether anything was there.
     pub fn remove(&self, path: &RelPath) -> bool {

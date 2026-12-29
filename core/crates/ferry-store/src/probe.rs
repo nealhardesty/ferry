@@ -14,7 +14,7 @@
 //! ```
 //!
 //! The probe works inside one scratch folder at the location's root, named
-//! `.ferry-probe-<id>`, and removes it when done. It never touches anything
+//! `.~probe-<id>`, and removes it when done. It never touches anything
 //! else. If the probe is interrupted the folder stays behind; it is hidden,
 //! tiny, and safe to delete.
 
@@ -34,7 +34,7 @@ use crate::store::{ProbeCheck, ProbeOutcome, ProbeReport, Store, StoreExt, Write
 use crate::walk::remove_tree;
 
 /// The prefix of every probe's scratch folder.
-pub const SCRATCH_PREFIX: &str = ".ferry-probe-";
+pub const SCRATCH_PREFIX: &str = crate::own::PROBE_PREFIX;
 
 /// How long the atomic-write test waits for a `stat` made while a write is
 /// held open. Only reached when the store serialises its calls.
@@ -129,7 +129,7 @@ impl Probe<'_> {
         let file = self.at("probe.txt");
 
         // --- can it be written to at all? -------------------------------
-        let first = match worked(store.write_bytes(&file, Bytes::from_static(b"ferry")).await)? {
+        let first = match worked(store.write_bytes(&file, Bytes::from_static(b"probe")).await)? {
             Ok(entry) => entry,
             Err(error) => {
                 self.record(
@@ -219,14 +219,14 @@ impl Probe<'_> {
         let range = worked(store.read_range(&file, ByteRange::new(1, 3)).await)?;
         self.record(
             Ability::RangeReads,
-            Some(matches!(&range, Ok(bytes) if bytes.as_ref() == b"err")),
+            Some(matches!(&range, Ok(bytes) if bytes.as_ref() == b"rob")),
             "read bytes 1 to 3 of a five-byte file",
         );
 
         // --- preconditions ------------------------------------------------
         let again = worked(
             store
-                .write(&file, Body::from("ferry"), WriteOptions::new().if_absent())
+                .write(&file, Body::from("probe"), WriteOptions::new().if_absent())
                 .await,
         )?;
         self.record(
@@ -241,8 +241,8 @@ impl Probe<'_> {
             store
                 .write(
                     &file,
-                    Body::from("ferry"),
-                    WriteOptions::new().if_version(Version::new("ferry-probe-no-such-version")),
+                    Body::from("probe"),
+                    WriteOptions::new().if_version(Version::new("~probe-no-such-version")),
                 )
                 .await,
         )?;

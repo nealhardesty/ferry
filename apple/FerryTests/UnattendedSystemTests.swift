@@ -256,7 +256,7 @@ struct IntentTests {
         return entry
     }
 
-    @Test("Run Sync's result can be branched on: ran, nothing to do, waiting with its reason, needs approval, failed")
+    @Test("Sync Now's result can be branched on: ran, nothing to do, waiting with its reason, needs approval, failed")
     func outcomes() {
         func summary(_ entry: WakeEntry) -> RunSummary { IntentActions.runSummary(of: entry, syncId: 1, name: "Notes") }
         #expect(summary(ran("done", files: 4)).outcome == .ran)
@@ -284,7 +284,7 @@ struct IntentTests {
         }
     }
 
-    @Test("Run What Is Due counts what ran, waited, failed and stopped to ask")
+    @Test("Sync Everything Due counts what ran, waited, failed and stopped to ask")
     func due() {
         var entry = WakeEntry(source: .shortcut, startedMs: 0, endedMs: 1)
         #expect(IntentActions.dueSummary(of: entry).sentence == "Nothing was due.")
@@ -292,10 +292,10 @@ struct IntentTests {
         entry.waiting = [WakeEntry.Waiting(syncId: 2, name: "Photos", reason: "offline", retryAtMs: nil)]
         let summary = IntentActions.dueSummary(of: entry)
         #expect(summary == DueSummary(ran: 1, waiting: 1, failed: 1, needApproval: 1))
-        #expect(summary.sentence == "1 sync ran, 1 sync had to wait, 1 sync stopped to ask you, 1 sync failed.")
+        #expect(summary.sentence == "1 sync ran, 1 sync had to wait, 1 sync waiting for approval, 1 sync failed.")
     }
 
-    @Test("Run Sync's perform runs that one sync as an automation and returns how it ended")
+    @Test("Sync Now's perform runs that one sync as an automation and returns how it ended")
     func runSync() async throws {
         let rig = WakeRig()
         IntentHost.standIn(rig.parts)
@@ -310,7 +310,7 @@ struct IntentTests {
         #expect(rig.log.entries().last?.source == .shortcut, "it is in the history of background runs")
     }
 
-    @Test("Run What Is Due's perform runs what is due and counts it")
+    @Test("Sync Everything Due's perform runs what is due and counts it")
     func runDue() async throws {
         let rig = WakeRig()
         rig.core.background.change { $0.due = [1] }

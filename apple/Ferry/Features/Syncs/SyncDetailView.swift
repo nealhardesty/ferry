@@ -61,23 +61,28 @@ struct SyncDetailView: View {
             SyncScheduleSection(sync: sync)
 
             Section {
-                HStack {
-                    SyncPlaceLabel(locationId: settings.hubLocationId)
-                    Spacer()
-                    Text(settings.mode == .twoWay ? "Both ways" : "From here")
-                        .font(.footnote).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        SyncPlaceLabel(locationId: settings.hubLocationId)
+                        Spacer()
+                        Text(settings.mode == .twoWay ? "Both ways" : "From here")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    PlaceWhereLine(
+                        location: syncs.location(settings.hubLocationId), name: syncs.name(of: settings.hubLocationId))
                 }
+                .contextMenu { ShowInFilesButton(location: syncs.location(settings.hubLocationId)) }
                 ForEach(sync.targets, id: \.pairId) { target in
                     TargetRow(sync: sync, target: target) { removing = target }
                 }
                 Button {
                     addsTarget = true
                 } label: {
-                    Label("Add Another Place…", systemImage: "plus")
+                    Label("Add Another Folder…", systemImage: "plus")
                 }
                 .accessibilityIdentifier("syncdetail.addtarget")
             } header: {
-                Text("Places")
+                Text("Folders")
             } footer: {
                 Text(settings.mode.blurb)
             }
@@ -89,13 +94,13 @@ struct SyncDetailView: View {
                     sync.openConflicts > 0 ? String(localized: "\(sync.openConflicts) open") : nil,
                     "syncdetail.conflicts")
                 link(
-                    .issues(syncId), "Issues", "exclamationmark.circle", sync.issues > 0 ? "\(sync.issues)" : nil,
+                    .issues(syncId), "Problems", "exclamationmark.circle", sync.issues > 0 ? "\(sync.issues)" : nil,
                     "syncdetail.issues")
                 link(
                     .trash(syncId), "Trash", "trash",
                     trash.flatMap { $0.entries > 0 ? SyncFormat.bytes($0.bytes) : nil }, "syncdetail.trash")
                 link(
-                    .exclusions(syncId), "Left Out", "minus.circle", exclusions > 0 ? "\(exclusions)" : nil,
+                    .exclusions(syncId), "Not Synced", "minus.circle", exclusions > 0 ? "\(exclusions)" : nil,
                     "syncdetail.exclusions")
             }
 
@@ -113,7 +118,7 @@ struct SyncDetailView: View {
             Section {
                 Button("Reset…") { asksReset = true }
                     .accessibilityIdentifier("syncdetail.reset")
-                Button("Delete Sync…", role: .destructive) { asksDelete = true }
+                Button("Remove Sync…", role: .destructive) { asksDelete = true }
                     .accessibilityIdentifier("syncdetail.delete")
             }
         }
@@ -121,6 +126,16 @@ struct SyncDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Edit") { syncs.editing = syncId }
                     .accessibilityIdentifier("syncdetail.edit")
+            }
+            // Everything the row's menu has, Remove included: never only
+            // at the foot of this screen.
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    SyncRowMenu(sync: sync)
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
+                }
+                .accessibilityIdentifier("syncdetail.more")
             }
         }
         .sheet(isPresented: $addsTarget) {
@@ -132,11 +147,11 @@ struct SyncDetailView: View {
             }
         }
         .confirmationDialog(
-            "Take this place out of the sync?",
+            "Remove this folder from the sync?",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
             titleVisibility: .visible, presenting: removing
         ) { target in
-            Button("Remove From Sync", role: .destructive) {
+            Button("Remove from Sync", role: .destructive) {
                 act { try await app.core.removeSyncTarget(pairId: target.pairId) }
             }
         } message: { target in
@@ -145,11 +160,11 @@ struct SyncDetailView: View {
             )
         }
         .confirmationDialog(
-            "Run “\(settings.name)” now?",
+            "Sync “\(settings.name)” now?",
             isPresented: Binding(get: { syncs.asksToRun == syncId }, set: { if !$0 { syncs.asksToRun = nil } }),
             titleVisibility: .visible
         ) {
-            Button("Run Now") { Task { await syncs.run(syncId) } }
+            Button("Sync Now") { Task { await syncs.run(syncId) } }
                 .accessibilityIdentifier("syncdetail.link-run.confirm")
         } message: {
             Text("A link asked Ferry to run this sync. Nothing runs unless you say so.")
@@ -159,26 +174,28 @@ struct SyncDetailView: View {
                 .accessibilityIdentifier("syncdetail.reset.confirm")
         } message: {
             Text(
-                "Ferry forgets what it knows about these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and shows its plan first."
+                "Ferry starts over with these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and asks first only if files are different in the two folders."
             )
         }
-        .confirmationDialog("Delete this sync?", isPresented: $asksDelete, titleVisibility: .visible) {
-            Button("Delete Sync", role: .destructive) { delete(emptyTrash: false) }
+        .confirmationDialog("Remove this sync?", isPresented: $asksDelete, titleVisibility: .visible) {
+            Button("Remove Sync", role: .destructive) { delete(emptyTrash: false) }
                 .accessibilityIdentifier("syncdetail.delete.confirm")
             // Not while a vault of it is skipping what it cannot read:
             // the core refuses to empty a trash through one (SPEC §10.4).
-            if let trash, trash.entries > 0, !syncs.isSkipping(syncId) {
-                Button("Delete Sync and Empty Its Trash", role: .destructive) { delete(emptyTrash: true) }
+            if let trash, trash.entries > 0, !syncs.isSkipping(syncId),
+                syncs.sync(syncId).flatMap({ syncs.lockedVault(of: $0) }) == nil
+            {
+                Button("Remove Sync and Empty Its Trash", role: .destructive) { delete(emptyTrash: true) }
                     .accessibilityIdentifier("syncdetail.delete.with-trash")
             }
         } message: {
             if let trash, trash.entries > 0 {
                 Text(
-                    "The files on every side stay where they are. Only the sync, its history and what it knows are removed. Its trash holds ^[\(trash.entries) item](inflect: true), \(SyncFormat.bytes(trash.bytes)): emptying it removes those for good."
+                    "The files in every folder stay where they are. Only the sync, its history and what it knows are removed. Its trash holds ^[\(trash.entries) item](inflect: true), \(SyncFormat.bytes(trash.bytes)): emptying it deletes those permanently."
                 )
             } else {
                 Text(
-                    "The files on every side stay where they are. Only the sync, its history and what it knows are removed."
+                    "The files in every folder stay where they are. Only the sync, its history and what it knows are removed."
                 )
             }
         }
@@ -189,26 +206,37 @@ struct SyncDetailView: View {
         switch status {
         case .syncing:
             if syncs.canCancel(syncId) {
-                Button("Cancel Run", role: .destructive) { syncs.cancel(syncId) }
+                Button("Stop", role: .destructive) { syncs.cancel(syncId) }
                     .accessibilityIdentifier("syncdetail.cancel")
             }
         case .off:
             Text("This sync is off.").font(.subheadline).foregroundStyle(.secondary)
-        case .needsApproval, .notRunYet:
-            Text(
-                status == .notRunYet
-                    ? "It has not run yet. Its first run shows its plan and deletes nothing."
-                    : "A run stopped before changing anything, because its plan needs a look."
-            )
-            .font(.subheadline).foregroundStyle(.secondary)
+            Button {
+                syncs.perform(.turnOnAndSync, on: syncId, setup: setup, app: nil)
+            } label: {
+                Label("Turn On and Sync", systemImage: "play.fill").font(.body.weight(.semibold))
+            }
+            .accessibilityIdentifier("syncdetail.turn-on-and-sync")
+        case .needsApproval:
+            Text("A run stopped before changing anything, and needs approval.")
+                .font(.subheadline).foregroundStyle(.secondary)
             NavigationLink(value: SyncRoute.preview(syncId)) {
-                Label("Review the Plan", systemImage: "list.bullet.rectangle").font(.body.weight(.semibold))
+                Label("Review Changes", systemImage: "list.bullet.rectangle").font(.body.weight(.semibold))
             }
             .accessibilityIdentifier("syncdetail.review")
         default:
+            if status == .notRunYet {
+                Text(
+                    sync.sync.settings.reviewFirstRun
+                        ? "It has not run yet. Its first run deletes nothing, and shows what it would do before it does it."
+                        : "It has not run yet. Its first run deletes nothing, and asks only if files are different in the two folders."
+                )
+                .font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("syncdetail.notrun")
+            }
             if case .due = status {
                 Text(
-                    "A run is owed. It starts at the next chance: when Ferry is next given time, or now if you run it."
+                    "A run is overdue. It starts when Ferry is next given time, or now with Sync Now."
                 )
                 .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -222,13 +250,18 @@ struct SyncDetailView: View {
                 Text(SyncWaiting.advice(detail)).font(.subheadline).foregroundStyle(.secondary)
                     .accessibilityIdentifier("syncdetail.waiting")
                 if SyncWaiting.code(in: detail) == "tailscale_off" { OpenTailscaleButton() }
+                ForEach(syncs.connections(of: sync), id: \.self) { SignInButton(connectionId: $0) }
                 if let vault = syncs.lockedVault(of: sync), let setup {
-                    Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
-                        .accessibilityIdentifier("syncdetail.unlock")
+                    Button("Unlock “\(vault.vault.name)” and Sync") {
+                        syncs.perform(
+                            .unlockAndSync(vaultId: vault.vault.id, name: vault.vault.name), on: syncId, setup: setup,
+                            app: nil)
+                    }
+                    .accessibilityIdentifier("syncdetail.unlock")
                 } else if SyncWaiting.isSkipping(detail), let vault = syncs.skippingVault(of: sync), let setup {
                     // An ordinary unlock ends the skipping: the core
                     // replaces the vault's handle.
-                    Button("Unlock “\(vault.vault.name)” Normally") {
+                    Button("Unlock “\(vault.vault.name)” Without Skipping") {
                         setup.present(.unlock(vaultId: vault.vault.id))
                     }
                     .accessibilityIdentifier("syncdetail.unlock-normally")
@@ -240,14 +273,17 @@ struct SyncDetailView: View {
                     if let code { Text(verbatim: code).font(.footnote.monospaced()).foregroundStyle(.secondary) }
                 }
             }
-            Button {
-                Task { await syncs.run(syncId) }
-            } label: {
-                Label("Run Now", systemImage: "play.fill").font(.body.weight(.semibold))
+            // One that waits for a vault has its button above: Unlock and Sync.
+            if syncs.lockedVault(of: sync) == nil || setup == nil {
+                Button {
+                    Task { await syncs.run(syncId) }
+                } label: {
+                    Label("Sync Now", systemImage: "play.fill").font(.body.weight(.semibold))
+                }
+                .accessibilityIdentifier("syncdetail.run")
             }
-            .accessibilityIdentifier("syncdetail.run")
             NavigationLink(value: SyncRoute.preview(syncId)) {
-                Label("See What a Run Would Do", systemImage: "list.bullet.rectangle")
+                Label("Preview Changes", systemImage: "list.bullet.rectangle")
             }
             .accessibilityIdentifier("syncdetail.preview")
         }
@@ -316,11 +352,20 @@ private struct TargetRow: View {
     let remove: () -> Void
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row
+            // Where the folder is, and whether other apps can see it.
+            PlaceWhereLine(location: syncs.location(target.locationId), name: syncs.name(of: target.locationId))
+        }
+    }
+
+    private var row: some View {
         HStack(alignment: .top) {
             SyncPlaceLabel(locationId: target.locationId, detail: line)
                 .opacity(target.enabled ? 1 : 0.55)
             Spacer(minLength: 8)
             Menu {
+                ShowInFilesButton(location: syncs.location(target.locationId))
                 Button {
                     Task {
                         await syncs.attempt {
@@ -329,14 +374,14 @@ private struct TargetRow: View {
                     }
                 } label: {
                     if target.enabled {
-                        Label("Leave Out of Runs", systemImage: "pause.circle")
+                        Label("Pause This Folder", systemImage: "pause.circle")
                     } else {
-                        Label("Include in Runs", systemImage: "play.circle")
+                        Label("Resume", systemImage: "play.circle")
                     }
                 }
                 if sync.targets.count > 1 {
                     Button(role: .destructive, action: remove) {
-                        Label("Remove From Sync", systemImage: "minus.circle")
+                        Label("Remove from Sync", systemImage: "minus.circle")
                     }
                 }
             } label: {
@@ -351,13 +396,16 @@ private struct TargetRow: View {
     }
 
     private var line: String {
-        if !target.enabled { return String(localized: "Left out of runs") }
-        if target.firstRun { return String(localized: "Not synced yet: its first run deletes nothing") }
+        if !target.enabled { return String(localized: "Paused") }
+        if target.firstRun, target.lastResult == .stoppedByGuard {
+            return String(localized: "Nothing has been copied here yet: its first run needs approval")
+        }
+        if target.firstRun { return String(localized: "Nothing has been copied here yet") }
         switch target.lastResult {
         case .waiting: return String(localized: SyncWaiting.words(target.lastDetail))
-        case .stoppedByGuard: return String(localized: "Stopped to ask")
+        case .stoppedByGuard: return String(localized: "Needs approval. Nothing was changed")
         case .failed: return String(localized: "The last run could not finish here")
-        case .doneWithIssues: return String(localized: "Done with issues")
+        case .doneWithIssues: return String(localized: "Done, with problems")
         case .done, nil:
             guard let when = target.lastSuccessMs ?? target.lastRunMs else {
                 return String(localized: "Not synced yet")

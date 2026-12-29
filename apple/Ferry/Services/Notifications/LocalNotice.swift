@@ -35,7 +35,7 @@ enum NoticeAction: String, Sendable, CaseIterable {
 
     var title: String {
         switch self {
-        case .runNow: String(localized: "Run Now")
+        case .runNow: String(localized: "Sync Now")
         case .review: String(localized: "Review")
         case .open: String(localized: "Open")
         case .unlock: String(localized: "Unlock")
@@ -95,13 +95,13 @@ enum NoticeWords {
             (title, body) = overdue(name: name, waitingFor: record.detail)
         case .needsApproval:
             category = .needsApproval
-            title = String(localized: "“\(name)” needs your approval")
+            title = String(localized: "“\(name)” needs approval")
             body = approval(guards: record.detail)
         case .conflict:
             category = .conflict
             title = SyncFormat.inflected("“\(name)” has ^[\(record.count) conflict](inflect: true)")
             body = String(
-                localized: "Both sides changed the same file. Both versions are kept until you choose.")
+                localized: "The same file changed in both folders. Both versions are kept until you choose.")
         case .runFailed:
             category = .runFailed
             title = String(localized: "“\(name)” could not run")
@@ -144,11 +144,11 @@ enum NoticeWords {
         guard let waitingFor, !waitingFor.isEmpty else {
             return (
                 title,
-                String(localized: "iOS has not given Ferry time to run it. Run it now, or open Ferry.")
+                String(localized: "iOS has not given Ferry time to run it. Use Sync Now, or open Ferry.")
             )
         }
         let reason = String(localized: SyncWaiting.words(waitingFor))
-        return (title, String(localized: "\(reason). Run it now to try anyway, or open Ferry."))
+        return (title, String(localized: "\(reason). Sync Now tries anyway, or open Ferry."))
     }
 
     /// Why a run stopped to ask, from the guards' codes with commas between.
@@ -156,23 +156,31 @@ enum NoticeWords {
         let codes = (guards ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
         let nothing = String(localized: "Nothing has been changed.")
         if codes.contains("too_many_deletes") {
-            return String(localized: "It would remove many files, so it stopped to ask. \(nothing)")
+            return String(localized: "It would remove many files, so it needs approval. \(nothing)")
         }
         if codes.contains("empty_side") {
-            return String(localized: "A folder that held files is empty, so it stopped to ask. \(nothing)")
+            return String(localized: "A folder that held files is empty, so it needs approval. \(nothing)")
         }
         if codes.contains("identity") {
-            return String(localized: "A folder may not be the one it was, so it stopped to ask. \(nothing)")
+            return String(localized: "A folder may not be the one it was, so it needs approval. \(nothing)")
         }
         if codes.contains("no_space") {
             return String(localized: "There is not enough room for this run. \(nothing)")
+        }
+        if codes.contains("first_run_conflicts") {
+            return String(
+                localized: "Some files are different in its two folders, so its first run needs approval. \(nothing)")
+        }
+        if codes.contains("unrelated_folders") {
+            return String(
+                localized: "Its two folders have nothing in common, so it asks before merging them. \(nothing)")
         }
         if codes.contains("first_run") {
             return String(localized: "Its first run is ready to review. A first run never deletes. \(nothing)")
         }
         if codes.contains("needs_preview") {
-            return String(localized: "The sync was changed, so it shows its plan first. \(nothing)")
+            return String(localized: "The sync was changed, so it shows its changes first. \(nothing)")
         }
-        return String(localized: "Ferry stopped to ask before changing anything.")
+        return String(localized: "Ferry changed nothing and needs approval.")
     }
 }

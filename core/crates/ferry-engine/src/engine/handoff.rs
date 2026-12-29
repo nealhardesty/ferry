@@ -94,6 +94,7 @@ impl Engine {
     /// plan's order. Empty when a condition is unmet, a side cannot be
     /// reached, or a guard holds the plan: a plan that waits for a
     /// person's answer is not carried out behind their back (SPEC §6.9).
+    /// Empty for a pair's first run too, which a run must make.
     ///
     /// Changes nothing.
     ///
@@ -106,7 +107,10 @@ impl Engine {
             let Ok(plan) = preview.plan else {
                 continue;
             };
-            if !plan.guards.is_empty() {
+            // A first run is never carried this way, asked about or not
+            // (SPEC §6.20, 29): its snapshot is not yet trusted and its
+            // markers not yet written, and only a run can do either.
+            if !plan.guards.is_empty() || plan.first_run {
                 continue;
             }
             for item in plan.items {

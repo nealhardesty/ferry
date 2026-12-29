@@ -1,6 +1,13 @@
-//! One live connection to a share, and how it is brought back.
+//! One live connection to a server, the shares open on it, and how it is
+//! brought back.
 //!
-//! A store holds at most one TCP connection. Calls run side by side on it
+//! A connection signs in once and opens each share it is asked for the
+//! first time that share is used (a *tree connect*, in the protocol's
+//! words), then keeps it: every store of one server, whichever share it
+//! is on, shares the one TCP connection and the one session
+//! (SPEC §8.11).
+//!
+//! A server holds at most one TCP connection. Calls run side by side on it
 //! (SMB 2 multiplexes requests), which suits a phone and a relayed link
 //! better than several sockets would. When the connection dies, the call
 //! that noticed fails as `Unreachable` and the *next* call dials again:
@@ -8,9 +15,10 @@
 //! layer above knows which requests are safe to repeat
 //! (ARCHITECTURE §6.4).
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use smb2::client::Connection;
@@ -47,17 +55,29 @@ pub struct SmbSessionInfo {
     pub volume_serial: u32,
 }
 
-/// A connection with its share open.
+/// A signed-in connection to a server, before any share is opened.
+pub(super) struct Link {
+    generation: u64,
+    /// Opening a share and listing the shares need the client itself;
+    /// everything else goes through a share's own `conn` and `tree`.
+    client: Mutex<SmbClient>,
+    session_id: smb2::types::SessionId,
+    address: SmbAddress,
+    away: bool,
+}
+
+/// One share open on a [`Link`].
 pub(super) struct Live {
     pub(super) generation: u64,
-    /// Kept only so that the connection stays owned; every call goes
-    /// through `conn` and `tree`. Behind a lock because the client type
-    /// makes no promise about being shared.
-    _client: std::sync::Mutex<SmbClient>,
+    /// Keeps the connection owned for as long as anything uses the share.
+    _link: Arc<Link>,
     pub(super) conn: Connection,
     pub(super) tree: Arc<Tree>,
     pub(super) info: SmbSessionInfo,
-    session_id: smb2::types::SessionId,
+    /// The server said this share is gone (it was removed, or the server
+    /// closed the tree). The next call opens it again; the connection and
+    /// the other shares on it are left alone.
+    gone: AtomicBool,
     /// Handles given up but not yet closed on the server.
     pub(super) closing: Arc<Closing>,
 }
@@ -128,11 +148,24 @@ impl Live {
     pub(super) fn conn(&self) -> Connection {
         self.conn.clone()
     }
+
+    /// Marks this share as closed by the server.
+    pub(super) fn retire(&self) {
+        self.gone.store(true, Ordering::SeqCst);
+    }
+}
+
+/// The name a share is kept under: servers compare share names without
+/// regard to case, so `Media` and `media` are one tree connect.
+pub(super) fn share_key(name: &str) -> String {
+    name.to_lowercase()
 }
 
 #[derive(Default)]
 struct State {
-    live: Option<Arc<Live>>,
+    link: Option<Arc<Link>>,
+    /// The shares open on `link`, by [`share_key`].
+    trees: HashMap<String, Arc<Live>>,
     generation: u64,
     /// The session a new connection replaces, so that the server closes
     /// what the dead one still held open.
@@ -156,6 +189,15 @@ pub(super) struct Sessions {
     /// Every generation up to this one is dead.
     dead: AtomicU64,
     connects: AtomicU64,
+    tree_connects: AtomicU64,
+}
+
+impl std::fmt::Debug for Sessions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sessions")
+            .field("addresses", &self.config.addresses())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Sessions {
@@ -165,6 +207,7 @@ impl Sessions {
             state: Mutex::new(State::default()),
             dead: AtomicU64::new(0),
             connects: AtomicU64::new(0),
+            tree_connects: AtomicU64::new(0),
         }
     }
 
@@ -177,6 +220,11 @@ impl Sessions {
         self.connects.load(Ordering::Relaxed)
     }
 
+    /// How many times a share has been opened.
+    pub(super) fn tree_connects(&self) -> u64 {
+        self.tree_connects.load(Ordering::Relaxed)
+    }
+
     /// Marks a connection as finished. The next call dials again.
     pub(super) fn retire(&self, generation: u64) {
         self.dead.fetch_max(generation, Ordering::SeqCst);
@@ -185,28 +233,31 @@ impl Sessions {
     /// Drops the connection, if there is one.
     pub(super) async fn close(&self) {
         let mut state = self.state.lock().await;
-        if let Some(live) = state.live.take() {
-            self.retire(live.generation);
-            let mut conn = live.conn();
-            // Best effort, and never for long: the server forgets the
-            // session by itself when the socket closes.
-            let _ =
-                tokio::time::timeout(Duration::from_secs(2), live.tree.disconnect(&mut conn)).await;
+        let trees = std::mem::take(&mut state.trees);
+        if let Some(link) = state.link.take() {
+            self.retire(link.generation);
+            for live in trees.values() {
+                let mut conn = live.conn();
+                // Best effort, and never for long: the server forgets the
+                // session by itself when the socket closes.
+                let _ =
+                    tokio::time::timeout(Duration::from_secs(2), live.tree.disconnect(&mut conn))
+                        .await;
+            }
         }
     }
 
-    /// The live connection, dialling if there is none or the last one
-    /// died. Callers that arrive while a dial is in progress wait for it
-    /// rather than starting their own.
-    pub(super) async fn live(&self) -> Result<Arc<Live>> {
-        let asked = Instant::now();
-        let mut state = self.state.lock().await;
-        if let Some(live) = &state.live {
-            if live.generation > self.dead.load(Ordering::SeqCst) {
-                return Ok(Arc::clone(live));
+    /// The signed-in connection, dialling if there is none or the last
+    /// one died. Callers that arrive while a dial is in progress wait for
+    /// it rather than starting their own.
+    async fn link(&self, state: &mut State, asked: Instant) -> Result<Arc<Link>> {
+        if let Some(link) = &state.link {
+            if link.generation > self.dead.load(Ordering::SeqCst) {
+                return Ok(Arc::clone(link));
             }
-            state.previous = Some(live.session_id);
-            state.live = None;
+            state.previous = Some(link.session_id);
+            state.link = None;
+            state.trees.clear();
         }
         if let Some((when, failure)) = &state.failed
             && *when >= asked
@@ -217,13 +268,13 @@ impl Sessions {
             .generation
             .max(self.dead.load(Ordering::SeqCst))
             .saturating_add(1);
-        match self.dial(&mut state).await {
-            Ok(live) => {
-                let live = Arc::new(live);
-                state.live = Some(Arc::clone(&live));
+        match self.dial(state).await {
+            Ok(link) => {
+                let link = Arc::new(link);
+                state.link = Some(Arc::clone(&link));
                 state.failed = None;
                 self.connects.fetch_add(1, Ordering::Relaxed);
-                Ok(live)
+                Ok(link)
             }
             Err(failure) => {
                 state.failed = Some((Instant::now(), failure.clone()));
@@ -232,10 +283,59 @@ impl Sessions {
         }
     }
 
+    /// Signs in if need be, without opening any share: proof that the
+    /// address and the sign-in are good.
+    pub(super) async fn signed_in(&self) -> Result<()> {
+        let asked = Instant::now();
+        let mut state = self.state.lock().await;
+        self.link(&mut state, asked).await.map(|_| ())
+    }
+
+    /// The share `share`, open on the live connection: opened now if this
+    /// is its first use since the connection was made.
+    pub(super) async fn live(&self, share: &str) -> Result<Arc<Live>> {
+        let asked = Instant::now();
+        let mut state = self.state.lock().await;
+        let link = self.link(&mut state, asked).await?;
+        let key = share_key(share);
+        if let Some(live) = state.trees.get(&key) {
+            if !live.gone.load(Ordering::SeqCst) {
+                return Ok(Arc::clone(live));
+            }
+            state.trees.remove(&key);
+        }
+        let live = Arc::new(self.open_share(&link, share).await?);
+        state.trees.insert(key, Arc::clone(&live));
+        self.tree_connects.fetch_add(1, Ordering::Relaxed);
+        Ok(live)
+    }
+
+    /// The disk shares the server lists, asked on the live connection.
+    /// Shares whose names end in `$` (hidden ones such as `C$`) are
+    /// included and marked; `IPC$`, printers and devices never are.
+    pub(super) async fn shares(&self) -> Result<Vec<SmbShare>> {
+        let asked = Instant::now();
+        let link = {
+            let mut state = self.state.lock().await;
+            self.link(&mut state, asked).await?
+        };
+        let options = smb2::ShareListOptions::new().include_hidden(true);
+        let listed = link.client.lock().await.list_shares_with(options).await;
+        match listed {
+            Ok(shares) => Ok(tidy(shares)),
+            Err(refused) => {
+                if error::ends_the_connection(&refused) {
+                    self.retire(link.generation);
+                }
+                Err(error::map(refused))
+            }
+        }
+    }
+
     /// Tries each address in turn (SPEC §8.8: the home address first, then
     /// the away one). Only a network failure moves on to the next address:
     /// a refused password is the same password everywhere.
-    async fn dial(&self, state: &mut State) -> Result<Live> {
+    async fn dial(&self, state: &mut State) -> Result<Link> {
         let mut order: Vec<(bool, &SmbAddress)> = vec![(false, &self.config.home)];
         if let Some(away) = &self.config.away {
             order.push((true, away));
@@ -246,9 +346,9 @@ impl Sessions {
         let mut last = None;
         for (away, address) in order {
             match self.dial_one(state, address, away).await {
-                Ok(live) => {
+                Ok(link) => {
                     state.prefer_away = away;
-                    return Ok(live);
+                    return Ok(link);
                 }
                 Err(error) if error.kind() == ErrorKind::Unreachable => last = Some(error),
                 Err(error) => return Err(error),
@@ -257,7 +357,7 @@ impl Sessions {
         Err(last.unwrap_or_else(|| Error::unreachable("no address to connect to")))
     }
 
-    async fn dial_one(&self, state: &mut State, address: &SmbAddress, away: bool) -> Result<Live> {
+    async fn dial_one(&self, state: &mut State, address: &SmbAddress, away: bool) -> Result<Link> {
         let want_encryption = match self.config.encryption {
             SmbEncryption::Required => true,
             SmbEncryption::WhenOffered => {
@@ -282,7 +382,13 @@ impl Sessions {
             }
             Err(refused) => return Err(error::map(refused)),
         };
-        self.open_share(state, client, address, away).await
+        Ok(Link {
+            generation: state.generation,
+            session_id: client.session().session_id,
+            client: Mutex::new(client),
+            address: address.clone(),
+            away,
+        })
     }
 
     async fn sign_in(
@@ -313,27 +419,34 @@ impl Sessions {
         .await
     }
 
-    async fn open_share(
-        &self,
-        state: &State,
-        mut client: SmbClient,
-        address: &SmbAddress,
-        away: bool,
-    ) -> Result<Live> {
-        let tree = match client.connect_share(&self.config.share).await {
+    async fn open_share(&self, link: &Arc<Link>, share: &str) -> Result<Live> {
+        let address = &link.address;
+        let mut client = link.client.lock().await;
+        let tree = match client.connect_share(share).await {
             Ok(tree) => tree,
             Err(refused) => {
+                if error::ends_the_connection(&refused) {
+                    self.retire(link.generation);
+                }
                 let guest = self.config.credentials.is_guest();
                 let denied = error::judge(&refused).kind == ErrorKind::Permission;
                 let mapped = error::map(refused);
-                // A guest refused at the share's door needs an account,
-                // which is a sign-in problem, not a file permission.
+                // A guest refused at the door of the one share a
+                // connection names needs an account, which is a sign-in
+                // problem and not a file permission. On a connection to
+                // all of a server's shares the sign-in stands and only
+                // this share refuses: `Permission`, which says nothing
+                // about the connection (SPEC §8.10, §8.11).
                 return Err(if guest && denied {
-                    Error::auth(format!(
-                        "the share {:?} does not admit guests: {}",
-                        self.config.share,
+                    let words = format!(
+                        "the share {share:?} does not admit guests: {}",
                         mapped.message()
-                    ))
+                    );
+                    if self.config.is_all_shares() {
+                        Error::permission(words)
+                    } else {
+                        Error::auth(words)
+                    }
                 } else {
                     mapped
                 });
@@ -349,29 +462,28 @@ impl Sessions {
         conn.set_keepalive(Some(
             (self.config.response_timeout_for(address) / 6).min(Duration::from_secs(5)),
         ));
-        let session = client.session();
-        let session_id = session.session_id;
-        let signed = session.should_sign;
+        let signed = client.session().should_sign;
         let diagnostics = client.diagnostics();
         let encrypted = diagnostics.primary.encryption.active || tree.encrypt_data;
         let params = client.params();
+        drop(client);
 
-        // The location's root must be a folder, and its volume serial is
-        // half of every stable ID (SPEC §8.3).
-        let root = self.config.root.as_str();
-        let (info, identity) = tree
-            .stat_with_identity(&mut conn, root)
-            .await
-            .map_err(|refused| error::map_at(refused, &self.config.root))?;
-        if !info.is_directory {
-            return Err(Error::conflict("the location's root is not a folder")
-                .with_reason(crate::Reason::NotAFolder)
-                .with_path(&self.config.root));
-        }
+        // The share's volume serial is half of every stable ID
+        // (SPEC §8.3). It is asked of the share's top folder, so that it
+        // is the same whichever folder of the share a location is rooted
+        // at. A share whose top this account may not look at has none.
+        let volume_serial = match tree.stat_with_identity(&mut conn, "").await {
+            Ok((_, identity)) => identity.map_or(0, |identity| identity.volume_serial),
+            Err(refused) if error::ends_the_connection(&refused) => {
+                self.retire(link.generation);
+                return Err(error::map(refused));
+            }
+            Err(_) => 0,
+        };
 
         let info = SmbSessionInfo {
             address: address.clone(),
-            away,
+            away: link.away,
             dialect: params
                 .as_ref()
                 .map(|p| dialect_name(&format!("{:?}", p.dialect)))
@@ -383,15 +495,15 @@ impl Sessions {
             guest: self.config.credentials.is_guest(),
             max_read: params.as_ref().map_or(0, |p| p.max_read_size),
             max_write: params.as_ref().map_or(0, |p| p.max_write_size),
-            volume_serial: identity.map_or(0, |identity| identity.volume_serial),
+            volume_serial,
         };
         Ok(Live {
-            generation: state.generation,
-            _client: std::sync::Mutex::new(client),
+            generation: link.generation,
+            _link: Arc::clone(link),
             conn,
             tree: Arc::new(tree),
             info,
-            session_id,
+            gone: AtomicBool::new(false),
             closing: Arc::new(Closing::default()),
         })
     }
@@ -410,15 +522,43 @@ pub(super) fn dialect_name(debug: &str) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SmbShare {
-    /// The share's name, as it goes in [`SmbConfig::with_share`].
+    /// The share's name: the first name of a path on an
+    /// [`SmbServer`](super::SmbServer), and what goes in
+    /// [`SmbConfig::with_share`].
     pub name: String,
     /// The server's description of it. Often empty.
     pub comment: String,
+    /// Whether the server hides it: a name ending in `$`, such as `C$`.
+    pub hidden: bool,
+}
+
+impl SmbShare {
+    /// A share by its name, hidden when the name ends in `$`.
+    #[must_use]
+    pub fn new(name: impl Into<String>, comment: impl Into<String>) -> Self {
+        let name = name.into();
+        Self {
+            hidden: name.ends_with('$'),
+            name,
+            comment: comment.into(),
+        }
+    }
+}
+
+fn tidy(shares: Vec<smb2::ShareInfo>) -> Vec<SmbShare> {
+    let mut shares: Vec<SmbShare> = shares
+        .into_iter()
+        .map(|share| SmbShare::new(share.name, share.comment))
+        .collect();
+    shares.sort_by(|a, b| a.name.cmp(&b.name));
+    shares
 }
 
 /// Lists the disk shares of the server in `config`, signing in with its
-/// credentials. The share and root in `config` are ignored. Administrative
-/// shares (`C$`, `IPC$`) and printers are left out.
+/// credentials. The share and root in `config` are ignored. Hidden shares
+/// (`C$`) are left out, and so are `IPC$` and printers. Nothing is opened:
+/// a share listed here may still refuse this account
+/// ([`SmbServer`](super::SmbServer) lists only the ones that do not).
 ///
 /// # Errors
 ///
@@ -426,29 +566,7 @@ pub struct SmbShare {
 /// does not let this account list shares is `Permission`.
 pub async fn list_shares(config: &SmbConfig) -> Result<Vec<SmbShare>> {
     let sessions = Sessions::new(config.clone());
-    let state = State::default();
-    let mut last = None;
-    for address in config.addresses() {
-        // Listing shares travels the same pipe whether or not the link is
-        // encrypted; the server decides.
-        let mut client = match sessions.sign_in(&state, address, false).await {
-            Ok(client) => client,
-            Err(refused) if error::is_unreachable(&refused) => {
-                last = Some(error::map(refused));
-                continue;
-            }
-            Err(refused) => return Err(error::map(refused)),
-        };
-        let shares = client.list_shares().await.map_err(error::map)?;
-        let mut shares: Vec<SmbShare> = shares
-            .into_iter()
-            .map(|share| SmbShare {
-                name: share.name,
-                comment: share.comment,
-            })
-            .collect();
-        shares.sort_by(|a, b| a.name.cmp(&b.name));
-        return Ok(shares);
-    }
-    Err(last.unwrap_or_else(|| Error::unreachable("no address to connect to")))
+    let shares = sessions.shares().await;
+    sessions.close().await;
+    Ok(shares?.into_iter().filter(|share| !share.hidden).collect())
 }

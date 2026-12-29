@@ -15,7 +15,7 @@ pub(crate) const COMMAND: Command = Command {
     about: "The file is read a megabyte at a time, so one of any size can be piped onward.\n\
             Inside a vault only the parts being read are decrypted. With --json nothing\n\
             changes: the content is the result. --skip-unreadable reads a file out of a vault\n\
-            whose folder has an entry that cannot be decrypted.",
+            whose folder has a damaged file.",
     actions: &[action!(
         "",
         "<location>:<path>...",

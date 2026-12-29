@@ -91,9 +91,9 @@ struct PinSheet: View {
 
     private var title: LocalizedStringResource {
         switch purpose {
-        case .adopt: "Ferry PIN"
+        case .adopt: "PIN"
         case .change: "Change the PIN"
-        case .confirm(.switchOff): "Switch Off the App Lock"
+        case .confirm(.switchOff): "Switch Off App Lock"
         case .confirm: "Use the Device Passcode"
         }
     }
@@ -131,7 +131,7 @@ struct PinSheet: View {
                     Label("There is no reset", systemImage: "exclamationmark.triangle.fill")
                         .font(.headline)
                     Text(
-                        "If you forget the PIN, the only way back in is to delete Ferry and install it again. That removes Ferry's own storage, its syncs and its saved sign-ins. Folders you picked elsewhere and everything on your servers are left untouched."
+                        "If you forget the PIN, the only way back in is to delete Ferry and install it again. That removes Ferry's own storage, its syncs and its saved sign-ins. Folders you chose elsewhere and everything on your servers are left untouched."
                     )
                     .font(.subheadline)
                     .fixedSize(horizontal: false, vertical: true)
@@ -207,7 +207,7 @@ struct PinSheet: View {
 
     private var prompt: LocalizedStringResource {
         switch stage {
-        case .current: "Enter your Ferry PIN"
+        case .current: "Enter your PIN"
         case .new: purpose == .change ? "Enter a new PIN" : "Choose a PIN"
         case .again: "Enter it once more"
         case .warning: ""

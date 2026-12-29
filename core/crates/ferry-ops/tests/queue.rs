@@ -355,15 +355,13 @@ async fn replacing_on_a_store_that_shows_partial_writes_goes_through_hidden_name
     let log = w.sb.log();
     // Nothing was ever written under a real name.
     for record in log.iter().filter(|r| r.op == Op::Write) {
-        assert!(record.path.name().contains(".ferry-tmp-"), "{record:?}");
+        assert!(record.path.name().contains(".~tmp-"), "{record:?}");
     }
     // The old file was moved aside before the new one took its name.
     assert!(log.iter().any(|r| {
         r.op == Op::Rename
             && r.path == p("a.txt")
-            && r.to
-                .as_ref()
-                .is_some_and(|to| to.name().contains(".ferry-old-"))
+            && r.to.as_ref().is_some_and(|to| to.name().contains(".~old-"))
     }));
     assert_eq!(
         files(&w.sb).len(),
@@ -579,7 +577,7 @@ async fn cancel_leaves_what_was_finished_and_nothing_half_done() {
     assert_eq!(job.state, TransferState::Cancelled);
     assert!(!job.can_resume());
     for (path, content) in files(&w.sb) {
-        assert!(!path.contains(".ferry-"), "left behind: {path}");
+        assert!(!path.contains(".~"), "left behind: {path}");
         assert_eq!(&content[..], b"some content");
     }
     assert_eq!(w.ops.cancel(job.id).unwrap_err().kind, ErrorKind::Conflict);
@@ -941,7 +939,7 @@ async fn a_job_that_ends_early_still_says_which_folders_it_changed() {
 fn hidden(store: &SimStore) -> Vec<String> {
     files(store)
         .into_keys()
-        .filter(|path| path.contains(".ferry-"))
+        .filter(|path| path.contains(".~"))
         .collect()
 }
 
@@ -951,7 +949,7 @@ fn hidden(store: &SimStore) -> Vec<String> {
 /// beside it under its hidden name, and the source has not been deleted.
 /// Resumed, the job must replace `c` again, and the hidden name it wants
 /// for the old file is taken by the one it left. It used to give up there:
-/// `c` stayed at the source and `.c.ferry-old-job1` at the destination,
+/// `c` stayed at the source and `.c.~old-job1` at the destination,
 /// for good.
 #[tokio::test]
 async fn a_resumed_replace_is_not_stopped_by_the_backup_its_first_run_left() {
@@ -988,7 +986,7 @@ async fn a_resumed_replace_is_not_stopped_by_the_backup_its_first_run_left() {
     assert_eq!(first.state, TransferState::Failed, "{first:?}");
     // The moment this is about: the replace of `c` finished, its backup
     // could not be cleared away, and the source is still there.
-    assert_eq!(hidden(&w.sb), [".c.ferry-old-job1"]);
+    assert_eq!(hidden(&w.sb), [".c.~old-job1"]);
     assert!(files(&w.sa).contains_key("c") && files(&w.sb).contains_key("c"));
 
     w.sb.clear_faults();
@@ -1046,25 +1044,19 @@ async fn a_resumed_job_sweeps_what_its_earlier_run_left_under_hidden_names() {
     let id = format!("job{}", job.id);
     let mine = [
         // A replace that did not happen: the old file is only here.
-        (format!("in/.old.txt.ferry-old-{id}"), "the old one"),
-        (format!("in/d/sub/.deep.txt.ferry-old-{id}"), "deep and old"),
+        (format!("in/.old.txt.~old-{id}"), "the old one"),
+        (format!("in/d/sub/.deep.txt.~old-{id}"), "deep and old"),
         // A replace that did: the name is taken.
-        (
-            format!("in/d/sub/.kept.txt.ferry-old-{id}"),
-            "replaced before",
-        ),
+        (format!("in/d/sub/.kept.txt.~old-{id}"), "replaced before"),
         // Writes that never finished.
-        (format!("in/.top.txt.ferry-tmp-{id}"), "to"),
-        (format!("in/d/.one.txt.ferry-tmp-{id}"), "o"),
+        (format!("in/.top.txt.~tmp-{id}"), "to"),
+        (format!("in/d/.one.txt.~tmp-{id}"), "o"),
     ];
     let theirs = [
-        ("in/.other.txt.ferry-old-job999".to_owned(), "another job's"),
-        (
-            "in/d/.other.txt.ferry-tmp-job999".to_owned(),
-            "another job's",
-        ),
+        ("in/.other.txt.~old-job999".to_owned(), "another job's"),
+        ("in/d/.other.txt.~tmp-job999".to_owned(), "another job's"),
         // Longer than this job's own name, and so not this job's.
-        (format!("in/.long.txt.ferry-tmp-{id}7"), "job seventeen's"),
+        (format!("in/.long.txt.~tmp-{id}7"), "job seventeen's"),
     ];
     for (path, content) in mine.iter().chain(&theirs) {
         put(&w.sb, path, content);

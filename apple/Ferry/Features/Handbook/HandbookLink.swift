@@ -16,7 +16,7 @@ struct HandbookLink: View {
 
     init(
         _ topic: HandbookTopic,
-        title: LocalizedStringResource = "Learn more in the handbook",
+        title: LocalizedStringResource = "Learn More in Help",
         library: HandbookLibrary = .shared
     ) {
         self.topic = topic

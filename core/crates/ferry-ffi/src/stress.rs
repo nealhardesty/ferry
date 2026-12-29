@@ -225,7 +225,7 @@ fn on_disk(root: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn scratch(root: &std::path::Path) -> Vec<std::path::PathBuf> {
     on_disk(root)
         .into_iter()
-        .filter(|path| path.to_string_lossy().contains(".ferry-"))
+        .filter(|path| path.to_string_lossy().contains(".~"))
         .collect()
 }
 

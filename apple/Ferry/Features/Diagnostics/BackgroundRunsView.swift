@@ -26,7 +26,7 @@ struct BackgroundRunsView: View {
                 .accessibilityIdentifier("wakes.refresh-status")
                 if refreshStatus != .available {
                     Text(
-                        "With Background App Refresh off for Ferry, iOS never wakes it: nothing syncs while Ferry is closed except from a Shortcuts automation. Turn it on in Settings › General › Background App Refresh."
+                        "With Background App Refresh off for Ferry, iOS never starts it in the background: nothing syncs while Ferry is closed except from a Shortcuts automation. Turn it on in Settings › General › Background App Refresh."
                     )
                     .font(.footnote).foregroundStyle(.secondary)
                     OpenSettingsButton(title: "Open Ferry’s Settings")
@@ -54,7 +54,7 @@ struct BackgroundRunsView: View {
 
             Section {
                 if entries.isEmpty {
-                    Text("Ferry has not been woken yet.")
+                    Text("No background sync has happened yet.")
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("wakes.empty")
                 }
@@ -82,10 +82,10 @@ struct BackgroundRunsView: View {
                     if isWaking {
                         HStack {
                             ProgressView()
-                            Text("Running what is due…")
+                            Text("Syncing everything due…")
                         }
                     } else {
-                        Label("Run a Wake Now", systemImage: "play.circle")
+                        Label("Test Background Sync", systemImage: "play.circle")
                     }
                 }
                 .disabled(isWaking)
@@ -100,7 +100,7 @@ struct BackgroundRunsView: View {
                 }
             } footer: {
                 Text(
-                    "Run a Wake Now does exactly what a background wake does: it runs every sync that is due and can run, then asks iOS for the next. The shared text names your syncs; it holds no path, address or file name."
+                    "Test Background Sync does exactly what a background sync does: it runs every sync that is due and can run, then asks iOS for the next. The shared text names your syncs; it holds no path, address or file name."
                 )
             }
 
@@ -108,7 +108,7 @@ struct BackgroundRunsView: View {
                 HandbookLink(.background)
             }
         }
-        .navigationTitle("Background Runs")
+        .navigationTitle("Background Activity")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
@@ -164,7 +164,7 @@ private struct WakeDetailView: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("Woken by") { Text(BackgroundRunWords.source(entry.source)) }
+                LabeledContent("Started by") { Text(BackgroundRunWords.source(entry.source)) }
                 LabeledContent("At") { Text(verbatim: SyncFormat.stamp(entry.startedMs)) }
                 LabeledContent("Time it had") { Text(verbatim: BackgroundRunWords.allowance(entry)) }
                 LabeledContent("Time it took") { Text(verbatim: BackgroundRunWords.seconds(entry.took)) }
@@ -205,7 +205,7 @@ private struct WakeDetailView: View {
             }
             Section {
                 if entry.asked.isEmpty {
-                    Text("Nothing: no sync has a schedule or owes a run").foregroundStyle(.secondary)
+                    Text("Nothing: no sync has a schedule or an overdue run").foregroundStyle(.secondary)
                 }
                 ForEach(entry.asked, id: \.identifier) { asked in
                     VStack(alignment: .leading, spacing: 2) {
@@ -222,13 +222,13 @@ private struct WakeDetailView: View {
                         LabeledContent("Notifications posted") { Text(verbatim: "\(entry.notices)") }
                     }
                     if entry.handedOver > 0 {
-                        LabeledContent("Files given to iOS to carry") { Text(verbatim: "\(entry.handedOver)") }
+                        LabeledContent("Background uploads") { Text(verbatim: "\(entry.handedOver)") }
                     }
                     if entry.filed > 0 { LabeledContent("Shared items filed") { Text(verbatim: "\(entry.filed)") } }
                 }
             }
         }
-        .navigationTitle("One Wake")
+        .navigationTitle("One Background Sync")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("wakes.detail")
     }
@@ -241,7 +241,7 @@ enum BackgroundRunWords {
         case .refresh: "Background refresh"
         case .processing: "Background processing"
         case .shortcut: "Shortcuts"
-        case .notification: "Run Now on a notification"
+        case .notification: "Sync Now on a notification"
         case .diagnostics: "Asked for here"
         }
     }
@@ -326,9 +326,9 @@ enum BackgroundRunWords {
         var parts: [String] = []
         switch ran.result {
         case "done": parts.append(String(localized: "Done"))
-        case "done_with_issues": parts.append(String(localized: "Done, with issues"))
+        case "done_with_issues": parts.append(String(localized: "Done, with problems"))
         case "waiting": parts.append(String(localized: SyncWaiting.words(ran.detail)))
-        case "stopped_by_guard": parts.append(String(localized: "Stopped to ask you"))
+        case "stopped_by_guard": parts.append(String(localized: "Needs approval"))
         case "failed": parts.append(String(localized: "Failed: \(ran.errorCode ?? "unknown")"))
         default: parts.append(String(localized: "Did not finish"))
         }
@@ -375,7 +375,7 @@ enum BackgroundRunWords {
         let idle = week.filter(\.wasIdle).count
         let rest = week.count - ran - idle
         return SyncFormat.inflected(
-            "In the last 7 days iOS or Shortcuts woke Ferry ^[\(week.count) time](inflect: true): \(ran) ran a sync, \(idle) found nothing due, \(rest) could only wait."
+            "In the last 7 days iOS or Shortcuts started Ferry in the background ^[\(week.count) time](inflect: true): \(ran) ran a sync, \(idle) found nothing due, \(rest) could only wait."
         )
     }
 

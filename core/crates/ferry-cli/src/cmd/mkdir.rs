@@ -10,7 +10,7 @@ use crate::{Command, action};
 pub(crate) const COMMAND: Command = Command {
     name: "mkdir",
     summary: "create a folder, and its parents",
-    about: "Succeeds when the folder is already there. On a store that has no empty folders\n\
+    about: "Succeeds when the folder is already there. On a server that has no empty folders\n\
             (S3) the folder appears when something is put in it.",
     actions: &[action!(
         "",

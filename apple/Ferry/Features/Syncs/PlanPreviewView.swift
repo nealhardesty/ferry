@@ -22,9 +22,9 @@ struct PlanPreviewView: View {
         Group {
             switch model.phase {
             case .loading:
-                LoadingState(title: "Looking at both sides")
+                LoadingState(title: "Reading both folders")
             case .failed(let error):
-                ErrorState(title: "Could not work out the plan", error: error) {
+                ErrorState(title: "Could not work out the changes", error: error) {
                     Task { await model.load() }
                 }
             case .loaded:
@@ -35,7 +35,7 @@ struct PlanPreviewView: View {
                 }
             }
         }
-        .navigationTitle("Plan")
+        .navigationTitle("Changes")
         .navigationBarTitleDisplayMode(.inline)
         .task { if model.phase == .loading { await model.load() } }
     }
@@ -74,7 +74,7 @@ struct PlanPreviewView: View {
                             Text("A first run deletes nothing")
                                 .font(.body.weight(.semibold))
                             Text(
-                                "Files that are already the same on both sides are matched. The rest are copied. Nothing is removed or replaced on either side."
+                                "Files that are already the same in both folders are matched. The rest are copied. Nothing is removed or replaced in either folder."
                             )
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
@@ -87,11 +87,11 @@ struct PlanPreviewView: View {
                 }
             }
 
-            // The first-run note above says why a new sync shows its plan;
-            // "the sync changed since it last ran" beside it would be
-            // untrue of one that never ran.
+            // Every reason is said, each with its numbers (D-19: a run that
+            // stops says exactly why). But "the sync changed since it last
+            // ran" would be untrue of one that never ran.
             let stops = model.stops.filter { stop in
-                stop.guard.code != "first_run" && !(model.firstRun && stop.guard.code == "needs_preview")
+                !(model.firstRun && stop.guard.code == "needs_preview")
             }
             if !stops.isEmpty {
                 Section {
@@ -99,7 +99,7 @@ struct PlanPreviewView: View {
                         GuardRow(sentinel: stop.guard, names: syncs.names(sync, pair: stop.pairId))
                     }
                 } header: {
-                    Text("Why Ferry stopped to ask")
+                    Text("Why it needs approval")
                 } footer: {
                     Text(
                         "Nothing has been changed. If this is what you meant, approve it. If not, go back: the run stays stopped."
@@ -112,7 +112,9 @@ struct PlanPreviewView: View {
                     PairSummary(pair: pair, names: syncs.names(sync, pair: pair.pairId), mode: sync.sync.settings.mode)
                     if pair.waiting != nil, let vault = syncs.vault(inside: pair.locationId), !vault.unlocked, let setup
                     {
-                        Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
+                        Button("Unlock “\(vault.vault.name)”") {
+                            setup.unlock(vault.vault.id) { await model.load() }
+                        }
                     }
                 } header: {
                     Text(verbatim: syncs.name(of: pair.locationId))
@@ -124,7 +126,7 @@ struct PlanPreviewView: View {
             {
                 Section {
                     if model.pairs.count > 1 {
-                        Picker("Place", selection: $model.pairId) {
+                        Picker("Folder", selection: $model.pairId) {
                             ForEach(model.pairs, id: \.pairId) { pair in
                                 Text(verbatim: syncs.name(of: pair.locationId)).tag(Optional(pair.pairId))
                             }
@@ -150,8 +152,10 @@ struct PlanPreviewView: View {
                             .accessibilityIdentifier("plan.more")
                     }
                     if model.visibleItems.isEmpty {
-                        Text(model.changesOnly ? "No changes. Both sides already agree here." : "Nothing here.")
-                            .foregroundStyle(.secondary)
+                        Text(
+                            model.changesOnly ? "No changes. Both folders are already the same here." : "Nothing here."
+                        )
+                        .foregroundStyle(.secondary)
                     }
                 } header: {
                     Text("^[\(model.total) item](inflect: true), each with its reason")
@@ -167,7 +171,7 @@ struct PlanPreviewView: View {
                         if model.approving {
                             ProgressView()
                         } else {
-                            Text(model.needsApproval ? "Approve and Run" : "Run Now")
+                            Text(model.needsApproval ? "Approve" : "Sync Now")
                         }
                     }
                     .font(.headline)
@@ -183,7 +187,7 @@ struct PlanPreviewView: View {
                 Button(role: .cancel) {
                     syncs.cancel(syncId)
                 } label: {
-                    Text("Cancel Run").font(.headline).frame(maxWidth: .infinity)
+                    Text("Stop").font(.headline).frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
@@ -197,8 +201,10 @@ struct PlanPreviewView: View {
     }
 
     private func headline(_ model: PlanPreviewModel) -> LocalizedStringResource {
-        if model.allWaiting { return "This sync is waiting. There is no plan until it can look at both sides." }
-        if model.isEmpty && !model.needsApproval { return "Nothing to do. Both sides agree." }
+        if model.allWaiting {
+            return "This sync is waiting. Its changes cannot be listed until it can read both folders."
+        }
+        if model.isEmpty && !model.needsApproval { return "Nothing to do. Both folders are the same." }
         return "Nothing has been changed. This is what a run would do now."
     }
 
@@ -208,8 +214,8 @@ struct PlanPreviewView: View {
         case .planChanged:
             Label {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("The plan changed while you were reading it").font(.body.weight(.semibold))
-                    Text("Nothing was done. This is the new plan: look again, then approve.")
+                    Text("This is no longer what the run would do").font(.body.weight(.semibold))
+                    Text("Nothing was done. These are the changes now: look again, then approve.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
             } icon: {
@@ -220,7 +226,7 @@ struct PlanPreviewView: View {
             NavigationLink(value: SyncRoute.run(runId: run.id, syncId: syncId)) {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(run.wasCancelled ? "Cancelled" : run.result?.title ?? "Finished")
+                        Text(run.wasCancelled ? "Stopped" : run.result?.title ?? "Finished")
                             .font(.body.weight(.semibold))
                         Text(verbatim: run.line(syncs.names(sync)))
                             .font(.subheadline).foregroundStyle(.secondary)
@@ -303,7 +309,7 @@ struct PairSummary: View {
         }
         if pair.issues > 0 {
             Label(
-                "^[\(pair.issues) file](inflect: true) this sync cannot handle", systemImage: "exclamationmark.circle"
+                "^[\(pair.issues) file](inflect: true) this sync cannot copy", systemImage: "exclamationmark.circle"
             )
             .foregroundStyle(.secondary)
         }
@@ -364,7 +370,7 @@ struct PlanItemRow: View {
 }
 
 #if DEBUG
-    #Preview("Guard") {
+    #Preview("Safety check") {
         NavigationStack { PlanPreviewView(syncId: 4) }.syncPreview()
     }
 #endif

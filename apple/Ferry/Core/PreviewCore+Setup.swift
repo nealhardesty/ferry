@@ -507,7 +507,7 @@
             switch draft.settings {
             case .smb(let smb):
                 let target = smb.host
-                var lines = [line("Backend", "Smb")]
+                var lines = [line("Kind", "SMB")]
                 if smb.host == PreviewSetup.offlineHost {
                     return failed(
                         target, lines,
@@ -537,7 +537,7 @@
 
             case .s3(let s3):
                 let target = s3.bucket
-                let lines = [line("Backend", "S3"), line("Endpoint", s3.endpoint ?? "Amazon S3")]
+                let lines = [line("Kind", "S3"), line("Endpoint", s3.endpoint ?? "Amazon S3")]
                 if (s3.endpoint ?? "").contains(PreviewSetup.offlineHost) {
                     return failed(
                         target, lines, PreviewSetup.error(.unreachable, "store.unreachable"),
@@ -556,7 +556,7 @@
 
             case .webDav(let dav):
                 let target = URL(string: dav.url)?.host() ?? dav.url
-                let lines = [line("Backend", "WebDav")]
+                let lines = [line("Kind", "WebDAV")]
                 if target == PreviewSetup.offlineHost {
                     return failed(
                         target, lines, PreviewSetup.error(.unreachable, "store.unreachable"),
@@ -585,7 +585,7 @@
             case .googleDrive:
                 return ConnectionReport(
                     ok: true, state: .ok, summary: "Connected to Google Drive as \(PreviewSetup.googleLogin).",
-                    lines: [line("Backend", "GoogleDrive"), line("Account", PreviewSetup.googleLogin)],
+                    lines: [line("Kind", "Google Drive"), line("Account", PreviewSetup.googleLogin)],
                     shares: [], failure: nil, millis: 402)
             }
         }

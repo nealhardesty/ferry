@@ -205,6 +205,13 @@ pub struct SyncDraft {
     pub use_trash: bool,
     /// Whether the sync runs at all.
     pub enabled: bool,
+    /// Review the first run before it applies (SPEC §6.10). Off by
+    /// default: a first run then goes ahead unless it would raise a
+    /// conflict or merge two folders with no file in common. On, every
+    /// first run shows its plan and waits.
+    #[uniffi(default = false)]
+    #[serde(default)]
+    pub review_first_run: bool,
 }
 
 /// A draft with the built-in defaults: keep both in a conflict, manual
@@ -248,6 +255,7 @@ fn draft_of(spec: &ferry_db::SyncSpec, targets: Vec<i64>) -> SyncDraft {
         trash_days: spec.trash_days,
         use_trash: spec.use_trash,
         enabled: spec.enabled,
+        review_first_run: spec.review_first_run,
     }
 }
 
@@ -298,6 +306,7 @@ fn spec_of(draft: SyncDraft) -> Result<ferry_db::SyncSpec, FerryError> {
     spec.trash_days = draft.trash_days;
     spec.use_trash = draft.use_trash;
     spec.enabled = draft.enabled;
+    spec.review_first_run = draft.review_first_run;
     Ok(spec)
 }
 
@@ -309,8 +318,10 @@ pub struct SyncRecord {
     /// What it is: the same fields it was made with. The targets listed
     /// are the ones it has now.
     pub settings: SyncDraft,
-    /// Its next run shows its plan and waits, because something about it
-    /// changed (SPEC §6.10).
+    /// Its next run shows its plan and waits, because it was reset, or
+    /// its mode, hub or targets changed after it had run (SPEC §6.18). A
+    /// new sync is not flagged: whether its first run asks is decided
+    /// from what that run would do (SPEC §6.10).
     pub needs_preview: bool,
     /// Its place in the list.
     pub position: i64,
@@ -334,7 +345,8 @@ pub struct SyncTarget {
     /// Whether runs include it.
     pub enabled: bool,
     /// It has never finished a run: its next one is a first run, which
-    /// deletes nothing and shows its plan (SPEC §6.10).
+    /// deletes nothing, and asks before applying only when it is risky
+    /// or the sync is set to review it (SPEC §6.10).
     pub first_run: bool,
     /// Its last run.
     pub last_run_id: Option<i64>,
@@ -346,12 +358,24 @@ pub struct SyncTarget {
     pub last_detail: Option<String>,
     /// When it last finished cleanly.
     pub last_success_ms: Option<i64>,
+    /// The sync's first folder is recognised by its stable ID: a run
+    /// stops and asks if another folder answers in its place
+    /// (SPEC §6.19). False before the first run, and where the store
+    /// keeps no IDs; then nothing but the limits on deleting
+    /// (SPEC §6.9) stands between a swapped folder and a run.
+    #[uniffi(default = false)]
+    pub hub_known_by_id: bool,
+    /// The same, for this target's folder.
+    #[uniffi(default = false)]
+    pub known_by_id: bool,
 }
 
 impl From<ferry_db::SyncPair> for SyncTarget {
     fn from(pair: ferry_db::SyncPair) -> Self {
         Self {
             first_run: pair.is_first_run(),
+            hub_known_by_id: pair.hub_marker.is_some(),
+            known_by_id: pair.target_marker.is_some(),
             pair_id: pair.id.0,
             sync_id: pair.sync_id.0,
             location_id: pair.target_location_id.0,
@@ -447,6 +471,25 @@ impl Default for Syncs {
 impl std::fmt::Debug for Syncs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Syncs")
+    }
+}
+
+impl Shared {
+    /// A sync's side is a folder, and the top of a connection to all of a
+    /// server's shares is not one: it holds shares, and nothing can be
+    /// written there (SPEC §8.11). Refused before the engine is asked,
+    /// with the next step in the words.
+    pub(crate) fn refuse_share_level_sides(&self, sides: &[i64]) -> Result<(), FerryError> {
+        if sides.iter().any(|side| self.is_all_shares_top(*side)) {
+            return Err(
+                FerryError::new(ErrorKind::Unsupported, "sync.side.all-shares")
+                    .with_retryable(false)
+                    .with_message(
+                        "A sync needs a folder inside a share. Open a share and choose a folder there.",
+                    ),
+            );
+        }
+        Ok(())
     }
 }
 
@@ -705,6 +748,8 @@ impl Core {
     ) -> Result<Vec<SyncWarning>, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.refuse_share_level_sides(&[hub_location_id])?;
+            shared.refuse_share_level_sides(&target_location_ids)?;
             Ok(warnings(shared.engine()?.check_folders(
                 LocationId(hub_location_id),
                 &locations(&target_location_ids),
@@ -715,7 +760,10 @@ impl Core {
     }
 
     /// Makes a sync. Its first run is a first run: it deletes nothing,
-    /// and it shows its plan and waits for approval (SPEC §6.10).
+    /// and it goes ahead without asking unless it would raise a conflict
+    /// or merge two folders with no file in common, or the draft says
+    /// `review_first_run` (SPEC §6.10). So `start_sync` straight after
+    /// this is the whole of setting a sync up.
     ///
     /// # Errors
     ///
@@ -724,6 +772,8 @@ impl Core {
     pub async fn add_sync(&self, draft: SyncDraft) -> Result<SyncCreated, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.refuse_share_level_sides(&[draft.hub_location_id])?;
+            shared.refuse_share_level_sides(&draft.target_location_ids)?;
             let targets = locations(&draft.target_location_ids);
             let spec = spec_of(draft)?;
             let created = shared.engine()?.create_sync(&spec, &targets)?;
@@ -750,6 +800,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let id = SyncId(sync_id);
+            shared.refuse_share_level_sides(&[draft.hub_location_id])?;
             let spec = spec_of(draft)?;
             let targets: Vec<LocationId> = shared
                 .db
@@ -849,8 +900,8 @@ impl Core {
                 .delete_sync(SyncId(sync_id), empty_trash)
                 .await?;
             crate::sync_runs::forget_approval(&shared, sync_id);
-            // The marker and the trash at the top of each side are gone, or
-            // are files like any others now (SPEC §17.5): either way the
+            // The trash at the top of each side is gone, or
+            // is a folder like any other now (SPEC §17.5): either way the
             // top of each side is not what a list has kept. Said before the
             // sweep, while a folder still knows what it is a folder of.
             for side in sides {
@@ -878,6 +929,7 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let id = SyncId(sync_id);
+            shared.refuse_share_level_sides(&[location_id])?;
             let sync = shared.db.sync(id)?;
             let mut targets: Vec<LocationId> = shared
                 .db

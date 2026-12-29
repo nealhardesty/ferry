@@ -42,15 +42,49 @@ final class SetupFlowTests: FlowTestCase {
             "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "first-location", "-FerryWelcome", "skip",
             "-FerrySheet", "add-connection",
         ])
-        wait(app, "connection.kind.drive").tap()
-        let signIn = wait(app, "drive.sign-in")
+        reach(app, "connection.kind.drive", "Google Drive, among the kinds").tap()
+        // The wizard: why, whose Drive, and the steps at Google, each with
+        // one button that opens the page.
+        wait(app, "drive.why")
+        wait(app, "drive.route")
+        _ = reach(app, "drive.step.personalClient.open")
+        keep(app, "drive-wizard")
+        // Typing still works, for when nothing else does.
+        let signIn = reach(app, "drive.sign-in")
         XCTAssertFalse(signIn.isEnabled, "nothing to sign in with yet")
         type(app, "drive.client-id", "1234567890-abcdefghijklmnop.apps.googleusercontent.com\n")
+        // Recognised, it is shown with its middle hidden and the project
+        // number whole.
+        let taken = reach(app, "drive.client-id.taken")
+        waitFor(taken, "label CONTAINS '1234567890'", "the project number is not shown: \(taken.label)")
+        XCTAssertFalse(taken.label.contains("abcdefghijklmnop"), "the client ID is shown whole: \(taken.label)")
         keep(app, "drive-setup")
+        // Signing in goes straight on to a listing, and ends at "Drive
+        // connected".
         reach(app, "drive.sign-in").tap()
+        _ = reach(app, "drive.connected")
+        keep(app, "drive-connected")
+        reach(app, "drive.done").tap()
         XCTAssertTrue(
-            signIn.waitForNonExistence(timeout: FlowTestCase.patience), "the sheet closes once Drive is a location")
+            element(app, "drive.done").waitForNonExistence(timeout: FlowTestCase.patience),
+            "the sheet closes once Drive is a location and Done is pressed")
         keep(app, "drive-added")
+    }
+
+    /// A `ferry://google-client` link, as the Camera app or a message
+    /// opens one: the wizard opens with the ID in it, masked, and nothing
+    /// is signed in until the button is pressed.
+    func testAClientIDLinkOpensTheWizardWithTheIDInIt() {
+        let app = launch([
+            "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "first-location", "-FerryWelcome", "skip",
+            "-FerryOpenURL", "ferry://google-client?id=1234567890-abcdefghijklmnop.apps.googleusercontent.com",
+        ])
+        let taken = reach(app, "drive.client-id.taken")
+        waitFor(taken, "label CONTAINS '1234567890'", "the ID from the link is not shown: \(taken.label)")
+        XCTAssertFalse(taken.label.contains("abcdefghijklmnop"), "the client ID is shown whole: \(taken.label)")
+        XCTAssertFalse(element(app, "drive.connected").exists, "a link signed in by itself")
+        XCTAssertTrue(reach(app, "drive.sign-in").isEnabled, "the ID from the link cannot be signed in with")
+        keep(app, "drive-from-link")
     }
 
     func testWelcomeLeadsToAFirstLocation() {
@@ -79,7 +113,6 @@ final class SetupFlowTests: FlowTestCase {
         type(app, "vault.create.name", "Letters")
         type(app, "vault.create.password", password)
         type(app, "vault.create.confirm", password)
-        turnOn(reach(app, "vault.create.acknowledge"), "the acknowledgement did not switch on")
         reach(app, "vault.create.confirm-button").tap()
 
         wait(app, "vault.created.title", timeout: 120)
@@ -87,7 +120,7 @@ final class SetupFlowTests: FlowTestCase {
         wait(app, "vault.created.done").tap()
 
         // Lock it from its own screen.
-        wait(app, "root.settings").tap()
+        openSettings(app)
         wait(app, "settings.vaults").tap()
         wait(app, "vaults.row.Letters").tap()
         wait(app, "vault.detail.lock").tap()
@@ -112,10 +145,25 @@ final class SetupFlowTests: FlowTestCase {
         type(app, "connection.smb.user", "sam")
         // The stand-in refuses exactly this password.
         type(app, "connection.smb.password", "wrong")
-        reach(app, "connection.form.test").tap()
+        // Test Connection is directly under the sign-in fields, above the share.
+        let test = reach(app, "connection.form.test")
+        let domain = element(app, "connection.smb.domain")
+        let share = element(app, "connection.smb.share")
+        XCTAssertTrue(domain.exists && share.exists, "the fields around Test Connection are not on the form")
+        XCTAssertGreaterThan(test.frame.minY, domain.frame.maxY - 1, "Test Connection is above the sign-in fields")
+        XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the share")
+        XCTAssertLessThan(
+            test.frame.minY - domain.frame.maxY, 80, "something stands between the sign-in fields and Test Connection")
+        test.tap()
         _ = reach(app, "connection.report.failed")
         keep(app, "Test failed")
-        XCTAssertFalse(element(app, "connection.form.save").isEnabled, "a failed test must not be saved")
+        // Add tests before it adds: with the wrong password it stays here,
+        // with the reason, and nothing is added.
+        let add = element(app, "connection.form.save")
+        XCTAssertTrue(add.isEnabled, "Add is offered whenever the form is complete")
+        add.tap()
+        _ = reach(app, "connection.report.failed")
+        XCTAssertTrue(add.exists, "a failed test must not be saved")
 
         // Put the right password in its place and test again.
         app.swipeDown()

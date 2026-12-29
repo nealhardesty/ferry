@@ -127,7 +127,7 @@ struct RunDetailView: View {
                     }
                     LiveProgress(run: live, names: names)
                     if syncs.canCancel(syncId) {
-                        Button("Cancel Run", role: .destructive) { syncs.cancel(syncId) }
+                        Button("Stop", role: .destructive) { syncs.cancel(syncId) }
                             .accessibilityIdentifier("run.cancel")
                     }
                 } else {
@@ -149,7 +149,7 @@ struct RunDetailView: View {
                     count(run.counts.failed) { SyncFormat.inflected("^[\($0) file](inflect: true) failed") }
                     count(run.counts.skipped) { SyncFormat.inflected("^[\($0) item](inflect: true) skipped") }
                     if run.counts == emptyCounts {
-                        Text("Nothing needed doing. Both sides already agreed.")
+                        Text("Nothing needed doing. Both folders were already the same.")
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -162,7 +162,7 @@ struct RunDetailView: View {
                         RunPairRow(pair: pair, name: placeName(pair.pairId, sync), wasCancelled: run.wasCancelled)
                     }
                 } header: {
-                    Text("Place by place")
+                    Text("Folder by folder")
                 }
             }
 
@@ -203,7 +203,7 @@ struct RunDetailView: View {
     /// A target's name; a target taken out of the sync since has none.
     private func placeName(_ pairId: Int64, _ sync: SyncOverview) -> String {
         guard let target = sync.targets.first(where: { $0.pairId == pairId }) else {
-            return String(localized: "A place no longer in this sync")
+            return String(localized: "A folder no longer in this sync")
         }
         return syncs.name(of: target.locationId)
     }
@@ -214,6 +214,21 @@ struct RunDetailView: View {
             bytesToTarget: 0, bytesToHub: 0)
     }
 
+    /// The sync's main button, on a run that waited or failed: what the
+    /// words above it say to do. Not while it is already running.
+    @ViewBuilder
+    private func again(_ sync: SyncOverview) -> some View {
+        let start = syncs.start(of: sync)
+        if start != .stop {
+            Button {
+                syncs.perform(start, on: syncId, setup: setup, app: nil)
+            } label: {
+                Label(start.title, systemImage: start.symbol)
+            }
+            .accessibilityIdentifier("run.again")
+        }
+    }
+
     /// Why a run that did not simply finish ended as it did, and what to do.
     @ViewBuilder
     private func explanation(_ run: RunRecord, _ sync: SyncOverview) -> some View {
@@ -222,14 +237,13 @@ struct RunDetailView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(SyncWaiting.advice(run.detail)).font(.subheadline).foregroundStyle(.secondary)
             }
-            if let vault = syncs.lockedVault(of: sync), let setup {
-                Button("Unlock “\(vault.vault.name)”") { setup.present(.unlock(vaultId: vault.vault.id)) }
-            }
+            // The next step, here: unlock and sync, or sync again.
+            again(sync)
         case .stoppedByGuard:
-            Text("Ferry stopped before changing anything, because the plan needs a look first.")
+            Text("Ferry stopped before changing anything. Review the changes first.")
                 .font(.subheadline).foregroundStyle(.secondary)
             NavigationLink(value: SyncRoute.preview(syncId)) {
-                Label("Review the Plan", systemImage: "list.bullet.rectangle")
+                Label("Review Changes", systemImage: "list.bullet.rectangle")
             }
             .accessibilityIdentifier("run.review")
         case .failed where !run.wasCancelled:
@@ -237,7 +251,7 @@ struct RunDetailView: View {
                 Text(verbatim: SyncReason.failure(code: run.errorCode))
                     .font(.subheadline)
                 Text(
-                    "What was already copied is kept and will not be copied again. Run it again when the cause is dealt with."
+                    "What was already copied is kept and will not be copied again. Use Sync Now again when the cause is dealt with."
                 )
                 .font(.footnote).foregroundStyle(.secondary)
                 if let code = run.errorCode {
@@ -245,14 +259,15 @@ struct RunDetailView: View {
                         .enabled)
                 }
             }
+            again(sync)
         case .failed:
-            Text("You stopped this run. What it had already copied is kept; the next run carries on from there.")
+            Text("You stopped this run. What it had already copied is kept; the next run continues from there.")
                 .font(.subheadline).foregroundStyle(.secondary)
         case .doneWithIssues:
             if sync.openConflicts > 0 {
                 NavigationLink(value: SyncRoute.conflicts(syncId)) {
                     Label(
-                        "^[\(sync.openConflicts) conflict](inflect: true) to decide",
+                        "^[\(sync.openConflicts) conflict](inflect: true) to resolve",
                         systemImage: "arrow.triangle.branch")
                 }
             }
@@ -300,7 +315,7 @@ struct RunHeadline: View {
 
     private var title: LocalizedStringResource {
         if live || run.result == nil { return "Syncing" }
-        if run.wasCancelled { return "Cancelled" }
+        if run.wasCancelled { return "Stopped" }
         if run.result == .waiting { return SyncWaiting.words(run.detail) }
         return run.result?.title ?? "Syncing"
     }
@@ -357,11 +372,11 @@ struct LivePairRow: View {
 
     private var words: String {
         switch pair.phase {
-        case .scanning: String(localized: "Looking at both sides")
-        case .planned: SyncFormat.inflected("^[\(pair.itemsTotal) change](inflect: true) planned")
+        case .scanning: String(localized: "Reading both folders")
+        case .planned: SyncFormat.inflected("^[\(pair.itemsTotal) change](inflect: true)")
         case .applying: String(localized: "\(pair.itemsDone) of \(pair.itemsTotal)")
         case .finished(.waiting): String(localized: SyncWaiting.words(pair.detail))
-        case .finished(.stoppedByGuard): String(localized: "Stopped to ask")
+        case .finished(.stoppedByGuard): String(localized: "Needs approval")
         case .finished(let result): String(localized: result.title)
         }
     }
@@ -398,8 +413,8 @@ struct RunPairRow: View {
     static func result(_ pair: PairOutcome, wasCancelled: Bool = false) -> String {
         switch pair.result {
         case .waiting: String(localized: SyncWaiting.words(pair.detail))
-        case .stoppedByGuard: String(localized: "Stopped to ask")
-        case .failed where wasCancelled: String(localized: "Cancelled")
+        case .stoppedByGuard: String(localized: "Needs approval")
+        case .failed where wasCancelled: String(localized: "Stopped")
         case .failed: String(localized: "Could not finish here")
         case .done where pair.done == 0 && pair.failed == 0 && pair.skipped == 0 && pair.conflicts == 0:
             String(localized: "Nothing needed doing")
@@ -413,7 +428,7 @@ struct RunPairRow: View {
         var parts: [String] = []
         if pair.result == .stoppedByGuard {
             if pair.summary.changes > 0 {
-                parts.append(SyncFormat.inflected("^[\(pair.summary.changes) change](inflect: true) planned"))
+                parts.append(SyncFormat.inflected("^[\(pair.summary.changes) change](inflect: true)"))
             }
         } else {
             if pair.done > 0 { parts.append(String(localized: "\(pair.done) done")) }
@@ -424,7 +439,7 @@ struct RunPairRow: View {
             parts.append(SyncFormat.inflected("^[\(pair.conflicts) conflict](inflect: true)"))
         }
         if pair.issues > 0 {
-            parts.append(SyncFormat.inflected("^[\(pair.issues) file](inflect: true) it cannot handle"))
+            parts.append(SyncFormat.inflected("^[\(pair.issues) file](inflect: true) it cannot copy"))
         }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
@@ -620,7 +635,7 @@ struct SyncExclusionsView: View {
                 ContentUnavailableView(
                     "Everything syncs", systemImage: "checkmark.circle",
                     description: Text(
-                        "To leave a folder or a file out of this sync, use Don't Sync This on it in Browse."))
+                        "To skip a folder or a file in this sync, use Don't Sync This on it in Browse."))
             } else {
                 List {
                     Section {
@@ -638,7 +653,7 @@ struct SyncExclusionsView: View {
                                 }
                                 .accessibilityElement(children: .combine)
                                 Spacer(minLength: 8)
-                                Button("Include Again") { include(exclusion) }
+                                Button("Sync This Again") { include(exclusion) }
                                     .buttonStyle(.bordered)
                                     .controlSize(.small)
                                     .accessibilityIdentifier("exclusions.include")
@@ -646,13 +661,13 @@ struct SyncExclusionsView: View {
                         }
                     } footer: {
                         Text(
-                            "Nothing ever happens to these on the first folder. Including one again brings it back on the next run, as on a first run: what is there is matched, the rest is copied, nothing is deleted."
+                            "Nothing ever happens to these in the first folder. Syncing one again brings it back on the next run, as on a first run: what is there is matched, the rest is copied, nothing is deleted."
                         )
                     }
                 }
             }
         }
-        .navigationTitle("Left Out")
+        .navigationTitle("Not Synced")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .problemAlert($problem)
@@ -669,9 +684,9 @@ struct SyncExclusionsView: View {
         if let pair = exclusion.pairId, let sync = syncs.sync(syncId),
             let target = sync.targets.first(where: { $0.pairId == pair })
         {
-            scope = String(localized: "Left out of \(syncs.name(of: target.locationId))")
+            scope = String(localized: "Not synced by \(syncs.name(of: target.locationId))")
         } else {
-            scope = String(localized: "Left out everywhere")
+            scope = String(localized: "Not synced anywhere")
         }
         let copies =
             exclusion.keptCopies

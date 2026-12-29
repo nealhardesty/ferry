@@ -26,16 +26,16 @@ struct RunSummary: Equatable, Sendable {
         case .ran:
             var text = SyncFormat.inflected("“\(name)” synced ^[\(files) file](inflect: true).")
             if conflicts > 0 {
-                text += " " + SyncFormat.inflected("^[\(conflicts) conflict](inflect: true) to settle.")
+                text += " " + SyncFormat.inflected("^[\(conflicts) conflict](inflect: true) to resolve.")
             }
-            if hadIssues { text += " " + String(localized: "Some files could not be carried.") }
+            if hadIssues { text += " " + String(localized: "Some files could not be copied.") }
             return text
         case .nothingToDo:
             return String(localized: "“\(name)” was already up to date.")
         case .waiting:
             return String(localized: "“\(name)” could not run now: \(String(localized: SyncWaiting.words(reason))).")
         case .needsApproval:
-            return String(localized: "“\(name)” stopped before changing anything. Open Ferry to see its plan.")
+            return String(localized: "“\(name)” stopped before changing anything. Open Ferry to review the changes.")
         case .failed:
             return String(localized: "“\(name)” could not finish (\(reason)).")
         }
@@ -54,7 +54,7 @@ struct DueSummary: Equatable, Sendable {
         var parts = [SyncFormat.inflected("^[\(ran) sync](inflect: true) ran")]
         if waiting > 0 { parts.append(SyncFormat.inflected("^[\(waiting) sync](inflect: true) had to wait")) }
         if needApproval > 0 {
-            parts.append(SyncFormat.inflected("^[\(needApproval) sync](inflect: true) stopped to ask you"))
+            parts.append(SyncFormat.inflected("^[\(needApproval) sync](inflect: true) waiting for approval"))
         }
         if failed > 0 { parts.append(SyncFormat.inflected("^[\(failed) sync](inflect: true) failed")) }
         return parts.joined(separator: ", ") + "."
@@ -168,11 +168,11 @@ enum IntentActions {
             switch result {
             case .done:
                 if sync.openConflicts > 0 || sync.issues > 0 {
-                    set("issues", String(localized: "Done with issues"))
+                    set("issues", String(localized: "Done, with problems"))
                 } else {
                     set("up_to_date", String(localized: "Up to date"))
                 }
-            case .doneWithIssues: set("issues", String(localized: "Done with issues"))
+            case .doneWithIssues: set("issues", String(localized: "Done, with problems"))
             case .waiting: set("waiting", String(localized: SyncWaiting.words(last?.detail)))
             case .stoppedByGuard: set("needs_approval", String(localized: "Needs approval"))
             case .failed: set("failed", String(localized: "Could not run"))

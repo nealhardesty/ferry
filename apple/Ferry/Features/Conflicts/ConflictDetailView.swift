@@ -45,8 +45,8 @@ struct ConflictDetailView: View {
                 detail(conflict, model)
             } else {
                 ContentUnavailableView(
-                    "This conflict is settled", systemImage: "checkmark.circle",
-                    description: Text("Nothing is left to decide here.")
+                    "This conflict is resolved", systemImage: "checkmark.circle",
+                    description: Text("Nothing is left to resolve here.")
                 )
                 .accessibilityIdentifier("conflict.settled")
             }
@@ -55,6 +55,7 @@ struct ConflictDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.load() }
         .problemAlert($bound.problem)
+        .deletingAVersion(model, syncs)
         .accessibilityIdentifier("conflict.detail")
     }
 
@@ -88,7 +89,7 @@ struct ConflictDetailView: View {
                 .accessibilityElement(children: .combine)
 
                 if skipping {
-                    SkippingNotice(syncId: conflict.syncId, what: "This cannot be settled now.")
+                    SkippingNotice(syncId: conflict.syncId, what: "This cannot be resolved now.")
                 }
 
                 // Side by side wherever two fit; one above the other at the
@@ -155,7 +156,7 @@ struct ConflictDetailView: View {
             section("Line by Line") {
                 Label {
                     Text(
-                        "Comparing two versions of a text file line by line arrives in a later build. Until then, open each version to read it."
+                        "Comparing two versions of a text file line by line is not available yet. Open each version to read it."
                     )
                 } icon: {
                     Image(systemName: "clock")
@@ -203,7 +204,9 @@ struct ConflictDetailView: View {
             }
             Text(
                 verbatim: ConflictCard.consequence(
-                    conflict, names: names, mode: syncs.sync(conflict.syncId)?.sync.settings.mode)
+                    conflict, names: names, mode: syncs.sync(conflict.syncId)?.sync.settings.mode,
+                    useTrash: syncs.sync(conflict.syncId)?.sync.settings.useTrash ?? true,
+                    trashDays: syncs.sync(conflict.syncId)?.sync.settings.trashDays ?? 30)
             )
             .font(.footnote)
             .foregroundStyle(.secondary)
@@ -215,8 +218,8 @@ struct ConflictDetailView: View {
     private func buttons(_ conflict: ConflictRecord, _ names: SideNames, _ model: ConflictsModel, skipping: Bool)
         -> some View
     {
-        choice(.keepHub, "Keep the One in \(names.hub)", "conflict.keephub", conflict, model, skipping)
-        choice(.keepTarget, "Keep the One in \(names.target)", "conflict.keeptarget", conflict, model, skipping)
+        choice(.keepHub, "Keep the Version in \(names.hub)", "conflict.keephub", conflict, model, skipping)
+        choice(.keepTarget, "Keep the Version in \(names.target)", "conflict.keeptarget", conflict, model, skipping)
         choice(.keepBoth, "Keep Both", "conflict.keepboth", conflict, model, skipping)
     }
 

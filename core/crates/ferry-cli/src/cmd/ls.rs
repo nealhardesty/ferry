@@ -24,10 +24,12 @@ pub(crate) const COMMAND: Command = Command {
     summary: "list a folder in any location",
     about: "Lists the root of a location, or a folder in it. Inside a vault the names are the\n\
             real ones: the vault is unlocked for this command.\n\n\
-            A folder of a vault with an entry that cannot be decrypted is not listed: the\n\
-            command fails, because a list with a name missing looks like a list of everything.\n\
-            --skip-unreadable lists it anyway, without those entries, to get at what is left\n\
-            of a damaged vault. 'cat' and 'get' take the same flag.",
+            At the top of an SMB connection to all of a server's shares, the list is the\n\
+            shares you can open (marked 's' with --long); a path begins with one.\n\n\
+            A folder of a vault with a damaged file is not listed: the command fails,\n\
+            because a list with a name missing looks like a list of everything.\n\
+            --skip-unreadable lists it anyway, without the damaged files, to get at what is\n\
+            left of a damaged vault. 'cat' and 'get' take the same flag.",
     actions: &[action!(
         "",
         "<location>[:<path>]",
@@ -131,7 +133,14 @@ async fn run(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             .iter()
             .map(|entry| {
                 vec![
-                    kind_letter(entry.kind).to_owned(),
+                    // A share of a server is a folder that is not one to
+                    // rename or delete (SPEC §8.11).
+                    if entry.share {
+                        "s"
+                    } else {
+                        kind_letter(entry.kind)
+                    }
+                    .to_owned(),
                     entry.size.map(out::size).unwrap_or_default(),
                     entry.modified_ms.map(out::time).unwrap_or_default(),
                     entry.name.clone(),

@@ -66,6 +66,28 @@ struct SetupDefaults: @unchecked Sendable {
         nonmutating set { store.set(newValue, forKey: "FerryLooksForServers") }
     }
 
+    /// How far the Google Drive wizard has got (SPEC §8.5): which way
+    /// through it was chosen and which steps are ticked, so that leaving
+    /// for Google's pages and coming back, even to a Ferry that iOS has
+    /// restarted meanwhile, finds it as it was left. Never the client ID:
+    /// that is in the Keychain.
+    var driveWizardRoute: String? {
+        get { store.string(forKey: "FerryDriveWizardRoute") }
+        nonmutating set { store.set(newValue, forKey: "FerryDriveWizardRoute") }
+    }
+
+    var driveWizardDone: [String] {
+        get { store.stringArray(forKey: "FerryDriveWizardDone") ?? [] }
+        nonmutating set { store.set(newValue, forKey: "FerryDriveWizardDone") }
+    }
+
+    /// Ferry's own folder was removed from Locations on purpose: launch
+    /// does not put it back (SPEC §8.1).
+    var ownFolderRemoved: Bool {
+        get { store.bool(forKey: "FerryOwnFolderRemoved") }
+        nonmutating set { store.set(newValue, forKey: "FerryOwnFolderRemoved") }
+    }
+
     var welcomeDone: Bool {
         get { store.bool(forKey: "FerryWelcomeDone") }
         nonmutating set { store.set(newValue, forKey: "FerryWelcomeDone") }

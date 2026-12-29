@@ -148,7 +148,7 @@ fn no_secret_given_to_the_core_is_in_the_log_or_its_export() {
             .sync
             .id;
         let first = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
-        core.approve_run(first.run.id)?.wait().await?;
+        assert!(!first.needs_approval, "{first:?}");
         Ok::<_, FerryError>(())
     })
     .unwrap();
@@ -202,7 +202,7 @@ fn paths_are_written_only_at_the_detailed_level() {
             .sync
             .id;
         let first = core.start_sync(sync, RunTrigger::Manual)?.wait().await?;
-        core.approve_run(first.run.id)?.wait().await?;
+        assert!(!first.needs_approval, "{first:?}");
         Ok::<_, FerryError>(())
     })
     .unwrap();

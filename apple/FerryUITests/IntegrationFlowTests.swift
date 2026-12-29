@@ -14,15 +14,17 @@ final class IntegrationFlowTests: FlowTestCase {
         var app = launch([
             "-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySyncSeed", "stray", "-FerrySyncs", "new",
         ])
-        tap(app, "newsync.hub", "the first question")
-        tap(app, "syncpicker.location.UI Test From", "the seeded folder")
-        tap(app, "syncpicker.choose", "the button that chooses this folder")
-        tap(app, "newsync.target", "the second question")
-        tap(app, "syncpicker.location.UI Test To", "the other seeded folder")
-        tap(app, "syncpicker.choose", "the button that chooses this folder")
+        tap(app, "newsync.hub.place.UI Test From", "the seeded folder")
+        reach(app, "newsync.target.place.UI Test To", "the other seeded folder").tap()
+        reach(app, "newsync.more", "Options").tap()
         reach(app, "newsync.mode.mirror", "the mirror choice").tap()
-        reach(app, "newsync.save", "Continue").tap()
-        wait(app, "plan.firstrun", "the first-run note")
+        app.navigationBars.buttons.firstMatch.tap()
+        tap(app, "newsync.start", "Start Syncing")
+        // A first run that would raise a conflict is one of the few that
+        // asks (D-19), and it says why, with the number.
+        let why = wait(app, "plan.guard.first_run_conflicts", "why the first run is asking", timeout: 120)
+        XCTAssertTrue(why.label.contains("1 file"), "the reason does not say how many: \(why.label)")
+        attach(app, "mirror-first-run-asks")
         reach(app, "plan.approve", "Approve").tap()
         wait(app, "plan.result", "the run's result", timeout: 120)
         app.terminate()
@@ -65,19 +67,48 @@ final class IntegrationFlowTests: FlowTestCase {
 
     // MARK: Over the stand-in core
 
-    /// A folder on a server, long-pressed: Keep on This Device opens New
+    /// A folder on a server, long-pressed: Mirror to On My iPhone… opens New
     /// Sync with the folder filled in and the mode chosen.
     func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
         wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
-        button(app, "Keep in Sync")
-        button(app, "Keep on This Device").tap()
+        button(app, "Mirror to On My iPhone…").tap()
         wait(app, "newsync", "New Sync")
-        let hub = wait(app, "newsync.hub", "what to sync")
+        let hub = wait(app, "newsync.hub.chosen", "what to sync")
         waitFor(hub, "label CONTAINS 'Documents'", "the folder is not filled in: \(hub.label)")
         attach(app, "keep-on-this-device")
         // One question is left: where to put it.
-        XCTAssertFalse(wait(app, "newsync.save", "Continue").isEnabled, "a sync with one side can be saved")
+        XCTAssertFalse(
+            wait(app, "newsync.start", "Start Syncing").isEnabled, "a sync with one side can be started")
+    }
+
+    /// Any folder, on the device too: Sync This Folder… opens New Sync
+    /// with it as the first side, so that the other side and Start are
+    /// all that is left.
+    func testSyncThisFolderStartsASyncFromAnyFolderWithItsSideFilledIn() throws {
+        // Over the real core and two seeded folders no sync carries: a
+        // folder inside a sync is offered Sync Now and nothing else.
+        let app = launch(["-FerryWelcome", "skip", "-FerrySyncSeed", "fresh"])
+        go(app, to: "Browse")
+        goToBrowseHome(app)
+        tap(app, "home.location.UI Test From", "the first folder, in Browse")
+        wait(app, "item.Letters", "a folder that no sync carries").press(forDuration: 1.0)
+        // "Sync This Folder…", or "Sync to Another Place…" beneath a
+        // one-tap row: the same way into New Sync. By its words: a long
+        // menu's rows are not all found by identifier.
+        let choose = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Sync This Folder' OR label BEGINSWITH 'Sync to Another Place'")
+        ).firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: FlowTestCase.patience), "the menu has no way into New Sync")
+        choose.tap()
+        wait(app, "newsync", "New Sync")
+        let hub = wait(app, "newsync.hub.chosen", "what to sync")
+        waitFor(hub, "label CONTAINS 'Letters'", "the folder is not filled in: \(hub.label)")
+        let summary = reach(app, "newsync.target.place.UI Test To", "a place for the other side")
+        summary.tap()
+        attach(app, "sync-this-folder")
+        let start = wait(app, "newsync.start", "Start Syncing")
+        waitFor(start, "isEnabled == true", "one tap after the folder's menu, the sync cannot be started")
     }
 
     /// A file inside a synced folder: Don't Sync This asks whether to keep
@@ -103,9 +134,9 @@ final class IntegrationFlowTests: FlowTestCase {
         tap(app, "vault.created.done", "Done")
         reach(app, "home.location.Letters", "the new vault in the list of places")
         XCTAssertFalse(element(app, "home.location.Letters (encrypted files)").exists)
-        tap(app, "root.settings", "Settings")
+        openSettings(app)
         tap(app, "settings.files", "Files and Transfers")
-        let toggle = reach(app, "settings.files.storage-locations", "Show storage locations")
+        let toggle = reach(app, "settings.files.storage-locations", "Show Vaults' Encrypted Files")
         XCTAssertEqual(toggle.value as? String, "0")
         turnOn(toggle, "the switch did not go on")
         app.navigationBars.buttons.firstMatch.tap()

@@ -26,7 +26,7 @@ struct SkippingNotice: View {
                 Image(systemName: "eye.slash").foregroundStyle(.orange)
             }
             Text(
-                "A vault of this sync is unlocked skipping unreadable entries. An entry that is skipped looks deleted, so nothing is removed for good while the vault is open this way."
+                "A vault of this sync is unlocked skipping damaged files. A file that is skipped looks deleted, so nothing is deleted permanently while the vault is open this way."
             )
             .font(.footnote)
             .foregroundStyle(.secondary)
@@ -34,7 +34,7 @@ struct SkippingNotice: View {
             if let vault, let setup {
                 // An ordinary unlock ends the skipping: the core replaces
                 // the vault's handle.
-                Button("Unlock “\(vault.vault.name)” Normally") {
+                Button("Unlock “\(vault.vault.name)” Without Skipping") {
                     setup.present(.unlock(vaultId: vault.vault.id))
                 }
                 .font(.subheadline.weight(.medium))

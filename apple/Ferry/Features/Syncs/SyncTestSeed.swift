@@ -15,6 +15,11 @@
     ///                            more than 10, SPEC §6.9), so the
     ///                            next run trips the mass-change guard
     ///
+    ///     -FerrySyncSeed vault   a real vault that Ferry does not know of, in a folder inside
+    ///                            a location: Documents/ferry-ui-vault/Holder/Sealed, made by
+    ///                            the core, holding one folder, then locked and taken out of
+    ///                            Ferry again. "UI Test Holder" is the location above it
+    ///
     /// Nothing here is in a release build, and a person never sets it.
     @MainActor
     enum SyncTestSeed {
@@ -23,6 +28,44 @@
         static let syncPrefix = "UI Test"
         private static let folder = "ferry-ui-sync"
         private static var applied = false
+
+        static let vaultHolder = "UI Test Holder"
+        static let vaultPassword = "made for a test, 27"
+
+        /// A vault on disk that is not in Ferry: made through the core,
+        /// which leaves the encrypted files where they are when the vault
+        /// is removed from Ferry (SPEC §10).
+        private static func seedVault(core: any CoreClient, documents: URL) async throws {
+            let root = documents.appendingPathComponent("ferry-ui-vault")
+            for vault in try await core.vaults() where vault.vault.name.hasPrefix("Sealed") {
+                try? await core.removeVault(id: vault.vault.id)
+            }
+            for location in try await core.locations()
+            where location.path.contains("/ferry-ui-vault/") && location.kind != .vault {
+                try? await core.removeLocation(id: location.id)
+            }
+            try? FileManager.default.removeItem(at: root)
+            let sealed = root.appendingPathComponent("Holder/Sealed")
+            try FileManager.default.createDirectory(at: sealed, withIntermediateDirectories: true)
+            let storage = try await core.addLocation(
+                draft: LocationDraft(
+                    name: "UI Test Sealed Storage", connectionId: nil, path: sealed.path, bookmark: nil,
+                    createFolder: true, probe: true))
+            let made = try await core.createVault(
+                request: VaultCreateRequest(
+                    locationId: storage.id, name: "Sealed", password: vaultPassword, cipher: .aesGcm,
+                    keepPassword: false, unattended: false, lockAfterSecs: nil))
+            if let inside = made.vault.locationId {
+                _ = try await core.createFolder(locationId: inside, path: "Secret plans")
+            }
+            _ = try await core.lockVault(id: made.vault.id)
+            try await core.removeVault(id: made.vault.id)
+            try await core.removeLocation(id: storage.id)
+            _ = try await core.addLocation(
+                draft: LocationDraft(
+                    name: vaultHolder, connectionId: nil, path: root.appendingPathComponent("Holder").path,
+                    bookmark: nil, createFolder: true, probe: true))
+        }
 
         static func apply(core: any CoreClient) async {
             guard !applied, let step = UserDefaults.standard.string(forKey: "FerrySyncSeed") else { return }
@@ -33,10 +76,23 @@
                 let files = FileManager.default
                 switch step {
                 case "fresh", "stray":
-                    for sync in try await core.syncs() where sync.sync.settings.name.hasPrefix(syncPrefix) {
+                    // Everything an earlier test left on these folders,
+                    // whatever it was called: a sync made by one tap is
+                    // named after its folder, and a location a sync still
+                    // uses cannot be removed.
+                    let old = try await core.locations().filter {
+                        [from, to].contains($0.name) || $0.path.contains("/\(folder)/")
+                            || $0.path.hasSuffix("/\(folder)")
+                    }
+                    let ids = Set(old.map(\.id))
+                    for sync in try await core.syncs()
+                    where sync.sync.settings.name.hasPrefix(syncPrefix)
+                        || ids.contains(sync.sync.settings.hubLocationId)
+                        || sync.targets.contains(where: { ids.contains($0.locationId) })
+                    {
                         try? await core.removeSync(id: sync.sync.id, emptyTrash: true)
                     }
-                    for location in try await core.locations() where [from, to].contains(location.name) {
+                    for location in old where !location.hidden {
                         try? await core.removeLocation(id: location.id)
                     }
                     try? files.removeItem(at: root)
@@ -59,6 +115,8 @@
                         try Data("Left behind in the second folder.\n".utf8).write(
                             to: root.appendingPathComponent("To/Stray note.txt"))
                     }
+                case "vault":
+                    try await seedVault(core: core, documents: documents)
                 case "thin":
                     for index in 1...14 {
                         try? files.removeItem(at: root.appendingPathComponent("From/Letters/Letter \(index).txt"))

@@ -23,22 +23,21 @@
 //!
 //! # Ferry's own files (SPEC §17.5)
 //!
-//! The root of every side of a sync holds `.ferry-id`, the marker that
-//! says the folder is the one the snapshot was taken from (SPEC §6.19),
-//! and may hold `.ferry-trash`, where the sync's runs put what they
-//! replace and remove (SPEC §6.8). They are ordinary hidden files to a
-//! listing, and Browse shows hidden files by default. A row for one is
+//! The root of a side of a sync may hold `.sync-trash`, where the sync's
+//! runs put what they replace and remove (SPEC §6.8). It is an ordinary
+//! hidden folder to a listing, and Browse shows hidden files by default.
+//! A row for it, or for anything in it, is
 //! marked `is_ferry_internal`, and the file calls refuse to write over,
 //! rename or delete one, with the code [`FERRY_OWN`]: only the sync's own
 //! screens change them (Trash, Restore, removing the sync).
 //!
 //! Both rules hold only **while a sync uses the folder**. When the sync
-//! is removed its marker and its trash are what they look like, files a
-//! person may want to look into and delete, and they are listed and
+//! is removed its trash is what it looks like, files a
+//! person may want to look into and delete, and it is listed and
 //! deleted like any others.
 
 use ferry_db::{LocationId, PairId, Side};
-use ferry_engine::filter::{MARKER_FILE, TRASH_DIR};
+use ferry_engine::filter::TRASH_DIR;
 
 use crate::core::Shared;
 use crate::error::{ErrorKind, FerryError};
@@ -73,15 +72,15 @@ fn under<'a>(root: &str, path: &'a str) -> Option<&'a str> {
 }
 
 /// The roots a path would have to be a side of for it to be one of
-/// Ferry's own: the folder holding a `.ferry-id`, and the folder holding
-/// any `.ferry-trash` the path is or lies under. From the names alone.
+/// Ferry's own: the folder holding
+/// any `.sync-trash` the path is or lies under. From the names alone.
 fn candidate_roots(path: &str) -> Vec<&str> {
     let mut roots = Vec::new();
     let mut at = 0;
     for segment in path.split('/') {
         let end = at + segment.len();
         let root = path[..at].trim_end_matches('/');
-        if segment == TRASH_DIR || (segment == MARKER_FILE && end == path.len()) {
+        if segment == TRASH_DIR {
             roots.push(root);
         }
         at = end + 1;
@@ -218,8 +217,8 @@ impl Shared {
     }
 
     /// Whether a path of a location is one of Ferry's own files in a
-    /// folder a sync uses: the identity marker at a side's root, that
-    /// side's trash, or anything in the trash (SPEC §17.5).
+    /// folder a sync uses: a side's trash, or anything in the trash
+    /// (SPEC §17.5).
     pub(crate) fn is_ferry_own(&self, location_id: i64, path: &str) -> bool {
         let path = path.trim_matches('/');
         candidate_roots(path)
@@ -277,7 +276,7 @@ impl Shared {
                 .rsplit('/')
                 .next()
                 .unwrap_or(name);
-            if name == MARKER_FILE || name == TRASH_DIR {
+            if name == TRASH_DIR {
                 self.refuse_ferry_own_in(location_id, folder, name)?;
             }
         }
@@ -287,8 +286,8 @@ impl Shared {
     /// How many of a folder's hidden rows that were left out are Ferry's
     /// own (SPEC §17.5), by the rule [`mark_ferry_own`](Self::mark_ferry_own)
     /// marks the ones that are shown: all of them inside a sync's trash,
-    /// the marker and the trash folder at a side's root, none elsewhere.
-    /// `reserved`: how many of the hidden rows have one of those two names.
+    /// the trash folder at a side's root, none elsewhere.
+    /// `reserved`: how many of the hidden rows have that name.
     pub(crate) fn hidden_ferry_own(
         &self,
         location_id: i64,
@@ -320,17 +319,11 @@ impl Shared {
             }
             return;
         }
-        if !items
-            .iter()
-            .any(|item| item.name == MARKER_FILE || item.name == TRASH_DIR)
-        {
+        if !items.iter().any(|item| item.name == TRASH_DIR) {
             return;
         }
         if self.is_side_root(location_id, folder) {
-            for item in items
-                .iter_mut()
-                .filter(|item| item.name == MARKER_FILE || item.name == TRASH_DIR)
-            {
+            for item in items.iter_mut().filter(|item| item.name == TRASH_DIR) {
                 item.is_ferry_internal = true;
             }
         }
@@ -370,21 +363,17 @@ mod names {
     fn roots_are_read_from_names_alone() {
         assert!(candidate_roots("").is_empty());
         assert!(candidate_roots("Photos/2026/a.jpg").is_empty());
-        assert_eq!(candidate_roots(".ferry-id"), [""]);
-        assert_eq!(candidate_roots("Photos/.ferry-id"), ["Photos"]);
-        // A folder that only has the marker's name is not one.
-        assert!(candidate_roots(".ferry-id/inside.txt").is_empty());
-        assert_eq!(candidate_roots(".ferry-trash"), [""]);
+        assert_eq!(candidate_roots(".sync-trash"), [""]);
         assert_eq!(
-            candidate_roots("a/b/.ferry-trash/2026-12-23/x/y.txt"),
+            candidate_roots("a/b/.sync-trash/2026-12-23/x/y.txt"),
             ["a/b"]
         );
-        // A marker that was itself moved to trash, and a trash in a trash.
+        // A trash in a trash.
         assert_eq!(
-            candidate_roots(".ferry-trash/d/.ferry-trash/.ferry-id"),
-            ["", ".ferry-trash/d", ".ferry-trash/d/.ferry-trash"]
+            candidate_roots(".sync-trash/d/.sync-trash/x"),
+            ["", ".sync-trash/d"]
         );
-        assert!(candidate_roots("my.ferry-trash/x").is_empty());
+        assert!(candidate_roots("my.sync-trash/x").is_empty());
     }
 
     #[test]

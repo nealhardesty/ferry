@@ -18,6 +18,33 @@ enum ContinuedRuns {
     /// has been registered for in this process.
     private static let state = Mutex<(core: (any CoreClient)?, registered: Set<String>)>((nil, []))
 
+    /// The runs a person started that may still be under way, by sync,
+    /// with the sync's name: what `leaving` asks for.
+    private static let begun = Mutex<[Int64: String]>([:])
+
+    /// A run a person started has begun. Nothing is asked of the system
+    /// yet: its progress display comes down over the top of the screen,
+    /// over the very controls in use, while Ferry's own strip already
+    /// says the same at the foot (SPEC §16.1). The task is asked for when
+    /// Ferry is about to leave the screen (`leaving`), which is when it
+    /// is wanted.
+    static func began(syncId: Int64, name: String) {
+        begun.withLock { $0[syncId] = name }
+    }
+
+    /// Ferry is leaving the screen (the scene went inactive): asks for a
+    /// continued task for each run a person started that is still going.
+    /// Still in front at that moment, which is what the system requires.
+    static func leaving() async {
+        let noted = begun.withLock { $0 }
+        guard !noted.isEmpty, let core = state.withLock({ $0.core }) else { return }
+        let running = Set(await core.runningSyncs().filter { !$0.isFinished() }.map { $0.syncId() })
+        begun.withLock { begun in begun = begun.filter { running.contains($0.key) } }
+        for (syncId, name) in noted where running.contains(syncId) {
+            await ask(syncId: syncId, name: name)
+        }
+    }
+
     /// Says which core the runs are in. Nothing is registered yet: the
     /// permitted identifier is a pattern (`….sync.now.*`), and a handler is
     /// registered for each whole identifier the first time it is asked for.
@@ -49,7 +76,7 @@ enum ContinuedRuns {
         }
     }
 
-    /// Asks for a continued task for a run that has just begun. The
+    /// Asks for a continued task for a run that is under way. The
     /// system refuses when Ferry is not in front, or when it has no room;
     /// either way the run goes on as it would have without.
     static func ask(syncId: Int64, name: String) async {
@@ -58,7 +85,7 @@ enum ContinuedRuns {
         let request = BGContinuedProcessingTaskRequest(
             identifier: identifier,
             title: String(localized: "Syncing “\(name)”"),
-            subtitle: String(localized: "Comparing the two sides"))
+            subtitle: String(localized: "Comparing the two folders"))
         // Now or not at all: a run that has ended needs no task later.
         request.strategy = .fail
         try? await BGTaskScheduler.shared.submitTaskRequest(request)

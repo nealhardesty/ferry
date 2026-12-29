@@ -27,7 +27,7 @@
 //!
 //! A `PUT` straight onto the file leaves half a file behind if the
 //! connection drops, on most servers. So by default the body goes to
-//! `.ferry-tmp-<random>-<name>` in the same folder and is moved into place
+//! `.~tmp-<random>-<name>` in the same folder and is moved into place
 //! when the server has all of it ([`WebDavConfig::with_temp_names`]). That
 //! is what lets the store declare [`Ability::AtomicWrites`], and, because
 //! `MOVE` with `Overwrite: F` is refused when something is there,
@@ -71,7 +71,7 @@ use auth::{Challenge, DigestChallenge};
 use xml::Resource;
 
 /// What begins the name of a file that is still being uploaded.
-pub const TEMP_PREFIX: &str = ".ferry-tmp-";
+pub const TEMP_PREFIX: &str = crate::own::TEMP_INFIX;
 
 /// How many times a request the server answered with `423 Locked` is sent
 /// again, and the first wait; each later wait is twice the one before.

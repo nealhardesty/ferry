@@ -638,37 +638,33 @@ mod tests {
         let mut kept = listing(&base);
         // The day's trash folder is made and a file moved into it; a
         // temporary file comes and goes.
-        kept.apply(Change::Upserted(folder(".ferry-trash", "t1")))
+        kept.apply(Change::Upserted(folder(".sync-trash", "t1")))
             .unwrap();
-        kept.apply(Change::Upserted(folder(".ferry-trash/2026-12-25", "t2")))
+        kept.apply(Change::Upserted(folder(".sync-trash/2026-12-25", "t2")))
             .unwrap();
-        kept.apply(Change::Upserted(file(
-            ".ferry-trash/2026-12-25/d/a",
-            "9",
-            1,
-        )))
-        .unwrap();
-        kept.apply(Change::Upserted(file("d/a.ferry-tmp-1", "10", 5)))
+        kept.apply(Change::Upserted(file(".sync-trash/2026-12-25/d/a", "9", 1)))
             .unwrap();
-        kept.apply(removed("d/a.ferry-tmp-1", Some("10"))).unwrap();
+        kept.apply(Change::Upserted(file("d/a.~tmp-1", "10", 5)))
+            .unwrap();
+        kept.apply(removed("d/a.~tmp-1", Some("10"))).unwrap();
         // A user's file moved into the trash by its identity is gone
         // from where it was.
-        kept.apply(Change::Upserted(file(".ferry-trash/2026-12-25/b", "2", 2)))
+        kept.apply(Change::Upserted(file(".sync-trash/2026-12-25/b", "2", 2)))
             .unwrap();
         assert!(!kept.by_path.contains_key("b"));
         // The trash emptied: the folder and all in it.
-        kept.apply(removed(".ferry-trash/2026-12-25", Some("t2")))
+        kept.apply(removed(".sync-trash/2026-12-25", Some("t2")))
             .unwrap();
         let paths: Vec<String> = kept
             .into_entries()
             .iter()
             .map(|e| e.path.as_str().to_owned())
             .collect();
-        assert_eq!(paths, [".ferry-trash", "d", "d/a"]);
+        assert_eq!(paths, [".sync-trash", "d", "d/a"]);
         // A user's folder moved in is still a folder that moved.
         let mut kept = listing(&base);
         assert_eq!(
-            kept.apply(Change::Upserted(folder(".ferry-trash/d", "f1")))
+            kept.apply(Change::Upserted(folder(".sync-trash/d", "f1")))
                 .unwrap_err(),
             Refusal::NotAFile
         );

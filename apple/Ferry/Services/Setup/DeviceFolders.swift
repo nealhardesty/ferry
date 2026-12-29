@@ -12,6 +12,46 @@ struct PickedFolder: Sendable, Equatable {
     let bookmark: Data
 }
 
+/// The name a picked folder is offered as a location (SPEC §8.1): the one
+/// the Files app shows, which for an app's own folder is the app's name
+/// and not the "Documents" it is called on disk.
+enum PickedFolderName {
+    /// - `shown`: the folder's name as the system shows it, when it can be read.
+    /// - `onDisk`: the last part of its path.
+    /// - `app`: for a folder deeper inside another app's folder, that app's
+    ///   name as the system shows it, when it can be read.
+    static func name(shown: String?, onDisk: String, app: String? = nil) -> String {
+        let own = shown.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? onDisk
+        guard let app, !app.isEmpty, app != own else { return own }
+        return app + " › " + own
+    }
+
+    /// The top of the app's folder that holds a path, and what is below
+    /// it: an app's files under On My iPhone are in its container's
+    /// `Documents`. `nil` for a path that is in no app's folder.
+    static func appFolder(holding path: String) -> (root: String, below: String)? {
+        let parts = path.split(separator: "/").map(String.init)
+        guard let at = parts.firstIndex(of: "Application"), at >= 2, parts[at - 1] == "Data",
+            parts[at - 2] == "Containers", parts.count > at + 2, parts[at + 2] == "Documents"
+        else { return nil }
+        return ("/" + parts[...(at + 2)].joined(separator: "/"), parts[(at + 3)...].joined(separator: "/"))
+    }
+
+    /// Where a path is inside a folder: "" for the folder itself, the
+    /// path below it for something inside, `nil` for anything else. The
+    /// same folder reached with and without `/private` is the same folder.
+    static func below(_ path: String, in folder: String) -> String? {
+        func plain(_ path: String) -> [Substring] {
+            let parts = path.split(separator: "/")
+            return parts.first == "private" ? Array(parts.dropFirst()) : parts
+        }
+        let inner = plain(path)
+        let outer = plain(folder)
+        guard !outer.isEmpty, inner.count >= outer.count, Array(inner.prefix(outer.count)) == outer else { return nil }
+        return inner.dropFirst(outer.count).joined(separator: "/")
+    }
+}
+
 /// What a location's bookmark turned out to be at launch (SPEC §19.6: "Ferry
 /// checks each bookmark on launch and asks again when one has gone stale").
 enum FolderCheck: Sendable, Equatable {
@@ -39,6 +79,8 @@ protocol DeviceFolders: Sendable {
     func open(bookmark: Data) -> FolderCheck
     /// Closes the folder at a path, when its location is removed.
     func close(path: String)
+    /// The name the system shows for a folder Ferry has open, when it has one.
+    func shownName(path: String) -> String?
 }
 
 /// The real one.
@@ -61,7 +103,14 @@ final class SystemDeviceFolders: DeviceFolders {
             let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
             let path = Self.trimmed(url.path(percentEncoded: false))
             hold(url, at: path)
-            return PickedFolder(name: url.lastPathComponent, path: path, bookmark: bookmark)
+            // Named as the Files app names it: an app's folder is the
+            // app's name there, and "Documents" on disk.
+            var app: String?
+            if let inside = PickedFolderName.appFolder(holding: path), !inside.below.isEmpty {
+                app = Self.shown(URL(fileURLWithPath: inside.root, isDirectory: true))
+            }
+            let name = PickedFolderName.name(shown: Self.shown(url), onDisk: url.lastPathComponent, app: app)
+            return PickedFolder(name: name, path: path, bookmark: bookmark)
         } catch {
             url.stopAccessingSecurityScopedResource()
             throw error
@@ -82,6 +131,14 @@ final class SystemDeviceFolders: DeviceFolders {
 
     func close(path: String) {
         open.withLock { $0.removeValue(forKey: path) }?.stopAccessingSecurityScopedResource()
+    }
+
+    func shownName(path: String) -> String? {
+        Self.shown(open.withLock { $0[path] } ?? URL(fileURLWithPath: path, isDirectory: true))
+    }
+
+    private static func shown(_ url: URL) -> String? {
+        (try? url.resourceValues(forKeys: [.localizedNameKey]))?.localizedName
     }
 
     /// Keeps one access window per path: a second grant of the same folder
@@ -134,5 +191,7 @@ final class SystemDeviceFolders: DeviceFolders {
         }
 
         var closedPaths: [String] { state.withLock { $0.closed } }
+
+        func shownName(path: String) -> String? { nil }
     }
 #endif

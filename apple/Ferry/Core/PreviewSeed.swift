@@ -88,8 +88,8 @@
             add(1, "Charts.zip", 1_482_113)
             add(1, "Scans.zip", 8_120_400)
             add(1, ".tidewatch", content: "hidden=true\n")
-            // Ferry's own marker: never listed (OwnFiles).
-            add(1, "Music/.ferry-id", content: "01JFERRYPREVIEW\n")
+            // A sync's trash: never listed (OwnFiles).
+            add(1, "Music/.sync-trash/2026-12-21/Old tune.wav", 48_000)
 
             // NAS: big things on a server.
             add(2, "Films/The Crossing (1962).mp4", 4_812_113_004)

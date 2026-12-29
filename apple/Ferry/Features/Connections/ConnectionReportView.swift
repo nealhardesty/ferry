@@ -91,7 +91,7 @@ struct ConnectionReportView: View {
     }
 
     private func advice(for failure: FerryError) -> LocalizedStringResource {
-        if failure.isNotBuilt { return "This kind of connection arrives in a later build." }
+        if failure.isNotBuilt { return "This kind of connection is not available yet." }
         switch failure.kind() {
         case .auth: return "Check the name and the password or key, then test again."
         case .unreachable:
@@ -99,7 +99,7 @@ struct ConnectionReportView: View {
         case .permission:
             if (failure.detail().message ?? "").contains("certificate") {
                 return
-                    "The server's certificate is not the one Ferry trusts for it. If the server's certificate was renewed, forget the pinned one and test again."
+                    "The server's certificate is not the one Ferry trusts for it. If the server's certificate was renewed, remove the saved one and test again."
             }
             return "The server refused this account. Check what the account may reach."
         default: return failure.advice

@@ -20,15 +20,15 @@ use crate::{Command, action, out};
 const FLAGS: &[Flag] = &[Flag::value(
     "clash",
     "RULE",
-    "when a name is taken: skip (the default), replace or keep-both",
+    "when a name is already taken: skip (the default), replace or keep-both",
 )];
 
 pub(crate) const COMMAND: Command = Command {
     name: "import",
-    summary: "bring files and folders from this machine in through the transfer queue",
+    summary: "bring files and folders from this machine in as one transfer",
     about: "Each source goes into the destination folder under its own name; a folder comes\n\
-            with everything in it. It is one job in the queue, as when files are dropped on\n\
-            the app: sources are never changed, a file is in place only when it is whole,\n\
+            with everything in it. It is one transfer, as when files are dropped on the\n\
+            app: sources are never changed, a file is in place only when it is whole,\n\
             and into a vault the content is encrypted on the way. A file that cannot be\n\
             brought in is listed and the rest still come; the status is then 1.",
     actions: &[action!(
@@ -59,7 +59,7 @@ fn describe(imported: &Imported) -> String {
     if let Some(report) = &imported.report {
         if report.skipped > 0 {
             text.push_str(&format!(
-                "\nleft alone (the name was taken): {}",
+                "\nleft alone (the name was already taken): {}",
                 report.skipped
             ));
         }

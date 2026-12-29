@@ -12,14 +12,14 @@ struct OwnFilesTests {
     @Test("The rows the core marks as Ferry's own are left out; the ignore file and everything else are the user's")
     func marked() async throws {
         let core = BrowseFixture.core()
-        let marker = try await BrowseFixture.item(core, 1, "Music/.ferry-id")
+        let marker = try await BrowseFixture.item(core, 1, "Music/.sync-trash")
         #expect(marker.isFerryInternal)
-        _ = try? core.world.write(BrowseFixture.place(1, "Music/.ferryignore"), content: Data(), replace: false)
-        let ignore = try await BrowseFixture.item(core, 1, "Music/.ferryignore")
+        _ = try? core.world.write(BrowseFixture.place(1, "Music/.syncignore"), content: Data(), replace: false)
+        let ignore = try await BrowseFixture.item(core, 1, "Music/.syncignore")
         let song = try await BrowseFixture.item(core, 1, "Music/Harbour bell.wav")
         #expect(!ignore.isFerryInternal, "the ignore file is the user's to edit")
         let shown = OwnFiles.visible([marker, ignore, song])
-        #expect(shown.items.map(\.name) == [".ferryignore", "Harbour bell.wav"])
+        #expect(shown.items.map(\.name) == [".syncignore", "Harbour bell.wav"])
         #expect(shown.left == 1)
     }
 
@@ -37,10 +37,10 @@ struct OwnFilesTests {
     @Test("A folder never lists them, hidden files shown or not, and does not count them as hidden")
     func listing() async {
         let core = BrowseFixture.core()
-        #expect(core.world.node(BrowseFixture.place(1, "Music/.ferry-id")) != nil, "the sample has a marker")
+        #expect(core.world.node(BrowseFixture.place(1, "Music/.sync-trash")) != nil, "the sample has a trash")
         let music = await BrowseFixture.folder(core, 1, "Music")
         #expect(music.view.showHidden)
-        #expect(!music.names.contains(".ferry-id"))
+        #expect(!music.names.contains(".sync-trash"))
         #expect(music.names.contains("Harbour bell.wav"))
         #expect(music.total == music.items.count)
         await music.setShowHidden(false)
@@ -48,9 +48,9 @@ struct OwnFilesTests {
         await music.setShowHidden(true)
 
         _ = try? core.world.write(
-            BrowseFixture.place(1, "Music/.ferryignore"), content: Data("*.tmp\n".utf8), replace: false)
+            BrowseFixture.place(1, "Music/.syncignore"), content: Data("*.tmp\n".utf8), replace: false)
         await music.load(.refresh)
-        #expect(music.names.contains(".ferryignore"))
+        #expect(music.names.contains(".syncignore"))
     }
 
     @Test("Search does not find them either")
@@ -59,7 +59,7 @@ struct OwnFilesTests {
         let search = FolderSearchModel(ref: BrowseFixture.ref(1), core: core)
         search.debounce = .zero
         search.includeHidden = true
-        search.query = "ferry-id"
+        search.query = "Old tune"
         await search.finished()
         #expect(search.hits.isEmpty)
     }

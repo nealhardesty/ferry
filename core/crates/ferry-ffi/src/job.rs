@@ -176,7 +176,7 @@ impl<T: Clone + Send + Sync + 'static> Job<T> {
             // The task ended without reporting: it panicked.
             Ok(None) | Err(_) => Err(FerryError::internal(
                 "core.task.panicked",
-                "the job ended without a result",
+                "the task ended without a result",
             )),
         }
     }

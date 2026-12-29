@@ -51,5 +51,9 @@ for extra in READONLY_SHARE ENCRYPTED_SHARE GUEST_SHARE OLD_PORT AWAY_HOST; do
 done
 
 # One test at a time, so that the timings printed mean something.
-exec cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
+cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-store \
     --features smb --test smb -- --include-ignored --nocapture --test-threads=1 "$@"
+# A sync knows a folder on a share by the ID the server gives it (SPEC §6.19).
+echo "==> Folder identity on the share"
+exec cargo test --manifest-path "$root/core/Cargo.toml" --locked -p ferry-engine \
+    --test identity_smb -- --nocapture

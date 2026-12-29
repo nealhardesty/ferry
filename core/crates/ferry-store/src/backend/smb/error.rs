@@ -244,14 +244,21 @@ pub(super) fn judge(error: &smb2::Error) -> Verdict {
     for_kind(error.kind())
 }
 
+/// Whether a failure means the share is closed while the connection
+/// lives on: the share was removed from the server, or the server closed
+/// the tree. Opening the share again is the cure, and what that answers
+/// (`NotFound` for a share that is gone) is the truth.
+pub(super) fn ends_the_share(error: &smb2::Error) -> bool {
+    error.status().map(|status| status.0) == Some(status::NETWORK_NAME_DELETED)
+}
+
 /// Whether the connection is finished after this failure, so that the next
 /// call must dial again.
 pub(super) fn ends_the_connection(error: &smb2::Error) -> bool {
     if let Some(status) = error.status() {
         return matches!(
             status.0,
-            status::NETWORK_NAME_DELETED
-                | status::USER_SESSION_DELETED
+            status::USER_SESSION_DELETED
                 | status::NETWORK_SESSION_EXPIRED
                 | status::CONNECTION_DISCONNECTED
                 | status::CONNECTION_RESET
@@ -278,6 +285,7 @@ pub(super) fn is_no_encryption(error: &smb2::Error) -> bool {
 
 /// Whether a failure is the network's, so that another address is worth
 /// trying.
+#[cfg(test)]
 pub(super) fn is_unreachable(error: &smb2::Error) -> bool {
     judge(error).kind == ErrorKind::Unreachable
 }

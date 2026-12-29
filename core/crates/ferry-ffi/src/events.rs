@@ -39,6 +39,8 @@ pub enum Definition {
     Locations,
     /// Vaults.
     Vaults,
+    /// Favorites, and the order they are in.
+    Favourites,
 }
 
 /// How many undelivered events are kept for a slow listener.
@@ -76,14 +78,16 @@ pub enum Event {
         /// How many checks the run has.
         total: u32,
     },
-    /// An account, connection, location or vault was added, changed or
-    /// removed: read that list again.
+    /// An account, connection, location, vault or favourite was added,
+    /// changed or removed: read that list again.
     DefinitionsChanged {
         /// Which list.
         what: Definition,
     },
     /// What is known about reaching a connection changed
-    /// (SPEC §16.3: unreachable is waiting, not failed).
+    /// (SPEC §16.3: unreachable is waiting, not failed). Published once
+    /// for each change, whether a test or real use found it (SPEC §8.10),
+    /// and not when only the time of last success is refreshed.
     ConnectionStateChanged {
         /// The connection.
         connection_id: i64,

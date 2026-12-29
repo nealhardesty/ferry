@@ -70,6 +70,9 @@ private struct FolderBody: View {
     @State private var settledLock = false
     /// The slideshow has the whole screen: the bars and the path are away.
     @State private var immersed = false
+    @Environment(AppModel.self) private var app
+
+    private var hidesTabBar: Bool { (model.isSelecting && !paneChrome.inline) || immersed }
 
     private var ref: FolderRef { model.ref }
     private var actions: ItemActions {
@@ -98,7 +101,9 @@ private struct FolderBody: View {
             .toolbar(model.isSelecting ? .visible : .automatic, for: .bottomBar)
             // The places give way to the selection's actions: on an iPhone
             // the tab bar floats over the bottom bar and would cover them.
-            .toolbar((model.isSelecting && !paneChrome.inline) || immersed ? .hidden : .automatic, for: .tabBar)
+            .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
+            .onChange(of: hidesTabBar, initial: true) { _, hidden in app.tabBarHidden = hidden }
+            .onDisappear { if hidesTabBar { app.tabBarHidden = false } }
             .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
             .searchScopes($search.scope, activation: .onSearchPresentation) {
                 Text("This Folder").tag(FolderSearchModel.Scope.folder)
@@ -257,6 +262,25 @@ private struct FolderBody: View {
         VStack(spacing: 6) {
             if paneChrome.inline { paneBar }
             PathBar(ref: ref) { pane.show($0) }
+            // Whether this folder is being synced, where the person is
+            // looking (SPEC §16.1).
+            FolderSyncMark(locationId: ref.locationId, path: ref.path)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+            // A folder no other app can see says so, where it is looked at.
+            if let location = services.location(ref.locationId), PlaceWhere.of(location) == .hidden {
+                Label("Hidden from other apps · not in Files", systemImage: "eye.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("folder.hidden-place")
+            }
+            // A folder whose listing has the signs of a vault says so, and
+            // offers to unlock it right here (SPEC §10.3).
+            if model.phase == .loaded, let finding = VaultSigns.find(in: model.items) {
+                VaultHereCard(ref: ref, finding: finding)
+            }
             if let reason = model.staleBecause, model.phase == .loaded {
                 ListBanner(
                     symbol: "wifi.slash", text: reason.offlineReason, actionTitle: "Try Again",
@@ -316,7 +340,7 @@ private struct FolderPromptsPresenter: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(item: $prompts.naming) { request in
-                NameSheet(request: request, taken: model.names) { name in
+                NameSheet(request: request, taken: taken(for: request)) { name in
                     await commit(request, name)
                 }
             }
@@ -347,18 +371,14 @@ private struct FolderPromptsPresenter: ViewModifier {
             } message: { _ in
                 Text("This cannot be undone.")
             }
-            .alert(
-                Text(model.problem?.title ?? "That did not work"),
-                isPresented: Binding(get: { model.problem != nil }, set: { if !$0 { model.problem = nil } }),
-                presenting: model.problem
-            ) { _ in
-                Button("OK", role: .cancel) {}
-            } message: { problem in
-                Text(
-                    verbatim:
-                        "\(String(localized: problem.error.headline)) \(String(localized: problem.error.advice))\n\(problem.error.code)"
-                )
-            }
+            .problemAlert(
+                Binding(
+                    get: {
+                        model.problem.map {
+                            Problem($0.error, title: $0.title, in: $0.locationId ?? model.ref.locationId)
+                        }
+                    },
+                    set: { if $0 == nil { model.problem = nil } }))
     }
 
     private var deleteTitle: Text {
@@ -369,6 +389,14 @@ private struct FolderPromptsPresenter: ViewModifier {
 
     private func deleteButton(_ request: DeleteRequest) -> LocalizedStringResource {
         request.items.count == 1 ? "Delete" : "Delete \(request.items.count) Items"
+    }
+
+    /// The names the sheet refuses at once. For a file that is not in this
+    /// folder (a search result) none are known here: the core refuses a
+    /// taken name, and nothing is replaced.
+    private func taken(for request: NameRequest) -> Set<String> {
+        if case .rename(let item) = request.purpose { return model.names(besides: item) ?? [] }
+        return model.names
     }
 
     private func commit(_ request: NameRequest, _ name: String) async -> Bool {
@@ -397,8 +425,10 @@ private struct FolderPromptsPresenter: ViewModifier {
 private struct FolderMenu: View {
     @Environment(BrowseServices.self) private var services
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(BrowsePane.self) private var pane
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
+    @State private var removesLocation = false
 
     var body: some View {
         Menu {
@@ -504,12 +534,24 @@ private struct FolderMenu: View {
                     Task { await model.toggleFavourite() }
                 } label: {
                     Label(
-                        model.isFavourite ? "Remove from Favourites" : "Add to Favourites",
+                        model.isFavourite ? "Remove from Favorites" : "Add to Favorites",
                         systemImage: model.isFavourite ? "star.slash" : "star")
                 }
                 .accessibilityIdentifier("folder.menu.favourite")
                 // The folder on screen, as a sync (SPEC §17.1).
                 SyncEntryMenuItems(locationId: model.ref.locationId, path: model.ref.path, isFolder: true)
+                // Where the Files app shows this folder, when it does.
+                ShowInFilesButton(location: services.location(model.ref.locationId), inside: model.ref.path)
+                // At a location's top, the location's own actions: where
+                // the person already is.
+                if model.ref.path.isEmpty, services.location(model.ref.locationId) != nil {
+                    Button(role: .destructive) {
+                        removesLocation = true
+                    } label: {
+                        Label("Remove Location…", systemImage: "minus.circle")
+                    }
+                    .accessibilityIdentifier("folder.menu.remove-location")
+                }
                 if sizeClass == .regular {
                     Button {
                         if services.secondPane == nil {
@@ -530,6 +572,17 @@ private struct FolderMenu: View {
             Label("Folder Actions", systemImage: "ellipsis.circle")
         }
         .accessibilityIdentifier("folder.menu")
+        .background {
+            if let location = services.location(model.ref.locationId) {
+                RemoveFromFerryButton(
+                    subject: location.vaultId.map { .vault($0) } ?? .location(location.id), trigger: $removesLocation
+                ) { pane.path.removeAll() }
+                .frame(width: 1, height: 1)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
     }
 
     private var viewBinding: Binding<ViewKind> {
@@ -789,6 +842,35 @@ struct PaneChrome {
 
 extension EnvironmentValues {
     @Entry var paneChrome = PaneChrome()
+    /// How everything beside the iPad's sidebar brings it back (SPEC §16.1).
+    @Entry var sidebarOpener = SidebarOpener()
+}
+
+/// Brings the iPad's sidebar back. `show` is set for everything beside the
+/// sidebar while it is closed, and `nil` otherwise. `shared` says that
+/// the content is the iPad's, one place of several, whichever way the
+/// sidebar is.
+struct SidebarOpener {
+    var shared = false
+    var show: (@MainActor () -> Void)?
+}
+
+/// "Show Sidebar" at the leading end of a navigation bar, while the
+/// sidebar is closed: what Syncs, Recents and every screen pushed from
+/// them carry, so that the sidebar is one tap away wherever the user is.
+struct SidebarToolbarItem: ToolbarContent {
+    @Environment(\.sidebarOpener) private var opener
+
+    var body: some ToolbarContent {
+        if let show = opener.show {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: show) {
+                    Label("Show Sidebar", systemImage: "sidebar.left")
+                }
+                .accessibilityIdentifier("browse.sidebar.show")
+            }
+        }
+    }
 }
 
 /// "Show Sidebar", in a pane's own bar, while the sidebar is closed

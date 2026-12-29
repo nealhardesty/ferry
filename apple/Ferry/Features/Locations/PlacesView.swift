@@ -37,7 +37,7 @@ struct PlacesView: View {
                 }
             }
             if !remote.isEmpty {
-                Section("Servers and cloud storage") {
+                Section("Servers and Accounts") {
                     ForEach(remote, id: \.id) { location in row(location) }
                 }
             }
@@ -66,12 +66,13 @@ struct PlacesView: View {
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
-                                    ConnectionStateLabel(state: connection.state)
+                                    ConnectionStateLabel(state: connection.state, connection: connection)
                                 }
                             }
                             .accessibilityElement(children: .combine)
                         }
                         .accessibilityIdentifier("places.connection.\(connection.name)")
+                        .connectionActions(connection)
                     }
                 } header: {
                     Text("Connections")
@@ -81,6 +82,11 @@ struct PlacesView: View {
             }
         }
         .navigationTitle("Locations")
+        // The time a connection last answered changes without an event.
+        .task {
+            await setup.refresh()
+            await setup.checkUnknownConnections()
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -132,12 +138,12 @@ struct PlacesView: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             if connection.state != .ok {
-                                ConnectionStateLabel(state: connection.state)
+                                ConnectionStateLabel(state: connection.state, connection: connection)
                             }
                         }
                         .lineLimit(1)
                     } else if setup.vault(storedIn: location.id) != nil {
-                        Text("Holds a vault")
+                        Text("A vault's encrypted files")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
@@ -146,6 +152,7 @@ struct PlacesView: View {
             .accessibilityElement(children: .combine)
         }
         .accessibilityIdentifier("places.location.\(location.name)")
+        .locationActions(location, vaultId: location.vaultId)
     }
 
     private var vaultSummary: LocalizedStringResource {

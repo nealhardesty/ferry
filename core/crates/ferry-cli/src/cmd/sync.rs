@@ -31,12 +31,12 @@ use crate::{Command, action, out};
 const MODE: Flag = Flag::value(
     "mode",
     "MODE",
-    "two-way (the default), mirror (targets become the hub) or add-only (never deletes)",
+    "two-way (the default), mirror (the other folders become the same as the first) or add-only (never deletes)",
 );
 const CONFLICTS: Flag = Flag::value(
     "conflicts",
     "RULE",
-    "keep-both (the default), newest, hub or target",
+    "keep-both (the default), newest, hub (keep the first folder's version) or target (keep the other folder's)",
 );
 const ON: Flag = Flag::value(
     "on",
@@ -46,27 +46,34 @@ const ON: Flag = Flag::value(
 const GUARD: Flag = Flag::value(
     "guard",
     "PERCENT",
-    "stop and ask before a run removes more than this share of the files",
+    "the safety check: stop for approval before a run removes more than this share of the files",
 );
 const TRASH_DAYS: Flag = Flag::value("trash-days", "DAYS", "how long trash is kept");
-const NO_TRASH: Flag = Flag::switch("no-trash", "delete for good what a run removes or replaces");
+const NO_TRASH: Flag = Flag::switch(
+    "no-trash",
+    "delete permanently what a run removes or replaces",
+);
 const FILTER_FILE: Flag = Flag::value(
     "filter-file",
     "FILE",
-    "patterns to leave out, in .gitignore syntax",
+    "patterns of names to skip, in .gitignore syntax",
 );
 const NAME: Flag = Flag::value("name", "NAME", "a new name");
+const REVIEW_FIRST_RUN: Flag = Flag::switch(
+    "review-first-run",
+    "show the changes of every first run and wait for approval, even one that only copies",
+);
 
 const ADD: &[Flag] = &[
     Flag::value(
         "hub",
         "LOCATION[:FOLDER]",
-        "the hub: the source, or the centre",
+        "the first folder: in mirror and add-only, files go from it to the others",
     ),
     Flag::value(
         "to",
         "LOCATIONS",
-        "the targets, comma-separated, each LOCATION or LOCATION:FOLDER",
+        "the other folders, comma-separated, each LOCATION or LOCATION:FOLDER",
     ),
     MODE,
     CONFLICTS,
@@ -75,6 +82,7 @@ const ADD: &[Flag] = &[
     TRASH_DAYS,
     NO_TRASH,
     FILTER_FILE,
+    REVIEW_FIRST_RUN,
     Flag::switch("include-git", "sync .git folders too"),
 ];
 const SET: &[Flag] = &[
@@ -86,17 +94,22 @@ const SET: &[Flag] = &[
     TRASH_DAYS,
     NO_TRASH,
     FILTER_FILE,
-    Flag::switch("enable", "let it run"),
-    Flag::switch("disable", "never run it"),
+    REVIEW_FIRST_RUN,
+    Flag::switch(
+        "no-review-first-run",
+        "let a first run go ahead when it only copies and matches",
+    ),
+    Flag::switch("enable", "turn it on"),
+    Flag::switch("disable", "turn it off: it never runs"),
     Flag::value(
         "add-target",
         "LOCATION[:FOLDER]",
-        "add a target: a location, or a folder inside one",
+        "add another folder: a location, or a folder inside one",
     ),
     Flag::value(
         "remove-target",
         "LOCATION",
-        "take a target out; its files stay",
+        "take one of the other folders out of the sync; its files stay",
     ),
 ];
 const PLAN: &[Flag] = &[
@@ -104,33 +117,44 @@ const PLAN: &[Flag] = &[
     Flag::value(
         "limit",
         "N",
-        "show at most this many items for each target (200)",
+        "show at most this many items for each of the other folders (200)",
     ),
 ];
 const RUN: &[Flag] = &[Flag::switch(
     "yes",
-    "stop at no guard: approve whatever the plan is, unseen",
+    "stop at no safety check: approve the changes, whatever they are, unseen",
 )];
 const HISTORY: &[Flag] = &[
     Flag::value("limit", "N", "at most this many runs (20)"),
     Flag::value("run", "ID", "show one run's items instead"),
     Flag::switch(
         "targets",
-        "with --run: how the run ended for each target, instead of its items",
+        "with --run: how the run ended for each of the other folders, instead of its items",
     ),
 ];
-const LIST_CONFLICTS: &[Flag] = &[Flag::switch("all", "the settled ones too")];
-const RESOLVE: &[Flag] = &[Flag::value("keep", "WHICH", "hub, target or both")];
+const LIST_CONFLICTS: &[Flag] = &[Flag::switch("all", "the resolved ones too")];
+const RESOLVE: &[Flag] = &[Flag::value(
+    "keep",
+    "WHICH",
+    "hub (the version in the first folder), target (the one in the other folder) or both",
+)];
 const TRASH: &[Flag] = &[
-    Flag::value("restore", "ID", "put one entry back where it was"),
-    Flag::switch("empty", "delete everything in the sync's trash, for good"),
+    Flag::value("restore", "ID", "put one file back where it was"),
+    Flag::switch(
+        "empty",
+        "delete everything in the sync's trash, permanently",
+    ),
 ];
 const EXCLUDE: &[Flag] = &[
     Flag::switch("folder", "the path is a folder"),
-    Flag::value("target", "LOCATION", "for this target only"),
+    Flag::value(
+        "target",
+        "LOCATION",
+        "for this one of the other folders only",
+    ),
     Flag::switch(
         "remove-copies",
-        "delete the targets' copies, without trash; the hub keeps its own",
+        "delete the copies in the other folders, without trash; the first folder keeps its own",
     ),
 ];
 const REMOVE: &[Flag] = &[Flag::switch(
@@ -144,20 +168,26 @@ const DUE: &[Flag] = &[
 
 pub(crate) const COMMAND: Command = Command {
     name: "sync",
-    summary: "make, plan, run, approve and inspect syncs",
-    about: "A sync keeps a hub and its targets the same, by the mode it was made with:\n  \
+    summary: "create, preview, run, approve and inspect syncs",
+    about: "A sync keeps two or more folders the same, by the mode it was made with. It has\n\
+            a first folder (--hub) and one or more other folders (--to); the order matters\n\
+            only in mirror and add-only, where files go from the first folder to the others:\n  \
             ferry sync add Photos --hub Phone --to NAS,Papers --mode mirror\n  \
-            ferry sync plan Photos        what a run would do, and why; changes nothing\n  \
+            ferry sync plan Photos        the changes a run would make, and why; changes nothing\n  \
             ferry sync run Photos         run it\n  \
-            ferry sync approve Photos     go ahead with a run that stopped to ask\n\n\
-            A first run deletes nothing, and stops to show its plan. So does a run that\n\
-            would remove more files than the sync's guard allows, or that finds a side\n\
-            empty or swapped for another folder. Nothing has changed when it stops.\n\n\
-            A target can be a vault: name the vault. It is unlocked for the run with its\n\
-            kept password, or by asking.\n\n\
-            'ferry sync run' exits 0 when done, 20 when done with issues (a conflict, a\n\
-            skipped or failed file), 21 when a guard stopped it, 22 when it is waiting (a\n\
-            store out of reach, a condition unmet, a vault that is locked) and 23 when it\n\
+            ferry sync approve Photos     go ahead with a run that needs approval\n\n\
+            A first run deletes nothing. It goes ahead when all it does is copy what a\n\
+            folder lacks and note what is already the same. It needs approval when it finds\n\
+            files that are different in the two folders, or two folders with no file in\n\
+            common that it would merge, or when the sync was made with --review-first-run.\n\
+            Any run needs approval when a safety check stops it: it would remove more files\n\
+            than the sync allows (--guard), or a folder is empty or was swapped for another,\n\
+            or the files would not fit. Nothing has changed when a run stops for approval.\n\n\
+            Any of the folders can be a vault: name the vault. It is unlocked for the run\n\
+            with its kept password, or by asking.\n\n\
+            'ferry sync run' exits 0 when done, 20 when done with problems (a conflict, a\n\
+            skipped or failed file), 21 when it needs approval, 22 when it is waiting (a\n\
+            server out of reach, a condition unmet, a vault that is locked) and 23 when it\n\
             failed. A run that waits says what for.",
     actions: &[
         action!(
@@ -172,14 +202,14 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "set",
             "<sync>",
-            "change a sync, its targets, or switch it off",
+            "change a sync or its folders, or turn it off",
             SET,
             set
         ),
         action!(
             "plan",
             "<sync>",
-            "show what a run would do, and do nothing",
+            "show the changes a run would make, and do nothing",
             PLAN,
             plan
         ),
@@ -187,7 +217,7 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "approve",
             "<sync>",
-            "go ahead with the run a guard stopped",
+            "go ahead with a run that needs approval",
             &[],
             approve
         ),
@@ -208,49 +238,49 @@ pub(crate) const COMMAND: Command = Command {
         action!(
             "conflicts",
             "[<sync>]",
-            "list conflicts waiting for an answer",
+            "list the conflicts that are not resolved",
             LIST_CONFLICTS,
             conflicts
         ),
         action!(
             "resolve",
             "<conflict> --keep hub|target|both",
-            "settle a conflict",
+            "resolve a conflict: hub keeps the first folder's version, target the other folder's",
             RESOLVE,
             resolve
         ),
         action!(
             "trash",
             "<sync>",
-            "list what a sync's runs moved to trash; restore or empty it",
+            "list what a sync's runs moved to trash; put files back or empty it",
             TRASH,
             trash
         ),
         action!(
             "exclude",
             "<sync> <path>",
-            "leave a file or folder out of a sync",
+            "tell a sync to skip a file or folder",
             EXCLUDE,
             exclude
         ),
         action!(
             "include",
             "<sync> <path>",
-            "take back what was left out",
+            "sync again a file or folder that 'exclude' skipped",
             &[],
             include
         ),
         action!(
             "reset",
             "<sync>",
-            "forget what a sync knows: its next run is a first run",
+            "clear what a sync remembers of earlier runs: its next run is a first run",
             &[],
             reset
         ),
         action!(
             "remove",
             "<sync>",
-            "delete a sync; no file is touched",
+            "remove a sync from ferry; no file is touched",
             REMOVE,
             remove
         ),
@@ -304,9 +334,9 @@ fn rule_of(text: &str) -> Result<ConflictRule, Failure> {
 const fn rule_word(rule: ConflictRule) -> &'static str {
     match rule {
         ConflictRule::KeepBoth => "keep both",
-        ConflictRule::NewestWins => "newest wins",
-        ConflictRule::HubWins => "hub wins",
-        ConflictRule::TargetWins => "target wins",
+        ConflictRule::NewestWins => "keep the newer version",
+        ConflictRule::HubWins => "keep the first folder's version",
+        ConflictRule::TargetWins => "keep the other folder's version",
     }
 }
 
@@ -362,9 +392,9 @@ const fn result_word(result: Option<RunResult>) -> &'static str {
     match result {
         None => "running",
         Some(RunResult::Done) => "done",
-        Some(RunResult::DoneWithIssues) => "done with issues",
+        Some(RunResult::DoneWithIssues) => "done with problems",
         Some(RunResult::Waiting) => "waiting",
-        Some(RunResult::StoppedByGuard) => "stopped by a guard",
+        Some(RunResult::StoppedByGuard) => "needs approval",
         Some(RunResult::Failed) => "failed",
     }
 }
@@ -398,8 +428,8 @@ fn words(name: &str) -> String {
 
 const fn side_word(side: Option<SyncSide>) -> &'static str {
     match side {
-        Some(SyncSide::Hub) => "→ hub",
-        Some(SyncSide::Target) => "→ target",
+        Some(SyncSide::Hub) => "→ first folder",
+        Some(SyncSide::Target) => "→ other folder",
         None => "",
     }
 }
@@ -423,6 +453,9 @@ fn apply(draft: &mut SyncDraft, args: &Args) -> Result<(), Failure> {
     }
     if args.has("no-trash") {
         draft.use_trash = false;
+    }
+    if args.has("review-first-run") {
+        draft.review_first_run = true;
     }
     if let Some(file) = args.value("filter-file") {
         let path = std::path::Path::new(file);
@@ -480,7 +513,7 @@ async fn existing_side(app: &App, text: &str) -> Result<LocationRecord, Failure>
             Failure::new(
                 ErrorKind::NotFound,
                 "cli.sync.no-such-side",
-                format!("no sync has {text} as a side"),
+                format!("no sync has {text} as one of its folders"),
             )
         })
 }
@@ -528,9 +561,9 @@ async fn shown(core: &Core, overview: SyncOverview) -> Result<Shown, Failure> {
 fn describe(shown: &Shown) -> String {
     let sync = &shown.overview.sync;
     let settings = &sync.settings;
-    let mut text = format!("sync      {} (#{})\n", settings.name, sync.id);
-    text.push_str(&format!("mode      {}\n", mode_word(settings.mode)));
-    text.push_str(&format!("hub       {}\n", shown.hub));
+    let mut text = format!("sync          {} (#{})\n", settings.name, sync.id);
+    text.push_str(&format!("mode          {}\n", mode_word(settings.mode)));
+    text.push_str(&format!("first folder  {}\n", shown.hub));
     for (target, name) in shown.overview.targets.iter().zip(&shown.targets_named) {
         let state = match (target.enabled, target.first_run, target.last_result) {
             (false, _, _) => "off".to_owned(),
@@ -543,14 +576,36 @@ fn describe(shown: &Shown) -> String {
                     .map_or_else(String::new, |at| format!(", {}", out::time(at)))
             ),
         };
-        text.push_str(&format!("target    {name}  ({state})\n"));
+        text.push_str(&format!("other folder  {name}  ({state})\n"));
+    }
+    // SPEC §6.19: what each folder is recognised by, once a run has seen it.
+    let known = |by_id: bool| {
+        if by_id {
+            "its ID"
+        } else {
+            "nothing (the store keeps no IDs)"
+        }
+    };
+    if let Some(first) = shown.overview.targets.iter().find(|t| !t.first_run) {
+        text.push_str(&format!(
+            "known by      first folder: {}\n",
+            known(first.hub_known_by_id)
+        ));
+    }
+    for (target, name) in shown.overview.targets.iter().zip(&shown.targets_named) {
+        if !target.first_run {
+            text.push_str(&format!(
+                "known by      {name}: {}\n",
+                known(target.known_by_id)
+            ));
+        }
     }
     text.push_str(&format!(
-        "conflicts {}\n",
+        "conflicts     {}\n",
         rule_word(settings.conflict_rule)
     ));
     text.push_str(&format!(
-        "starts    {}\n",
+        "starts        {}\n",
         settings
             .triggers
             .iter()
@@ -559,43 +614,53 @@ fn describe(shown: &Shown) -> String {
             .join(", ")
     ));
     text.push_str(&format!(
-        "guard     asks before removing more than {}% of the files\n",
+        "safety check  needs approval before removing more than {}% of the files\n",
         settings.guard_percent
     ));
+    if settings.review_first_run {
+        text.push_str(
+            "first run     shows its changes and waits for approval (--review-first-run)\n",
+        );
+    } else if shown.overview.targets.iter().any(|t| t.first_run) {
+        text.push_str(
+            "first run     goes ahead unless a file is different in the two folders, or they \
+             share none\n",
+        );
+    }
     text.push_str(&if settings.use_trash {
-        format!("trash     kept {} days\n", settings.trash_days)
+        format!("trash         kept {} days\n", settings.trash_days)
     } else {
-        "trash     off: what a run removes is gone\n".to_owned()
+        "trash         off: what a run removes is deleted permanently\n".to_owned()
     });
     if !settings.enabled {
-        text.push_str("state     switched off\n");
+        text.push_str("state         off\n");
     }
     if shown.overview.open_conflicts > 0 {
         text.push_str(&format!(
-            "inbox     {} conflict(s): ferry sync conflicts {}\n",
+            "to resolve    {} conflict(s): ferry sync conflicts {}\n",
             shown.overview.open_conflicts, settings.name
         ));
     }
     if shown.overview.issues > 0 {
         text.push_str(&format!(
-            "issues    {} file(s) it cannot handle\n",
+            "problems      {} file(s) it could not copy\n",
             shown.overview.issues
         ));
     }
     if let Some(run) = &shown.waiting_for_approval {
         text.push_str(&format!(
-            "waiting   run #{} stopped to ask: ferry sync approve {}\n",
+            "approval      run #{} needs approval: ferry sync approve {}\n",
             run.id, settings.name
         ));
         for stopped in &shown.stopped_by {
-            text.push_str(&format!("          ! {}\n", stopped.guard.message));
+            text.push_str(&format!("              ! {}\n", stopped.guard.message));
         }
     }
     if let Some(next) = shown.overview.next_run_ms {
-        text.push_str(&format!("next run  {} UTC\n", out::time(next)));
+        text.push_str(&format!("next run      {} UTC\n", out::time(next)));
     }
     for warning in &shown.warnings {
-        text.push_str(&format!("note      {warning}\n"));
+        text.push_str(&format!("note          {warning}\n"));
     }
     text
 }
@@ -628,7 +693,7 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     }
     app.out.result(&shown, |shown| {
         format!(
-            "{}\nIts first run deletes nothing and shows its plan: ferry sync run {}\n",
+            "{}\nIts first run deletes nothing: ferry sync run {}\n",
             describe(shown),
             shown.overview.sync.settings.name
         )
@@ -667,10 +732,10 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
 
 fn last_word(shown: &Shown) -> String {
     if !shown.overview.sync.settings.enabled {
-        return "switched off".to_owned();
+        return "off".to_owned();
     }
     if shown.waiting_for_approval.is_some() {
-        return "stopped by a guard: waiting for approval".to_owned();
+        return "needs approval".to_owned();
     }
     shown.overview.last_run.as_ref().map_or_else(
         || "never run".to_owned(),
@@ -697,6 +762,18 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         name.clone_into(&mut draft.name);
     }
     apply(&mut draft, &args)?;
+    match (
+        args.has("review-first-run"),
+        args.has("no-review-first-run"),
+    ) {
+        (true, true) => {
+            return Err(Failure::usage(
+                "--review-first-run and --no-review-first-run: choose one",
+            ));
+        }
+        (false, true) => draft.review_first_run = false,
+        _ => {}
+    }
     match (args.has("enable"), args.has("disable")) {
         (true, true) => return Err(Failure::usage("--enable and --disable: choose one")),
         (true, false) => draft.enabled = true,
@@ -720,7 +797,10 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 Failure::new(
                     ErrorKind::NotFound,
                     "cli.sync.no-such-target",
-                    format!("\"{}\" is not a target of this sync", location.name),
+                    format!(
+                        "\"{}\" is not one of this sync's other folders",
+                        location.name
+                    ),
                 )
             })?;
         core.remove_sync_target(pair.pair_id).await?;
@@ -738,8 +818,8 @@ async fn reset(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let shown = shown(&core, core.sync(sync.sync.id).await?).await?;
     app.out.result(&shown, |shown| {
         format!(
-            "\"{}\" has forgotten what it knew. No file was touched; its next run is a first \
-             run, which deletes nothing.",
+            "\"{}\" no longer remembers its earlier runs. No file was touched; its next run is \
+             a first run, which deletes nothing.",
             shown.overview.sync.settings.name
         )
     });
@@ -757,7 +837,7 @@ async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     core.remove_sync(sync.sync.id, empty).await?;
     app.out.result(&sync, |sync| {
         format!(
-            "Removed the sync \"{}\". Its files are where they were, on every side.",
+            "Removed the sync \"{}\". Its files are where they were, in every folder.",
             sync.sync.settings.name
         )
     });
@@ -829,9 +909,9 @@ fn waiting_lines(what: &str, detail: &str) -> String {
 fn describe_plan(shown: &PlanShown) -> String {
     let mut text = String::new();
     for target in &shown.targets {
-        text.push_str(&format!("target {}\n", target.target));
+        text.push_str(&format!("folder {}\n", target.target));
         if let Some(waiting) = &target.plan.waiting {
-            text.push_str(&waiting_lines("cannot be planned now", waiting));
+            text.push_str(&waiting_lines("cannot be previewed now", waiting));
             continue;
         }
         let summary = &target.plan.summary;
@@ -839,8 +919,8 @@ fn describe_plan(shown: &PlanShown) -> String {
             text.push_str("  nothing to do\n");
         } else {
             text.push_str(&format!(
-                "  {} to the target ({}), {} to the hub ({}), {} removed on the target, {} on \
-                 the hub, {} renamed, {} conflict(s)\n",
+                "  {} to this folder ({}), {} to the first folder ({}), {} removed in this \
+                 folder, {} in the first folder, {} renamed, {} conflict(s)\n",
                 summary.copy_to_target,
                 out::size(summary.bytes_to_target),
                 summary.copy_to_hub,
@@ -948,12 +1028,12 @@ fn describe_run(shown: &RunShown) -> String {
             && run.result != Some(RunResult::Waiting)
             && let Some(detail) = &pair.detail
         {
-            text.push_str(&waiting_lines("one target is waiting for", detail));
+            text.push_str(&waiting_lines("one folder is waiting for", detail));
         }
     }
     if counts.files_to_target + counts.files_to_hub + counts.trashed + counts.renamed > 0 {
         text.push_str(&format!(
-            "  {} to targets ({}), {} to the hub ({}), {} to trash, {} renamed\n",
+            "  {} to the other folders ({}), {} to the first folder ({}), {} to trash, {} renamed\n",
             counts.files_to_target,
             out::size(counts.bytes_to_target),
             counts.files_to_hub,
@@ -973,7 +1053,7 @@ fn describe_run(shown: &RunShown) -> String {
     }
     if shown.outcome.needs_approval {
         text.push_str(&format!(
-            "Nothing was changed. See the plan with 'ferry sync plan {0}', then 'ferry sync \
+            "Nothing was changed. See the changes with 'ferry sync plan {0}', then 'ferry sync \
              approve {0}'.\n",
             shown.sync
         ));
@@ -989,7 +1069,7 @@ struct Following {
 impl EventListener for Following {
     fn on_event(&self, event: Event) {
         match event {
-            Event::SyncPairScanning { .. } => self.out.progress("looking at both sides"),
+            Event::SyncPairScanning { .. } => self.out.progress("comparing the folders"),
             Event::SyncItemStarted { action, path, .. } => {
                 self.out
                     .progress(&format!("{} {path}", action_word(action)));
@@ -1043,7 +1123,7 @@ async fn approve(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         return Err(Failure::new(
             ErrorKind::Conflict,
             "sync.not_stopped",
-            format!("\"{name}\" has no run waiting for approval; 'ferry sync run {name}' runs it"),
+            format!("\"{name}\" has no run that needs approval; 'ferry sync run {name}' runs it"),
         ));
     };
     unlock_for(&app, &sync).await?;
@@ -1078,7 +1158,7 @@ async fn status(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 ]
             })
             .collect();
-        out::table(&["NAME", "LAST RUN", "CONFLICTS", "ISSUES"], &rows)
+        out::table(&["NAME", "LAST RUN", "CONFLICTS", "PROBLEMS"], &rows)
     });
     Ok(())
 }
@@ -1102,12 +1182,12 @@ async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 .map(|target| target.location_id);
             names.push(match location {
                 Some(location) => name_of(&core, location).await,
-                None => format!("pair #{}", pair.pair_id),
+                None => format!("a folder no longer in the sync (#{})", pair.pair_id),
             });
         }
         app.out.result(&pairs, |pairs: &Vec<PairOutcome>| {
             if pairs.is_empty() {
-                return "Nothing was kept for that run's targets.".to_owned();
+                return "Nothing was kept for that run's folders.".to_owned();
             }
             let rows: Vec<Vec<String>> = pairs
                 .iter()
@@ -1129,7 +1209,7 @@ async fn history(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 })
                 .collect();
             out::table(
-                &["TARGET", "RESULT", "DONE>", "FAILED>", "CONFLICTS>", "WHY"],
+                &["FOLDER", "RESULT", "DONE>", "FAILED>", "CONFLICTS>", "WHY"],
                 &rows,
             )
         });
@@ -1214,7 +1294,7 @@ async fn conflicts(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     }
     app.out.result(&all, |all| {
         if all.is_empty() {
-            return "No conflicts are waiting.".to_owned();
+            return "No conflicts to resolve.".to_owned();
         }
         let rows: Vec<Vec<String>> = all
             .iter()
@@ -1228,14 +1308,15 @@ async fn conflicts(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                     } else {
                         conflict
                             .resolution
-                            .map_or_else(|| "settled".to_owned(), |how| words(&format!("{how:?}")))
+                            .map_or_else(|| "resolved".to_owned(), |how| words(&format!("{how:?}")))
                     },
                     conflict.kept_copy.clone().unwrap_or_default(),
                 ]
             })
             .collect();
         format!(
-            "{}Settle one with: ferry sync resolve <number> --keep hub|target|both\n",
+            "{}Resolve one with: ferry sync resolve <number> --keep hub|target|both\n\
+             (hub keeps the version in the first folder, target the one in the other folder)\n",
             out::table(&["", "PATH", "KIND", "STATE", "COPY KEPT AS"], &rows)
         )
     });
@@ -1267,7 +1348,7 @@ async fn resolve(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let after = core.conflict(id).await?;
     app.out.result(&after, |after| {
         if settled {
-            format!("Settled: {}", after.path)
+            format!("Resolved: {}", after.path)
         } else {
             format!(
                 "{} changed while it waited, so it is still open. Run the sync and look again.",
@@ -1291,7 +1372,7 @@ async fn trash(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         let removed = core.empty_sync_trash(sync.sync.id).await?;
         app.out
             .result(&serde_json::json!({ "removed": removed }), |_| {
-                format!("Deleted {removed} entries from trash, for good.")
+                format!("Deleted {removed} files from trash, permanently.")
             });
         return Ok(());
     }
@@ -1331,8 +1412,8 @@ async fn trash(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 vec![
                     format!("#{}", entry.id),
                     match entry.side {
-                        SyncSide::Hub => "hub".to_owned(),
-                        SyncSide::Target => "target".to_owned(),
+                        SyncSide::Hub => "first".to_owned(),
+                        SyncSide::Target => "other".to_owned(),
                     },
                     entry.original_path.clone(),
                     entry.size.map(out::size).unwrap_or_default(),
@@ -1340,7 +1421,7 @@ async fn trash(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 ]
             })
             .collect();
-        out::table(&["", "SIDE", "WAS AT", "SIZE", "TRASHED"], &rows)
+        out::table(&["", "FOLDER", "WAS AT", "SIZE", "TRASHED"], &rows)
     });
     Ok(())
 }
@@ -1363,7 +1444,10 @@ async fn exclude(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                         Failure::new(
                             ErrorKind::NotFound,
                             "cli.sync.no-such-target",
-                            format!("\"{}\" is not a target of this sync", location.name),
+                            format!(
+                                "\"{}\" is not one of this sync's other folders",
+                                location.name
+                            ),
                         )
                     })?,
             )
@@ -1380,10 +1464,10 @@ async fn exclude(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         )
         .await?;
     app.out.result(&outcome, |outcome| {
-        let mut text = format!("Left out of the sync: {}\n", path.trim_matches('/'));
+        let mut text = format!("Not synced from now on: {}\n", path.trim_matches('/'));
         if outcome.removed > 0 {
             text.push_str(&format!(
-                "Removed {} copies from the targets, freeing {}.\n",
+                "Removed {} copies from the other folders, freeing {}.\n",
                 outcome.removed,
                 out::size(outcome.freed)
             ));
@@ -1414,14 +1498,14 @@ async fn include(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         return Err(Failure::new(
             ErrorKind::NotFound,
             "cli.sync.not-excluded",
-            format!("\"{wanted}\" is not left out of this sync"),
+            format!("\"{wanted}\" is not something this sync skips"),
         ));
     }
     for exclusion in &found {
         core.include(exclusion.id).await?;
     }
     app.out.result(&found, |_| {
-        format!("Back in the sync: {wanted}. The next run brings it.")
+        format!("Synced again: {wanted}. The next run copies it.")
     });
     Ok(())
 }
@@ -1478,7 +1562,7 @@ mod tests {
         );
         let words = lines.next().expect("words under the code");
         assert!(
-            words.contains("skip") && words.contains("Unlock"),
+            words.contains("skipping damaged files") && words.contains("unlock it without"),
             "{words}"
         );
         assert_eq!(exit_of(Some(RunResult::Waiting)), EXIT_SYNC_WAITING);
@@ -1489,8 +1573,8 @@ mod tests {
             "  waiting for: locked:hub\n    It is locked.\n"
         );
         assert_eq!(
-            waiting_lines("cannot be planned now", "not_on_wifi"),
-            "  cannot be planned now: not_on_wifi\n    Waiting for Wi-Fi.\n"
+            waiting_lines("cannot be previewed now", "not_on_wifi"),
+            "  cannot be previewed now: not_on_wifi\n    Waiting for Wi-Fi.\n"
         );
     }
 }

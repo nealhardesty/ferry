@@ -84,7 +84,7 @@ fn trash(store: &SimStore) -> Vec<Bytes> {
     let mut out: Vec<Bytes> = store
         .files()
         .into_iter()
-        .filter(|(path, _)| path.starts_with(".ferry-trash/"))
+        .filter(|(path, _)| path.starts_with(".sync-trash/"))
         .map(|(_, content)| content)
         .collect();
     out.sort();

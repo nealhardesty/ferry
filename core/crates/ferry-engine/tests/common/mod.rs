@@ -99,6 +99,10 @@ impl Gate {
 pub struct GatedStore {
     pub inner: SimStore,
     pub gate: Arc<Gate>,
+    /// While set, the store lists as empty though its files are there:
+    /// what the first listing of a newly picked folder can do on iOS
+    /// (SPEC §6.9). Everything else answers truthfully.
+    pub blind: Arc<AtomicBool>,
 }
 
 macro_rules! gated {
@@ -116,9 +120,15 @@ impl Store for GatedStore {
         self.inner.abilities()
     }
     async fn list(&self, dir: &RelPath) -> ferry_store::Result<EntryStream> {
+        if self.blind.load(Ordering::SeqCst) {
+            return Ok(ferry_store::entries_stream(Vec::new()));
+        }
         gated!(self, self.inner.list(dir))
     }
     async fn walk(&self, dir: &RelPath) -> ferry_store::Result<EntryStream> {
+        if self.blind.load(Ordering::SeqCst) {
+            return Ok(ferry_store::entries_stream(Vec::new()));
+        }
         gated!(self, self.inner.walk(dir))
     }
     async fn stat(&self, path: &RelPath) -> ferry_store::Result<Entry> {
@@ -232,6 +242,8 @@ pub struct Setup {
     /// Every location is a folder on a connection, not on this device:
     /// the kind whose change feed the engine uses (SPEC §6.23).
     pub remote: bool,
+    /// The sync asks before every first run (SPEC §6.10).
+    pub review_first_run: bool,
 }
 
 fn engine_config(clock: &Arc<TestClock>) -> EngineConfig {
@@ -253,7 +265,13 @@ impl Setup {
             guard_percent: 25,
             filter: String::new(),
             remote: false,
+            review_first_run: false,
         }
+    }
+
+    pub fn review_first_run(mut self) -> Self {
+        self.review_first_run = true;
+        self
     }
 
     pub fn remote(mut self) -> Self {
@@ -309,6 +327,8 @@ pub struct World {
     pub sync: SyncId,
     pub pairs: Vec<PairId>,
     pub gate: Arc<Gate>,
+    /// Set to make the hub list as empty (see [`GatedStore::blind`]).
+    pub hub_blind: Arc<AtomicBool>,
 }
 
 pub fn p(path: &str) -> RelPath {
@@ -351,13 +371,22 @@ impl World {
             .create_location(&spec_of("Hub".to_owned(), "/hub".to_owned()), 1)
             .unwrap();
         let gate = Arc::new(Gate::default());
+        let hub_blind = Arc::new(AtomicBool::new(false));
         let gated = |inner: &SimStore| -> Arc<dyn Store> {
             Arc::new(GatedStore {
                 inner: inner.clone(),
                 gate: gate.clone(),
+                blind: Arc::new(AtomicBool::new(false)),
             })
         };
-        stores.add(hub_location.id, gated(&hub));
+        stores.add(
+            hub_location.id,
+            Arc::new(GatedStore {
+                inner: hub.clone(),
+                gate: gate.clone(),
+                blind: hub_blind.clone(),
+            }),
+        );
         let mut targets = Vec::new();
         let mut target_locations = Vec::new();
         for (i, abilities) in setup.targets.iter().enumerate() {
@@ -375,6 +404,7 @@ impl World {
         spec.use_trash = setup.use_trash;
         spec.guard_percent = setup.guard_percent;
         spec.filter_text = setup.filter;
+        spec.review_first_run = setup.review_first_run;
         // Tests run with no network to speak of: no conditions.
         spec.conditions = Some(serde_json::json!({ "wifi_only": false }));
         let created = engine.create_sync(&spec, &target_locations).unwrap();
@@ -390,6 +420,7 @@ impl World {
             sync: created.sync.id,
             pairs: created.pairs.iter().map(|pair| pair.id).collect(),
             gate,
+            hub_blind,
         }
     }
 
@@ -477,7 +508,7 @@ pub fn trash_files(store: &SimStore) -> BTreeMap<String, Bytes> {
     store
         .files()
         .into_iter()
-        .filter(|(path, _)| path.starts_with(".ferry-trash/"))
+        .filter(|(path, _)| path.starts_with(".sync-trash/"))
         .collect()
 }
 

@@ -87,7 +87,7 @@ struct ShareView: View {
             } footer: {
                 if model.places.isEmpty {
                     Text(
-                        "No places are listed here yet. Ferry lists them after it has been opened once, and never while its app lock is on."
+                        "No locations are listed here yet. Ferry lists them after it has been opened once, and never while App Lock is on."
                     )
                 } else {
                     Text("Nothing is uploaded from here. Ferry files what you save the next time it is open.")

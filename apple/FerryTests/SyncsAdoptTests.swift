@@ -318,17 +318,17 @@ struct SyncRunWordsTests {
         #expect(recorded.first?.done == 2)
         // A run that stopped to ask says what it planned, not what it did.
         let stopped = try #require(try await core.syncRunPairs(runId: 401).first)
-        #expect(RunPairRow.result(stopped) == "Stopped to ask")
-        #expect(RunPairRow.numbers(stopped) == "41 changes planned")
+        #expect(RunPairRow.result(stopped) == "Needs approval")
+        #expect(RunPairRow.numbers(stopped) == "41 changes")
         await #expect(throws: FerryError.self) { _ = try await core.syncRunPairs(runId: 999_999) }
     }
 
     @Test("A failure's words are the app's for a sync's own codes, and the core's for every other")
     func failureWords() throws {
-        #expect(SyncReason.failure(code: "cancelled") == "The run was cancelled before this file")
+        #expect(SyncReason.failure(code: "cancelled") == "The run was stopped before this file")
         #expect(
             SyncReason.failure(code: "name_not_allowed", message: "anything")
-                == "The other side cannot hold a file with this name")
+                == "The other folder cannot hold a file with this name")
         // The message the core recorded with the item comes first.
         #expect(SyncReason.failure(code: "store.unreachable", message: "the core's sentence") == "the core's sentence")
         // Without one, the core's table.
@@ -338,7 +338,7 @@ struct SyncRunWordsTests {
         #expect(SyncReason.failure(code: "store.tls.untrusted", message: "") == table)
         // A code nobody has words for gets a plain sentence, not a guess.
         #expect(errorWords(code: "ferry.test.no-such-code") == nil)
-        #expect(SyncReason.failure(code: "ferry.test.no-such-code") == "This file could not be handled")
+        #expect(SyncReason.failure(code: "ferry.test.no-such-code") == "This file could not be copied")
         #expect(SyncReason.failure(code: nil) == "No reason was recorded")
         #expect(SyncReason.failure(code: nil, message: "said anyway") == "said anyway")
     }

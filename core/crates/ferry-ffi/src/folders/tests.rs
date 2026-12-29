@@ -222,7 +222,7 @@ fn a_run_says_which_folders_it_wrote_into_by_every_place_each_is_known_by() {
             })
             .await;
         let after = core.browse(kept(w.inside, "Backups/Photos")).await?;
-        assert_eq!(names(&after), ["2026", ".ferry-id", "top.txt"]);
+        assert_eq!(names(&after), ["2026", "top.txt"]);
         assert!(after.items.iter().all(|item| item.source.is_none()));
         let events = w.recorder.events();
         // Said before the run is said to be over, so a screen that lists
@@ -308,32 +308,35 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
         core.new_file(
             w.phone,
             "Photos".into(),
-            ".ferryignore".into(),
+            ".syncignore".into(),
             b"*.tmp\n".to_vec(),
         )
         .await?;
         let hub_top = core.browse(kept(w.phone, "Photos")).await?;
-        assert!(names(&hub_top).contains(&".ferryignore"));
-        assert_eq!(own(&hub_top), [".ferry-id"]);
-        assert_eq!(own(&core.browse(kept(w.hub, "")).await?), [".ferry-id"]);
+        assert!(names(&hub_top).contains(&".syncignore"));
+        // The hub holds nothing of the sync's: a sync writes nothing to
+        // know its folders by (SPEC §6.19).
+        assert!(own(&hub_top).is_empty());
+        assert!(own(&core.browse(kept(w.hub, "")).await?).is_empty());
         let target_top = core.browse(kept(w.inside, "Backups/Photos")).await?;
-        assert_eq!(own(&target_top), [".ferry-id", ".ferry-trash"]);
+        assert_eq!(own(&target_top), [".sync-trash"]);
         assert_eq!(
             own(&core.browse(kept(w.target, "")).await?),
-            [".ferry-id", ".ferry-trash"]
+            [".sync-trash"]
         );
         // Everything in the trash is the sync's.
         let trash = core
-            .browse(kept(w.inside, "Backups/Photos/.ferry-trash"))
+            .browse(kept(w.inside, "Backups/Photos/.sync-trash"))
             .await?;
         assert!(!trash.items.is_empty());
         assert_eq!(own(&trash).len(), trash.items.len());
+        let trashed = trash.items[0].path.clone();
         // A folder that is not a side's top has none, whatever its files
         // are called.
         core.new_file(
             w.phone,
             "Other".into(),
-            ".ferry-id".into(),
+            ".sync-trash".into(),
             b"mine".to_vec(),
         )
         .await?;
@@ -342,22 +345,22 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
 
         // With hidden files left out, a page says how many of the rows
         // it left out are Ferry's own, so "N hidden" need not count them
-        // (phase2-gaps §5): the hub's top has `.ferry-id` and the user's
-        // `.ferryignore`; the target's has the marker and the trash.
+        // (phase2-gaps §5): the hub's top has the user's `.syncignore`;
+        // the target's has the trash.
         let unseen = |location_id: i64, path: &str| BrowseRequest {
             show_hidden: Some(false),
             ..kept(location_id, path)
         };
         let page = core.browse(unseen(w.phone, "Photos")).await?;
-        assert_eq!((page.hidden_count, page.hidden_ferry_own), (2, 1));
-        assert!(own(&page).is_empty() && !names(&page).contains(&".ferry-id"));
+        assert_eq!((page.hidden_count, page.hidden_ferry_own), (1, 0));
+        assert!(own(&page).is_empty());
         let page = core.browse(unseen(w.hub, "")).await?;
-        assert_eq!((page.hidden_count, page.hidden_ferry_own), (2, 1));
+        assert_eq!((page.hidden_count, page.hidden_ferry_own), (1, 0));
         for (location, path) in [(w.inside, "Backups/Photos"), (w.target, "")] {
             let page = core.browse(unseen(location, path)).await?;
-            assert_eq!((page.hidden_count, page.hidden_ferry_own), (2, 2), "{path}");
+            assert_eq!((page.hidden_count, page.hidden_ferry_own), (1, 1), "{path}");
         }
-        // The user's own `.ferry-id`, where no sync is, is a hidden file
+        // A file of the trash's name, where no sync is, is a hidden file
         // like any other.
         let page = core.browse(unseen(w.phone, "Other")).await?;
         assert_eq!((page.hidden_count, page.hidden_ferry_own), (1, 0));
@@ -367,14 +370,14 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
 
         // Every file call that would change one is refused, by either
         // name of the folder, before anything is done.
-        let marker = "Backups/Photos/.ferry-id";
-        let trash_dir = "Backups/Photos/.ferry-trash";
+        let own_file = trashed.as_str();
+        let trash_dir = "Backups/Photos/.sync-trash";
         let refusals = [
-            code(core.delete(w.inside, marker.into(), false)),
-            code(core.delete(w.target, ".ferry-id".into(), false)),
+            code(core.delete(w.inside, own_file.into(), false)),
+            code(core.delete(w.target, ".sync-trash".into(), true)),
             code(core.delete(w.inside, trash_dir.into(), true)),
-            code(core.queue_delete(w.inside, vec!["Backups/x".into(), marker.into()])),
-            code(core.queue_delete(w.phone, vec!["Photos/.ferry-id".into()])),
+            code(core.queue_delete(w.inside, vec!["Backups/x".into(), own_file.into()])),
+            code(core.queue_delete(w.target, vec![".sync-trash".into()])),
             code(core.queue_move(
                 w.inside,
                 vec![trash_dir.into()],
@@ -391,21 +394,21 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
             )),
             code(core.queue_copy(
                 w.phone,
-                vec!["Other/.ferry-id".into()],
+                vec!["Other/.sync-trash".into()],
                 w.inside,
                 "Backups/Photos".into(),
                 ClashPolicy::Replace,
             )),
             code(
-                core.rename(w.inside, marker.into(), "Backups/Photos/id.txt".into())
+                core.rename(w.inside, own_file.into(), "Backups/Photos/id.txt".into())
                     .await,
             ),
             code(
-                core.rename(w.inside, "elsewhere".into(), marker.into())
+                core.rename(w.inside, "elsewhere".into(), own_file.into())
                     .await,
             ),
             code(
-                core.write_small(w.inside, marker.into(), b"x".to_vec(), true)
+                core.write_small(w.inside, own_file.into(), b"x".to_vec(), true)
                     .await,
             ),
             code(
@@ -413,38 +416,35 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
                     .await,
             ),
             code(
-                core.new_file(w.target, ".ferry-trash".into(), "n.txt".into(), Vec::new())
+                core.new_file(w.target, ".sync-trash".into(), "n.txt".into(), Vec::new())
                     .await,
             ),
             code(
-                core.begin_save(w.inside, marker.into(), None, SaveMode::Overwrite, None)
+                core.begin_save(w.inside, own_file.into(), None, SaveMode::Overwrite, None)
                     .await,
             ),
             code(core.copy(
                 w.phone,
                 "Other/untouched.txt".into(),
                 w.inside,
-                marker.into(),
+                own_file.into(),
                 true,
             )),
-            code(core.upload("/nowhere".into(), w.target, ".ferry-id".into(), true)),
+            code(core.upload(
+                "/nowhere".into(),
+                w.target,
+                ".sync-trash/n.bin".into(),
+                true,
+            )),
         ];
         for (index, refusal) in refusals.iter().enumerate() {
             assert_eq!(refusal, "files.ferry-own", "call {index}");
         }
-        let refused = core.delete(w.inside, marker.into(), false).unwrap_err();
+        let refused = core.delete(w.inside, own_file.into(), false).unwrap_err();
         assert_eq!(refused.kind(), crate::error::ErrorKind::Conflict);
         assert!(!refused.detail().retryable);
-        // Reading is not changing.
-        assert!(
-            !core
-                .read_small(w.inside, marker.into())
-                .await?
-                .bytes
-                .is_empty()
-        );
         // The same names where no sync is are files like any others.
-        core.delete(w.phone, "Other/.ferry-id".into(), false)?
+        core.delete(w.phone, "Other/.sync-trash".into(), false)?
             .wait()
             .await?;
 
@@ -458,7 +458,7 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
         let after = core.browse(kept(w.inside, "Backups/Photos")).await?;
         assert!(own(&after).is_empty(), "{:?}", own(&after));
         for name in names(&after) {
-            if name.starts_with(".ferry-") {
+            if name.starts_with(".sync-") {
                 core.delete(w.inside, format!("Backups/Photos/{name}"), true)?
                     .wait()
                     .await?;
@@ -468,7 +468,7 @@ fn ferrys_own_files_in_a_synced_folder_are_marked_and_are_not_changed_by_file_ca
         assert!(
             !names(&cleaned)
                 .iter()
-                .any(|name| name.starts_with(".ferry-")),
+                .any(|name| name.starts_with(".sync-")),
             "{:?}",
             names(&cleaned)
         );
@@ -516,19 +516,18 @@ fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
             location_id,
             path: path.to_owned(),
         };
-        let marker = "Backups/Photos/.ferry-id";
-        let trash_dir = "Backups/Photos/.ferry-trash";
+        let trash_dir = "Backups/Photos/.sync-trash";
         let in_trash = core.browse(kept(w.inside, trash_dir)).await?.items[0]
             .path
             .clone();
 
-        // A zip with a `.ferry-id` at its top, made where no sync is.
-        write(&w.phone_root, "Other/.ferry-id", b"not a sync's");
+        // A zip with a `.sync-trash` at its top, made where no sync is.
+        write(&w.phone_root, "Other/.sync-trash/note.txt", b"not a sync's");
         let zip = at(w.phone, "Other/own.zip");
         let made = core
             .queue_compress(
                 w.phone,
-                vec!["Other/.ferry-id".into(), "Other/untouched.txt".into()],
+                vec!["Other/.sync-trash".into(), "Other/untouched.txt".into()],
                 Some(zip.clone()),
             )
             .await?;
@@ -537,9 +536,9 @@ fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
         let refusals = [
             // A copy beside something in the trash is a file in the trash.
             code(core.queue_duplicate(w.inside, in_trash.clone())),
-            code(core.queue_duplicate(w.target, ".ferry-trash/x".into())),
-            // A zip in the trash, over the marker, or beside a selection
-            // that is in the trash.
+            code(core.queue_duplicate(w.target, ".sync-trash/x".into())),
+            // A zip in the trash, or beside a selection that is in the
+            // trash.
             code(
                 core.queue_compress(
                     w.phone,
@@ -549,20 +548,12 @@ fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
                 .await,
             ),
             code(
-                core.queue_compress(
-                    w.phone,
-                    vec!["Other/untouched.txt".into()],
-                    Some(at(w.inside, marker)),
-                )
-                .await,
-            ),
-            code(
                 core.queue_compress(w.inside, vec![in_trash.clone()], None)
                     .await,
             ),
             // Extracting into the trash; a new folder beside an archive
             // that is in the trash; and an archive whose top holds a
-            // marker, into the top of a side, whole or by that entry.
+            // trash folder, into the top of a side, whole or by that entry.
             code(
                 core.queue_extract(
                     zip.clone(),
@@ -593,7 +584,7 @@ fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
             code(
                 core.queue_extract(
                     zip.clone(),
-                    vec![".ferry-id".into()],
+                    vec![".sync-trash".into()],
                     Some(at(w.target, "")),
                     ClashPolicy::Replace,
                 )
@@ -603,18 +594,12 @@ fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
         for (index, refusal) in refusals.iter().enumerate() {
             assert_eq!(refusal, "files.ferry-own", "call {index}");
         }
-        // Nothing was done: the marker is the sync's own still.
-        let id = core.read_small(w.inside, marker.into()).await?.bytes;
-        assert_ne!(id, b"not a sync's");
-
         // What only reads Ferry's own files, or writes where they are
         // not, goes ahead.
-        let job = core.queue_duplicate(w.inside, marker.into())?;
-        assert_eq!(finished(core, job).await, TransferState::Done);
         let job = core
             .queue_compress(
                 w.inside,
-                vec![marker.into(), in_trash],
+                vec![in_trash],
                 Some(at(w.phone, "Other/theirs.zip")),
             )
             .await?;
@@ -629,16 +614,15 @@ fn nothing_is_duplicated_zipped_or_extracted_into_ferrys_own_files() {
             )
             .await?;
         assert_eq!(finished(core, job).await, TransferState::Done);
-        // The whole archive, where its `.ferry-id` is a file like any.
+        // The whole archive, where its `.sync-trash` is a folder like any.
         let job = core
             .queue_extract(zip, Vec::new(), None, ClashPolicy::Replace)
             .await?;
         assert_eq!(finished(core, job).await, TransferState::Done);
         assert_eq!(
-            std::fs::read(w.phone_root.join("Other/own/.ferry-id")).unwrap(),
+            std::fs::read(w.phone_root.join("Other/own/.sync-trash/note.txt")).unwrap(),
             b"not a sync's"
         );
-        assert_eq!(core.read_small(w.inside, marker.into()).await?.bytes, id);
 
         // The sync still knows its folders: no guard stops it. (What was
         // put into the mirror's target above is for it to report.)
@@ -739,7 +723,7 @@ fn fresh(location_id: i64, path: &str) -> BrowseRequest {
 #[test]
 fn a_search_hit_is_marked_as_its_row_is_in_its_folder() {
     // phase2-gaps §5: search hits came with `is_ferry_internal` false, so
-    // with hidden files included a search showed `.ferry-id` as a file to
+    // with hidden files included a search showed a sync's own files as files to
     // open and delete, and no hit had a sync mark or the favourite flag.
     let (core, dir) = started();
     crate::runtime::block_on(async {
@@ -758,31 +742,31 @@ fn a_search_hit_is_marked_as_its_row_is_in_its_folder() {
 
         // Ferry's own files: marked in a search exactly where a listing
         // marks them, through the place and through the side itself.
-        let hits = found(core, w.phone, "", "ferry", true).await;
-        assert!(hits["Photos/.ferry-id"].is_ferry_internal, "{hits:?}");
-        let hits = found(core, w.hub, "", "ferry-id", true).await;
-        assert!(hits[".ferry-id"].is_ferry_internal);
-        let hits = found(core, w.inside, "", "ferry", true).await;
-        assert!(hits["Backups/Photos/.ferry-id"].is_ferry_internal);
-        assert!(hits["Backups/Photos/.ferry-trash"].is_ferry_internal);
+        let hits = found(core, w.inside, "", "sync-trash", true).await;
+        assert!(
+            hits["Backups/Photos/.sync-trash"].is_ferry_internal,
+            "{hits:?}"
+        );
+        let hits = found(core, w.target, "", "sync-trash", true).await;
+        assert!(hits[".sync-trash"].is_ferry_internal);
         // What the trash holds is found by its own name, and is the
         // sync's too.
         let trashed = found(core, w.inside, "", "top", true).await;
         assert!(!trashed.is_empty(), "the trash holds top.txt");
         for (path, hit) in &trashed {
-            assert!(path.contains(".ferry-trash/"), "{path}");
+            assert!(path.contains(".sync-trash/"), "{path}");
             assert!(hit.is_ferry_internal, "{path}");
         }
         // The user's ignore file is theirs, in a search as in a list.
         core.new_file(
             w.phone,
             "Photos".into(),
-            ".ferryignore".into(),
+            ".syncignore".into(),
             b"*.tmp\n".to_vec(),
         )
         .await?;
-        let hits = found(core, w.phone, "", "ferryignore", true).await;
-        assert!(!hits["Photos/.ferryignore"].is_ferry_internal);
+        let hits = found(core, w.phone, "", "syncignore", true).await;
+        assert!(!hits["Photos/.syncignore"].is_ferry_internal);
         // With hidden files left out, none of them is a hit at all.
         assert!(found(core, w.phone, "", "ferry", false).await.is_empty());
         assert!(found(core, w.inside, "", "top", false).await.is_empty());
@@ -825,11 +809,11 @@ fn a_search_hit_is_marked_as_its_row_is_in_its_folder() {
         let hits = found(core, w.phone, "Other", "untouched", false).await;
         assert_eq!(hits["Other/untouched.txt"].mark, None);
 
-        // Once the sync is removed its marker is a file like any other,
+        // Once the sync is removed its trash is a folder like any other,
         // to a search as to a listing.
         core.remove_sync(w.sync, false).await?;
-        let hits = found(core, w.phone, "", "ferry-id", true).await;
-        assert!(!hits["Photos/.ferry-id"].is_ferry_internal);
+        let hits = found(core, w.inside, "", "sync-trash", true).await;
+        assert!(!hits["Backups/Photos/.sync-trash"].is_ferry_internal);
         Ok::<(), FerryError>(())
     })
     .unwrap();

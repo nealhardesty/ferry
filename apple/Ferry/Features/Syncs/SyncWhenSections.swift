@@ -64,7 +64,7 @@ struct SyncWhenSections: View {
                 DatePicker("At", selection: $model.dailyTime, displayedComponents: .hourAndMinute)
                     .accessibilityIdentifier("\(prefix).schedule.time")
             }
-            Toggle("Run From Shortcuts’ “Run What Is Due”", isOn: $model.runsFromShortcuts)
+            Toggle("Include in Shortcuts’ “Sync Everything Due”", isOn: $model.runsFromShortcuts)
                 .accessibilityIdentifier("\(prefix).shortcuts")
         } header: {
             Text("When")
@@ -103,10 +103,10 @@ struct SyncWhenSections: View {
             parts.append(
                 String(
                     localized:
-                        "Run What Is Due, in the Shortcuts app, runs this sync whenever it is run: at a time you choose, or when the charger is connected."
+                        "Sync Everything Due, in the Shortcuts app, runs this sync whenever it is run: at a time you choose, or when the charger is connected."
                 ))
         }
-        if parts.isEmpty { parts.append(String(localized: "You can always run it yourself.")) }
+        if parts.isEmpty { parts.append(String(localized: "Sync Now always works.")) }
         return parts.joined(separator: "\n\n")
     }
 }
@@ -129,7 +129,7 @@ struct NotificationPermissionRow: View {
                 .accessibilityIdentifier("notifications.ask")
             case .allowed:
                 Label {
-                    Text("Ferry tells you when a scheduled run is late, stops to ask, or fails.")
+                    Text("Ferry tells you when a scheduled run is late, needs approval, or fails.")
                         .font(.subheadline)
                 } icon: {
                     Image(systemName: "bell")
@@ -269,7 +269,7 @@ struct WifiNamesEditor: View {
                 Text(
                     model.conditions.wifiNames.isEmpty
                         ? "With no network named, the sync runs on any Wi-Fi. A name is compared exactly, capitals and spaces included."
-                        : "The sync starts by itself only on these networks. Run Now does not ask which network this is."
+                        : "The sync starts by itself only on these networks. Sync Now does not ask which network this is."
                 )
             }
 
@@ -319,7 +319,7 @@ struct WifiNamesEditor: View {
                 Text("Reading the name")
             } footer: {
                 Text(
-                    "Whether iOS gives Ferry the name while Ferry runs in the background has not been established: if it does not, a sync with named networks runs when Ferry is open. A Shortcuts automation that starts on joining a network needs no permission at all."
+                    "iOS may not give Ferry the name while Ferry is closed: if it does not, a sync with named networks runs when Ferry is open. A Shortcuts automation that starts on joining a network needs no permission at all."
                 )
             }
 
