@@ -63,6 +63,17 @@ fun NoticeRecord.text(context: Context): NoticeText {
             )
         }
 
+        // Android has no repositories yet; the core can say it all the same.
+        NoticeKind.REPO_ATTENTION -> {
+            NoticeText(
+                context.getString(
+                    R.string.notice_repository,
+                    repoName ?: context.getString(R.string.notice_a_repository),
+                ),
+                context.getString(R.string.notice_repository_body),
+            )
+        }
+
         NoticeKind.RUN_FINISHED -> {
             NoticeText(
                 context.getString(R.string.notice_finished, name),

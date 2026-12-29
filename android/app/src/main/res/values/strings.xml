@@ -411,6 +411,9 @@
     <string name="notice_sign_in">“%1$s” needs you to sign in again</string>
     <string name="notice_sign_in_body">The sign-in was refused, so the sync is not running.</string>
     <string name="notice_vault">“%1$s” is waiting for a vault</string>
+    <string name="notice_a_repository">A repository</string>
+    <string name="notice_repository">“%1$s” needs attention</string>
+    <string name="notice_repository_body">It could not sync. Nothing was pushed or lost.</string>
     <string name="notice_finished">“%1$s” finished</string>
     <string name="notice_problems">“%1$s” finished with problems</string>
     <plurals name="notice_conflict">
