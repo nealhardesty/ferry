@@ -75,6 +75,7 @@ struct ConnectionReportView: View {
 
     private var title: LocalizedStringResource {
         if report.ok { return "It works" }
+        if report.failure?.wantsOneShare == true { return "The server does not list its shares" }
         switch report.state {
         case .needsSignIn: return "The sign-in was not accepted"
         case .unreachable: return "The server is not answering"
@@ -91,6 +92,7 @@ struct ConnectionReportView: View {
     }
 
     private func advice(for failure: FerryError) -> LocalizedStringResource {
+        if failure.wantsOneShare { return failure.advice }
         if failure.isNotBuilt { return "This kind of connection is not available yet." }
         switch failure.kind() {
         case .auth: return "Check the name and the password or key, then test again."

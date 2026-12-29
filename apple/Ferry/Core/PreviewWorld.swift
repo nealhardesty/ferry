@@ -73,6 +73,8 @@
             var offline: Set<Int64> = []
             /// Locations that take no writes: Archive, a bucket kept as it is.
             var readOnly: Set<Int64> = [4]
+            /// Locations whose top is a server's list of shares (SPEC §8.11).
+            var shareTops: Set<Int64> = [8]
             var vaults: Set<Int64> = [3, 7]
             var locked: Set<Int64> = [3]
             var nextID: Int64 = 100
@@ -125,6 +127,45 @@
                 state.vaults = vaults
                 state.locked = locked
             }
+        }
+
+        // MARK: All of a server's shares (SPEC §8.11)
+
+        /// Refuses what would make, rename, remove or put something among a
+        /// server's shares, as the core does.
+        static func refuseShareLevel(_ location: Int64, _ paths: [String], in state: State) throws {
+            guard state.shareTops.contains(location),
+                let path = paths.first(where: { !$0.contains("/") })
+            else { return }
+            throw PreviewSetup.error(.unsupported, ShareLevel.code, path: path, message: "only shares are here")
+        }
+
+        func isShareTop(_ place: ItemPlace) -> Bool {
+            state.withLock { $0.shareTops.contains(place.locationId) && place.path.isEmpty }
+        }
+
+        /// What the top of a location on an SMB connection is, as the
+        /// connection now stands: its shares, one share's own files, or a
+        /// server that will not say what it has.
+        func setTop(of location: Int64, smb: SmbSettings) {
+            state.withLock { state in
+                let top = ItemPlace(locationId: location, path: "")
+                state.faults[top] = nil
+                let all = smbMode(settings: smb) == .allShares
+                let held = state.shareTops.contains(location)
+                if all, smb.host == PreviewSetup.unlistedHost {
+                    state.faults[top] = PreviewSetup.sharesNotListed
+                    state.shareTops.insert(location)
+                    state.files[location] = nil
+                } else if all {
+                    state.shareTops.insert(location)
+                    PreviewSeed.fillShares(&state, location: location)
+                } else if held || state.files[location] == nil {
+                    state.shareTops.remove(location)
+                    PreviewSeed.fillOneShare(&state, location: location)
+                }
+            }
+            send(.folderChanged(locationId: location, path: ""))
         }
 
         func isVault(_ location: Int64) -> Bool {
@@ -192,7 +233,7 @@
                 guard let node = state.files[place.locationId]?[place.path] else {
                     throw FerryError.previewNotFound(place.path)
                 }
-                return Self.entry(place.path, node)
+                return Self.entry(place.path, node, share: Self.isShare(place, in: state))
             }
         }
 
@@ -349,6 +390,7 @@
         private func put(_ place: ItemPlace, _ new: Node, replace: Bool) throws -> FileEntry {
             let entry = try state.withLock { state -> FileEntry in
                 try Self.checkLocked(place.locationId, in: state)
+                try Self.refuseShareLevel(place.locationId, [place.path], in: state)
                 var node = new
                 if let old = state.files[place.locationId]?[place.path] {
                     guard replace, old.kind == new.kind else { throw FerryError.previewExists(place.path) }
@@ -365,6 +407,7 @@
         func rename(locationId: Int64, from: String, to: String) throws -> FileEntry {
             let entry = try state.withLock { state -> FileEntry in
                 try Self.checkLocked(locationId, in: state)
+                try Self.refuseShareLevel(locationId, [from, to], in: state)
                 guard var files = state.files[locationId], let node = files[from] else {
                     throw FerryError.previewNotFound(from)
                 }
@@ -431,15 +474,21 @@
             let stands = state.placeholders[place]
             let damaged = state.damaged.contains(place)
             let cloud = state.cloud[place]
-            if stands == nil, !damaged, cloud == nil { return row }
+            let share = isShare(place, in: state)
+            if stands == nil, !damaged, cloud == nil, !share { return row }
             return BrowseItem(
                 locationId: row.locationId, path: row.path, name: row.name, kind: row.kind,
                 // No size is known for a file cut short.
                 size: damaged ? nil : row.size,
-                modifiedMs: row.modifiedMs, version: row.version, storeId: row.storeId, hidden: row.hidden,
+                modifiedMs: share ? nil : row.modifiedMs, version: row.version, storeId: row.storeId,
+                hidden: row.hidden || (share && row.name.hasSuffix("$")),
                 readOnly: row.readOnly, extension: row.extension, mark: stands?.mark, source: stands?.source,
                 isFavourite: row.isFavourite, isFerryInternal: row.isFerryInternal, isDamaged: damaged,
-                cloud: cloud)
+                isShare: share, cloud: cloud)
+        }
+
+        private static func isShare(_ place: ItemPlace, in state: State) -> Bool {
+            state.shareTops.contains(place.locationId) && !place.path.isEmpty && !place.path.contains("/")
         }
 
         /// What a placeholder row wears and stands for.
@@ -535,12 +584,13 @@
                 isFerryInternal: path.split(separator: "/").contains(".sync-trash"))
         }
 
-        static func entry(_ path: String, _ node: Node) -> FileEntry {
+        static func entry(_ path: String, _ node: Node, share: Bool = false) -> FileEntry {
             let name = FileNames.name(of: path)
             let kind: EntryKind = node.kind == .folder ? .folder : .file
             return FileEntry(
                 name: name, path: path, kind: kind, size: node.size, modifiedMs: node.modifiedMs,
-                version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."), readOnly: false)
+                version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."), readOnly: false,
+                share: share)
         }
 
         static func resolvedView(_ place: ItemPlace, in state: State) -> FolderViewResolved {

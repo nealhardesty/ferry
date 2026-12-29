@@ -155,6 +155,9 @@ private struct DestinationFolder: View {
 
     var body: some View {
         let model = holder.model ?? make()
+        // Only shares are at the top of a server: one is opened, and
+        // nothing can be put beside them (SPEC §8.11).
+        let onlyShares = model.isShareLevel || services.isShareLevel(ref.place)
         Group {
             switch model.phase {
             case .loading:
@@ -162,7 +165,7 @@ private struct DestinationFolder: View {
             case .locked:
                 LockedVaultState(ref: ref)
             case .failed(let error):
-                ErrorState(title: "Could not open “\(ref.title)”", error: error) {
+                ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
                     Task { await model.load(.refresh) }
                 }
             case .loaded:
@@ -173,7 +176,7 @@ private struct DestinationFolder: View {
                                 Label {
                                     Text(verbatim: item.name)
                                 } icon: {
-                                    Image(systemName: "folder.fill")
+                                    Image(systemName: FileKind(item).symbol)
                                 }
                             }
                             .accessibilityIdentifier("destination.folder.\(item.name)")
@@ -189,13 +192,21 @@ private struct DestinationFolder: View {
                     }
                 }
                 .overlay {
-                    if model.items.isEmpty {
+                    if model.items.isEmpty, onlyShares {
+                        ContentUnavailableView(
+                            "No Shares", systemImage: FileKind.share.symbol,
+                            description: Text("This server has no share that this account can open."))
+                    } else if model.items.isEmpty {
                         ContentUnavailableView("Empty Folder", systemImage: "folder")
                     }
                 }
             }
         }
         .navigationTitle(Text(verbatim: ref.title))
+        // Why the button is grey, beside the button.
+        .safeAreaInset(edge: .bottom) {
+            if onlyShares, model.phase == .loaded { OpenAShareHint() }
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -205,13 +216,16 @@ private struct DestinationFolder: View {
                 }
                 .accessibilityIdentifier("destination.locations")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    naming = NameRequest(purpose: .newFolder)
-                } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
+            if !onlyShares {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        naming = NameRequest(purpose: .newFolder)
+                    } label: {
+                        Label("New Folder", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(model.phase != .loaded)
+                    .accessibilityIdentifier("destination.new-folder")
                 }
-                .disabled(model.phase != .loaded)
             }
             ToolbarItem(placement: .bottomBar) {
                 Button {
@@ -222,7 +236,7 @@ private struct DestinationFolder: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.phase != .loaded || !request.allows(ref.place))
+                .disabled(model.phase != .loaded || onlyShares || !request.allows(ref.place))
                 .accessibilityIdentifier("destination.choose")
             }
         }
@@ -239,6 +253,18 @@ private struct DestinationFolder: View {
         let model = FolderModel(ref: ref, core: services.core)
         holder.model = model
         return model
+    }
+}
+
+/// Why nothing can be chosen where a server's shares are listed.
+struct OpenAShareHint: View {
+    var body: some View {
+        Text("Open a share to choose a folder.")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("shares.open-one")
     }
 }
 

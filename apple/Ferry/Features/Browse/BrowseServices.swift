@@ -114,6 +114,8 @@ final class BrowseServices {
     /// Locations left out of lists of places: a vault's encrypted files, a
     /// folder a sync made a location for (`PlaceVisibility`).
     private(set) var tuckedAway: Set<Int64> = []
+    /// Locations whose top is a server's list of shares (SPEC §8.11).
+    private(set) var shareTops: Set<Int64> = []
     /// The locations to list in Browse home and in the destination picker.
     var places: [LocationRecord] { locations.filter { !tuckedAway.contains($0.id) } }
     /// Whether small embellishments are wanted (SPEC §22.6).
@@ -168,6 +170,7 @@ final class BrowseServices {
         if let found = try? await core.locations() { locations = found }
         if let found = try? await core.vaults() { vaults = found }
         tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
+        shareTops = await ShareLevel.tops(core: core, among: locations)
         embellishments = await core.browseSetting(key: "appearance.embellishments") != "false"
     }
 
@@ -238,7 +241,8 @@ final class BrowseServices {
     /// Tells the share extension which places it may offer.
     func publishSharePlaces(appLock: Bool) async {
         let favourites = (try? await core.favourites()) ?? []
-        shareInbox.publish(places: places, favourites: favourites, names: locationName, appLock: appLock)
+        shareInbox.publish(
+            places: places, favourites: favourites, names: locationName, appLock: appLock, shareTops: shareTops)
     }
 
     func location(_ id: Int64) -> LocationRecord? {
@@ -247,6 +251,12 @@ final class BrowseServices {
 
     func locationName(_ id: Int64) -> String {
         location(id).map { PlaceVisibility.name(of: $0, among: locations) } ?? ""
+    }
+
+    /// Whether a place is where a server's shares are listed: nothing can
+    /// be put there (SPEC §8.11).
+    func isShareLevel(_ place: ItemPlace) -> Bool {
+        place.path.isEmpty && shareTops.contains(place.locationId)
     }
 
     func isVault(_ id: Int64) -> Bool {

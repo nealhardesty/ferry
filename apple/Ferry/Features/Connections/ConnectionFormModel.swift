@@ -17,6 +17,26 @@ final class ConnectionFormModel {
         case finished(ConnectionReport)
     }
 
+    /// Which of an SMB server's shares the connection is to (SPEC §8.11).
+    enum SharesChoice: Hashable, Sendable {
+        case all
+        case one
+    }
+
+    /// What keeps a saved connection's shares as they are: changing them
+    /// would change what every path on it means.
+    enum SharesUse: Equatable, Sendable {
+        case syncs
+        case vault
+
+        var words: LocalizedStringResource {
+            switch self {
+            case .syncs: "Syncs use this connection. To use other shares, add another connection."
+            case .vault: "A vault uses this connection. To use other shares, add another connection."
+            }
+        }
+    }
+
     private let session: SetupSession
     private var core: any CoreClient { session.core }
 
@@ -35,6 +55,9 @@ final class ConnectionFormModel {
     var host = ""
     var awayHost = ""
     var port = "445"
+    /// All Shares unless the person says otherwise; a saved connection
+    /// that names a share is to that one.
+    var sharesChoice: SharesChoice = .all
     var share = ""
     var user = ""
     var domain = ""
@@ -54,7 +77,7 @@ final class ConnectionFormModel {
     var pinnedCertificate: String?
 
     private(set) var test: TestState = .idle
-    /// The shares the server offered, for an SMB draft with none chosen.
+    /// The shares the server offered in the last test, to choose one from.
     private(set) var shares: [ShareInfo] = []
     private(set) var problem: Problem?
     /// A certificate no authority vouches for, waiting for the user's
@@ -71,6 +94,10 @@ final class ConnectionFormModel {
     /// The location made on a new connection.
     private(set) var location: LocationRecord?
 
+    /// What uses the connection being edited, once it is known.
+    private(set) var sharesUse: SharesUse?
+    private var sharesUseKnown = false
+
     private var testedDraft: ConnectionDraft?
     private var run: (any ConnectionTestRunProtocol)?
     private var acceptedPlainHTTP = false
@@ -81,7 +108,9 @@ final class ConnectionFormModel {
         self.editing = nil
     }
 
-    init(session: SetupSession, editing record: ConnectionRecord) {
+    /// `oneShare`: begin with One Share chosen, because the server would
+    /// not list its shares.
+    init(session: SetupSession, editing record: ConnectionRecord, oneShare: Bool = false) {
         self.session = session
         self.kind = record.kind
         self.editing = record
@@ -92,6 +121,7 @@ final class ConnectionFormModel {
             awayHost = smb.awayHost ?? ""
             port = String(smb.port)
             share = smb.share
+            sharesChoice = oneShare || smbMode(settings: smb) == .oneShare ? .one : .all
             user = smb.user ?? ""
             domain = smb.domain ?? ""
             signIn = smb.signIn
@@ -185,8 +215,17 @@ final class ConnectionFormModel {
         return testedDraft == draft()
     }
 
-    /// An SMB server that answered and is waiting for a share to be chosen.
-    var needsShare: Bool { kind == .smb && trimmed(share).isEmpty }
+    /// One Share is chosen and not said which.
+    var needsShare: Bool { kind == .smb && sharesChoice == .one && trimmed(share).isEmpty }
+
+    /// Whether the shares can be chosen: always for a new connection; for
+    /// a saved one, once it is known that no sync or vault uses it.
+    var canChangeShares: Bool { !isEditing || (sharesUseKnown && sharesUse == nil) }
+
+    /// The last test found a server that does not list its shares.
+    var offersOneShare: Bool {
+        kind == .smb && sharesChoice == .all && canChangeShares && report?.failure?.wantsOneShare == true
+    }
 
     var canTest: Bool { missing == nil && !isTesting && !isSaving }
 
@@ -194,8 +233,9 @@ final class ConnectionFormModel {
     /// edited is saved whenever the form is complete.
     var canSave: Bool {
         guard missing == nil, !isTesting, !isSaving else { return false }
+        if needsShare { return false }
         if isEditing { return true }
-        return testedAndUnchanged && !needsShare
+        return testedAndUnchanged
     }
 
     /// After a test that could not reach the server, the connection can
@@ -214,7 +254,8 @@ final class ConnectionFormModel {
                 .smb(
                     smb: SmbSettings(
                         host: trimmed(host), awayHost: optional(awayHost), port: UInt16(trimmed(port)) ?? 445,
-                        share: trimmed(share), user: signIn == .account ? optional(user) : nil,
+                        share: sharesChoice == .one ? trimmed(share) : "",
+                        user: signIn == .account ? optional(user) : nil,
                         domain: signIn == .account ? optional(domain) : nil, signIn: signIn))
             case .s3:
                 .s3(
@@ -247,7 +288,10 @@ final class ConnectionFormModel {
     /// connection when the test passes. When it does not, the form stays
     /// with the reason on it (the report), and nothing is added.
     func add() async {
-        if isEditing || testedAndUnchanged {
+        // With One Share chosen and not named, a passed test was of the
+        // whole server: saving it would make another connection than the
+        // form shows.
+        if isEditing || (testedAndUnchanged && !needsShare) {
             await save()
             return
         }
@@ -329,8 +373,40 @@ final class ConnectionFormModel {
         test = .idle
     }
 
+    /// Looks up what uses a saved SMB connection, so that the form can say
+    /// why its shares cannot be changed before anything is typed. The core
+    /// refuses the change as well (`connection.smb.share.in-use`).
+    func learnSharesUse() async {
+        guard let editing, kind == .smb, !sharesUseKnown else { return }
+        // Syncs' own folders too: each is a location on the connection.
+        let locations = ((try? await core.locations()) ?? []).filter { $0.connectionId == editing.id }
+        var found: SharesUse?
+        for location in locations {
+            guard let use = try? await core.locationUse(id: location.id), !use.removable else { continue }
+            if use.syncsAsHub + use.syncTargets > 0 || use.vaults == 0 {
+                found = .syncs
+                break
+            }
+            found = .vault
+        }
+        sharesUse = found
+        sharesUseKnown = true
+        // Opened to choose one share, and it cannot be: as it was.
+        if found != nil, case .smb(let smb) = editing.settings {
+            sharesChoice = smbMode(settings: smb) == .oneShare ? .one : .all
+            share = smb.share
+        }
+    }
+
+    /// The server does not list its shares: name one instead.
+    func chooseOneShare() {
+        sharesChoice = .one
+        test = .idle
+    }
+
     /// Chooses one of the offered shares and tests again with it.
     func choose(share: ShareInfo) async {
+        sharesChoice = .one
         self.share = share.name
         await runTest()
     }

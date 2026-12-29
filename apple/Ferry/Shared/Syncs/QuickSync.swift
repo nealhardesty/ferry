@@ -77,6 +77,9 @@ enum QuickSync {
         var locked: [Int64: String] = [:]
         /// Where the person syncs to: chosen in Settings, or the last used.
         var destination: Destination?
+        /// Locations whose top is a server's list of shares: no folder can
+        /// be made beside them (SPEC §8.11).
+        var shareTops: Set<Int64> = []
     }
 
     // MARK: The offer
@@ -126,7 +129,8 @@ enum QuickSync {
         }
         guard let destination,
             let place = scene.locations.first(where: { $0.id == destination.locationId && !$0.hidden }),
-            scene.locked[place.id] == nil
+            scene.locked[place.id] == nil,
+            !(scene.shareTops.contains(place.id) && trimmed(destination.folder).isEmpty)
         else { return .choose }
         let name = folderName(path: path, location: location)
         let target = join(destination.folder, name)

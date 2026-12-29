@@ -103,6 +103,12 @@ struct ItemActions {
     /// Takes a drop: Ferry's own rows are queued as a copy or a move, and
     /// files from another app are brought in.
     func drop(_ things: [DroppedThing], onto destination: ItemPlace) -> Bool {
+        guard !services.isShareLevel(destination) else {
+            model.problem = FolderModel.Problem(
+                title: "Could not put it in “\(services.locationName(destination.locationId))”",
+                error: ShareLevel.refusal)
+            return false
+        }
         let plans = DropPlan.plan(for: things, onto: destination)
         guard !plans.isEmpty else { return false }
         let model = model
@@ -135,8 +141,13 @@ struct ItemMenu: View {
     var inFolder: Bool
 
     private var kind: FileKind { FileKind(item) }
-    /// Nothing that changes a read-only location or item is offered.
-    private var canWrite: Bool { actions.model.canWrite && !item.readOnly }
+    /// Nothing that changes a read-only location or item is offered, and
+    /// nothing that would change a share itself (SPEC §8.11).
+    private var canWrite: Bool { Self.canChange(item, canWrite: actions.model.canWrite) }
+
+    static func canChange(_ item: BrowseItem, canWrite: Bool) -> Bool {
+        canWrite && !item.readOnly && !item.isShare
+    }
 
     var body: some View {
         if item.isDamaged {
@@ -221,7 +232,7 @@ struct ItemMenu: View {
             Button {
                 actions.open(item, among: inFolder ? actions.model.items : [item])
             } label: {
-                Label("Open", systemImage: item.kind == .folder ? "folder" : "eye")
+                Label("Open", systemImage: item.kind == .folder ? (item.isShare ? kind.symbol : "folder") : "eye")
             }
             if kind.isText {
                 // Offered only where Save can work; otherwise shown with why.

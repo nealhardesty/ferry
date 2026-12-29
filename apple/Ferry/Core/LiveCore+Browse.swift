@@ -454,7 +454,7 @@ enum LiveBrowse {
             locationId: locationId, path: entry.path, name: entry.name, kind: kind, size: entry.size,
             modifiedMs: entry.modifiedMs, version: entry.version, storeId: entry.storeId, hidden: entry.hidden,
             readOnly: entry.readOnly, extension: kind == .folder ? "" : FileNames.extension(of: entry.name),
-            mark: nil, source: nil)
+            mark: nil, source: nil, isShare: entry.share)
     }
 }
 

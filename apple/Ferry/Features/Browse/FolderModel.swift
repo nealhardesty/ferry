@@ -54,6 +54,9 @@ final class FolderModel {
     /// False when the location takes no writes: what would change it is
     /// then not offered.
     private(set) var canWrite = true
+    /// This is where a server's shares are listed (SPEC §8.11): a share is
+    /// opened, and nothing is made, put, renamed or deleted here.
+    private(set) var isShareLevel = false
     /// Room left on the store, where the store says (SPEC §8). Read after
     /// the rows, and never waited for.
     private(set) var freeBytes: UInt64?
@@ -101,6 +104,7 @@ final class FolderModel {
         follow()
         let location = try? await core.locations().first(where: { $0.id == ref.locationId })
         if NewFolders.holds(ref.place) { holdsEmptyFolders = false }
+        await learnShareLevel()
         await load(.cacheThenRefresh)
         if phase == .loaded {
             try? await core.noteRecent(locationId: ref.locationId, path: ref.path, isFolder: true)
@@ -110,7 +114,16 @@ final class FolderModel {
         if let abilities = location?.abilities {
             holdsEmptyFolders = abilities.abilities.contains(.emptyFolders)
         }
-        freeBytes = (try? await core.locationUsage(id: ref.locationId))?.available
+        // Space belongs to a share, so a list of shares has none to say.
+        freeBytes =
+            isShareLevel ? nil : (try? await core.locationUsage(id: ref.locationId, path: ref.path))?.available
+    }
+
+    /// Whether this is the top of a connection to all of a server's
+    /// shares. Known before the rows are, and when there are none.
+    private func learnShareLevel() async {
+        guard ref.isRoot, let locations = try? await core.locations() else { return }
+        isShareLevel = await ShareLevel.tops(core: core, among: locations).contains(ref.locationId)
     }
 
     /// Asks the store again, whatever the cache holds: pull to refresh.
@@ -186,6 +199,7 @@ final class FolderModel {
             items += shown.items.filter { !known.contains($0.path) }
             ownLeftOut += shown.left
         }
+        if ref.isRoot, !items.isEmpty { isShareLevel = items.contains(where: \.isShare) }
         watchCloud()
         total = max(0, Int(page.total) - ownLeftOut)
         // Ferry's own hidden files are never shown, so they are not
@@ -258,6 +272,11 @@ final class FolderModel {
                     // Listing is where a file stranded by a cut-off replace
                     // gets its name back (SPEC §9.7).
                     await self.load(.refresh)
+                case .definitionsChanged(.connections) where self.ref.isRoot:
+                    // The connection may now be to one share, or to all.
+                    let was = self.isShareLevel
+                    await self.learnShareLevel()
+                    if was != self.isShareLevel { await self.load(.refresh) }
                 case .vaultLocked, .vaultUnlocked, .missed:
                     await self.load(.cacheThenRefresh)
                 default:
@@ -478,6 +497,7 @@ final class FolderModel {
     func importFiles(_ urls: [URL]) async {
         guard !urls.isEmpty else { return }
         await attempt("Could not add the files") {
+            if self.isShareLevel { throw ShareLevel.refusal }
             // Queued: the folder hears of it when the job has written
             // here. One that is done as it comes back already has.
             let job = try await self.core.importFiles(urls, to: self.ref.place)
@@ -488,6 +508,11 @@ final class FolderModel {
     /// Paste: the clipboard's files, pictures and text, into this folder.
     func paste() async {
         guard canWrite else { return }
+        guard !isShareLevel else {
+            // From the keyboard: the menu does not offer it here.
+            problem = Problem(title: "Could not paste", error: ShareLevel.refusal)
+            return
+        }
         let urls = await Clipboard.files(taken: names)
         await importFiles(urls)
     }

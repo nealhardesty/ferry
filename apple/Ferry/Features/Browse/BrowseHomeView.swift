@@ -321,6 +321,12 @@ struct BrowseHomeView: View {
     }
 
     private func drop(_ things: [DroppedThing], onto destination: ItemPlace) -> Bool {
+        if services.isShareLevel(destination) {
+            services.problem = Problem(
+                ShareLevel.refusal, title: "Could not put it in “\(services.locationName(destination.locationId))”",
+                in: destination.locationId)
+            return false
+        }
         let plans = DropPlan.plan(for: things, onto: destination)
         guard !plans.isEmpty else { return false }
         let core = services.core

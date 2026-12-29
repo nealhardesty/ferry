@@ -44,6 +44,15 @@
         func enqueue(_ work: Work, location: Int64, paths: [String], clash: ClashPolicy) throws -> TransferRecord {
             let record = try state.withLock { state -> TransferRecord in
                 try Self.checkLocked(location, in: state)
+                switch work {
+                case .copy(let to):
+                    if to.path.isEmpty { try Self.refuseShareLevel(to.locationId, [""], in: state) }
+                case .move(let to):
+                    if to.path.isEmpty { try Self.refuseShareLevel(to.locationId, [""], in: state) }
+                    try Self.refuseShareLevel(location, paths, in: state)
+                case .delete, .duplicate, .compress, .extract:
+                    try Self.refuseShareLevel(location, paths, in: state)
+                }
                 state.nextID += 1
                 let now = Self.tick(&state)
                 var job = Job(

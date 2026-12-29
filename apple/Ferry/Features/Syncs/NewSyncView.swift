@@ -200,6 +200,12 @@ struct NewSyncView: View {
         model.hub == location.id || model.targets.contains(location.id)
     }
 
+    /// Under a place of which only a folder inside can be chosen.
+    private func insideWords(taken: Bool) -> LocalizedStringResource {
+        if taken { return "Already in this sync. Choose a folder inside it." }
+        return "All of this server's shares. Open one and choose a folder."
+    }
+
     @ViewBuilder
     private func placeRow(_ location: LocationRecord, _ role: SyncSideRole, _ model: SyncFormModel, prefix: String)
         -> some View
@@ -214,10 +220,13 @@ struct NewSyncView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("\(prefix).locked.\(location.name)")
         } else {
+            // Only shares are at the top of a server: the whole of it
+            // cannot be a side, and one tap opens it (SPEC §8.11).
+            let onlyShares = syncs.shareTops.contains(location.id)
             let taken = isTaken(location, model)
             HStack(spacing: 4) {
                 Button {
-                    if taken {
+                    if taken || onlyShares {
                         path.append(.folder(role, PickerFolder(location: location, path: "")))
                     } else {
                         chose(location, as: role, model)
@@ -225,8 +234,8 @@ struct NewSyncView: View {
                 } label: {
                     placeLabel(
                         location,
-                        detail: taken
-                            ? "Already in this sync. Choose a folder inside it."
+                        detail: taken || onlyShares
+                            ? insideWords(taken: taken)
                             : SyncPlaceWords.detail(for: location, role: role, vaults: syncs.vaults),
                         symbol: SyncPlaceWords.symbol(for: location, unlockedVault: vault != nil)
                     )
@@ -234,7 +243,9 @@ struct NewSyncView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(taken ? Text("Opens it, to choose a folder inside") : Text("Uses all of it"))
+                .accessibilityHint(
+                    taken || onlyShares ? Text("Opens it, to choose a folder inside") : Text("Uses all of it")
+                )
                 .accessibilityIdentifier("\(prefix).place.\(location.name)")
                 Button {
                     path.append(.folder(role, PickerFolder(location: location, path: "")))

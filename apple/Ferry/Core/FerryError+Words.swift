@@ -34,6 +34,12 @@ extension FerryError {
         case "location.in-use", "connection.in-use", "account.in-use", "vault.in-use":
             return "A sync or a vault still uses this."
         case "location.is-vault": return "That folder is a vault's inside."
+        // All of an SMB server's shares in one connection (SPEC §8.11).
+        case "store.unsupported.share_level": return "Only shares are here."
+        case "store.permission.shares_not_listed": return "The server does not list its shares for this account."
+        case "sync.side.all-shares": return "A sync needs a folder inside a share."
+        case "connection.smb.share.in-use":
+            return "Syncs use this connection, and changing its shares would change where they point."
         case "vault.exists": return "There is already a vault in that folder."
         case "vault.already-added": return "That vault is already in Ferry."
         case "sync.overlap": return "Those two folders overlap."
@@ -101,6 +107,11 @@ extension FerryError {
             return
                 "Remove it from its own screen: Ferry lists what uses it and removes those with it, after asking once."
         case "location.is-vault": return "Open the vault instead, or choose another folder."
+        case "store.unsupported.share_level": return "Open a share first."
+        case "store.permission.shares_not_listed": return "Name one share in the connection."
+        case "sync.side.all-shares": return "Open a share and choose a folder there."
+        case "connection.smb.share.in-use":
+            return "Add a new connection for the other shares, or remove the syncs first."
         case "vault.exists": return "Add it as an existing vault, or choose another folder for the new one."
         case "vault.already-added": return "It is in Browse and in Settings, under Vaults."
         case "sync.overlap":

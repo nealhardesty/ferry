@@ -251,10 +251,17 @@ struct PickerFolderView<Route: Hashable>: View {
     @State private var problem: Problem?
     @State private var choosing = false
 
+    /// Only a server's shares are here: a sync's folder is inside one
+    /// (SPEC §8.11).
+    private var onlyShares: Bool {
+        folder.path.isEmpty
+            && (syncs.shareTops.contains(folder.location.id) || folders.contains(where: \.isShare))
+    }
+
     var body: some View {
         Group {
             if let failure {
-                ErrorState(title: "Could not open “\(folder.title)”", error: failure) {
+                ErrorState(title: "Could not open “\(folder.title)”", error: failure, locationId: folder.location.id) {
                     Task { await load() }
                 }
             } else if !loaded {
@@ -267,7 +274,7 @@ struct PickerFolderView<Route: Hashable>: View {
                                 Label {
                                     Text(verbatim: item.name)
                                 } icon: {
-                                    Image(systemName: "folder.fill")
+                                    Image(systemName: FileKind(item).symbol)
                                 }
                             }
                             .accessibilityIdentifier("syncpicker.folder.\(item.name)")
@@ -280,31 +287,37 @@ struct PickerFolderView<Route: Hashable>: View {
         }
         .navigationTitle(Text(verbatim: folder.title))
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    newName = ""
-                    naming = true
-                } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
+            if !onlyShares {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        newName = ""
+                        naming = true
+                    } label: {
+                        Label("New Folder", systemImage: "folder.badge.plus")
+                    }
+                    .disabled(!loaded)
+                    .accessibilityIdentifier("syncpicker.newfolder")
                 }
-                .disabled(!loaded)
-                .accessibilityIdentifier("syncpicker.newfolder")
             }
         }
         .safeAreaInset(edge: .bottom) {
-            Button {
-                use()
-            } label: {
-                Text(folder.path.isEmpty ? "Use All of “\(folder.title)”" : "Use “\(folder.title)”")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
+            VStack(spacing: 0) {
+                // Why the button is grey, beside the button.
+                if onlyShares, loaded, failure == nil { OpenAShareHint() }
+                Button {
+                    use()
+                } label: {
+                    Text(folder.path.isEmpty && !onlyShares ? "Use All of “\(folder.title)”" : "Use “\(folder.title)”")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!loaded || choosing || onlyShares)
+                .accessibilityIdentifier("syncpicker.choose")
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(!loaded || choosing)
             .padding()
             .background(.bar)
-            .accessibilityIdentifier("syncpicker.choose")
         }
         .alert("New Folder", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -317,6 +330,11 @@ struct PickerFolderView<Route: Hashable>: View {
     }
 
     private var summary: String {
+        if onlyShares {
+            return folders.isEmpty
+                ? String(localized: "This server has no share that this account can open.")
+                : SyncFormat.inflected("^[\(folders.count) share](inflect: true) here.")
+        }
         if folders.isEmpty && files == 0 { return String(localized: "This folder is empty.") }
         return SyncFormat.inflected("^[\(folders.count) folder](inflect: true), ^[\(files) file](inflect: true) here.")
     }

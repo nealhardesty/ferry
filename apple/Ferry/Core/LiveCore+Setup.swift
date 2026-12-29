@@ -121,6 +121,10 @@ extension LiveCore {
         try await running().locationUsage(id: id)
     }
 
+    func locationUsage(id: Int64, path: String) async throws -> StorageUsage {
+        try await running().locationUsageAt(id: id, path: path)
+    }
+
     func makeFolder(locationId: Int64, path: String) async throws {
         _ = try await running().createFolder(locationId: locationId, path: path)
     }

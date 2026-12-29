@@ -211,6 +211,7 @@
                 switch state.files[place.id]?[inside]?.kind {
                 case .folder: break
                 case nil where createFolder:
+                    try PreviewWorld.refuseShareLevel(place.id, [inside], in: state)
                     for crumb in FileNames.crumbs(of: inside) where state.files[place.id]?[crumb.path] == nil {
                         state.files[place.id, default: [:]][crumb.path] = PreviewWorld.Node(
                             kind: .folder, size: nil, modifiedMs: PreviewData.now)

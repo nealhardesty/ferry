@@ -243,6 +243,10 @@
                 }
                 return found
             }
+            // The top of all of a server's shares is no folder (SPEC §8.11).
+            if ([hub] + targets).contains(where: { context.world.isShareTop(ItemPlace(locationId: $0, path: "")) }) {
+                throw Self.error(.unsupported, "sync.side.all-shares")
+            }
             let hubLocation = try location(hub)
             let targetLocations = try targets.map(location)
             for (index, target) in targetLocations.enumerated() {

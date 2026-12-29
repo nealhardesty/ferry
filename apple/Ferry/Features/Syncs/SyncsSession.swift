@@ -519,7 +519,12 @@ final class SyncsSession {
         if let found = try? await core.locations() { locations = found }
         if let found = try? await core.vaults() { vaults = found }
         tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
+        shareTops = await ShareLevel.tops(core: core, among: locations)
     }
+
+    /// Locations whose top is a server's list of shares: a sync's folder is
+    /// inside one, never the top itself (SPEC §8.11).
+    private(set) var shareTops: Set<Int64> = []
 
     /// Locations a picker leaves out besides the hidden ones: a vault's
     /// encrypted files (`PlaceVisibility`). They stay in `locations`, where

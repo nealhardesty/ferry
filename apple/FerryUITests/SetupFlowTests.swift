@@ -152,10 +152,10 @@ final class SetupFlowTests: FlowTestCase {
         XCTAssertGreaterThan(test.frame.minY, domain.frame.maxY - 1, "Test Connection is above the sign-in fields")
         XCTAssertLessThan(
             test.frame.minY - domain.frame.maxY, 80, "something stands between the sign-in fields and Test Connection")
-        // The share is below the fold of an iPad's shorter sheet.
-        let share = reach(app, "connection.smb.share")
+        // The shares are below the fold of an iPad's shorter sheet.
+        let share = reach(app, "connection.smb.shares")
         if test.exists {
-            XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the share")
+            XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the shares")
         }
         _ = reach(app, "connection.form.test")
         test.tap()
@@ -178,8 +178,10 @@ final class SetupFlowTests: FlowTestCase {
         reach(app, "connection.form.test").tap()
         _ = reach(app, "connection.report.ok")
 
-        // The server offered its shares: choose one, and the form can be saved.
-        app.swipeDown()
+        // All Shares is what a new connection is to; One Share offers the
+        // names the test found, and the form can be saved with one.
+        reach(app, "connection.smb.shares").tap()
+        button(app, "One Share").tap()
         reach(app, "connection.smb.share.home").tap()
         _ = reach(app, "connection.report.ok")
         keep(app, "Test passed")

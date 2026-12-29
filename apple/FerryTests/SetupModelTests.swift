@@ -126,7 +126,7 @@ struct SetupVaultTests {
 @Suite("Connection form")
 @MainActor
 struct SetupConnectionTests {
-    @Test("An SMB connection fails its test, then passes, offers shares, and is saved with a location")
+    @Test("An SMB connection to one share fails its test, then passes, offers shares, and is saved with a location")
     func smbFailsThenPasses() async throws {
         let session = await makeSession(.fresh)
         let model = ConnectionFormModel(session: session, kind: .smb)
@@ -147,8 +147,12 @@ struct SetupConnectionTests {
         await model.runTest()
         #expect(model.report?.ok == true)
         #expect(!model.shares.isEmpty)
+        #expect(model.canSave, "all shares, unless the person says otherwise")
+        model.sharesChoice = .one
         #expect(model.needsShare)
         #expect(!model.canSave)
+        await model.add()
+        #expect(model.saved == nil, "One Share with no name is never saved as all of them")
 
         let share = try #require(model.shares.first)
         await model.choose(share: share)
@@ -167,6 +171,7 @@ struct SetupConnectionTests {
         let session = await makeSession(.fresh)
         let model = ConnectionFormModel(session: session, kind: .smb)
         model.host = "nas.local"
+        model.sharesChoice = .one
         model.share = "home"
         model.user = "sam"
         model.secret = "right"
@@ -181,6 +186,7 @@ struct SetupConnectionTests {
         let session = await makeSession(.fresh)
         let model = ConnectionFormModel(session: session, kind: .smb)
         model.host = PreviewSetup.offlineHost
+        model.sharesChoice = .one
         model.share = "home"
         model.signIn = .guest
         await model.runTest()

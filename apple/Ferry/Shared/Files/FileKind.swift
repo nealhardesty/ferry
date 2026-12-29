@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 /// words describe it, and which viewer opens it (SPEC §22.1).
 enum FileKind: String, Sendable, CaseIterable {
     case folder
+    /// A share of a server, at the top of a connection to all of them
+    /// (SPEC §8.11): opened like a folder.
+    case share
     case image
     case video
     case audio
@@ -21,7 +24,7 @@ enum FileKind: String, Sendable, CaseIterable {
     case other
 
     init(_ item: BrowseItem) {
-        self = item.kind == .folder ? .folder : FileKind(extension: item.extension)
+        self = item.kind == .folder ? (item.isShare ? .share : .folder) : FileKind(extension: item.extension)
     }
 
     init(extension ext: String) {
@@ -79,6 +82,7 @@ enum FileKind: String, Sendable, CaseIterable {
     var symbol: String {
         switch self {
         case .folder: "folder.fill"
+        case .share: "externaldrive.connected.to.line.below.fill"
         case .image: "photo"
         case .video: "film"
         case .audio: "waveform"
@@ -99,7 +103,7 @@ enum FileKind: String, Sendable, CaseIterable {
     /// apart: the symbol differs too (SPEC §22.7).
     var tint: Color {
         switch self {
-        case .folder: .accentColor
+        case .folder, .share: .accentColor
         case .image: .orange
         case .video: .purple
         case .audio: .pink
@@ -119,6 +123,7 @@ enum FileKind: String, Sendable, CaseIterable {
     var name: LocalizedStringResource {
         switch self {
         case .folder: "Folder"
+        case .share: "Share"
         case .image: "Image"
         case .video: "Video"
         case .audio: "Audio"
