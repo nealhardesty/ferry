@@ -58,6 +58,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
@@ -174,6 +175,7 @@ fun FolderScreen(
                 state.problem?.let { problem ->
                     item {
                         ProblemRow(problem)
+                        SignInAgain(ferry, locationId)
                         if (locked) {
                             Button(onUnlock, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
                                 Text(stringResource(R.string.vault_unlock))

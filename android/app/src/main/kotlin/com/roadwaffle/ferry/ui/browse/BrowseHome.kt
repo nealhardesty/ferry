@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
@@ -35,7 +36,9 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.vaults.settings
+import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
@@ -150,6 +153,9 @@ fun LocationMenu(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val shell = LocalShell.current
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val connection = places.connections[location.connectionId]
     var renames by remember { mutableStateOf(false) }
     var removes by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
@@ -166,6 +172,17 @@ fun LocationMenu(
                 onDismiss()
                 attempt { ferry.core.lockVault(vault.vault.id) }
             })
+        }
+        // A Drive signs in with its account, in a browser.
+        if (connection != null && connection.kind != ConnectionKind.GOOGLE_DRIVE) {
+            val refused = connection.state == ConnectionState.NEEDS_SIGN_IN
+            DropdownMenuItem(
+                { Text(stringResource(if (refused) R.string.connection_sign_in else R.string.connection_open)) },
+                {
+                    onDismiss()
+                    shell.task.navigate(ConnectionRoute(connection.id))
+                },
+            )
         }
         DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
             onDismiss()
@@ -251,26 +268,7 @@ fun locationDetail(
             ferry.places.isHiddenFromOthers(location) -> stringResource(R.string.place_hidden)
             else -> stringResource(R.string.place_on_device)
         }
-    val state =
-        when (connection?.state) {
-            ConnectionState.UNREACHABLE -> {
-                stringResource(
-                    if (connection.stateCode == "store.unreachable.tailscale_off") {
-                        R.string.state_tailscale
-                    } else {
-                        R.string.state_unreachable
-                    },
-                )
-            }
-
-            ConnectionState.NEEDS_SIGN_IN -> {
-                stringResource(R.string.state_sign_in)
-            }
-
-            else -> {
-                return where
-            }
-        }
+    val state = connection?.stateWords() ?: return where
     return stringResource(R.string.home_state, where, state)
 }
 

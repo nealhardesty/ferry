@@ -1,0 +1,276 @@
+package com.roadwaffle.ferry.ui.connections
+
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.ui.ConnectionRoute
+import com.roadwaffle.ferry.ui.browse.icon
+import com.roadwaffle.ferry.ui.browse.words
+import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.common.Note
+import com.roadwaffle.ferry.ui.common.ProblemRow
+import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.readable
+import com.roadwaffle.ferry.words.Problem
+import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.isCancelled
+import com.roadwaffle.ferry.words.problem
+import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ConnectionRecord
+import uniffi.ferry_ffi.ConnectionSettings
+import uniffi.ferry_ffi.ConnectionState
+import uniffi.ferry_ffi.SmbSignIn
+
+/** What is wrong with it, or `null` when nothing is. */
+@Composable
+fun ConnectionRecord.stateWords(): String? =
+    when (state) {
+        ConnectionState.UNREACHABLE -> {
+            stringResource(if (stateCode == TAILSCALE_OFF) R.string.state_tailscale else R.string.state_unreachable)
+        }
+
+        ConnectionState.NEEDS_SIGN_IN -> {
+            stringResource(R.string.state_sign_in)
+        }
+
+        else -> {
+            null
+        }
+    }
+
+private const val TAILSCALE_OFF = "store.unreachable.tailscale_off"
+
+/** What One Share gets around: the server does not list its shares. */
+private const val SHARES_NOT_LISTED = "store.permission.shares_not_listed"
+
+/** One connection: how it stands, what it is, a test, and the way to change it or sign in again (SPEC §16.2). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConnectionScreen(
+    ferry: Ferry,
+    id: Long,
+    onBack: () -> Unit,
+    onEdit: (ConnectionRecord, oneShare: Boolean) -> Unit,
+    onOpen: (Long) -> Unit,
+) {
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val record = places.connections[id]
+    val scope = rememberCoroutineScope()
+    var tests by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Problem?>(null) }
+
+    fun test() {
+        if (tests) return
+        tests = true
+        scope.launch {
+            try {
+                val report = ferry.core.testConnection(id).wait()
+                problem = report.failure?.problem()
+            } catch (error: Exception) {
+                if (error.isCancelled()) throw error
+                problem = error.problem()
+            } finally {
+                tests = false
+            }
+            ferry.places.reload()
+        }
+    }
+    val withLocalNetwork = rememberLocalNetwork()
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(record?.name.orEmpty()) }, navigationIcon = { BackButton(onBack) })
+        },
+    ) { padding ->
+        if (record == null) {
+            if (places.loaded) {
+                EmptyState(
+                    R.drawable.ic_dns,
+                    stringResource(R.string.connection_gone),
+                    null,
+                    Modifier.padding(padding),
+                )
+            } else {
+                Waiting(Modifier.padding(padding))
+            }
+            return@Scaffold
+        }
+        // Changed since it was last looked at here: whether it works now is the next question.
+        var seen by rememberSaveable { mutableStateOf(record.updatedMs) }
+        LaunchedEffect(record.updatedMs) {
+            if (seen != record.updatedMs) {
+                seen = record.updatedMs
+                problem = null
+                withLocalNetwork(::test)
+            }
+        }
+        val drive = record.kind == ConnectionKind.GOOGLE_DRIVE
+        Column(
+            Modifier
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(readable())
+                .testTag("connection"),
+        ) {
+            Standing(record)
+            if (record.state == ConnectionState.NEEDS_SIGN_IN && !drive) {
+                Button({ onEdit(record, false) }, Modifier.padding(horizontal = 16.dp).testTag("sign-in")) {
+                    Text(stringResource(R.string.connection_sign_in))
+                }
+            }
+            problem?.let { ProblemRow(it) }
+            if (problem?.code == SHARES_NOT_LISTED) {
+                OutlinedButton({ onEdit(record, true) }, Modifier.padding(horizontal = 16.dp)) {
+                    Text(stringResource(R.string.connection_one_share))
+                }
+            }
+            OutlinedButton(
+                { withLocalNetwork(::test) },
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                enabled = !tests,
+            ) {
+                if (tests) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(stringResource(R.string.form_test))
+                }
+            }
+            SectionTitle(R.string.connection_settings)
+            record.lines(LocalContext.current).forEach { (title, value) ->
+                Row(title, R.drawable.ic_info, detail = value)
+            }
+            if (!drive) {
+                Row(
+                    stringResource(R.string.connection_edit),
+                    R.drawable.ic_edit,
+                    onClick = { onEdit(record, false) },
+                )
+            }
+            SectionTitle(R.string.connection_locations)
+            val on = places.all.filter { it.connectionId == id && !it.hidden }
+            if (on.isEmpty()) Note(stringResource(R.string.connection_no_locations))
+            on.forEach { location -> Row(location.name, location.icon(places), onClick = { onOpen(location.id) }) }
+        }
+    }
+}
+
+@Composable
+private fun Standing(record: ConnectionRecord) {
+    val wrong = record.stateWords()
+    val last = record.lastSuccessMs
+    Row(
+        title = record.kind.words(),
+        icon = if (wrong == null) R.drawable.ic_dns else R.drawable.ic_warning,
+        detail =
+            wrong ?: if (record.state == ConnectionState.OK && last != null) {
+                stringResource(R.string.connection_connected, ago(LocalContext.current, last))
+            } else {
+                stringResource(R.string.connection_unknown)
+            },
+        detailColor =
+            if (wrong == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+    )
+}
+
+/** What it is set to, as names and values. The password is never among them, only whether there is one. */
+internal fun ConnectionRecord.lines(context: Context): List<Pair<String, String>> {
+    val words = { id: Int -> context.getString(id) }
+    val rows =
+        when (val settings = settings) {
+            is ConnectionSettings.Smb -> {
+                val smb = settings.smb
+                listOf(
+                    R.string.form_address to smb.host,
+                    R.string.form_away to smb.awayHost,
+                    R.string.form_port to smb.port.toString().takeIf { it != "445" },
+                    R.string.form_shares to smb.share.ifEmpty { words(R.string.form_all_shares) },
+                    R.string.connection_as to
+                        if (smb.signIn == SmbSignIn.ACCOUNT) smb.user.orEmpty() else words(R.string.form_guest),
+                )
+            }
+
+            is ConnectionSettings.WebDav -> {
+                listOf(R.string.form_address to settings.webdav.url, R.string.connection_as to settings.webdav.user)
+            }
+
+            is ConnectionSettings.S3 -> {
+                val s3 = settings.s3
+                listOf(
+                    R.string.form_bucket to s3.bucket,
+                    R.string.form_endpoint to s3.endpoint,
+                    R.string.form_region to s3.region,
+                    R.string.form_access_key to s3.accessKeyId,
+                )
+            }
+
+            is ConnectionSettings.GoogleDrive -> {
+                return emptyList()
+            }
+        }
+    val password = words(if (hasSecret) R.string.connection_kept else R.string.connection_no_password)
+    return (rows + (R.string.connection_password to password))
+        .mapNotNull { (title, value) -> value?.ifEmpty { null }?.let { words(title) to it } }
+}
+
+/** The form of a connection that is there. */
+@Composable
+fun ConnectionEditScreen(
+    ferry: Ferry,
+    id: Long,
+    oneShare: Boolean,
+    onBack: () -> Unit,
+) {
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    // As it was when the form was opened: what happens to it meanwhile does not change what is typed.
+    val record = remember(id, places.loaded) { places.connections[id] }
+    if (record == null) return Waiting()
+    ConnectionFormScreen(ferry, record.kind.name, onBack, record, oneShare) {}
+}
+
+/** The way out of a refused sign-in, under the words that say so. */
+@Composable
+fun SignInAgain(
+    ferry: Ferry,
+    locationId: Long,
+) {
+    val shell = LocalShell.current
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val connection = places.connections[places.location(locationId)?.connectionId] ?: return
+    if (connection.state != ConnectionState.NEEDS_SIGN_IN || connection.kind == ConnectionKind.GOOGLE_DRIVE) return
+    Button({ shell.task.navigate(ConnectionRoute(connection.id)) }, Modifier.padding(horizontal = 16.dp)) {
+        Text(stringResource(R.string.connection_sign_in))
+    }
+}

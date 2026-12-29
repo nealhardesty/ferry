@@ -56,4 +56,48 @@ navigation's own controller. The Activity handles changes of size itself (`confi
 
 - On a real folding phone. Everything was seen in an emulator with Android 17.
 - With TalkBack switched on. The labels and the order were read from what Android reports to it.
-- Two folders side by side: not written yet.
+- Editing a connection and signing in again: unit tests over the real core, with no server. Not seen on a device.
+  To see it, with `make stores-up`: add the Samba share, change the account's password in the form to a wrong one,
+  open the folder, press Sign In…, and type the right one. Then the notification: a sync whose sign-in is refused
+  should post "needs you to sign in again", and a tap on it should open the connection.
+
+## Editing a connection
+
+`ui/connections/ConnectionScreen.kt` is the page of one connection; `ConnectionFormScreen` is its form as well, with
+`editing`. The form never shows the stored password: left empty it stays, and Guest removes it. What the form does not
+ask about (an S3 prefix, the bucket's address style, a pinned certificate) is carried in `ConnectionForm.Kept`, or a
+save would lose it. After a save the page tests the connection by itself, which is what clears "Needs sign-in".
+A Google Drive has none of this: it signs in with its account, so its buttons are left out here for the branch
+`android-drive` to fill. The notice "needs you to sign in again" does open this page for a Drive too, and should go to
+that branch's account screen (`Notices.kt`, `Destination.Connection`).
+
+## What comes next
+
+**Sorting (rank 4).** The core does it and keeps it for each folder, but nothing on Android asks. In `FolderModel`:
+`page.view.sort` is the order in force; `core.setFolderView(location, path, FolderViewSettings(...))` keeps another,
+after which `BrowseMode.CACHE_ONLY` lists again. As on iOS (`FolderModel.swift`, `setSort`): choosing the order in force
+turns it round, Date and Size begin with the most, and Folders First is a switch. It belongs at the end of the folder's
+"More" menu. Change the state at once and send one change after the other: two quick choices once acted on the old
+setting (SPEC §27, 2026-12-23).
+
+**Two folders side by side.** `Shell` has the second stack (`beside`, `openSecond`, `closeSecond`), `WindowPlan` says
+from which width (720 dp), `Bar.kt` has its close button and Back, and `Layout.kt` draws it. Nothing opens it yet, and it
+has never been looked at. What is left:
+
+- "Show Two Panes" and "Show One Pane" in the folder's menu, where the plan allows it. The second opens at the same
+  folder. A tap on a location in the sidebar opens in the first.
+- Dragging rows, by the rules of `DropPlan` in `apple/Ferry/Features/Browse/BrowseDrop.swift`: within a location they
+  move, onto another location they copy; on the folder they are in, on themselves or inside themselves, nothing; one job
+  for each location they come from. Damaged files and shares are not dragged. A folder, a pane, and a location or
+  favorite folder in the sidebar take a drop. Use `ferry.transfers` as the menus do, so that a name that is taken is
+  asked about in the same way.
+- Copy To… and Move To… should offer the other pane's folder first.
+
+After those, the ranks of `android-parity.md` in order, but App Lock and fingerprint for vaults (13) comes directly
+after rank 9, because it protects data.
+
+## How it was tested, 2026-12-29
+
+The app of 0.9.0 passed `make android-walk-wide` (every step, in two parts, because the script stopped once by its own
+mistake) and `make android-walk` in full, in an emulator with Android 17 on the Mac. The wide walk needs `adb`,
+Python 3 and the emulator only. It deletes `/sdcard/Ferry` first and refuses anything but an emulator.

@@ -14,7 +14,7 @@ there, not that it was tried on a device. What could not be settled that way say
 
 | Work | Where | State on 2026-12-29 |
 |---|---|---|
-| Two panes on wide screens | Branch `android-wide`, `ui/wide/` | The sidebar is there. The second folder is next |
+| Two panes on wide screens | Not begun. `android-wide.md` says what is ready for it | Next after rank 4 |
 | Git and GitHub | Branch `android`, `ui/git/` | All its screens are written, not yet committed. Not in this branch |
 | Google Drive | Branch `android-drive`, `ui/drive/` | High priority, the owner's word of 2026-12-29 |
 
@@ -34,9 +34,9 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 
 | Rank | Build on Android | Size | Why here |
 |---|---|---|---|
-| 1 | Two panes. The sidebar is done | L | **In progress.** What an unfolded Fold has the width for |
-| 2 | The faults below | S | **Done** 2026-12-29, but for signing in again, which is part of 3 |
-| 3 | Edit a connection, and sign in again | M | A changed password cannot be typed in. The connection has to be removed, and a sync that uses it prevents that |
+| 1 | Two panes. The sidebar is done | L | Next after 4. What an unfolded Fold has the width for |
+| 2 | The faults below | S | **Done** 2026-12-29 |
+| 3 | Edit a connection, and sign in again | M | **Written** 2026-12-29, with unit tests. Not yet seen on a device or with a server |
 | 4 | Sort, folders first, and a view remembered for each folder | S | There is no way to sort at all. The core does the work |
 | 5 | Thumbnails, then the Icons view | M | A photo folder is a list of names |
 | 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | Every photo means going back to the list. A favorite file opens its folder |
@@ -64,11 +64,12 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 Mended on 2026-12-29: `.sync-trash` was listed; what is "Not on this device" did not open from its source; text
 and links shared to Ferry did nothing; a damaged file offered Copy, Move and Share; and with the trash off a
 conflict's other version was deleted without a question. The first, the third and the last were reproduced in an
-emulator before. The other two were seen in the code only.
+emulator before. The other two were seen in the code only. All five were then seen mended in an emulator, and are
+steps of `make android-walk-wide`. "Needs you to sign in again" had nowhere to sign in; it opens the connection now
+(unit tests only).
 
 | Fault that is left | Where | What iOS does |
 |---|---|---|
-| "Needs you to sign in again" is a notification with nowhere to sign in | `words/NoticeWords.kt`; no edit form exists | Opens the connection |
 | Review Changes shows some paths in lower case, such as "many/f1.txt" for the folder "Many", when files are replaced on storage that ignores case. The names on disk stay right | The words come from the core | *Not checked* |
 
 Three settings changed nothing on iOS when this was read. The iOS branch `git` (3c7281b, not merged on
@@ -156,7 +157,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | "Choose One Share" when a server does not list its shares | A button on the error | Words only | S | 3 |
 | Offline: old contents dimmed, a banner, Try Again | `Shared/Files/ListStates.swift` | Old contents stay and the error is a row. Not dimmed, no button, and it does not say the list is old | S | 15 |
 | Empty folder | Says why (hidden files, bucket), offers Add Files | One line | S | 15 |
-| Errors with the next step as a button: Unlock, Sign In, Try Again | `Shared/Setup/ProblemAlert.swift` | Words and OK. Unlock only in a locked folder | M | 3 |
+| Errors with the next step as a button: Unlock, Sign In, Try Again | `Shared/Setup/ProblemAlert.swift` | Unlock and Sign In where a folder could not be listed. Words and OK in a dialog | S | 9 |
 | Hidden from Other Apps said on the folder | A line under the path bar | In the list of locations only | S | Later |
 
 ## Transfers
@@ -254,8 +255,8 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 |---|---|---|---|---|
 | SMB, WebDAV, S3: add, test, save only when it works | `Features/Connections/` | `ui/connections/` | – | Same |
 | Save anyway, for a server that is off now | Yes | None | S | 3 |
-| Edit a connection, change its password | `ConnectionEditSheet.swift` | None | M | 3 |
-| Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | A row with a name, a kind and Remove | M | 19 |
+| Edit a connection, change its password | `ConnectionEditSheet.swift` | Yes: Settings, or a location's menu. `ui/connections/ConnectionScreen.kt`. Unlike iOS, the shares can be changed in the form while a sync uses them, and the core then refuses | – | Same |
+| Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | Yes, but for the list of a server's shares | S | 19 |
 | Test, line by line | `ConnectionReportView.swift` | "Connected" and the shares, or the error | S | 19 |
 | A server's own certificate | Shown with its fingerprint; Trust This Certificate | Refused, and says so | M | 19 |
 | Servers found on the network | `ServerFinder.swift` | None | M | 19 |
@@ -344,7 +345,7 @@ file and by its words, not read line by line or run.
 | Lock vaults after; Lock All Vaults Now | Yes | None. The core's 10 minutes hold | S | 13 |
 | Notifications: overdue, approval, conflicts, failed, locked vault | A switch for each | Android's own page for Ferry; one group for all of these | S | 16 |
 | Notification when a background sync finishes | Yes | Yes | – | Same |
-| Locations and connections | `PlacesView.swift` | Connections, to remove only | S | 19 |
+| Locations and connections | `PlacesView.swift` | Connections, to open and to remove. No locations | S | 19 |
 | Git and GitHub | Yes | In progress | – | 10 |
 | Files access, running while asleep | – | Yes | – | Platform |
 | App Lock: biometrics, passcode or PIN, lock after, blank in the app switcher | `Features/AppLock/` | None | L | 13 |

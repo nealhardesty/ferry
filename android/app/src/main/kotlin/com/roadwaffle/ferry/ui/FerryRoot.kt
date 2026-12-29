@@ -40,7 +40,9 @@ import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.connections.AddLocationScreen
+import com.roadwaffle.ferry.ui.connections.ConnectionEditScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
+import com.roadwaffle.ferry.ui.connections.ConnectionScreen
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
@@ -94,6 +96,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class ConnectionFormRoute(
     val kind: String,
+    /** The connection that is changed, instead of adding one. */
+    val editing: Long? = null,
+    val oneShare: Boolean = false,
+)
+
+@Serializable data class ConnectionRoute(
+    val id: Long,
 )
 
 @Serializable data class NewSyncRoute(
@@ -216,6 +225,10 @@ private fun Main(
                 shell.task.navigate(TransfersRoute) { launchSingleTop = true }
             }
 
+            is Destination.Connection -> {
+                shell.task.navigate(ConnectionRoute(to.id)) { launchSingleTop = true }
+            }
+
             is Destination.Sync -> {
                 nav.navigate(SyncRoute(to.id)) { launchSingleTop = true }
             }
@@ -309,7 +322,20 @@ private fun NavGraphBuilder.screens(
             onVault = { nav.navigate(NewVaultRoute) },
         )
     }
+    composable<ConnectionRoute> { entry ->
+        ConnectionScreen(
+            ferry,
+            entry.toRoute<ConnectionRoute>().id,
+            onBack = back,
+            onEdit = { one, oneShare -> nav.navigate(ConnectionFormRoute(one.kind.name, one.id, oneShare)) },
+            onOpen = { nav.navigate(FolderRoute(it)) },
+        )
+    }
     composable<ConnectionFormRoute> { entry ->
+        val route = entry.toRoute<ConnectionFormRoute>()
+        if (route.editing != null) {
+            return@composable ConnectionEditScreen(ferry, route.editing, route.oneShare, back)
+        }
         ConnectionFormScreen(
             ferry,
             entry.toRoute<ConnectionFormRoute>().kind,

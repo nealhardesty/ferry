@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionDraft
 import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.ConnectionReport
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.LocationDraft
@@ -29,12 +30,20 @@ data class ConnectionFormState(
     val isCurrent: Boolean get() = report != null && tested?.copy(name = "") == form.draft().copy(name = "")
 }
 
-/** Tries a connection, and adds it with its location only when it works. */
+/**
+ * Tries a connection, and adds it with its location only when it works. With [editing], the form of one that is
+ * there: it is saved whenever it is complete, since a server that is away today can still be described.
+ */
 class ConnectionFormModel(
     private val core: CoreInterface,
     kind: ConnectionKind,
+    private val editing: ConnectionRecord? = null,
+    oneShare: Boolean = false,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(ConnectionFormState(ConnectionForm(kind)))
+    private val mutableState =
+        MutableStateFlow(
+            ConnectionFormState(editing?.let { ConnectionForm.of(it, oneShare) } ?: ConnectionForm(kind)),
+        )
     val state: StateFlow<ConnectionFormState> = mutableState.asStateFlow()
 
     fun change(edit: (ConnectionForm) -> ConnectionForm) = mutableState.update { it.copy(form = edit(it.form)) }
@@ -46,12 +55,20 @@ class ConnectionFormModel(
             if (tryIt()) onAdded(save(state.value.form))
         }
 
+    /** Saves what was changed. */
+    fun save(onSaved: () -> Unit) =
+        work {
+            core.updateConnection(checkNotNull(editing).id, state.value.form.draft())
+            onSaved()
+        }
+
     private suspend fun tryIt(): Boolean {
         val now = state.value
         if (now.isCurrent && now.report?.ok == true) return true
         val draft = now.form.draft()
         mutableState.update { it.copy(tested = null, report = null) }
-        val report = core.testConnectionDraft(draft).wait()
+        val run = editing?.let { core.testConnectionEdit(it.id, draft) } ?: core.testConnectionDraft(draft)
+        val report = run.wait()
         mutableState.update { it.copy(tested = draft, report = report, problem = report.failure?.problem()) }
         return report.ok
     }

@@ -86,8 +86,10 @@ class Notices(
                 if (isAllowed(context)) {
                     for (notice in notices) {
                         val sync = notice.syncId
+                        val refused = notice.connectionId?.takeIf { notice.kind == NoticeKind.NEEDS_SIGN_IN }
                         val to =
                             when {
+                                refused != null -> Destination.Connection(refused)
                                 sync == null -> Destination.Syncs
                                 notice.kind == NoticeKind.NEEDS_APPROVAL -> Destination.Review(sync)
                                 notice.kind == NoticeKind.CONFLICT -> Destination.Conflicts(sync)

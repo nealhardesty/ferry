@@ -12,6 +12,11 @@ sealed interface Destination {
 
     data object Transfers : Destination
 
+    /** Where a sign-in that was refused is mended. */
+    data class Connection(
+        val id: Long,
+    ) : Destination
+
     data class Sync(
         val id: Long,
     ) : Destination
@@ -39,6 +44,7 @@ sealed interface Destination {
                 when (to) {
                     Syncs -> "syncs" to 0L
                     Transfers -> "transfers" to 0L
+                    is Connection -> "connection" to to.id
                     is Sync -> "sync" to to.id
                     is Review -> "review" to to.id
                     is Conflicts -> "conflicts" to to.id
@@ -62,6 +68,7 @@ sealed interface Destination {
             return when (intent.getStringExtra(GO)) {
                 "syncs" -> Syncs
                 "transfers" -> Transfers
+                "connection" -> Connection(id)
                 "sync" -> Sync(id)
                 "review" -> Review(id)
                 "conflicts" -> Conflicts(id)

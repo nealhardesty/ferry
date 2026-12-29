@@ -59,6 +59,7 @@ import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.SmbSignIn
 
@@ -131,10 +132,13 @@ fun ConnectionFormScreen(
     ferry: Ferry,
     kindName: String,
     onBack: () -> Unit,
+    /** The connection that is changed, instead of adding one. */
+    editing: ConnectionRecord? = null,
+    oneShare: Boolean = false,
     onAdded: (Long) -> Unit,
 ) {
     val kind = ConnectionKind.valueOf(kindName)
-    val model = viewModel { ConnectionFormModel(ferry.core, kind) }
+    val model = viewModel { ConnectionFormModel(ferry.core, kind, editing, oneShare) }
     val state by model.state.collectAsStateWithLifecycle()
     val form = state.form
     val context = LocalContext.current
@@ -144,7 +148,7 @@ fun ConnectionFormScreen(
             TopAppBar(
                 title = {
                     Text(
-                        stringResource(
+                        editing?.name ?: stringResource(
                             when (kind) {
                                 ConnectionKind.SMB -> R.string.form_smb
                                 ConnectionKind.WEB_DAV -> R.string.form_webdav
@@ -191,8 +195,10 @@ fun ConnectionFormScreen(
                     f.copy(name = it)
                 }
             }
-            Field(R.string.form_folder, form.folder) { model.change { f -> f.copy(folder = it) } }
-            Note(stringResource(R.string.form_folder_body))
+            if (editing == null) {
+                Field(R.string.form_folder, form.folder) { model.change { f -> f.copy(folder = it) } }
+                Note(stringResource(R.string.form_folder_body))
+            }
 
             state.problem?.let { ProblemRow(it) }
             if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
@@ -218,14 +224,16 @@ fun ConnectionFormScreen(
             ) {
                 val ready = form.missing() == null && !state.busy
                 Button(
-                    onClick = { withLocalNetwork { model.add(onAdded) } },
+                    onClick = {
+                        if (editing == null) withLocalNetwork { model.add(onAdded) } else model.save(onBack)
+                    },
                     modifier = Modifier.fillMaxWidth().testTag("add"),
                     enabled = ready,
                 ) {
                     if (state.busy) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Text(stringResource(R.string.add))
+                        Text(stringResource(if (editing == null) R.string.add else R.string.save))
                     }
                 }
                 OutlinedButton(
@@ -233,7 +241,11 @@ fun ConnectionFormScreen(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = ready,
                 ) { Text(stringResource(R.string.form_test)) }
-                Note(stringResource(form.missing() ?: R.string.form_untested))
+                Note(
+                    stringResource(
+                        form.missing() ?: if (editing == null) R.string.form_untested else R.string.form_keeps_secret,
+                    ),
+                )
             }
         }
     }

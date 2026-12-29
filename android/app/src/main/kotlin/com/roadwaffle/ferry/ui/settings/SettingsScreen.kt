@@ -24,6 +24,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Notices
 import com.roadwaffle.ferry.runtime.quietly
+import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.browse.words
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -35,7 +36,9 @@ import com.roadwaffle.ferry.ui.common.batteryRequest
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.openNotificationSettings
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
+import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.problem
@@ -49,6 +52,7 @@ fun SettingsScreen(
     ferry: Ferry,
     onAcknowledgements: () -> Unit,
 ) {
+    val shell = LocalShell.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -80,7 +84,8 @@ fun SettingsScreen(
                 Row(
                     title = connection.name,
                     icon = R.drawable.ic_dns,
-                    detail = connection.kind.words(),
+                    detail = connection.stateWords() ?: connection.kind.words(),
+                    onClick = { shell.task.navigate(ConnectionRoute(connection.id)) },
                     trailing = {
                         SymbolButton(R.drawable.ic_delete, R.string.remove) { removing = connection }
                     },
