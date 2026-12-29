@@ -45,18 +45,19 @@ tests again what was last built.
   number pad there is a popover, and a second tap only closed it).
 - In CI, shard 1 of 3 ran on GitHub: 86 minutes, 202 tests, with one failure
   (`FerryTests/SyncActivityTests/gone`). Shards 2 and 3 got no machine. That runner takes about twice
-  as long as this Mac. With the measured times the longest of three shards should need about 67
-  minutes of tests (an estimate; the limit is 120), and of four about 49.
+  as long as this Mac. With the measured times each of two shards should need about 95 minutes of
+  tests there, and the longest of three about 67 (estimates; the limit is 150).
 
 ## Not proven
 
-- **The three CI shards have never all run.** The build, one shard and the merge job have, and the
+- **All of the CI shards have never run in one try.** The build, one shard and the merge job have, and the
   merge failed as it should for the two shards that left no report. The time saved is not measured.
-- **Runners may be the limit in CI.** On 2026-12-28 GitHub gave no `xcode-27` machine within 15
-  minutes, twice. Each shard asks for one more, so there are three and not more. The number is
-  `SHARDS=` in the `iOS build` job and nowhere else. "Re-run failed jobs" should run only the shards
-  that failed or got no machine, with the plan, products (kept 7 days) and other reports of the
-  first try; that is how GitHub documents it, and it has not been tried here.
+- **Machines are the limit in CI.** A job that gets no `xcode-27` machine in 15 minutes is cancelled
+  ("not acquired by Runner"). Of three shards, the tries of 2026-12-28 and -29 got one, two and none,
+  so there are now two; that has not run yet. The number is `SHARDS=` in the `iOS build` job and
+  nowhere else. "Re-run failed jobs" runs only the shards that failed or got no machine, and keeps
+  the build of the first try (seen). That the merge also takes the first try's reports is how GitHub
+  documents it, and has not been seen here.
 - `TIMES` with shards was not run.
 
 ## The Android job in CI
@@ -87,5 +88,5 @@ restores a cache: what is signed is built from what was fetched for it.
 
 Not mine to edit, and now out of date: the row of iOS targets (add `ios-test-plan`, `ios-test-shard`,
 `ios-test-merge`, `ios-test-durations`), and the `ci.yml` row, which still has one iOS job. It should
-say: iOS on `xcode-27`: `make ios-test-plan SHARDS=3` on one runner, `make ios-test-shard` on three,
+say: iOS on `xcode-27`: `make ios-test-plan SHARDS=2` on one runner, `make ios-test-shard` on two,
 `make ios-test-merge` on Linux, and `make ios-lint ios-build DEVICE=generic` beside them.

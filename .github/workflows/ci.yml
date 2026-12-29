@@ -113,12 +113,13 @@ jobs:
         with:
           workspaces: core
       - run: make setup
-      # Three, not more: every shard asks GitHub for one more `xcode-27`
-      # machine, and some days there is none to be had (2026-12-28: not
-      # acquired in 15 minutes, twice). A shard that got no machine, or
-      # failed, is run again alone with "Re-run failed jobs": the plan, the
-      # products and the other shards' reports are kept from the first try.
-      - run: make ios-test-plan SHARDS=3
+      # Two, not more: every shard asks GitHub for one more `xcode-27`
+      # machine, and a job that gets none in 15 minutes is cancelled. With
+      # three, no try on 2026-12-28 and -29 got all of them. A shard that got
+      # no machine, or failed, is run again alone with "Re-run failed jobs":
+      # the plan, the products and the other shards' reports are kept from
+      # the first try.
+      - run: make ios-test-plan SHARDS=2
       - id: plan
         run: echo "shards=$(cat apple/build/shards/matrix.json)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
@@ -143,7 +144,7 @@ jobs:
     needs: [plan, ios-build]
     runs-on: xcode-27
     # A test that hangs is stopped after thirty minutes and fails by name.
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
