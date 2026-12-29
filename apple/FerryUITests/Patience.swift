@@ -95,9 +95,12 @@ struct Look {
         }
         exists = true
         frame = seen.frame
+        // Both spellings of each, as `XCUIElement` itself takes them: one
+        // that is not here is never true, and the wait blames the app.
         values = [
-            "exists": true, "label": seen.label, "identifier": seen.identifier, "isEnabled": seen.isEnabled,
-            "isSelected": seen.isSelected,
+            "exists": true, "label": seen.label, "identifier": seen.identifier,
+            "isEnabled": seen.isEnabled, "enabled": seen.isEnabled,
+            "isSelected": seen.isSelected, "selected": seen.isSelected,
         ]
         if let value = seen.value { values["value"] = "\(value)" }
         if hittable {

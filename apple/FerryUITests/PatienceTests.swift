@@ -51,6 +51,10 @@ final class PatienceTests: FlowTestCase {
         XCTAssertFalse(element(app, "no.such.thing").isReady(in: app, within: 4))
         XCTAssertFalse(element(app, "no.such.thing").becomes("isEnabled == false", within: 4))
         XCTAssertFalse(row.goes(within: 4), "what is there was called gone")
+        // Either spelling of a property.
+        for spelling in ["isEnabled == true", "enabled == true", "isSelected == false", "selected == false"] {
+            XCTAssertTrue(row.becomes(spelling, within: 4), spelling)
+        }
         // Not true of it.
         XCTAssertFalse(row.becomes("label CONTAINS 'no such words'", within: 4))
 
