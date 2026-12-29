@@ -258,9 +258,10 @@ impl Repo {
         Ok(describe(&commit, pushed))
     }
 
-    fn diff(&self, scope: &Scope) -> Result<Diff<'_>> {
+    fn diff(&self, scope: &Scope, context: u32) -> Result<Diff<'_>> {
         let mut options = DiffOptions::new();
         options
+            .context_lines(context.min(100))
             .ignore_submodules(true)
             .include_untracked(true)
             .recurse_untracked_dirs(true)
@@ -307,7 +308,7 @@ impl Repo {
     ///
     /// `NotFound`, `git.branch.missing`, for a commit that is not there.
     pub fn diff_files(&self, scope: &Scope) -> Result<(Vec<DiffFile>, u32)> {
-        let diff = self.diff(scope)?;
+        let diff = self.diff(scope, 0)?;
         let mut files = Vec::new();
         for (n, delta) in diff.deltas().enumerate().take(FILES_LIMIT) {
             let Some((path, old_path, kind)) = named(&delta) else {
@@ -335,13 +336,14 @@ impl Repo {
         Ok((files, count(diff.deltas().len())))
     }
 
-    /// The difference in one file.
+    /// The difference in one file, with `context` unchanged lines around
+    /// each change.
     ///
     /// # Errors
     ///
     /// As [`diff_files`](Self::diff_files).
-    pub fn diff_file(&self, scope: &Scope, path: &str) -> Result<FileDiff> {
-        let diff = self.diff(scope)?;
+    pub fn diff_file(&self, scope: &Scope, path: &str, context: u32) -> Result<FileDiff> {
+        let diff = self.diff(scope, context)?;
         // A file that became a link can be two entries; the later one
         // holds what is there now.
         let mut found = None;

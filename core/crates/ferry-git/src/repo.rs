@@ -150,7 +150,7 @@ impl Repo {
             .and_then(|found| found.modified())
             .ok();
         if let Some(since) = cut_off {
-            repo.remove_stale_locks(since);
+            repo.remove_stalelocks(since);
         }
         if repo.git.path().join("index.lock").exists() {
             return Err(busy().at("index.lock"));
@@ -159,7 +159,7 @@ impl Repo {
         let changing = Changing {
             repo,
             running,
-            _lock: lock,
+            lock,
         };
         changing.finish_move()?;
         Ok(changing)
@@ -173,7 +173,7 @@ impl Repo {
 
     /// Removes git's lock files made since `since`, by a process that is
     /// gone. An older one is somebody else's.
-    fn remove_stale_locks(&self, since: std::time::SystemTime) {
+    fn remove_stalelocks(&self, since: std::time::SystemTime) {
         fn walk(folder: &Path, since: std::time::SystemTime, depth: u32) {
             let Ok(entries) = fs::read_dir(folder) else {
                 return;
@@ -430,7 +430,7 @@ fn seen_name(branch: &str) -> String {
 pub struct Changing {
     repo: Repo,
     running: PathBuf,
-    _lock: File,
+    lock: File,
 }
 
 impl std::ops::Deref for Changing {
@@ -443,6 +443,9 @@ impl std::ops::Deref for Changing {
 impl Drop for Changing {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.running);
+        // Closing the file is not enough while a process that was being
+        // started at this moment still has a copy of it.
+        let _ = rustix::fs::flock(&self.lock, rustix::fs::FlockOperation::Unlock);
     }
 }
 

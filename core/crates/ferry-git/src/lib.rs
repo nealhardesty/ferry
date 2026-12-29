@@ -33,6 +33,8 @@ mod discard;
 mod error;
 pub mod github;
 mod history;
+#[cfg(all(test, unix))]
+mod local_tests;
 mod net;
 mod place;
 mod repo;
@@ -50,5 +52,5 @@ pub use history::{
 };
 pub use net::{CloneOptions, Credentials, Net, Phase, Progress, Watcher, clone, sweep_clones};
 pub use repo::{Changing, Found, Identity, Repo, find, inspect};
-pub use status::{Change, ChangeKind, Situation, Status};
+pub use status::{Change, ChangeKind, Mark, Situation, Status};
 pub use sync::{Conflict, Message, Outcome, PullMode, Report, SyncRequest};

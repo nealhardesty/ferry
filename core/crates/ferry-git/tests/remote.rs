@@ -1,0 +1,580 @@
+//! Clone, fetch, pull, push and the Sync button against git's own server,
+//! with the real `git` as the other device and as the judge.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+mod support;
+
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use ferry_git::{
+    CloneOptions, Credentials, Error, Outcome, PullMode, Repo, Situation, clone, find, inspect,
+};
+use support::{
+    Mode, Server, TOKEN, USER, anna, assert_sound, change, git, read, request, run, write,
+};
+use tokio_util::sync::CancellationToken;
+
+fn code(result: Result<impl std::fmt::Debug, Error>) -> &'static str {
+    let error = result.unwrap_err();
+    assert!(!format!("{error} {error:?}").contains(TOKEN));
+    error.code().unwrap_or("network")
+}
+
+/// The other device: a clone by git itself, pushed straight to the folder.
+fn elsewhere(server: &Server, path: &str, text: &str) {
+    elsewhere_on(server, "main", path, text);
+}
+
+fn elsewhere_on(server: &Server, branch: &str, path: &str, text: &str) {
+    let work = tempfile::tempdir().unwrap();
+    let bare = server.bare();
+    git(
+        work.path(),
+        &["clone", "-q", "-b", branch, bare.to_str().unwrap(), "w"],
+    );
+    let w = work.path().join("w");
+    write(&w, path, text);
+    git(&w, &["add", "-A"]);
+    git(&w, &["commit", "-qm", &format!("elsewhere: {path}")]);
+    git(&w, &["push", "-q", "origin", branch]);
+}
+
+#[test]
+fn a_clone_is_what_git_would_make_and_holds_no_token() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n"), ("deep/er/b.txt", "two\n")]);
+    let repo = server.cloned("mine");
+    assert_eq!(read(repo.root(), "deep/er/b.txt"), "two\n");
+    assert_sound(repo.root());
+    let status = repo.status().unwrap();
+    assert_eq!(status.situation, Situation::Normal);
+    assert_eq!(status.branch.as_deref(), Some("main"));
+    assert_eq!(status.upstream.as_deref(), Some("origin/main"));
+    assert_eq!((status.ahead, status.behind, status.blocked), (0, 0, None));
+    assert_eq!(repo.default_branch().as_deref(), Some("main"));
+    assert_eq!(
+        git(repo.root(), &["remote", "get-url", "origin"]),
+        server.url()
+    );
+    // Nothing but the clone is left beside it.
+    let beside: Vec<_> = fs::read_dir(server.dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    assert!(beside.is_empty(), "{beside:?}");
+
+    write(repo.root(), "a.txt", "one\nmore\n");
+    change(&repo).sync(&server.net(), &request()).unwrap();
+    no_token_below(repo.root());
+}
+
+fn no_token_below(folder: &Path) {
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            no_token_below(&path);
+        } else if let Ok(bytes) = fs::read(&path) {
+            let found = bytes
+                .windows(TOKEN.len())
+                .any(|part| part == TOKEN.as_bytes());
+            assert!(!found, "the token is in {}", path.display());
+        }
+    }
+}
+
+#[test]
+fn an_empty_repository_is_cloned_and_gets_its_first_push() {
+    let server = Server::start(false);
+    let repo = server.cloned("mine");
+    assert_eq!(repo.status().unwrap().situation, Situation::NoCommits);
+    let changing = change(&repo);
+    assert_eq!(
+        changing.sync(&server.net(), &request()).unwrap().outcome(),
+        Outcome::UpToDate
+    );
+    write(repo.root(), "a.txt", "first\n");
+    let report = changing.sync(&server.net(), &request()).unwrap();
+    assert_eq!((report.committed_files, report.pushed), (1, 1));
+    assert_eq!(server.show("main:a.txt").as_deref(), Some("first\n"));
+    assert_eq!(
+        git(repo.root(), &["rev-parse", "--abbrev-ref", "@{u}"]),
+        "origin/main"
+    );
+}
+
+#[test]
+fn a_wrong_token_and_other_refusals_have_codes_and_leave_nothing() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let into = server.dir.path().join("mine");
+    let quiet: ferry_git::Watcher = Arc::new(|_| {});
+    let net =
+        |credentials| server.net_as(credentials, CancellationToken::new(), Arc::clone(&quiet));
+    let options = CloneOptions::default();
+    let wrong = Some(Credentials::new(USER, "wrong"));
+    assert_eq!(code(clone(&net(wrong), &into, &options)), "git.auth");
+    assert_eq!(code(clone(&net(None), &into, &options)), "git.auth");
+    server.behave(Mode::Page);
+    assert_eq!(
+        code(clone(&server.net(), &into, &options)),
+        "git.remote.odd-answer"
+    );
+    server.behave(Mode::Status(404));
+    assert_eq!(
+        code(clone(&server.net(), &into, &options)),
+        "git.remote.not-found"
+    );
+    server.behave(Mode::Status(403));
+    assert_eq!(
+        code(clone(&server.net(), &into, &options)),
+        "git.remote.refused"
+    );
+    server.behave(Mode::Status(503));
+    assert_eq!(code(clone(&server.net(), &into, &options)), "network");
+    server.behave(Mode::Normal);
+    let missing = CloneOptions {
+        branch: Some("nowhere".to_owned()),
+        depth: None,
+    };
+    assert_eq!(
+        code(clone(&server.net(), &into, &missing)),
+        "git.branch.missing"
+    );
+    assert!(!into.exists());
+    fs::create_dir(&into).unwrap();
+    write(&into, "mine.txt", "mine");
+    assert_eq!(
+        code(clone(&server.net(), &into, &options)),
+        "git.clone.exists"
+    );
+    assert_eq!(read(&into, "mine.txt"), "mine");
+}
+
+#[test]
+fn a_token_never_follows_a_redirect_to_another_server() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let other = Server::start(false);
+    server.behave(Mode::Redirect(other.url()));
+    let into = server.dir.path().join("mine");
+    assert_eq!(
+        code(clone(&server.net(), &into, &CloneOptions::default())),
+        "git.redirect"
+    );
+    assert_eq!(other.requests(), 0);
+}
+
+#[test]
+fn a_rewritten_address_in_the_repository_does_not_get_the_token() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    let other = Server::start(false);
+    let key = format!("url.http://127.0.0.1:{}/.insteadOf", other.port());
+    git(
+        repo.root(),
+        &[
+            "config",
+            &key,
+            &format!("http://127.0.0.1:{}/", server.port()),
+        ],
+    );
+    let _ = change(&repo).fetch(&server.net());
+    assert!(
+        other.authorizations().iter().all(Option::is_none),
+        "a token went elsewhere"
+    );
+    assert_eq!(other.requests(), 0);
+}
+
+#[test]
+fn a_clone_can_be_canceled_and_leaves_nothing() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    server.behave(Mode::Silent);
+    let cancel = CancellationToken::new();
+    let net = server.net_as(None, cancel.clone(), Arc::new(|_| {}));
+    let stop = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        stop.cancel();
+    });
+    let began = Instant::now();
+    let into = server.dir.path().join("mine");
+    let error = clone(&net, &into, &CloneOptions::default()).unwrap_err();
+    assert!(error.is_cancelled(), "{error}");
+    assert!(began.elapsed() < Duration::from_secs(20));
+    assert!(!into.exists());
+}
+
+#[test]
+fn a_shallow_clone_syncs_and_can_be_deepened() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "0\n")]);
+    for n in 1..8 {
+        elsewhere(&server, "a.txt", &format!("{n}\n"));
+    }
+    let into = server.dir.path().join("mine");
+    let options = CloneOptions {
+        branch: None,
+        depth: Some(2),
+    };
+    let repo = clone(&server.net(), &into, &options).unwrap();
+    assert!(repo.status().unwrap().shallow);
+    let page = repo.history(None, None, None, 50).unwrap();
+    assert_eq!((page.commits.len(), page.cut_off), (2, true));
+    // Work on both sides, on top of a history that is not all here.
+    elsewhere(&server, "b.txt", "theirs\n");
+    write(&into, "c.txt", "mine\n");
+    let report = change(&repo).sync(&server.net(), &request()).unwrap();
+    assert!(report.rebased && report.conflict.is_none(), "{report:?}");
+    assert_eq!(server.show("main:c.txt").as_deref(), Some("mine\n"));
+
+    let had = repo.history(None, None, None, 50).unwrap().commits.len();
+    change(&repo).deepen(&server.net(), Some(3)).unwrap();
+    let repo = Repo::open(&into).unwrap();
+    let has = repo.history(None, None, None, 50).unwrap().commits.len();
+    assert_eq!(has, had + 3);
+    change(&repo).deepen(&server.net(), None).unwrap();
+    let repo = Repo::open(&into).unwrap();
+    assert!(!repo.status().unwrap().shallow);
+    assert_eq!(
+        repo.history(None, None, None, 50).unwrap().commits.len(),
+        git(&server.bare(), &["rev-list", "main"]).lines().count()
+    );
+    assert_sound(&into);
+}
+
+#[test]
+fn sync_fast_forwards_commits_rebases_and_pushes() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n"), ("b.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    let changing = change(&repo);
+    assert_eq!(
+        changing.sync(&server.net(), &request()).unwrap().outcome(),
+        Outcome::UpToDate
+    );
+
+    elsewhere(&server, "a.txt", "two\n");
+    let report = changing.sync(&server.net(), &request()).unwrap();
+    assert_eq!(
+        (report.pulled, report.pushed, report.rebased),
+        (1, 0, false)
+    );
+    assert_eq!(read(repo.root(), "a.txt"), "two\n");
+
+    elsewhere(&server, "a.txt", "three\n");
+    write(repo.root(), "b.txt", "mine\n");
+    write(repo.root(), "new/c.txt", "new\n");
+    fs::write(repo.root().join(".gitignore"), "secret\n").unwrap();
+    write(repo.root(), "secret", "not for git\n");
+    let report = changing.sync(&server.net(), &request()).unwrap();
+    assert_eq!(report.committed_files, 3);
+    assert!(report.rebased);
+    assert_eq!((report.pulled, report.pushed), (1, 1));
+    assert_eq!(read(repo.root(), "a.txt"), "three\n");
+    assert_eq!(server.show("main:b.txt").as_deref(), Some("mine\n"));
+    assert_eq!(server.show("main:secret"), None);
+    let log = git(
+        &server.bare(),
+        &["log", "-1", "--format=%an|%ae|%s", "main"],
+    );
+    assert_eq!(log, "Anna|anna@example.invalid|Update from test: 3 files");
+    // One line of history, and the merges nobody asked for are not there.
+    assert_eq!(git(&server.bare(), &["rev-list", "--merges", "main"]), "");
+    drop(changing);
+    assert_sound(repo.root());
+}
+
+#[test]
+fn a_conflict_touches_nothing_and_the_exit_keeps_both_sides() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n"), ("b.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    elsewhere(&server, "a.txt", "theirs\n");
+    write(repo.root(), "a.txt", "mine\n");
+    write(repo.root(), "b.txt", "mine too\n");
+    let before = git(&server.bare(), &["rev-parse", "main"]);
+    let changing = change(&repo);
+    let report = changing.sync(&server.net(), &request()).unwrap();
+    let conflict = report.conflict.clone().unwrap();
+    assert_eq!(report.outcome(), Outcome::Conflict);
+    assert_eq!(
+        (conflict.reason, conflict.files),
+        ("git.conflict", vec!["a.txt".to_owned()])
+    );
+    assert_eq!(git(&server.bare(), &["rev-parse", "main"]), before);
+    assert_eq!(read(repo.root(), "a.txt"), "mine\n");
+    assert_eq!(repo.situation(), Situation::Normal);
+    // Again: the same answer, and no second commit.
+    let again = changing.sync(&server.net(), &request()).unwrap();
+    assert!(again.conflict.is_some() && again.committed.is_none());
+
+    let report = changing
+        .push_to_new_branch(&server.net(), "ferry/phone", &request())
+        .unwrap();
+    assert_eq!((report.branch.as_str(), report.pushed), ("ferry/phone", 1));
+    assert_eq!(server.show("ferry/phone:a.txt").as_deref(), Some("mine\n"));
+    assert_eq!(server.show("main:a.txt").as_deref(), Some("theirs\n"));
+    assert_eq!(repo.branch_name().as_deref(), Some("ferry/phone"));
+    assert_eq!(read(repo.root(), "b.txt"), "mine too\n");
+    changing.switch("main", &|_, _| {}).unwrap();
+    assert_eq!(read(repo.root(), "a.txt"), "theirs\n");
+    assert_eq!(
+        changing.sync(&server.net(), &request()).unwrap().outcome(),
+        Outcome::UpToDate
+    );
+    drop(changing);
+    assert_sound(repo.root());
+}
+
+#[test]
+fn an_exit_that_cannot_be_pushed_is_undone() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    write(repo.root(), "a.txt", "mine\n");
+    server.behave(Mode::Refuse("/git-receive-pack", 403));
+    let changing = change(&repo);
+    assert_eq!(
+        code(changing.push_to_new_branch(&server.net(), "away", &request())),
+        "git.remote.refused"
+    );
+    assert_eq!(repo.branch_name().as_deref(), Some("main"));
+    assert_eq!(read(repo.root(), "a.txt"), "mine\n");
+    assert_eq!(repo.branches(0, 10).unwrap().1, 1);
+}
+
+#[test]
+fn somebody_who_pushes_first_is_not_overwritten() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    write(repo.root(), "mine.txt", "mine\n");
+    let bare = server.bare();
+    server.before_push(move || {
+        let work = tempfile::tempdir().unwrap();
+        git(work.path(), &["clone", "-q", bare.to_str().unwrap(), "w"]);
+        let w = work.path().join("w");
+        write(&w, "theirs.txt", "theirs\n");
+        git(&w, &["add", "-A"]);
+        git(&w, &["commit", "-qm", "quicker"]);
+        git(&w, &["push", "-q", "origin", "main"]);
+    });
+    let report = change(&repo).sync(&server.net(), &request()).unwrap();
+    assert!(report.rebased, "{report:?}");
+    assert_eq!(report.pushed, 1);
+    assert_eq!(server.show("main:theirs.txt").as_deref(), Some("theirs\n"));
+    assert_eq!(server.show("main:mine.txt").as_deref(), Some("mine\n"));
+    assert_sound(repo.root());
+}
+
+#[test]
+fn history_replaced_on_the_server_is_noticed() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    elsewhere(&server, "a.txt", "two\n");
+    let repo = server.cloned("mine");
+    // Somebody takes the last commit back, by force.
+    git(&server.bare(), &["update-ref", "refs/heads/main", "main~1"]);
+    let report = change(&repo).sync(&server.net(), &request()).unwrap();
+    assert_eq!(report.conflict.unwrap().reason, "git.remote.rewritten");
+    assert_eq!(read(repo.root(), "a.txt"), "two\n");
+    assert_eq!(server.show("main:a.txt").as_deref(), Some("one\n"));
+}
+
+#[test]
+fn a_branch_deleted_on_the_server_is_not_brought_back() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    let changing = change(&repo);
+    changing
+        .create_branch("side", None, true, &|_, _| {})
+        .unwrap();
+    write(repo.root(), "side.txt", "side\n");
+    let report = changing.sync(&server.net(), &request()).unwrap();
+    assert_eq!(report.pushed, 1);
+    git(&server.bare(), &["branch", "-D", "side"]);
+    write(repo.root(), "side.txt", "more\n");
+    assert_eq!(
+        code(changing.sync(&server.net(), &request())),
+        "git.upstream.gone"
+    );
+    assert_eq!(
+        run(&server.bare(), &["rev-parse", "side"]).status.code(),
+        Some(128)
+    );
+    assert_eq!(read(repo.root(), "side.txt"), "more\n");
+    // Pushing is asked for by name, and does.
+    changing.push(&server.net()).unwrap();
+    assert_eq!(server.show("side:side.txt").as_deref(), Some("side\n"));
+}
+
+#[test]
+fn pull_respects_changes_and_the_chosen_mode() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n"), ("b.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    let changing = change(&repo);
+    elsewhere(&server, "a.txt", "two\n");
+    write(repo.root(), "a.txt", "edited\n");
+    let blocked = changing
+        .pull(&server.net(), PullMode::FastForward, None)
+        .unwrap_err();
+    assert_eq!(blocked.code(), Some("git.pull.changes"));
+    assert_eq!(read(repo.root(), "a.txt"), "edited\n");
+    // A change that is not in the way stays.
+    write(repo.root(), "a.txt", "one\n");
+    write(repo.root(), "b.txt", "edited\n");
+    let report = changing
+        .pull(&server.net(), PullMode::FastForward, None)
+        .unwrap();
+    assert_eq!(report.pulled, 1);
+    assert_eq!(read(repo.root(), "a.txt"), "two\n");
+    assert_eq!(read(repo.root(), "b.txt"), "edited\n");
+    // Both sides have commits.
+    changing.stage(&[]).unwrap();
+    changing.commit("mine", Some(&anna())).unwrap();
+    elsewhere(&server, "a.txt", "three\n");
+    assert_eq!(
+        code(changing.pull(&server.net(), PullMode::FastForward, None)),
+        "git.pull.diverged"
+    );
+    let report = changing
+        .pull(&server.net(), PullMode::Rebase, Some(&anna()))
+        .unwrap();
+    assert!(report.rebased);
+    assert_eq!(repo.status().unwrap().ahead, 1);
+}
+
+#[test]
+fn a_large_push_is_streamed_and_reports_progress() {
+    let server = Server::start(true);
+    let repo = server.cloned("mine");
+    // Bytes that do not compress, well over what is sent whole.
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let big: Vec<u8> = (0..6_000_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect();
+    fs::write(repo.root().join("big.bin"), &big).unwrap();
+    let sent = Arc::new(AtomicU32::new(0));
+    let count = Arc::clone(&sent);
+    let net = server.net_as(
+        server.credentials(),
+        CancellationToken::new(),
+        Arc::new(move |progress| {
+            if progress.phase == ferry_git::Phase::Sending {
+                count.fetch_add(1, Ordering::Relaxed);
+            }
+        }),
+    );
+    change(&repo).sync(&net, &request()).unwrap();
+    assert!(sent.load(Ordering::Relaxed) > 0);
+    let other = server.cloned("other");
+    assert_eq!(fs::read(other.root().join("big.bin")).unwrap(), big);
+}
+
+#[test]
+fn a_repository_made_by_git_is_found_and_synced() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let home = server.dir.path().join("home/projects");
+    fs::create_dir_all(&home).unwrap();
+    git(
+        &home,
+        &["clone", "-q", server.bare().to_str().unwrap(), "notes"],
+    );
+    let root = home.join("notes");
+    // An address with a token in it, as people have them.
+    let hidden = server.url().replace("127", &format!("{USER}:{TOKEN}@127"));
+    git(&root, &["remote", "set-url", "origin", &hidden]);
+    let found = find(server.dir.path().join("home").as_path(), 4);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].branch.as_deref(), Some("main"));
+    assert_eq!(found[0].remote.as_ref().unwrap().as_str(), server.url());
+    assert!(!format!("{found:?}").contains(TOKEN));
+    let repo = Repo::open(&root).unwrap();
+    let remote = repo.remote_address().unwrap().unwrap();
+    assert_eq!(remote.secret, Some((USER.to_owned(), TOKEN.to_owned())));
+    repo.set_remote(&remote.address).unwrap();
+    no_token_below(&root);
+    write(&root, "a.txt", "two\n");
+    change(&repo).sync(&server.net(), &request()).unwrap();
+    assert_eq!(server.show("main:a.txt").as_deref(), Some("two\n"));
+    git(
+        &root,
+        &["remote", "set-url", "origin", "git@example.invalid:a/b.git"],
+    );
+    assert_eq!(inspect(&root).unwrap().blocked, Some("git.remote.ssh"));
+}
+
+#[test]
+fn a_state_another_tool_left_is_refused() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    git(repo.root(), &["switch", "-qc", "side"]);
+    write(repo.root(), "a.txt", "side\n");
+    git(repo.root(), &["commit", "-qam", "side"]);
+    git(repo.root(), &["switch", "-q", "main"]);
+    write(repo.root(), "a.txt", "main\n");
+    git(repo.root(), &["commit", "-qam", "main"]);
+    assert!(!run(repo.root(), &["merge", "side"]).status.success());
+    let half = read(repo.root(), "a.txt");
+    assert_eq!(repo.status().unwrap().blocked, Some("git.state.merge"));
+    let changing = change(&repo);
+    assert_eq!(
+        code(changing.sync(&server.net(), &request())),
+        "git.state.merge"
+    );
+    assert_eq!(read(repo.root(), "a.txt"), half);
+    git(repo.root(), &["merge", "--abort"]);
+    assert!(!run(repo.root(), &["rebase", "side"]).status.success());
+    assert_eq!(
+        code(changing.sync(&server.net(), &request())),
+        "git.state.rebase"
+    );
+    git(repo.root(), &["rebase", "--abort"]);
+    git(repo.root(), &["checkout", "-q", "--detach"]);
+    assert_eq!(
+        code(changing.sync(&server.net(), &request())),
+        "git.state.detached"
+    );
+}
+
+#[test]
+fn a_rebase_keeps_author_words_and_time() {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    write(repo.root(), "mine.txt", "mine\n");
+    git(repo.root(), &["add", "-A"]);
+    git(
+        repo.root(),
+        &[
+            "commit",
+            "-qm",
+            "Grüße\n\nZwei Zeilen,\n  eingerückt",
+            "--author=Zoë Ünal <zoe@example.invalid>",
+            "--date=2001-02-03T04:05:06+0530",
+        ],
+    );
+    let format = "--format=%an|%ae|%aI|%B";
+    let before = git(repo.root(), &["log", "-1", format]);
+    elsewhere(&server, "a.txt", "two\n");
+    change(&repo).sync(&server.net(), &request()).unwrap();
+    assert_eq!(git(&server.bare(), &["log", "-1", format, "main"]), before);
+}

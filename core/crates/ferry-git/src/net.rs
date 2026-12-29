@@ -452,6 +452,17 @@ pub fn clone(net: &Net, folder: &Path, options: &CloneOptions) -> Result<Repo> {
     });
     cloned?;
     net.check()?;
+    {
+        let made = Repo::open(&partial)?;
+        if options.branch.is_none()
+            && made.head_id().is_none()
+            && made.git.references_glob("refs/remotes/*")?.next().is_none()
+        {
+            // An empty repository does not say what its first branch is to
+            // be, and libgit2 then says `master`. The hosts say `main`.
+            made.git.set_head("refs/heads/main")?;
+        }
+    }
     Repo::adopt(&partial)?;
     // A rename onto an empty folder would succeed; onto anything else not.
     if std::fs::symlink_metadata(folder).is_ok() {

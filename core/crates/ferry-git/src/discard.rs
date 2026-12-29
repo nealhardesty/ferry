@@ -247,9 +247,18 @@ impl Changing {
             .and_then(|found| found.peel_to_commit())
             .map_err(|_| missing())?;
         let files = files_of(&commit)?;
+        let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
         let mut losing = Vec::new();
         for (path, id, _) in &files {
             let file = self.root.join(path);
+            // What is committed is kept already.
+            let committed = head
+                .as_ref()
+                .and_then(|tree| tree.get_path(Path::new(path)).ok())
+                .map(|entry| entry.id());
+            if committed.is_some() && self.version_of(path) == committed {
+                continue;
+            }
             if fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
                 && self.raw_blob(&file)? != *id
             {

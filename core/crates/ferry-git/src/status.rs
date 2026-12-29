@@ -427,3 +427,115 @@ impl Changing {
         let _ = self.git.statuses(Some(&mut options));
     }
 }
+
+/// The mark of an item in a folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Mark {
+    /// Everything in it is new.
+    New,
+    /// It, or something in it, changed.
+    Changed,
+    /// It, or something in it, is in conflict.
+    Conflicted,
+}
+
+impl Repo {
+    /// The marks of the items of one folder, by name.
+    ///
+    /// # Errors
+    ///
+    /// When the repository cannot be read.
+    pub fn marks(&self, folder: &str) -> Result<Vec<(String, Mark)>> {
+        let folder = folder.trim_matches('/');
+        let mut options = options();
+        if !folder.is_empty() {
+            options.pathspec(folder)?.disable_pathspec_match(true);
+        }
+        let index = self.git.index()?;
+        let mut marks = std::collections::BTreeMap::new();
+        for entry in self.git.statuses(Some(&mut options))?.iter() {
+            let path = String::from_utf8_lossy(entry.path_bytes()).into_owned();
+            let inside = if folder.is_empty() {
+                Some(path.as_str())
+            } else {
+                path.strip_prefix(folder)
+                    .and_then(|rest| rest.strip_prefix('/'))
+            };
+            let Some(inside) = inside.filter(|inside| !inside.is_empty() && !path.ends_with('/'))
+            else {
+                continue;
+            };
+            let (name, deeper) = match inside.split_once('/') {
+                Some((name, _)) => (name, true),
+                None => (inside, false),
+            };
+            let bits = entry.status();
+            let mark = if bits.is_conflicted() {
+                Mark::Conflicted
+            } else if bits.intersects(Bits::WT_NEW | Bits::INDEX_NEW)
+                && !(deeper && self.knows(&index, folder, name))
+            {
+                Mark::New
+            } else {
+                Mark::Changed
+            };
+            let known = marks.entry(name.to_owned()).or_insert(mark);
+            *known = (*known).max(mark);
+        }
+        Ok(marks.into_iter().collect())
+    }
+
+    /// Whether git has a file below a folder already.
+    fn knows(&self, index: &git2::Index, folder: &str, name: &str) -> bool {
+        let below = if folder.is_empty() {
+            format!("{name}/")
+        } else {
+            format!("{folder}/{name}/")
+        };
+        let known = index.find_prefix(&below).is_ok();
+        known
+            && self
+                .head_commit()
+                .ok()
+                .flatten()
+                .and_then(|head| head.tree().ok())
+                .is_some_and(|tree| {
+                    tree.get_path(Path::new(below.trim_end_matches('/')))
+                        .is_ok()
+                })
+    }
+
+    /// Whether Sync has something to send: a changed file, or a commit
+    /// the remote does not have.
+    ///
+    /// # Errors
+    ///
+    /// When the repository cannot be read.
+    pub fn has_work(&self) -> Result<bool> {
+        if !self.raw_status()?.is_empty() {
+            return Ok(true);
+        }
+        let (Some(branch), Some(head)) = (self.branch_name(), self.head_id()) else {
+            return Ok(false);
+        };
+        Ok(match self.remote_tip(&branch) {
+            Some(tip) => !self.contains(tip, head),
+            None => true,
+        })
+    }
+
+    /// The words of the last commit: its first line, and the rest.
+    ///
+    /// # Errors
+    ///
+    /// When the repository cannot be read.
+    pub fn last_words(&self) -> Result<Option<(String, String)>> {
+        Ok(match self.head_id() {
+            Some(head) => {
+                let commit = self.commit_details(&head.to_string())?;
+                Some((commit.summary, commit.body))
+            }
+            None => None,
+        })
+    }
+}

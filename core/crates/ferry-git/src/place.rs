@@ -174,9 +174,13 @@ impl Repo {
             &steps,
             &note,
             &|path| {
-                stamps
-                    .get(path)
-                    .is_none_or(|seen| *seen == stamp(&self.root.join(path)))
+                let now = stamp(&self.root.join(path));
+                stamps.get(path).is_none_or(|seen| {
+                    // A folder whose files have all just been taken out is
+                    // gone, or holds nothing but folders.
+                    let folder = |at: &Stamp| at.is_none_or(|(_, _, is_dir)| is_dir);
+                    *seen == now || (seen.is_some() && folder(seen) && folder(&now))
+                })
             },
             files,
         )
@@ -253,10 +257,7 @@ impl Repo {
     /// each looked like then.
     fn look(&self, steps: &Steps, in_the_way: &'static str) -> Result<HashMap<String, Stamp>> {
         let refuse = |path: &str| Error::new(Kind::Conflict, in_the_way).at(path);
-        let changed: HashMap<String, Status> = self
-            .raw_status()?
-            .into_iter()
-            .collect();
+        let changed: HashMap<String, Status> = self.raw_status()?.into_iter().collect();
         let going: HashSet<String> = steps
             .iter()
             .filter(|(_, step)| step.old.is_some() && step.new.is_none())
@@ -367,18 +368,57 @@ impl Repo {
             return Ok(into);
         }
         fs::create_dir_all(&into).map_err(|error| Error::io(&into, &error))?;
+        self.check_out_into(&into, tree, paths)?;
+        // Where the commit checked out has a folder and this tree a file,
+        // libgit2 takes a folder that is not there for one the user
+        // removed, and leaves the file out. When a file of that folder is
+        // there it removes that, then the folder, and writes the file.
+        let left_out: Vec<&str> = paths
+            .iter()
+            .copied()
+            .filter(|path| fs::symlink_metadata(into.join(path)).is_err())
+            .collect();
+        if left_out.is_empty() {
+            return Ok(into);
+        }
+        let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
+        for path in &left_out {
+            let old = head
+                .as_ref()
+                .and_then(|head| head.get_path(Path::new(path)).ok())
+                .and_then(|entry| entry.to_object(&self.git).ok()?.into_tree().ok())
+                .and_then(|folder| first_file(&self.git, &folder));
+            if let Some(old) = old {
+                let file = into.join(path).join(old);
+                file.parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| fs::write(&file, b""))
+                    .map_err(|error| Error::io(&file, &error))?;
+            }
+        }
+        self.check_out_into(&into, tree, &left_out)?;
+        for path in &left_out {
+            // Never go on without one: it would look deleted.
+            if !fs::symlink_metadata(into.join(path)).is_ok_and(|found| !found.is_dir()) {
+                return Err(Error::internal("a file could not be prepared").at(*path));
+            }
+        }
+        Ok(into)
+    }
+
+    fn check_out_into(&self, into: &Path, tree: &Tree<'_>, paths: &[&str]) -> Result<()> {
         let mut checkout = CheckoutBuilder::new();
         checkout
             .force()
             .update_index(false)
             .disable_pathspec_match(true)
-            .target_dir(&into);
+            .target_dir(into);
         for path in paths {
             checkout.path(*path)?;
         }
         self.git
             .checkout_tree(tree.as_object(), Some(&mut checkout))?;
-        Ok(into)
+        Ok(())
     }
 
     /// Step 3.
@@ -423,7 +463,9 @@ impl Repo {
                 continue;
             }
             let ready = new.join(path);
-            if fs::symlink_metadata(&ready).is_ok() && ours(path) {
+            // Anything that has come to be in the way since is somebody's:
+            // it stays, and what git has there shows as changed.
+            if fs::symlink_metadata(&ready).is_ok() && ours(path) && self.has_room(path) {
                 self.put(&ready, path)?;
             }
             done += 1;
@@ -494,6 +536,19 @@ impl Repo {
         Ok(())
     }
 
+    /// Whether a file can go here: every folder above it is one or does
+    /// not exist, and it would not replace a folder with files in it.
+    fn has_room(&self, path: &str) -> bool {
+        let mut above = path;
+        while let Some((next, _)) = above.rsplit_once('/') {
+            above = next;
+            if fs::symlink_metadata(self.root.join(above)).is_ok_and(|found| !found.is_dir()) {
+                return false;
+            }
+        }
+        !holds_files(&self.root.join(path))
+    }
+
     /// Renames a prepared file into place.
     pub(crate) fn put(&self, ready: &Path, path: &str) -> Result<()> {
         let file = self.root.join(path);
@@ -518,6 +573,36 @@ impl Repo {
         }
         fs::rename(ready, &file).map_err(|error| Error::io(&file, &error))
     }
+}
+
+/// The path of some file in a tree, from the tree on.
+fn first_file(git: &git2::Repository, tree: &Tree<'_>) -> Option<PathBuf> {
+    tree.iter().find_map(|entry| {
+        let name = PathBuf::from(entry.name().ok()?);
+        match entry.kind()? {
+            git2::ObjectType::Blob => Some(name),
+            git2::ObjectType::Tree => {
+                let inside = entry.to_object(git).ok()?.into_tree().ok()?;
+                Some(name.join(first_file(git, &inside)?))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Whether something other than folders is below a folder. One that cannot
+/// be read is taken to hold something.
+fn holds_files(folder: &Path) -> bool {
+    if !fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()) {
+        return false;
+    }
+    fs::read_dir(folder).map_or(true, |entries| {
+        entries.into_iter().any(|entry| {
+            entry.is_ok_and(|entry| {
+                !entry.file_type().is_ok_and(|kind| kind.is_dir()) || holds_files(&entry.path())
+            })
+        })
+    })
 }
 
 /// Removes a folder that holds nothing but empty folders.

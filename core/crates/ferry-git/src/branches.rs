@@ -189,7 +189,7 @@ impl Changing {
             },
         };
         if switch {
-            self.may_leave()?;
+            self.may_leave(Some(at.id()))?;
             self.go(&at, name, "git.switch.changes", files)?;
             self.refresh();
         } else {
@@ -209,7 +209,7 @@ impl Changing {
         if self.branch_name().as_deref() == Some(name) {
             return Ok(());
         }
-        self.may_leave()?;
+        self.may_leave(None)?;
         let local = self.local(name).is_some();
         let theirs = format!("refs/remotes/{}/{name}", self.remote_name());
         if !local && self.git.find_reference(&theirs).is_err() {
@@ -227,14 +227,18 @@ impl Changing {
 
     /// Whether the working copy may go somewhere else at all: not in the
     /// middle of something. Being on no branch is no obstacle, but commits
-    /// made there would be on none.
-    fn may_leave(&self) -> Result<()> {
+    /// made there would be on none, unless `kept_by`, which a new branch is
+    /// about to be at, holds them.
+    fn may_leave(&self, kept_by: Option<git2::Oid>) -> Result<()> {
         use crate::status::Situation as S;
         match self.situation() {
             S::Normal | S::NoCommits => self.must_be_ordinary(),
             S::Detached => {
                 let head = self.head_id();
                 let held = head.is_some_and(|head| {
+                    if kept_by.is_some_and(|by| self.contains(by, head)) {
+                        return true;
+                    }
                     self.git
                         .references()
                         .into_iter()

@@ -818,6 +818,7 @@ name = "ferry-ffi"
 version = "0.7.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "ferry-db",
  "ferry-engine",
  "ferry-git",
@@ -827,6 +828,9 @@ dependencies = [
  "ferry-vault",
  "futures-util",
  "getrandom 0.4.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "scrypt",
  "serde",
  "serde_json",
@@ -846,6 +850,7 @@ dependencies = [
  "ferry-store",
  "futures-util",
  "git2",
+ "http-body-util",
  "hyper",
  "hyper-util",
  "percent-encoding",

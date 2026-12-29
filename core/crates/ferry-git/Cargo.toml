@@ -45,6 +45,7 @@ unicode-normalization.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["tokio"] }
 proptest.workspace = true
