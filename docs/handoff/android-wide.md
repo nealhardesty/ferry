@@ -94,18 +94,27 @@ The order of all the work is in [android.md](android.md). Here is the design of 
 - *Tests* over the real core: the rule for the next order; two choices one right after the other both count; an order
   is there when the folder is opened again, and another folder keeps its own.
 
-**Two folders side by side.** `Shell` has the second stack (`beside`, `openSecond`, `closeSecond`), `WindowPlan` says
-from which width (720 dp), `Bar.kt` has its close button and Back, and `Layout.kt` draws it. Nothing opens it yet, and it
-has never been looked at. What is left:
+## Two panes
 
-- "Show Two Panes" and "Show One Pane" in the folder's menu, where the plan allows it. The second opens at the same
-  folder. A tap on a location in the sidebar opens in the first.
-- Dragging rows, by the rules of `DropPlan` in `apple/Ferry/Features/Browse/BrowseDrop.swift`: within a location they
-  move, onto another location they copy; on the folder they are in, on themselves or inside themselves, nothing; one job
-  for each location they come from. Damaged files and shares are not dragged. A folder, a pane, and a location or
-  favorite folder in the sidebar take a drop. Use `ferry.transfers` as the menus do, so that a name that is taken is
-  asked about in the same way.
-- Copy To… and Move To… should offer the other pane's folder first.
+What they do is in SPEC §16.1, "Two panes". How they are built, all in `ui/wide/`:
+
+- `Shell` has a stack for each pane and one for tasks. `panes` is their order, `active` the one in use, and `place` is
+  the active one's stack: whatever is about "the" place follows it. `route` decides where a screen opens: in the pane
+  that asked, except what goes through the browser and comes back (Drive and GitHub sign-ins), which has one stack.
+- **From inside a screen use `LocalNavigator`, never `LocalShell.current.place`**: the other pane may be the active one
+  by the time it matters.
+- `PanePlan` is the arithmetic, with tests. `Panes` draws. Both panes stand at one place in the code whatever their
+  order, so that nothing recreates them: keep it so, or a film starts again when the phone is turned.
+- `Shell.activate` sets which pane answers Back at once, and not with the next frame (SPEC §27).
+- `Drops` has one target for the whole window and finds the row under the finger. A new list that should take drops
+  registers a `DropSpot`. `DropPlan` has the rules, with tests.
+- `viewers/Sound.kt` asks for the phone's sound for all players together.
+- `make android-walk-panes` walks all of it, on a phone's screen and a tablet's, with no server.
+
+Not tried: a real phone; a fold half open with two panes; files dragged in from another app; TalkBack; a form or a Git
+screen in one of two panes; the keys that copy and move across. Tried once by hand in the emulator: the keys for one pane or
+two and for enlarging, and a search typed in one pane with the keyboard open and Syncs in the other. There is no editor on Android yet. When it comes it
+is a screen like the others, so it opens in a pane with nothing more to do here.
 
 ## How it was tested, 2026-12-29
 

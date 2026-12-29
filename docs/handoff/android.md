@@ -6,7 +6,7 @@ is needed that is not in this repository. Who works on what, and how core change
 | Behind this page | Holds |
 |---|---|
 | `docs/guides/android-on-windows.md` | Setting up a Windows computer: WSL2, an emulator, a phone |
-| `android-wide.md` | The sidebar, cards and folding; how to add a screen; Git beside the sidebar; editing a connection; the design of sorting and of two panes |
+| `android-wide.md` | The sidebar, cards and folding; how to add a screen; Git beside the sidebar; editing a connection; two panes; the design of sorting |
 | `android-drive.md` | Google Drive on Android, and what only the owner can try |
 | `android-parity.md` | Every feature of the iPhone and iPad app against Android's, with ranks and sizes |
 | `git-api.md`, `git-core.md` | What the core does for Git and GitHub |
@@ -23,7 +23,7 @@ make android-walk                   Ferry from a fresh install, by itself. It st
 ```
 
 Then branch from `master` and begin with "What is next". `make doctor` says what is missing. Correct the guide's ⚠
-marks as you pass them: nobody has done any of this under WSL.
+marks as you pass them. All of the above but `git-stores-up` has been done under WSL2, with the emulator inside it.
 
 ## Where it stands, 2026-12-29
 
@@ -36,12 +36,13 @@ connection came after it: they are written, pass their unit tests and lint, and 
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
 | Vaults | Works in the emulator |
 | Sidebar on wide windows; folding and turning | Works in the emulator. A real Galaxy Fold ran 0.7.0, which was before the sidebar |
-| WebDAV and S3 | Can be added; **never tried from the Android app** |
-| Changing a connection, signing in again | Unit tests only |
+| WebDAV and S3 | Work in the emulator against the test servers: added, browsed, synced both ways, a deletion to the trash |
+| Changing a connection, signing in again, also from the notification | Works in the emulator against Samba |
 | Google Drive | Unit tests, against an imitation of Google. **No screen of it has been seen running**, unless the table of walks below says otherwise |
 | Git | Steps of the walk passed on a phone's width (below). Not seen beside the sidebar |
 | GitHub | **Never run.** The part in the core is tested against a stand-in |
-| Two panes, configuration export and QR, automation, sharing over the web | Not built |
+| Two panes, on phones and wide windows; dragging between them | Works in the emulator. What was not tried is in `android-wide.md`, "Two panes" |
+| Configuration export and QR, automation, sharing over the web | Not built |
 
 No sync, vault or server was ever tried from a real phone by a test of ours. TalkBack was never switched on.
 
@@ -55,6 +56,7 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 | `make android-walk` | `make android-emulator stores-up`; for its Git steps `git-stores-up` | 2026-12-29 on 0.9.0, 20 steps, before Git. Of Git's steps, on debug builds and never in one go: clone, commit, sync, discard, put back, branch, and a sync ended in the middle |
 | `make android-walk LONG=1` | A quarter of an hour more | Before 0.9.0, not on it |
 | `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 on 0.9.0, in two parts. Pictures in `android/build/wide/` |
+| `make android-walk-panes` | `make android-emulator`, no server | 2026-12-29 under WSL2, every step. Pictures in `android/build/panes/` |
 | `make android-drive-walk` | A debug APK, an emulator with Chrome, no release copy of Ferry beside it | **Never run yet.** `FORM=unfolded` does it beside the sidebar |
 | `make android-git-storage` | An emulator. All of it takes hours; `ONLY="unit kills"` is a beginning | Never run whole. Four tests are known to fail; its script names them |
 | `make android-connected-test` | A device or an emulator | 2026-12-28 |
@@ -74,8 +76,9 @@ Git's steps that have never run: `git_saved_meanwhile`, `git_conflict`, `git_whi
    state ("63 changes") until the next Sync finishes it. No file is lost. Opening the screen should finish the switch.
 2. **Git beside the sidebar.** Nobody has seen a Git screen on a wide window, in the dark, or folded in the middle of a
    commit message. What to look at is in `android-wide.md`, "Git beside the sidebar"; then add it to `walk_wide.py`.
-3. **Changing a connection and signing in again**, against Samba: the steps are in `android-wide.md`, "Not proven".
-   WebDAV and S3 in the same sitting: `make stores-up` has both, and neither was ever tried from the app.
+3. **Changing a connection and signing in again**, against Samba, and WebDAV and S3: done 2026-12-29 under WSL2, as steps of `make android-walk`
+   (`change_connection`, `sign_in_again`, `told_to_sign_in`, `web_dav`, `s3`). Two faults were found and mended: a folder went
+   on saying that the sign-in was refused after it was accepted, and a new folder on S3 was nowhere to be seen.
 4. **Google Drive:** `make android-drive-walk`, then the same with `FORM=unfolded`. It talks to a stand-in, not to Google.
 5. **The GitHub screens against a stand-in:** signing in with a code and with a token, the list of repositories, pull
    requests, signing out. Never with somebody's real account. Two things have to be made first:
@@ -92,7 +95,7 @@ Git's steps that have never run: `git_saved_meanwhile`, `git_conflict`, `git_whi
 **Then build**, by the ranks of `android-parity.md`:
 
 7. **Sorting** (rank 4). Designed, not begun: `android-wide.md`, "What comes next".
-8. **Two folders side by side** (rank 1), and dragging between them (14). Prepared, and nothing opens it yet: same place.
+8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29. Left: dragging out to other apps.
 9. Thumbnails and icons (5), the next file in a viewer (6), Get Info, Duplicate and archives (7), a sync from a folder in
    one tap (8), looking into a sync before and after it runs (9).
 10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
