@@ -171,7 +171,7 @@ struct ItemRow: View {
             label
         } else {
             Button(action: open) { label }
-                .buttonStyle(.plain)
+                .buttonStyle(.row)
         }
     }
 
@@ -334,7 +334,7 @@ struct GridCell: View {
             .opacity(item.source == nil ? 1 : 0.55)
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.row)
         .hoverEffect(.highlight)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: ItemRow.spoken(item, git: git?.mark(of: item))))

@@ -133,7 +133,7 @@ struct BrowseHomeView: View {
                             warning: model.isUnreachable(location),
                             current: current, chevron: !holdsEverything)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
                     .sidebarSelection(current, in: sidebar)
                     .accessibilityIdentifier("home.location.\(location.name)")
                     .dropDestination(for: DroppedThing.self) { things, _ in

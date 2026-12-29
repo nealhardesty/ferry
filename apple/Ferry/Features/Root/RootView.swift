@@ -44,6 +44,8 @@ struct RootView: View {
         // The repositories, for the setup sheets too: Add Location clones
         // and Settings signs in.
         .modifier(GitHost())
+        // How long a finger was down, for the rows that also have a menu.
+        .watchesPresses()
     }
 }
 

@@ -1852,6 +1852,8 @@ Locations in Settings shows every location that is not hidden, vault storage inc
 
 Actions appear in three places with the same names: a long-press menu, the selection toolbar, and on iPad the keyboard and pointer menus.
 
+**A long press never also opens the row (after 0.8.0).** On a row that opens with a tap and has a menu, a finger that was down for half a second or longer, or one the menu took, opens nothing, however late a busy device hears of it. What counts is the touch's own times. A pointer's click, a key, VoiceOver and Switch Control are not timed. iOS does not tell an app how long its own menus wait: with Settings › Accessibility › Touch › Haptic Touch at Slow, a press longer than half a second and shorter than that wait does nothing.
+
 | Action | Applies to | Note |
 |---|---|---|
 | Open | Files | In Ferry's viewer or editor |
@@ -2886,3 +2888,4 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | An edit left in place while the other files move on to a new commit looks like a change to the new commit. Committing it silently takes out what others changed in that file. Undo the move, so the edit is judged against the commit it was made on | Review: a pull cut off, then an edit |
 | 2026-12-29 | exFAT has no exchange of two files in one step, and gives an empty file another file number when it is renamed. A check that a renamed file is still the same one must not go by the number alone, and a check made only through the exchange is no check there | Review, with the tests run on an exFAT image |
 | 2026-12-29 | On a file system that ignores case, a commit holding both `README` and `readme` is cloned without an error, one of the two is missing from the index, and the next commit deletes it for everybody. A commit that only changes the case of a name removes the file, if the old name is removed after the new one was looked at | Review, and a test on a Mac |
+| 2026-12-29 | On a busy device a long press shows a row's menu and also opens the row: when the app stops answering before the menu is due and until after the finger is up, SwiftUI acts on both. A refusal in the setter of a `NavigationStack`'s path does not stop a `NavigationLink`: the setter is asked, and the stack goes there anyway. What stops it is a recognizer on the window that recognizes as the finger lifts, so that the list below gets the touch as cancelled. `-FerryPressStall 0.2,1.2` (debug builds) shows the fault on purpose |

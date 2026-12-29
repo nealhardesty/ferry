@@ -42,6 +42,10 @@ Success is said in the bar for a few seconds. The only confirmations are Discard
 - `-FerryBrowse` on an iPhone draws the path over the search field, in every folder and not only a repository's. Reached by tapping, the folder is drawn right.
 - libgit2 reads `mach_absolute_time`, one of Apple's required-reason APIs. `make ios-release-check` refused the build until the app's privacy manifest named it (35F9.1). For whoever owns SPEC §19.2: its row on the privacy manifests should now add the system boot time to the app's list.
 
+## Rows with a long-press menu (after 0.8.0)
+
+A press as long as a menu takes never opens the row, however busy the device (SPEC §17.1). `apple/Ferry/Shared/RowPress.swift` has two parts, and a new row with a `contextMenu` needs one of them: `.buttonStyle(.row)` for a `Button`, `.linkRow()` for a `NavigationLink`. `RowPressFlowTests` shows the fault's circumstances on purpose with `-FerryPressStall`.
+
 ## Not done, and not proven
 
 - **Nothing has been tried against GitHub itself**: not the code sign-in, not a token, not a pull request. All of those are proven over the stand-in core only.
