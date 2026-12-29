@@ -29,6 +29,11 @@ extension FerryError {
                 "This branch belongs to another server than the one Ferry syncs with.",
                 "Switch to another branch."
             )
+        case "git.remote.emptied":
+            return (
+                "The server no longer has any branch of this repository.",
+                "Nothing was sent back, in case the history was removed on purpose. Your files and commits are still here."
+            )
         case "git.names.same":
             return (
                 "Two names in this repository differ only in upper and lower case.",

@@ -83,7 +83,10 @@ struct GitWordsTests {
 
     @Test("Every code a git screen can meet has words of its own, and none of them is the code")
     func errorWords() {
-        for code in ["git.identity.missing", GitCode.changesInTheWay, "git.remote.ssh", "github.sign-in.expired"] {
+        for code in [
+            "git.identity.missing", GitCode.changesInTheWay, "git.remote.ssh", "git.remote.emptied", "git.remote.other",
+            "git.names.same", "github.sign-in.expired",
+        ] {
             let error = FerryError.Conflict(detail: ErrorDetail(code: code, retryable: false, path: nil, message: nil))
             #expect(error.gitWords != nil)
             #expect(!String(localized: error.headline).contains("git."))

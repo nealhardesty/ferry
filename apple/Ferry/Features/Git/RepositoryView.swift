@@ -109,13 +109,16 @@ struct RepositoryView: View {
                     RepositorySignInButton(repository: repository)
                 }
             case .failed(let code):
+                // A reason with words of its own says them: "Sync again" is no
+                // help when the server was emptied.
+                let error = FerryError.Internal(
+                    detail: ErrorDetail(code: code, retryable: true, path: nil, message: nil))
                 Section {
                     ProblemRow(
                         problem: Problem(
-                            "The last sync did not finish.",
-                            advice: "Nothing was lost. Sync again.",
-                            error: .Internal(
-                                detail: ErrorDetail(code: code, retryable: true, path: nil, message: nil))))
+                            error.gitWords?.headline ?? "The last sync did not finish.",
+                            advice: error.gitWords?.advice ?? "Nothing was lost. Sync again.",
+                            error: error))
                 }
             case nil:
                 EmptyView()
