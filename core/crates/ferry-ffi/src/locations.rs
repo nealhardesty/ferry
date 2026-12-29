@@ -351,8 +351,21 @@ impl Shared {
                 .with_retryable(false)
                 .with_message("a sync or a vault still uses this location"));
         }
+        // A repository in it goes with it, and so does its token.
+        let mut repos = 0;
+        for place in std::iter::once(location.id).chain(folders.iter().map(|folder| folder.id)) {
+            if let Some(repo) = self.db.repo_at(place)? {
+                self.forget_repo_token(&repo).await?;
+                repos += 1;
+            }
+        }
         // Its unused sync folders go with it, by the database's own rule.
         self.db.delete_location(location.id)?;
+        if repos > 0 {
+            self.bus.emit(Event::DefinitionsChanged {
+                what: Definition::Repositories,
+            });
+        }
         for gone in std::iter::once(id).chain(folders.iter().map(|folder| folder.id.0)) {
             self.registry.forget_location(gone);
             self.listings.forget_location(gone);
@@ -372,7 +385,7 @@ const UNUSED_FOLDER_GRACE_MS: i64 = 60 * 60 * 1000;
 impl Shared {
     /// A folder inside a location as a location a sync can have as a
     /// side (SPEC §6.21): the one there already is, or a new, hidden one.
-    async fn add_sync_folder(
+    pub(crate) async fn add_sync_folder(
         &self,
         location_id: i64,
         path: &str,
@@ -498,7 +511,9 @@ impl Shared {
             let unused = self
                 .db
                 .location_use(folder.id)
-                .is_ok_and(|uses| uses.deletable());
+                // A repository is not in the way of removing its location,
+                // but a folder that holds one is in use (SPEC §11).
+                .is_ok_and(|uses| uses.deletable() && uses.repos == 0);
             if unused && self.db.delete_location(folder.id).is_ok() {
                 self.registry.forget_location(folder.id.0);
                 self.listings.forget_location(folder.id.0);

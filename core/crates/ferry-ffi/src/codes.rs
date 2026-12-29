@@ -541,6 +541,21 @@ pub(crate) const CODES: &[Code] = &[
         "There is no such branch or commit.",
     ),
     row(
+        "git.clone.name",
+        Family::Whole,
+        "That name cannot be used for a folder.",
+    ),
+    row(
+        "git.place",
+        Family::Whole,
+        "A repository has to be in a folder on this device.",
+    ),
+    row(
+        "git.commit.too-large",
+        Family::Whole,
+        "A file is over 100 MB, and GitHub accepts nothing larger. Ignore it or move it out of the repository, then sync again.",
+    ),
+    row(
         "git.commit.nothing",
         Family::Whole,
         "There is nothing to commit.",
@@ -586,6 +601,11 @@ pub(crate) const CODES: &[Code] = &[
         "github.client.missing",
         Family::Whole,
         "This build of Ferry cannot sign in with a code. Use a token.",
+    ),
+    row(
+        "github.sign-in.unavailable",
+        Family::Whole,
+        "GitHub did not offer a sign-in code. Use a token instead.",
     ),
     row(
         "github.sign-in.denied",

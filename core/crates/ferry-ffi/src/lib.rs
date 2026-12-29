@@ -183,6 +183,4 @@ pub use crate::working::{
     ArchivePage, FileVersion, OpenFileJob, SaveMode, SaveResult, SmallFile, WorkingCopy,
 };
 
-use ferry_git as _;
-
 uniffi::setup_scaffolding!();
