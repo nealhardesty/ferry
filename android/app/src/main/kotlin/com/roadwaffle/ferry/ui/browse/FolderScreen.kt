@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -18,6 +19,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -61,6 +63,7 @@ import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.vaults.VaultHere
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
+import com.roadwaffle.ferry.ui.wide.AwayFromFold
 import com.roadwaffle.ferry.ui.wide.Card
 import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.OnKey
@@ -95,7 +98,10 @@ fun FolderScreen(
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
-    val open = rememberFileOpener(ferry, onView)
+    // A damaged file is never read (SPEC §10.4): tapping it says what it is.
+    var damaged by remember { mutableStateOf(false) }
+    val opener = rememberFileOpener(ferry, onView)
+    val open = { item: BrowseItem -> if (item.isDamaged) damaged = true else opener(item) }
     val share = rememberSharer(ferry)
 
     /** The paths that are ticked; `null` while nothing is being selected. */
@@ -231,6 +237,17 @@ fun FolderScreen(
     OnKey(Key.NEW_FOLDER, !onlyShares) { makes = true }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
     OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.syncs.run(it.sync.sync.id) } }
+    if (damaged) {
+        AlertDialog(
+            onDismissRequest = { damaged = false },
+            confirmButton = { TextButton({ damaged = false }) { Text(stringResource(R.string.ok)) } },
+            title = {
+                AwayFromFold()
+                Text(stringResource(R.string.error_damaged))
+            },
+            text = { Text(stringResource(R.string.error_damaged_advice)) },
+        )
+    }
     acts?.let { act ->
         ActOn(ferry, act, onDismiss = { acts = null }) {
             acts = null
@@ -352,22 +369,24 @@ private fun ItemRow(
                         menu = false
                         model.setFavorite(item, !item.isFavourite)
                     }
-                    if (item.kind == ItemKind.FILE) {
+                    if (item.isReadable && item.kind == ItemKind.FILE) {
                         MenuItem(R.string.share, R.drawable.ic_share) {
                             menu = false
                             onShare()
                         }
                     }
-                    if (!item.isShare) {
+                    if (item.isReadable && !item.isShare) {
                         MenuItem(R.string.copy_to, R.drawable.ic_content_copy) {
                             menu = false
                             onAct(ActKind.COPY)
                         }
                     }
                     if (!item.isShare && !item.readOnly) {
-                        MenuItem(R.string.move_to, R.drawable.ic_drive_file_move) {
-                            menu = false
-                            onAct(ActKind.MOVE)
+                        if (item.isReadable) {
+                            MenuItem(R.string.move_to, R.drawable.ic_drive_file_move) {
+                                menu = false
+                                onAct(ActKind.MOVE)
+                            }
                         }
                         MenuItem(R.string.rename, R.drawable.ic_edit) {
                             menu = false
@@ -391,6 +410,9 @@ private fun ItemRow(
         ) { model.rename(item, it) }
     }
 }
+
+/** A file cut short in a vault is not whole, and nothing that would read it is offered: rename and delete only. */
+internal val BrowseItem.isReadable: Boolean get() = !isDamaged
 
 /** What is done to a selection. */
 private enum class ActKind { COPY, MOVE, DELETE }
@@ -471,12 +493,13 @@ private fun SelectionBar(
             // What is not on this device is neither copied nor changed from here.
             val here = picked.none { it.source != null }
             val writable = here && picked.none { it.readOnly }
-            if (picked.all { it.kind == ItemKind.FILE }) {
+            val readable = picked.all { it.isReadable }
+            if (readable && picked.all { it.kind == ItemKind.FILE }) {
                 SymbolButton(R.drawable.ic_share, R.string.share) { onShare(picked) }
             }
-            if (here) SymbolButton(R.drawable.ic_content_copy, R.string.copy_to) { onAct(ActKind.COPY) }
+            if (here && readable) SymbolButton(R.drawable.ic_content_copy, R.string.copy_to) { onAct(ActKind.COPY) }
             if (writable) {
-                SymbolButton(R.drawable.ic_drive_file_move, R.string.move_to) { onAct(ActKind.MOVE) }
+                if (readable) SymbolButton(R.drawable.ic_drive_file_move, R.string.move_to) { onAct(ActKind.MOVE) }
                 SymbolButton(R.drawable.ic_delete, R.string.delete) { onAct(ActKind.DELETE) }
             }
         }
