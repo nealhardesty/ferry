@@ -1355,3 +1355,55 @@ proptest! {
         }
     }
 }
+
+/// Commits made by a program have the same second often.
+#[test]
+fn a_commit_comes_before_its_parents_when_both_have_the_same_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    let mut wanted = Vec::new();
+    for n in 0..8 {
+        let summary = format!("commit {n}");
+        let done = Command::new("git")
+            .current_dir(root)
+            .args(["-c", "user.name=Git", "-c", "user.email=git@example.invalid"])
+            .args(["commit", "-q", "--allow-empty", "-m", &summary])
+            .env("GIT_AUTHOR_DATE", "1767000000 +0000")
+            .env("GIT_COMMITTER_DATE", "1767000000 +0000")
+            .status()
+            .unwrap();
+        assert!(done.success());
+        wanted.insert(0, summary);
+    }
+    let shown: Vec<String> = Repo::open(root)
+        .unwrap()
+        .history(None, None, None, 100)
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|commit| commit.summary)
+        .collect();
+    assert_eq!(shown, wanted);
+}
+
+/// The window that is left: between the last look at a file and its removal.
+#[test]
+#[ignore = "a measurement: run by hand with --ignored --nocapture"]
+fn measure_the_window_after_the_last_look() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut took = Vec::new();
+    for n in 0..2000 {
+        let file = dir.path().join(format!("file-{n}"));
+        fs::write(&file, "text\n").unwrap();
+        let began = std::time::Instant::now();
+        assert!(crate::place::stamp(&file).is_some());
+        fs::remove_file(&file).unwrap();
+        took.push(began.elapsed());
+    }
+    took.sort_unstable();
+    println!(
+        "median {:?}, 99 in 100 under {:?}, longest {:?}",
+        took[1000], took[1980], took[1999]
+    );
+}
