@@ -39,24 +39,25 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind as Io;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Component, Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
-use std::time::SystemTime;
 
 use git2::build::CheckoutBuilder;
 use git2::{
     Commit, Delta, Diff, Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, Status, Tree,
     TreeWalkMode, TreeWalkResult,
 };
-use rustix::fs::RenameFlags;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::error::{Error, Kind, Result};
 use crate::given_back::NAMELESS;
 use crate::repo::Repo;
+use crate::spot::{
+    self, At, Content, Renamed, Spot, Stamp, exchange, folder_at, holds_files, join, plain,
+    remove_empty_folders, rename_new, rename_over, stamp,
+};
 use crate::status::is_twin;
 
 const NOTE: &str = "move.json";
@@ -126,32 +127,6 @@ struct Step {
 }
 
 type Steps = BTreeMap<String, Step>;
-
-/// What tells one state of a file from another without reading it.
-pub(crate) type Stamp = Option<(u64, Option<SystemTime>, bool, (u64, u64))>;
-
-pub(crate) fn stamp(path: &Path) -> Stamp {
-    let found = fs::symlink_metadata(path).ok()?;
-    // exFAT numbers an empty file anew when it is renamed.
-    let number = if found.len() == 0 {
-        (0, 0)
-    } else {
-        number(&found)
-    };
-    Some((found.len(), found.modified().ok(), found.is_dir(), number))
-}
-
-/// What the file system knows a file by, whatever its name.
-#[cfg(unix)]
-fn number(found: &fs::Metadata) -> (u64, u64) {
-    use std::os::unix::fs::MetadataExt;
-    (found.dev(), found.ino())
-}
-
-#[cfg(not(unix))]
-fn number(_: &fs::Metadata) -> (u64, u64) {
-    (0, 0)
-}
 
 /// What is where a file is to be replaced or removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -266,7 +241,7 @@ impl Repo {
         #[cfg(test)]
         testing::cut(testing::Cut::AfterNote)?;
         let ours = |path: &str, _: Step| {
-            let now = stamp(&self.root.join(path));
+            let now = self.stamp_at(path);
             // Where nothing is, nothing can be lost. What was there may
             // have gone just now under its other spelling: `readme` and
             // `README` are one file to some file systems.
@@ -456,19 +431,36 @@ impl Repo {
     /// What a file holds, told by its content, and its stamp from before it
     /// was read.
     fn here(&self, path: &str, step: Step) -> (Here, Stamp) {
-        let seen = stamp(&self.root.join(path));
+        let seen = self.stamp_at(path);
         (self.content(path, step), seen)
     }
 
+    /// Where a path of the working copy is. `None`: nothing is there, and
+    /// nothing can be.
+    pub(crate) fn spot(&self, path: &str) -> Result<Option<Spot>> {
+        Spot::find(&self.root, path).map_err(|error| self.failed(path, &error))
+    }
+
+    pub(crate) fn failed(&self, path: &str, error: &std::io::Error) -> Error {
+        Error::io(&self.root.join(path), error)
+    }
+
+    /// What is at a path of the working copy.
+    pub(crate) fn stamp_at(&self, path: &str) -> Stamp {
+        self.spot(path).ok()??.stamp().ok()?
+    }
+
     fn content(&self, path: &str, step: Step) -> Here {
-        match fs::symlink_metadata(self.root.join(path)) {
-            Err(error) => match error.kind() {
-                Io::NotFound | Io::NotADirectory => Here::Ours,
-                _ => Here::Somebodys,
-            },
+        let there = match self.spot(path) {
+            Err(_) => return Here::Somebodys,
+            Ok(None) => return Here::Ours,
+            Ok(Some(spot)) => spot.stamp(),
+        };
+        match there {
+            Err(_) => Here::Somebodys,
             // Whether there is room is asked when a file is to go there.
-            Ok(found) if found.is_dir() => Here::Ours,
-            Ok(_) => {
+            Ok(None | Some((_, _, true, _))) => Here::Ours,
+            Ok(Some(_)) => {
                 let holds = |version: Version| version.is_some_and(|(id, _)| self.holds(path, id));
                 let only_mode = step.old.map(|(id, _)| id) == step.new.map(|(id, _)| id);
                 if holds(step.new) && !only_mode {
@@ -486,24 +478,56 @@ impl Repo {
     /// Whether a file's content is `id`: as git would keep it, or byte for
     /// byte, which differ where line endings were kept as they are.
     pub(crate) fn holds(&self, path: &str, id: Oid) -> bool {
-        let file = self.root.join(path);
-        self.version_of(path) == Some(id)
-            || (fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
-                && Oid::hash_file(ObjectType::Blob, &file).is_ok_and(|raw| raw == id))
-            || self.is_but_for_line_ends(&file, id)
+        let Ok(Some(spot)) = self.spot(path) else {
+            return false;
+        };
+        self.is_to_the_byte(spot.at(), id)
+            || self.version_of(path) == Some(id)
+            || (self.line_ends_change.load(Ordering::Relaxed)
+                && spot::read(spot.at())
+                    .is_ok_and(|(text, is_file)| is_file && self.is_but_for_line_ends(&text, id)))
+    }
+
+    fn is_to_the_byte(&self, at: At<'_>, id: Oid) -> bool {
+        // Of another length: no need to read it.
+        let long = self
+            .git
+            .odb()
+            .and_then(|odb| odb.read_header(id))
+            .ok()
+            .and_then(|(long, _)| u64::try_from(long).ok());
+        match spot::content(at) {
+            Ok(Some(Content::File(mut file, is))) => {
+                long.is_none_or(|long| long == is)
+                    && self.blob_of(&mut file, None).is_ok_and(|raw| raw == id)
+            }
+            Ok(Some(Content::Link(to))) => {
+                Oid::hash_object(ObjectType::Blob, &to).is_ok_and(|raw| raw == id)
+            }
+            _ => false,
+        }
+    }
+
+    /// Puts a content in the store: as git keeps the file at `path`, or
+    /// byte for byte.
+    pub(crate) fn blob_of(
+        &self,
+        from: &mut dyn std::io::Read,
+        path: Option<&str>,
+    ) -> std::io::Result<Oid> {
+        let failed = |error: git2::Error| std::io::Error::other(error.message().to_owned());
+        let mut into = self.git.blob_writer(path.map(Path::new)).map_err(failed)?;
+        std::io::copy(from, &mut into)?;
+        into.commit().map_err(failed)
     }
 
     /// While a move is finished that changes a `.gitattributes`, the files
     /// may be from before that or after it, and git would only know one of
     /// the two for its own. Never true at another time.
-    fn is_but_for_line_ends(&self, file: &Path, id: Oid) -> bool {
+    fn is_but_for_line_ends(&self, text: &[u8], id: Oid) -> bool {
         self.line_ends_change.load(Ordering::Relaxed)
-            && fs::symlink_metadata(file).is_ok_and(|found| found.is_file())
             && self.git.find_blob(id).is_ok_and(|blob| {
-                fs::read(file)
-                    .ok()
-                    .and_then(|text| with_gits_line_ends(&text))
-                    .is_some_and(|kept| kept == blob.content())
+                with_gits_line_ends(text).is_some_and(|kept| kept == blob.content())
             })
     }
 
@@ -514,12 +538,10 @@ impl Repo {
     /// The content of a file as git would keep it. `None`: nothing is
     /// there, or a folder, or it cannot be read.
     pub(crate) fn version_of(&self, path: &str) -> Option<Oid> {
-        let file = self.root.join(path);
-        let found = fs::symlink_metadata(&file).ok()?;
-        if found.is_dir() {
-            return None;
+        match spot::content(self.spot(path).ok()??.at()).ok()?? {
+            Content::File(mut file, _) => self.blob_of(&mut file, Some(path)).ok(),
+            Content::Link(to) => Oid::hash_object(ObjectType::Blob, &to).ok(),
         }
-        self.git.blob_path(&file).ok()
     }
 
     /// Step 1: whether every file may be replaced or removed, and what
@@ -536,7 +558,7 @@ impl Repo {
         let mut already = Vec::new();
         let stamps: HashMap<String, Stamp> = steps
             .keys()
-            .map(|path| (path.clone(), stamp(&self.root.join(path))))
+            .map(|path| (path.clone(), self.stamp_at(path)))
             .collect();
         let changed: HashMap<String, Status> = self.every_status()?.into_iter().collect();
         #[cfg(test)]
@@ -570,7 +592,10 @@ impl Repo {
                 // A third version, which only the index has.
                 return Err(refuse(path));
             }
-            let there = fs::symlink_metadata(self.root.join(path)).ok();
+            // Below a link nothing is there, or `go_back` would take what is
+            // behind it for somebody's.
+            let there = self.stamp_at(path);
+            let is_dir = there.is_some_and(|(_, _, is_dir, _)| is_dir);
             let holds = |version: Version| version.is_some_and(|(id, _)| self.holds(path, id));
             if step.old.is_some() && !is_link(step.old) {
                 match changed.get(path) {
@@ -585,16 +610,14 @@ impl Repo {
                     }
                     None => {}
                     // Deleted by hand, and to be deleted: fine.
-                    Some(_)
-                        if step.new.is_none()
-                            && there.as_ref().is_none_or(fs::Metadata::is_dir) => {}
+                    Some(_) if step.new.is_none() && (there.is_none() || is_dir) => {}
                     Some(_) if holds(step.new) => already.push(path.clone()),
                     Some(_) => return Err(refuse(path)),
                 }
-            } else if let Some(there) = there {
-                if there.is_dir() {
+            } else if there.is_some() {
+                if is_dir {
                     // Everything in it must be on its way out.
-                    if let Some(stays) = self.first_staying(&self.root.join(path), &going)? {
+                    if let Some(stays) = self.first_staying(path, &going)? {
                         return Err(refuse(&stays));
                     }
                 } else if !going.has(path) {
@@ -626,28 +649,26 @@ impl Repo {
         let mut above = path;
         while let Some((next, _)) = above.rsplit_once('/') {
             above = next;
-            match fs::symlink_metadata(self.root.join(above)) {
-                Ok(found) if !found.is_dir() && !going.has(above) => {
-                    return Err(refuse(above));
-                }
-                _ => {}
+            if self.is_no_folder(above) && !going.has(above) {
+                return Err(refuse(above));
             }
         }
         Ok(())
     }
 
+    /// Whether something is there that is not a folder.
+    fn is_no_folder(&self, path: &str) -> bool {
+        self.stamp_at(path).is_some_and(|(_, _, is_dir, _)| !is_dir)
+    }
+
     /// The first file under a folder that is not on its way out.
-    fn first_staying(&self, folder: &Path, going: &Going<'_>) -> Result<Option<String>> {
-        for entry in fs::read_dir(folder).map_err(|error| Error::io(folder, &error))? {
-            let path = entry.map_err(|error| Error::io(folder, &error))?.path();
-            let inside = path
-                .strip_prefix(&self.root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .into_owned();
-            let is_dir = fs::symlink_metadata(&path).is_ok_and(|found| found.is_dir());
+    fn first_staying(&self, folder: &str, going: &Going<'_>) -> Result<Option<String>> {
+        let names =
+            spot::names_in(&self.root, folder).map_err(|error| self.failed(folder, &error))?;
+        for (name, is_dir) in names {
+            let inside = join(folder, &name);
             if is_dir {
-                if let Some(stays) = self.first_staying(&path, going)? {
+                if let Some(stays) = self.first_staying(&inside, going)? {
                     return Ok(Some(stays));
                 }
             } else if !going.has(&inside) {
@@ -723,13 +744,16 @@ impl Repo {
             if back.contains(&path.as_str()) {
                 continue;
             }
-            let file = self.root.join(&path);
             let _ = index.remove(Path::new(&path), 0);
             if !removed.contains(&path)
-                && fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
+                && let Some(spot) = self.spot(&path)?
+                && let Some(Content::File(mut file, _)) =
+                    spot::content(spot.at()).map_err(|error| self.failed(&path, &error))?
             {
-                let text = fs::read(&file).map_err(|error| Error::io(&file, &error))?;
-                index.add(&entry(&path, self.git.blob(&text)?, 0o100_644))?;
+                let id = self
+                    .blob_of(&mut file, None)
+                    .map_err(|error| self.failed(&path, &error))?;
+                index.add(&entry(&path, id, 0o100_644))?;
             }
         }
         self.with_index(index)
@@ -920,24 +944,26 @@ impl Repo {
     /// what was found there. `false`: it is something else by now, and
     /// stays.
     pub(crate) fn remove(&self, path: &str, seen: &Stamp) -> Result<bool> {
-        let file = self.root.join(path);
-        match fs::symlink_metadata(&file) {
-            Ok(found) if found.is_dir() => return Ok(true),
-            Ok(_) => {
-                if !self.take_out(path, seen)? {
-                    return Ok(false);
+        if let Some(spot) = self.spot(path)? {
+            match spot.stamp().map_err(|error| self.failed(path, &error))? {
+                Some((_, _, true, _)) => return Ok(true),
+                Some(_) => {
+                    if !self.take_out(&spot, path, seen)? {
+                        return Ok(false);
+                    }
+                    self.wait_for_the_last_look(path, seen, None);
                 }
-                self.wait_for_the_last_look(path, seen, None);
+                None => {}
             }
-            Err(_) => {}
         }
-        let mut above = file.parent();
-        while let Some(folder) = above.filter(|folder| *folder != self.root) {
+        let mut above = path;
+        while let Some((next, _)) = above.rsplit_once('/') {
+            above = next;
             // Fails when something is in it, which is the point.
-            if fs::remove_dir(folder).is_err() {
+            let folder = self.spot(above).ok().flatten();
+            if folder.is_none_or(|folder| folder.remove_folder().is_err()) {
                 break;
             }
-            above = folder.parent();
         }
         Ok(true)
     }
@@ -946,9 +972,8 @@ impl Repo {
     /// a look and what follows it another program could save the file.
     /// `false`: it is not what was `seen`, and is back where it was, or a
     /// newer one is.
-    fn take_out(&self, path: &str, seen: &Stamp) -> Result<bool> {
-        let file = self.root.join(path);
-        let Some(out) = self.move_out(&file, path)? else {
+    fn take_out(&self, spot: &Spot, path: &str, seen: &Stamp) -> Result<bool> {
+        let Some(out) = self.move_out(spot.at(), path)? else {
             return Ok(false);
         };
         #[cfg(test)]
@@ -956,7 +981,7 @@ impl Repo {
         if stamp(&out) == *seen {
             return Ok(true);
         }
-        if rename_new(&out, &file).map_err(|error| Error::io(&file, &error))? {
+        if rename_new(plain(&out), spot.at()).map_err(|error| self.failed(path, &error))? {
             self.tidy_out(&out)?;
         } else {
             // Whoever saved the newer one replaced this one.
@@ -966,32 +991,26 @@ impl Repo {
     }
 
     /// Moves a file to `moved-out`, under a path. `None`: there is none.
-    fn move_out(&self, file: &Path, path: &str) -> Result<Option<PathBuf>> {
-        let out = self.own_folder()?.join(OUT).join(path);
-        let failed = |error: &std::io::Error| Error::io(file, error);
-        if let Some(above) = out.parent() {
-            fs::create_dir_all(above).map_err(|error| failed(&error))?;
+    fn move_out(&self, from: At<'_>, path: &str) -> Result<Option<PathBuf>> {
+        let own = self.own_folder()?.join(OUT);
+        let out = own.join(path);
+        let failed = |error: std::io::Error| self.failed(path, &error);
+        // Never over something that waits there, and never through it.
+        let in_the_way = || Error::internal("a file is in the way in Ferry's own folder").at(path);
+        fs::create_dir_all(&own).map_err(failed)?;
+        if Spot::make(&own, path).map_err(failed)?.is_none() {
+            return Err(in_the_way());
         }
-        if fs::symlink_metadata(file).is_err() {
-            self.tidy_out(&out)?;
-            return Ok(None);
+        if spot::stamp_of(from).map_err(failed)?.is_some() {
+            if rename_new(from, plain(&out)).map_err(failed)? {
+                return Ok(Some(out));
+            }
+            if fs::symlink_metadata(&out).is_ok() {
+                return Err(in_the_way());
+            }
         }
-        match rename_new(file, &out) {
-            Ok(true) => Ok(Some(out)),
-            // Never over something that waits there.
-            Ok(false) if fs::symlink_metadata(&out).is_ok() => {
-                Err(Error::internal("a file is in the way in Ferry's own folder").at(path))
-            }
-            Ok(false) => {
-                self.tidy_out(&out)?;
-                Ok(None)
-            }
-            Err(error) if error.kind() == Io::NotFound => {
-                self.tidy_out(&out)?;
-                Ok(None)
-            }
-            Err(error) => Err(failed(&error)),
-        }
+        self.tidy_out(&out)?;
+        Ok(None)
     }
 
     fn wait_for_the_last_look(&self, path: &str, seen: &Stamp, placed: Option<Stamp>) {
@@ -1034,10 +1053,11 @@ impl Repo {
     /// Puts somebody's edit back where it was: also over what is there, if
     /// `over` says that can go. Where anything else is, beside it.
     fn give_back(&self, out: &Path, path: &str, over: &dyn Fn(&Stamp) -> bool) -> Result<()> {
-        let file = self.root.join(path);
-        let failed = |error| Error::io(&file, &error);
+        let failed = |error: std::io::Error| self.failed(path, &error);
         self.gives_back(path, path);
-        if self.folders_for(path)? && self.give_back_there(out, path, over).map_err(failed)? {
+        if let Some(spot) = Spot::make(&self.root, path).map_err(failed)?
+            && give_back_there(out, &spot, over).map_err(failed)?
+        {
             self.gave_it_back(path);
             self.gave_back.fetch_add(1, Ordering::Relaxed);
             return Ok(());
@@ -1052,54 +1072,29 @@ impl Repo {
         let mut near = path;
         for n in 1.. {
             let at = beside(&self.root, near, n);
-            let file = self.root.join(&at);
-            if fs::symlink_metadata(&file).is_ok() {
+            if self.stamp_at(&at).is_some() {
                 continue;
             }
             self.gives_back(path, &at);
             #[cfg(test)]
             testing::cut(testing::Cut::GivingBack)?;
-            match rename_in(out, &self.root, &at, RenameFlags::NOREPLACE) {
-                Ok(Renamed::Yes) => {
+            let Some(spot) = self.spot(&at)? else {
+                continue;
+            };
+            match rename_new(plain(out), spot.at()) {
+                Ok(true) => {
                     self.gave_it_back(&at);
                     break;
                 }
-                Ok(_) => {}
+                Ok(false) => {}
                 Err(error) if error.kind() == Io::InvalidFilename && near.contains('/') => {
                     near = near.rsplit('/').next().unwrap_or_default();
                 }
-                Err(error) => return Err(Error::io(&file, &error)),
+                Err(error) => return Err(self.failed(&at, &error)),
             }
         }
         self.gave_back.fetch_add(1, Ordering::Relaxed);
         Ok(())
-    }
-
-    fn give_back_there(
-        &self,
-        out: &Path,
-        path: &str,
-        over: &dyn Fn(&Stamp) -> bool,
-    ) -> std::io::Result<bool> {
-        let file = self.root.join(path);
-        let rename = |how| rename_in(out, &self.root, path, how);
-        if rename(RenameFlags::NOREPLACE)? == Renamed::Yes {
-            return Ok(true);
-        }
-        let there = stamp(&file);
-        if there.is_none_or(|(_, _, is_dir, _)| is_dir) || !over(&there) {
-            return Ok(false);
-        }
-        match rename(RenameFlags::EXCHANGE)? {
-            Renamed::Yes if stamp(out) == there => fs::remove_file(out).map(|()| true),
-            Renamed::Yes => {
-                // Saved again just now: that one stays.
-                rename(RenameFlags::EXCHANGE)?;
-                Ok(false)
-            }
-            Renamed::No => Ok(rename(RenameFlags::NOREPLACE)? == Renamed::Yes),
-            Renamed::Unknown => fs::rename(out, file).map(|()| true),
-        }
     }
 
     /// How many files were given back since this was opened.
@@ -1149,27 +1144,29 @@ impl Repo {
                 .file_name()
                 .into_string()
                 .map_err(|_| Error::internal("a name Ferry did not give"))?;
-            let inside = if path.is_empty() {
-                name
-            } else {
-                format!("{path}/{name}")
-            };
+            let inside = join(path, &name);
             if fs::symlink_metadata(&from).is_ok_and(|found| found.is_dir()) {
                 self.bring_back(out, &inside, known)?;
                 continue;
             }
-            let file = self.root.join(&inside);
-            let failed = |error| Error::io(&file, &error);
+            let failed = |error: std::io::Error| self.failed(&inside, &error);
             // One that was written to while it was read is an edit.
             let read = stamp(&from);
-            if self.is_known(&from, &inside, known) && stamp(&from) == read {
-                if !self.folders_for(&inside)? || !rename_new(&from, &file).map_err(failed)? {
+            if self.is_known(plain(&from), &inside, known) && stamp(&from) == read {
+                let back = match Spot::make(&self.root, &inside).map_err(failed)? {
+                    Some(spot) => rename_new(plain(&from), spot.at()).map_err(failed)?,
+                    None => false,
+                };
+                if !back {
                     fs::remove_file(&from).map_err(|error| Error::io(&from, &error))?;
                 }
             } else {
                 // The stamp first: a save after it is not what was read.
-                let there = stamp(&file);
-                let may_go = there.is_some() && self.is_known(&file, &inside, known);
+                let there = self.stamp_at(&inside);
+                let may_go = there.is_some()
+                    && self
+                        .spot(&inside)?
+                        .is_some_and(|spot| self.is_known(spot.at(), &inside, known));
                 self.give_back(&from, &inside, &|now| may_go && *now == there)?;
             }
         }
@@ -1200,12 +1197,12 @@ impl Repo {
         for path in waiting {
             let from = out.join(&path);
             let read = stamp(&from);
-            if self.is_known(&from, &path, &known) && stamp(&from) == read {
+            if self.is_known(plain(&from), &path, &known) && stamp(&from) == read {
                 continue;
             }
-            let id = content_of(&from)
+            let id = spot::read(plain(&from))
                 .map_err(|error| Error::io(&from, &error))
-                .and_then(|content| Ok(Oid::hash_object(ObjectType::Blob, &content)?))?;
+                .and_then(|(content, _)| Ok(Oid::hash_object(ObjectType::Blob, &content)?))?;
             let one = Waited {
                 path,
                 id: id.to_string(),
@@ -1239,11 +1236,13 @@ impl Repo {
     /// Whether a content is beside a path already.
     fn is_beside(&self, path: &str, id: Oid) -> bool {
         (1..)
-            .map(|n| self.root.join(beside(&self.root, path, n)))
-            .take_while(|file| fs::symlink_metadata(file).is_ok())
-            .any(|file| {
-                content_of(&file).is_ok_and(|content| {
-                    Oid::hash_object(ObjectType::Blob, &content).ok() == Some(id)
+            .map(|n| beside(&self.root, path, n))
+            .take_while(|at| self.stamp_at(at).is_some())
+            .any(|at| {
+                self.spot(&at).ok().flatten().is_some_and(|spot| {
+                    spot::read(spot.at()).is_ok_and(|(content, _)| {
+                        Oid::hash_object(ObjectType::Blob, &content).ok() == Some(id)
+                    })
                 })
             })
     }
@@ -1271,7 +1270,7 @@ impl Repo {
 
     /// Whether one of the trees has a file's content, under any name.
     fn is_known_somewhere(&self, file: &Path, trees: &[Tree<'_>]) -> Result<bool> {
-        let Ok(content) = content_of(file) else {
+        let Ok((content, _)) = spot::read(plain(file)) else {
             return Ok(false);
         };
         let ids = [with_gits_line_ends(&content), Some(content)]
@@ -1316,18 +1315,14 @@ impl Repo {
                 .file_name()
                 .into_string()
                 .map_err(|_| Error::internal("a name Ferry did not give"))?;
-            let inside = if path.is_empty() {
-                name
-            } else {
-                format!("{path}/{name}")
-            };
+            let inside = join(path, &name);
             let from = entry.path();
             if fs::symlink_metadata(&from).is_ok_and(|found| found.is_dir()) {
                 self.bring_back_from_new(new, &inside, known)?;
                 continue;
             }
             let read = stamp(&from);
-            if self.is_known(&from, &inside, known) && stamp(&from) == read {
+            if self.is_known(plain(&from), &inside, known) && stamp(&from) == read {
                 fs::remove_file(&from).map_err(|error| Error::io(&from, &error))?;
             } else {
                 self.keep_beside(&from, &inside)?;
@@ -1338,24 +1333,16 @@ impl Repo {
 
     /// Whether what a file holds is at this path in one of the trees or in
     /// the index, so that nothing is lost with the file.
-    fn is_known(&self, file: &Path, path: &str, trees: &[Tree<'_>]) -> bool {
-        let Ok(content) = content_of(file) else {
+    fn is_known(&self, file: At<'_>, path: &str, trees: &[Tree<'_>]) -> bool {
+        let Ok((content, is_file)) = spot::read(file) else {
             return false;
         };
         let mut found: Vec<Oid> = Oid::hash_object(ObjectType::Blob, &content)
             .into_iter()
             .collect();
-        if fs::symlink_metadata(file).is_ok_and(|found| found.is_file()) {
+        if is_file {
             // As git would keep it, whose line endings may differ.
-            let kept = self
-                .git
-                .blob_writer(Some(Path::new(path)))
-                .and_then(|mut to| {
-                    std::io::Write::write_all(&mut to, &content)
-                        .map_err(|error| git2::Error::from_str(&error.to_string()))?;
-                    to.commit()
-                });
-            found.extend(kept);
+            found.extend(self.blob_of(&mut &content[..], Some(path)));
         }
         let in_trees = trees
             .iter()
@@ -1369,19 +1356,7 @@ impl Repo {
             .map(|entry| entry.id);
         in_trees
             .chain(staged)
-            .any(|id| found.contains(&id) || self.is_but_for_line_ends(file, id))
-    }
-
-    /// Makes the folders a file goes into. `false`: something else is where
-    /// one should be.
-    fn folders_for(&self, path: &str) -> Result<bool> {
-        use rustix::io::Errno;
-        let above = path.rsplit_once('/').map_or("", |(above, _)| above);
-        match folder_at(&self.root, above, true) {
-            Ok(_) => Ok(true),
-            Err(Errno::NOTDIR | Errno::LOOP) => Ok(false),
-            Err(error) => Err(Error::io(&self.root.join(above), &error.into())),
-        }
+            .any(|id| found.contains(&id) || (is_file && self.is_but_for_line_ends(&content, id)))
     }
 
     /// Whether a file can go here: every folder above it is one or does
@@ -1390,41 +1365,41 @@ impl Repo {
         let mut above = path;
         while let Some((next, _)) = above.rsplit_once('/') {
             above = next;
-            if fs::symlink_metadata(self.root.join(above)).is_ok_and(|found| !found.is_dir()) {
+            if self.is_no_folder(above) {
                 return false;
             }
         }
-        !holds_files(&self.root.join(path))
+        let is_dir = self.stamp_at(path).is_some_and(|(_, _, is_dir, _)| is_dir);
+        !is_dir || !holds_files(&self.root, path)
     }
 
     /// Renames a prepared file into place. `seen` is what was found there.
     /// `false`: something else is there by now, and stays.
     pub(crate) fn put(&self, ready: &Path, path: &str, seen: &Stamp) -> Result<bool> {
-        let file = self.root.join(path);
-        let failed = |error: &std::io::Error| Error::io(&file, error);
-        if !self.folders_for(path)? {
+        let failed = |error: std::io::Error| self.failed(path, &error);
+        let Some(spot) = Spot::make(&self.root, path).map_err(failed)? else {
             return Ok(false);
-        }
+        };
         if seen.is_some_and(|(_, _, is_dir, _)| is_dir) {
-            remove_empty_folders(&file);
+            remove_empty_folders(&self.root, path);
         }
         if seen.is_none_or(|(_, _, is_dir, _)| is_dir) {
-            return rename_new(ready, &file).map_err(|error| failed(&error));
+            return rename_new(plain(ready), spot.at()).map_err(failed);
         }
         if !self.no_exchange.load(Ordering::Relaxed)
-            && let Some(put) = self.exchange(ready, path, seen)?
+            && let Some(put) = self.exchange(ready, &spot, path, seen)?
         {
             return Ok(put);
         }
         // The old one leaves first, and for a moment there is none. Whatever
         // is saved in that moment is newer.
-        if !self.take_out(path, seen)? {
+        if !self.take_out(&spot, path, seen)? {
             return Ok(false);
         }
         #[cfg(test)]
         testing::cut(testing::Cut::Looked)?;
         let new = stamp(ready);
-        let placed = rename_new(ready, &file).map_err(|error| failed(&error))?;
+        let placed = rename_new(plain(ready), spot.at()).map_err(failed)?;
         self.wait_for_the_last_look(path, seen, placed.then_some(new));
         Ok(placed)
     }
@@ -1432,16 +1407,21 @@ impl Repo {
     /// The new file and the old one change places in one step, and only then
     /// is what came out looked at. `None`: the file system cannot do it, and
     /// nothing was done.
-    fn exchange(&self, ready: &Path, path: &str, seen: &Stamp) -> Result<Option<bool>> {
-        let file = self.root.join(path);
-        let failed = |error: std::io::Error| Error::io(&file, &error);
-        let Some(out) = self.move_out(ready, path)? else {
+    fn exchange(
+        &self,
+        ready: &Path,
+        spot: &Spot,
+        path: &str,
+        seen: &Stamp,
+    ) -> Result<Option<bool>> {
+        let failed = |error: std::io::Error| self.failed(path, &error);
+        let Some(out) = self.move_out(plain(ready), path)? else {
             return Err(Error::internal("a prepared file is gone").at(path));
         };
         let new = stamp(&out);
         #[cfg(test)]
         testing::cut(testing::Cut::Staged)?;
-        let swap = || rename_with(&out, &file, RenameFlags::EXCHANGE).map_err(failed);
+        let swap = || exchange(plain(&out), spot.at()).map_err(failed);
         match swap()? {
             Renamed::Yes => {}
             // It was removed just now.
@@ -1474,92 +1454,29 @@ impl Repo {
     }
 }
 
-/// What came of a rename that a plain one cannot do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Renamed {
-    Yes,
-    /// Something is where nothing should be, or nothing where something
-    /// should.
-    No,
-    /// The file system knows no such rename: exFAT knows neither,
-    /// Android's shared storage no exchange. Nothing was done.
-    Unknown,
-}
-
-fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<Renamed> {
-    rename_between(rustix::fs::CWD, from, rustix::fs::CWD, to, how)
-}
-
-fn rename_between(
-    from_folder: BorrowedFd<'_>,
-    from: &Path,
-    to_folder: BorrowedFd<'_>,
-    to: &Path,
-    how: RenameFlags,
-) -> std::io::Result<Renamed> {
-    #[cfg(test)]
-    if how == RenameFlags::EXCHANGE && testing::NO_EXCHANGE.with(std::cell::Cell::get) {
-        return Ok(Renamed::Unknown);
+/// `false`: something is there that stays.
+fn give_back_there(
+    out: &Path,
+    spot: &Spot,
+    over: &dyn Fn(&Stamp) -> bool,
+) -> std::io::Result<bool> {
+    let from = plain(out);
+    if rename_new(from, spot.at())? {
+        return Ok(true);
     }
-    #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
-    {
-        use rustix::fs::renameat_with;
-        use rustix::io::Errno;
-        match renameat_with(from_folder, from, to_folder, to, how) {
-            Ok(()) => return Ok(Renamed::Yes),
-            Err(Errno::EXIST | Errno::NOENT) => return Ok(Renamed::No),
-            // Compared, not matched: Linux has one number for the last two.
-            Err(error)
-                if [Errno::INVAL, Errno::NOSYS, Errno::NOTSUP, Errno::OPNOTSUPP]
-                    .contains(&error) => {}
-            Err(error) => return Err(error.into()),
+    let there = spot.stamp()?;
+    if there.is_none_or(|(_, _, is_dir, _)| is_dir) || !over(&there) {
+        return Ok(false);
+    }
+    match exchange(from, spot.at())? {
+        Renamed::Yes if stamp(out) == there => fs::remove_file(out).map(|()| true),
+        Renamed::Yes => {
+            // Saved again just now: that one stays.
+            exchange(from, spot.at())?;
+            Ok(false)
         }
-    }
-    Ok(Renamed::Unknown)
-}
-
-/// Opens a folder of the working copy step by step, so that no link is
-/// followed, which could lead out of it: not one that is there, and not one
-/// that takes a folder's place meanwhile. Makes what is not there if `make`.
-fn folder_at(root: &Path, path: &str, make: bool) -> rustix::io::Result<OwnedFd> {
-    use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
-    use rustix::io::Errno;
-    let how = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-    let mut folder = open(root, how, Mode::empty())?;
-    for part in path.split('/').filter(|part| !part.is_empty()) {
-        let step = || openat(&folder, part, how | OFlags::NOFOLLOW, Mode::empty());
-        let next = match step() {
-            Err(Errno::NOENT) if make => match mkdirat(&folder, part, Mode::from_raw_mode(0o777)) {
-                Ok(()) | Err(Errno::EXIST) => step()?,
-                Err(error) => return Err(error),
-            },
-            next => next?,
-        };
-        folder = next;
-    }
-    Ok(folder)
-}
-
-/// Renames to a path of the working copy, through no link. `No` also when a
-/// folder above it is none.
-fn rename_in(from: &Path, root: &Path, path: &str, how: RenameFlags) -> std::io::Result<Renamed> {
-    use rustix::fs::{AtFlags, CWD, renameat, statat};
-    use rustix::io::Errno;
-    let (above, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let folder = match folder_at(root, above, false) {
-        Ok(folder) => folder,
-        Err(Errno::NOTDIR | Errno::LOOP | Errno::NOENT) => return Ok(Renamed::No),
-        Err(error) => return Err(error.into()),
-    };
-    match rename_between(CWD, from, folder.as_fd(), Path::new(name), how)? {
-        Renamed::Unknown if how == RenameFlags::NOREPLACE => {
-            if statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
-                return Ok(Renamed::No);
-            }
-            renameat(CWD, from, &folder, name)?;
-            Ok(Renamed::Yes)
-        }
-        done => Ok(done),
+        Renamed::No => rename_new(from, spot.at()),
+        Renamed::Unknown => rename_over(from, spot.at()).map(|()| true),
     }
 }
 
@@ -1569,7 +1486,7 @@ fn beside(root: &Path, path: &str, n: u32) -> String {
     /// Every file system takes a name of 255; some count bytes.
     const LONGEST: usize = 240;
     let (mut folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    while folder_at(root, folder, false).is_err() {
+    while !matches!(folder_at(root, folder, false), Ok(Some(_))) {
         folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
     }
     let nth = if n > 1 {
@@ -1631,11 +1548,7 @@ fn files_below(top: &Path, path: &str, found: &mut Vec<String>) -> Result<()> {
             .file_name()
             .into_string()
             .map_err(|_| Error::internal("a name Ferry did not give"))?;
-        let inside = if path.is_empty() {
-            name
-        } else {
-            format!("{path}/{name}")
-        };
+        let inside = join(path, &name);
         if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             files_below(top, &inside, found)?;
         } else {
@@ -1660,16 +1573,6 @@ fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::OpenOptions::new().append(true).open(to)?.sync_all()
 }
 
-/// What a file holds, or where a link points.
-fn content_of(file: &Path) -> std::io::Result<Vec<u8>> {
-    #[cfg(unix)]
-    if fs::symlink_metadata(file)?.is_symlink() {
-        use std::os::unix::ffi::OsStringExt;
-        return Ok(fs::read_link(file)?.into_os_string().into_vec());
-    }
-    fs::read(file)
-}
-
 /// A text whose every line ends as on Windows, with the line ends git keeps:
 /// what git may have made of a file it has the other way. `None`: it is no
 /// such text, so whatever it differs in is somebody's.
@@ -1688,16 +1591,6 @@ fn with_gits_line_ends(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(kept)
 }
 
-/// Renames to where nothing is. `false`: something is.
-fn rename_new(from: &Path, to: &Path) -> std::io::Result<bool> {
-    match rename_with(from, to, RenameFlags::NOREPLACE)? {
-        Renamed::Yes => Ok(true),
-        Renamed::No => Ok(false),
-        Renamed::Unknown if fs::symlink_metadata(to).is_ok() => Ok(false),
-        Renamed::Unknown => fs::rename(from, to).map(|()| true),
-    }
-}
-
 /// The path of some file in a tree, from the tree on.
 fn first_file(git: &git2::Repository, tree: &Tree<'_>) -> Option<PathBuf> {
     tree.iter().find_map(|entry| {
@@ -1713,33 +1606,6 @@ fn first_file(git: &git2::Repository, tree: &Tree<'_>) -> Option<PathBuf> {
     })
 }
 
-/// Whether something other than folders is below a folder. One that cannot
-/// be read is taken to hold something.
-fn holds_files(folder: &Path) -> bool {
-    if !fs::symlink_metadata(folder).is_ok_and(|found| found.is_dir()) {
-        return false;
-    }
-    fs::read_dir(folder).map_or(true, |entries| {
-        entries.into_iter().any(|entry| {
-            entry.is_ok_and(|entry| {
-                !entry.file_type().is_ok_and(|kind| kind.is_dir()) || holds_files(&entry.path())
-            })
-        })
-    })
-}
-
-/// Removes a folder that holds nothing but empty folders.
-fn remove_empty_folders(folder: &Path) {
-    if let Ok(entries) = fs::read_dir(folder) {
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                remove_empty_folders(&entry.path());
-            }
-        }
-    }
-    let _ = fs::remove_dir(folder);
-}
-
 /// The files that are on their way out.
 struct Going<'a> {
     root: &'a Path,
@@ -1751,15 +1617,10 @@ impl Going<'_> {
     /// Whether the file at `path` is one of them, under this name or, on a
     /// file system that takes both for one, another spelling of it.
     fn has(&self, path: &str) -> bool {
-        let known = |path: &str| {
-            fs::symlink_metadata(self.root.join(path))
-                .ok()
-                .map(|found| number(&found))
-        };
         self.names.get(&folded(path)).is_some_and(|names| {
             names
                 .iter()
-                .any(|name| *name == path || known(name).is_some_and(|it| known(path) == Some(it)))
+                .any(|name| *name == path || spot::is_one(self.root, name, path))
         })
     }
 }

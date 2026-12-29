@@ -742,6 +742,166 @@ fn an_edit_is_not_given_back_through_a_link() {
     );
 }
 
+/// `main` has a folder `d`, and `side` a link of that name to a folder that
+/// holds the same files: one of the repository, or one outside it. `None`:
+/// this file system has no links.
+fn folder_and_link(outside: bool) -> Option<(tempfile::TempDir, std::path::PathBuf)> {
+    let top = tempfile::tempdir().unwrap();
+    let root = top.path().join("repo");
+    let target = if outside { "../other" } else { "e" };
+    for (path, text) in [
+        ("a", "main\n"),
+        ("z", "main\n"),
+        ("d/f", "same\n"),
+        ("d/in/g", "same too\n"),
+    ] {
+        write(&root, path, text);
+    }
+    write(&root, &format!("{target}/f"), "same\n");
+    write(&root, &format!("{target}/in/g"), "same too\n");
+    write(&root, &format!("{target}/own"), "only here\n");
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "main"]);
+    git(&root, &["switch", "-qc", "side"]);
+    fs::remove_dir_all(root.join("d")).unwrap();
+    if std::os::unix::fs::symlink(target, root.join("d")).is_err() {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system has no links");
+        return None;
+    }
+    write(&root, "a", "side\n");
+    write(&root, "z", "side\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "side"]);
+    let target = root.join(target);
+    Some((top, target))
+}
+
+fn is_whole(target: &Path) {
+    for (path, text) in [
+        ("f", "same\n"),
+        ("in/g", "same too\n"),
+        ("own", "only here\n"),
+    ] {
+        assert_eq!(read(target, path), text, "{path}");
+    }
+}
+
+/// A switch makes a folder a link, or a link a folder, and Ferry ends at any
+/// point of it. What is behind the link is not the repository's `d/f`, also
+/// when it holds the same.
+#[test]
+fn a_switch_that_ends_touches_nothing_behind_a_link() {
+    for outside in [false, true] {
+        for to in ["side", "main"] {
+            for no_exchange in [false, true] {
+                for nth in 0..6 {
+                    let Some((top, target)) = folder_and_link(outside) else {
+                        return;
+                    };
+                    let root = &top.path().join("repo");
+                    if to == "side" {
+                        git(root, &["switch", "-q", "main"]);
+                    }
+                    NO_EXCHANGE.with(|off| off.set(no_exchange));
+                    CUT.with(|at| at.set(Some((Cut::Between, nth))));
+                    let _ = Repo::change(root).unwrap().switch(to, NO_WORD);
+                    CUT.with(|at| at.set(None));
+                    let what = format!("{outside} {to} {no_exchange} {nth}");
+                    let repo = Repo::change(root).unwrap();
+                    NO_EXCHANGE.with(|off| off.set(false));
+                    is_whole(&target);
+                    assert_eq!(repo.branch_name().as_deref(), Some(to), "{what}");
+                    assert!(repo.given_back().is_empty(), "{what}");
+                    assert_eq!(git(root, &["status", "--porcelain"]), "", "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The same switch, and another program's save of the last file stops it: all
+/// of it is undone, the link too.
+#[test]
+fn a_switch_between_a_folder_and_a_link_is_undone_whole() {
+    for outside in [false, true] {
+        for to in ["side", "main"] {
+            let Some((top, target)) = folder_and_link(outside) else {
+                return;
+            };
+            let root = &top.path().join("repo");
+            if to == "side" {
+                git(root, &["switch", "-q", "main"]);
+            }
+            MEANWHILE.with(|act| act.set(Some(|root| write(root, "z", "my edit\n"))));
+            let error = Repo::change(root).unwrap().switch(to, NO_WORD);
+            assert_eq!(error.unwrap_err().code(), Some("git.switch.changes"));
+            is_whole(&target);
+            assert_eq!(read(root, "z"), "my edit\n");
+            assert_eq!(
+                git(root, &["status", "--porcelain"]),
+                " M z",
+                "{outside} {to}"
+            );
+        }
+    }
+}
+
+/// Between the look and the work somebody moves the folder away and puts a
+/// link to it in its place. Its files are theirs now.
+#[test]
+fn a_folder_that_was_moved_and_linked_is_left_alone() {
+    for discard in [false, true] {
+        for no_exchange in [false, true] {
+            if folder_and_link(false).is_none() {
+                return;
+            }
+            let top = tempfile::tempdir().unwrap();
+            let root = &top.path().join("repo");
+            for (path, text) in [("a", "main\n"), ("d/f", "same\n"), ("d/g", "main\n")] {
+                write(root, path, text);
+            }
+            git(root, &["init", "-q", "-b", "main"]);
+            git(root, &["add", "-A"]);
+            git(root, &["commit", "-qm", "main"]);
+            git(root, &["switch", "-qc", "side"]);
+            git(root, &["rm", "-q", "d/f"]);
+            write(root, "d/g", "side\n");
+            git(root, &["commit", "-qam", "side"]);
+            git(root, &["switch", "-q", "main"]);
+            if discard {
+                write(root, "d/g", "my edit\n");
+                write(root, "d/new", "my file\n");
+            }
+            NO_EXCHANGE.with(|off| off.set(no_exchange));
+            MEANWHILE.with(|act| {
+                act.set(Some(|root| {
+                    let moved = root.with_file_name("moved");
+                    fs::rename(root.join("d"), &moved).unwrap();
+                    std::os::unix::fs::symlink(&moved, root.join("d")).unwrap();
+                }));
+            });
+            let repo = Repo::change(root).unwrap();
+            if discard {
+                let _ = repo.discard(&all(&[""]), 1);
+            } else {
+                assert!(repo.switch("side", NO_WORD).is_err());
+                assert_eq!(read(root, "a"), "main\n");
+            }
+            NO_EXCHANGE.with(|off| off.set(false));
+            let moved = top.path().join("moved");
+            assert_eq!(read(&moved, "f"), "same\n");
+            if discard {
+                assert_eq!(read(&moved, "g"), "my edit\n");
+                assert_eq!(read(&moved, "new"), "my file\n");
+            } else {
+                assert_eq!(read(&moved, "g"), "main\n");
+            }
+        }
+    }
+}
+
 /// The note of a move is damaged, so nothing will finish it. The edits that
 /// wait are put beside their places, once each however often Ferry comes by
 /// and wherever it ends, and told of until they were read, once.
@@ -2151,7 +2311,7 @@ fn measure_the_window_after_the_last_look() {
         let file = dir.path().join(format!("file-{n}"));
         fs::write(&file, "text\n").unwrap();
         let began = std::time::Instant::now();
-        assert!(crate::place::stamp(&file).is_some());
+        assert!(crate::spot::stamp(&file).is_some());
         fs::remove_file(&file).unwrap();
         took.push(began.elapsed());
     }

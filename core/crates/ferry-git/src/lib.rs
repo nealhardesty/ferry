@@ -40,6 +40,7 @@ mod net;
 mod place;
 mod repo;
 mod setup;
+mod spot;
 mod status;
 mod sync;
 mod transport;

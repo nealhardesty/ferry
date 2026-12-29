@@ -179,7 +179,12 @@ impl<'a> Passing<'a> {
         let mut folder = self.root.to_owned();
         for part in path.split('/') {
             let here = folder.join(part);
-            if fs::symlink_metadata(&here).is_err() {
+            let there = fs::symlink_metadata(&here);
+            if there.as_ref().is_ok_and(fs::Metadata::is_symlink) {
+                // What is behind a link is not this repository's.
+                return false;
+            }
+            if there.is_err() {
                 let backup = format!(".{part}{}", own::BACKUP_INFIX);
                 return self
                     .backups
@@ -437,8 +442,7 @@ impl Changing {
             if bits.is_wt_deleted() {
                 // Back since the list was made: the next look sees it. A
                 // folder of that name is not the file.
-                let back = fs::symlink_metadata(self.root.join(&path));
-                if !back.is_ok_and(|found| !found.is_dir()) {
+                if self.stamp_at(&path).is_none_or(|(_, _, is_dir, _)| is_dir) {
                     index.remove_path(Path::new(&path))?;
                 }
                 continue;
@@ -446,8 +450,11 @@ impl Changing {
             if !bits.intersects(Bits::WT_NEW | Bits::WT_MODIFIED | Bits::WT_TYPECHANGE) {
                 continue;
             }
-            let file = self.root.join(&path);
-            let size = fs::symlink_metadata(&file).map_or(0, |found| found.len());
+            // Git would follow a link above it.
+            if self.spot(&path)?.is_none() {
+                continue;
+            }
+            let size = self.stamp_at(&path).map_or(0, |(size, _, _, _)| size);
             if on_github && size > GITHUB_LIMIT {
                 return Err(Error::new(Kind::Unsupported, "git.commit.too-large").at(path));
             }
@@ -463,7 +470,7 @@ impl Changing {
             }
             if let Err(error) = index.add_path(Path::new(&path)) {
                 // Deleted since the list was made: the next look sees it.
-                if fs::symlink_metadata(&file).is_err() {
+                if self.stamp_at(&path).is_none() {
                     continue;
                 }
                 return Err(match error.class() {

@@ -88,7 +88,7 @@ impl Repo {
     }
 
     fn is_there(&self, path: &str) -> bool {
-        fs::symlink_metadata(self.root.join(path)).is_ok()
+        self.stamp_at(path).is_some()
     }
 
     /// A file is about to go back. Never fails, as the two below: it goes

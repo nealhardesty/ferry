@@ -15,8 +15,9 @@ use git2::{
 };
 
 use crate::error::{Error, Kind, Result};
-use crate::place::{entry, stamp};
+use crate::place::entry;
 use crate::repo::{Changing, Repo};
+use crate::spot::{self, Content};
 use crate::status::within;
 
 const KEPT: &str = "refs/ferry/discarded/";
@@ -67,7 +68,7 @@ impl Repo {
             let committed = tree
                 .as_ref()
                 .is_some_and(|tree| tree.get_path(Path::new(&path)).is_ok());
-            let there = fs::symlink_metadata(self.root.join(&path)).is_ok();
+            let there = self.stamp_at(&path).is_some();
             match (committed, there) {
                 (true, true) => preview.changed.push(path),
                 (true, false) => preview.restored.push(path),
@@ -133,15 +134,19 @@ fn files_of(commit: &Commit<'_>) -> Result<Vec<(String, Oid, u32)>> {
 impl Changing {
     /// What is at a path now, to the byte. `None`: no file and no link.
     fn present(&self, path: &str) -> Result<Option<(Oid, u32)>> {
-        let file = self.root.join(path);
-        Ok(match fs::symlink_metadata(&file) {
-            Ok(found) if found.is_symlink() => {
-                let to = fs::read_link(&file).map_err(|error| Error::io(&file, &error))?;
-                let to = to.to_string_lossy();
-                Some((self.git.blob(to.as_bytes())?, 0o120_000))
+        let failed = |error: std::io::Error| self.failed(path, &error);
+        let Some(spot) = self.spot(path)? else {
+            return Ok(None);
+        };
+        Ok(match spot::content(spot.at()).map_err(failed)? {
+            Some(Content::Link(to)) => Some((self.git.blob(&to)?, 0o120_000)),
+            Some(Content::File(mut file, _)) => {
+                let mode = mode_of(&file.metadata().map_err(failed)?);
+                // Its own bytes, whatever git would make of its line
+                // endings: what comes back is what went.
+                Some((self.blob_of(&mut file, None).map_err(failed)?, mode))
             }
-            Ok(found) if found.is_file() => Some((self.raw_blob(&file)?, mode_of(&found))),
-            _ => None,
+            None => None,
         })
     }
 
@@ -179,16 +184,6 @@ impl Changing {
         }))
     }
 
-    /// A file's own bytes in the store, whatever git would make of its
-    /// line endings: what comes back is what went.
-    fn raw_blob(&self, file: &Path) -> Result<Oid> {
-        let failed = |error: &std::io::Error| Error::io(file, error);
-        let mut from = fs::File::open(file).map_err(|error| failed(&error))?;
-        let mut into = self.git.blob_writer(None)?;
-        std::io::copy(&mut from, &mut into).map_err(|error| failed(&error))?;
-        Ok(into.commit()?)
-    }
-
     /// Puts files back as the last commit has them and removes new ones.
     /// Their present versions are kept first.
     ///
@@ -211,7 +206,7 @@ impl Changing {
             .chain(&preview.new_files)
             .chain(&preview.restored)
         {
-            seen.insert(path.as_str(), stamp(&self.root.join(path)));
+            seen.insert(path.as_str(), self.stamp_at(path));
             let here = self.present(path)?;
             let only_there = index.get_path(Path::new(path), 0).filter(|entry| {
                 let committed = head
@@ -251,7 +246,7 @@ impl Changing {
             self.write_out(tree, &back, &then)?;
             let ready = self.is_whole()?;
             for path in &back {
-                let now = stamp(&self.root.join(path));
+                let now = self.stamp_at(path);
                 // Where nothing is, or a folder, nothing can be lost.
                 let loose = now.is_none_or(|(_, _, is_dir, _)| is_dir);
                 let seen = if loose {
@@ -289,7 +284,7 @@ impl Changing {
         let mut losing = Vec::new();
         let mut seen = HashMap::new();
         for (path, id, _) in &files {
-            seen.insert(path.clone(), stamp(&self.root.join(path)));
+            seen.insert(path.clone(), self.stamp_at(path));
             // What is committed is kept already.
             let committed = head
                 .as_ref()
