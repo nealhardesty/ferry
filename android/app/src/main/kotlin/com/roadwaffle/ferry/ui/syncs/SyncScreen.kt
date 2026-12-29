@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.folder
+import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
@@ -64,6 +65,7 @@ fun SyncScreen(
     id: Long,
     onBack: () -> Unit,
     onReview: (Long) -> Unit,
+    onList: (Long, SyncList) -> Unit,
     onFolder: (Long, String) -> Unit,
 ) {
     val state by ferry.syncs.state.collectAsStateWithLifecycle()
@@ -214,8 +216,24 @@ fun SyncScreen(
                     SectionTitle(R.string.sync_problems)
                     val conflicts = sync.openConflicts.toInt()
                     val issues = sync.issues.toInt()
-                    if (conflicts > 0) Note(pluralStringResource(R.plurals.conflicts, conflicts, conflicts))
-                    if (issues > 0) Note(pluralStringResource(R.plurals.problems, issues, issues))
+                    if (conflicts > 0) {
+                        Row(
+                            title = pluralStringResource(R.plurals.conflicts, conflicts, conflicts),
+                            icon = R.drawable.ic_warning,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            detail = stringResource(R.string.conflicts_line),
+                            onClick = { onList(id, SyncList.CONFLICTS) },
+                        )
+                    }
+                    if (issues > 0) {
+                        Row(
+                            title = pluralStringResource(R.plurals.problems, issues, issues),
+                            icon = R.drawable.ic_error,
+                            tint = MaterialTheme.colorScheme.error,
+                            detail = stringResource(R.string.problems_line),
+                            onClick = { onList(id, SyncList.PROBLEMS) },
+                        )
+                    }
                 }
             }
             item { SectionTitle(R.string.sync_history) }
@@ -229,6 +247,18 @@ fun SyncScreen(
             }
             item {
                 SectionTitle(R.string.options)
+                Row(
+                    title = stringResource(R.string.trash_title),
+                    icon = R.drawable.ic_delete,
+                    detail = stringResource(R.string.trash_line),
+                    onClick = { onList(id, SyncList.TRASH) },
+                )
+                Row(
+                    title = stringResource(R.string.skipped_title),
+                    icon = R.drawable.ic_visibility_off,
+                    detail = stringResource(R.string.skipped_line),
+                    onClick = { onList(id, SyncList.SKIPPED) },
+                )
                 Row(
                     title = stringResource(R.string.sync_is_on),
                     icon = R.drawable.ic_sync,

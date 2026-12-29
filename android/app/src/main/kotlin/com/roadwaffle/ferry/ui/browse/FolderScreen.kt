@@ -39,7 +39,9 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.carrying
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -74,6 +76,7 @@ fun FolderScreen(
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
+    val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
     val context = LocalContext.current
@@ -143,6 +146,8 @@ fun FolderScreen(
                             }
                         },
                         onSync = { onSync(item.path) },
+                        carried = syncs.carrying(places, locationId, item.path),
+                        onRun = { ferry.syncs.run(it) },
                     )
                 }
             }
@@ -193,6 +198,8 @@ private fun ItemRow(
     model: FolderModel,
     onClick: () -> Unit,
     onSync: () -> Unit,
+    carried: List<Carried>,
+    onRun: (Long) -> Unit,
 ) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
@@ -215,10 +222,29 @@ private fun ItemRow(
             Box {
                 SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
+                    val leaves = carried.firstOrNull { it.path.isNotEmpty() }
                     if (item.kind == ItemKind.FOLDER) {
-                        MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
+                        val by = carried.firstOrNull()
+                        if (by == null) {
+                            MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
+                                menu = false
+                                onSync()
+                            }
+                        } else {
+                            MenuItem(R.string.sync_now, R.drawable.ic_sync) {
+                                menu = false
+                                onRun(by.sync.sync.id)
+                            }
+                        }
+                    }
+                    if (leaves != null && !item.isFerryInternal) {
+                        val out = item.mark == ItemMark.SKIPPED || item.mark == ItemMark.KEPT_NOT_SYNCING
+                        MenuItem(
+                            if (out) R.string.skipped_again else R.string.folder_dont_sync,
+                            if (out) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
+                        ) {
                             menu = false
-                            onSync()
+                            if (out) model.syncAgain(item, leaves) else model.dontSync(item, leaves)
                         }
                     }
                     MenuItem(
@@ -285,7 +311,7 @@ private fun ItemMark.words(): Int? =
         ItemMark.WAITING_TO_DOWNLOAD -> R.string.mark_waiting_down
         ItemMark.CONFLICT -> R.string.mark_conflict
         ItemMark.NOT_ON_THIS_DEVICE -> R.string.mark_not_here
-        ItemMark.SKIPPED -> R.string.mark_skipped
+        ItemMark.SKIPPED, ItemMark.KEPT_NOT_SYNCING -> R.string.mark_skipped
         else -> null
     }
 

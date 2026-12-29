@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.Keep
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -48,11 +49,15 @@ import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.connections.AddLocationScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
+import com.roadwaffle.ferry.ui.syncs.ConflictsScreen
 import com.roadwaffle.ferry.ui.syncs.NewSyncScreen
+import com.roadwaffle.ferry.ui.syncs.ProblemsScreen
 import com.roadwaffle.ferry.ui.syncs.ReviewScreen
+import com.roadwaffle.ferry.ui.syncs.SkippedScreen
 import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncStrip
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
+import com.roadwaffle.ferry.ui.syncs.TrashScreen
 import kotlinx.serialization.Serializable
 
 @Serializable data object BrowseRoute
@@ -86,6 +91,15 @@ import kotlinx.serialization.Serializable
 @Serializable data class ReviewRoute(
     val syncId: Long,
 )
+
+/** One of the lists that hang from a sync. */
+@Serializable data class SyncListRoute(
+    val syncId: Long,
+    val list: SyncList,
+)
+
+@Keep @Serializable
+enum class SyncList { CONFLICTS, PROBLEMS, TRASH, SKIPPED }
 
 private enum class Tab(
     val route: Any,
@@ -158,6 +172,11 @@ private fun Main(ferry: Ferry) {
 
             is Destination.Sync -> {
                 nav.navigate(SyncRoute(to.id)) { launchSingleTop = true }
+            }
+
+            is Destination.Conflicts -> {
+                nav.navigate(SyncRoute(to.id)) { launchSingleTop = true }
+                nav.navigate(SyncListRoute(to.id, SyncList.CONFLICTS))
             }
 
             is Destination.Review -> {
@@ -289,8 +308,31 @@ private fun Screens(
                 entry.toRoute<SyncRoute>().id,
                 onBack = back,
                 onReview = { nav.navigate(ReviewRoute(it)) },
+                onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
                 onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
             )
+        }
+        composable<SyncListRoute> { entry ->
+            val route = entry.toRoute<SyncListRoute>()
+            when (route.list) {
+                SyncList.CONFLICTS -> {
+                    ConflictsScreen(ferry, route.syncId, back) { location, path ->
+                        nav.navigate(FolderRoute(location, path))
+                    }
+                }
+
+                SyncList.PROBLEMS -> {
+                    ProblemsScreen(ferry, route.syncId, back)
+                }
+
+                SyncList.TRASH -> {
+                    TrashScreen(ferry, route.syncId, back)
+                }
+
+                SyncList.SKIPPED -> {
+                    SkippedScreen(ferry, route.syncId, back)
+                }
+            }
         }
         composable<ReviewRoute> { entry -> ReviewScreen(ferry, entry.toRoute<ReviewRoute>().syncId, onBack = back) }
     }

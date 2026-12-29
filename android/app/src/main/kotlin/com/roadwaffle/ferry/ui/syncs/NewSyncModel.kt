@@ -38,6 +38,8 @@ data class NewSyncState(
     val other: SyncFolder? = null,
     val mode: SyncMode = SyncMode.TWO_WAY,
     val triggers: List<SyncTrigger> = NewSyncModel.usualTriggers,
+    /** Folders inside the first one that are left out from the start. */
+    val skipped: Set<String> = emptySet(),
     val starting: Boolean = false,
     val problem: Problem? = null,
 )
@@ -56,6 +58,7 @@ class NewSyncModel(
         mutableState.update {
             it.copy(
                 first = folder,
+                skipped = emptySet(),
                 other =
                     it.other.takeIf { other ->
                         other != folder
@@ -67,6 +70,15 @@ class NewSyncModel(
     fun setOther(folder: SyncFolder?) = mutableState.update { it.copy(other = folder, problem = null) }
 
     fun setMode(mode: SyncMode) = mutableState.update { it.copy(mode = mode) }
+
+    /** Switching a folder off takes what was switched off inside it along. */
+    fun setSkipped(
+        path: String,
+        skip: Boolean,
+    ) = mutableState.update { state ->
+        val others = state.skipped.filterNot { it == path || it.startsWith("$path/") }.toSet()
+        state.copy(skipped = if (skip) others + path else others)
+    }
 
     fun setTriggers(triggers: List<SyncTrigger>) = mutableState.update { it.copy(triggers = triggers) }
 
@@ -81,7 +93,13 @@ class NewSyncModel(
                 val name = suggestedName(first, other, places.state.value, joined)
                 val firstId = place(first, name)
                 val otherId = place(other, name)
-                val made = core.addSync(draft(name, firstId, otherId, now.mode, now.triggers))
+                val draft = draft(name, firstId, otherId, now.mode, now.triggers)
+                val made =
+                    if (now.skipped.isEmpty()) {
+                        core.addSync(draft)
+                    } else {
+                        core.addSyncSkipping(draft, now.skipped.sorted()).created
+                    }
                 onStarted(made.sync.sync.id)
             } catch (stopped: CancellationException) {
                 throw stopped

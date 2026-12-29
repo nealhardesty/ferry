@@ -90,6 +90,7 @@ class Notices(
                             when {
                                 sync == null -> Destination.Syncs
                                 notice.kind == NoticeKind.NEEDS_APPROVAL -> Destination.Review(sync)
+                                notice.kind == NoticeKind.CONFLICT -> Destination.Conflicts(sync)
                                 else -> Destination.Sync(sync)
                             }
                         post(notice.identifier, notice.text(context), to, sync, notice.kind)
@@ -187,6 +188,10 @@ class Notices(
 
             NoticeKind.NEEDS_APPROVAL -> {
                 builder.addAction(0, context.getString(R.string.sync_review_changes), open)
+            }
+
+            NoticeKind.CONFLICT -> {
+                builder.addAction(0, context.getString(R.string.conflicts_look), open)
             }
 
             else -> {}

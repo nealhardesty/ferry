@@ -18,6 +18,10 @@ sealed interface Destination {
         val id: Long,
     ) : Destination
 
+    data class Conflicts(
+        val id: Long,
+    ) : Destination
+
     companion object {
         /** Waits here until there is a screen to go to; whoever goes there clears it. */
         val pending = MutableStateFlow<Destination?>(null)
@@ -34,6 +38,7 @@ sealed interface Destination {
                     Syncs -> "syncs" to 0L
                     is Sync -> "sync" to to.id
                     is Review -> "review" to to.id
+                    is Conflicts -> "conflicts" to to.id
                 }
             val open =
                 Intent(context, MainActivity::class.java)
@@ -55,6 +60,7 @@ sealed interface Destination {
                 "syncs" -> Syncs
                 "sync" -> Sync(id)
                 "review" -> Review(id)
+                "conflicts" -> Conflicts(id)
                 else -> null
             }
         }

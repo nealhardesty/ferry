@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.browse
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.childPath
@@ -21,6 +22,7 @@ import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.OpenFileJobInterface
 import uniffi.ferry_ffi.WorkingCopy
@@ -156,6 +158,39 @@ class FolderModel(
 
     fun delete(item: BrowseItem) =
         attempt { core.delete(locationId, item.path, recursive = item.kind == ItemKind.FOLDER).wait() }
+
+    /** Leaves a folder or a file out of a sync; its copies stay (SPEC §6.15). */
+    fun dontSync(
+        item: BrowseItem,
+        carried: Carried,
+    ) = attempt {
+        val sync = carried.sync.sync.id
+        if (item.kind == ItemKind.FOLDER) {
+            try {
+                core.skipFolder(sync, carried.pairId, carried.path)
+            } catch (refused: FerryException) {
+                // No file can be put there: Ferry remembers it instead.
+                if (refused.detail().code != "sync.skip.read-only") throw refused
+                core.exclude(sync, carried.pairId, carried.path, isFolder = true, removeCopies = false)
+            }
+        } else {
+            core.exclude(sync, carried.pairId, carried.path, isFolder = false, removeCopies = false)
+        }
+        load(BrowseMode.CACHE_THEN_REFRESH)
+    }
+
+    fun syncAgain(
+        item: BrowseItem,
+        carried: Carried,
+    ) = attempt {
+        val sync = carried.sync.sync.id
+        if (item.kind == ItemKind.FOLDER) {
+            core.unskipFolder(sync, null, carried.path)
+        } else {
+            core.exclusions(sync).filter { it.path == carried.path }.forEach { core.include(it.id) }
+        }
+        load(BrowseMode.CACHE_THEN_REFRESH)
+    }
 
     fun setFavorite(
         item: BrowseItem,

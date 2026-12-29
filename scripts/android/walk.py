@@ -121,8 +121,11 @@ def fill(label: str, text: str, clear: int = 0) -> None:
 
 def launch() -> None:
     out = shell(f"am start -W -n {PACKAGE}/com.roadwaffle.ferry.MainActivity")
-    if "Status: ok" not in out:
+    # "timeout": the computer is busy, and Android stopped counting. What is looked for next decides.
+    if "Status: ok" not in out and "Status: timeout" not in out:
         raise Stopped(f"Ferry did not open: {out.strip()}")
+    took = re.search(r"WaitTime: (\d+)", out)
+    print(f"        opened in {took.group(1) if took else '?'} ms{' and more' if 'timeout' in out else ''}", flush=True)
 
 
 def fresh_install() -> None:
@@ -205,6 +208,76 @@ def restart() -> None:
     wait("the new file on the phone", lambda: "again" == shell(f"cat {PHONE}/again.txt 2>/dev/null").strip())
     tap("Syncs")
     see("Up to date", part=True)
+
+
+def go_back() -> None:
+    shell("input keyevent BACK")
+    time.sleep(1)
+
+
+def button_of(row: str, button: str) -> None:
+    """Presses the button that stands at the end of a row."""
+    line = re.findall(r"\d+", see(row).get("bounds", ""))
+    middle = (int(line[1]) + int(line[3])) / 2
+
+    def off(node):
+        at = re.findall(r"\d+", node.get("bounds", ""))
+        return abs((int(at[1]) + int(at[3])) / 2 - middle)
+
+    press(min((n for n in nodes() if words(n) == button), key=off))
+
+
+def put_back() -> None:
+    """What a run removed is brought back from the sync's trash."""
+    tap("Up to date")
+    reach("Trash")
+    see("deep.txt")
+    tap("Put Back")
+    see("The trash is empty")
+    if server(f"cat {SHARE}/Sub/deep.txt").strip() != "deep":
+        raise Stopped("the file is not back on the server")
+    go_back()
+
+
+def settle_conflict() -> None:
+    """A file emptied on the phone never replaces the one with something in it: Ferry asks."""
+    shell(f": >{PHONE}/server.txt")
+    press(see("Sync Now"))
+    tap("1 conflict")
+    see("server.txt")
+    see("Empty (0 bytes)", part=True)
+    if server(f"cat {SHARE}/server.txt").strip() != "from-the-server":
+        raise Stopped("the empty file replaced the one on the server")
+    tap(f"Keep the Version in ferry › {NAME}")
+    wait("the server's version on the phone", lambda: "from-the-server" in shell(f"cat {PHONE}/server.txt"))
+    see("Nothing to resolve")
+    go_back()
+
+
+def leave_out() -> None:
+    """Don't Sync This on a folder, in Browse; then Sync This Again from the sync's own list."""
+    tap("Browse")
+    tap("This Phone")
+    tap("Ferry")
+    tap(NAME)
+    button_of("Sub", "More")
+    tap("Don’t Sync This")
+    wait("the file that skips the folder", lambda: ".syncignore" in shell(f"ls -a {PHONE}/Sub"))
+    shell(f"echo left-out >{PHONE}/Sub/left-out.txt; echo taken >{PHONE}/taken.txt")
+    tap("Syncs")
+    press(see(NAME, part=True))
+    tap("Sync Now")
+    wait("the other file on the server", lambda: on_server("taken.txt"))
+    if "left-out.txt" in server(f"ls {SHARE}/Sub"):
+        raise Stopped("a folder that is not synced was synced")
+    reach("Not Synced")
+    see("Sub")
+    tap("Sync This Again")
+    see("Everything syncs")
+    go_back()
+    tap("Sync Now")
+    wait("the folder's file on the server", lambda: "left-out.txt" in server(f"ls {SHARE}/Sub"))
+    go_back()
 
 
 def running() -> str:
@@ -304,7 +377,7 @@ def main() -> int:
     server("true")
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
-    steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
+    steps += [put_back, settle_conflict, leave_out, schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
     for step in steps:
