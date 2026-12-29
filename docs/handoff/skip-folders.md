@@ -28,7 +28,3 @@ make ios-test ONLY=FerryTests/SkipFolderLiveTests,FerryTests/SkipFolderModelTest
 - On a store that lists changes only and reports no folder entries, a skipped folder that was renamed is noticed at the next full listing (SPEC §6.23).
 - A file put in a folder by another program is on the Not Synced list after the next run.
 - The command line has no `skip`; its `exclude` still writes to the database.
-
-## Open: a folder screen on an iPad can stop hearing of changes
-
-`SkipFolderFlowTests/testOneTapSkipsAFolderAndUndoSyncsItAgain` fails on an iPad more often than it passes, and is right to: the row keeps its old mark. The app does this without folders being skipped at all. `FolderScreen` stops following the core's events in `onDisappear`, and on an iPad SwiftUI calls that about 5 ms after the screen appeared, when the Browse tab comes up, and does not say that it is back. The screen's `.task` is cancelled at the same moment, so ending there is no better (tried). What helps is not to stop at `onDisappear`: the follower holds the model weakly and ends at the first event after the model is gone. The price is that a folder further down a stack reads itself again when it changes.

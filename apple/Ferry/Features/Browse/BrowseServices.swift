@@ -70,6 +70,13 @@ final class BrowsePane {
         return root
     }
 
+    /// Whether what is on top is this folder's screen: not one it leads
+    /// to, and not a zip opened over it.
+    func endsAt(_ ref: FolderRef) -> Bool {
+        guard let top = path.last else { return root == ref }
+        return top == .folder(ref)
+    }
+
     /// Goes to a folder from anywhere: its location's root, then each
     /// folder down to it, so Back climbs one level at a time.
     func show(_ ref: FolderRef) {

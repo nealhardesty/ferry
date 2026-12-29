@@ -23,8 +23,10 @@ struct FolderScreen: View {
         FolderBody(model: model, search: holder.search ?? FolderSearchModel(ref: ref, core: services.core))
             .task { await model.appear() }
             // A screen that is not showing follows nothing: it asks again
-            // when it is back (`appear`).
-            .onDisappear { model.disappear() }
+            // when it is back (`appear`). Unless it is still what its pane
+            // shows: an iPad calls this some 5 ms after the screen appeared
+            // and never says that it is back (SPEC §27, 2026-12-28).
+            .onDisappear { if !pane.endsAt(ref) { model.disappear() } }
     }
 
     private func make() -> FolderModel {
