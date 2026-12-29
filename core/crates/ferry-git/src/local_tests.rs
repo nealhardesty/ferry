@@ -1367,7 +1367,12 @@ fn a_commit_comes_before_its_parents_when_both_have_the_same_second() {
         let summary = format!("commit {n}");
         let done = Command::new("git")
             .current_dir(root)
-            .args(["-c", "user.name=Git", "-c", "user.email=git@example.invalid"])
+            .args([
+                "-c",
+                "user.name=Git",
+                "-c",
+                "user.email=git@example.invalid",
+            ])
             .args(["commit", "-q", "--allow-empty", "-m", &summary])
             .env("GIT_AUTHOR_DATE", "1767000000 +0000")
             .env("GIT_COMMITTER_DATE", "1767000000 +0000")
