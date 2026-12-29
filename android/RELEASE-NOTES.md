@@ -24,7 +24,7 @@ somewhere else the same.
 - No editor: texts are only shown. Office documents and archives open in other apps.
 - No Google Drive.
 - No tablet layout: it runs on a tablet with the phone's screens.
-- Tried only in an emulator with Android 17, never on a real phone.
+- Tried only in emulators with Android 12 and Android 17, never on a real phone.
 
 ### Before you start
 

@@ -68,11 +68,18 @@ trial key), by `make android-walk`. Between the steps marked "closed" Ferry's pr
 - **Closed, the phone forced into deep sleep:** a sync set to every 15 minutes was ready on time and Android
   held it. It ran and brought the server's file seconds after a maintenance window was let come by hand, 16
   minutes in. So a schedule works in deep sleep, but not on time. This step was run on `ec61c76`, whose
-  background code is the same; everything else on the build with the viewers.
+  background code is the same; everything else on `e1f4ec3`, the first build with the viewers.
 
-`make android-test`: 36 tests, none skipped, most over the real core.
+- **Android 12, dark, three-button navigation:** the build with Acknowledgments and the button fix, every
+  step above but the deep sleep. The walk went on once from the step where its script had stopped.
+- The same build on Android 17, gestures: the steps up to the restart, the conflict, Acknowledgments, the
+  schedule and the three closed ones. The second sync was checked on the server by hand: the automatic run had
+  come first, so the words the script waits for were gone. The other steps were not walked again there.
+- New Sync, its folder picker, Skip Folders and Review Changes looked at with both kinds of navigation.
 
-**Not run by anybody:** a real phone; Android 12 to 16; a tablet; WebDAV and S3 from the app; TalkBack; a
+`make android-test`: 38 tests, none skipped, most over the real core.
+
+**Not run by anybody:** a real phone; Android 13 to 16; a tablet; WebDAV and S3 from the app; TalkBack; a
 sync that waits for Wi-Fi or power and then runs; a run longer than nine minutes without the foreground
 service; an app update with syncs in place; the unit tests and native build on Linux; anything on Windows.
 
