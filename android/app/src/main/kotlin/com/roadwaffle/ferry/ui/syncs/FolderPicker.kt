@@ -3,6 +3,7 @@ package com.roadwaffle.ferry.ui.syncs
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -72,7 +73,7 @@ fun FolderPicker(
             )
         },
         bottomBar = {
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.navigationBarsPadding().padding(16.dp)) {
                 if (onlyShares) {
                     Note(stringResource(R.string.picker_open_share))
                 } else {

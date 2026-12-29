@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.syncs
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -101,7 +102,12 @@ fun NewSyncScreen(
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("start"),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(16.dp)
+                            .testTag("start"),
                     enabled = !state.starting,
                 ) { Text(stringResource(R.string.new_start)) }
             }

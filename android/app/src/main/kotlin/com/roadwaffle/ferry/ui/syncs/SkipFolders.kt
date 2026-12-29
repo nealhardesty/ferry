@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.syncs
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -80,7 +81,10 @@ fun SkipFolders(
             )
         },
         bottomBar = {
-            Button(onBack, Modifier.fillMaxWidth().padding(16.dp)) { Text(stringResource(R.string.done)) }
+            Button(
+                onBack,
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+            ) { Text(stringResource(R.string.done)) }
         },
     ) { padding ->
         if (!state.loaded) return@Scaffold Waiting(Modifier.padding(padding))

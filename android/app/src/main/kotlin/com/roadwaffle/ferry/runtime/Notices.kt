@@ -145,6 +145,7 @@ class Notices(
                 when (extras.getString(KIND)) {
                     NoticeKind.NEEDS_APPROVAL.name -> standing?.state != StandingState.NEEDS_APPROVAL
                     NoticeKind.OVERDUE.name -> standing?.overdue != true
+                    NoticeKind.CONFLICT.name -> core.openConflictCount(extras.getLong(SYNC)) == 0uL
                     else -> standing == null && extras.getLong(SYNC) != 0L
                 }
             if (stale) manager.cancel(notification.tag, ID)

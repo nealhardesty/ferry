@@ -256,6 +256,9 @@ def sync_now() -> None:
     for _ in range(4):
         shell("input swipe 540 900 540 2000 300")
     tap("Sync Now")
+    # A run that began by itself just before turns the button into Stop under the finger.
+    if any(words(n) == "Stopped" for n in nodes()):
+        tap("Sync Now")
 
 
 def tab(name: str) -> None:
@@ -298,6 +301,11 @@ def put_back() -> None:
     go_back()
 
 
+def told(kind: str) -> bool:
+    """Whether a notification of Ferry's of this kind is showing."""
+    return any(PACKAGE in line and kind in line for line in shell("cmd notification list").splitlines())
+
+
 def settle_conflict() -> None:
     """A file emptied on the phone never replaces the one with something in it: Ferry asks."""
     shell(f": >{PHONE}/server.txt")
@@ -305,11 +313,14 @@ def settle_conflict() -> None:
     reach("1 conflict")
     see("server.txt")
     see("Empty (0 bytes)", part=True)
+    if int(shell("getprop ro.build.version.sdk")) < 33:  # later ones allow notifications only at the first schedule
+        wait("the notification of a conflict", lambda: told("conflict"))
     if server(f"cat {SHARE}/server.txt").strip() != "from-the-server":
         raise Stopped("the empty file replaced the one on the server")
     tap(f"Keep the Version in ferry › {NAME}")
     wait("the server's version on the phone", lambda: "from-the-server" in shell(f"cat {PHONE}/server.txt"))
     see("Nothing to resolve")
+    wait("the conflict's notification to go", lambda: not told("conflict"))
     go_back()
 
 
@@ -552,6 +563,7 @@ def on_server(name: str) -> bool:
 
 def schedule() -> None:
     """The first schedule explains and asks, once, for the two things Android has to allow."""
+    tab("Syncs")
     tap(NAME)
     reach("On a schedule")
     tap("Every 15 minutes")
@@ -594,7 +606,8 @@ def ask_while_closed() -> None:
 
 
 def phone_restarts() -> None:
-    adb("reboot")
+    # As a person restarts it. `adb reboot` skips the shutdown, and Android 12 then forgets All Files Access.
+    shell("svc power reboot")
     time.sleep(20)
     adb("wait-for-device")
     wait("the phone to start", lambda: shell("getprop sys.boot_completed").strip() == "1")
