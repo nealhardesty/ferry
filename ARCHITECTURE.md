@@ -997,7 +997,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
 | iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
-| Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-release` `android-verify` |
+| Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-key` `android-release` `android-verify` `android-publish` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
 
@@ -1025,6 +1025,8 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 
 - Bumping a part that a pre-release was already for finishes it: `0.2.0-beta.3` and `make bump-minor` gives `0.2.0`.
 - `make bump-pre` on a released version puts the label on the next minor version, since `0.2.0-beta.1` would sort before `0.2.0`. `PART=patch` or `PART=major` chooses another part.
+
+**The Android app can also be released by itself, from a laptop**, for people who install the APK by hand: `make android-publish`. It builds a commit that is already on GitHub, in a git worktree of its own, runs the unit tests and lint, signs the APK, checks its signature, alignment and version, and makes a GitHub pre-release tagged `apk-v<version>`: a draft unless `PUBLISH=1`. The tag does not match `v[0-9]*`, so `release.yml` does not start. `DRY=1` stops before the tag, and `WALK=1` walks the signed file in an emulator first (§13). Gradle builds the release unsigned and `apksigner` signs it afterwards, so that the key's password is never in a build folder, a cache or an argument (`android/README.md`).
 
 ### 12.2 TestFlight
 
@@ -1092,7 +1094,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 | Git | Local bare repositories stand in for remotes | `core-test` |
 | Server | Requests against the server in-process: ranges, access rules, path escapes, uploads; the standard WebDAV conformance suite | `core-test` |
 | Bindings | Swift and Kotlin call the real core | `ios-test`, `android-test` |
-| Apps | View logic, and interface tests of the main flows. On iOS against the simulated store; on Android `android-walk` goes from a fresh install to a sync over the real core and the Samba container, with a restart | `ios-test`, `android-connected-test`, `android-walk` |
+| Apps | View logic, and interface tests of the main flows. On iOS against the simulated store; on Android `android-walk` drives any APK from outside, the signed release too, from a fresh install to a sync over the real core with the Samba container, and through a restart | `ios-test`, `android-connected-test`, `android-walk` |
 | Performance | The planner at 100,000 files against the targets in SPEC §23 | `core-bench` |
 
 ● exists today. The rest arrive with the code they test.

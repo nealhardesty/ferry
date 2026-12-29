@@ -35,33 +35,34 @@ make android-run
 
 Permissions and when each is asked are SPEC §20.2. Where Android differs from iOS is SPEC §20.5. Tool versions (Android Gradle Plugin, NDK, JDK, JNA, `cargo-ndk`) are pinned in `scripts/toolchain.env`; `make doctor` says what this machine has.
 
-**Never committed:** `local.properties`, `keystore.properties`, any `.jks` or `.keystore` file. `make secrets-check` refuses them.
+**Never committed:** `local.properties`, `keystore.properties`, any key file. `make secrets-check` refuses them.
 
 ## The release key
 
 **The owner makes this key, once, and nobody else.** Android accepts an update only when it is signed
 with the same key. If the key is lost, everyone has to uninstall Ferry, and with it lose their syncs
-and settings. No script here makes one.
+and settings.
 
-1. In a folder outside this repository, with the JDK that `make doctor` names:
+1. `make android-key`. It writes two files in `~/.config/ferry`, outside the repository, that only you
+   can read: `android-release.p12`, the key, and `android-release.properties`, which holds its password.
+   It never replaces a key that is there, and prints the fingerprint, which is public.
+2. **Back up both files**, in two places that do not fail together: a password manager, and a drive
+   that is not in this building. Then open a copy once to see that it works.
+3. For CI, set three repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -i android-release.p12`),
+   `ANDROID_KEYSTORE_PASSWORD` (the password in the properties file) and `ANDROID_KEY_ALIAS` (`ferry`).
 
-   ```
-   keytool -genkeypair -v -keystore ferry-release.p12 -storetype PKCS12 \
-     -alias ferry -keyalg RSA -keysize 4096 -validity 10950 \
-     -dname "CN=Ferry"
-   ```
+`FERRY_KEY_DIR=<folder>` makes and uses a key somewhere else, for a trial. Gradle builds the release
+unsigned; `make android-release` signs it afterwards, so the key is never in a build folder or a cache.
 
-   It asks for a password. Use a long random one from a password manager. A PKCS12 file has one
-   password, used for both the store and the key.
-2. Keep the file and its password in two places that do not fail together: the password manager, and
-   a drive that is not in this building. Open both copies once to see that they work:
-   `keytool -list -v -keystore ferry-release.p12`.
-3. Write down the SHA-256 fingerprint that command prints. It goes in the main README.
-4. To release from this machine, for one command only:
+## A release for people to install
 
-   ```
-   ANDROID_KEYSTORE_FILE=/path/ferry-release.p12 ANDROID_KEY_ALIAS=ferry \
-   ANDROID_KEYSTORE_PASSWORD=… ANDROID_KEY_PASSWORD=… make android-release android-verify
-   ```
-5. For CI, set four repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -i ferry-release.p12`),
-   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` (the same password).
+```
+make stores-up android-emulator             # for the walk
+make android-publish DRY=1 WALK=1           # everything except the tag and GitHub
+make android-publish WALK=1                 # a draft on GitHub. PUBLISH=1: published at once
+```
+
+It releases a commit that is on GitHub already (`COMMIT=`, otherwise the current one), from a clean copy,
+never the files being worked on. The tag is `apk-v` and the version in `VERSION`, so each release needs a
+new version first (`make bump-patch`, or `make bump-pre PRE=beta.1`). The build number is the number of commits, so
+it grows by itself. `RELEASE-NOTES.md` here is the start of what testers read: keep it true.

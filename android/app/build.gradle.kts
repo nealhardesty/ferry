@@ -16,10 +16,6 @@ val version =
         file.reader().use { load(it) }
     }
 
-// The release key is never in the repository (SPEC §20.4, §25). Only
-// `make android-release` sets these, and it refuses to go on without them.
-val keystore: String? = providers.environmentVariable("FERRY_KEYSTORE_FILE").orNull
-
 android {
     namespace = "com.roadwaffle.ferry"
     compileSdk {
@@ -47,31 +43,17 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
-    signingConfigs {
-        if (keystore != null) {
-            create("release") {
-                storeFile = file(keystore)
-                storePassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").get()
-                keyAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").get()
-                keyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").get()
-                enableV1Signing = false
-                enableV2Signing = true
-                enableV3Signing = true
-            }
-        }
-    }
-
     buildTypes {
         debug {
             // Beside a released copy on one phone, and never in its way: a
             // debug build is signed with another key.
             applicationIdSuffix = ".debug"
         }
+        // Unsigned here: `make android-release` signs it, so Gradle never has the key (SPEC §20.4).
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release")
         }
     }
 

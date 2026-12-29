@@ -6,7 +6,7 @@
 #   app.sh run              builds for the device's architecture, installs, launches
 #   app.sh test             unit tests on this machine, against the real core
 #   app.sh connected-test   tests on a device or emulator
-#   app.sh walk             the first minutes with Ferry, on a fresh install in an emulator
+#   app.sh walk [APK]       the first minutes with Ferry, on a fresh install in an emulator
 #   app.sh lint             formatting, then Android lint
 #   app.sh fmt              formats the Kotlin sources
 #   app.sh release          the signed release APK, into dist/ with its checksum
@@ -17,8 +17,8 @@
 #   ONLY=<class>      connected-test: one test class, or class#method
 #   UNSIGNED=1        verify: do not ask for the release signature
 #
-# release needs the release key (android/README.md, "The release key"). It never
-# makes one, and nothing here can.
+# release needs the release key: ~/.config/ferry (FERRY_KEY_DIR for another
+# folder), or the ANDROID_KEYSTORE_ variables, for CI. It never makes one.
 set -euo pipefail
 # shellcheck source=scripts/android/env.sh
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
@@ -28,6 +28,7 @@ CONFIG="${CONFIG:-debug}"
 app_id="$FERRY_BUNDLE_ID"
 if [ "$CONFIG" = "debug" ]; then app_id="$FERRY_BUNDLE_ID.debug"; fi
 outputs="$ANDROID/app/build/outputs/apk"
+guide="android/README.md, The release key"
 
 gradle() {
     android_java
@@ -103,26 +104,55 @@ verify() { # verify APK
         return 0
     fi
     local report
-    report="$("$tools/apksigner" verify --verbose --print-certs "$apk")" || die "the APK is not signed, or its signature is wrong."
+    # As the phones Ferry is for see it, then as an older one would: apksigner
+    # reads a v2 signature only when Android before 9 is asked for.
+    "$tools/apksigner" verify "$apk" || die "the APK is not signed, or its signature is wrong."
+    report="$("$tools/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk")" || die "the APK is not signed, or its signature is wrong."
+    if grep -q 'CN=Android Debug' <<<"$report"; then die "the APK is signed with the debug key."; fi
     grep -q 'v2 scheme.*: true' <<<"$report" || die "the APK has no v2 signature."
     grep -q 'v3 scheme.*: true' <<<"$report" || die "the APK has no v3 signature."
-    if grep -q 'CN=Android Debug' <<<"$report"; then die "the APK is signed with the debug key."; fi
     grep 'SHA-256 digest' <<<"$report" | head -n 1 | sed 's/^/    /'
 }
 
-walk() { # walk STEP: one step of WalkTest, in a process of its own
-    local out
-    say "$1"
-    adb -s "$serial" shell am force-stop "$app_id"
-    # `am instrument` always succeeds, so what it prints is read.
-    out="$(adb -s "$serial" shell am instrument -w -r -e walk "$name" -e class "$FERRY_BUNDLE_ID.WalkTest#$1" \
-        "$app_id.test/androidx.test.runner.AndroidJUnitRunner")"
-    if grep -q '^INSTRUMENTATION_STATUS_CODE: 0' <<<"$out" && grep -q '^OK (1 test)' <<<"$out"; then
-        note "passed"
+# Signs with the release key, which no other part of the build is told about:
+# Gradle would write the password into its build folder and caches.
+# find_key says at once what is missing, before anything is built.
+key_store="" key_alias="" key_password=""
+find_key() {
+    local dir properties scratch
+    if [ -n "${ANDROID_KEYSTORE_FILE:-}${ANDROID_KEYSTORE_BASE64:-}" ]; then # CI
+        [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] || die "ANDROID_KEYSTORE_PASSWORD is not set. See $guide"
+        key_password="$ANDROID_KEYSTORE_PASSWORD"
+        key_alias="${ANDROID_KEY_ALIAS:-ferry}"
+        key_store="${ANDROID_KEYSTORE_FILE:-}"
+        if [ -z "$key_store" ]; then
+            scratch="$(mktemp -d)"
+            # shellcheck disable=SC2064  # the folder as it is now
+            trap "rm -rf '$scratch'" EXIT
+            key_store="$scratch/release.p12"
+            (umask 077 && printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$key_store")
+        fi
     else
-        printf '%s\n' "$out" >&2
-        return 1
+        dir="${FERRY_KEY_DIR:-$HOME/.config/ferry}"
+        properties="$dir/android-release.properties"
+        [ -f "$properties" ] || die "there is no release key ($properties). The owner makes it, once: make android-key. See $guide"
+        [ -n "$(find "$properties" -perm 600)" ] || die "other users can read $properties. Run: chmod 600 $properties"
+        key_store="$(sed -n 's/^storeFile=//p' "$properties")"
+        key_alias="$(sed -n 's/^keyAlias=//p' "$properties")"
+        key_password="$(sed -n 's/^storePassword=//p' "$properties")"
+        [ -n "$key_alias" ] && [ -n "$key_password" ] || die "$properties has no keyAlias or no storePassword."
     fi
+    [ -f "$key_store" ] || die "the release key is not at $key_store."
+}
+
+sign() { # sign IN OUT
+    android_java
+    say "Signing $(basename "$2")"
+    # From the environment of this one command: an argument shows in the process list.
+    FERRY_STORE_PASSWORD="$key_password" "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" sign \
+        --ks "$key_store" --ks-type PKCS12 --ks-key-alias "$key_alias" --ks-pass env:FERRY_STORE_PASSWORD \
+        --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+        --out "$2" "$1" || die "the APK could not be signed."
 }
 
 case "$mode" in
@@ -171,23 +201,18 @@ walk)
     # Asked of the device: an emulator on Windows is reached by an address, not a name.
     [ "$(adb -s "$serial" shell getprop ro.boot.qemu | tr -d '\r')" = 1 ] ||
         die "android-walk starts from a fresh install, so it runs only in an emulator, and $serial is not one."
-    CONFIG=debug
-    app_id="$FERRY_BUNDLE_ID.debug"
-    libs "$(device_abi)"
-    gradle :app:assembleDebug :app:assembleDebugAndroidTest
-    adb -s "$serial" uninstall "$app_id" >/dev/null 2>&1 || true
-    adb -s "$serial" install -r "$outputs/debug/app-debug.apk"
-    adb -s "$serial" install -r "$outputs/androidTest/debug/app-debug-androidTest.apk"
-    adb -s "$serial" shell rm -f /sdcard/walk-failed.png
-    name="ferry-walk-$(date +%s)"
-    walked=1
-    walk step1_firstSync && walk step2_afterARestart || walked=0
-    if [ "$walked" = 0 ]; then
-        mkdir -p "$ANDROID/build"
-        adb -s "$serial" pull /sdcard/walk-failed.png "$ANDROID/build/walk-failed.png" >/dev/null || true
+    apk="${2:-}"
+    if [ -z "$apk" ]; then
+        CONFIG=debug
+        libs "$(device_abi)"
+        gradle :app:assembleDebug
+        apk="$outputs/debug/app-debug.apk"
     fi
-    walk step3_cleanUp || note "$name may be left on the test server"
-    [ "$walked" = 1 ] || die "the walk stopped. The screen is in android/build/walk-failed.png."
+    [ -f "$apk" ] || die "there is no APK at $apk"
+    package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
+    say "Walking $(basename "$apk") ($package)"
+    mkdir -p "$ANDROID/build"
+    python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
     ;;
 lint)
     # Android lint reads compiled sources, so the bindings must exist.
@@ -200,30 +225,16 @@ fmt)
     gradle ktlintFormat
     ;;
 release)
-    guide="android/README.md, The release key"
-    [ -n "${ANDROID_KEYSTORE_FILE:-}${ANDROID_KEYSTORE_BASE64:-}" ] ||
-        die "there is no release key. Set ANDROID_KEYSTORE_FILE (or ANDROID_KEYSTORE_BASE64). How to make the key, once: $guide"
-    for v in ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
-        [ -n "$(eval "printf '%s' \"\${$v:-}\"")" ] || die "$v is not set. See $guide"
-    done
-    if [ -n "${ANDROID_KEYSTORE_FILE:-}" ]; then
-        [ -f "$ANDROID_KEYSTORE_FILE" ] || die "ANDROID_KEYSTORE_FILE names no file."
-        FERRY_KEYSTORE_FILE="$ANDROID_KEYSTORE_FILE"
-    else
-        key_dir="$(mktemp -d)"
-        # shellcheck disable=SC2064  # the folder as it is now
-        trap "rm -rf '$key_dir'" EXIT
-        (umask 077 && printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode >"$key_dir/release.jks")
-        FERRY_KEYSTORE_FILE="$key_dir/release.jks"
-    fi
-    export FERRY_KEYSTORE_FILE
+    android_sdk
+    find_key
     CONFIG=release
-    libs
-    # Without the configuration cache: it would write the passwords to disk.
-    gradle --no-configuration-cache :app:assembleRelease
     version="$(ferry_version)"
+    out="$ROOT/dist/ferry-$version.apk"
+    libs
+    gradle :app:assembleRelease
     mkdir -p "$ROOT/dist"
-    cp "$outputs/release/app-release.apk" "$ROOT/dist/ferry-$version.apk"
+    rm -f "$out" "$out.sha256"
+    sign "$outputs/release/app-release-unsigned.apk" "$out"
     (cd "$ROOT/dist" && printf '%s  %s\n' "$(sha256 "ferry-$version.apk")" "ferry-$version.apk" >"ferry-$version.apk.sha256")
     echo "Wrote dist/ferry-$version.apk and its checksum. Next: make android-verify"
     ;;

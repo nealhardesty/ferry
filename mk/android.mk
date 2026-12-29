@@ -12,7 +12,7 @@
 
 ANDROID_SH := $(SCRIPTS)/android
 
-# For android-verify: another APK than the released one
+# For android-verify and android-walk: another APK than the usual one
 APK ?=
 # Limits cargo when the machine is busy
 CARGO_JOBS ?=
@@ -55,8 +55,8 @@ android-connected-test: ## Tests on a device or emulator (DEVICE=<serial> ONLY=<
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh connected-test
 
 .PHONY: android-walk
-android-walk: ## The first minutes with Ferry on a fresh install, in an emulator, against Samba (needs stores-up)
-	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh walk
+android-walk: ## The first minutes with Ferry on a fresh install, in an emulator, against Samba (APK=<file>; needs stores-up)
+	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh walk $(APK)
 
 .PHONY: android-lint
 android-lint: ## Kotlin format check and Android lint
@@ -77,3 +77,15 @@ android-release: ## Builds and signs the release APK into dist/ with its checksu
 .PHONY: android-verify
 android-verify: ## Verifies the signature and 16 KB alignment of the release APK (APK=<file>, UNSIGNED=1)
 	@UNSIGNED="$(UNSIGNED)" $(ANDROID_SH)/app.sh verify $(APK)
+
+# For android-publish. COMMIT: what to release. DRY=1: everything but the tag
+# and GitHub. WALK=1: also walk the APK in the running emulator. PUBLISH=1:
+# publish at once; without it the release is a draft.
+COMMIT ?= HEAD
+DRY ?=
+WALK ?=
+PUBLISH ?=
+
+.PHONY: android-publish
+android-publish: ## Releases the APK of a pushed commit on GitHub, as a draft (DRY=1 WALK=1 PUBLISH=1 COMMIT=<commit>)
+	@DEVICE="$(DEVICE)" DRY="$(DRY)" WALK="$(WALK)" PUBLISH="$(PUBLISH)" $(ANDROID_SH)/publish.sh "$(COMMIT)"

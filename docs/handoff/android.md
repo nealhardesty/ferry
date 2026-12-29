@@ -65,12 +65,28 @@ make android-emulator       starts the emulator, without a window; android-emula
 make android-run            installs and opens the app on a phone or emulator
 make android-screenshot     the device's screen as a picture
 make android-connected-test the tests that need a device
-make android-walk           fresh install to a synced folder, in an emulator (first: make stores-up)
+make android-walk           fresh install to a synced folder, in an emulator (first: make stores-up).
+                            APK=<file> walks any APK, a signed release too
 make android-verify UNSIGNED=1   alignment and contents of a release build
+make android-publish DRY=1 WALK=1   everything a release does, except the tag and GitHub
 ```
 
 `CARGO_JOBS=4` limits how much the core's build does at once. `CARGO_TARGET_DIR`, `GRADLE_USER_HOME` and `ANDROID_AVD_HOME` move the
 three big folders to another disk. The first build of the core takes minutes; later ones seconds.
+
+## Releasing an APK for testers
+
+`make android-publish`; how, and the owner's key, are in `android/README.md`. What to know when it is
+changed:
+
+- **Gradle never has the key.** It builds the release unsigned, and `app.sh release` signs it with
+  `apksigner`. Gradle's own signing would put the password in its caches or its build folder.
+- It builds a commit in a git worktree (`dist/android-publish/src`), so what others have half written in
+  the checkout is never in a release. The next run removes what an interrupted one left.
+- The version comes from `VERSION`, and a tag is used once: raise the version before each release.
+- `android/RELEASE-NOTES.md` is what testers read first. Change it in the commit that makes it untrue.
+- `FERRY_KEY_DIR=<folder> make android-key` makes a key for a trial, and `DRY=1` with the same variable
+  uses it. The real release refuses that variable.
 
 ## How the app is put together
 
