@@ -69,11 +69,12 @@ struct SyncsSessionTests {
         let core = SyncFixture.core()
         let session = await SyncFixture.session(core)
         let notes = try SyncFixture.sync(session, 1)
-        #expect(session.names(notes) == SideNames(hub: "Ferry on My iPhone", target: "Nextcloud"))
+        #expect(session.names(notes) == SideNames(hub: DeviceFolderName.own, target: "Nextcloud"))
         let photos = try SyncFixture.sync(session, 2)
         #expect(session.names(photos).target == "2 folders")
         #expect(session.names(photos, pair: 22).target == "Archive")
-        #expect(SyncSidesLine.spoken(.mirror, session.names(photos, pair: 21)) == "Mirror of Ferry on My iPhone in NAS")
+        let mirror = SyncSidesLine.spoken(.mirror, session.names(photos, pair: 21))
+        #expect(mirror == "Mirror of \(DeviceFolderName.own) in NAS")
     }
 
     @Test("A list that cannot be read says so, and reads again")
@@ -513,7 +514,7 @@ struct SyncFormTests {
         let phone = try #require(session.location(1))
         let notes = try await SyncPlaces.location(for: "Notes", in: phone, role: .hub, core: core)
         await session.reloadPlaces()
-        #expect(session.name(of: notes.id) == "Ferry on My iPhone › Notes")
+        #expect(session.name(of: notes.id) == "\(DeviceFolderName.own) › Notes")
 
         let model = SyncFormModel(core: core)
         #expect(!model.canSave)

@@ -58,7 +58,7 @@ final class VaultFlowTests: FlowTestCase {
         button(app, "Copy").tap()
         wait(app, "destination.picker", "the destination picker")
         tap(app, "destination.locations", "Locations, in the picker")
-        tap(app, "destination.location.Letters", "the vault in the picker")
+        reach(app, "destination.location.Letters", "the vault in the picker").tap()
         tap(app, "destination.choose", "the button that copies here")
         waitGone(element(app, "destination.picker"), "the picker")
 
