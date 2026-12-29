@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Drive (SPEC §8.5). The same words as the iPhone app, with Android's own facts. -->
+<resources>
+    <string name="drive_title">Set Up Google Drive</string>
+    <string name="drive_intro">Ferry signs in to Google Drive with a client ID that is yours.</string>
+    <string name="drive_intro_note">Making one takes about three minutes on Google’s pages, costs nothing, and is done once.</string>
+    <string name="drive_why">Why Ferry asks for this</string>
+    <string name="drive_why_1">Reading and writing a Drive that already exists needs a permission Google calls restricted. An app that asks for it on everybody’s behalf must pass a security assessment every year, and can have Google Drive withdrawn from all its users at once. A client of your own has neither trouble: nobody can switch it off for you, and nothing is shared with anyone else who uses Ferry.</string>
+    <string name="drive_why_2">Ferry cannot make the client for you: Google offers no way to create one from an app, and does not allow its sign-in inside another app’s own pages. So each step below opens Google’s page in your browser, and what you would have to type there is ready to copy.</string>
+
+    <string name="drive_whose">Whose Drive</string>
+    <string name="drive_route_mine">Only my own</string>
+    <string name="drive_route_mine_note">The shortest way: three steps at Google. The client works for the Google account that makes it and for no other. Nothing has to be published and the sign-in does not expire.</string>
+    <string name="drive_route_several">More than one account</string>
+    <string name="drive_route_several_note">For a second Google account, or if Google does not offer you the shorter way: seven steps at Google. One of them, publishing, is what keeps the sign-in from ending every week.</string>
+    <string name="drive_route_project">I have set up Drive on an iPhone or iPad</string>
+    <string name="drive_route_project_note">Two steps at Google: the project from then does for this phone too. Google wants a client of its own for each kind of device, so the client ID from the iPhone does not work here.</string>
+
+    <!-- Google's steps -->
+    <string name="drive_at_google">At Google</string>
+    <string name="drive_other_key">This copy of Ferry is not a release from GitHub: it is signed with another key. The client you make here works only for copies signed with that same key, and not for a release you install later.</string>
+    <string name="drive_step">Step %1$d of %2$d: %3$s</string>
+    <string name="drive_step_give">Step %1$d of %2$d: give Ferry the client ID</string>
+    <string name="drive_step_test">Step %1$d of %2$d: sign in and test</string>
+    <string name="drive_done">Done</string>
+    <string name="drive_not_done">Not done</string>
+    <string name="drive_open_page">Open Google’s Page</string>
+    <string name="drive_tick">I Have Done This</string>
+    <string name="drive_untick">Not Done Yet</string>
+    <string name="drive_copy">Copy</string>
+    <string name="drive_copied">Copied</string>
+    <string name="drive_copy_name">Name</string>
+    <string name="drive_copy_package">Package name</string>
+    <string name="drive_copy_sha1">SHA-1 certificate fingerprint</string>
+    <string name="drive_copy_scope">Scope</string>
+
+    <string name="drive_step_client">Make the client</string>
+    <string name="drive_step_personal_1">Sign in with the Google account whose Drive you want in Ferry.</string>
+    <string name="drive_step_personal_2">Choose a project, or let Google make one.</string>
+    <string name="drive_step_personal_3">Application type: Android.</string>
+    <string name="drive_step_personal_5">Accept the terms and press Continue. Google then shows the client ID: copy it.</string>
+    <string name="drive_step_personal_caution">Only the account that makes this client can sign in with it, and Google does not let that be changed later. For a second account’s Drive, choose “More than one account” above.</string>
+    <string name="drive_step_same_project">Check that the project named at the top of Google’s page is the one from the iPhone or iPad.</string>
+    <string name="drive_step_client_type">Application type: Android. Any name.</string>
+    <string name="drive_step_client_fields">Package name and SHA-1 certificate fingerprint: paste the two below. They are read from the Ferry on this phone.</string>
+    <string name="drive_step_client_create">Press Create. Google then shows the client ID: copy it.</string>
+
+    <string name="drive_step_scheme">Let the browser come back to Ferry</string>
+    <string name="drive_step_scheme_1">In the list, open the Android client you just made.</string>
+    <string name="drive_step_scheme_2">Open its “Advanced settings” and switch on “Enable custom URI scheme”. Google asks once more, and calls it not recommended for Android clients. Confirm it: Ferry signs in with your browser, which needs it.</string>
+    <string name="drive_step_scheme_3">Press Save. Google says a change can take from five minutes to a few hours.</string>
+    <string name="drive_step_scheme_caution">Do not skip this. It is off in every new Android client, and without it Google refuses the sign-in.</string>
+
+    <string name="drive_step_api">Switch on the Drive API</string>
+    <string name="drive_step_api_1">Check that the project named at the top of Google’s page is the one you are using for Ferry.</string>
+    <string name="drive_step_api_2">Press Next, then Enable.</string>
+
+    <string name="drive_step_project">Make a project</string>
+    <string name="drive_step_project_1">Sign in with a Google account of yours. Any name will do for the project.</string>
+    <string name="drive_step_project_2">Press Create, and wait for Google to say it is made.</string>
+
+    <string name="drive_step_consent">Set up the sign-in screen</string>
+    <string name="drive_step_consent_1">Press Get started.</string>
+    <string name="drive_step_consent_2">App name: anything. User support email: yours.</string>
+    <string name="drive_step_consent_3">Audience: External.</string>
+    <string name="drive_step_consent_4">Contact information: your address again.</string>
+    <string name="drive_step_consent_5">Agree to Google’s policy, then Continue and Create.</string>
+
+    <string name="drive_step_scope">Name the permission</string>
+    <string name="drive_step_scope_1">Press Add or remove scopes.</string>
+    <string name="drive_step_scope_2">Paste the address below under “Manually add scopes”, press Add to table, then Update, then Save.</string>
+    <string name="drive_step_scope_3">Google lists it as restricted. That is expected: it is what reading and writing your own Drive is called.</string>
+
+    <string name="drive_step_publish">Publish it</string>
+    <string name="drive_step_publish_1">Under Publishing status, press Publish app, then Confirm. The status becomes “In production”.</string>
+    <string name="drive_step_publish_2">Google says the app needs verification. You do not need to submit it: leave it unverified.</string>
+    <string name="drive_step_publish_3">If the button cannot be pressed, Google’s Branding page wants a home page and a privacy policy address first, and their domain under Authorized domains. Ferry’s own address on GitHub will do for both, with github.com as the domain.</string>
+    <string name="drive_step_publish_caution">Do not skip this. Left in “Testing”, Google ends the sign-in after 7 days, every time, and Ferry has to ask you to sign in again each week. Published, it does not expire.</string>
+
+    <!-- The package name and the fingerprint are registered already -->
+    <string name="drive_taken">Does Google say they are already in use?</string>
+    <string name="drive_taken_1">Google takes the same package name and fingerprint in one project only, in the whole world. Every phone with this release of Ferry has the same two, so only one person can register them.</string>
+    <string name="drive_taken_2">If that was you, look in your other Google projects, and use the Android client that is there or delete it.</string>
+    <string name="drive_taken_3">If it was somebody else, Ferry cannot connect to Google Drive on this phone for now. Nothing you did is wrong, and no other setting helps.</string>
+
+    <!-- Giving Ferry the ID -->
+    <string name="drive_has_id">Ferry has your client ID</string>
+    <string name="drive_project_number">Project number %1$s. It should match the one Google’s page shows.</string>
+    <string name="drive_other_id">Use Another Client ID</string>
+    <string name="drive_paste">Paste the Client ID</string>
+    <string name="drive_choose_file">Choose the File Google Gave You…</string>
+    <string name="drive_id">Client ID</string>
+    <string name="drive_use_id">Use</string>
+    <string name="drive_id_hint">A Google client ID ends in .apps.googleusercontent.com.</string>
+    <string name="drive_nothing_pasted">What you copied holds no Google client ID. Copy the line that ends in .apps.googleusercontent.com.</string>
+    <string name="drive_nothing_in_file">That file holds no Google client ID. Choose the one Google offered for the Android client.</string>
+    <string name="drive_for_iphone">That is the client ID for Ferry on an iPhone or iPad. This phone needs one of type Android: Google wants a client of its own for each kind of device. The project is the same, so choose “I have set up Drive on an iPhone or iPad” above and make one more client.</string>
+    <string name="drive_other_kind">That is a client of type Desktop or Web, which Google does not accept from an app on a phone. Make one of type Android.</string>
+    <string name="drive_give_note">Paste takes the ID out of whatever you copied, the whole line if need be. On a computer, the guide in Ferry’s repository makes a link from the ID. You can also share the ID or the file to Ferry, or type it. The client ID is kept in this phone’s Keystore and nowhere else.</string>
+
+    <!-- Signing in and testing -->
+    <string name="drive_sign_in">Sign In to Google and Test</string>
+    <string name="drive_sign_in_note">Google’s own page opens for the sign-in; Ferry never sees your Google password. For a client of your own Google may say it “hasn’t verified this app”: the app is yours, so choose Advanced and continue. If Google shows a tick box beside the Drive permission, tick it. Ferry then lists your Drive once, to prove that everything works.</string>
+    <string name="drive_stage_signing">Waiting for Google’s sign-in…</string>
+    <string name="drive_stage_adding">Signed in. Adding your Drive as a location…</string>
+    <string name="drive_stage_listing">Listing your Drive, as a test…</string>
+    <string name="drive_connected">Drive connected</string>
+    <plurals name="drive_connected_note">
+        <item quantity="one">Ferry listed the top of your Drive: %1$d item.</item>
+        <item quantity="other">Ferry listed the top of your Drive: %1$d items.</item>
+    </plurals>
+    <string name="drive_expires">If the sign-in screen is still in “Testing”, Google ends this sign-in after 7 days. Publishing it (step %1$d) stops that, from the next sign-in on.</string>
+    <string name="drive_expires_project">If the project’s sign-in screen is still in “Testing”, Google ends this sign-in after 7 days, and Ferry asks you to sign in again each week. Publishing it on Google’s Audience page stops that, from the next sign-in on.</string>
+    <string name="drive_open_audience">Open Google’s Audience Page</string>
+    <string name="drive_finish">Done</string>
+    <string name="drive_test_again">Test Again</string>
+    <string name="drive_untested">Finish Without Testing</string>
+    <string name="drive_back_to">Go Back to “%1$s”</string>
+
+    <!-- What went wrong -->
+    <string name="drive_fault_unknown">Google does not know this client ID.</string>
+    <string name="drive_fault_unknown_advice">Copy it again from Google’s page, whole. If the client was made long ago, look whether it is still listed: Google deletes a client that has gone unused for six months.</string>
+    <string name="drive_fault_type">This client is not an Android client for Ferry.</string>
+    <string name="drive_fault_type_advice">The client must be of type Android, with the package name and the fingerprint this screen shows, and with “Enable custom URI scheme” switched on. One made for an iPhone, for the Web or for a Desktop is refused.</string>
+    <string name="drive_fault_owner">This client only works for the Google account that made it.</string>
+    <string name="drive_fault_owner_advice">Sign in with that account. For another account’s Drive, follow the “More than one account” steps with a new project.</string>
+    <string name="drive_fault_org">This client only lets in accounts of one organization.</string>
+    <string name="drive_fault_org_advice">Its audience is set to Internal. Sign in with an account of that organization, or set the audience to External in a new project.</string>
+    <string name="drive_fault_policy">Your organization’s administrator does not allow this.</string>
+    <string name="drive_fault_policy_advice">A Google Workspace administrator has to allow the app to reach Drive. A personal Google account has no such limit.</string>
+    <string name="drive_fault_expired">Google no longer accepts this sign-in.</string>
+    <string name="drive_fault_expired_advice">Sign in again. If this happens every week, the project’s sign-in screen is still in “Testing”: Google then ends every sign-in after 7 days. Publish it on Google’s Audience page, then sign in once more, and it stops.</string>
+    <string name="drive_fault_late">Google’s page was open too long.</string>
+    <string name="drive_fault_late_advice">A sign-in has to be finished within ten minutes. Sign in again.</string>
+    <string name="drive_fault_api">You are signed in, but the Drive API is not switched on for your project.</string>
+    <string name="drive_fault_api_advice">Open the step “Switch on the Drive API”, enable it for the project this client is in, wait a minute, then test again.</string>
+    <string name="drive_fault_unticked">Ferry was not given access to Drive.</string>
+    <string name="drive_fault_unticked_advice">Google’s page has a tick box beside the Drive permission. Sign in again and tick it.</string>
+    <string name="drive_not_added">You are signed in, but Drive could not be added as a location.</string>
+    <string name="drive_not_added_advice">Try again from the account at the top.</string>
+    <string name="drive_not_listed">You are signed in, but Ferry could not list your Drive.</string>
+    <string name="drive_not_listed_advice">Check the connection to the internet and test again.</string>
+    <string name="drive_declined">Access was not given on Google’s page.</string>
+    <string name="drive_declined_advice">Nothing was added. Sign in again to allow it.</string>
+    <string name="drive_bad_id">That is not a Google client ID.</string>
+    <string name="drive_bad_id_advice">Copy it again from the Google Cloud console. It ends in .apps.googleusercontent.com.</string>
+    <string name="drive_refused">Google did not accept the sign-in.</string>
+    <string name="drive_refused_advice">Check that the client is of type Android, for the package name and fingerprint this screen shows, and that the Drive API is switched on.</string>
+    <string name="drive_no_browser">Google’s sign-in page could not be shown.</string>
+    <string name="drive_no_browser_advice">It needs a web browser, and Android found none on this phone. Install or switch on one, then try again.</string>
+    <string name="drive_unsigned">Ferry cannot be registered at Google</string>
+    <string name="drive_unsigned_advice">Android does not say which key this copy of Ferry is signed with. Install a release from GitHub.</string>
+
+    <!-- What only the person saw -->
+    <string name="drive_saw_error">Did Google show an error instead?</string>
+    <string name="drive_saw_error_note">You came back before Google answered. If you closed its page yourself, nothing is wrong: sign in again when you are ready. If Google showed an error, Ferry was not told.</string>
+    <string name="drive_says_scheme">“Custom URI scheme is not enabled for your Android client”</string>
+    <string name="drive_means_scheme">The switch in the client’s advanced settings is off, or was switched on too recently. Google says a change can take a few hours.</string>
+    <string name="drive_says_testing">“Access blocked: … has not completed the Google verification process”</string>
+    <string name="drive_means_testing">The sign-in screen is still in “Testing” and this account is not one of its test users. Publish it, or add the account under Test users.</string>
+    <string name="drive_says_type">“Error 400: redirect_uri_mismatch” or “invalid_request”</string>
+    <string name="drive_means_type">The client is not of type Android, or its package name is not the one this screen shows. The client ID from an iPhone is refused like this. Make a new client with both right.</string>
+    <string name="drive_says_unknown">“Error 401: invalid_client” or “deleted_client”</string>
+    <string name="drive_means_unknown">Google does not know this client ID. Copy it again, whole, from the list of clients.</string>
+    <string name="drive_says_owner">“client_user_mismatch”</string>
+    <string name="drive_means_owner">The client was made in Personal mode by another Google account. Sign in with the account that made it.</string>
+    <string name="drive_says_unverified">“Google hasn’t verified this app”</string>
+    <string name="drive_means_unverified">Not a refusal. The app it speaks of is the client you just made. Choose Advanced, then continue to it.</string>
+
+    <!-- Accounts -->
+    <string name="drive_accounts">Signed-in accounts</string>
+    <string name="drive_account">Google account</string>
+    <string name="drive_nobody">Not signed in</string>
+    <string name="drive_signed_in">Signed in</string>
+    <string name="drive_sign_in_again">Sign In Again</string>
+    <string name="drive_use">Add Its Drive as a Location</string>
+    <string name="drive_storage">Storage</string>
+    <string name="drive_used">%1$s used</string>
+    <string name="drive_used_of">%1$s used of %2$s</string>
+    <string name="drive_sign_out">Sign Out…</string>
+    <string name="drive_sign_out_confirm">Sign Out</string>
+    <string name="drive_sign_out_title">Sign out of Google Drive?</string>
+    <string name="drive_sign_out_body">Nothing in your Drive is touched. Syncs that use it wait until you sign in again.</string>
+    <string name="drive_sign_out_note">Signing out removes the sign-in from this device and tells Google. The connection and its locations stay, and work again when you sign in.</string>
+    <string name="drive_out_here">Signed out here, but Google could not be told.</string>
+    <string name="drive_out_here_advice">The sign-in is removed from this device. To be sure, remove Ferry’s access in your Google account.</string>
+    <string name="drive_disconnect">Remove Connection…</string>
+    <plurals name="drive_disconnect_body">
+        <item quantity="one">Removing it also removes %1$d location on it from Ferry, and the sign-in and the client ID from this phone. Nothing in your Drive is touched.</item>
+        <item quantity="other">Removing it also removes %1$d locations on it from Ferry, and the sign-in and the client ID from this phone. Nothing in your Drive is touched.</item>
+    </plurals>
+
+    <!-- Files -->
+    <string name="drive_delete_body">It goes to Google Drive’s trash, which Google empties after 30 days.</string>
+    <string name="drive_delete_body_many">They go to Google Drive’s trash, which Google empties after 30 days.</string>
+    <string name="drive_open_browser">Open in Browser</string>
+    <plurals name="drive_left_out">
+        <item quantity="one">%1$d Google document or shortcut is not copied, moved or shared: it has no content of its own.</item>
+        <item quantity="other">%1$d Google documents or shortcuts are not copied, moved or shared: they have no content of their own.</item>
+    </plurals>
+</resources>

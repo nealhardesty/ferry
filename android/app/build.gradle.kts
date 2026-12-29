@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.core)
     implementation(libs.coroutines.android)
     implementation(libs.lifecycle.runtime.compose)

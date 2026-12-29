@@ -60,6 +60,8 @@ navigation's own controller. The Activity handles changes of size itself (`confi
   To see it, with `make stores-up`: add the Samba share, change the account's password in the form to a wrong one,
   open the folder, press Sign In…, and type the right one. Then the notification: a sync whose sign-in is refused
   should post "needs you to sign in again", and a tap on it should open the connection.
+- Google Drive beside the sidebar, and as a card: `make android-drive-walk FORM=unfolded` is written for it and has
+  not run yet. Nothing here has met Google.
 
 ## Editing a connection
 
@@ -67,9 +69,12 @@ navigation's own controller. The Activity handles changes of size itself (`confi
 `editing`. The form never shows the stored password: left empty it stays, and Guest removes it. What the form does not
 ask about (an S3 prefix, the bucket's address style, a pinned certificate) is carried in `ConnectionForm.Kept`, or a
 save would lose it. After a save the page tests the connection by itself, which is what clears "Needs sign-in".
-A Google Drive has none of this: it signs in with its account, so its buttons are left out here for the branch
-`android-drive` to fill. The notice "needs you to sign in again" does open this page for a Drive too, and should go to
-that branch's account screen (`Notices.kt`, `Destination.Connection`).
+The shares cannot be chosen anew while a sync or a vault keeps its place by them; the form says so, as on iOS.
+
+A Google Drive has none of this: it signs in with its account. `ConnectionRoute` shows a Drive's account screen
+instead, so whoever opens a connection by its number (the notice "needs you to sign in again", a row in Settings, a
+sync's folder) need not know its kind. Removing any connection goes through `DriveSignIns.remove`, which takes a
+Drive's sign-in and client ID along.
 
 ## What comes next
 

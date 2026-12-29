@@ -133,7 +133,7 @@
     <string name="kind_s3">S3 Bucket</string>
     <string name="kind_s3_body">Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO.</string>
     <string name="kind_drive">Google Drive</string>
-    <string name="kind_drive_body">Not available yet on Android.</string>
+    <string name="kind_drive_body">Your Google Drive, signed in with your own client ID.</string>
     <string name="form_smb">SMB</string>
     <string name="form_webdav">WebDAV</string>
     <string name="form_s3">S3</string>
@@ -153,6 +153,8 @@
     <string name="form_one_share">One Share</string>
     <string name="form_share">Share</string>
     <string name="form_all_shares_body">Every share you can open on this server appears as a folder.</string>
+    <string name="form_shares_syncs">Syncs use this connection. To use other shares, add another connection.</string>
+    <string name="form_shares_vault">A vault uses this connection. To use other shares, add another connection.</string>
     <string name="form_one_share_body">Use this for a single share, or when the server does not list its shares.</string>
     <string name="form_dav_body">The address of the folder that becomes this location. For Nextcloud it ends in /remote.php/dav/files/ and your user name.</string>
     <string name="form_http">This address is not encrypted: the password would be readable on the network.</string>

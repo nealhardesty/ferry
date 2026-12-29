@@ -289,6 +289,25 @@ async fn google_documents_are_listed_and_have_no_bytes() {
     );
 }
 
+/// They have no content, but they have a name and a place.
+#[tokio::test]
+async fn google_documents_and_shortcuts_are_renamed_and_deleted() {
+    let rig = Rig::new().await;
+    let target = rig.fake.add_folder(ROOT_ID, "Real");
+    rig.fake.add(ROOT_ID, "Plan", DOCUMENT, b"");
+    rig.fake.add_shortcut(ROOT_ID, "Pointer", &target);
+    for (from, to) in [("Plan", "Plan 2"), ("Pointer", "Pointer 2")] {
+        let before = rig.drive.stat(&p(from)).await.unwrap();
+        let after = rig.drive.rename(&p(from), &p(to)).await.unwrap();
+        assert_eq!(after.store_id, before.store_id);
+        assert_eq!(after.kind, before.kind);
+        rig.drive.delete(&p(to)).await.unwrap();
+        assert!(rig.drive.try_stat(&p(to)).await.unwrap().is_none());
+    }
+    assert!(rig.drive.stat(&p("Real")).await.is_ok(), "never followed");
+    rig.assert_nothing_destroyed();
+}
+
 #[tokio::test]
 async fn shortcuts_are_links_and_are_never_followed() {
     let rig = Rig::new().await;

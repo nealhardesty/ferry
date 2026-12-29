@@ -29,6 +29,8 @@ import com.roadwaffle.ferry.runtime.Selection
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.ProblemDialog
+import com.roadwaffle.ferry.ui.drive.deleteWords
+import com.roadwaffle.ferry.ui.drive.openedInDrive
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.viewers.Viewer
 import com.roadwaffle.ferry.ui.wide.Card
@@ -114,7 +116,11 @@ fun rememberFileOpener(
     val fetch = rememberFetch(ferry) { files, paths -> context.show(files.single(), paths.single()) }
     return { item ->
         val place = item.opensFrom
-        if (Viewer.of(place.path) != null) onView(place.locationId, place.path) else fetch(listOf(place))
+        when {
+            context.openedInDrive(ferry, item) -> Unit
+            Viewer.of(place.path) != null -> onView(place.locationId, place.path)
+            else -> fetch(listOf(place))
+        }
     }
 }
 
@@ -154,7 +160,7 @@ fun DeleteDialog(
             } else {
                 pluralStringResource(R.plurals.delete_title, count, count)
             },
-        body = measured.orEmpty() + stringResource(R.string.folder_delete_body),
+        body = measured.orEmpty() + stringResource(ferry.deleteWords(what)),
         confirm = stringResource(R.string.delete),
         destructive = true,
         onDismiss = onDismiss,

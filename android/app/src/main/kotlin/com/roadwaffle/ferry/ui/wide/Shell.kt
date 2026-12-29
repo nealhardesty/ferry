@@ -27,6 +27,8 @@ import com.roadwaffle.ferry.ui.AddLocationRoute
 import com.roadwaffle.ferry.ui.BrowseRoute
 import com.roadwaffle.ferry.ui.ConnectionFormRoute
 import com.roadwaffle.ferry.ui.ConnectionRoute
+import com.roadwaffle.ferry.ui.DriveAccountRoute
+import com.roadwaffle.ferry.ui.DriveSetupRoute
 import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.LicenceRoute
 import com.roadwaffle.ferry.ui.NewSyncRoute
@@ -267,6 +269,7 @@ class Shell(
         private fun Any.isTask() =
             this is AddLocationRoute || this is ConnectionFormRoute || this is ConnectionRoute ||
                 this is NewSyncRoute || this is NewVaultRoute || this is UnlockVaultRoute || this is TransfersRoute ||
+                this is DriveSetupRoute || this is DriveAccountRoute ||
                 this is ViewerRoute || this is AcknowledgementsRoute || this is LicenceRoute
 
         internal fun textsOf(facts: Map<String, Fact>): List<String> =

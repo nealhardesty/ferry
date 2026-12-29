@@ -59,6 +59,11 @@ import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.connections.SignInAgain
+import com.roadwaffle.ferry.ui.drive.DriveSignInHere
+import com.roadwaffle.ferry.ui.drive.LeftOut
+import com.roadwaffle.ferry.ui.drive.driveWords
+import com.roadwaffle.ferry.ui.drive.isDrivePage
+import com.roadwaffle.ferry.ui.drive.withContent
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
@@ -92,6 +97,7 @@ fun FolderScreen(
     onSyncScreen: (Long) -> Unit,
     onUnlock: () -> Unit,
     onView: (Long, String) -> Unit,
+    onDriveAccount: (Long) -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -117,12 +123,18 @@ fun FolderScreen(
         topBar = {
             val picked = selected
             if (picked != null) {
+                val items = state.items.filter { it.path in picked }
+                val content = places.withContent(items)
                 SelectionBar(
-                    state.items.filter { it.path in picked },
+                    items,
+                    content,
                     onClose = { selected = null },
                     onAll = { selected = state.items.map { it.path }.toSet() },
                     onShare = share,
-                ) { acts = Act(it, Selection(locationId, picked.toList())) }
+                ) { kind ->
+                    val paths = if (kind == ActKind.DELETE) picked.toList() else content.map { it.path }
+                    acts = Act(kind, Selection(locationId, paths))
+                }
                 return@Scaffold
             }
             TopAppBar(
@@ -174,7 +186,7 @@ fun FolderScreen(
                 val locked = state.problem?.code?.startsWith("vault.locked") == true
                 state.problem?.let { problem ->
                     item {
-                        ProblemRow(problem)
+                        ProblemRow(places.driveWords(locationId, problem))
                         SignInAgain(ferry, locationId)
                         if (locked) {
                             Button(onUnlock, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
@@ -183,6 +195,7 @@ fun FolderScreen(
                         }
                     }
                 }
+                state.problem?.let { item(key = "drive") { DriveSignInHere(places, locationId, it, onDriveAccount) } }
                 VaultSigns.of(state.items)?.let { signs -> item(key = "vault") { VaultHere(signs, onUnlock) } }
                 syncs.carrying(places, locationId, path).firstOrNull()?.sync?.let { sync ->
                     item(key = "sync") {
@@ -197,9 +210,13 @@ fun FolderScreen(
                     }
                 }
                 if (onlyShares && state.items.isNotEmpty()) item { Note(stringResource(R.string.folder_shares_only)) }
+                selected?.let { picked ->
+                    item(key = "left-out") { LeftOut(places, state.items.filter { it.path in picked }) }
+                }
                 items(state.items, key = { it.path }) { item ->
                     ItemRow(
                         item,
+                        onPage = if (isDrivePage(places, item)) ({ open(item) }) else null,
                         model,
                         onClick = {
                             val picked = selected
@@ -285,6 +302,8 @@ private fun MenuItem(
 @Composable
 private fun ItemRow(
     item: BrowseItem,
+    /** For a Google document or a Drive shortcut: opens it in the browser. */
+    onPage: (() -> Unit)?,
     model: FolderModel,
     onClick: () -> Unit,
     onSync: () -> Unit,
@@ -354,7 +373,13 @@ private fun ItemRow(
                             }
                         }
                     }
-                    if (leaves != null && !item.isFerryInternal) {
+                    if (onPage != null) {
+                        MenuItem(R.string.drive_open_browser, R.drawable.ic_open_in_new) {
+                            menu = false
+                            onPage()
+                        }
+                    }
+                    if (leaves != null && !item.isFerryInternal && onPage == null) {
                         val out = item.mark == ItemMark.SKIPPED || item.mark == ItemMark.KEPT_NOT_SYNCING
                         MenuItem(
                             if (out) R.string.skipped_again else R.string.folder_dont_sync,
@@ -377,14 +402,14 @@ private fun ItemRow(
                             onShare()
                         }
                     }
-                    if (item.isReadable && !item.isShare) {
+                    if (item.isReadable && !item.isShare && onPage == null) {
                         MenuItem(R.string.copy_to, R.drawable.ic_content_copy) {
                             menu = false
                             onAct(ActKind.COPY)
                         }
                     }
                     if (!item.isShare && !item.readOnly) {
-                        if (item.isReadable) {
+                        if (item.isReadable && onPage == null) {
                             MenuItem(R.string.move_to, R.drawable.ic_drive_file_move) {
                                 menu = false
                                 onAct(ActKind.MOVE)
@@ -482,6 +507,8 @@ private fun ActOn(
 @Composable
 private fun SelectionBar(
     picked: List<BrowseItem>,
+    /** Those of them that can be copied, moved and shared. */
+    content: List<BrowseItem>,
     onClose: () -> Unit,
     onAll: () -> Unit,
     onShare: (List<BrowseItem>) -> Unit,
@@ -495,9 +522,9 @@ private fun SelectionBar(
             // What is not on this device is neither copied nor changed from here.
             val here = picked.none { it.source != null }
             val writable = here && picked.none { it.readOnly }
-            val readable = picked.all { it.isReadable }
-            if (readable && picked.all { it.kind == ItemKind.FILE }) {
-                SymbolButton(R.drawable.ic_share, R.string.share) { onShare(picked) }
+            val readable = content.isNotEmpty() && content.all { it.isReadable }
+            if (readable && content.all { it.kind == ItemKind.FILE }) {
+                SymbolButton(R.drawable.ic_share, R.string.share) { onShare(content) }
             }
             if (here && readable) SymbolButton(R.drawable.ic_content_copy, R.string.copy_to) { onAct(ActKind.COPY) }
             if (writable) {

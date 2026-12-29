@@ -11,7 +11,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.lifecycleScope
 import com.roadwaffle.ferry.runtime.CoreState
 import com.roadwaffle.ferry.runtime.Destination
+import com.roadwaffle.ferry.runtime.DriveClientInbox
 import com.roadwaffle.ferry.runtime.Inbox
+import com.roadwaffle.ferry.runtime.Shared
 import com.roadwaffle.ferry.ui.FerryRoot
 import com.roadwaffle.ferry.ui.wide.Key
 import kotlinx.coroutines.flow.filterIsInstance
@@ -52,7 +54,13 @@ class MainActivity : ComponentActivity() {
     /** Goes where a notification says, or takes what another app shares. */
     private fun follow(intent: Intent) {
         Destination.of(intent)?.let { Destination.pending.value = it }
-        Inbox.of(this, intent).takeIf { it.isNotEmpty() }?.let { Inbox.pending.value = it }
+        if (DriveClientInbox.take(intent)) return
+        val shared = Inbox.of(this, intent)
+        if (shared.isEmpty()) return
+        runtime.scope.launch {
+            val file = (shared.singleOrNull() as? Shared.Stream)?.uri
+            if (!DriveClientInbox.takeFile(applicationContext, file)) Inbox.pending.value = shared
+        }
     }
 
     override fun onStart() {

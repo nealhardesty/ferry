@@ -44,6 +44,8 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.connections.SignInAgain
+import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
@@ -199,6 +201,7 @@ fun SyncScreen(
             item { SectionTitle(R.string.sync_folders) }
             items(listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }) { folder ->
                 FolderRow(places, folder, onFolder)
+                SignInAgain(ferry, folder, drive = true)
             }
             item {
                 val mode = sync.sync.settings.mode
@@ -310,6 +313,7 @@ private fun FolderRow(
     Row(
         title = places.name(id, stringResource(R.string.place_removed)),
         icon = top?.icon(places) ?: R.drawable.ic_warning,
+        detail = places.connections[location?.connectionId]?.stateWords(),
         onClick = top?.let { { onFolder(it.id, location?.folder.orEmpty()) } },
     )
 }

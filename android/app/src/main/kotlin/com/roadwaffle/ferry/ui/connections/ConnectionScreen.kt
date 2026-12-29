@@ -137,7 +137,6 @@ fun ConnectionScreen(
                 withLocalNetwork(::test)
             }
         }
-        val drive = record.kind == ConnectionKind.GOOGLE_DRIVE
         Column(
             Modifier
                 .padding(padding)
@@ -146,7 +145,7 @@ fun ConnectionScreen(
                 .testTag("connection"),
         ) {
             Standing(record)
-            if (record.state == ConnectionState.NEEDS_SIGN_IN && !drive) {
+            if (record.state == ConnectionState.NEEDS_SIGN_IN) {
                 Button({ onEdit(record, false) }, Modifier.padding(horizontal = 16.dp).testTag("sign-in")) {
                     Text(stringResource(R.string.connection_sign_in))
                 }
@@ -172,13 +171,11 @@ fun ConnectionScreen(
             record.lines(LocalContext.current).forEach { (title, value) ->
                 Row(title, R.drawable.ic_info, detail = value)
             }
-            if (!drive) {
-                Row(
-                    stringResource(R.string.connection_edit),
-                    R.drawable.ic_edit,
-                    onClick = { onEdit(record, false) },
-                )
-            }
+            Row(
+                stringResource(R.string.connection_edit),
+                R.drawable.ic_edit,
+                onClick = { onEdit(record, false) },
+            )
             SectionTitle(R.string.connection_locations)
             val on = places.all.filter { it.connectionId == id && !it.hidden }
             if (on.isEmpty()) Note(stringResource(R.string.connection_no_locations))
@@ -265,11 +262,14 @@ fun ConnectionEditScreen(
 fun SignInAgain(
     ferry: Ferry,
     locationId: Long,
+    /** Also for a Drive, where nothing else offers it. */
+    drive: Boolean = false,
 ) {
     val shell = LocalShell.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val connection = places.connections[places.location(locationId)?.connectionId] ?: return
-    if (connection.state != ConnectionState.NEEDS_SIGN_IN || connection.kind == ConnectionKind.GOOGLE_DRIVE) return
+    if (connection.state != ConnectionState.NEEDS_SIGN_IN) return
+    if (connection.kind == ConnectionKind.GOOGLE_DRIVE && !drive) return
     Button({ shell.task.navigate(ConnectionRoute(connection.id)) }, Modifier.padding(horizontal = 16.dp)) {
         Text(stringResource(R.string.connection_sign_in))
     }

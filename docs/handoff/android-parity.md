@@ -16,7 +16,6 @@ there, not that it was tried on a device. What could not be settled that way say
 |---|---|---|
 | Two panes on wide screens | Not begun. `android-wide.md` says what is ready for it | Next after rank 4 |
 | Git and GitHub | Branch `android`, `ui/git/` | All its screens are written, not yet committed. Not in this branch |
-| Google Drive | Branch `android-drive`, `ui/drive/` | High priority, the owner's word of 2026-12-29 |
 
 **Not to be started yet**, by decision: the text editor on Android.
 
@@ -255,7 +254,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 |---|---|---|---|---|
 | SMB, WebDAV, S3: add, test, save only when it works | `Features/Connections/` | `ui/connections/` | – | Same |
 | Save anyway, for a server that is off now | Yes | None | S | 3 |
-| Edit a connection, change its password | `ConnectionEditSheet.swift` | Yes: Settings, or a location's menu. `ui/connections/ConnectionScreen.kt`. Unlike iOS, the shares can be changed in the form while a sync uses them, and the core then refuses | – | Same |
+| Edit a connection, change its password | `ConnectionEditSheet.swift` | Yes: Settings, or a location's menu. `ui/connections/ConnectionScreen.kt`. | – | Same |
 | Connection details: test, shares, locations on it, last answered | `ConnectionDetailView.swift` | Yes, but for the list of a server's shares | S | 19 |
 | Test, line by line | `ConnectionReportView.swift` | "Connected" and the shares, or the error | S | 19 |
 | A server's own certificate | Shown with its fingerprint; Trust This Certificate | Refused, and says so | M | 19 |
@@ -264,7 +263,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | S3: prefix, bucket in the host name | Yes | A folder instead of the prefix; the other is decided by the endpoint | S | Later |
 | Home and away address | Yes | Yes | – | Same |
 | Tailscale | Marked on each location; "is off", with Open Tailscale | "Is off", in words | S | 9 |
-| Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Listed as not available yet. In progress on `android-drive` | L | 10 |
+| Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Yes. `ui/drive/`. Tried with a stand-in only, never with Google | – | Same |
 | Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | Rename and Remove in the row's menu | S | Later |
 | Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | Refuses, and says to remove the sync first | M | 3 |
 | A single folder of the device as a location | A Folder from Files | The whole storage only. Favorites do for the rest | S | Later |

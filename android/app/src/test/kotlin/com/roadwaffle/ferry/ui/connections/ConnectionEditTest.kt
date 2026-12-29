@@ -2,7 +2,9 @@ package com.roadwaffle.ferry.ui.connections
 
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.CoreFixture
+import com.roadwaffle.ferry.ui.syncs.SyncFolder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -14,6 +16,7 @@ import uniffi.ferry_ffi.ConnectionDraft
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.ConnectionSettings
+import uniffi.ferry_ffi.LocationDraft
 import uniffi.ferry_ffi.S3Settings
 import uniffi.ferry_ffi.SmbSettings
 import uniffi.ferry_ffi.SmbSignIn
@@ -89,6 +92,33 @@ class ConnectionEditTest : CoreFixture() {
                 R.string.form_missing_key,
                 ConnectionForm(ConnectionKind.S3, bucket = "photos", user = "KEY").missing(),
             )
+        }
+
+    @Test
+    fun `the shares cannot be chosen anew while a sync keeps its place by them`() =
+        runBlocking {
+            val all = added(ConnectionSettings.Smb(smb.copy(share = "")))
+
+            suspend fun opened(): ConnectionFormState {
+                val model = ConnectionFormModel(core, all.kind, all, oneShare = true)
+                return withTimeout(30.seconds) { model.state.first { it.sharesKnown } }
+            }
+            assertTrue(opened().canChangeShares)
+            assertFalse(opened().form.allShares)
+            val location =
+                core.addLocation(
+                    LocationDraft("Shelf", all.id, "Media", bookmark = null, createFolder = false, probe = false),
+                )
+            places.reload()
+            assertTrue(opened().canChangeShares)
+
+            newSync(SyncFolder.Existing(location.id, ""), SyncFolder.New(hidden = true))
+            val state = opened()
+            assertEquals(SharesUse.SYNCS, state.sharesUse)
+            assertFalse(state.canChangeShares)
+            // It was opened to choose one share, and shows them as they are.
+            assertTrue(state.form.allShares)
+            assertNull(state.form.missing())
         }
 
     @Test

@@ -52,6 +52,26 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+            <!-- A Google client ID from a link (SPEC §21.3). It opens the wizard and changes nothing. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="ferry" android:host="google-client" />
+            </intent-filter>
+        </activity>
+
+        <!-- Where the browser comes back to from Google's sign-in (SPEC §8.5). Android heeds a path only with a host: DriveSignIns checks the rest. -->
+        <activity
+            android:name=".runtime.DriveReturnActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" />
+            </intent-filter>
         </activity>
 
         <service

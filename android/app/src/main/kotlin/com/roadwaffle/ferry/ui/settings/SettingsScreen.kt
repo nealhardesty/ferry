@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +44,7 @@ import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.buildInfo
 
@@ -110,13 +112,19 @@ fun SettingsScreen(
     removing?.let { connection ->
         ConfirmDialog(
             title = stringResource(R.string.connection_remove_title, connection.name),
-            body = stringResource(R.string.connection_remove_body),
+            body =
+                if (connection.kind == ConnectionKind.GOOGLE_DRIVE) {
+                    val on = places.all.count { it.connectionId == connection.id && !it.hidden }
+                    pluralStringResource(R.plurals.drive_disconnect_body, on, on)
+                } else {
+                    stringResource(R.string.connection_remove_body)
+                },
             confirm = stringResource(R.string.remove),
             destructive = true,
             onDismiss = { removing = null },
         ) {
             scope.launch {
-                runCatching { ferry.core.removeConnection(connection.id) }.onFailure { problem = it.problem() }
+                runCatching { ferry.drive.remove(connection) }.onFailure { problem = it.problem() }
                 ferry.places.reload()
             }
         }

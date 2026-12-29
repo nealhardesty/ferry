@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,6 +44,9 @@ import com.roadwaffle.ferry.ui.connections.AddLocationScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionEditScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionScreen
+import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
+import com.roadwaffle.ferry.ui.drive.DriveArrivals
+import com.roadwaffle.ferry.ui.drive.driveScreens
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
@@ -71,6 +75,7 @@ import com.roadwaffle.ferry.ui.wide.StripStyle
 import com.roadwaffle.ferry.ui.wide.composable
 import com.roadwaffle.ferry.ui.wide.rememberShell
 import kotlinx.serialization.Serializable
+import uniffi.ferry_ffi.ConnectionKind
 
 @Serializable data object BrowseRoute
 
@@ -103,6 +108,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class ConnectionRoute(
     val id: Long,
+)
+
+/** Set Up Google Drive, and the account behind a Drive that is there. */
+@Serializable data object DriveSetupRoute
+
+@Serializable data class DriveAccountRoute(
+    val connectionId: Long,
 )
 
 @Serializable data class NewSyncRoute(
@@ -244,6 +256,9 @@ private fun Main(
             }
         }
     }
+    DriveArrivals(ferry, shell.task.controller) {
+        shell.task.navigate(DriveSetupRoute) { launchSingleTop = true }
+    }
     val icon: @Composable (Tab) -> Unit = { tab ->
         BadgedBox({
             if (tab == Tab.SYNCS && syncs.needingALook > 0) Badge { Text(syncs.needingALook.toString()) }
@@ -301,6 +316,7 @@ private fun NavGraphBuilder.screens(
             onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
             onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
+            onDriveAccount = { nav.navigate(DriveAccountRoute(it)) },
         )
     }
     composable<RecentsRoute> {
@@ -318,14 +334,21 @@ private fun NavGraphBuilder.screens(
         AddLocationScreen(
             ferry,
             onBack = back,
-            onKind = { kind -> nav.navigate(ConnectionFormRoute(kind.name)) },
+            onKind = {
+                nav.navigate(if (it == ConnectionKind.GOOGLE_DRIVE) DriveSetupRoute else ConnectionFormRoute(it.name))
+            },
             onVault = { nav.navigate(NewVaultRoute) },
         )
     }
     composable<ConnectionRoute> { entry ->
+        val id = entry.toRoute<ConnectionRoute>().id
+        val places by ferry.places.state.collectAsStateWithLifecycle()
+        // A Drive signs in with its account, in a browser. What it was is remembered: it can be removed here.
+        val drive = remember(places.loaded) { places.connections[id]?.kind == ConnectionKind.GOOGLE_DRIVE }
+        if (drive) return@composable DriveAccountScreen(ferry, id, back)
         ConnectionScreen(
             ferry,
-            entry.toRoute<ConnectionRoute>().id,
+            id,
             onBack = back,
             onEdit = { one, oneShare -> nav.navigate(ConnectionFormRoute(one.kind.name, one.id, oneShare)) },
             onOpen = { nav.navigate(FolderRoute(it)) },
@@ -347,6 +370,7 @@ private fun NavGraphBuilder.screens(
             },
         )
     }
+    driveScreens(ferry, nav)
     composable<SyncsRoute> {
         SyncsScreen(ferry, onNew = { nav.navigate(NewSyncRoute()) }, onOpen = { nav.navigate(SyncRoute(it)) })
     }

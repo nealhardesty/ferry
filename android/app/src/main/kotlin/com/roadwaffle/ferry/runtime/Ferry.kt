@@ -38,6 +38,7 @@ class Ferry(
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
     val transfers = Transfers(core, events, scope, Inbox.folder(context))
+    val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
@@ -63,6 +64,7 @@ class Ferry(
         places.begin()
         syncs.begin()
         transfers.begin()
+        drive.begin()
         notices.begin()
         background.begin()
     }

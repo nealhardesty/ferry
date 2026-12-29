@@ -1,7 +1,9 @@
 package com.roadwaffle.ferry.ui.connections
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.isCancelled
@@ -25,9 +27,23 @@ data class ConnectionFormState(
     val tested: ConnectionDraft? = null,
     val report: ConnectionReport? = null,
     val problem: Problem? = null,
+    /** What needs the shares as they are, so that they cannot be chosen anew. */
+    val sharesUse: SharesUse? = null,
+    /** Whether that is known. Until it is, they cannot be changed. */
+    val sharesKnown: Boolean = true,
 ) {
+    val canChangeShares: Boolean get() = sharesKnown && sharesUse == null
+
     /** Whether the report still speaks of what is typed now. */
     val isCurrent: Boolean get() = report != null && tested?.copy(name = "") == form.draft().copy(name = "")
+}
+
+/** A sync or a vault keeps its place by the share: with another one it would point somewhere else. */
+enum class SharesUse(
+    @StringRes val words: Int,
+) {
+    SYNCS(R.string.form_shares_syncs),
+    VAULT(R.string.form_shares_vault),
 }
 
 /**
@@ -42,9 +58,36 @@ class ConnectionFormModel(
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
-            ConnectionFormState(editing?.let { ConnectionForm.of(it, oneShare) } ?: ConnectionForm(kind)),
+            ConnectionFormState(
+                editing?.let { ConnectionForm.of(it, oneShare) } ?: ConnectionForm(kind),
+                sharesKnown = editing == null || kind != ConnectionKind.SMB,
+            ),
         )
     val state: StateFlow<ConnectionFormState> = mutableState.asStateFlow()
+
+    init {
+        if (editing != null && kind == ConnectionKind.SMB) viewModelScope.launch { learnSharesUse(editing) }
+    }
+
+    private suspend fun learnSharesUse(connection: ConnectionRecord) {
+        var found: SharesUse? = null
+        quietly {
+            // Syncs' own folders too: each is a location on the connection.
+            for (location in core.locations().filter { it.connectionId == connection.id }) {
+                val use = core.locationUse(location.id)
+                if (use.removable) continue
+                found =
+                    if (use.syncsAsHub + use.syncTargets > 0u || use.vaults == 0uL) SharesUse.SYNCS else SharesUse.VAULT
+                if (found == SharesUse.SYNCS) break
+            }
+        }
+        mutableState.update {
+            // Opened to choose one share, and it cannot be: as it was.
+            val was = ConnectionForm.of(connection)
+            val form = if (found == null) it.form else it.form.copy(allShares = was.allShares, share = was.share)
+            it.copy(form = form, sharesUse = found, sharesKnown = true)
+        }
+    }
 
     fun change(edit: (ConnectionForm) -> ConnectionForm) = mutableState.update { it.copy(form = edit(it.form)) }
 

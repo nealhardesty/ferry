@@ -86,3 +86,8 @@ wiremock.workspace = true
 [[example]]
 name = "drive_login"
 required-features = ["drive"]
+
+# `make android-drive-walk`: a stand-in for Google Drive, for the whole app.
+[[example]]
+name = "drive_stand_in"
+required-features = ["drive"]

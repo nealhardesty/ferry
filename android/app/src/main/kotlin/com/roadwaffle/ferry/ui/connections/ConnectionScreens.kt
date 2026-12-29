@@ -109,7 +109,9 @@ fun AddLocationScreen(
                 onKind(ConnectionKind.WEB_DAV)
             }
             KindRow(R.string.kind_s3, R.string.kind_s3_body, R.drawable.ic_cloud) { onKind(ConnectionKind.S3) }
-            KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud, null)
+            KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud) {
+                onKind(ConnectionKind.GOOGLE_DRIVE)
+            }
             SectionTitle(R.string.vaults)
             KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
             Note(stringResource(R.string.vault_existing))
@@ -172,7 +174,7 @@ fun ConnectionFormScreen(
             when (kind) {
                 ConnectionKind.SMB -> {
                     SmbFields(
-                        form,
+                        state,
                         state.report
                             ?.shares
                             .orEmpty()
@@ -253,10 +255,12 @@ fun ConnectionFormScreen(
 
 @Composable
 private fun SmbFields(
-    form: ConnectionForm,
+    state: ConnectionFormState,
     offered: List<String>,
     change: ((ConnectionForm) -> ConnectionForm) -> Unit,
 ) {
+    val form = state.form
+    val free = state.canChangeShares
     SectionTitle(R.string.form_server)
     Field(R.string.form_address, form.host, KeyboardType.Uri) { change { f -> f.copy(host = it) } }
     Field(R.string.form_away, form.awayHost, KeyboardType.Uri) { change { f -> f.copy(awayHost = it) } }
@@ -273,17 +277,24 @@ private fun SmbFields(
         Field(R.string.form_domain, form.domain) { change { f -> f.copy(domain = it) } }
     }
     SectionTitle(R.string.form_shares)
-    Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares) {
+    Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares, free) {
         change { f -> f.copy(allShares = it) }
     }
     if (!form.allShares) {
-        Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+        Field(R.string.form_share, form.share, enabled = free) { change { f -> f.copy(share = it) } }
         // What the server listed when it was last tried.
-        offered.forEach { name ->
-            Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+        if (free) {
+            offered.forEach { name ->
+                Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+            }
         }
     }
-    Note(stringResource(if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body))
+    Note(
+        stringResource(
+            state.sharesUse?.words
+                ?: if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body,
+        ),
+    )
 }
 
 @Composable
@@ -321,9 +332,11 @@ private fun Field(
     value: String,
     type: KeyboardType = KeyboardType.Text,
     placeholder: String = "",
+    enabled: Boolean = true,
     onChange: (String) -> Unit,
 ) = OutlinedTextField(
     value = value,
+    enabled = enabled,
     onValueChange = onChange,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     label = { Text(stringResource(label)) },
@@ -371,6 +384,7 @@ internal fun PasswordField(
 private fun <T> Choice(
     options: List<Pair<T, Int>>,
     chosen: T,
+    enabled: Boolean = true,
     onChoose: (T) -> Unit,
 ) = SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
     options.forEachIndexed { index, (value, words) ->
@@ -378,6 +392,7 @@ private fun <T> Choice(
             selected = value == chosen,
             onClick = { onChoose(value) },
             shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            enabled = enabled,
         ) { Text(stringResource(words)) }
     }
 }

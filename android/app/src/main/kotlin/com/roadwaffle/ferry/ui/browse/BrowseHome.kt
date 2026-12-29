@@ -26,6 +26,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.ui.ConnectionRoute
+import com.roadwaffle.ferry.ui.DriveAccountRoute
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
@@ -37,6 +38,7 @@ import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.words.Problem
@@ -166,6 +168,7 @@ fun LocationMenu(
             ferry.places.reload()
         }
     }
+    val drive = places.driveOf(location.id)
     DropdownMenu(shown, onDismiss) {
         if (vault?.unlocked == true) {
             DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
@@ -183,6 +186,12 @@ fun LocationMenu(
                     shell.task.navigate(ConnectionRoute(connection.id))
                 },
             )
+        }
+        if (drive != null) {
+            DropdownMenuItem({ Text(stringResource(R.string.drive_account)) }, {
+                onDismiss()
+                shell.task.navigate(DriveAccountRoute(drive.id))
+            })
         }
         DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
             onDismiss()
