@@ -35,12 +35,14 @@ tests again what was last built.
 |---|---|---|---|---|---|
 | iPhone 18 Pro, serial, before (fewer tests) | 78 min | 534 | 0 | 15 | |
 | iPhone 18 Pro, `SHARDS=2` | 62 min | 594 | 2 | 10 | 606 of 606 |
+| iPad Pro 11-inch (M5), `SHARDS=2` | 72 min | 595 | 2 | 9 | 606 of 606 |
 
 - The two shards took 42 and 59 minutes, because most classes had only a guessed time. The measured
   times are now in `scripts/ios/test-durations.tsv`, and the same tests divide evenly.
-- Both failures were faults of the tests: `SetupFlowTests/testAnSMBConnectionFailsItsTestThenPasses`
+- All four failures were faults of the tests. On iPhone: `SetupFlowTests/testAnSMBConnectionFailsItsTestThenPasses`
   (a swipe pulled the sheet away) and `SyncsFlowTests/testAConflictIsResolvedFromTheInbox` (two made-up
-  conflicts of equal age changed places).
+  conflicts of equal age changed places). On iPad: two in `StoresFlowTests` that retype the port (the
+  number pad there is a popover, and a second tap only closed it).
 - In CI, shard 1 of 3 ran on GitHub: 86 minutes, 202 tests, with one failure
   (`FerryTests/SyncActivityTests/gone`). Shards 2 and 3 got no machine. That runner takes about twice
   as long as this Mac. With the measured times the longest of three shards should need about 67

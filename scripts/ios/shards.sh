@@ -40,7 +40,8 @@ SHARDS_PY="$ROOT/scripts/ios/shards.py"
 # 24 GB with other work going on: with five simulators booted in all, the load
 # average passed 400 (704 was read) and 5 GB of swap was in use.
 MAX_HERE=2
-# The most simulators booted on the Mac, everyone's together.
+# The most simulators and Android emulators running on the Mac, everyone's
+# together.
 MAX_BOOTED=3
 mkdir -p "$OUT"
 
@@ -101,14 +102,16 @@ for runtime, devices in json.load(sys.stdin)["devices"].items():
     MADE="$MADE $NEW"
 }
 
-# wait_for_room N: until N more simulators may be booted here.
+# wait_for_room N: until N more simulators may be booted here. An Android
+# emulator is one qemu-system process, and counts too.
 wait_for_room() {
     local booted told=""
     while :; do
         booted="$(xcrun simctl list devices booted | grep -c '(Booted)' || true)"
+        booted=$((booted + $(pgrep qemu-system | wc -l)))
         [ $((booted + $1)) -gt "$MAX_BOOTED" ] || return 0
         if [ -z "$told" ]; then
-            note "$booted simulators are booted. Waiting until $1 more fit under $MAX_BOOTED."
+            note "$booted simulators and emulators are running. Waiting until $1 more fit under $MAX_BOOTED."
             told=1
         fi
         # In the background, so that a signal ends the wait at once.
