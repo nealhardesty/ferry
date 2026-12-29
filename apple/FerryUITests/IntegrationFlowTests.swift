@@ -74,7 +74,7 @@ final class IntegrationFlowTests: FlowTestCase {
     /// Sync with the folder filled in and the mode chosen.
     func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
-        wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
+        press(app, "item.Documents", "a folder on the server", for: 1.0)
         button(app, "Mirror to \(Self.wholeDevice)…").tap()
         wait(app, "newsync", "New Sync")
         chosen(app, "Documents")
@@ -94,7 +94,7 @@ final class IntegrationFlowTests: FlowTestCase {
         go(app, to: "Browse")
         goToBrowseHome(app)
         tap(app, "home.location.UI Test From", "the first folder, in Browse")
-        wait(app, "item.Letters", "a folder that no sync carries").press(forDuration: 1.0)
+        press(app, "item.Letters", "a folder that no sync carries", for: 1.0)
         // "Sync This Folder…", or "Sync to Another Place…" beneath a
         // one-tap row: the same way into New Sync. By its words: a long
         // menu's rows are not all found by identifier.
@@ -116,7 +116,7 @@ final class IntegrationFlowTests: FlowTestCase {
     /// or remove the copies before leaving it out.
     func testDontSyncThisAsksAboutTheCopies() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:Notes"])
-        wait(app, "item.Ideas.txt", "a file in a synced folder").press(forDuration: 1.0)
+        press(app, "item.Ideas.txt", "a file in a synced folder", for: 1.0)
         button(app, "Don't Sync This").tap()
         wait(app, "dontsync", "the sheet that asks")
         wait(app, "dontsync.remove", "Remove the Copies")

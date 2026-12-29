@@ -80,7 +80,7 @@ final class VaultFlowTests: FlowTestCase {
 
         // Lock it from the list of places.
         goToBrowseHome(app)
-        wait(app, "home.location.Letters", "the vault").press(forDuration: 1.0)
+        press(app, "home.location.Letters", "the vault", for: 1.0)
         button(app, "Lock").tap()
         let row = element(app, "home.location.Letters")
         waitFor(row, "label CONTAINS 'locked'", "the vault does not say it is locked")

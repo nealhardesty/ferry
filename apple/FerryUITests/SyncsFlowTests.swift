@@ -103,7 +103,7 @@ final class SyncsFlowTests: FlowTestCase {
         goToBrowse(app)
         tap(app, "home.location.UI Test From", "the first folder, in Browse")
         // The one tap.
-        wait(app, "item.Letters", "a folder that no sync carries").press(forDuration: 1.0)
+        press(app, "item.Letters", "a folder that no sync carries", for: 1.0)
         // By its words: a long menu's rows are not all found by identifier.
         let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync to UI Test To'")).firstMatch
         XCTAssertTrue(offer.appears(), "the menu has no Sync to ‹destination›")
@@ -138,7 +138,7 @@ final class SyncsFlowTests: FlowTestCase {
         wait(app, "item.Letter 3.txt", "a file the sync copied")
         // And that folder is now offered Sync Now, with how it stands.
         goBack(app)
-        wait(app, "item.Letters", "the synced folder").press(forDuration: 1.0)
+        press(app, "item.Letters", "the synced folder", for: 1.0)
         let now = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync Now'")).firstMatch
         XCTAssertTrue(now.appears(), "the folder is not offered Sync Now")
         XCTAssertTrue(now.label.contains("Up to date"), "Sync Now does not say how the sync stands: \(now.label)")

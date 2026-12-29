@@ -128,6 +128,16 @@ class FlowTestCase: XCTestCase {
         found.tap()
     }
 
+    /// Waits until a row can be pressed, then presses it.
+    func press(
+        _ app: XCUIApplication, _ identifier: String, _ what: String, for seconds: TimeInterval,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let found = wait(app, identifier, what, file: file, line: line)
+        waitHittable(found, what, file: file, line: line)
+        found.press(forDuration: seconds)
+    }
+
     func waitHittable(
         _ element: XCUIElement, _ what: String, timeout: TimeInterval = FlowTestCase.patience,
         file: StaticString = #filePath, line: UInt = #line

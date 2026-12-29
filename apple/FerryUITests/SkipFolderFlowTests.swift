@@ -29,7 +29,7 @@ final class SkipFolderFlowTests: FlowTestCase {
         tap(app, "home.location.UI Test To", "the second folder, in Browse")
 
         func skip() {
-            wait(app, "item.Letters", "the synced folder").press(forDuration: 1.0)
+            press(app, "item.Letters", "the synced folder", for: 1.0)
             button(app, "Don't Sync This").tap()
             let notice = wait(app, "skip.notice", "what one tap did")
             XCTAssertTrue(notice.label.contains("The copies stay"), "the notice does not say so: \(notice.label)")

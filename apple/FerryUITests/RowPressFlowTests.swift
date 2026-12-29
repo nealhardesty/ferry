@@ -31,7 +31,7 @@ final class RowPressFlowTests: FlowTestCase {
             sidebarRow(app, "sidebar.sync.Notes", "a sync, in the sidebar").press(forDuration: 1.0)
             XCTAssertFalse(element(app, "syncdetail").appears(within: 5), "a long press opened the sync")
         } else {
-            wait(app, "home.location.Archive", "a location").press(forDuration: 1.0)
+            press(app, "home.location.Archive", "a location", for: 1.0)
             XCTAssertFalse(
                 app.navigationBars["Archive"].appears(within: 5), "a long press opened the location")
         }
@@ -76,7 +76,7 @@ final class RowPressFlowTests: FlowTestCase {
     /// A slow tap, shorter than a menu takes, opens the row as before.
     func testASlowTapOpensTheRow() {
         let app = start(["-FerryBrowse", "1:"], stall: nil)
-        wait(app, "item.Projects", "the folder").press(forDuration: 0.3)
+        press(app, "item.Projects", "the folder", for: 0.3)
         wait(app, "item.ferry", "what is in the folder")
     }
 

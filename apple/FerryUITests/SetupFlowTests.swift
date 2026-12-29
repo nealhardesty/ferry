@@ -90,13 +90,13 @@ final class SetupFlowTests: FlowTestCase {
     func testWelcomeLeadsToAFirstLocation() {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryPreviewScenario", "fresh"])
 
-        wait(app, "welcome.start").tap()
+        tap(app, "welcome.start", "welcome.start")
         wait(app, "welcome.name")
-        wait(app, "welcome.name.continue").tap()
+        tap(app, "welcome.name.continue", "welcome.name.continue")
         reach(app, "welcome.location.own").tap()
         wait(app, "welcome.done")
         keep(app, "Welcome, done")
-        wait(app, "welcome.finish").tap()
+        tap(app, "welcome.finish", "welcome.finish")
 
         // Welcome is gone and Browse is inside the new location.
         XCTAssertTrue(element(app, "welcome.finish").goes())
@@ -117,23 +117,23 @@ final class SetupFlowTests: FlowTestCase {
 
         wait(app, "vault.created.title", timeout: 120)
         keep(app, "Vault created")
-        wait(app, "vault.created.done").tap()
+        tap(app, "vault.created.done", "vault.created.done")
 
         // Lock it from its own screen.
         openSettings(app)
-        wait(app, "settings.vaults").tap()
-        wait(app, "vaults.row.Letters").tap()
-        wait(app, "vault.detail.lock").tap()
-        wait(app, "vault.detail.unlock").tap()
+        reach(app, "settings.vaults").tap()
+        reach(app, "vaults.row.Letters").tap()
+        tap(app, "vault.detail.lock", "vault.detail.lock")
+        tap(app, "vault.detail.unlock", "vault.detail.unlock")
 
         // A wrong password is refused in words; the right one opens it.
         type(app, "vault.unlock.password", "not-the-password")
-        wait(app, "vault.unlock.confirm").tap()
+        tap(app, "vault.unlock.confirm", "vault.unlock.confirm")
         wait(app, "vault.unlock.problem")
         keep(app, "Wrong password")
 
         type(app, "vault.unlock.password", password)
-        wait(app, "vault.unlock.confirm").tap()
+        tap(app, "vault.unlock.confirm", "vault.unlock.confirm")
         wait(app, "vault.detail.lock", timeout: 120)
     }
 
@@ -236,7 +236,7 @@ final class SetupFlowTests: FlowTestCase {
     func testASettingSurvivesARelaunch() {
         // The real core: the value is in its database.
         var app = launch(["-FerryWelcome", "skip", "-FerryOpen", "settings"])
-        wait(app, "settings.appearance").tap()
+        reach(app, "settings.appearance").tap()
         var toggle = wait(app, "settings.appearance.folders-first")
         let wasOn = (toggle.value as? String) == "1"
         set(toggle, on: !wasOn, "the switch did not move")
@@ -244,7 +244,7 @@ final class SetupFlowTests: FlowTestCase {
 
         app.terminate()
         app = launch(["-FerryWelcome", "skip", "-FerryOpen", "settings"])
-        wait(app, "settings.appearance").tap()
+        reach(app, "settings.appearance").tap()
         toggle = wait(app, "settings.appearance.folders-first")
         XCTAssertEqual(toggle.value as? String, after, "the setting did not survive a relaunch")
 
