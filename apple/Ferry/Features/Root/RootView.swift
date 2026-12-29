@@ -143,7 +143,7 @@ struct SyncsPlace: View {
                         syncs.newSyncStart = nil
                         syncs.showsNewSync = true
                     } label: {
-                        Label("New Sync", systemImage: "plus")
+                        Label("New Sync", systemImage: "plus").tapArea()
                     }
                     .accessibilityIdentifier("syncs.new")
                 }
@@ -186,6 +186,7 @@ private struct PlaceHeader<Trailing: View>: ViewModifier {
                             Button(action: show) {
                                 Label("Show Sidebar", systemImage: "sidebar.left")
                                     .labelStyle(.iconOnly)
+                                    .tapArea()
                             }
                             .accessibilityIdentifier("browse.sidebar.show")
                         }

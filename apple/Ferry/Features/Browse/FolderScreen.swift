@@ -214,7 +214,7 @@ private struct FolderBody: View {
                     Button {
                         pane.path.removeLast()
                     } label: {
-                        Label("Back", systemImage: "chevron.backward")
+                        Label("Back", systemImage: "chevron.backward").tapArea()
                     }
                     .accessibilityIdentifier("pane.back")
                 }

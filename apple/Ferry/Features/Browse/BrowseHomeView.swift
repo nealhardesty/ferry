@@ -118,6 +118,11 @@ struct BrowseHomeView: View {
                         && !model.favourites.contains(where: isCurrent)
                     Button {
                         show(FolderRef(locationId: location.id, path: "", locationName: location.name))
+                        // Locked while it is what the right side shows, its
+                        // screen is not made anew and asks nothing itself.
+                        if current, let vault, !vault.unlocked {
+                            services.unlocking = UnlockRequest(location: location)
+                        }
                     } label: {
                         PlaceRow(
                             title: location.name, subtitle: subtitle(location, vault, model),

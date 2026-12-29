@@ -69,7 +69,7 @@ struct ArchiveScreen: View {
                     Button {
                         if !pane.path.isEmpty { pane.path.removeLast() }
                     } label: {
-                        Label("Back", systemImage: "chevron.backward")
+                        Label("Back", systemImage: "chevron.backward").tapArea()
                     }
                     .accessibilityIdentifier("pane.back")
                     Text(verbatim: ref.title)

@@ -200,7 +200,7 @@ private struct IssueRow: View {
             .accessibilityIdentifier("issues.row")
             if browse != nil, place != nil {
                 Button(action: reveal) {
-                    Label("Show Its Folder", systemImage: "folder")
+                    Label("Show Its Folder", systemImage: "folder").tapArea()
                 }
                 .font(.footnote.weight(.medium))
                 .buttonStyle(.borderless)
