@@ -6,7 +6,7 @@ is needed that is not in this repository. Who works on what, and how core change
 | Behind this page | Holds |
 |---|---|
 | `docs/guides/android-on-windows.md` | Setting up a Windows computer: WSL2, an emulator, a phone |
-| `android-wide.md` | The sidebar, cards and folding; how to add a screen; Git beside the sidebar; editing a connection; two panes; the design of sorting |
+| `android-wide.md` | The sidebar, cards and folding; how to add a screen; Git beside the sidebar; editing a connection; sorting; two panes |
 | `android-drive.md` | Google Drive on Android, and what only the owner can try |
 | `android-parity.md` | Every feature of the iPhone and iPad app against Android's, with ranks and sizes |
 | `git-api.md`, `git-core.md` | What the core does for Git and GitHub |
@@ -32,7 +32,7 @@ connection came after it: they are written, pass their unit tests and lint, and 
 
 | Area | State |
 |---|---|
-| Browse, SMB, file work, viewers | Works in the emulator. No editor, archives, sorting or thumbnails. Markdown and HTML show as source |
+| Browse, SMB, file work, viewers | Works in the emulator. No editor, archives or thumbnails. Markdown and HTML show as source |
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
 | Vaults | Works in the emulator |
 | Sidebar on wide windows; folding and turning | Works in the emulator. A real Galaxy Fold ran 0.7.0, which was before the sidebar |
@@ -98,7 +98,7 @@ was closed. Nobody has looked into it yet, and it had never run before. Never ru
 
 **Then build**, by the ranks of `android-parity.md`:
 
-7. **Sorting** (rank 4). Designed, not begun: `android-wide.md`, "What comes next".
+7. **Sorting** (rank 4): done 2026-12-29.
 8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29. Left: dragging out to other apps.
 9. Thumbnails and icons (5), the next file in a viewer (6), Get Info, Duplicate and archives (7), a sync from a folder in
    one tap (8), looking into a sync before and after it runs (9).
