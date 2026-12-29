@@ -114,7 +114,7 @@ struct GitSyncButton: View {
         .frame(minHeight: 44)
         .contentShape(.rect)
         .disabled(repository.unusual != nil && !busy)
-        .accessibilityIdentifier("git.sync")
+        .accessibilityIdentifier(wide ? "git.repository.sync" : "git.sync")
     }
 
     private struct Prominence: ViewModifier {

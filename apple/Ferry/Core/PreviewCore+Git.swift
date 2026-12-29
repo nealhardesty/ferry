@@ -120,6 +120,7 @@
 
         @discardableResult
         func gitCommit(id: Int64, message: String) async throws -> GitCommit {
+            try await requireIdentity(id)
             let made = try git.change(id) { repository, state -> GitCommit in
                 guard repository.index != repository.tree else {
                     throw PreviewSetup.error(.conflict, "git.commit.nothing")
@@ -224,6 +225,12 @@
             git.announce(id)
             for _ in 0..<4 { await git.pause() }
             let work = working(before)
+            if work != before.tree {
+                do { try await requireIdentity(id) } catch {
+                    try git.change(id) { repository, _ in repository.record.syncing = false }
+                    throw error
+                }
+            }
             let device = setup.read { $0.settings["general.device_name"] } ?? "\"iPhone\""
             var writes: [String: String]?
             let outcome = try git.change(id) { repository, state -> GitSyncOutcome in
@@ -326,6 +333,13 @@
                 repository.record.commitMessage = settings.commitMessage
             }
             git.announce(id)
+        }
+
+        private func requireIdentity(_ id: Int64) async throws {
+            let identity = try await gitIdentity(id: id)
+            guard identity.name != nil, identity.email != nil else {
+                throw PreviewSetup.error(.unsupported, GitCode.identityMissing)
+            }
         }
 
         func gitIdentity(id: Int64) async throws -> GitIdentity {

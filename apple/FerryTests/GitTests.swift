@@ -202,6 +202,28 @@ struct GitChangesTests {
         #expect(git.repository(1)?.ahead == 2)
     }
 
+    @Test("Without a name and email they are asked for once, and the commit goes on")
+    func identity() async throws {
+        let git = await makeSession()
+        try await git.core.gitHubSignOut()
+        await git.refresh(1)
+        let model = ChangesModel(repositoryId: 1, git: git)
+        model.message = "Mine"
+        await model.commit()
+        #expect(git.problem == nil)
+        let ask = try #require(git.identityAsk)
+        #expect(model.message == "Mine")
+        await git.answer(ask, name: "Sam Example", email: " ")
+        let again = try #require(git.identityAsk, "a name alone is not enough")
+        await git.answer(again, name: "Sam Example", email: "sam@example.invalid")
+        #expect(git.identityAsk == nil)
+        #expect(model.message.isEmpty)
+        #expect(try await git.core.gitHistory(id: 1, after: nil, limit: 1).commits.first?.summary == "Mine")
+        // Known from now on, for the Sync button too.
+        await git.sync(1)
+        #expect(git.identityAsk == nil && git.problem == nil)
+    }
+
     @Test("A message is kept while the person looks elsewhere")
     func messageKept() async {
         let git = await makeSession()

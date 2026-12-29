@@ -118,6 +118,8 @@ struct GitLiveTests {
         let shown = try #require(form.certificate, "\(String(describing: form.problem))")
         #expect(shown.fingerprint.count == 64)
         #expect(form.cloned == nil)
+        // As the sheet does: it closes, then answers.
+        form.certificate = nil
         await form.answer(accept: true)
         let cloned = try #require(form.cloned, "\(String(describing: form.problem))")
         #expect(cloned.branch == "main" && cloned.name == name)

@@ -61,7 +61,7 @@ final class ChangesModel {
         guard canCommit else { return }
         let all = commitsAll ? status.unstaged.flatMap { [$0.path] + [$0.oldPath].compactMap { $0 } } : []
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        let done = await run("Could not commit") { core in
+        let done = await run("Could not commit", again: { [weak self] in await self?.commit() }) { core in
             if !all.isEmpty { try await core.gitStage(id: self.repositoryId, paths: all) }
             try await core.gitCommit(id: self.repositoryId, message: text)
         }
@@ -72,11 +72,14 @@ final class ChangesModel {
     }
 
     @discardableResult
-    private func run(_ title: LocalizedStringResource, _ work: (any CoreClient) async throws -> Void) async -> Bool {
+    private func run(
+        _ title: LocalizedStringResource, again: (() async -> Void)? = nil,
+        _ work: (any CoreClient) async throws -> Void
+    ) async -> Bool {
         guard !working else { return false }
         working = true
         defer { working = false }
-        return await git.attempt(title, on: repositoryId) { try await work(git.core) }
+        return await git.attempt(title, on: repositoryId, again: again) { try await work(git.core) }
     }
 }
 

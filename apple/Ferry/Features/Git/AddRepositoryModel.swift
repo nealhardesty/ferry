@@ -38,7 +38,8 @@ final class AddRepositoryModel {
     var problem: Problem?
     /// A server's own certificate, for the person to look at.
     var certificate: PresentedCertificate?
-    /// What to clone once the certificate is accepted.
+    /// What to clone once the certificate is accepted, with it filled in.
+    /// The sheet empties `certificate` as it closes, before it answers.
     private var waiting: GitCloneRequest?
     private var run: (any GitCloneRun)?
     private(set) var cloned: GitRepository?
@@ -155,6 +156,7 @@ final class AddRepositoryModel {
                 let fetched = try? await core.fetchCertificate(url: request.address)
             {
                 waiting = request
+                waiting?.certificate = fetched.fingerprint
                 certificate = PresentedCertificate(host: host, fetched: fetched)
                 return
             }
@@ -169,8 +171,8 @@ final class AddRepositoryModel {
 
     /// The person looked at the certificate.
     func answer(accept: Bool) async {
-        guard let certificate, var request = waiting else { return }
-        self.certificate = nil
+        guard let request = waiting else { return }
+        certificate = nil
         waiting = nil
         guard accept else {
             problem = Problem(
@@ -179,7 +181,6 @@ final class AddRepositoryModel {
             )
             return
         }
-        request.certificate = certificate.fingerprint
         await clone(request)
     }
 }

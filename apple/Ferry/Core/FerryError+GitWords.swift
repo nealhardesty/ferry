@@ -24,6 +24,16 @@ extension FerryError {
                 "This repository has no address to sync with.",
                 "Commits stay on this device."
             )
+        case "git.remote.other":
+            return (
+                "This branch belongs to another server than the one Ferry syncs with.",
+                "Switch to another branch."
+            )
+        case "git.names.same":
+            return (
+                "Two names in this repository differ only in upper and lower case.",
+                "This device can keep only one of them. Change one on a computer."
+            )
         case "git.remote.ssh":
             return (
                 "Ferry cannot use an SSH address.",

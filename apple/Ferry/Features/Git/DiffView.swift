@@ -178,10 +178,13 @@ private struct DiffLine: View {
     }
 
     private var spoken: Text {
-        switch line.kind {
-        case .same: Text(verbatim: line.text)
-        case .added: Text("Added: \(line.text)")
-        case .removed: Text("Removed: \(line.text)")
+        // A line with nothing on it would be an element with nothing to say.
+        let blank = line.text.allSatisfy(\.isWhitespace)
+        let text = blank ? String(localized: "blank line") : line.text
+        return switch line.kind {
+        case .same: Text(verbatim: text)
+        case .added: Text("Added: \(text)")
+        case .removed: Text("Removed: \(text)")
         }
     }
 }

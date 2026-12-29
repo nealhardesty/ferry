@@ -48,6 +48,7 @@ struct GitPresenter: ViewModifier {
             .sheet(item: $git.sheet) { sheet in
                 RepositorySheet(repositoryId: sheet.repositoryId)
             }
+            .modifier(IdentityQuestion(active: git.sheet == nil))
             .problemAlert(Binding(get: { git.sheet == nil ? git.problem : nil }, set: { git.problem = $0 }))
             #if DEBUG
                 .task(id: git.loaded) { if git.loaded { applyLaunchArguments() } }
@@ -115,6 +116,7 @@ struct RepositorySheet: View {
         }
         .presentationSizing(.page)
         .problemAlert($git.problem)
+        .modifier(IdentityQuestion(active: true))
     }
 
     @ViewBuilder private func screen(_ route: GitRoute) -> some View {

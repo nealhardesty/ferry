@@ -46,6 +46,8 @@ final class GitSession {
     /// The Repository sheet, over whatever is on screen.
     var sheet: GitSheet?
     var problem: Problem?
+    /// A commit waits for a name and an email.
+    var identityAsk: IdentityAsk?
 
     private var marks: [Int64: [String: GitMark]] = [:]
     /// The top of each repository, by every way it has been reached.
@@ -218,6 +220,8 @@ final class GitSession {
             guard error.kind() != .cancelled else { return }
             if error.kind() == .auth {
                 open(id)
+            } else if error.code == GitCode.identityMissing {
+                identityAsk = IdentityAsk { [weak self] in await self?.sync(id) }
             } else {
                 tell(
                     Problem(error, title: "Could not sync “\(record.name)”", in: nil) { [weak self] in
@@ -260,10 +264,33 @@ final class GitSession {
     /// Told by the screens that sign in or out.
     func signedIn(_ account: GitHubAccount?) { self.account = account }
 
-    /// Does something to a repository, and says so when it fails.
+    /// Keeps the name and email for every repository, as Settings does,
+    /// and goes on with what waited for them.
+    func answer(_ ask: IdentityAsk, name: String, email: String) async {
+        identityAsk = nil
+        // Asked again when either is missing: git takes neither alone.
+        guard let name = name.nilWhenBlank, let email = email.nilWhenBlank else {
+            identityAsk = ask
+            return
+        }
+        do {
+            for (key, value) in [("git.author_name", name), ("git.author_email", email)] {
+                let json = String(decoding: try JSONEncoder().encode(value), as: UTF8.self)
+                try await core.setSetting(key: key, json: json)
+            }
+        } catch {
+            tell(Problem(FerryError.from(error)))
+            return
+        }
+        await ask.goOn()
+    }
+
+    /// Does something to a repository, and says so when it fails. `again`
+    /// is what to do once a missing name and email are known.
     @discardableResult
     func attempt(
-        _ title: LocalizedStringResource, on id: Int64, _ work: () async throws -> Void
+        _ title: LocalizedStringResource, on id: Int64, again: (() async -> Void)? = nil,
+        _ work: () async throws -> Void
     ) async -> Bool {
         do {
             try await work()
@@ -271,7 +298,12 @@ final class GitSession {
             return true
         } catch {
             await refresh(id)
-            tell(Problem(FerryError.from(error), title: title, in: nil))
+            let error = FerryError.from(error)
+            if error.code == GitCode.identityMissing, let again {
+                identityAsk = IdentityAsk(goOn: again)
+            } else {
+                tell(Problem(error, title: title, in: nil))
+            }
             return false
         }
     }

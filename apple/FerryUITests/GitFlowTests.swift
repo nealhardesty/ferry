@@ -44,6 +44,7 @@ final class GitFlowTests: FlowTestCase {
         reach(app, "git.add.clone", "Clone").tap()
         appears(app, "git.add.problem")
         attach(app, "git-add-refused")
+        waitFor(element(app, "git.add.token"), "value.length == 5", "the refused token was not kept")
         // The refused token is still there: one more character is another.
         type(app, "git.add.token", "x")
         reach(app, "git.add.clone", "Clone").tap()
@@ -81,7 +82,7 @@ final class GitFlowTests: FlowTestCase {
                 || app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mention the week'")).firstMatch.exists)
         attach(app, "git-history")
         goBack(app)
-        let sync = reach(app, "git.sync", "Sync")
+        let sync = reach(app, "git.repository.sync", "Sync")
         sync.tap()
         waitFor(element(app, "git.standing"), "label CONTAINS 'Pushed'", "Sync did not say what it did")
     }
@@ -166,7 +167,7 @@ final class GitFlowTests: FlowTestCase {
     func testAnUnfinishedRebaseTurnsSyncOff() {
         let app = start(["-FerryGit", "3"])
         appears(app, "git.unusual")
-        XCTAssertFalse(reach(app, "git.sync", "Sync").isEnabled)
+        XCTAssertFalse(reach(app, "git.repository.sync", "Sync").isEnabled)
         attach(app, "git-unfinished")
     }
 
@@ -179,6 +180,7 @@ final class GitFlowTests: FlowTestCase {
         try XCTSkipUnless(isUp, "SKIPPED: no git server on 127.0.0.1:19443. Run make git-stores-up.")
         let name = "ui-\(Int(Date().timeIntervalSince1970))"
         try await server.make(name)
+        addTeardownBlock { try? await server.remove(name) }
         let app = launch(["-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySheet", "add-connection"])
         reach(app, "connection.kind.git", "Git Repository").tap()
         type(app, "git.add.address", "\(GitServerForTests.address)/\(GitServerForTests.user)/\(name).git")
@@ -192,11 +194,20 @@ final class GitFlowTests: FlowTestCase {
         newTextFile(app, named: "Tides", saying: "High at six.")
         waitFor(element(app, "git.bar"), "label CONTAINS '1 change'", "the new file was not counted")
         reach(app, "git.sync", "Sync").tap()
+        // The first commit of all: git needs to know whose it is.
+        let question = app.alerts.firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: Self.patience), "no name was asked for")
+        attach(app, "git-identity")
+        for (field, text) in [("Name", "Sam Example"), ("Email", "sam@example.invalid")] {
+            let box = question.textFields[field].firstMatch
+            box.tap()
+            box.typeText(text)
+        }
+        question.buttons["Continue"].firstMatch.tap()
         waitFor(element(app, "git.bar"), "label CONTAINS 'Pushed'", "Sync did not say what it did")
         attach(app, "git-live-synced")
         let pushed = try await server.files(name)
         XCTAssertTrue(pushed.contains("Tides.txt"), "the server has \(pushed)")
-        try await server.remove(name)
     }
 }
 
