@@ -27,7 +27,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
 | `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 457 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
-| `android/` | A first app over the real core, since 2026-12-28: browsing, SMB, WebDAV and S3 connections, New Sync, runs while Ferry is open. Proven in an emulator with Android 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist yet |
+| `android/` | An app over the real core, since 2026-12-28: browsing and file operations, SMB, WebDAV and S3 connections, New Sync, syncing while Ferry is closed, review, conflicts, trash, skipped folders, vaults, and viewers for images, PDF, text, sound and video. Proven in emulators with Android 12 and 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist |
 
 ```mermaid
 flowchart LR
@@ -151,9 +151,10 @@ The first APK on GitHub Releases. Designs are already settled by the iOS app.
 
 - [x] The Gradle project, `make bindings-kotlin`, `make android-libs`, and the `android-*` targets
 - [ ] The Compose app at feature parity with the iOS app, differing only where SPEC §20.5 says
-- [ ] All Files Access; scheduled sync to any folder through WorkManager; the foreground sync service
-- [ ] Battery-optimisation exemption, asked once and explained
-- [ ] Ferry's own viewers; the editor (Sora Editor)
+- [x] All Files Access; scheduled sync to any folder through WorkManager; the foreground sync service. In deep sleep a schedule waits for Android's next maintenance window
+- [x] Battery-optimisation exemption, asked once and explained
+- [x] Ferry's own viewers: images, PDF, text, sound and video
+- [ ] The editor (Sora Editor), and viewers for Markdown, HTML and archives
 - [ ] Two panes on Android tablets **and** on iPad
 - [ ] **Configuration export**, and QR import from another phone (SPEC §13)
 - [ ] The automation receiver for Tasker and similar apps
