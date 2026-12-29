@@ -721,7 +721,8 @@ impl Repo {
 
     /// The same once these files of a tree have been put back and those new
     /// ones removed: a `.gitattributes` that is neither counts as it is in
-    /// the folder, as it does for git.
+    /// the folder, or as it is staged when it is not there, as it does for
+    /// git.
     pub(crate) fn with_attributes_after(
         &self,
         tree: &Tree<'_>,
@@ -731,6 +732,7 @@ impl Repo {
         const NAME: &str = ".gitattributes";
         let mut index = Index::new()?;
         index.read_tree(tree)?;
+        let staged = self.git.index()?;
         let folders: HashSet<&str> = back
             .iter()
             .flat_map(|path| {
@@ -754,6 +756,11 @@ impl Repo {
                     .blob_of(&mut file, None)
                     .map_err(|error| self.failed(&path, &error))?;
                 index.add(&entry(&path, id, 0o100_644))?;
+            } else if !removed.contains(&path)
+                && let Some(kept) = staged.get_path(Path::new(&path), 0)
+            {
+                // Git takes the staged one while the file is not there.
+                index.add(&entry(&path, kept.id, 0o100_644))?;
             }
         }
         self.with_index(index)

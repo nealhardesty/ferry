@@ -675,6 +675,30 @@ fn a_discard_writes_files_as_the_attributes_after_it_say() {
     }
 }
 
+/// A `.gitattributes` that was deleted and is not put back counts as it is
+/// staged, which is what git does.
+#[test]
+fn a_discard_goes_by_the_staged_attributes_while_the_file_is_gone() {
+    let (crlf, none) = ("* text eol=crlf\n", "# nothing\n");
+    for (committed, staged) in [(none, crlf), (crlf, none), (crlf, crlf)] {
+        let main = [(".gitattributes", committed), ("a", "one\ntwo\n")];
+        let dir = two_branches(&main, &[]);
+        let root = dir.path();
+        write(root, ".gitattributes", staged);
+        git(root, &["add", ".gitattributes"]);
+        fs::remove_file(root.join(".gitattributes")).unwrap();
+        write(root, "a", "edit\n");
+        Repo::change(root)
+            .unwrap()
+            .discard(&all(&["a"]), 1)
+            .unwrap();
+        let ferrys = fs::read(root.join("a")).unwrap();
+        fs::remove_file(root.join("a")).unwrap();
+        git(root, &["checkout", "-q", "--", "a"]);
+        assert_eq!(ferrys, fs::read(root.join("a")).unwrap(), "{committed:?}");
+    }
+}
+
 /// Only what git itself does to line ends is not taken for an edit while a
 /// move that changes `.gitattributes` is finished: not another byte of a
 /// binary file, and not the end of one line.
