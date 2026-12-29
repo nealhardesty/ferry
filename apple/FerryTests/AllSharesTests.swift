@@ -30,6 +30,19 @@ struct AllSharesTests {
         return nil
     }
 
+    // MARK: A vault
+
+    @Test("New Vault does not offer a server's list of shares, even when opened from it")
+    func aVaultIsNotMadeAmongShares() async throws {
+        let (_, session) = await world()
+        #expect(session.storageLocations.contains { $0.id == 8 })
+        let model = CreateVaultModel(session: session, locationId: 8)
+        await model.prepare()
+        #expect(!model.locations.contains { $0.id == 8 })
+        #expect(!model.locations.isEmpty)
+        #expect(model.locationId != nil && model.locationId != 8)
+    }
+
     // MARK: The form
 
     @Test("A new connection is to all shares, and is saved with a location of shares")
