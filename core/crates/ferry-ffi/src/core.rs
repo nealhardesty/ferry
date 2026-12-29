@@ -292,6 +292,9 @@ impl Core {
                 ),
             );
             vaults::spawn_idle_watch(&shared, tuning.vault_idle_check)?;
+            // Before the queue starts, so that its first job is as wide
+            // as the person chose.
+            shared.follow_network();
             crate::ops::start(&shared)?;
             // Sync folders that no sync came to use (SPEC §6.21).
             shared.sweep_sync_folders(true);
@@ -451,14 +454,7 @@ impl Core {
             }
         };
         if changed {
-            // Fewer files at once on a network that is paid for by the
-            // byte or shared with a call (SPEC §9.2).
-            self.shared
-                .ops
-                .set_files_at_once(match environment.network {
-                    NetworkKind::Cellular => 2,
-                    _ => 4,
-                });
+            self.shared.follow_network();
             self.shared
                 .bus
                 .emit(Event::EnvironmentChanged { environment });

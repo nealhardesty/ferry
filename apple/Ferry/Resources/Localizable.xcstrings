@@ -1013,6 +1013,7 @@
     "Files and Transfers" : {},
     "Files app: %@" : {},
     "Files are in conflict. Resolve them in the tool that started the merge." : {},
+    "Files at once in a transfer" : {},
     "Files go back to the last commit. Recently Discarded can put your changes back for a while." : {},
     "Files in this repository are still in conflict." : {},
     "Files kept at the top of %@, not in a folder of an app. Tap Open at the top." : {},
@@ -1130,6 +1131,7 @@
     "How background sync works" : {},
     "How it begins: %@" : {},
     "How long a vault stays unlocked without use. A vault can have a time of its own." : {},
+    "How many files of one copy or move go at the same time. Two transfers run at a time." : {},
     "How to make a nightly run dependable" : {},
     "I Have Done This" : {},
     "Icon Size" : {},
@@ -2538,7 +2540,6 @@
     },
     "Touch ID" : {},
     "Transfers" : {},
-    "Transfers at once" : {},
     "Trash" : {},
     "Tree" : {},
     "Trust This Certificate" : {},
@@ -2561,7 +2562,7 @@
     "Turn it on, then sync." : {},
     "Turn the sync off, or remove it, to stop syncing all of it." : {},
     "Two names in this repository differ only in upper and lower case." : {},
-    "Two transfers run at once; the rest wait their turn." : {},
+    "Two transfers run at a time; the rest wait their turn." : {},
     "Two-way" : {},
     "Two-way between %@ and %@" : {
       "localizations" : {

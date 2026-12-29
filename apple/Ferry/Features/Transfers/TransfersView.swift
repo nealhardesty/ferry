@@ -80,7 +80,7 @@ struct TransfersView: View {
                     Text("In Progress")
                 } footer: {
                     if model.active.count > 2 {
-                        Text("Two transfers run at once; the rest wait their turn.")
+                        Text("Two transfers run at a time; the rest wait their turn.")
                     }
                 }
             }

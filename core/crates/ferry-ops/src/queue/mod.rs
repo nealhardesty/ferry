@@ -34,12 +34,13 @@ use ferry_db::{
     TransferState,
 };
 use ferry_store::{CancelToken, Entry, Error, ErrorKind, RelPath, Result, StoreExt};
-use tokio::sync::{OwnedSemaphorePermit, oneshot};
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use tokio::sync::oneshot;
 
 use crate::error::{DbResultExt, OpsError, OpsResult, rel, stops_the_job};
 use crate::event::OpsEvent;
 use crate::names::numbered_name;
-use crate::ops::Ops;
+use crate::ops::{Ops, Slot};
 use crate::transfer::ProgressSink;
 use crate::types::{Item, ItemKind, ItemRef};
 
@@ -1292,7 +1293,7 @@ impl Ops {
         a: LocationId,
         b: LocationId,
         token: &CancelToken,
-    ) -> Result<Vec<OwnedSemaphorePermit>> {
+    ) -> Result<Vec<Slot>> {
         // Files on the device that belong to no location (an import) are
         // on no connection: only the other side has a limit.
         let mut limits = Vec::with_capacity(2);
@@ -1307,19 +1308,36 @@ impl Ops {
         }
         limits.sort_by_key(|(key, _)| *key);
         let mut permits = Vec::with_capacity(limits.len());
-        for (_, semaphore) in limits {
+        for (_, limit) in limits {
             let permit = token
                 .run(async {
-                    semaphore
-                        .acquire_owned()
+                    limit
+                        .slot()
                         .await
-                        .map_err(|_| Error::internal("the transfer limit was closed"))
+                        .ok_or_else(|| Error::internal("the transfer limit was closed"))
                 })
                 .await?;
             permits.push(permit);
         }
         Ok(permits)
     }
+}
+
+/// The next piece of a job's work to finish, with as many in flight as
+/// `width` allows now: it is asked again each time, so a job that is
+/// running follows a change of the network or the setting (SPEC §9.7).
+pub(crate) async fn next_done<F: Future>(
+    running: &mut FuturesUnordered<F>,
+    waiting: &mut impl Iterator<Item = F>,
+    width: usize,
+) -> Option<F::Output> {
+    while running.len() < width.max(1) {
+        let Some(work) = waiting.next() else {
+            break;
+        };
+        running.push(work);
+    }
+    running.next().await
 }
 
 /// What is below a selection.

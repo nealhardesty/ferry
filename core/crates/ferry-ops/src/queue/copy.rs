@@ -21,9 +21,9 @@ use ferry_store::{
     Ability, Entry, Error, Reason, RelPath, Result, Store, StoreExt, Timestamp, WriteOptions,
 };
 use futures_util::StreamExt;
-use futures_util::stream;
+use futures_util::stream::FuturesUnordered;
 
-use super::{ClashChoice, JobControl, JobPhase, JobSink, Settled, Tree, uncarriable};
+use super::{ClashChoice, JobControl, JobPhase, JobSink, Settled, Tree, next_done, uncarriable};
 use crate::error::{DbResultExt, rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
@@ -409,13 +409,12 @@ impl Carrier<'_> {
             }
             work.push((entry.clone(), place(&moved, entry)?));
         }
-        let mut running = stream::iter(work)
-            .map(|(entry, target): (Entry, RelPath)| async move {
-                self.carry_and_count(&entry, &target).await
-            })
-            .buffer_unordered(ops.files_at_once());
+        let mut waiting = work
+            .into_iter()
+            .map(|(entry, target)| async move { self.carry_and_count(&entry, &target).await });
+        let mut running = FuturesUnordered::new();
         let mut stopped: Option<Error> = None;
-        while let Some(result) = running.next().await {
+        while let Some(result) = next_done(&mut running, &mut waiting, ops.files_at_once()).await {
             if let Err(error) = result
                 && stopped.is_none()
             {

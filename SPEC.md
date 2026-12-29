@@ -1112,7 +1112,7 @@ What §9.1 to §9.4 leave open, as built in `ferry-ops`.
 **Jobs**
 
 - A job is planned before it works: the selection is walked and counted, so progress has a total from the first byte.
-- Up to four files of a job transfer at once (two on mobile data), and the cap is counted for each connection across all jobs, so two jobs on one server share it.
+- Up to four files of a job transfer at once (two on mobile data), and the cap is counted for each connection across all jobs, so two jobs on one server share it. Both numbers are settings (§18), from 1 to 8 and from 1 to 4; anything else that is stored counts as the nearest of those. A job that is running follows a change of the network or of the setting from its next file on: with more, more files start at once; with fewer, the files in flight are finished first and no new one starts until there is room. This is the number of files in a job; how many jobs run is fixed at two (§9.2), and a sync has its own numbers (§5.5).
 - A job ends as *done* only if every item was handled. An item that fails (unreadable, refused, in the way) is reported and the job carries on with the rest; it then ends as *failed*, carrying the first failure, and can be resumed to try the failures again. A failure that says the store itself is unusable (sign-in, unreachable, full, locked) stops the job at once.
 - Pause stops a job after the pieces in flight; cancel does the same and the job cannot be resumed. Neither leaves a partial file under a real name.
 - **Resume runs the job again from the top** and skips what is already done: a file at the destination with the source's size and modified time is taken as copied. Where the store cannot keep a modified time (S3), the size must match and the destination's own time must fall within the job's lifetime, less five minutes of slack; this is the one place the queue compares two clocks. There is no journal of single files. **A move does not delete on that guess alone**: two files of one length made in the same second pass it, whatever they hold. Before a resumed move deletes a source file because its copy "is already there", the two are compared, by their content hashes where both stores report one and otherwise by reading both. If they differ, the file there is not the copy and the name-clash rule applies; where there is no name left to try, the item fails and the original is kept.
@@ -1958,7 +1958,7 @@ Every setting lives in the core's database and travels in a configuration export
 | Sync defaults | Tell me when a scheduled sync is overdue | On |
 | Notifications | A run needs approval; a conflict was raised; a run failed or a connection needs sign-in; a sync is waiting for a locked vault | On, each (`notify.needs_approval`, `notify.conflict`, `notify.run_failed`, `notify.locked_vault`) |
 | Notifications | A run finished normally | Off (`notify.run_finished`) |
-| Transfers | Transfers at once | 4 on Wi-Fi, 2 on mobile data |
+| Transfers | Files at once in a transfer (§9.7) | 4 on Wi-Fi, 2 on mobile data |
 | Transfers | Ask before large transfers on mobile data | Above 100 MB |
 | Security | App Lock; lock after | Off; immediately |
 | Security | App Lock fallback: device passcode or a PIN | Device passcode |

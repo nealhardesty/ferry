@@ -668,7 +668,7 @@ How a folder is known again, which protects a snapshot from being applied to the
 - **Errors are one record**: the kind of §5.1, a stable code (`conflict.already_exists`), the path, the location, whether a retry can help, and a message for the log. A cancelled call is an error of kind `Cancelled`.
 - **Content crosses as paths.** `open_file` gives a path in app storage (or the file's own path on the device); thumbnails are files in the cache folder. The exceptions are files up to 1 MB (`read_small`, `write_small`, `new_file`) and vault thumbnails, which are bytes because they may not touch the disk.
 - **Thumbnails are made outside.** `ferry-ffi` installs one `ThumbnailProvider` that sends a request to the system thumbnail service (device files) or to Drive's thumbnail link; the core schedules, caches and evicts. Dropping a `thumbnail` call cancels it.
-- **The network decides the width.** `set_files_at_once(4)` on Wi-Fi, `2` on mobile data (SPEC §23), whenever the environment is reported.
+- **The network and the settings decide the width.** `set_files_at_once` with the setting for the network in use (SPEC §9.7, §18): at start, whenever the environment is reported, and whenever a setting changes. `ferry-ffi`'s `network.rs` is the one place that says what counts as mobile data and what follows from it.
 - **Archives are the `zip` crate** (MIT) with DEFLATE through `flate2`'s pure-Rust backend, bridged to the asynchronous stores on the blocking pool: reading through ranged reads, writing as a stream that is the body of one store write.
 
 ### 9.3 What the apps provide
