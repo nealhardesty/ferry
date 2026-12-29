@@ -1,3 +1,4 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import java.util.Properties
 
 plugins {
@@ -91,6 +92,9 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.navigation.compose)
     implementation(libs.serialization.json)
+    implementation(libs.work.runtime)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 
@@ -104,6 +108,53 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.uiautomator)
+}
+
+// The licence notices (SPEC §20.4), which `scripts/android/notices.sh` makes before a build.
+val notices = rootProject.file("build/notices/assets")
+android.sourceSets["main"]
+    .assets.directories
+    .add(notices.path)
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") && "Test" !in it.name }.configureEach {
+    val made = listOf("core.json", "libraries.json").map { notices.resolve("notices/$it") }
+    doFirst { check(made.all(File::isFile)) { "The licence notices are missing. Build with make android-build." } }
+}
+
+// What the notices are made from: each library in the release build, with its POM and the POM's parents.
+tasks.register("libraryList") {
+    notCompatibleWithConfigurationCache("It looks up the POM of every library as it runs.")
+    val list = layout.buildDirectory.file("notices/libraries.tsv")
+    doLast {
+        fun pom(coordinates: String) =
+            configurations.detachedConfiguration(dependencies.create("$coordinates@pom")).singleFile
+
+        fun poms(coordinates: String): List<File> {
+            val file = pom(coordinates)
+            val text = file.readText()
+            val parent = Regex("<parent>(.*?)</parent>", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1)
+            if ("<licenses>" in text || parent == null) return listOf(file)
+            val (group, name, version) =
+                listOf(
+                    "groupId",
+                    "artifactId",
+                    "version",
+                ).map { Regex("<$it>\\s*(.*?)\\s*</$it>").find(parent)!!.groupValues[1] }
+            return listOf(file) + poms("$group:$name:$version")
+        }
+        val lines =
+            configurations["releaseRuntimeClasspath"]
+                .incoming
+                .artifactView { componentFilter { it is ModuleComponentIdentifier } }
+                .artifacts
+                .map { found ->
+                    val id = found.id.componentIdentifier as ModuleComponentIdentifier
+                    val files = listOf(found.file) + poms("${id.group}:${id.module}:${id.version}")
+                    (listOf("${id.group}:${id.module}", id.version) + files.map(File::getPath)).joinToString("\t")
+                }
+        val file = list.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(lines.distinct().sorted().joinToString("\n", postfix = "\n"))
+    }
 }
 
 // The unit tests start the real core, built for this machine by

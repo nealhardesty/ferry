@@ -17,7 +17,9 @@ until compose exec -T gitea gitea admin user list >/dev/null 2>&1; do
     fi
     sleep 2
 done
-if ! compose exec -T gitea gitea admin user list | grep -qw ferry; then
+# Read whole first: grep -q leaves early, and pipefail would call that a failure.
+users="$(compose exec -T gitea gitea admin user list)"
+if ! grep -qw ferry <<<"$users"; then
     compose exec -T gitea gitea admin user create --username ferry \
         --password ferry-test-secret --email ferry@example.invalid \
         --must-change-password=false >/dev/null

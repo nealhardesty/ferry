@@ -20,6 +20,8 @@ import uniffi.ferry_ffi.FavouritePlace
 import uniffi.ferry_ffi.LocationDraft
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
+import uniffi.ferry_ffi.VaultRecord
+import uniffi.ferry_ffi.VaultStatus
 import java.io.File
 
 /** The phone's shared storage: what every file manager shows, and Ferry may once it is allowed. */
@@ -63,6 +65,8 @@ data class PlacesState(
     val all: List<LocationRecord> = emptyList(),
     val connections: Map<Long, ConnectionRecord> = emptyMap(),
     val favourites: List<FavouritePlace> = emptyList(),
+    /** Part of this state, so that a vault that locks changes it like anything else. */
+    val vaults: List<VaultStatus> = emptyList(),
     val storageAllowed: Boolean = false,
 ) {
     /** The places a person added (SPEC §16.5). */
@@ -87,6 +91,17 @@ data class PlacesState(
         val settings = connections[location.connectionId]?.settings
         return settings is ConnectionSettings.Smb && settings.smb.share.isEmpty() && location.path.isEmpty()
     }
+}
+
+/** Whether a vault is the one asked for: its inside, or the folder its encrypted files are in. */
+fun PlacesState.holds(
+    vault: VaultRecord,
+    locationId: Long,
+    path: String,
+): Boolean {
+    if (vault.locationId == locationId || (vault.storageLocationId == locationId && path.isEmpty())) return true
+    val storage = location(vault.storageLocationId) ?: return false
+    return storage.hidden && storage.parentLocationId == locationId && storage.folder == path.trim('/')
 }
 
 /** The path of a sync's folder inside its place; empty for a place itself. */
@@ -134,6 +149,7 @@ class Places(
                     all = core.locations(),
                     connections = core.connections().associateBy { it.id },
                     favourites = core.favourites(),
+                    vaults = core.vaults(),
                     storageAllowed = storage.isAllowed(),
                 )
             }.getOrNull()

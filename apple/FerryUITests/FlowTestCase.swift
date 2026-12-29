@@ -196,6 +196,20 @@ class FlowTestCase: XCTestCase {
         return frame
     }
 
+    /// Whether a row's middle is below the end of the list that holds it.
+    ///
+    /// An iPad's sheet ends well above the end of the screen. A row that
+    /// only peeks over the sheet's edge says it can be tapped, and a tap on
+    /// its middle lands beside the sheet and closes it (New Sync's options,
+    /// iPad Pro 11-inch, 2026-12-29). A phone's lists end with its screen.
+    func isPastItsList(_ app: XCUIApplication, _ row: XCUIElement) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .pad,
+            let look = try? row.snapshot(), !look.identifier.isEmpty,
+            let list = placed(app.collectionViews.containing(.any, identifier: look.identifier).firstMatch)
+        else { return false }
+        return look.frame.midY + 8 > list.maxY
+    }
+
     /// Scrolls a form or a list, a little at a time, until the element is
     /// in the middle of the screen and can be tapped. Rows are made as they
     /// come into view.
@@ -250,8 +264,9 @@ class FlowTestCase: XCTestCase {
                 // As far as it goes, or no part of what scrolls: on the
                 // screen at all will have to do.
                 let settled = frame == last && frame.midY > screen.minY && frame.midY < (keys?.minY ?? screen.maxY)
-                if (comfortable || settled), found.isHittable { return found }
-                if frame.midY > high {
+                let hidden = (comfortable || settled) && isPastItsList(app, found)
+                if (comfortable || settled), !hidden, found.isHittable { return found }
+                if hidden || frame.midY > high {
                     towardsEnd = true
                 } else if frame.midY < low {
                     towardsEnd = false

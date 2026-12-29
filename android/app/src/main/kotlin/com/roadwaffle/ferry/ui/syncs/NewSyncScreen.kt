@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.syncs
 
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -76,6 +77,12 @@ fun NewSyncScreen(
         }
         return
     }
+    var skips by remember { mutableStateOf(false) }
+    val chosen = state.first as? SyncFolder.Existing
+    if (skips && chosen != null) {
+        SkipFolders(ferry, chosen, state.skipped, model::setSkipped) { skips = false }
+        return
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -95,7 +102,12 @@ fun NewSyncScreen(
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().padding(16.dp).testTag("start"),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(16.dp)
+                            .testTag("start"),
                     enabled = !state.starting,
                 ) { Text(stringResource(R.string.new_start)) }
             }
@@ -121,7 +133,21 @@ fun NewSyncScreen(
                     )
                 }
                 item {
-                    Note(stringResource(R.string.new_when))
+                    if (chosen != null) {
+                        Row(
+                            title = stringResource(R.string.skip_title),
+                            icon = R.drawable.ic_visibility_off,
+                            detail =
+                                if (state.skipped.isEmpty()) {
+                                    stringResource(R.string.skip_none)
+                                } else {
+                                    state.skipped.sorted().joinToString(", ")
+                                },
+                            onClick = { skips = true },
+                        )
+                    }
+                    SectionTitle(R.string.when_title)
+                    WhenRows(state.triggers, onChange = model::setTriggers)
                     Note(stringResource(R.string.new_first_run))
                 }
             }

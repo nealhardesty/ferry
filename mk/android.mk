@@ -55,8 +55,8 @@ android-connected-test: ## Tests on a device or emulator (DEVICE=<serial> ONLY=<
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh connected-test
 
 .PHONY: android-walk
-android-walk: ## The first minutes with Ferry on a fresh install, in an emulator, against Samba (APK=<file>; needs stores-up)
-	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh walk $(APK)
+android-walk: ## Everything Ferry does, on a fresh install in an emulator, against Samba (APK=<file> ONLY=<steps> LONG=1; needs stores-up)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" LONG="$(LONG)" $(ANDROID_SH)/app.sh walk $(APK)
 
 .PHONY: android-lint
 android-lint: ## Kotlin format check and Android lint

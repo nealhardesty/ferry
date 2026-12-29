@@ -31,6 +31,16 @@ fun Throwable.problem(): Problem {
 fun Throwable.isCancelled(): Boolean =
     this is kotlinx.coroutines.CancellationException || this is FerryException.Cancelled
 
+/** The words for a run that ended with only a code. */
+fun failure(code: String): Problem {
+    val kind =
+        ErrorKind.entries.firstOrNull {
+            code.startsWith(it.name.lowercase()) ||
+                code.startsWith("store.${it.name.lowercase()}")
+        }
+    return problemFor(ErrorDetail(code, false, null, null), kind ?: ErrorKind.INTERNAL)
+}
+
 fun problemFor(
     detail: ErrorDetail,
     kind: ErrorKind,
@@ -74,6 +84,17 @@ private val byCode: Map<String, Pair<Int, Int>> =
             (R.string.error_shares_not_listed to R.string.error_shares_not_listed_advice),
         "sync.side.all-shares" to (R.string.error_side_all_shares to R.string.error_side_all_shares_advice),
         "connection.smb.share.in-use" to (R.string.error_share_in_use to R.string.error_share_in_use_advice),
+        "sync.trash.in-the-way" to (R.string.error_in_the_way to R.string.error_in_the_way_advice),
+        "sync.trash.gone" to (R.string.error_trash_gone to R.string.error_trash_gone_advice),
+        "sync.skip.read-only" to (R.string.error_skip_read_only to R.string.error_skip_read_only_advice),
+        "sync.skip.unreadable" to (R.string.error_skip_unreadable to R.string.error_skip_unreadable_advice),
+        "vault.password.wrong" to (R.string.error_vault_wrong to R.string.error_vault_wrong_advice),
+        "vault.exists" to (R.string.error_vault_exists to R.string.error_vault_exists_advice),
+        "vault.locked" to (R.string.error_vault_locked to R.string.error_vault_locked_advice),
+        "vault.unsupported" to (R.string.error_vault_kind to R.string.error_vault_kind_advice),
+        "vault.corrupt" to (R.string.error_vault_damaged to R.string.error_vault_damaged_advice),
+        "app.unreadable" to (R.string.viewer_cannot to R.string.viewer_cannot_advice),
+        "app.no-app" to (R.string.error_no_app to R.string.error_no_app_advice),
         "sync.overlap" to (R.string.error_overlap to R.string.error_overlap_advice),
         "sync.sync_disabled" to (R.string.error_sync_off to R.string.error_sync_off_advice),
         "sync.not_stopped" to (R.string.error_not_stopped to R.string.error_not_stopped_advice),
@@ -98,3 +119,8 @@ private val byKind: Map<ErrorKind, Pair<Int, Int>> =
         ErrorKind.CANCELLED to (R.string.error_cancelled to R.string.error_cancelled_advice),
         ErrorKind.INTERNAL to (R.string.error_internal to R.string.error_internal_advice),
     )
+
+/** Problems the app finds by itself, in the same words and with a code as the core's. */
+private fun own(code: String) = problemFor(ErrorDetail(code, false, null, null), ErrorKind.UNSUPPORTED)
+
+val unreadable: Problem = own("app.unreadable")

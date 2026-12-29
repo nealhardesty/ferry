@@ -37,6 +37,24 @@ tests again what was last built.
 | iPhone 18 Pro, `SHARDS=2` | 62 min | 594 | 2 | 10 | 606 of 606 |
 | iPad Pro 11-inch (M5), `SHARDS=2` | 72 min | 595 | 2 | 9 | 606 of 606 |
 
+2026-12-29, commit `088d764` (version 0.8.0, with Git), the same Mac, measured durations in use:
+
+| Device | Wall time, build included | Passed | Failed | Skipped | Run of listed |
+|---|---|---|---|---|---|
+| iPhone 18 Pro, `SHARDS=2` | 64 min | 635 | 2 | 12 | 649 of 649 |
+| iPad Pro 11-inch (M5), `SHARDS=2` | 74 min | 636 | 4 | 9 | 649 of 649 |
+
+- The iPad's shards took 72 min 20 s and 72 min 42 s: the measured times divide the tests evenly.
+- All six failures were faults of the tests, seen on film. On both devices, two tests looked for the
+  SMB row without scrolling, and the new Git section had pushed it down (`AllSharesFlowTests`,
+  `SetupFlowTests`). On the iPad, `LocalFlowTests/testASlideshowMovesOnAndPlays` looked too seldom and
+  accepted one picture only, and `SyncsFlowTests/testMoreOptionsHoldsTheRestAndAReviewedFirstRunWaits`
+  tapped a row that only peeked over the sheet's edge, which closed the sheet.
+- Two of the 12 skipped on the iPhone were the live Git tests, because the Git server's container was
+  down for a minute; run again, both passed.
+
+About the runs on `9deb936`:
+
 - The two shards took 42 and 59 minutes, because most classes had only a guessed time. The measured
   times are now in `scripts/ios/test-durations.tsv`, and the same tests divide evenly.
 - All four failures were faults of the tests. On iPhone: `SetupFlowTests/testAnSMBConnectionFailsItsTestThenPasses`
@@ -82,6 +100,16 @@ restores a cache: what is signed is built from what was fetched for it.
 - `xcodebuild -enumerate-tests` lists a base class with no tests (`FerryUITests/FlowTestCase`) as if
   it were a test, writes `testX()` where the result bundle writes `testX`, and answers a wrong
   `-only-testing` name with silence. `shards.py` handles all three.
+- Under `set -euo pipefail`, `$(pgrep x | wc -l)` ends the script without a word when nothing is
+  found. The wait for room did that on a Mac with no Android emulator, until `c74a4f6`.
+- An iPad's sheet ends well above the end of the screen, and a row below its edge already exists. A
+  tap at a place in a row that only peeks over the edge lands beside the sheet and closes it. The
+  helper `reach` in `FlowTestCase.swift` looks at the list's own end on an iPad (2026-12-29).
+- `xcodebuild test-without-building` installs the app again each time. If the run before left a Live
+  Activity, the install ends it, and iOS starts Ferry for that ("Activity ended", `liveactivitiesd`) in
+  the moment the test does. The test then gets a process without its launch arguments: Welcome over an
+  empty real core. It took two of the first five repeats of a test that starts a sync (2026-12-29); the
+  simulator's log showed the cause the second time. A new simulator for each repeat has no activity left over.
 - In a script, a background job ignores Ctrl-C, so the xcodebuilds are ended by their process IDs.
 
 ## For the owner of ARCHITECTURE §11.3 and §12.3

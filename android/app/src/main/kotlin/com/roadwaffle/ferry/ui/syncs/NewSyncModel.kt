@@ -37,6 +37,9 @@ data class NewSyncState(
     val first: SyncFolder? = null,
     val other: SyncFolder? = null,
     val mode: SyncMode = SyncMode.TWO_WAY,
+    val triggers: List<SyncTrigger> = NewSyncModel.usualTriggers,
+    /** Folders inside the first one that are left out from the start. */
+    val skipped: Set<String> = emptySet(),
     val starting: Boolean = false,
     val problem: Problem? = null,
 )
@@ -55,6 +58,7 @@ class NewSyncModel(
         mutableState.update {
             it.copy(
                 first = folder,
+                skipped = emptySet(),
                 other =
                     it.other.takeIf { other ->
                         other != folder
@@ -67,6 +71,17 @@ class NewSyncModel(
 
     fun setMode(mode: SyncMode) = mutableState.update { it.copy(mode = mode) }
 
+    /** Switching a folder off takes what was switched off inside it along. */
+    fun setSkipped(
+        path: String,
+        skip: Boolean,
+    ) = mutableState.update { state ->
+        val others = state.skipped.filterNot { it == path || it.startsWith("$path/") }.toSet()
+        state.copy(skipped = if (skip) others + path else others)
+    }
+
+    fun setTriggers(triggers: List<SyncTrigger>) = mutableState.update { it.copy(triggers = triggers) }
+
     fun start(onStarted: (Long) -> Unit) {
         val now = state.value
         val first = now.first ?: return
@@ -78,7 +93,13 @@ class NewSyncModel(
                 val name = suggestedName(first, other, places.state.value, joined)
                 val firstId = place(first, name)
                 val otherId = place(other, name)
-                val made = core.addSync(draft(name, firstId, otherId, now.mode))
+                val draft = draft(name, firstId, otherId, now.mode, now.triggers)
+                val made =
+                    if (now.skipped.isEmpty()) {
+                        core.addSync(draft)
+                    } else {
+                        core.addSyncSkipping(draft, now.skipped.sorted()).created
+                    }
                 onStarted(made.sync.sync.id)
             } catch (stopped: CancellationException) {
                 throw stopped
@@ -111,15 +132,19 @@ class NewSyncModel(
     companion object {
         private const val CHANGE_DELAY_SECS = 5u
 
+        val onChange = SyncTrigger.OnChange(CHANGE_DELAY_SECS)
+        val usualTriggers = listOf(SyncTrigger.Manual, SyncTrigger.OnOpen, onChange)
+
         /** The defaults a person never has to see (SPEC §5): the core's, with when it runs. */
         fun draft(
             name: String,
             first: Long,
             other: Long,
             mode: SyncMode,
+            triggers: List<SyncTrigger> = usualTriggers,
         ): SyncDraft =
             newSyncDraft(name, first, listOf(other), mode).copy(
-                triggers = listOf(SyncTrigger.Manual, SyncTrigger.OnOpen, SyncTrigger.OnChange(CHANGE_DELAY_SECS)),
+                triggers = triggers,
                 reviewFirstRun = false,
             )
 

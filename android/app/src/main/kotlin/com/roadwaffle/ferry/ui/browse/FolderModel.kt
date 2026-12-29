@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.browse
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.childPath
@@ -21,9 +22,8 @@ import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.ItemKind
-import uniffi.ferry_ffi.OpenFileJobInterface
-import uniffi.ferry_ffi.WorkingCopy
 
 data class FolderState(
     val loaded: Boolean = false,
@@ -34,8 +34,6 @@ data class FolderState(
     val problem: Problem? = null,
     /** Why something the person did failed. */
     val failed: Problem? = null,
-    /** The file being fetched so that it can be opened. */
-    val opening: String? = null,
 )
 
 /** One folder, from the core's cache at once and then from where it is. */
@@ -48,7 +46,6 @@ class FolderModel(
     private val mutableState = MutableStateFlow(FolderState())
     val state: StateFlow<FolderState> = mutableState.asStateFlow()
     private var loading: Job? = null
-    private var fetch: OpenFileJobInterface? = null
 
     init {
         viewModelScope.launch { events.collect(::hear) }
@@ -83,11 +80,27 @@ class FolderModel(
                 load(BrowseMode.CACHE_THEN_REFRESH)
             }
 
-            else -> {
-                Unit
+            is Event.VaultLocked -> {
+                viewModelScope.launch { quietly { if (isIn(event.vaultId)) forget() } }
             }
+
+            is Event.VaultUnlocked -> {
+                viewModelScope.launch { quietly { if (isIn(event.vaultId)) load(BrowseMode.REFRESH) } }
+            }
+
+            else -> {}
         }
     }
+
+    /** The names in a vault leave the screen with its keys. */
+    private fun forget() {
+        loading?.cancel()
+        mutableState.update { it.copy(items = emptyList()) }
+        load(BrowseMode.REFRESH)
+    }
+
+    private suspend fun isIn(vault: Long) =
+        core.vaults().any { it.vault.id == vault && it.vault.locationId == locationId }
 
     private fun isHere(
         location: Long,
@@ -154,8 +167,38 @@ class FolderModel(
         name: String,
     ) = attempt { core.rename(locationId, item.path, childPath(parentPath(item.path), name)) }
 
-    fun delete(item: BrowseItem) =
-        attempt { core.delete(locationId, item.path, recursive = item.kind == ItemKind.FOLDER).wait() }
+    /** Leaves a folder or a file out of a sync; its copies stay (SPEC §6.15). */
+    fun dontSync(
+        item: BrowseItem,
+        carried: Carried,
+    ) = attempt {
+        val sync = carried.sync.sync.id
+        if (item.kind == ItemKind.FOLDER) {
+            try {
+                core.skipFolder(sync, carried.pairId, carried.path)
+            } catch (refused: FerryException) {
+                // No file can be put there: Ferry remembers it instead.
+                if (refused.detail().code != "sync.skip.read-only") throw refused
+                core.exclude(sync, carried.pairId, carried.path, isFolder = true, removeCopies = false)
+            }
+        } else {
+            core.exclude(sync, carried.pairId, carried.path, isFolder = false, removeCopies = false)
+        }
+        load(BrowseMode.CACHE_THEN_REFRESH)
+    }
+
+    fun syncAgain(
+        item: BrowseItem,
+        carried: Carried,
+    ) = attempt {
+        val sync = carried.sync.sync.id
+        if (item.kind == ItemKind.FOLDER) {
+            core.unskipFolder(sync, null, carried.path)
+        } else {
+            core.exclusions(sync).filter { it.path == carried.path }.forEach { core.include(it.id) }
+        }
+        load(BrowseMode.CACHE_THEN_REFRESH)
+    }
 
     fun setFavorite(
         item: BrowseItem,
@@ -163,30 +206,6 @@ class FolderModel(
     ) = attempt {
         if (on) core.addFavourite(locationId, item.path) else core.removeFavourite(locationId, item.path)
         load(BrowseMode.CACHE_ONLY)
-    }
-
-    /** Fetches a file if it has to be, then hands it over to be shown. */
-    fun open(
-        item: BrowseItem,
-        onReady: (WorkingCopy) -> Unit,
-    ) {
-        if (state.value.opening != null) return
-        mutableState.update { it.copy(opening = item.name) }
-        attempt {
-            try {
-                val job = core.openFile(locationId, item.path).also { fetch = it }
-                val copy = job.wait()
-                quietly { core.noteRecent(locationId, item.path, isFolder = false) }
-                onReady(copy)
-            } finally {
-                fetch = null
-                mutableState.update { it.copy(opening = null) }
-            }
-        }
-    }
-
-    fun stopOpening() {
-        fetch?.cancel()
     }
 
     fun failureSeen() = mutableState.update { it.copy(failed = null) }
@@ -200,8 +219,6 @@ class FolderModel(
             }
         }
     }
-
-    override fun onCleared() = stopOpening()
 
     private companion object {
         const val PAGE = 1000u
