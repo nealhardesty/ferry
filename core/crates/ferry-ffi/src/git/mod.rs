@@ -459,9 +459,9 @@ impl Core {
         id: i64,
         name: String,
         from: Option<String>,
-        switch: bool,
+        switch_to: bool,
     ) -> Result<(), FerryError> {
-        let _ = (id, name, from, switch);
+        let _ = (id, name, from, switch_to);
         Err(not_yet())
     }
 

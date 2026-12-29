@@ -69,7 +69,7 @@ All on `Core`.
 | `repo_diff_files(id: i64, scope: RepoDiffScope)` | `RepoDiffFiles` | The files that differ between two versions, with counts of lines. |
 | `repo_file_diff(id: i64, scope: RepoDiffScope, path: String, context: u32)` | `RepoFileDiff` | The difference in one file, with `context` unchanged lines around each change. |
 | `repo_branches(id: i64, offset: u32, limit: u32)` | `RepoBranchPage` | The branches: the current one, local ones, then those only the remote has, as last fetched. |
-| `repo_create_branch(id: i64, name: String, from: Option<String>, switch: bool)` | `()` | Makes a branch where `from` is (a branch or a commit; `None`: where the current one is), and switches to it when asked. |
+| `repo_create_branch(id: i64, name: String, from: Option<String>, switch_to: bool)` | `()` | Makes a branch where `from` is (a branch or a commit; `None`: where the current one is), and switches to it when asked. |
 | `repo_switch_branch(id: i64, name: String)` | `()` | Switches to a branch, taking uncommitted changes along. Refused with `git.switch.changes`, and nothing touched, when a changed or unknown file is in the way; the error names the first. |
 | `repo_sync(id: i64, message: Option<String>)` (not async) | `Arc<RepoRun>` | The Sync button (SPEC §11.2): fetch, commit what changed, bring the two sides together, push. Never a force push. `message` replaces the template for this once. |
 | `repo_fetch(id: i64)` (not async) | `Arc<RepoRun>` | Asks the remote what is new. Changes no branch and no file. |
