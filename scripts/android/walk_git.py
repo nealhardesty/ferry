@@ -448,7 +448,9 @@ def git_told():
     other().write("closed.txt", "the computer's\n")
     other().push("Computer once more")
     walk.leave()
-    walk.shell(f"echo 'the other one' >{folder()}/closed.txt")
+    # As many editors save: a new file put in the old one's place. Android tells nobody of a file that is written
+    # over by its path (SPEC §27, 2026-12-29); that waits for the regular wake.
+    walk.shell(f"cd {folder()} && echo 'the other one' >.closed.new && mv .closed.new closed.txt")
     walk.wait("the notification", lambda: walk.told("repo"))
     shown = walk.shell("dumpsys notification --noredact")
     ours = [block for block in shown.split("NotificationRecord(") if f"pkg={walk.PACKAGE}" in block]
