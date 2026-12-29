@@ -351,7 +351,12 @@ final class LocalFlowTests: FlowTestCase {
         // Playing leaves only the picture; the pictures say where they are.
         tap(app, "slideshow.play", "Play")
         let pictures = element(app, "folder.slideshow")
-        waitFor(pictures, "value BEGINSWITH '3 of'", "the slideshow did not move on by itself")
+        // Any picture but the second: each stays five seconds, and on a busy
+        // machine the looks are further apart than that, so the third can
+        // come and go unseen (iPad, 2026-12-29).
+        waitFor(
+            pictures, "value CONTAINS ' of ' AND NOT value BEGINSWITH '2 of'",
+            "the slideshow did not move on by itself")
         waitGone(position, "the controls, while it plays")
         // A tap brings the controls back.
         pictures.tap()
