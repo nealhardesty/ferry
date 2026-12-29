@@ -44,8 +44,8 @@ use std::time::SystemTime;
 
 use git2::build::CheckoutBuilder;
 use git2::{
-    Commit, Delta, Diff, IndexEntry, IndexTime, ObjectType, Oid, Status, Tree, TreeWalkMode,
-    TreeWalkResult,
+    Commit, Delta, Diff, Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, Status, Tree,
+    TreeWalkMode, TreeWalkResult,
 };
 use rustix::fs::RenameFlags;
 use serde::{Deserialize, Serialize};
@@ -630,7 +630,7 @@ impl Repo {
             .filter(|(_, step)| step.new.is_some() && !is_link(step.new))
             .map(|(path, _)| path.as_str())
             .collect();
-        let ready = self.write_out(to, &new)?;
+        let ready = self.write_out(to, &new, &self.with_files_of(to)?)?;
         #[cfg(test)]
         testing::cut_while_preparing(&ready, &new)?;
         // On the disk before anything says they are there: after a power
@@ -655,16 +655,35 @@ impl Repo {
         Ok(whole)
     }
 
-    /// Writes files of a tree, as they would be checked out, into `making`,
+    /// The repository as it will be with a tree checked out. What git does
+    /// to a file on its way out, such as how its lines end, is said by the
+    /// `.gitattributes` beside it: the new ones, which are not there yet.
+    fn with_files_of(&self, tree: &Tree<'_>) -> Result<Repository> {
+        let mut index = Index::new()?;
+        index.read_tree(tree)?;
+        let making = self.own_folder()?.join(MAKING);
+        fs::create_dir_all(&making).map_err(|error| Error::io(&making, &error))?;
+        let mut then = Repository::open(self.git.path())?;
+        then.set_workdir(&making, false)?;
+        then.set_index(&mut index)?;
+        Ok(then)
+    }
+
+    /// Writes files of a tree, as `git` would check them out, into `making`,
     /// and returns that. [`Repo::is_whole`] comes next.
-    pub(crate) fn write_out(&self, tree: &Tree<'_>, paths: &[&str]) -> Result<PathBuf> {
+    pub(crate) fn write_out(
+        &self,
+        tree: &Tree<'_>,
+        paths: &[&str],
+        git: &Repository,
+    ) -> Result<PathBuf> {
         let into = self.own_folder()?.join(MAKING);
         remove_folder(&into)?;
         fs::create_dir_all(&into).map_err(|error| Error::io(&into, &error))?;
         if paths.is_empty() {
             return Ok(into);
         }
-        self.check_out_into(&into, tree, paths)?;
+        check_out_into(git, &into, tree, paths)?;
         // Where the commit checked out has a folder and this tree a file,
         // libgit2 takes a folder that is not there for one the user
         // removed, and leaves the file out. When a file of that folder is
@@ -692,7 +711,7 @@ impl Repo {
                     .map_err(|error| Error::io(&file, &error))?;
             }
         }
-        self.check_out_into(&into, tree, &left_out)?;
+        check_out_into(git, &into, tree, &left_out)?;
         for path in &left_out {
             // Never go on without one: it would look deleted.
             if !fs::symlink_metadata(into.join(path)).is_ok_and(|found| !found.is_dir()) {
@@ -700,21 +719,6 @@ impl Repo {
             }
         }
         Ok(into)
-    }
-
-    fn check_out_into(&self, into: &Path, tree: &Tree<'_>, paths: &[&str]) -> Result<()> {
-        let mut checkout = CheckoutBuilder::new();
-        checkout
-            .force()
-            .update_index(false)
-            .disable_pathspec_match(true)
-            .target_dir(into);
-        for path in paths {
-            checkout.path(*path)?;
-        }
-        self.git
-            .checkout_tree(tree.as_object(), Some(&mut checkout))?;
-        Ok(())
     }
 
     /// Step 3.
@@ -1395,6 +1399,22 @@ fn remove_folder(folder: &Path) -> Result<()> {
         Err(error) if error.kind() != Io::NotFound => Err(Error::io(folder, &error)),
         _ => Ok(()),
     }
+}
+
+fn check_out_into(git: &Repository, into: &Path, tree: &Tree<'_>, paths: &[&str]) -> Result<()> {
+    let mut checkout = CheckoutBuilder::new();
+    checkout
+        .force()
+        .refresh(false)
+        .update_index(false)
+        .disable_pathspec_match(true)
+        .target_dir(into);
+    for path in paths {
+        checkout.path(*path)?;
+    }
+    let tree = git.find_object(tree.id(), None)?;
+    git.checkout_tree(&tree, Some(&mut checkout))?;
+    Ok(())
 }
 
 /// What a file holds, or where a link points.

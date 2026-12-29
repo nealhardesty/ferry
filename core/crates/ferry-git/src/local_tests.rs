@@ -575,6 +575,44 @@ fn a_list_that_ferry_did_not_write_does_no_harm() {
     assert_eq!(read(root, "a"), "my edit\n");
 }
 
+/// Files are written as the `.gitattributes` they come with say, not those
+/// that were there before, and git sees nothing to commit.
+#[test]
+fn a_switch_writes_files_as_the_new_attributes_say() {
+    type Files = &'static [(&'static str, &'static str)];
+    const CRLF: &str = "* text eol=crlf\n";
+    const MAIN: Files = &[("a", "main 1\nmain 2\n"), ("deep/b", "main\n")];
+    const SIDE: Files = &[("a", "side 1\nside 2\n"), ("deep/b", "side\n")];
+    // At the top, further down, and removed.
+    let cases: [(Files, Files); 3] = [
+        (
+            &[(".gitattributes", CRLF)],
+            &[(".gitattributes", "# nothing\n")],
+        ),
+        (
+            &[("deep/.gitattributes", "# nothing\n")],
+            &[("deep/.gitattributes", CRLF)],
+        ),
+        (&[(".gitattributes", CRLF)], &[]),
+    ];
+    let files = |root: &Path| ["a", "deep/b"].map(|file| fs::read(root.join(file)).unwrap());
+    for (main, side) in cases {
+        let dir = two_branches(&[main, MAIN].concat(), &[side, SIDE].concat());
+        let root = dir.path();
+        for to in ["side", "main"] {
+            Repo::change(root).unwrap().switch(to, NO_WORD).unwrap();
+            let ferrys = files(root);
+            assert_eq!(git(root, &["status", "--porcelain"]), "", "{to} {main:?}");
+            // What git itself makes of the same commit.
+            for file in ["a", "deep/b"] {
+                fs::remove_file(root.join(file)).unwrap();
+            }
+            git(root, &["checkout", "-q", "--", "."]);
+            assert_eq!(ferrys, files(root), "{to} {main:?}");
+        }
+    }
+}
+
 /// A move that changes `.gitattributes` is cut off: files written before
 /// and after that differ in how lines end, and none of them is an edit.
 #[test]
