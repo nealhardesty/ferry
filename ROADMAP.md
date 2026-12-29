@@ -298,7 +298,7 @@ Asked for by the owner, after 1.0.
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
-| A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | Nothing. High priority, the owner's word of 2026-12-29, not after 1.0: on iPhone and iPad after two panes, on Android after sorting |
+| A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | Nothing. High priority, the owner's word of 2026-12-29, not after 1.0. On iPhone and iPad it comes after two panes; where it comes on Android is for the Windows machine to say |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
