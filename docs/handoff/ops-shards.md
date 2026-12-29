@@ -102,6 +102,12 @@ restores a cache: what is signed is built from what was fetched for it.
   `-only-testing` name with silence. `shards.py` handles all three.
 - Under `set -euo pipefail`, `$(pgrep x | wc -l)` ends the script without a word when nothing is
   found. The wait for room did that on a Mac with no Android emulator, until `c74a4f6`.
+- An iPad's sheet ends well above the end of the screen, and a row below its edge already exists. A
+  tap at a place in a row that only peeks over the edge lands beside the sheet and closes it. The
+  helper `reach` in `FlowTestCase.swift` looks at the list's own end on an iPad (2026-12-29).
+- Once, in a repeat that reinstalled the app right after the run before, the app came up without the
+  arguments the test gave it: Welcome over an empty real core, though Xcode's log lists them
+  (2026-12-29). The cause is not known, and no whole run has shown it.
 - In a script, a background job ignores Ctrl-C, so the xcodebuilds are ended by their process IDs.
 
 ## For the owner of ARCHITECTURE §11.3 and §12.3
