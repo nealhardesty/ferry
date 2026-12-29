@@ -740,3 +740,49 @@ fn a_vault_uses_the_network_when_what_it_is_kept_on_does() {
     })
     .unwrap();
 }
+
+#[test]
+fn a_row_that_scrolled_away_ends_its_wait_and_fetches_nothing_later() {
+    let (core, _dir) = started();
+    let sim = Arc::new(SimStore::new());
+    sim.put(&at("small.png"), vec![3_u8; 2_000]).unwrap();
+    crate::runtime::block_on(async {
+        let location = remote(&core, &sim);
+        core.set_thumbnail_maker(Arc::new(Drawer::default()));
+        on(&core, NetworkKind::Cellular);
+        let make = || {
+            core.thumbnail_wait(
+                location,
+                "small.png".into(),
+                false,
+                Some(2_000),
+                Some(1),
+                None,
+                0,
+            )
+        };
+        let wait = make()?;
+        let row = tokio::spawn({
+            let wait = Arc::clone(&wait);
+            async move { wait.answer().await }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!row.is_finished());
+        wait.cancel();
+        assert_eq!(row.await.unwrap().unwrap_err().kind(), ErrorKind::Cancelled);
+        // Given up before it was asked: the same.
+        let early = make()?;
+        early.cancel();
+        assert_eq!(
+            early.answer().await.unwrap_err().kind(),
+            ErrorKind::Cancelled
+        );
+        sim.take_log();
+        on(&core, NetworkKind::Wifi);
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+        assert!(sim.log().is_empty(), "{:?}", sim.log());
+        assert!(make()?.answer().await?.is_some());
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}

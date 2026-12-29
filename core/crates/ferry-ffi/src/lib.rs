@@ -174,7 +174,7 @@ pub use crate::system_transfers::{
     SystemTransferState, SystemTransfers,
 };
 pub use crate::thumbs::{
-    StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest,
+    StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest, ThumbnailWait,
 };
 pub use crate::vaults::{
     LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,

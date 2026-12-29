@@ -31,6 +31,7 @@ use std::sync::Arc;
 use ferry_db::LocationId;
 use ferry_ops::{OpsError, OpsResult, ThumbData, ThumbRequest, ThumbSize};
 use ferry_store::{RelPath, Store as _};
+use tokio_util::sync::CancellationToken;
 
 use crate::core::{Core, Shared};
 use crate::error::{ErrorKind, FerryError};
@@ -268,7 +269,90 @@ async fn store_picture(
     }
 }
 
+/// A row's request, from its plain values.
+fn row_request(
+    location_id: i64,
+    path: &str,
+    large: bool,
+    size: Option<u64>,
+    modified: Option<i64>,
+    version: Option<String>,
+    priority: i32,
+) -> Result<ThumbRequest, FerryError> {
+    let item = ferry_ops::Item {
+        size,
+        modified,
+        version,
+        ..ferry_ops::Item::from_entry(
+            LocationId(location_id),
+            &ferry_store::Entry::file(RelPath::new(path)?, 0),
+        )
+    };
+    let size = if large {
+        ThumbSize::Large
+    } else {
+        ThumbSize::Small
+    };
+    Ok(ThumbRequest::for_item(&item, size, priority))
+}
+
+/// One row's wait for its thumbnail. Made by [`Core::thumbnail_wait`].
+#[derive(uniffi::Object)]
+pub struct ThumbnailWait {
+    shared: Arc<Shared>,
+    request: ThumbRequest,
+    given_up: CancellationToken,
+}
+
+impl std::fmt::Debug for ThumbnailWait {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ThumbnailWait").finish_non_exhaustive()
+    }
+}
+
+#[uniffi::export]
+impl ThumbnailWait {
+    /// The thumbnail, as [`Core::thumbnail`] gives it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Core::thumbnail`], and `Cancelled` after
+    /// [`cancel`](Self::cancel).
+    pub async fn answer(&self) -> Result<Option<ThumbnailRef>, FerryError> {
+        let (shared, request) = (Arc::clone(&self.shared), self.request.clone());
+        let given_up = self.given_up.clone();
+        runtime::run_until_dropped(async move {
+            tokio::select! {
+                () = given_up.cancelled() => Err(FerryError::cancelled()),
+                found = shared.thumbnail(request) => found,
+            }
+        })
+        .await
+    }
+
+    /// The row has gone: takes the request out of the queue, or stops it
+    /// if it had started and nobody else wants it.
+    pub fn cancel(&self) {
+        self.given_up.cancel();
+    }
+}
+
 impl Shared {
+    async fn thumbnail(&self, request: ThumbRequest) -> Result<Option<ThumbnailRef>, FerryError> {
+        self.ensure_running()?;
+        if self.app_locked.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(FerryError::new(ErrorKind::Locked, "core.app-locked"));
+        }
+        let found = tokio::select! {
+            () = self.root.cancelled() => return Err(FerryError::cancelled()),
+            found = self.ops.thumbnail(request) => found?,
+        };
+        Ok(found.map(|found| ThumbnailRef {
+            path: found.path.map(|path| path.to_string_lossy().into_owned()),
+            bytes: found.bytes.map(|bytes| bytes.as_ref().clone()),
+        }))
+    }
+
     /// The live store of a location whose own pictures may be asked for:
     /// `None` for the inside of a vault and for a store that keeps none.
     ///
@@ -400,39 +484,50 @@ impl Core {
         priority: i32,
     ) -> Result<Option<ThumbnailRef>, FerryError> {
         let shared = Arc::clone(&self.shared);
-        runtime::run_until_dropped(async move {
-            shared.ensure_running()?;
-            if shared.app_locked.load(std::sync::atomic::Ordering::SeqCst) {
-                return Err(FerryError::new(ErrorKind::Locked, "core.app-locked"));
-            }
-            let item = ferry_ops::Item {
+        let request = row_request(
+            location_id,
+            &path,
+            large,
+            size,
+            modified_ms,
+            version,
+            priority,
+        )?;
+        runtime::run_until_dropped(async move { shared.thumbnail(request).await }).await
+    }
+
+    /// The same as something that can be given up on: for Swift, where a
+    /// cancelled task does not drop the call it is in. Ask with
+    /// [`ThumbnailWait::answer`], and [`cancel`](ThumbnailWait::cancel)
+    /// when the row goes.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported` for a malformed path.
+    #[allow(clippy::too_many_arguments)] // As `thumbnail`.
+    pub fn thumbnail_wait(
+        &self,
+        location_id: i64,
+        path: String,
+        large: bool,
+        size: Option<u64>,
+        modified_ms: Option<i64>,
+        version: Option<String>,
+        priority: i32,
+    ) -> Result<Arc<ThumbnailWait>, FerryError> {
+        Ok(Arc::new(ThumbnailWait {
+            shared: Arc::clone(&self.shared),
+            request: row_request(
+                location_id,
+                &path,
+                large,
                 size,
-                modified: modified_ms,
+                modified_ms,
                 version,
-                ..ferry_ops::Item::from_entry(
-                    LocationId(location_id),
-                    &ferry_store::Entry::file(RelPath::new(&path)?, 0),
-                )
-            };
-            let request = ThumbRequest::for_item(
-                &item,
-                if large {
-                    ThumbSize::Large
-                } else {
-                    ThumbSize::Small
-                },
                 priority,
-            );
-            let found = tokio::select! {
-                () = shared.root.cancelled() => return Err(FerryError::cancelled()),
-                found = shared.ops.thumbnail(request) => found?,
-            };
-            Ok(found.map(|found| ThumbnailRef {
-                path: found.path.map(|path| path.to_string_lossy().into_owned()),
-                bytes: found.bytes.map(|bytes| bytes.as_ref().clone()),
-            }))
-        })
-        .await
+            )?,
+            given_up: CancellationToken::new(),
+        }))
     }
 
     /// How much disk the thumbnail cache uses, in bytes.
