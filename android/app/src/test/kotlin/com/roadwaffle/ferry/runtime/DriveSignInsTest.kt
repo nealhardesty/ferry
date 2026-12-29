@@ -6,7 +6,10 @@ import com.roadwaffle.ferry.ui.drive.isDrivePage
 import com.roadwaffle.ferry.ui.drive.withContent
 import com.roadwaffle.ferry.ui.syncs.SyncFolder
 import com.roadwaffle.ferry.words.problem
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -111,6 +114,20 @@ class DriveSignInsTest : CoreFixture() {
             drive.disconnect(drive.connection(account)!!)
             assertTrue(drive.accounts().isEmpty() && core.connections().isEmpty())
             assertTrue(google.asked.any { it.startsWith("POST /revoke") })
+        }
+
+    @Test
+    fun `a removal is finished when the screen that asked for it is closed`() =
+        runBlocking {
+            val page = drive.start(client)!!
+            assertTrue(drive.receive(answer(page)))
+            assertEquals(DriveStage.CONNECTED, ended().stage)
+            val connection = drive.connection(drive.accounts().single())!!
+            val screen = launch(start = CoroutineStart.UNDISPATCHED) { drive.disconnect(connection) }
+            screen.cancelAndJoin()
+            assertTrue(core.connections().isEmpty())
+            assertTrue(drive.accounts().isEmpty())
+            assertTrue("the sign-in and the client ID", kept().none { it.startsWith("account.") })
         }
 
     @Test

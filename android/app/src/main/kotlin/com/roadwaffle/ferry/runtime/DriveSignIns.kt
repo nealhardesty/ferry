@@ -8,6 +8,7 @@ import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.AccountKind
 import uniffi.ferry_ffi.AccountRecord
 import uniffi.ferry_ffi.BrowseMode
@@ -354,9 +356,12 @@ class DriveSignIns(
 
     /**
      * Takes a Drive out of Ferry: its locations, its connection, and the sign-in with its client.
-     * All or nothing: while a sync or a vault uses any of it, nothing is removed.
+     * All or nothing: while a sync or a vault uses any of it, nothing is removed, and once begun it is
+     * finished, also when the screen that asked is closed. Half of it would leave the sign-in behind.
      */
-    suspend fun disconnect(connection: ConnectionRecord) {
+    suspend fun disconnect(connection: ConnectionRecord) = withContext(NonCancellable) { takeOut(connection) }
+
+    private suspend fun takeOut(connection: ConnectionRecord) {
         val locations = core.locations().filter { it.connectionId == connection.id && !it.hidden }
         if (locations.any { !core.locationUse(it.id).removable }) {
             throw FerryException.Conflict(ErrorDetail("location.in-use", false, null, null))
