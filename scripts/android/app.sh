@@ -229,7 +229,7 @@ walk)
     package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
     say "Walking $(basename "$apk") ($package)"
     mkdir -p "$ANDROID/build"
-    python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
+    PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
     ;;
 drive-walk)
     android_sdk

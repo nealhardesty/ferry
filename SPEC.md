@@ -2260,6 +2260,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | How a wake is arranged | The core says what is due and when (§5.7). Ferry asks WorkManager for one start at that moment, a regular one every 15 minutes while any sync runs unattended, and one for each condition a waiting sync lacks: network, Wi-Fi, power. While the phone is in deep sleep, a start waits for Android's next maintenance window (§27). A start that cannot use the foreground service ends itself after 9 minutes, before Android's limit of 10 |
 | A run that needs approval, with Ferry closed | It changes nothing and shows a notification with Review Changes. No later wake runs it again until it is answered |
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
+| Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
 ---
 
