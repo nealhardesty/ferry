@@ -244,7 +244,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-10** | Do the official Cryptomator apps open and modify a vault Ferry wrote? | Vault writing ships in phase 2 with the unaudited notice; this confirms it. The command-line half passes (SPEC §10.7); the apps need a person | 2 | |
 | **V-11** | Do file-change notices work on Android shared storage with All Files Access? | On-change sync on Android | 4 | |
 | **V-12** | Are the Rust libraries 16 KB aligned in the final APK? | Required by newer devices | 4 | |
-| **V-13** | Does libgit2 build with HTTPS for both platforms? | First task of the git phase | 5 | |
+| **V-13** | Does libgit2 build with HTTPS for both platforms? | First task of the git phase | 5 | Yes, 2026-12-29: built without TLS, its HTTP carried by the core's own client (ARCHITECTURE §7.9), for iPhone, the simulator, both Android architectures and the Mac. Not yet built on Linux |
 | **V-14** | Is the server reachable over Tailscale on iOS? Does an iPhone answer to a `.local` name? Are the standard ports usable? | Addresses shown on the Sharing screen | 6 | |
 | **V-15** | Do Windows and macOS mount a WebDAV share using Ferry's certificate authority? | The advice given for mounting | 6 | |
 | **V-16** | Can the preview image be pulled from JPEG and HEIC files with a short ranged read, using the chosen library? | Remote thumbnails | 6 | |

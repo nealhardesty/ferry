@@ -112,7 +112,7 @@ flowchart BT
     engine --> db
     ops[ferry-ops] --> store
     ops --> db
-    git[ferry-git] --> db
+    git[ferry-git] --> store
     serve[ferry-serve] --> store
     serve --> db
     ffi[ferry-ffi] --> vault & engine & ops & git & serve
@@ -127,7 +127,7 @@ flowchart BT
 | `ferry-vault` | Cryptomator format 8 as a location that wraps another location | `ferry-store` | 1 read, 3 write |
 | `ferry-engine` | Sync planning, snapshots, conflicts, trash, run journal, triggers | `ferry-store`, `ferry-db` | 1 |
 | `ferry-ops` | Copy, move, delete, archive, search, thumbnails, the transfer queue | `ferry-store`, `ferry-db` | 2 |
-| `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-db` | 5 |
+| `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-store`, for its HTTPS client | 5 |
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
@@ -139,6 +139,7 @@ Why the graph is this shape:
 - `ferry-store` and `ferry-db` are leaves. A backend never knows about syncs; the database never knows about stores.
 - `ferry-vault` depends only on `ferry-store` because a vault *is* a store. The engine never learns that one of its sides is encrypted.
 - `ferry-engine` and `ferry-ops` do not depend on each other. The engine is the automatic path and the operations queue is the manual one; they share stores and the database, not code paths, so a change to manual copying cannot change what sync does.
+- `ferry-git` knows a folder and its remote, not the database. Which location that is, whose token it uses and when it syncs by itself is `ferry-ffi`'s to know. It uses `ferry-store` for one thing: certificates and trust are set up in one place (§7.8).
 - Nothing but `ferry-ffi` sees everything, and nothing but `ferry-cli` and the apps sees `ferry-ffi`.
 
 ### 4.1 Runtime
@@ -148,7 +149,7 @@ Why the graph is this shape:
 - **In an iOS app** this works: on the iOS 27.3 simulator the app with the core running uses about 24 MB, of which the core's runtime is a small part (SPEC §27 has the measurements). On a device, and inside an extension's limit, it is not yet measured: ⚠ V-02.
 - **Cancellation.** Every long-running call returns a handle with a cancel method. Cancellation takes effect between files, and between chunks inside a transfer.
 - **Platform services.** The core cannot reach the Keychain, picked folders, system transfer sessions or network state by itself. The app supplies each as an object the core calls back into (§9.3).
-- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` relaxes that for the generated UniFFI scaffolding, and only that crate may: its own lint table is the workspace's with `unsafe_code` denied, not forbidden, and the crate allows it at its root, because the macros expand to `extern "C"` functions wherever something is exported. No `unsafe` is written by hand there. `core/crates/ferry-ffi/tests/boundary_rules.rs` fails if any appears, or if the crate's lints drift from the workspace's.
+- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` relaxes that for the generated UniFFI scaffolding, and only that crate may: its own lint table is the workspace's with `unsafe_code` denied, not forbidden, and the crate allows it at its root, because the macros expand to `extern "C"` functions wherever something is exported. No `unsafe` is written by hand there. `core/crates/ferry-ffi/tests/boundary_rules.rs` fails if any appears, or if the crate's lints drift from the workspace's. **`ferry-git` holds the only hand-written `unsafe`: one block, in `src/setup.rs`.** git2 marks three functions unsafe because they change libgit2 for the whole process: registering a transport, setting where configuration is looked for, and turning off the check of who owns a folder. The block runs once, behind a `OnceLock` that every use of libgit2 waits for. `core/crates/ferry-git/tests/unsafe_code.rs` fails if there is a second one or if the lints drift.
 
 ---
 
@@ -518,6 +519,18 @@ Connections to public services are checked against a root list compiled into the
 `ferry_store::backend::net` is the one place this is set up, for every backend that speaks HTTP: a `reqwest` client on rustls (no OpenSSL), with `webpki-roots` compiled in, any authorities the user added (`TlsOptions::with_extra_root_pem`), or one pinned certificate by SHA-256 fingerprint (`with_pinned`), which is then the only certificate accepted, whatever its name or dates. `fetch_certificate(url)` completes a handshake without trusting anyone, to show the fingerprint before the user decides. A certificate that is not trusted is a permission error and is not retried; every other failure to reach a server is `Unreachable`.
 
 The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` feature selects. It builds C with the platform compiler; that it cross-compiles for iOS and Android inside `make ios-core` and `make android-core` has not been tried with these backends switched on.
+
+### 7.9 Git over HTTPS, and GitHub
+
+`ferry-git` is libgit2 (`git2` 0.22, vendored) built **without TLS and without SSH**, so no OpenSSL and no second list of root certificates. libgit2 lets a program carry its smart HTTP itself. `transport.rs` does, over the client of §7.8, so certificates, pinning and proxies behave as for every other server.
+
+- **The transport** sends the two requests of git's smart protocol. A body up to 1 MB is sent whole; a larger push is streamed in pieces. libgit2 blocks, so each request runs on the core's runtime while the blocking thread waits, and cancelling or a minute without a byte ends it.
+- **Credentials** are added to requests for the server they belong to and are never given to libgit2. A redirect to another host is an error. An `insteadOf` in a repository's settings cannot send a token elsewhere, because the address is Ferry's and not the file's.
+- **Placing files** is Ferry's own (`place.rs`), not libgit2's checkout: look, prepare the new files in `.git/ferry/new`, write down where it is going, then rename each file into place. A run that was cut off is finished by the next one, which leaves alone any file somebody has edited since.
+- **One holder at a time:** a lock on `.git/ferry/lock`, beside git's own `index.lock`, which other programs hold. Lock files a cut-off run left are removed; one that is older than the run is somebody else's and means busy.
+- **Discarded files** are commits under `refs/ferry/discarded/<time>`, which nothing pushes.
+- **No refspec forces a push.** The only `+` is on the refspec that records what the server has.
+- **GitHub is asked with plain REST over the same client, not with `octocrab`.** Ferry uses thirteen addresses. `octocrab` would bring a second HTTP stack with its own certificates and retries, for types that are mostly unused. The cost is that the answers are read by structures of our own, tested against a stand-in written from GitHub's published descriptions.
 
 ---
 
@@ -1139,6 +1152,9 @@ The engine is killed in these tests by a wrapper around the simulated store that
 | `smb-test` | The SMB backend's unit and documentation tests | Nothing |
 | `drive-test` | The Drive backend against a fake Drive written for the purpose (`tests/drive/`): no account and no network | Nothing |
 | `test-drive` | `drive.rs` against a real test account, by hand, after `make drive-login`. With no client or no sign-in it tests nothing and says so loudly, naming what is missing (§13.4) | A Desktop-type Google client and a sign-in (SPEC §8.5) |
+| `test-git` | `ferry-git` against Gitea over HTTPS, in a container with a certificate it signed itself: the pinned and the untrusted certificate, a wrong token, sync, conflict and the way out, a push in pieces, shallow and deepened | `make git-stores-up` |
+| `test-git-scenarios` | Two devices with random edits, syncs and killed processes, checked with the real `git`: nothing committed or edited is lost and no history on the server is replaced. `core-test` runs four; `SCENARIOS=20` runs more and `SEED=` repeats one | `git` |
+| `test-git-live` | One anonymous clone of a small public repository from GitHub | The internet |
 
 No container stands in for Google Drive: none exists. Its fake is in the test suite, and the real service is `make test-drive`.
 
@@ -1179,7 +1195,7 @@ One simulator runs the whole iOS suite in over an hour, a hosted runner in over 
 
 ## 14. Dependencies
 
-The chosen parts. Versions were checked on 2026-12-22, and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `git2` and `octocrab` (phase 5), `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
+The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
 
 | Concern | Choice | Licence |
 |---|---|---|
@@ -1191,8 +1207,8 @@ The chosen parts. Versions were checked on 2026-12-22, and the rows for what is 
 | SMB | `smb2` 0.44 | MIT or Apache-2.0 |
 | Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
 | Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
-| Git | `git2` 0.22 over libgit2 | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
-| GitHub | `octocrab` | MIT or Apache-2.0 |
+| Git | `git2` 0.22 over libgit2, vendored, without TLS or SSH (§7.9) | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
+| GitHub | None: plain REST over the client of §7.8, which is why (§7.9). `octocrab` was the plan | |
 | Web server | `hyper` 1 with `hyper-util`, `http` and `http-body`, used directly: the loopback player (SPEC §9.5) speaks HTTP/1.1 through them. They are the versions `reqwest` already brings, so the core carries one HTTP stack. No router framework: `axum` was the first plan and was not taken, because the addresses of SPEC §12.2 are a handful of fixed prefixes | MIT; `http` MIT or Apache-2.0 |
 | TLS and certificates | `rustls` 0.23, `rcgen` 0.14 | Apache-2.0, MIT or ISC |
 | WebDAV server | `dav-server` 0.12 | Apache-2.0 |
@@ -1214,7 +1230,7 @@ Nothing in the list is GPL without an exception, so the project can take any lic
 |---|---|
 | Pure-Rust SMB is unproven on phones | `smb2` builds for iOS and passes every test against Samba (§7.3); it has still to run on a phone against the NAS (⚠ V-01). The `smb` crate was tried and ruled out, so the fallback is libsmb2, behind the same interface |
 | One young library carries SMB | Everything Ferry needs of it is pinned by tests that run against a real server (`make test-smb`), so an upgrade that changes behaviour fails loudly |
-| libgit2 with TLS is awkward to cross-compile | HTTPS only at first; build spike is the first task of phase 5 (⚠ V-13) |
+| libgit2 with TLS is awkward to cross-compile | HTTPS only at first; solved: libgit2 is built without TLS and its HTTP goes over the core's client (§7.9) |
 | UniFFI changes between releases | Pin the version; keep the boundary small |
 
 ---

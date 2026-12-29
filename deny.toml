@@ -46,7 +46,8 @@ allow = [
 # what this check reads. The C library compiled inside it is GPLv2 with a
 # linking exception that permits use in an app under any licence. It is the
 # one GPL component Ferry links, allowed for that exception and for nothing
-# else, and its text ships in the app's licence list.
+# else. For the same reason cargo-about does not list it: its text is in the
+# app's own list, kept by hand (apple/Ferry/Resources/Acknowledgements-libgit2.txt).
 exceptions = [
     # The root certificates compiled into the app (ARCHITECTURE §7.8) are
     # Mozilla's list, which is data, published under a permissive data

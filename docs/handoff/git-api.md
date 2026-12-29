@@ -2,7 +2,7 @@
 
 Owner: `git-core`. Reader: `git-app`, and whoever does the Android screens. The Rust documentation in
 `core/crates/ferry-ffi/src/git/` is the full text; this is the map. **Later changes only add.**
-Until a call is finished it answers `Unsupported`, code `git.not-yet`; the list at the end says which.
+Every call does its work.
 
 ## In one minute
 
@@ -150,6 +150,9 @@ one, whichever location the folder was reached through. `None`: draw nothing.
 | `git.branch.exists` | There is already a branch with that name. |
 | `git.branch.invalid` | That name cannot be used for a branch. |
 | `git.branch.missing` | There is no such branch or commit. |
+| `git.clone.name` | That name cannot be used for a folder. |
+| `git.place` | A repository has to be in a folder on this device. |
+| `git.commit.too-large` | A file is over 100 MB, and GitHub accepts nothing larger. Ignore it or move it out of the repository, then sync again. |
 | `git.commit.nothing` | There is nothing to commit. |
 | `git.commit.message` | A commit needs a message. |
 | `git.commit.lfs` | A changed file is kept in large-file storage, which Ferry does not support. |
@@ -161,6 +164,7 @@ one, whichever location the folder was reached through. `None`: draw nothing.
 | `git.corrupt` | The repository is damaged. |
 | `git.internal` | Git could not do that. |
 | `github.client.missing` | This build of Ferry cannot sign in with a code. Use a token. |
+| `github.sign-in.unavailable` | GitHub did not offer a sign-in code. Use a token instead. |
 | `github.sign-in.denied` | GitHub was told not to allow the sign-in. |
 | `github.sign-in.expired` | The code is too old. Start again to get a new one. |
 | `github.token.refused` | GitHub did not accept the sign-in. Sign in again. |
@@ -176,4 +180,6 @@ one, whichever location the folder was reached through. `None`: draw nothing.
 
 ## Not finished yet
 
-Every call but `github_sign_in_info`. This list shrinks as they land.
+Nothing in this file: every call does its work. What was tested and how is
+in `git-core.md`. Signing in with a code has never been tried against
+GitHub itself; the owner has to do that.
