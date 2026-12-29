@@ -46,6 +46,8 @@ Success is said in the bar for a few seconds. The only confirmations are Discard
 
 - **Nothing has been tried against GitHub itself**: not the code sign-in, not a token, not a pull request. All of those are proven over the stand-in core only.
 - Automatic sync is the core's and is tested there. In the app only the choice of folders to watch is tested, not a run that starts by itself.
-- Not tried on a device.
+- Not tried on a device. `make ios-release-check` passes, on an unsigned Release build.
+- Over the real core the app has cloned only whole repositories into the default place. Recent History Only and another location are tried over the stand-in core, and in the core's own tests.
+- `git.remote.emptied` (a server that lost every branch) has its words and a unit test for them; no app test empties a real server.
 - Adding a repository that is already on the device is offered in its folder; the core's `find_repos`, `set_repo_remote` and `set_repo_certificate` have no screen. A server whose certificate changes later needs the repository removed and cloned again.
 - Conflicts inside files are not resolved in Ferry: the way out is a branch and a pull request, as SPEC §11.2 says.
