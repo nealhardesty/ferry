@@ -265,12 +265,15 @@ fn a_file_that_was_given_back_is_said_until_it_was_read() {
     assert_eq!(read(&root, "a.txt"), "newer\n");
     let shown = run(core.repo_status(repo.id)).unwrap().given_back;
     run(core.repo_given_back_seen(repo.id, shown)).unwrap();
-    assert!(
-        run(core.repo_status(repo.id))
-            .unwrap()
-            .given_back
-            .is_empty()
-    );
+    let told = || run(core.repo_status(repo.id)).unwrap().given_back;
+    assert!(told().is_empty());
+    // Also when nothing can finish a move that was cut off.
+    write(&root, ".git/ferry/moved-out/a.txt", "a third\n");
+    write(&root, ".git/ferry/move.json", "");
+    assert_eq!(code(synced(&core, repo.id)), "git.corrupt");
+    assert_eq!(told().len(), 1);
+    run(core.repo_given_back_seen(repo.id, told())).unwrap();
+    assert!(told().is_empty());
 }
 
 #[test]

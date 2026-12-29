@@ -1083,6 +1083,7 @@ impl Repo {
             };
             match rename_new(plain(out), spot.at()) {
                 Ok(true) => {
+                    spot.keep_name();
                     self.gave_it_back(&at);
                     break;
                 }
@@ -1194,15 +1195,22 @@ impl Repo {
             .ok()
             .and_then(|text| serde_json::from_slice(&text).ok())
             .unwrap_or_default();
+        // One that cannot be read keeps none of the others from its place.
+        let mut unread = None;
         for path in waiting {
             let from = out.join(&path);
             let read = stamp(&from);
             if self.is_known(plain(&from), &path, &known) && stamp(&from) == read {
                 continue;
             }
-            let id = spot::read(plain(&from))
-                .map_err(|error| Error::io(&from, &error))
-                .and_then(|(content, _)| Ok(Oid::hash_object(ObjectType::Blob, &content)?))?;
+            let content = match spot::read(plain(&from)) {
+                Ok((content, _)) => content,
+                Err(error) => {
+                    unread.get_or_insert_with(|| Error::io(&from, &error));
+                    continue;
+                }
+            };
+            let id = Oid::hash_object(ObjectType::Blob, &content)?;
             let one = Waited {
                 path,
                 id: id.to_string(),
@@ -1230,7 +1238,7 @@ impl Repo {
                 .and_then(|()| fs::rename(&making, &list))
                 .map_err(|error| Error::io(&list, &error))?;
         }
-        Ok(())
+        unread.map_or(Ok(()), Err)
     }
 
     /// Whether a content is beside a path already.
@@ -1486,7 +1494,9 @@ fn beside(root: &Path, path: &str, n: u32) -> String {
     /// Every file system takes a name of 255; some count bytes.
     const LONGEST: usize = 240;
     let (mut folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    while !matches!(folder_at(root, folder, false), Ok(Some(_))) {
+    // The top of the working copy is the last there can be, also when it
+    // cannot be opened.
+    while !folder.is_empty() && !matches!(folder_at(root, folder, false), Ok(Some(_))) {
         folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
     }
     let nth = if n > 1 {
@@ -1570,7 +1580,8 @@ fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
         return std::os::unix::fs::symlink(fs::read_link(from)?, to);
     }
     fs::copy(from, to)?;
-    fs::OpenOptions::new().append(true).open(to)?.sync_all()
+    // To read: the copy of a file that is read-only is read-only too.
+    fs::File::open(to)?.sync_all()
 }
 
 /// A text whose every line ends as on Windows, with the line ends git keeps:

@@ -76,6 +76,12 @@ impl Spot {
         let (folder, name) = self.at();
         Ok(unlinkat(folder, name, AtFlags::REMOVEDIR)?)
     }
+
+    /// Has the names in the folder on the disk. Not every file system can be
+    /// asked for that.
+    pub(crate) fn keep_name(&self) {
+        let _ = rustix::fs::fsync(&self.folder);
+    }
 }
 
 /// Opens a folder of the working copy step by step. `None`: there is none,

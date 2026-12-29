@@ -146,6 +146,20 @@ impl Repo {
     /// As [`open`](Self::open); `Conflict`, code `git.busy`, while another
     /// program holds it.
     pub fn change(root: &Path) -> Result<Changing> {
+        let changing = Self::hold(root)?;
+        changing.finish_move()?;
+        Ok(changing)
+    }
+
+    /// Holds a working copy and leaves what was cut off as it is: for what
+    /// touches none of its files, such as
+    /// [`given_back_seen`](Changing::given_back_seen). It works also when
+    /// nothing can finish that move.
+    ///
+    /// # Errors
+    ///
+    /// As [`change`](Self::change), but for those of finishing a move.
+    pub fn hold(root: &Path) -> Result<Changing> {
         let repo = Self::open(root)?;
         setup::refuse_look_alikes(&repo.git)?;
         let own = repo.own_folder()?;
@@ -176,13 +190,11 @@ impl Repo {
             return Err(busy().at("index.lock"));
         }
         fs::write(&running, b"").map_err(|error| Error::io(&running, &error))?;
-        let changing = Changing {
+        Ok(Changing {
             repo,
             running,
             _lock: lock,
-        };
-        changing.finish_move()?;
-        Ok(changing)
+        })
     }
 
     pub(crate) fn own_folder(&self) -> Result<PathBuf> {

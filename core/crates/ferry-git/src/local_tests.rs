@@ -931,7 +931,7 @@ fn edits_that_wait_for_a_move_nothing_can_finish_are_put_beside_once() {
                     seen = told;
                     if run == 1 {
                         // It is read, and one of them is thrown away.
-                        fs::remove_file(root.join(".git/ferry/given-back.json")).unwrap();
+                        Repo::hold(root).unwrap().given_back_seen(&seen).unwrap();
                         fs::remove_file(root.join("a (kept by Ferry)")).unwrap();
                     }
                 } else if run >= 2 {
@@ -952,6 +952,62 @@ fn edits_that_wait_for_a_move_nothing_can_finish_are_put_beside_once() {
             assert_eq!(read(root, "d/c (kept by Ferry) 2"), "a third\n");
         }
     }
+}
+
+/// One that is read-only is copied like any other, and one that cannot be
+/// read keeps none of the others from its place.
+#[test]
+fn a_file_that_is_read_only_keeps_no_other_from_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    for path in ["a", "b", "c"] {
+        write(root, &format!(".git/ferry/moved-out/{path}"), "my edit\n");
+    }
+    write(root, ".git/ferry/move.json", "");
+    let may = |path: &str, mode| {
+        let file = root.join(".git/ferry/moved-out").join(path);
+        fs::set_permissions(file, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    may("a", 0o444);
+    may("b", 0);
+    let can_be_read = fs::read(root.join(".git/ferry/moved-out/b")).is_ok();
+    let error = Repo::change(root).map(drop).unwrap_err();
+    if !can_be_read {
+        // Neither root nor a file system without permissions.
+        assert_ne!(error.code(), Some("git.corrupt"));
+        assert_eq!(
+            named(root, "kept by"),
+            ["a (kept by Ferry)", "c (kept by Ferry)"]
+        );
+    }
+    may("b", 0o644);
+    for _ in 0..2 {
+        let error = Repo::change(root).map(drop).unwrap_err();
+        assert_eq!(error.code(), Some("git.corrupt"));
+        assert_eq!(named(root, "kept by").len(), 3);
+    }
+}
+
+/// The folder of the repository can be written to and not listed: that is
+/// an error, and it ends.
+#[test]
+fn a_repository_that_cannot_be_opened_does_not_hang() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path().to_owned();
+    write(&root, ".git/ferry/moved-out/a", "my edit\n");
+    write(&root, ".git/ferry/move.json", "");
+    let may = |mode| fs::set_permissions(&root, fs::Permissions::from_mode(mode)).unwrap();
+    may(0o300);
+    let (tell, told) = std::sync::mpsc::channel();
+    let there = root.clone();
+    std::thread::spawn(move || tell.send(Repo::change(&there).is_err()));
+    let ended = told.recv_timeout(std::time::Duration::from_secs(60));
+    may(0o755);
+    assert_eq!(ended, Ok(true));
+    Repo::change(&root).unwrap_err();
+    assert_eq!(read(&root, "a (kept by Ferry)"), "my edit\n");
 }
 
 /// There is no room for the copy: nothing of it is beside, and the error
