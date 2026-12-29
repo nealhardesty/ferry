@@ -49,7 +49,9 @@ class Background(
     private val work get() = WorkManager.getInstance(context)
     private val asks = Channel<Unit>(Channel.CONFLATED)
     private val wakes = AtomicInteger()
-    private var asked: WakePlan? = null
+
+    /** What Android was asked for last: when, and whether to tell of changes. */
+    private var asked: Pair<WakePlan, Boolean>? = null
 
     @OptIn(FlowPreview::class)
     fun begin() {
@@ -167,8 +169,18 @@ class Background(
                 core.syncStandings().any { it.runsInBackground && all[it.syncId]?.sync?.settings?.enabled == true }
         val report = core.dueReport(DueRequest(WakeKind.BACKGROUND_PROCESSING, null, null, inBackground = true))
         val plan = WakePlan.of(report, any)
-        if (from == null && plan == asked) return
-        asked = plan
+        val watches =
+            changes.canWatch() &&
+                (
+                    automatic.any { it.autoSync is RepoAutoSync.OnChange } ||
+                        all.values.any { sync ->
+                            sync.sync.settings.enabled &&
+                                sync.sync.settings.triggers
+                                    .any { it is SyncTrigger.OnChange }
+                        }
+                )
+        if (from == null && asked == plan to watches) return
+        asked = plan to watches
         if (!any) {
             NAMES.forEach { if (it != from) work.cancelUniqueWork(it) }
             return
@@ -185,16 +197,7 @@ class Background(
         once(NETWORK, from, WAIT_MS.takeIf { plan.onNetwork }, Constraints(requiredNetworkType = NetworkType.CONNECTED))
         once(WIFI, from, WAIT_MS.takeIf { plan.onWifi }, onWifi)
         once(POWER, from, WAIT_MS.takeIf { plan.onPower }, Constraints(requiresCharging = true))
-        val watches =
-            changes.canWatch() &&
-                (
-                    automatic.any { it.autoSync is RepoAutoSync.OnChange } ||
-                        all.values.any { sync ->
-                            sync.sync.settings.enabled &&
-                                sync.sync.settings.triggers
-                                    .any { it is SyncTrigger.OnChange }
-                        }
-                )
+        if (watches) changes.startWatching()
         once(CHANGED, from, 0L.takeIf { watches }, onChange)
     }
 
