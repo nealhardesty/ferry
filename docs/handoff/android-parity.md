@@ -69,6 +69,7 @@ emulator before. The other two were seen in the code only.
 | Fault that is left | Where | What iOS does |
 |---|---|---|
 | "Needs you to sign in again" is a notification with nowhere to sign in | `words/NoticeWords.kt`; no edit form exists | Opens the connection |
+| Review Changes shows some paths in lower case, such as "many/f1.txt" for the folder "Many", when files are replaced on storage that ignores case. The names on disk stay right | The words come from the core | *Not checked* |
 
 Three settings changed nothing on iOS when this was read. The iOS branch `git` (3c7281b, not merged on
 2026-12-29) has mended them in the core; their rows are under Settings.
