@@ -87,6 +87,10 @@ http-body = "1.1"
 httpdate = "1.0.4"
 hyper = { version = "1.13", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+# ferry-git (SPEC §11, ARCHITECTURE §7.9): libgit2, compiled in, with its own
+# HTTPS and SSH left out. Ferry carries git's HTTP over the client the other
+# stores use, so no OpenSSL is linked and one place decides about trust.
+git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
 # Tests only.
 # ferry-engine's benchmark (SPEC §23): an allocator that counts, so that the
 # memory of a run is read as bytes the engine holds and not as pages the

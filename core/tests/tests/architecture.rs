@@ -19,7 +19,7 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("ferry-vault", &["ferry-store"]),
     ("ferry-engine", &["ferry-store", "ferry-db"]),
     ("ferry-ops", &["ferry-store", "ferry-db"]),
-    ("ferry-git", &["ferry-db"]),
+    ("ferry-git", &["ferry-store"]),
     ("ferry-serve", &["ferry-store", "ferry-db"]),
     (
         "ferry-ffi",

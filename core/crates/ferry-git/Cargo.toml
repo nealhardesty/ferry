@@ -8,8 +8,45 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
+# The lints are the workspace's, written out, with one difference: unsafe
+# code is denied here, not forbidden. libgit2 takes a custom transport and
+# its process-wide options only through functions git2 marks unsafe, and
+# `src/setup.rs` calls them once, in the one block this crate may hold
+# (ARCHITECTURE §4.1). `tests/unsafe_code.rs` fails if there is another.
+[lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
 
 [dependencies]
-ferry-db = { path = "../ferry-db" }
+ferry-store = { path = "../ferry-store", features = ["net"] }
+
+bytes.workspace = true
+futures-util.workspace = true
+git2.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+rustix = { workspace = true, features = ["fs", "process"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tokio-util = { workspace = true, features = ["rt"] }
+unicode-normalization.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+hyper = { workspace = true, features = ["http1", "server"] }
+hyper-util = { workspace = true, features = ["tokio"] }
+proptest.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "net", "process", "io-util"] }

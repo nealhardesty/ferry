@@ -39,10 +39,14 @@ allow = [
     "BSL-1.0",
     "MPL-2.0",
 ]
-# Add an exception here only with the reason beside it, for example:
-#   { crate = "libgit2-sys", allow = ["GPL-2.0-only WITH GCC-exception-2.0"] }
-# libgit2 is GPLv2 with a linking exception that permits use in an app under
-# any licence (SPEC §11.1). That entry arrives with ferry-git in phase 5.
+# Add an exception here only with the reason beside it.
+#
+# libgit2 (SPEC §11.1) needs no entry, which is worth knowing: libgit2-sys
+# declares the licence of the Rust binding, MIT or Apache-2.0, and that is
+# what this check reads. The C library compiled inside it is GPLv2 with a
+# linking exception that permits use in an app under any licence. It is the
+# one GPL component Ferry links, allowed for that exception and for nothing
+# else, and its text ships in the app's licence list.
 exceptions = [
     # The root certificates compiled into the app (ARCHITECTURE §7.8) are
     # Mozilla's list, which is data, published under a permissive data

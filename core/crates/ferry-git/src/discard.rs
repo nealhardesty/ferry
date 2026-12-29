@@ -1,0 +1,325 @@
+//! Discarding changes, and getting them back (SPEC §7, P1).
+//!
+//! Git has no place for work that was never committed, so Ferry makes one:
+//! before a file is put back, its present version goes into the
+//! repository's own store, under a reference of Ferry's
+//! (`refs/ferry/discarded/<time>`). Git keeps what a reference holds, and
+//! no push sends it.
+
+use std::fs;
+use std::path::Path;
+
+use git2::{
+    Commit, Index, ObjectType, Oid, Signature, Status as Bits, TreeWalkMode, TreeWalkResult,
+};
+
+use crate::error::{Error, Kind, Result};
+use crate::place::entry;
+use crate::repo::{Changing, Repo};
+use crate::status::within;
+
+const KEPT: &str = "refs/ferry/discarded/";
+
+/// What discarding would do.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DiscardPreview {
+    /// Go back to the last commit, losing edits.
+    pub changed: Vec<String>,
+    /// Are removed.
+    pub new_files: Vec<String>,
+    /// Come back.
+    pub restored: Vec<String>,
+}
+
+/// Versions of files that were discarded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Discarded {
+    /// Its name: the time, and a number when there were two at once.
+    pub id: String,
+    /// When, in Unix milliseconds.
+    pub at_ms: i64,
+    /// The files.
+    pub files: Vec<String>,
+}
+
+fn time_of(id: &str) -> Option<i64> {
+    id.split('-').next()?.parse().ok()
+}
+
+impl Repo {
+    /// What discarding these files, or what is below these folders, would
+    /// do.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported`, `git.discard.nothing`, for an empty list.
+    pub fn discard_preview(&self, paths: &[String]) -> Result<DiscardPreview> {
+        if paths.is_empty() {
+            return Err(Error::new(Kind::Unsupported, "git.discard.nothing"));
+        }
+        let tree = self.head_commit()?.map(|head| head.tree()).transpose()?;
+        let mut preview = DiscardPreview::default();
+        for (path, bits) in self.raw_status()? {
+            if !paths.iter().any(|folder| within(&path, folder)) || bits.is_conflicted() {
+                continue;
+            }
+            let committed = tree
+                .as_ref()
+                .is_some_and(|tree| tree.get_path(Path::new(&path)).is_ok());
+            let there = fs::symlink_metadata(self.root.join(&path)).is_ok();
+            match (committed, there) {
+                (true, true) => preview.changed.push(path),
+                (true, false) => preview.restored.push(path),
+                (false, true) => preview.new_files.push(path),
+                // Staged, and gone from the folder: only the index has it.
+                (false, false) if bits.contains(Bits::INDEX_NEW) => preview.changed.push(path),
+                (false, false) => {}
+            }
+        }
+        Ok(preview)
+    }
+
+    /// What was discarded and is still kept, newest first.
+    ///
+    /// # Errors
+    ///
+    /// When the repository cannot be read.
+    pub fn discarded(&self) -> Result<Vec<Discarded>> {
+        let mut kept = Vec::new();
+        for found in self.git.references_glob(&format!("{KEPT}*"))? {
+            let found = found?;
+            let Some(id) = found
+                .name()
+                .ok()
+                .and_then(|name| name.strip_prefix(KEPT))
+                .map(str::to_owned)
+            else {
+                continue;
+            };
+            let (Some(at_ms), Ok(commit)) = (time_of(&id), found.peel_to_commit()) else {
+                continue;
+            };
+            kept.push(Discarded {
+                files: files_of(&commit)?
+                    .into_iter()
+                    .map(|(path, _, _)| path)
+                    .collect(),
+                id,
+                at_ms,
+            });
+        }
+        kept.sort_by(|a, b| (b.at_ms, &b.id).cmp(&(a.at_ms, &a.id)));
+        Ok(kept)
+    }
+}
+
+fn files_of(commit: &Commit<'_>) -> Result<Vec<(String, Oid, u32)>> {
+    let mut files = Vec::new();
+    commit
+        .tree()?
+        .walk(TreeWalkMode::PreOrder, |folder, item| {
+            if item.kind() == Some(ObjectType::Blob)
+                && let Ok(name) = item.name()
+            {
+                let mode = u32::try_from(item.filemode()).unwrap_or(0o100_644);
+                files.push((format!("{folder}{name}"), item.id(), mode));
+            }
+            TreeWalkResult::Ok
+        })?;
+    Ok(files)
+}
+
+impl Changing {
+    /// Keeps the present versions of files. `None`: none is there.
+    fn keep(&self, paths: &[&str], now_ms: i64) -> Result<Option<Discarded>> {
+        let mut index = Index::new()?;
+        let mut files = Vec::new();
+        let staged = self.git.index()?;
+        for path in paths {
+            let file = self.root.join(path);
+            let version = match fs::symlink_metadata(&file) {
+                Ok(found) if found.is_symlink() => {
+                    let to = fs::read_link(&file).map_err(|error| Error::io(&file, &error))?;
+                    let to = to.to_string_lossy();
+                    Some((self.git.blob(to.as_bytes())?, 0o120_000))
+                }
+                Ok(found) if found.is_file() => Some((self.raw_blob(&file)?, mode_of(&found))),
+                // Only the index has it.
+                _ => staged
+                    .get_path(Path::new(path), 0)
+                    .map(|entry| (entry.id, entry.mode)),
+            };
+            if let Some((id, mode)) = version {
+                index.add(&entry(path, id, mode))?;
+                files.push((*path).to_owned());
+            }
+        }
+        if files.is_empty() {
+            return Ok(None);
+        }
+        let tree = index.write_tree_to(&self.git)?;
+        let tree = self.git.find_tree(tree)?;
+        let who = Signature::now("Ferry", "ferry@localhost")?;
+        let commit = self
+            .git
+            .commit(None, &who, &who, "Discarded in Ferry\n", &tree, &[])?;
+        let mut id = now_ms.to_string();
+        let mut n = 1;
+        while self.git.find_reference(&format!("{KEPT}{id}")).is_ok() {
+            n += 1;
+            id = format!("{now_ms}-{n}");
+        }
+        self.git
+            .reference(&format!("{KEPT}{id}"), commit, false, "ferry: discarded")?;
+        Ok(Some(Discarded {
+            id,
+            at_ms: now_ms,
+            files,
+        }))
+    }
+
+    /// A file's own bytes in the store, whatever git would make of its
+    /// line endings: what comes back is what went.
+    fn raw_blob(&self, file: &Path) -> Result<Oid> {
+        let failed = |error: &std::io::Error| Error::io(file, error);
+        let mut from = fs::File::open(file).map_err(|error| failed(&error))?;
+        let mut into = self.git.blob_writer(None)?;
+        std::io::copy(&mut from, &mut into).map_err(|error| failed(&error))?;
+        Ok(into.commit()?)
+    }
+
+    /// Puts files back as the last commit has them and removes new ones.
+    /// Their present versions are kept first.
+    ///
+    /// # Errors
+    ///
+    /// `Unsupported`, `git.discard.nothing`, for an empty list. When
+    /// something cannot be kept, nothing is discarded.
+    pub fn discard(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        let preview = self.discard_preview(paths)?;
+        let losing: Vec<&str> = preview
+            .changed
+            .iter()
+            .chain(&preview.new_files)
+            .map(String::as_str)
+            .collect();
+        let kept = self.keep(&losing, now_ms)?;
+        let head = self.head_commit()?;
+        if let Some(head) = &head {
+            let tree = head.tree()?;
+            let back: Vec<&str> = preview
+                .changed
+                .iter()
+                .chain(&preview.restored)
+                .map(String::as_str)
+                .filter(|path| tree.get_path(Path::new(path)).is_ok())
+                .collect();
+            let ready = self.write_out(&tree, &back)?;
+            for path in &back {
+                let from = ready.join(path);
+                if fs::symlink_metadata(&from).is_ok() {
+                    self.put(&from, path)?;
+                }
+            }
+            let _ = fs::remove_dir_all(&ready);
+        }
+        for path in &preview.new_files {
+            self.remove(path)?;
+        }
+        self.unstage(paths)?;
+        Ok(kept)
+    }
+
+    /// Puts discarded versions back, keeping what is there now first.
+    /// Returns the files written.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`, `git.discard.missing`, when it is no longer kept.
+    pub fn restore_discarded(&self, id: &str, now_ms: i64) -> Result<Vec<String>> {
+        let missing = || Error::new(Kind::NotFound, "git.discard.missing");
+        if time_of(id).is_none() {
+            return Err(missing());
+        }
+        let commit = self
+            .git
+            .find_reference(&format!("{KEPT}{id}"))
+            .and_then(|found| found.peel_to_commit())
+            .map_err(|_| missing())?;
+        let files = files_of(&commit)?;
+        let mut losing = Vec::new();
+        for (path, id, _) in &files {
+            let file = self.root.join(path);
+            if fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
+                && self.raw_blob(&file)? != *id
+            {
+                losing.push(path.as_str());
+            }
+        }
+        self.keep(&losing, now_ms)?;
+        let own = self.own_folder()?;
+        for (n, (path, id, mode)) in files.iter().enumerate() {
+            let ready = own.join(format!("back-{n}"));
+            let _ = fs::remove_file(&ready);
+            let blob = self.git.find_blob(*id)?;
+            write_version(&ready, blob.content(), *mode)
+                .map_err(|error| Error::io(&ready, &error))?;
+            self.put(&ready, path)?;
+        }
+        Ok(files.into_iter().map(|(path, _, _)| path).collect())
+    }
+
+    /// Forgets what was discarded before a time. The space comes back when
+    /// git next tidies the repository.
+    ///
+    /// # Errors
+    ///
+    /// When a reference cannot be removed.
+    pub fn forget_discarded(&self, before_ms: i64) -> Result<()> {
+        for old in self.discarded()? {
+            if old.at_ms < before_ms {
+                self.git
+                    .find_reference(&format!("{KEPT}{}", old.id))?
+                    .delete()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+fn mode_of(found: &fs::Metadata) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    if found.permissions().mode() & 0o100 == 0 {
+        0o100_644
+    } else {
+        0o100_755
+    }
+}
+
+#[cfg(not(unix))]
+fn mode_of(_: &fs::Metadata) -> u32 {
+    0o100_644
+}
+
+fn write_version(to: &Path, content: &[u8], mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::PermissionsExt;
+        if mode == 0o120_000 {
+            return std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(content), to);
+        }
+        fs::write(to, content)?;
+        if mode == 0o100_755 {
+            // Not every device can; the file is what matters.
+            let _ = fs::set_permissions(to, fs::Permissions::from_mode(0o755));
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = mode;
+        fs::write(to, content)
+    }
+}
