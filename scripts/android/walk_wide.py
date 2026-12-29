@@ -80,8 +80,8 @@ def beyond(text: str) -> None:
 
 
 def device() -> str:
-    """What Ferry calls it: this emulator folds, but does not say that it has a hinge as a real one does."""
-    return "This Phone" if "sensor.hinge_angle" in shell("pm list features") else "This Tablet"
+    """What Ferry calls it. It folds, and it can make calls, so it is a phone at every width."""
+    return "This Phone"
 
 
 def enter(*names: str) -> None:
@@ -289,6 +289,149 @@ def a_file() -> None:
     see("Hide Sidebar")
 
 
+def later(path: str) -> str:
+    """What is in a file of the walk's folder, and nothing if there is none."""
+    return shell(f"cat '{HOME}/{path}' 2>/dev/null").strip()
+
+
+def run_holiday() -> None:
+    """Runs the sync from its button in the sidebar, or lets a run that began by itself go on, to its end."""
+    for button in [n for n in nodes() if words(n) == "Sync Holiday now"]:
+        press(button)
+    time.sleep(3)
+    wait("the run to end", lambda: not shown("Stop Holiday"))
+
+
+def conflict_without_trash() -> None:
+    """With the trash off, the version not kept is deleted for good, so Ferry asks, and Cancel keeps both."""
+    row("Syncs")
+    beyond("Holiday")
+    beyond("How It Syncs")
+    beyond("Trash")
+    tap("Off: what a run removes is deleted permanently")
+    time.sleep(1)
+    shell("input keyevent BACK")
+    shell(f": > {HOME}/Holiday/later.txt")
+    run_holiday()
+    row("Syncs")
+    beyond("Holiday")
+    beyond("1 conflict")
+    keep = f"Keep the Version in {device()} › Ferry/Holiday"
+    tap(keep)
+    see("Delete the other version of “later.txt”?")
+    picture("14-conflict-asks")
+    if later("Holiday 2/later.txt") != "later":
+        raise Stopped("the other version was deleted before anybody answered")
+    tap("Cancel")
+    time.sleep(3)
+    if later("Holiday 2/later.txt") != "later":
+        raise Stopped("Cancel deleted the other version")
+    tap(keep)
+    tap("Keep This One and Delete the Other")
+    wait("the version that was not kept to go", lambda: later("Holiday 2/later.txt") == "")
+    see("Nothing to resolve")
+    gone("Holiday has problems")  # the strip
+
+
+def own_trash() -> None:
+    """A sync's trash is in its folder, and is not listed there."""
+    shell(f"mkdir -p '{HOME}/Holiday 2/.sync-trash'; echo own > '{HOME}/Holiday 2/.sync-trash/own.txt'; mkdir '{HOME}/Holiday 2/.mine'")
+    row(device())
+    enter("Ferry", "Holiday 2")
+    see(".mine")  # hidden files are listed
+    if shown(".sync-trash"):
+        raise Stopped(".sync-trash is listed")
+    picture("15-no-trash-listed")
+    shell(f"rmdir '{HOME}/Holiday 2/.mine'")
+
+
+def not_here() -> None:
+    """What was never copied is marked, and opens from the folder that has it."""
+    shell(f"mkdir -p {HOME}/Raw; echo negative > {HOME}/Raw/raw.txt; echo '*' > {HOME}/Raw/.syncignore; mv {HOME}/Raw {HOME}/Holiday/Raw")
+    run_holiday()
+    if "Raw" in shell(f"ls '{HOME}/Holiday 2'"):
+        raise Stopped("a folder that is not synced was synced")
+    row(device())
+    enter("Ferry", "Holiday 2")
+    see("Not on this device", part=True)
+    walk.button_of("Raw", "More")
+    see("Open from", part=True)
+    for word in ("Copy To…", "Move To…", "Delete"):
+        if shown(word):
+            raise Stopped(f"what is not here offers {word}")
+    picture("16-not-here")
+    press(see("Open from", part=True))
+    see("raw.txt")
+    tap("raw.txt")
+    see("negative", part=True)
+    shell("input keyevent BACK")
+
+
+def send(text: str, *more: str) -> None:
+    extra = "".join(f" --es android.intent.extra.{more[i]} '{more[i + 1]}'" for i in range(0, len(more), 2))
+    shell(f"am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{text}'{extra} -n {walk.PACKAGE}/com.roadwaffle.ferry.MainActivity")
+    see("Save 1 file to…")
+
+
+def save_in(place: str) -> None:
+    """Chooses in the card that asks where; the same words can be in the sidebar and in what is behind it."""
+    left = box(see("Save 1 file to…"))[0]
+    found = [n for n in nodes() if words(n) == place and abs(box(n)[0] - left) < 60]
+    if not found:
+        raise Stopped(f"“{place}” is not offered as a place")
+    press(found[0])
+    tap("Save Here")
+
+
+def shared_words() -> None:
+    """Text another app shares becomes a file, and a link one that opens it."""
+    send("flour and water", "SUBJECT", "Bread")
+    picture("17-shared-words")
+    save_in("Papers")  # a favorite
+    wait("the text as a file", lambda: later("Papers/Bread.txt") == "flour and water")
+    send("https://example.com/bread")
+    save_in("Papers")  # a favorite
+    wait("the link as a file", lambda: "<string>https://example.com/bread</string>" in later("Papers/example.com.webloc"))
+
+
+def damaged() -> None:
+    """A file of a vault that was cut short offers nothing that would read it."""
+    row("New Vault")
+    walk.fill("Name", "Safe")
+    walk.fill("Password", "walk-the-plank")
+    walk.fill("Password again", "walk-the-plank")
+    walk.reach("Create Vault")
+    wait("the vault", lambda: "vault.cryptomator" in shell(f"ls {HOME}/Safe"))
+    wait("the vault in the sidebar", lambda: shown("Unlocked"))
+    send("flour and water", "SUBJECT", "Cut")
+    save_in("Safe")
+    find = f"find {HOME}/Safe/d -type f -name '*.c9r' ! -name 'dirid*'"
+    wait("the file in the vault", lambda: shell(find).strip())
+    row("Safe")
+    tap("Cut.txt")
+    see("flour", part=True)
+    shell("input keyevent BACK")
+    shell(f"for f in $({find}); do head -c 40 $f > /sdcard/cut; cat /sdcard/cut > $f; done; rm /sdcard/cut")
+    shell(f"am force-stop {walk.PACKAGE}")
+    launch()
+    row("Safe")
+    if shown("Unlock"):
+        tap("Unlock")
+        walk.fill("Password", "walk-the-plank")
+        tap("Unlock", last=True)
+    see("Damaged", part=True)
+    walk.button_of("Cut.txt", "More")
+    see("Delete")
+    for word in ("Copy To…", "Move To…", "Share…", "Share"):
+        if shown(word):
+            raise Stopped(f"a damaged file offers {word}")
+    picture("18-damaged")
+    shell("input keyevent BACK")
+    tap("Cut.txt")
+    see("That file is damaged.")
+    tap("OK")
+
+
 def settings() -> None:
     tap("Settings")
     see("Close")
@@ -353,11 +496,11 @@ def pictures() -> None:
 
 
 def main() -> int:
-    if not walk.SERIAL.startswith("emulator-"):  # it wipes the storage's Ferry folder
+    if shell("getprop ro.boot.qemu").strip() != "1":  # it wipes the storage's Ferry folder
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [begin, rows, closes, folding, a_form, a_sync, while_syncing, after_a_launch, a_favorite, a_selection, a_file, settings, half_open, pictures]
+    steps = [begin, rows, closes, folding, a_form, a_sync, while_syncing, after_a_launch, a_favorite, a_selection, a_file, conflict_without_trash, own_trash, not_here, shared_words, damaged, settings, half_open, pictures]
     if walk.RESUME[2]:
         steps = steps[steps.index(globals()[walk.RESUME[2]]) :]
     stopped = None
