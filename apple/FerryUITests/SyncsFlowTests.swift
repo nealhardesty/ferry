@@ -190,6 +190,35 @@ final class SyncsFlowTests: FlowTestCase {
         scrollTo(app, "conflicts.settled", "the settled list")
     }
 
+    /// A swipe, or on an iPad a tap beside the sheet, closes New Sync only
+    /// while nothing was chosen.
+    func testNewSyncKeepsWhatWasChosen() {
+        func tryToClose(_ app: XCUIApplication) {
+            if Self.deviceFolder.contains("iPad") {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: 0.5)).tap()
+            } else {
+                let bar = app.navigationBars["New Sync"].firstMatch
+                    .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                bar.press(
+                    forDuration: 0.05, thenDragTo: bar.withOffset(CGVector(dx: 0, dy: 700)), withVelocity: .fast,
+                    thenHoldForDuration: 0)
+            }
+        }
+        var app = preview(["-FerrySyncs", "new"])
+        tap(app, "newsync.hub.place.\(Self.deviceFolder)", "the device's location")
+        wait(app, "newsync.hub.chosen", "the chosen folder")
+        tryToClose(app)
+        XCTAssertFalse(
+            element(app, "newsync.start").waitForNonExistence(timeout: 5), "New Sync closed and lost the choice")
+        XCTAssertTrue(element(app, "newsync.hub.chosen").exists, "the choice is gone")
+        app.terminate()
+
+        app = preview(["-FerrySyncs", "new"])
+        wait(app, "newsync.hub.place.\(Self.deviceFolder)", "the list of places")
+        tryToClose(app)
+        waitGone(element(app, "newsync.start"), "New Sync, in which nothing was chosen")
+    }
+
     func testANewSyncRefusesAFolderInsideTheOther() throws {
         let app = preview(["-FerrySyncs", "new"])
         tap(app, "newsync.hub.place.\(Self.deviceFolder)", "the device's location")

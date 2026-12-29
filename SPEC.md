@@ -1744,7 +1744,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Lock | Shown when the app lock applies |
 | Help | The built-in manual (§22.5), with search. About, with version, build and licences |
 
-**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve.
+**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 
 | Thing | Answer already given |
 |---|---|

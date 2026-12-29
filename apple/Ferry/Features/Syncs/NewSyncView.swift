@@ -83,6 +83,8 @@ struct NewSyncView: View {
             model.suggestName(among: syncs.locations)
             await model.check()
         }
+        // What was chosen is not lost to a swipe or a tap beside the sheet.
+        .interactiveDismissDisabled(model.hasChoices)
         .accessibilityIdentifier("newsync")
     }
 

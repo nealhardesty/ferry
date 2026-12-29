@@ -106,6 +106,9 @@ final class SyncFormModel {
     private var enabled = true
     private var oldestModifiedMs: Int64?
     private var mobileMaxSize: UInt64?
+    /// A new sync's form as it was opened, with what the screen that
+    /// opened it had already answered.
+    @ObservationIgnored private var opened: SyncDraft?
 
     init(core: any CoreClient, start: NewSyncStart? = nil) {
         self.core = core
@@ -118,6 +121,15 @@ final class SyncFormModel {
             self.name = name
             nameIsOwn = true
         }
+        opened = draft
+    }
+
+    /// Whether anything was chosen or typed in New Sync, which a swipe or a
+    /// tap beside the sheet would lose. A name Ferry made is not that.
+    var hasChoices: Bool {
+        guard let opened else { return false }
+        if !skipped.isEmpty || (nameIsOwn && trimmedName != opened.name) { return true }
+        return draft(named: opened.name) != opened
     }
 
     init(core: any CoreClient, editing sync: SyncOverview) {
@@ -310,9 +322,11 @@ final class SyncFormModel {
         }
     }
 
-    var draft: SyncDraft {
-        return SyncDraft(
-            name: trimmedName, hubLocationId: hub ?? 0, targetLocationIds: targets, mode: mode,
+    var draft: SyncDraft { draft(named: trimmedName) }
+
+    private func draft(named name: String) -> SyncDraft {
+        SyncDraft(
+            name: name, hubLocationId: hub ?? 0, targetLocationIds: targets, mode: mode,
             conflictRule: conflictRule, triggers: triggers, conditions: ownConditions ? conditions : nil,
             filterText: filterText, includeGit: includeGit,
             maxFileSize: limitsSize ? UInt64(maxSizeMB) * 1_000_000 : nil, oldestModifiedMs: oldestModifiedMs,
