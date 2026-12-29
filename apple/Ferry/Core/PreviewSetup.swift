@@ -17,6 +17,8 @@
         /// not. A scenario of its own, so that no other test's list of
         /// places gains rows.
         case allShares
+        /// As `populated`, with three repositories and a GitHub account.
+        case git
     }
 
     /// The setup half of `PreviewCore`: connections, locations, vaults and
@@ -81,6 +83,7 @@
         let state: Mutex<State>
         /// How long a test or an unlock pretends to take.
         let delay: Duration
+        let scenario: PreviewScenario
         let documents = "/var/mobile/Containers/Data/Application/PREVIEW/Documents"
 
         /// The scenario a launch asks for with `-FerryPreviewScenario
@@ -91,12 +94,14 @@
             case "fresh": .fresh
             case "first-location": .firstLocation
             case "all-shares": .allShares
+            case "git": .git
             default: .populated
             }
         }
 
         init(scenario: PreviewScenario = PreviewSetup.launchScenario, delay: Duration = .milliseconds(350)) {
             self.delay = delay
+            self.scenario = scenario
             var state = State()
             switch scenario {
             case .fresh:
@@ -106,7 +111,7 @@
                     PreviewData.location(id: 1, name: PreviewData.deviceFolder, kind: .device, path: documents)
                 ]
                 state.settings["general.device_name"] = "\"My iPhone\""
-            case .populated:
+            case .populated, .git:
                 Self.populate(&state, documents: documents)
             case .allShares:
                 Self.populate(&state, documents: documents)

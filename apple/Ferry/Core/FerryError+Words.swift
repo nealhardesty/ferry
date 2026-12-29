@@ -16,6 +16,7 @@ extension FerryError {
     /// One sentence saying what happened.
     var headline: LocalizedStringResource {
         // A few refusals have a reason of their own, by their code.
+        if let words = gitWords { return words.headline }
         switch detail().code {
         case "files.ferry-own": return "That file is Ferry's own."
         case "location.hidden": return "That folder belongs to a sync or a vault."
@@ -81,6 +82,7 @@ extension FerryError {
 
     /// One sentence saying what to do next.
     var advice: LocalizedStringResource {
+        if let words = gitWords { return words.advice }
         switch detail().code {
         case "files.ferry-own":
             return "A sync keeps its record there, so it cannot be changed here. Deleted files are in the sync's Trash."

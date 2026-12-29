@@ -245,12 +245,12 @@ fi
 # ---- Nothing of a debug build -----------------------------------------------------
 # The tests' launch arguments, the stand-in core and its sample files.
 leftovers=0
-for word in FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerryOpenURL FerryQuickDestination FerrySheet \
+for word in FerryGit FerryGitHubCode FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerryOpenURL FerryQuickDestination FerrySheet \
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
     FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
     FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryActivityDemo \
-    PreviewWorld PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
+    PreviewWorld PreviewGit PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
     RecordingTaskScheduler RecordingActivities 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
         bad "the release binary holds '$word', which belongs to debug builds only"

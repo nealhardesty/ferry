@@ -18,6 +18,7 @@ enum SettingsRoute: Hashable, Sendable {
     case notifications
     case backgroundRuns
     case quickSync
+    case git
 }
 
 /// The screen a route names.
@@ -30,6 +31,7 @@ struct SettingsRouteView: View {
         case .about: AboutView()
         case .diagnostics: DiagnosticsView()
         case .places: PlacesView()
+        case .git: GitSettingsView()
         case .quickSync: QuickSyncSettingsView()
         case .vaults: VaultsView()
         case .vault(let id): VaultDetailView(session: setup, vaultId: id)
@@ -46,7 +48,7 @@ struct SettingsRouteView: View {
 }
 
 /// Settings (SPEC §18). Every value lives in the core's database; the groups
-/// for syncs, sharing and Git arrive with those features.
+/// for syncs and sharing arrive with those features.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SetupSession.self) private var setup
@@ -72,6 +74,10 @@ struct SettingsView: View {
                         row("One-Tap Sync", "arrow.triangle.2.circlepath", .teal)
                     }
                     .accessibilityIdentifier("settings.quicksync")
+                    NavigationLink(value: SettingsRoute.git) {
+                        row("Git and GitHub", "arrow.triangle.branch", .orange)
+                    }
+                    .accessibilityIdentifier("settings.git")
                 }
 
                 Section {
