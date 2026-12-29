@@ -87,6 +87,9 @@ class DriveSignInsTest : CoreFixture() {
                     ?.kind,
             )
             assertEquals("Google Drive", places.state.value.name(location))
+            // Nothing in Drive is on the local network, and a sync with it must not ask for that.
+            assertTrue(places.state.value.areOffLocalNetwork(listOf(location)))
+            assertFalse(places.state.value.areOffLocalNetwork(listOf(location, -1)))
             val listed =
                 core.browse(BrowseRequest(location, "", null, null, BrowseMode.CACHE_ONLY, 0u, 10u)).items.single()
             assertTrue(isDrivePage(places.state.value, listed))
