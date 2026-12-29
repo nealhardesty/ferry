@@ -69,7 +69,7 @@ make doctor          # says what is missing
 ```
 
 `make doctor` fails until `make setup` has also installed `cargo-deny`, `cargo-audit` and `git-cliff`.
-The Android targets above do not need them.
+The Android commands above do not need them.
 
 To open the files from Windows, use `\\wsl$\Ubuntu\home\<you>\dev\ferry`.
 
