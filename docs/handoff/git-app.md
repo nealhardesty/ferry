@@ -17,7 +17,7 @@ Git and GitHub in the iPhone and iPad app (ROADMAP phase 5, SPEC §11). Started 
 | Pull requests | Repository | Open and closed; one with description, comments, checks, files; New; Open in GitHub |
 | Git and GitHub | Settings | The account (code or token), author name and email, commit message |
 
-Success is said in the bar for a few seconds. The only confirmations are Discard and Remove.
+Success is said in the bar for a few seconds. The only confirmations are Discard, Remove and Sign Out. A first commit with no name and email asks for them once, then goes on.
 
 ## Where it is
 
@@ -37,3 +37,14 @@ Success is said in the bar for a few seconds. The only confirmations are Discard
 
 - A static library cannot name the system libraries it needs. libgit2 wants zlib and iconv, so `scripts/bindings/apple.sh` writes them into the generated package.
 - iOS offers to save a password the moment a password field leaves the screen with text in it, whatever became of the sign-in. So the address form keeps the same field while it clones, and every form empties the token before it closes.
+- The interface tests' own screenshots leave a password field blank even when it holds text; `simctl io screenshot` shows the dots.
+- A sheet shown with `.sheet(item:)` empties its item as it closes, before a button's own work has run. Whatever the answer needs is kept elsewhere (the certificate's fingerprint was lost this way, and only the live interface test saw it).
+- `-FerryBrowse` on an iPhone draws the path over the search field, in every folder and not only a repository's. Reached by tapping, the folder is drawn right.
+
+## Not done, and not proven
+
+- **Nothing has been tried against GitHub itself**: not the code sign-in, not a token, not a pull request. All of those are proven over the stand-in core only.
+- Automatic sync is the core's and is tested there. In the app only the choice of folders to watch is tested, not a run that starts by itself.
+- Not tried on a device.
+- Adding a repository that is already on the device is offered in its folder; the core's `find_repos`, `set_repo_remote` and `set_repo_certificate` have no screen. A server whose certificate changes later needs the repository removed and cloned again.
+- Conflicts inside files are not resolved in Ferry: the way out is a branch and a pull request, as SPEC §11.2 says.

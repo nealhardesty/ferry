@@ -4,6 +4,7 @@ import SwiftUI
 /// One repository (SPEC §16.2): its branch, Sync, what needs attention, and
 /// the ways to its changes, history, branches and pull requests.
 struct RepositoryView: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(GitSession.self) private var git
     let repositoryId: Int64
 
@@ -132,10 +133,14 @@ struct RepositoryView: View {
                 Text(verbatim: detail).lineLimit(1).truncationMode(.middle)
             }
         } label: {
-            Label {
+            if typeSize.isAccessibilitySize {
                 Text(title)
-            } icon: {
-                Image(systemName: symbol)
+            } else {
+                Label {
+                    Text(title)
+                } icon: {
+                    Image(systemName: symbol)
+                }
             }
         }
         .accessibilityElement(children: .combine)

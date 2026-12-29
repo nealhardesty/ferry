@@ -115,6 +115,7 @@ struct ChangesView: View {
 private struct ChangesList: View {
     @Bindable var model: ChangesModel
     let notice: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var writing: Bool
 
     var body: some View {
@@ -255,9 +256,12 @@ private struct ChangesList: View {
                 }
             }
         } header: {
-            HStack {
+            let layout =
+                typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout())
+            layout {
                 Text(title)
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
                 Button(staged ? "Unstage All" : "Stage All") {
                     let paths = changes.filter { $0.kind != .conflicted }.map(\.path)
                     Task { if staged { await model.unstage(paths) } else { await model.stage(paths) } }
@@ -275,13 +279,18 @@ private struct ChangesList: View {
 
 /// One changed file: its name, the folder it is in, and what happened to it.
 struct FileChangeRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     let change: GitFileChange
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: GitWords.symbol(change.kind))
-                .foregroundStyle(change.kind == .conflicted ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                .accessibilityHidden(true)
+            // The largest sizes need the whole width for the name; the line
+            // below it says the same in words.
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: GitWords.symbol(change.kind))
+                    .foregroundStyle(change.kind == .conflicted ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    .accessibilityHidden(true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: FileNames.name(of: change.path))
                     .fixedSize(horizontal: false, vertical: true)
@@ -289,17 +298,24 @@ struct FileChangeRow: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if typeSize.isAccessibilitySize { counts }
             }
-            Spacer(minLength: 4)
-            if let added = change.added, let removed = change.removed, added + removed > 0 {
-                Text(verbatim: "+\(added) −\(removed)")
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(Text("\(added) lines added, \(removed) removed"))
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 4)
+                counts
             }
         }
         .frame(minHeight: 44)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var counts: some View {
+        if let added = change.added, let removed = change.removed, added + removed > 0 {
+            Text(verbatim: "+\(added) −\(removed)")
+                .font(.footnote.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("\(added) lines added, \(removed) removed"))
+        }
     }
 
     private var detail: String {

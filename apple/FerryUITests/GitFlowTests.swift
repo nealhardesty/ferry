@@ -44,7 +44,7 @@ final class GitFlowTests: FlowTestCase {
         reach(app, "git.add.clone", "Clone").tap()
         appears(app, "git.add.problem")
         attach(app, "git-add-refused")
-        waitFor(element(app, "git.add.token"), "value.length == 5", "the refused token was not kept")
+        waitFor(element(app, "git.add.token"), "value BEGINSWITH '•'", "the refused token was not kept")
         // The refused token is still there: one more character is another.
         type(app, "git.add.token", "x")
         reach(app, "git.add.clone", "Clone").tap()
