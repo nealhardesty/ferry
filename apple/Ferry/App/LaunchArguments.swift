@@ -56,10 +56,19 @@ enum LaunchArguments {
         /// which the two processes share: nothing is on the screen for it.
         static func leaveReceipt() {
             let given = ProcessInfo.processInfo.arguments.dropFirst().filter { $0.hasPrefix("-Ferry") }.count
+            say(UInt64(given), as: "com.roadwaffle.ferry.tests.launch-receipt")
+        }
+
+        /// Leaves word that the folders a test asked for are made, or could
+        /// not be. Until then the lists show what an earlier test left.
+        static func leaveSeedReceipt(made: Bool) {
+            say(made ? 1 : 2, as: "com.roadwaffle.ferry.tests.launch-receipt.seed")
+        }
+
+        private static func say(_ state: UInt64, as name: String) {
             var token: Int32 = 0
-            guard notify_register_check("com.roadwaffle.ferry.tests.launch-receipt", &token) == NOTIFY_STATUS_OK
-            else { return }
-            notify_set_state(token, UInt64(given))
+            guard notify_register_check(name, &token) == NOTIFY_STATUS_OK else { return }
+            notify_set_state(token, state)
         }
     #endif
 

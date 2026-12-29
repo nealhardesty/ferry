@@ -41,9 +41,13 @@ class FlowTestCase: XCTestCase {
         for attempt in 1...2 {
             app.launchArguments = attempt <= losesArguments ? [] : arguments
             if let token = Self.receiptToken { notify_set_state(token, Self.noReceipt) }
+            if let token = Self.seedToken { notify_set_state(token, 0) }
             app.launch()
             launched = app
-            guard let given = receipt(), given != sent else { return app }
+            guard let given = receipt(), given != sent else {
+                if arguments.contains("-FerrySyncSeed") { waitForSeed() }
+                return app
+            }
             let what = "Ferry was started with \(sent) of the tests' arguments and was given \(given)"
             if attempt == 2 {
                 XCTFail("\(what), twice")
@@ -63,11 +67,24 @@ class FlowTestCase: XCTestCase {
 
     /// The state the app leaves its receipt in. Held by this process, so
     /// that it lives on between two launches.
-    private static let receiptToken: Int32? = {
+    private static let receiptToken = token("com.roadwaffle.ferry.tests.launch-receipt")
+    private static let seedToken = token("com.roadwaffle.ferry.tests.launch-receipt.seed")
+
+    private static func token(_ name: String) -> Int32? {
         var token: Int32 = 0
-        let status = notify_register_check("com.roadwaffle.ferry.tests.launch-receipt", &token)
-        return status == NOTIFY_STATUS_OK ? token : nil
-    }()
+        return notify_register_check(name, &token) == NOTIFY_STATUS_OK ? token : nil
+    }
+
+    /// Waits until the folders of `-FerrySyncSeed` are made. Until then
+    /// Browse lists the ones an earlier test left, under the same names,
+    /// and one opened then "is no longer there".
+    private func waitForSeed() {
+        guard let token = Self.seedToken else { return }
+        var state: UInt64 = 0
+        let said = Patience.until { notify_get_state(token, &state) == NOTIFY_STATUS_OK && state != 0 }
+        if !said { XCTFail("the app never said that the test's folders are made") }
+        if state == 2 { XCTFail("the test's folders could not be made: see the app's own output") }
+    }
     private static let noReceipt = UInt64.max
 
     /// How many of the tests' arguments the running app was given; `nil`
