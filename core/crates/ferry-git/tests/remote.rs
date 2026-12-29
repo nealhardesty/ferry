@@ -12,7 +12,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use ferry_git::{
-    CloneOptions, Credentials, Error, Outcome, PullMode, Repo, Situation, clone, find, inspect,
+    Address, CloneOptions, Credentials, Error, Net, Outcome, PullMode, Repo, Situation, clone,
+    find, inspect,
 };
 use support::{
     Mode, Server, TOKEN, USER, anna, assert_sound, change, git, read, request, run, write,
@@ -695,15 +696,82 @@ fn two_spellings_of_one_name_both_stay_on_the_server() {
     git(&bare, &["update-ref", "refs/heads/main", &commit]);
     let repo = server.cloned("mine");
     assert_eq!(repo.status().unwrap().changes, []);
-    let changing = change(&repo);
-    changing.sync(&server.net(), &request()).unwrap();
-    write(repo.root(), "new", "new\n");
-    let synced = changing.sync(&server.net(), &request());
-    if !repo.root().join("ReadMe").exists() {
-        synced.unwrap();
-    } else {
+    let one_file = repo.root().join("ReadMe").exists();
+    // An edit of either is one that Sync cannot carry, and it says so.
+    write(repo.root(), "README", "edited\n");
+    let blocked = repo.status().unwrap().blocked;
+    assert_eq!(blocked, one_file.then_some("git.names.same"));
+    let synced = change(&repo).sync(&server.net(), &request());
+    if one_file {
         assert_eq!(code(synced), "git.names.same");
+    } else {
+        synced.unwrap();
     }
     let names = git(&bare, &["ls-tree", "--name-only", "main"]);
     assert!(names.contains("README") && names.contains("readme"));
+}
+
+/// The repository was given the address of a new, empty one.
+#[test]
+fn a_new_empty_server_gets_the_first_push() {
+    let (server, repo) = seeded();
+    let fresh = server.create("fresh.git");
+    let address = Address::parse(&server.url().replace("notes", "fresh"))
+        .unwrap()
+        .address;
+    repo.set_remote(&address).unwrap();
+    let net = Net::new(
+        address,
+        None,
+        None,
+        server.runtime.handle().clone(),
+        CancellationToken::new(),
+        Arc::new(|_| {}),
+    )
+    .unwrap();
+    change(&repo).sync(&net, &request()).unwrap();
+    let ours = git(repo.root(), &["rev-parse", "HEAD"]);
+    assert_eq!(git(&fresh, &["rev-parse", "main"]), ours);
+    let merge = git(repo.root(), &["config", "branch.main.merge"]);
+    assert_eq!(merge, "refs/heads/main");
+}
+
+/// A submodule names a server of its own; nobody asks it anything.
+#[test]
+fn a_submodule_is_not_fetched() {
+    let server = Server::start(false);
+    let modules = format!(
+        "[submodule \"m\"]\n\tpath = m\n\turl = {}\n",
+        server.url().replace("notes", "elsewhere")
+    );
+    server.seed(&[(".gitmodules", &modules)]);
+    let repo = server.cloned("mine");
+    change(&repo).sync(&server.net(), &request()).unwrap();
+    assert!(!repo.root().join("m/.git").exists());
+}
+
+/// Trees that would write into `.git` or outside.
+#[test]
+fn a_hostile_repository_writes_nothing_where_it_should_not() {
+    for name in [".git", ".GIT", "git~1", ".g\u{200c}it", ".."] {
+        let server = Server::start(false);
+        server.seed(&[("z", "z\n")]);
+        let bare = server.bare();
+        let raw = git2::Repository::open(&bare).unwrap();
+        let odb = raw.odb().unwrap();
+        let blob = odb.write(git2::ObjectType::Blob, b"[evil]\n").unwrap();
+        let mut inner = b"100644 pwn\0".to_vec();
+        inner.extend(blob.as_bytes());
+        let inner = odb.write(git2::ObjectType::Tree, &inner).unwrap();
+        let mut tree = format!("40000 {name}\0").into_bytes();
+        tree.extend(inner.as_bytes());
+        let tree = odb.write(git2::ObjectType::Tree, &tree).unwrap();
+        let commit = git(&bare, &["commit-tree", &tree.to_string(), "-m", "bad"]);
+        git(&bare, &["update-ref", "refs/heads/main", &commit]);
+        let home = server.dir.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+        let made = clone(&server.net(), &home.join("mine"), &CloneOptions::default());
+        assert!(made.is_err(), "{name:?} was taken");
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0, "{name:?}");
+    }
 }

@@ -245,6 +245,16 @@ impl Repo {
         Ok(twins)
     }
 
+    /// Whether the commit checked out has names this device cannot keep
+    /// apart. Edits of such files cannot be told, so Sync says so instead
+    /// of saying that all is done.
+    pub(crate) fn has_twins(&self) -> Result<bool> {
+        Ok(match self.head_commit()? {
+            Some(head) => !self.twins(&head.tree()?)?.is_empty(),
+            None => false,
+        })
+    }
+
     /// Every path that differs, with git's bits for it, but for what Ferry
     /// is in the middle of writing.
     pub(crate) fn raw_status(&self) -> Result<Vec<(String, Bits)>> {
@@ -363,6 +373,7 @@ impl Repo {
         let blocked = situation
             .blocked()
             .or(conflicts.then_some("git.state.conflicts"))
+            .or(self.has_twins()?.then_some("git.names.same"))
             .or_else(|| match self.remote_address() {
                 Ok(Some(_)) => None,
                 Ok(None) => Some("git.remote.missing"),

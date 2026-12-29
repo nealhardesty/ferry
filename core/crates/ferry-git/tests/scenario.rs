@@ -10,6 +10,11 @@
 //!   still in the folder, or in a commit that a branch holds;
 //! * git finds the repository whole.
 //!
+//! All the while a third program saves files in Ferry's folder. Names
+//! change their case, a branch is made that follows another name, and one
+//! that belongs to a second remote: what is on those is never on `main`,
+//! and nothing is ever sent to the second remote.
+//!
 //! At the end both devices sync until quiet and have the same files.
 //!
 //! `FERRY_GIT_SCENARIOS` sets how many, `FERRY_GIT_SEED` runs one again.
@@ -68,19 +73,54 @@ fn worker() {
     .unwrap();
     let changing = Repo::change(Path::new(&root)).unwrap();
     // What a person does: sync; take the way out of a conflict; go back to
-    // `main`, also from where a run that was killed had got to.
-    for n in 0.. {
-        let report = changing.sync(&net, &request()).unwrap();
-        if report.outcome() == Outcome::Conflict {
-            let name = std::env::var("FERRY_GIT_WORKER_EXIT").unwrap();
-            changing
-                .push_to_new_branch(&net, &format!("{name}-{n}"), &request())
-                .unwrap();
-        } else if changing.branch_name().as_deref() == Some("main") {
-            break;
+    // `main`, also from where a run that was killed had got to. While
+    // another program saves files, some of it is refused and tried again.
+    let again = |error: ferry_git::Error| {
+        let code = error.code().unwrap_or("network").to_owned();
+        assert!(
+            [
+                "git.pull.changes",
+                "git.push.behind",
+                "git.switch.changes",
+                "git.remote.other"
+            ]
+            .contains(&code.as_str()),
+            "{error:?}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+        code
+    };
+    let nothing = |_, _| {};
+    for n in 0..200 {
+        let on_main = changing.branch_name().as_deref() == Some("main");
+        match changing.sync(&net, &request()) {
+            Ok(report) if report.outcome() == Outcome::Conflict => {
+                let name = std::env::var("FERRY_GIT_WORKER_EXIT").unwrap();
+                if let Err(error) =
+                    changing.push_to_new_branch(&net, &format!("{name}-{n}"), &request())
+                {
+                    again(error);
+                    continue;
+                }
+            }
+            Ok(_) if on_main => return,
+            Ok(_) => {}
+            Err(error) => {
+                if again(error) != "git.remote.other" {
+                    continue;
+                }
+                // It stays on the device: committed, and left.
+                changing.stage(&[]).unwrap();
+                if let Err(error) = changing.commit("for the fork", request().identity.as_ref()) {
+                    assert_eq!(error.code(), Some("git.commit.nothing"));
+                }
+            }
         }
-        changing.switch("main", &|_, _| {}).unwrap();
+        if let Err(error) = changing.switch("main", &nothing) {
+            again(error);
+        }
     }
+    panic!("it never came to rest");
 }
 
 /// Every file of a working copy.
@@ -104,15 +144,43 @@ fn files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     found
 }
 
+/// The spelling a name has on the disk, if it is there in any.
+fn spelled(root: &Path, name: &str) -> String {
+    let (folder, file) = name.rsplit_once('/').map_or(("", name), |(a, b)| (a, b));
+    let known = fs::read_dir(root.join(folder)).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .find(|other| other.eq_ignore_ascii_case(file))
+    });
+    match (known, folder) {
+        (None, _) => name.to_owned(),
+        (Some(known), "") => known,
+        (Some(known), folder) => format!("{folder}/{known}"),
+    }
+}
+
 /// Changes something. `side` keeps the two devices mostly apart; now and
-/// then both touch the same file, or a file takes a folder's place.
+/// then both touch the same file, a file takes a folder's place, or a name
+/// changes its case.
 fn edit(dice: &mut Dice, root: &Path, side: &str, step: u32) {
     for n in 0..=dice.roll(3) {
         let name = match dice.roll(12) {
             0 => "shared.txt".to_owned(),
             1 | 2 => format!("{side}/deep/{}.txt", dice.roll(3)),
             3 => format!("{side}/deep"),
-            _ => format!("{side}-{}.txt", dice.roll(4)),
+            4 => {
+                let old = spelled(root, &format!("{side}-{}.txt", dice.roll(4)));
+                let new = if old.starts_with(side) {
+                    old.to_uppercase()
+                } else {
+                    old.to_lowercase()
+                };
+                // git does not notice by itself where case is ignored.
+                let _ = run(root, &["mv", &old, &new]);
+                continue;
+            }
+            _ => spelled(root, &format!("{side}-{}.txt", dice.roll(4))),
         };
         let path = root.join(&name);
         if dice.roll(4) == 0 {
@@ -139,6 +207,37 @@ fn edit(dice: &mut Dice, root: &Path, side: &str, step: u32) {
     }
 }
 
+/// Another program, saving files while a sync is under way. Returns the
+/// last content it gave each.
+fn meddle(seed: u64, root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut dice = Dice(seed);
+    let mut saved = BTreeMap::new();
+    for n in 0..dice.roll(12) {
+        std::thread::sleep(Duration::from_millis(dice.roll(60)));
+        // Some it alone knows, and some the devices change too.
+        let name = match dice.roll(6) {
+            0 => "shared.txt".to_owned(),
+            1 => "desk-0.txt".to_owned(),
+            2 => "notes.txt".to_owned(),
+            other => format!("phone-{}.txt", other % 4),
+        };
+        let name = spelled(root, &name);
+        let content = format!("meddled {n} {}\n", dice.roll(u64::MAX)).into_bytes();
+        let path = root.join(&name);
+        // In place, or beside and then renamed over it, as editors do.
+        let done = if dice.roll(2) == 0 {
+            fs::write(&path, &content)
+        } else {
+            let beside = root.join(".git").join("meddler");
+            fs::write(&beside, &content).and_then(|()| fs::rename(&beside, &path))
+        };
+        if done.is_ok() {
+            saved.insert(name.to_lowercase(), content);
+        }
+    }
+    saved
+}
+
 struct Devices {
     server: Server,
     phone: PathBuf,
@@ -148,11 +247,14 @@ struct Devices {
     /// How long a sync takes when nobody kills it.
     usual: Duration,
     kills: u32,
+    /// The second remote, which is never to hear of anything.
+    fork: PathBuf,
 }
 
 impl Devices {
     /// Ferry syncs. `kill`: after this long, whatever it is doing.
-    fn phone_syncs(&mut self, step: u32, kill: Option<Duration>) {
+    /// `meddler`: the seed of the program that saves files meanwhile.
+    fn phone_syncs(&mut self, step: u32, kill: Option<Duration>, meddler: Option<u64>) {
         let before = files(&self.phone);
         let began = Instant::now();
         let mut worker = Command::new(std::env::current_exe().unwrap())
@@ -164,12 +266,17 @@ impl Devices {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
+        let meddler = meddler.map(|seed| {
+            let phone = self.phone.clone();
+            std::thread::spawn(move || meddle(seed, &phone))
+        });
         if let Some(kill) = kill {
             std::thread::sleep(kill);
             // SIGKILL: no handler, no destructor.
             let _ = worker.kill();
         }
         let output = worker.wait_with_output().unwrap();
+        let saved = meddler.map(|it| it.join().unwrap()).unwrap_or_default();
         if kill.is_none() {
             assert!(
                 output.status.success(),
@@ -180,6 +287,12 @@ impl Devices {
         } else if !output.status.success() {
             self.kills += 1;
         }
+        // What the other program wrote over is its own doing.
+        let before = before
+            .into_iter()
+            .filter(|(path, _)| !saved.contains_key(&path.to_lowercase()))
+            .chain(saved.clone())
+            .collect();
         self.check(step, &before);
     }
 
@@ -194,9 +307,12 @@ impl Devices {
             "step {step}: the server's history was replaced"
         );
         self.tip = tip;
+        assert_eq!(git(&self.fork, &["branch"]), "", "step {step}: the fork");
+        let on_server = git(&bare, &["ls-tree", "-r", "--name-only", "main"]);
+        assert!(!on_server.contains("aside-"), "step {step}: {on_server}");
         let now = files(&self.phone);
         for (path, content) in before {
-            if now.get(path) == Some(content) {
+            if now.values().any(|now| now == content) {
                 continue;
             }
             let id = git_hash(&self.phone, content);
@@ -259,6 +375,9 @@ fn play(seed: u64) -> u32 {
         ("desk-0.txt", "start\n"),
     ]);
     let phone = server.cloned("phone").root().to_owned();
+    let fork = server.create("fork.git");
+    let address = server.url().replace("notes.git", "fork.git");
+    git(&phone, &["remote", "add", "fork", &address]);
     git(
         server.dir.path(),
         &["clone", "-q", server.bare().to_str().unwrap(), "desk"],
@@ -272,11 +391,36 @@ fn play(seed: u64) -> u32 {
         tip,
         usual: Duration::from_millis(400),
         kills: 0,
+        fork,
     };
     for step in 0..14 {
         if dice.roll(3) > 0 {
             let phone = devices.phone.clone();
             edit(&mut dice, &phone, "phone", step);
+            // On a branch of its own, made the way that is easily pushed
+            // to the wrong place.
+            let aside = format!("aside-{step}");
+            let made = match dice.roll(8) {
+                0 => run(&phone, &["checkout", "-qb", &aside, "origin/main"]),
+                1 => run(&phone, &["checkout", "-qb", &aside]),
+                _ => run(&phone, &["status"]),
+            };
+            let on = git(&phone, &["branch", "--show-current"]);
+            if made.status.success() && on == aside {
+                fs::write(phone.join(format!("{aside}.txt")), format!("{aside}\n")).unwrap();
+                if run(&phone, &["config", &format!("branch.{aside}.merge")])
+                    .status
+                    .success()
+                {
+                    assert_eq!(
+                        git(&phone, &["config", &format!("branch.{aside}.merge")]),
+                        "refs/heads/main"
+                    );
+                } else {
+                    let of = format!("branch.{aside}.remote");
+                    git(&phone, &["config", &of, "fork"]);
+                }
+            }
         }
         if dice.roll(3) > 0 {
             let desk = devices.desk.clone();
@@ -287,19 +431,28 @@ fn play(seed: u64) -> u32 {
             let most = u64::try_from(devices.usual.as_millis()).unwrap().max(50);
             Duration::from_millis(dice.roll(most))
         });
-        devices.phone_syncs(step, kill);
+        let meddler = (dice.roll(2) == 0).then(|| dice.roll(u64::MAX));
+        devices.phone_syncs(step, kill, meddler);
     }
     // Nobody is killed any more: everything settles.
-    devices.phone_syncs(100, None);
+    devices.phone_syncs(100, None, None);
     devices.desk_pushes();
-    devices.phone_syncs(101, None);
+    devices.phone_syncs(101, None, None);
     let state = git(
         &devices.phone,
         &["log", "--all", "--oneline", "--graph", "--decorate"],
     );
     let branch = git(&devices.phone, &["branch", "--show-current"]);
     assert_eq!(branch, "main", "{state}");
-    assert_eq!(files(&devices.phone), files(&devices.desk));
+    // Which spelling of a name is on the disk is each device's own where
+    // case is ignored.
+    let same = |root: &Path| -> BTreeMap<String, Vec<u8>> {
+        files(root)
+            .into_iter()
+            .map(|(path, content)| (path.to_lowercase(), content))
+            .collect()
+    };
+    assert_eq!(same(&devices.phone), same(&devices.desk));
     assert_eq!(git(&devices.phone, &["status", "--porcelain"]), "");
     assert_eq!(
         git(&devices.phone, &["rev-parse", "HEAD"]),

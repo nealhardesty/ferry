@@ -34,6 +34,7 @@ ferry-store = { path = "../ferry-store", features = ["net"] }
 bytes.workspace = true
 futures-util.workspace = true
 git2.workspace = true
+libgit2-sys.workspace = true
 percent-encoding.workspace = true
 reqwest.workspace = true
 rustix = { workspace = true, features = ["fs", "process"] }

@@ -24,7 +24,7 @@
 //! what others had changed in the file. On the old commit it is an edit
 //! like any other, and merges.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind as Io;
 use std::path::{Component, Path, PathBuf};
@@ -32,6 +32,7 @@ use std::time::SystemTime;
 
 use git2::build::CheckoutBuilder;
 use git2::{Commit, Delta, Diff, IndexEntry, IndexTime, ObjectType, Oid, Status, Tree};
+use rustix::fs::RenameFlags;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -59,6 +60,10 @@ struct Move {
     branch: String,
     /// What that branch is at now. Empty: it does not exist.
     at: String,
+    /// Files that held the new version before the move began. They are
+    /// somebody's, and stay if it is undone.
+    #[serde(default)]
+    already: Vec<String>,
 }
 
 /// One version of a file: its content and its mode.
@@ -73,9 +78,9 @@ struct Step {
 type Steps = BTreeMap<String, Step>;
 
 /// What tells one state of a file from another without reading it.
-type Stamp = Option<(u64, Option<SystemTime>, bool, (u64, u64))>;
+pub(crate) type Stamp = Option<(u64, Option<SystemTime>, bool, (u64, u64))>;
 
-fn stamp(path: &Path) -> Stamp {
+pub(crate) fn stamp(path: &Path) -> Stamp {
     let found = fs::symlink_metadata(path).ok()?;
     Some((
         found.len(),
@@ -189,7 +194,7 @@ impl Repo {
             .find_reference(&reference)
             .ok()
             .and_then(|found| found.target());
-        let note = Move {
+        let mut note = Move {
             from: from
                 .as_ref()
                 .map(|from| from.id().to_string())
@@ -197,6 +202,7 @@ impl Repo {
             to: to.id().to_string(),
             branch: reference,
             at: at.map(|at| at.to_string()).unwrap_or_default(),
+            already: Vec::new(),
         };
         let steps = self.differences(from_tree.as_ref(), &to_tree)?;
         let twins = self.twins(&to_tree)?;
@@ -206,7 +212,8 @@ impl Repo {
         {
             return Err(Error::new(Kind::Unsupported, "git.names.same").at(twin));
         }
-        let stamps = self.look(&steps, in_the_way)?;
+        let (stamps, already) = self.look(&steps, in_the_way)?;
+        note.already = already;
         self.prepare(&to_tree, &steps)?;
         self.write_note(&note)?;
         #[cfg(test)]
@@ -223,10 +230,10 @@ impl Repo {
                     let folder = |at: &Stamp| at.is_some_and(|(_, _, is_dir, _)| is_dir);
                     *seen == now || (folder(seen) && folder(&now))
                 });
-            if same { Here::Ours } else { Here::Somebodys }
+            (if same { Here::Ours } else { Here::Somebodys }, now)
         };
         if let Some(path) = self.apply(&steps, &ours, true, files)? {
-            self.go_back(&steps, from_tree.as_ref())?;
+            self.go_back(&steps, &note, from_tree.as_ref())?;
             return Err(Error::new(Kind::Conflict, in_the_way).at(path));
         }
         self.arrive(&steps, &note)
@@ -279,14 +286,14 @@ impl Repo {
         self.prepare(&to, &steps)?;
         let ours = |path: &str, step: Step| self.here(path, step);
         if self.apply(&steps, &ours, true, &|_, _| {})?.is_some() {
-            return self.go_back(&steps, from.as_ref());
+            return self.go_back(&steps, &note, from.as_ref());
         }
         self.arrive(&steps, &note)
     }
 
     /// Undoes what a move had done so far, but for the files that somebody
-    /// has edited: those stay as they are.
-    fn go_back(&self, steps: &Steps, from: Option<&Tree<'_>>) -> Result<()> {
+    /// has edited, or had as they are before: those stay.
+    fn go_back(&self, steps: &Steps, note: &Move, from: Option<&Tree<'_>>) -> Result<()> {
         let back: Steps = steps
             .iter()
             .map(|(path, step)| {
@@ -300,7 +307,14 @@ impl Repo {
         if let Some(from) = from {
             self.prepare(from, &back)?;
         }
-        let ours = |path: &str, step: Step| self.here(path, step);
+        let already: HashSet<&str> = note.already.iter().map(String::as_str).collect();
+        let ours = |path: &str, step: Step| {
+            if already.contains(path) {
+                (Here::Somebodys, None)
+            } else {
+                self.here(path, step)
+            }
+        };
         self.apply(&back, &ours, false, &|_, _| {})?;
         self.record(&back)?;
         self.end_move()
@@ -314,8 +328,14 @@ impl Repo {
         Ok(())
     }
 
-    /// What a file holds, told by its content.
-    fn here(&self, path: &str, step: Step) -> Here {
+    /// What a file holds, told by its content, and its stamp from before it
+    /// was read.
+    fn here(&self, path: &str, step: Step) -> (Here, Stamp) {
+        let seen = stamp(&self.root.join(path));
+        (self.content(path, step), seen)
+    }
+
+    fn content(&self, path: &str, step: Step) -> Here {
         match fs::symlink_metadata(self.root.join(path)) {
             Err(error) => match error.kind() {
                 Io::NotFound | Io::NotADirectory => Here::Ours,
@@ -363,12 +383,17 @@ impl Repo {
     }
 
     /// Step 1: whether every file may be replaced or removed, and what
-    /// each looked like then.
-    fn look(&self, steps: &Steps, in_the_way: &'static str) -> Result<HashMap<String, Stamp>> {
+    /// each looked like then. Also which hold the new version already.
+    fn look(
+        &self,
+        steps: &Steps,
+        in_the_way: &'static str,
+    ) -> Result<(HashMap<String, Stamp>, Vec<String>)> {
         let refuse = |path: &str| Error::new(Kind::Conflict, in_the_way).at(path);
         // First the stamps, then what is changed: a file saved in between
         // has another stamp when its turn comes. The other way round, its
         // edit would be taken for what git had there.
+        let mut already = Vec::new();
         let stamps: HashMap<String, Stamp> = steps
             .keys()
             .map(|path| (path.clone(), stamp(&self.root.join(path))))
@@ -423,7 +448,7 @@ impl Repo {
                     Some(_)
                         if step.new.is_none()
                             && there.as_ref().is_none_or(fs::Metadata::is_dir) => {}
-                    Some(_) if holds(step.new) => {}
+                    Some(_) if holds(step.new) => already.push(path.clone()),
                     Some(_) => return Err(refuse(path)),
                 }
             } else if let Some(there) = there {
@@ -432,8 +457,11 @@ impl Repo {
                     if let Some(stays) = self.first_staying(&self.root.join(path), &going)? {
                         return Err(refuse(&stays));
                     }
-                } else if !going.has(path) && !holds(step.new) {
-                    return Err(refuse(path));
+                } else if !going.has(path) {
+                    if !holds(step.new) {
+                        return Err(refuse(path));
+                    }
+                    already.push(path.clone());
                 }
             } else if changed.contains_key(path) && !is_link(step.old) {
                 // Staged, and then deleted from the folder.
@@ -443,7 +471,7 @@ impl Repo {
                 self.look_above(path, &going, &refuse)?;
             }
         }
-        Ok(stamps)
+        Ok((stamps, already))
     }
 
     /// Whether the folders a new file goes into are folders, or are files
@@ -496,7 +524,18 @@ impl Repo {
             .filter(|(_, step)| step.new.is_some() && !is_link(step.new))
             .map(|(path, _)| path.as_str())
             .collect();
-        self.write_out(to, &new).map(drop)
+        let ready = self.write_out(to, &new)?;
+        // On the disk before anything says they are there: after a power
+        // cut a file could be empty, and would look like an edit.
+        for path in &new {
+            let file = ready.join(path);
+            if fs::symlink_metadata(&file).is_ok_and(|found| found.is_file()) {
+                fs::File::open(&file)
+                    .and_then(|file| file.sync_all())
+                    .map_err(|error| Error::io(&file, &error))?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes files of a tree, as they would be checked out, into Ferry's
@@ -580,7 +619,7 @@ impl Repo {
     fn apply(
         &self,
         steps: &Steps,
-        here: &dyn Fn(&str, Step) -> Here,
+        here: &dyn Fn(&str, Step) -> (Here, Stamp),
         stop: bool,
         files: Files<'_>,
     ) -> Result<Option<String>> {
@@ -593,13 +632,12 @@ impl Repo {
             if step.new.is_some() || is_link(step.old) {
                 continue;
             }
-            if here(path, *step) == Here::Somebodys {
+            let (what, seen) = here(path, *step);
+            if what == Here::Somebodys || !self.remove(path, &seen)? {
                 blocked.get_or_insert_with(|| path.clone());
                 if stop {
                     return Ok(blocked);
                 }
-            } else {
-                self.remove(path)?;
             }
             done += 1;
             files(done, total);
@@ -610,14 +648,16 @@ impl Repo {
             if step.new.is_none() || is_link(step.new) {
                 continue;
             }
-            match here(path, *step) {
-                Here::Done => {}
-                Here::Ours if self.has_room(path) => self.put(&new.join(path), path)?,
-                _ => {
-                    blocked.get_or_insert_with(|| path.clone());
-                    if stop {
-                        return Ok(blocked);
-                    }
+            let (what, seen) = here(path, *step);
+            let settled = match what {
+                Here::Done => true,
+                Here::Ours => self.has_room(path) && self.put(&new.join(path), path, &seen)?,
+                Here::Somebodys => false,
+            };
+            if !settled {
+                blocked.get_or_insert_with(|| path.clone());
+                if stop {
+                    return Ok(blocked);
                 }
             }
             done += 1;
@@ -671,12 +711,26 @@ impl Repo {
         Ok(())
     }
 
-    /// Removes a file, and the folders that are empty without it.
-    pub(crate) fn remove(&self, path: &str) -> Result<()> {
+    /// Removes a file, and the folders that are empty without it. `seen` is
+    /// what was found there. `false`: it is something else by now, and
+    /// stays.
+    pub(crate) fn remove(&self, path: &str, seen: &Stamp) -> Result<bool> {
         let file = self.root.join(path);
         match fs::symlink_metadata(&file) {
-            Ok(found) if found.is_dir() => return Ok(()),
-            Ok(_) => fs::remove_file(&file).map_err(|error| Error::io(&file, &error))?,
+            Ok(found) if found.is_dir() => return Ok(true),
+            Ok(_) => {
+                // Moved out first and then looked at: between a look and a
+                // removal another program could save the file.
+                let out = self.own_folder()?.join("out");
+                fs::rename(&file, &out).map_err(|error| Error::io(&file, &error))?;
+                if stamp(&out) != *seen {
+                    // Unless there is a newer one again.
+                    rename_with(&out, &file, RenameFlags::NOREPLACE)
+                        .map_err(|error| Error::io(&file, &error))?;
+                    return Ok(false);
+                }
+                fs::remove_file(&out).map_err(|error| Error::io(&out, &error))?;
+            }
             Err(_) => {}
         }
         let mut above = file.parent();
@@ -687,7 +741,7 @@ impl Repo {
             }
             above = folder.parent();
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Whether a file can go here: every folder above it is one or does
@@ -703,30 +757,71 @@ impl Repo {
         !holds_files(&self.root.join(path))
     }
 
-    /// Renames a prepared file into place.
-    pub(crate) fn put(&self, ready: &Path, path: &str) -> Result<()> {
+    /// Renames a prepared file into place. `seen` is what was found there.
+    /// `false`: something else is there by now, and stays.
+    pub(crate) fn put(&self, ready: &Path, path: &str, seen: &Stamp) -> Result<bool> {
         let file = self.root.join(path);
+        let failed = |error: &std::io::Error| Error::io(&file, error);
         let mut folder = self.root.clone();
         if let Some(above) = Path::new(path).parent() {
             for part in above.components() {
                 folder.push(part);
                 match fs::symlink_metadata(&folder) {
                     Ok(found) if found.is_dir() => {}
-                    Ok(_) => {
-                        return Err(Error::new(Kind::Conflict, "git.switch.changes")
-                            .at(folder.to_string_lossy()));
-                    }
+                    Ok(_) => return Ok(false),
                     Err(_) => {
                         fs::create_dir(&folder).map_err(|error| Error::io(&folder, &error))?;
                     }
                 }
             }
         }
-        if fs::symlink_metadata(&file).is_ok_and(|found| found.is_dir()) {
+        if seen.is_some_and(|(_, _, is_dir, _)| is_dir) {
             remove_empty_folders(&file);
         }
-        fs::rename(ready, &file).map_err(|error| Error::io(&file, &error))
+        if seen.is_none_or(|(_, _, is_dir, _)| is_dir) {
+            return rename_with(ready, &file, RenameFlags::NOREPLACE)
+                .map_err(|error| failed(&error));
+        }
+        // The two change places in one step, and only then is what came out
+        // looked at: between a look and a rename another program could save
+        // the file.
+        match rename_with(ready, &file, RenameFlags::EXCHANGE) {
+            Ok(true) => {}
+            // It was removed just now.
+            Ok(false) => return Ok(false),
+            Err(error) => return Err(failed(&error)),
+        }
+        // Without an exchange (see there) nothing came out.
+        let out = stamp(ready);
+        if out.is_some() && out != *seen {
+            rename_with(ready, &file, RenameFlags::EXCHANGE).map_err(|error| failed(&error))?;
+            return Ok(false);
+        }
+        Ok(true)
     }
+}
+
+/// Renames in one of the ways a plain rename has not. `false`: something is
+/// where nothing should be, or nothing where something should.
+///
+/// A file system that knows no such rename (Android's shared storage may be
+/// one) gets a plain one, after a look at the last moment.
+fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<bool> {
+    #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+    {
+        use rustix::fs::{CWD, renameat_with};
+        use rustix::io::Errno;
+        match renameat_with(CWD, from, CWD, to, how) {
+            Ok(()) => return Ok(true),
+            Err(Errno::EXIST | Errno::NOENT) => return Ok(false),
+            Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::OPNOTSUPP) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    if fs::symlink_metadata(to).is_ok() == (how == RenameFlags::NOREPLACE) {
+        return Ok(false);
+    }
+    fs::rename(from, to).map(|()| true)
 }
 
 /// The path of some file in a tree, from the tree on.

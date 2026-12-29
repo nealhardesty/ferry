@@ -329,6 +329,34 @@ fn a_file_edited_after_the_cut_is_kept_and_everything_goes_back() {
     }
 }
 
+/// A file of the user's that is what the other branch has, by chance.
+#[test]
+fn a_file_that_was_there_before_stays_when_everything_goes_back() {
+    for cut in [false, true] {
+        let dir = two_branches(
+            &[("m", "main\n"), ("z", "main\n")],
+            &[("a", "same\n"), ("m", "same\n"), ("z", "side\n")],
+        );
+        let root = dir.path();
+        write(root, "a", "same\n");
+        write(root, "m", "same\n");
+        let repo = Repo::change(root).unwrap();
+        if cut {
+            CUT.with(|at| at.set(Some((Cut::Between, 1))));
+        } else {
+            MEANWHILE.with(|act| act.set(Some(|root| write(root, "z", "just saved\n"))));
+        }
+        repo.switch("side", NO_WORD).unwrap_err();
+        drop(repo);
+        write(root, "z", "just saved\n");
+        Repo::change(root).unwrap();
+        assert_eq!(read(root, "a"), "same\n");
+        assert_eq!(read(root, "m"), "same\n");
+        assert_eq!(read(root, "z"), "just saved\n");
+        assert_eq!(git(root, &["branch", "--show-current"]), "main");
+    }
+}
+
 /// The same with no cut: a file saved while the others are looked at.
 #[test]
 fn a_file_edited_during_the_look_is_kept_and_everything_goes_back() {
@@ -358,7 +386,7 @@ fn an_edit_that_cannot_be_read_after_the_cut_is_kept() {
     repo.switch("side", NO_WORD).unwrap_err();
     drop(repo);
     write(root, "a", "edited since\n");
-    fs::set_permissions(root.join("a"), fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(root.join("a"), fs::Permissions::from_mode(0o000)).unwrap();
     let _ = Repo::change(root);
     fs::set_permissions(root.join("a"), fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(read(root, "a"), "edited since\n");
@@ -427,7 +455,8 @@ fn a_new_file_with_another_spelling_is_not_written_over() {
     let root = dir.path();
     write(root, "Readme", "my own\n");
     if read(root, "README") == "my own\n" {
-        eprintln!("SKIPPED: this file system takes both spellings for one file");
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system takes both spellings for one file");
         return;
     }
     let error = Repo::change(root)
@@ -471,6 +500,56 @@ fn a_file_that_became_an_empty_folder_is_deleted() {
     repo.commit("words", Some(&me())).unwrap();
     assert_eq!(git(root, &["ls-files"]), "b");
     assert_eq!(repo.changes().unwrap(), []);
+}
+
+/// A link beside a folder that differs from it only in case: on some file
+/// systems the folder's files would go where the link leads.
+#[cfg(unix)]
+#[test]
+fn a_link_is_never_followed_out_of_the_folder() {
+    for target in ["../..", "out", ".git"] {
+        let dir = two_branches(&[("z", "z\n")], &[]);
+        let root = dir.path();
+        fs::create_dir(root.join("out")).unwrap();
+        let raw = git2::Repository::open(root).unwrap();
+        let odb = raw.odb().unwrap();
+        let write_object = |kind, bytes: &[u8]| odb.write(kind, bytes).unwrap();
+        let blob = write_object(git2::ObjectType::Blob, b"[evil]\n");
+        let link = write_object(git2::ObjectType::Blob, target.as_bytes());
+        let mut inner = b"100644 config\0".to_vec();
+        inner.extend(blob.as_bytes());
+        let inner = write_object(git2::ObjectType::Tree, &inner);
+        let mut tree = b"120000 A\0".to_vec();
+        tree.extend(link.as_bytes());
+        tree.extend(b"40000 a\0");
+        tree.extend(inner.as_bytes());
+        let tree = write_object(git2::ObjectType::Tree, &tree).to_string();
+        let commit = git(root, &["commit-tree", &tree, "-m", "bad"]);
+        git(root, &["update-ref", "refs/heads/bad", &commit]);
+        let config = read(root, ".git/config");
+        let _ = Repo::change(root).unwrap().switch("bad", NO_WORD);
+        assert_eq!(read(root, ".git/config"), config);
+        assert!(!root.join("out/config").exists());
+        assert!(!root.parent().unwrap().join("config").exists());
+        Repo::change(root).unwrap();
+    }
+}
+
+/// How long a commit takes with everything on the disk before it counts.
+#[test]
+#[ignore = "a measurement: run by hand with --ignored --nocapture"]
+#[allow(clippy::print_stderr)]
+fn measure_a_commit_of_a_thousand_files() {
+    let dir = two_branches(&[("z", "z\n")], &[]);
+    let root = dir.path();
+    for n in 0..1000 {
+        write(root, &format!("d{}/{n}.md", n % 20), &format!("note {n}\n"));
+    }
+    let repo = Repo::change(root).unwrap();
+    let began = std::time::Instant::now();
+    repo.stage(&[]).unwrap();
+    repo.commit("words", Some(&me())).unwrap();
+    eprintln!("a commit of 1000 files: {:?}", began.elapsed());
 }
 
 /// The queue and an ordinary sync write beside a file, then change places
@@ -707,6 +786,33 @@ fn what_was_staged_comes_back_after_a_discard_too() {
     let other = list.iter().find(|other| other.id != kept.id).unwrap();
     assert_eq!(repo.restore_discarded(&other.id, 3000).unwrap(), ["a"]);
     assert_eq!(read(root, "a"), "staged\n");
+}
+
+/// Saved while the discard was under way: neither version is lost.
+#[test]
+fn an_edit_during_a_discard_or_a_restore_stays() {
+    let dir = two_branches(&[("a", "main\n"), ("b", "main\n")], &[]);
+    let root = dir.path();
+    for path in ["a", "b", "new"] {
+        write(root, path, "first\n");
+    }
+    let repo = Repo::change(root).unwrap();
+    let again = |root: &Path| {
+        write(root, "a", "again, longer\n");
+        write(root, "new", "again, longer\n");
+    };
+    MEANWHILE.with(|act| act.set(Some(again)));
+    let paths = all(&["a", "b", "new"]);
+    let kept = repo.discard(&paths, 1000).unwrap().unwrap();
+    assert_eq!(kept.files, ["a", "b", "new"]);
+    assert_eq!(read(root, "a"), "again, longer\n");
+    assert_eq!(read(root, "b"), "main\n");
+    assert_eq!(read(root, "new"), "again, longer\n");
+    MEANWHILE.with(|act| act.set(Some(|root| write(root, "b", "just saved\n"))));
+    let written = repo.restore_discarded(&kept.id, 2000).unwrap();
+    assert_eq!(written, ["a", "new"]);
+    assert_eq!(read(root, "b"), "just saved\n");
+    assert_eq!(read(root, "a"), "first\n");
 }
 
 #[cfg(unix)]

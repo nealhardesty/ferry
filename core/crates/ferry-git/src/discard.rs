@@ -6,6 +6,7 @@
 //! (`refs/ferry/discarded/<time>`). Git keeps what a reference holds, and
 //! no push sends it.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -14,7 +15,7 @@ use git2::{
 };
 
 use crate::error::{Error, Kind, Result};
-use crate::place::entry;
+use crate::place::{entry, stamp};
 use crate::repo::{Changing, Repo};
 use crate::status::within;
 
@@ -203,12 +204,14 @@ impl Changing {
         // the folder nor the last commit's. A second list, for both are
         // versions of one path.
         let (mut present, mut staged) = (Vec::new(), Vec::new());
+        let mut seen = HashMap::new();
         for path in preview
             .changed
             .iter()
             .chain(&preview.new_files)
             .chain(&preview.restored)
         {
+            seen.insert(path.as_str(), stamp(&self.root.join(path)));
             let here = self.present(path)?;
             let only_there = index.get_path(Path::new(path), 0).filter(|entry| {
                 let committed = head
@@ -228,9 +231,13 @@ impl Changing {
         }
         let kept = self.keep(&present, now_ms)?;
         self.keep(&staged, now_ms)?;
+        #[cfg(test)]
+        crate::place::testing::meanwhile(&self.root);
         // New files first: one may be in a folder where a file was.
+        // A file that was saved again since it was kept stays as it is, and
+        // shows as changed.
         for path in &preview.new_files {
-            self.remove(path)?;
+            self.remove(path, seen.get(path.as_str()).unwrap_or(&None))?;
         }
         if let Some(tree) = &head {
             let back: Vec<&str> = preview
@@ -242,7 +249,15 @@ impl Changing {
                 .collect();
             let ready = self.write_out(tree, &back)?;
             for path in &back {
-                self.put(&ready.join(path), path)?;
+                let now = stamp(&self.root.join(path));
+                // Where nothing is, or a folder, nothing can be lost.
+                let loose = now.is_none_or(|(_, _, is_dir, _)| is_dir);
+                let seen = if loose {
+                    &now
+                } else {
+                    seen.get(*path).unwrap_or(&None)
+                };
+                self.put(&ready.join(path), path, seen)?;
             }
             let _ = fs::remove_dir_all(&ready);
         }
@@ -269,7 +284,9 @@ impl Changing {
         let files = files_of(&commit)?;
         let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
         let mut losing = Vec::new();
+        let mut seen = HashMap::new();
         for (path, id, _) in &files {
+            seen.insert(path.clone(), stamp(&self.root.join(path)));
             // What is committed is kept already.
             let committed = head
                 .as_ref()
@@ -283,16 +300,23 @@ impl Changing {
             }
         }
         self.keep(&losing, now_ms)?;
+        #[cfg(test)]
+        crate::place::testing::meanwhile(&self.root);
         let own = self.own_folder()?;
+        let mut written = Vec::new();
         for (n, (path, id, mode)) in files.iter().enumerate() {
             let ready = own.join(format!("back-{n}"));
             let _ = fs::remove_file(&ready);
             let blob = self.git.find_blob(*id)?;
             write_version(&ready, blob.content(), *mode)
                 .map_err(|error| Error::io(&ready, &error))?;
-            self.put(&ready, path)?;
+            // One that was saved again since it was kept stays.
+            if self.put(&ready, path, seen.get(path).unwrap_or(&None))? {
+                written.push(path.clone());
+            }
+            let _ = fs::remove_file(&ready);
         }
-        Ok(files.into_iter().map(|(path, _, _)| path).collect())
+        Ok(written)
     }
 
     /// Forgets what was discarded before a time. The space comes back when

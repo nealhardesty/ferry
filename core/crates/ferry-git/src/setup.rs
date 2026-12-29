@@ -29,6 +29,8 @@ pub(crate) fn ready() -> Result<()> {
 ///   Android's shared storage always do. The check exists to keep git from
 ///   running commands a stranger's repository names, and libgit2 runs none:
 ///   no hooks, no filters, no pagers.
+/// * What is written into `.git` is on the disk before it is relied on: a
+///   phone's battery ends without notice (SPEC §11.2).
 #[allow(unsafe_code)]
 fn prepare() -> std::result::Result<(), git2::Error> {
     // SAFETY: these functions change state of the whole process and must
@@ -45,6 +47,16 @@ fn prepare() -> std::result::Result<(), git2::Error> {
             opts::set_search_path(level, "")?;
         }
         opts::set_verify_owner_validation(false)?;
+        let on: std::ffi::c_int = 1;
+        let set = libgit2_sys::git_libgit2_opts(
+            libgit2_sys::GIT_OPT_ENABLE_FSYNC_GITDIR as std::ffi::c_int,
+            on,
+        );
+        if set < 0 {
+            return Err(git2::Error::from_str(
+                "the option to sync files is not known",
+            ));
+        }
     }
     Ok(())
 }

@@ -853,6 +853,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "libgit2-sys",
  "percent-encoding",
  "proptest",
  "reqwest",

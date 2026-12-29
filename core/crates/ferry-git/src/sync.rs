@@ -130,6 +130,9 @@ impl Changing {
     /// error but [`Report::conflict`].
     pub fn sync(&self, net: &Net, request: &SyncRequest) -> Result<Report> {
         let branch = self.branch()?;
+        if self.has_twins()? {
+            return Err(Error::new(Kind::Unsupported, "git.names.same"));
+        }
         let mut report = Report {
             branch: branch.clone(),
             ..Report::default()
@@ -323,9 +326,17 @@ impl Changing {
     }
 
     /// A branch that was on the remote and is not any more was deleted
-    /// there: pushing it would bring it back.
+    /// there: pushing it would bring it back. A remote without any branch
+    /// is another matter: a new, empty one, whose address the repository
+    /// was given.
     fn check_upstream(&self, branch: &str) -> Result<()> {
-        if self.seen(branch).is_some() && self.remote_tip(branch).is_none() {
+        let of_remote = format!("refs/remotes/{}/*", self.remote_name());
+        let is_empty = !self
+            .git
+            .references_glob(&of_remote)?
+            .flatten()
+            .any(|found| found.target().is_some());
+        if !is_empty && self.seen(branch).is_some() && self.remote_tip(branch).is_none() {
             return Err(Error::new(Kind::Conflict, "git.upstream.gone").at(branch));
         }
         Ok(())
