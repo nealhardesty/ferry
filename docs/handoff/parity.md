@@ -46,4 +46,4 @@ stand for several there; keep the two in agreement.
 
 | What | Where | When |
 |---|---|---|
-| Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, branch `android-git-closed` |
+| Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, 6fa2143 |
