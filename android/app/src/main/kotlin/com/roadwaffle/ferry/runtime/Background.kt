@@ -198,7 +198,9 @@ class Background(
         once(WIFI, from, WAIT_MS.takeIf { plan.onWifi }, onWifi)
         once(POWER, from, WAIT_MS.takeIf { plan.onPower }, Constraints(requiresCharging = true))
         if (watches) changes.startWatching()
-        once(CHANGED, from, 0L.takeIf { watches }, onChange)
+        // While many files are written, Android starts this again the moment it is asked for (SPEC §27, 2026-12-29).
+        val rest = if (from == CHANGED) REST_MS else 0L
+        once(CHANGED, from, rest.takeIf { watches }, onChange)
     }
 
     private fun once(
@@ -235,6 +237,7 @@ class Background(
 
         /** Between two looks at whether a repository is still at work. */
         private const val LOOK_MS = 1_000L
+        private const val REST_MS = 30_000L
         private const val CHANGE_QUIET_S = 10L
         private const val CHANGE_LATEST_S = 120L
 
