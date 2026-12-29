@@ -2,7 +2,9 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Environment
+import android.telephony.TelephonyManager
 import com.roadwaffle.ferry.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -47,9 +49,12 @@ class PhoneStorage(
 
     override val name: String
         get() {
-            // A phone that unfolds is as wide as a tablet while it is open, and stays a phone.
-            val folds = context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
-            val tablet = !folds && context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
+            val tablet =
+                isTablet(
+                    context.resources.configuration.smallestScreenWidthDp,
+                    folds = context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE),
+                    makesCalls = makesCalls(),
+                )
             return context.getString(if (tablet) R.string.place_this_tablet else R.string.place_this_phone)
         }
 
@@ -57,10 +62,26 @@ class PhoneStorage(
 
     override fun isAllowed() = Environment.isExternalStorageManager()
 
-    private companion object {
-        const val TABLET_WIDTH_DP = 600
+    /** Whether it is made for calls. A tablet with a SIM card for data alone is not. */
+    private fun makesCalls(): Boolean {
+        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            telephony.isDeviceVoiceCapable
+        } else {
+            @Suppress("DEPRECATION")
+            telephony.isVoiceCapable
+        }
     }
 }
+
+private const val TABLET_WIDTH_DP = 600
+
+/** A phone that unfolds is as wide as a tablet while it is open, and stays a phone. */
+internal fun isTablet(
+    smallestWidthDp: Int,
+    folds: Boolean,
+    makesCalls: Boolean,
+): Boolean = smallestWidthDp >= TABLET_WIDTH_DP && !folds && !makesCalls
 
 /** What Browse and the syncs list, as the core last said it. */
 data class PlacesState(

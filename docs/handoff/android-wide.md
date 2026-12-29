@@ -42,8 +42,9 @@ navigation's own controller. The Activity handles changes of size itself (`confi
 - A `BackHandler` that is composed only in a wide window comes after the screen's own when the phone is unfolded,
   and then goes first: Back left Ferry in the middle of a selection. It is always there now, and only enabled.
 - Android leaves the fold out of what it reports while `wm size` overrides the screen's size.
-- The emulator does not claim the hinge feature, so it calls itself "This Tablet"; a real folding phone should be
-  "This Phone". Not seen on one.
+- A Fold is as wide as a tablet when it is open. It is called "This Phone" because it has a hinge sensor or is made
+  for calls (`isTablet` in `runtime/Places.kt`). The emulator shows only the second sign. Not seen on a real one, and
+  a tablet that makes calls is called a phone too.
 
 ## Not proven
 
