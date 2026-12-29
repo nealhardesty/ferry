@@ -99,6 +99,9 @@ was closed. Nobody has looked into it yet, and it had never run before. Never ru
 **Then build**, by the ranks of `android-parity.md`:
 
 7. **Sorting** (rank 4). Designed, not begun: `android-wide.md`, "What comes next".
+   Then the **PDF reader** (ROADMAP §4.6): the owner moved it up on 2026-12-29. Layouts and the remembered page first.
+   Begin with a trial of what search, links and passwords need on Android 12. The iPhone and iPad app gets the same on
+   the Mac; where the page and layout are kept is the core's part, so ask for it in `two-machines.md`.
 8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29. Left: dragging out to other apps.
 9. Thumbnails and icons (5), the next file in a viewer (6), Get Info, Duplicate and archives (7), a sync from a folder in
    one tap (8), looking into a sync before and after it runs (9).
