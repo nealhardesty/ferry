@@ -452,10 +452,9 @@ def options() -> None:
     press(see(NAME, part=True))
     reach("How It Syncs")
     tap("Names Not Synced")
-    shell("input text .skip")  # the field has the focus only once it is tapped
-    if not any(words(n) == ".skip" for n in nodes()):
-        press(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
-        shell("input text .skip")
+    # The field has the focus only once it is tapped, and a busy emulator loses keys: read back, like the others.
+    press(wait("the field", lambda: [n for n in nodes() if n.get("class") == "android.widget.EditText"])[0])
+    typed(".skip")
     tap("Save")
     see(".skip")
     tap("When a file changed in both folders")
