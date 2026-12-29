@@ -5,6 +5,8 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
+
 use common::{Setup, World, p, put, text, trash_files, user_files};
 use ferry_db::{
     ConflictKind, ConflictRule, ItemFilter, ItemState, PageRequest, RunResult, Side, SyncMode,
@@ -2339,6 +2341,34 @@ async fn events_tell_the_story_of_a_run_in_order() {
         ]
     );
     let _ = Approval::Ask;
+}
+
+#[tokio::test]
+async fn what_a_caller_does_at_the_end_of_a_run_comes_before_the_end_is_announced() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    let events = Mutex::new(w.engine.subscribe());
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let (db, sync, kept) = (w.db.clone(), w.sync, Arc::clone(&calls));
+    let options = RunOptions::manual()
+        .approve_everything()
+        .with_before_finished(move |report| {
+            let mut announced = false;
+            while let Ok(event) = events.lock().unwrap().try_recv() {
+                announced |= matches!(event, Event::RunFinished { .. });
+            }
+            let last = db.last_run(sync).unwrap().unwrap();
+            assert_eq!((last.id, last.result), (report.run.id, report.run.result));
+            kept.lock().unwrap().push((report.run.id, announced));
+        });
+    let mut after = w.engine.subscribe();
+    let report = w.engine.run(w.sync, options).await.unwrap();
+    assert_eq!(*calls.lock().unwrap(), [(report.run.id, false)]);
+    let mut announced = 0;
+    while let Ok(event) = after.try_recv() {
+        announced += usize::from(matches!(event, Event::RunFinished { .. }));
+    }
+    assert_eq!(announced, 1);
 }
 
 /// What a store probe or the conformance suite left behind is Ferry's

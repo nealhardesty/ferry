@@ -218,6 +218,17 @@ impl Approval {
     }
 }
 
+/// What a caller does at the end of a run, before anyone is told of it
+/// (see [`RunOptions::before_finished`]).
+#[derive(Clone)]
+pub struct BeforeFinished(Arc<dyn Fn(&RunReport) + Send + Sync>);
+
+impl std::fmt::Debug for BeforeFinished {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BeforeFinished")
+    }
+}
+
 /// How a run is asked for.
 #[derive(Clone, Debug)]
 pub struct RunOptions {
@@ -235,6 +246,12 @@ pub struct RunOptions {
     /// ends *waiting*, detail `out_of_time`, and not *failed*, detail
     /// `cancelled`: nothing is wrong and it carries on at the next wake.
     pub out_of_time: Arc<AtomicBool>,
+    /// Called with the report once the run is closed in the database and
+    /// before [`Event::RunFinished`] is sent. Whoever hears that event
+    /// reads the state again, once: what the caller keeps about the run
+    /// must be up to date by then. Not called for a run that ends with an
+    /// error, which sends no such event either.
+    pub before_finished: Option<BeforeFinished>,
 }
 
 impl RunOptions {
@@ -253,6 +270,7 @@ impl RunOptions {
             approval: Approval::Ask,
             cancel: CancelToken::new(),
             out_of_time: Arc::new(AtomicBool::new(false)),
+            before_finished: None,
         }
     }
 
@@ -289,6 +307,18 @@ impl RunOptions {
     #[must_use]
     pub fn with_out_of_time(mut self, flag: Arc<AtomicBool>) -> Self {
         self.out_of_time = flag;
+        self
+    }
+
+    /// With something to do before the run's end is announced
+    /// (see [`RunOptions::before_finished`]). It must not wait for
+    /// anything: the run still holds its locations.
+    #[must_use]
+    pub fn with_before_finished(
+        mut self,
+        work: impl Fn(&RunReport) + Send + Sync + 'static,
+    ) -> Self {
+        self.before_finished = Some(BeforeFinished(Arc::new(work)));
         self
     }
 }
@@ -910,16 +940,20 @@ impl Engine {
             let db = inner.db.clone();
             let _ = tokio::task::spawn_blocking(move || db.prune(now)).await;
         }
-        inner.emit(Event::RunFinished {
-            run: run.id,
-            sync: sync.id,
-            result,
-            counts: run.counts,
-        });
-        Ok(RunReport {
+        let report = RunReport {
             run,
             pairs: reports,
-        })
+        };
+        if let Some(BeforeFinished(work)) = &options.before_finished {
+            work(&report);
+        }
+        inner.emit(Event::RunFinished {
+            run: report.run.id,
+            sync: sync.id,
+            result,
+            counts: report.run.counts,
+        });
+        Ok(report)
     }
 
     /// Goes ahead with a run that a guard stopped (SPEC §6.9).

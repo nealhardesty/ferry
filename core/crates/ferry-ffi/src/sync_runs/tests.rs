@@ -1217,3 +1217,65 @@ fn a_guard_kept_by_an_older_build_still_loads() {
         assert!(!record.message.is_empty());
     }
 }
+
+/// Screens read the list of syncs again when they hear that a run ended,
+/// and nothing tells them to read it later. So by then the run must be out
+/// of the list, or a sync that ended in milliseconds is shown as syncing
+/// for good (seen on Android, 2026-12-29).
+#[test]
+fn a_run_is_said_to_have_ended_only_once_the_list_says_so_too() {
+    let (core, dir) = started();
+    let recorder = Arc::new(Recorder::default());
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    write(&a, "one.txt", b"one");
+    let (sync, subscription) = crate::runtime::block_on(async {
+        let subscription = core.subscribe(recorder.clone())?;
+        let hub = folder(&core, "A", &a).await;
+        let target = folder(&core, "B", &b).await;
+        let draft = new_sync_draft("Pair".into(), hub, vec![target], SyncMode::TwoWay);
+        let sync = core.add_sync(draft).await?.sync.sync.id;
+        run(&core, sync).await;
+        Ok((sync, subscription))
+    })
+    .unwrap();
+    let ends = || {
+        recorder
+            .events()
+            .iter()
+            .filter(|event| matches!(event, Event::SyncRunFinished { .. }))
+            .count()
+    };
+    let until = |met: &dyn Fn() -> bool, limit: Duration| {
+        let began = std::time::Instant::now();
+        while !met() && began.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        met()
+    };
+    let listed_as_running =
+        || crate::runtime::block_on(async { Ok(core.sync(sync).await?.running) }).unwrap();
+    assert!(until(&|| ends() > 0, Duration::from_secs(10)));
+    let before = ends();
+
+    // The run is stopped between its end in the engine and the end of its
+    // task: the moment a reader used to be able to fall into.
+    let pause = core.shared.syncs.hold_ended_runs.try_write().unwrap();
+    let handle = core.start_sync(sync, RunTrigger::Manual).unwrap();
+    assert!(
+        until(&|| ends() > before, Duration::from_secs(10)),
+        "the end is announced"
+    );
+    let running_when_told = listed_as_running();
+    drop(pause);
+    assert!(
+        !running_when_told,
+        "the end was announced while the list still said the sync was running"
+    );
+    crate::runtime::block_on(async {
+        handle.wait().await?;
+        core.stop().await;
+        Ok(())
+    })
+    .unwrap();
+    drop(subscription);
+}
