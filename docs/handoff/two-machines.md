@@ -65,14 +65,14 @@ Not in the repository, to be made on the machine: sign-in to GitHub, `local.prop
 and the release key. **The release key is made once, by the owner, and kept offline**
 (`android/README.md`). It is never committed, and losing it means the app can never be updated.
 
-## What nobody has proven, 2026-12-28
+## What nobody has proven, 2026-12-29
 
-- That the core builds on Linux for the app: `make android-test`, `android-libs` and `android-build`.
-  Setup and `make android-lint` passed in an Ubuntu 24.04 container; the tests ran out of time
-  (`android.md`, "What has been run").
-- That anything runs under WSL. No script has been tried on Windows.
-- That Ferry works on a real Android phone, on a tablet, or on Android 12 to 16. It has run in an
-  emulator with Android 17, over the real core and against the Samba container (`android.md`).
-- That an emulator on Windows can be reached from WSL as the guide describes.
+- That Ferry works on a real Android phone, on a tablet, or on Android 13 to 16. It has run in
+  emulators with Android 12 and 17, over the real core and against the Samba container (`android.md`).
+- That a release APK can be built and signed under WSL.
+- That a phone, or an emulator on the Windows side, can be reached from WSL as the guide describes.
+
+Proven on 2026-12-29: setting up, building, testing, the emulator and `make android-walk` all work
+under WSL 2 (`android.md`, "What has been run").
 
 Correct this list as soon as one of them is resolved.

@@ -8,8 +8,8 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac, and the build tools on Ubuntu 24.04 (below) |
-| 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. The signed release build passes the walk below |
+| 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac, and on Windows under WSL 2 (below) |
+| 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac, and the debug build under WSL 2. The signed release build passes the walk below |
 | 3 | First app: core, Keystore, Browse, the phone's storage, SMB | **Works in the emulator** (Android 17, 16 KB pages) against the Samba container. WebDAV and S3 have forms but were never tried |
 | 4 | New Sync in three taps, a run, its status, the review screen | **Works in the emulator** |
 | 5 | Background: WorkManager, foreground service, notifications, battery exemption | **Works in the emulator, with Ferry's process gone** (below). Never on a real phone |
@@ -49,10 +49,20 @@ Intel processor, so slowly that it was stopped after an hour:
 - `make docs-lint secrets-check` passed.
 - `make doctor` found everything Android needs. It still fails until `make setup` has installed
   `cargo-deny`, `cargo-audit` and `git-cliff`, which only the core's checks and releases need.
-- `make android-test` had begun compiling the core when time ran out. **No unit test has run on Linux,
-  and `make android-libs` and `make android-build` were not started there.**
+- `make android-test` had begun compiling the core when time ran out. It has since passed under WSL.
 
-A container shows nothing about WSL itself, an emulator, or a phone.
+On a Windows PC under WSL 2 with Ubuntu 24.04 (x86_64, 32 threads, 31 GB for WSL), 2026-12-29, on `91d055f`:
+
+- `make android-setup`, with the emulator, and `make setup`: finished without a stop. JDK 17 and rustup were
+  there already. `make doctor` then says "Everything is here".
+- `make android-lint` passed (6½ minutes, the first build of the core included), `make android-test` (38 tests,
+  none skipped) and `make android-build` (a debug APK of 148 MB, both architectures).
+- **The emulator runs inside WSL**, with KVM, once the account is in the `kvm` group: Android 17, x86_64,
+  16 KB pages. `make android-run` and `make android-connected-test` (2 tests) work there.
+- `make stores-up` with Docker Desktop: all four servers healthy.
+- `make android-walk` on the **debug build**: every step but the deep sleep passed. It was run in two halves
+  at once, each from a fresh install in an emulator of its own: `ONLY=` the steps from `put_back` to
+  `acknowledgments` (10 minutes), and `ONLY=` those from `schedule` to `phone_restarts` (5 minutes).
 
 On the Mac, 2026-12-29, all in the emulator with Android 17, on the **signed and shrunk release build** (a
 trial key), by `make android-walk`. Between the steps marked "closed" Ferry's process does not exist:
@@ -81,12 +91,12 @@ trial key), by `make android-walk`. Between the steps marked "closed" Ferry's pr
 
 **Not run by anybody:** a real phone; Android 13 to 16; a tablet; WebDAV and S3 from the app; TalkBack; a
 sync that waits for Wi-Fi or power and then runs; a run longer than nine minutes without the foreground
-service; an app update with syncs in place; the unit tests and native build on Linux; anything on Windows.
+service; an app update with syncs in place; a release build on Linux; a phone or a Windows-side emulator reached from WSL.
 
 ## Next step
 
 1. On a new computer: `docs/guides/android-on-windows.md`, then `make android-test`, then
-   `make android-walk` in an emulator. If the walk passes there, everything above holds there too.
+   `make android-walk` in an emulator. Done on the Windows PC on 2026-12-29.
 2. A real phone, for a day, with a schedule: makers change when background work runs.
 3. The text editor (SPEC §22.2). A first draft was taken out, because text typed and not saved was lost
    when Android ended Ferry. An unsaved text has to be kept, and for a file in a vault never in the clear.
@@ -202,7 +212,7 @@ lasts, `Notices.kt` says what a person must know, `ChangeWatcher.kt` finds what 
 
 | Question | Recommendation |
 |---|---|
-| Is the release key backed up? It exists, on the Mac only (`android/README.md`, "The release key") | Both files, in two places away from the Mac, now: without them no installed Ferry can be updated |
+| Is the release key backed up? It exists on the two development machines only (`android/README.md`, "The release key") | Both files, in two places away from both, now: without them no installed Ferry can be updated |
 | "This Phone" is one location holding all shared storage | Yes: it is what every Android file manager shows |
 | New folders for syncs go in `Ferry/` in shared storage | Yes: other apps can open them, and they are in one spot |
 
