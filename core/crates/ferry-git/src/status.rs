@@ -7,13 +7,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferry_store::own;
 use git2::{
-    AttrCheckFlags, Commit, ObjectType, Oid, Status as Bits, StatusOptions, Tree, TreeWalkMode,
-    TreeWalkResult,
+    AttrCheckFlags, Commit, Index, ObjectType, Oid, Status as Bits, StatusOptions, Tree,
+    TreeWalkMode, TreeWalkResult,
 };
 
 use crate::error::{Error, Kind, Result};
 use crate::place::folded;
 use crate::repo::{Changing, Identity, Repo};
+use crate::spot::{Candidate, Content};
 
 /// What a working copy is in the middle of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,7 +180,12 @@ impl<'a> Passing<'a> {
         let mut folder = self.root.to_owned();
         for part in path.split('/') {
             let here = folder.join(part);
-            if fs::symlink_metadata(&here).is_err() {
+            let there = fs::symlink_metadata(&here);
+            if there.as_ref().is_ok_and(fs::Metadata::is_symlink) {
+                // What is behind a link is not this repository's.
+                return false;
+            }
+            if there.is_err() {
                 let backup = format!(".{part}{}", own::BACKUP_INFIX);
                 return self
                     .backups
@@ -408,6 +414,65 @@ impl Repo {
     }
 }
 
+/// A file, or a folder above it, that cannot be read. It is not committed,
+/// and least of all as deleted.
+fn shut(path: &str, error: &Error) -> Error {
+    match error {
+        Error::Git {
+            kind: Kind::Quota, ..
+        } => Error::new(Kind::Quota, "store.quota").at(path),
+        Error::Git { message, .. } => Error::new(Kind::Permission, "git.commit.unreadable")
+            .at(path)
+            .saying(message.as_deref().unwrap_or_default()),
+        Error::Net(_) => Error::new(Kind::Permission, "git.commit.unreadable").at(path),
+    }
+}
+
+/// How the index spells the folders it knows, for a file system that takes
+/// `Notes` and `notes` for one: a new file in either goes in the one that is
+/// there, or the repository would have two.
+struct Spelling {
+    exact: HashSet<String>,
+    folded: HashMap<String, String>,
+}
+
+impl Spelling {
+    fn of(index: &Index, folds: bool) -> Self {
+        let mut all = Self {
+            exact: HashSet::new(),
+            folded: HashMap::new(),
+        };
+        if folds {
+            for entry in index.iter() {
+                let path = String::from_utf8_lossy(&entry.path).into_owned();
+                for (at, _) in path.rmatch_indices('/') {
+                    let folder = &path[..at];
+                    if !all.exact.insert(folder.to_owned()) {
+                        break;
+                    }
+                    all.folded
+                        .entry(folder.to_ascii_lowercase())
+                        .or_insert_with(|| folder.to_owned());
+                }
+            }
+        }
+        all
+    }
+
+    fn spell(&self, path: &str) -> String {
+        for (at, _) in path.rmatch_indices('/') {
+            let (folder, rest) = path.split_at(at);
+            if self.exact.contains(folder) {
+                break;
+            }
+            if let Some(known) = self.folded.get(&folder.to_ascii_lowercase()) {
+                return format!("{known}{rest}");
+            }
+        }
+        path.to_owned()
+    }
+}
+
 /// The most GitHub takes in one file. A commit with a larger one could
 /// never be pushed, and nor could any after it.
 const GITHUB_LIMIT: u64 = 100 * 1024 * 1024;
@@ -427,6 +492,7 @@ impl Changing {
             .ok()
             .flatten()
             .is_some_and(|remote| remote.address.github_name().is_some());
+        let spelling = Spelling::of(&index, self.setting("core.ignorecase", false));
         for (path, bits) in self.raw_status()? {
             if !chosen(&path, paths) || bits.is_conflicted() {
                 continue;
@@ -436,9 +502,10 @@ impl Changing {
             }
             if bits.is_wt_deleted() {
                 // Back since the list was made: the next look sees it. A
-                // folder of that name is not the file.
-                let back = fs::symlink_metadata(self.root.join(&path));
-                if !back.is_ok_and(|found| !found.is_dir()) {
+                // folder of that name is not the file. Git also says this
+                // of a file in a folder it may not look into.
+                let there = self.stamp_at(&path).map_err(|error| shut(&path, &error))?;
+                if there.is_none_or(|(_, _, is_dir, _)| is_dir) {
                     index.remove_path(Path::new(&path))?;
                 }
                 continue;
@@ -446,8 +513,11 @@ impl Changing {
             if !bits.intersects(Bits::WT_NEW | Bits::WT_MODIFIED | Bits::WT_TYPECHANGE) {
                 continue;
             }
-            let file = self.root.join(&path);
-            let size = fs::symlink_metadata(&file).map_or(0, |found| found.len());
+            let there = self.stamp_at(&path).map_err(|error| shut(&path, &error))?;
+            let Some((size, _, is_dir, _)) = there else {
+                // Deleted since the list was made: the next look sees it.
+                continue;
+            };
             if on_github && size > GITHUB_LIMIT {
                 return Err(Error::new(Kind::Unsupported, "git.commit.too-large").at(path));
             }
@@ -461,24 +531,68 @@ impl Changing {
                 // expect a pointer to it.
                 return Err(Error::new(Kind::Unsupported, "git.commit.lfs").at(path));
             }
-            if let Err(error) = index.add_path(Path::new(&path)) {
-                // Deleted since the list was made: the next look sees it.
-                if fs::symlink_metadata(&file).is_err() {
-                    continue;
-                }
-                return Err(match error.class() {
-                    git2::ErrorClass::Os | git2::ErrorClass::Filesystem
-                        if !error.message().contains("No space left") =>
-                    {
-                        Error::new(Kind::Permission, "git.commit.unreadable")
-                            .at(path)
-                            .saying(error.message())
-                    }
-                    _ => error.into(),
-                });
+            if is_dir {
+                // Another repository, of which git keeps the commit.
+                index.add_path(Path::new(&path))?;
+            } else {
+                #[cfg(test)]
+                crate::place::testing::meanwhile(&self.root);
+                self.stage_one(&mut index, &spelling, &path)?;
             }
         }
         index.write()?;
+        Ok(())
+    }
+
+    fn setting(&self, name: &str, otherwise: bool) -> bool {
+        self.git
+            .config()
+            .and_then(|config| config.get_bool(name))
+            .unwrap_or(otherwise)
+    }
+
+    /// Stages one file or link as `git add` does. libgit2's own way goes by
+    /// the whole path, and would follow a link that took the place of a
+    /// folder above it.
+    fn stage_one(&self, index: &mut Index, spelling: &Spelling, path: &str) -> Result<()> {
+        const FILE: u32 = 0o100_644;
+        const PROGRAM: u32 = 0o100_755;
+        const LINK: u32 = 0o120_000;
+        let failed = |error: std::io::Error| shut(path, &self.failed(path, &error));
+        let Some(spot) = self.spot(path).map_err(|error| shut(path, &error))? else {
+            return Ok(());
+        };
+        let Some(mut there) = Candidate::at(spot.at()).map_err(failed)? else {
+            if spot.stamp().map_err(failed)?.is_none() {
+                return Ok(());
+            }
+            // A pipe, or a folder by now.
+            return Err(Error::new(Kind::Permission, "git.commit.unreadable").at(path));
+        };
+        // The index may know it by another spelling, and that one stays.
+        let known = index.get_path(Path::new(path), 0);
+        let name = known.as_ref().map_or_else(
+            || spelling.spell(path),
+            |known| String::from_utf8_lossy(&known.path).into_owned(),
+        );
+        let known = known.map(|known| known.mode);
+        let is_program = there.is_executable;
+        let (id, mode) = match &mut there.content {
+            Content::Link(to) => (self.git.blob(to)?, LINK),
+            Content::File(file, _) => {
+                let mode = match known {
+                    // Where there are no links, git keeps one as a file.
+                    Some(LINK) if !self.setting("core.symlinks", true) => LINK,
+                    Some(known @ (FILE | PROGRAM)) if !self.setting("core.filemode", true) => known,
+                    _ if is_program && self.setting("core.filemode", true) => PROGRAM,
+                    _ => FILE,
+                };
+                (self.blob_of(file, Some(path)).map_err(failed)?, mode)
+            }
+        };
+        let mut entry = crate::place::entry(&name, id, mode);
+        there.remember(&mut entry);
+        index.add(&entry)?;
         Ok(())
     }
 
