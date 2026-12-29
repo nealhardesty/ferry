@@ -441,6 +441,11 @@ fn an_edit_in_flight_when_the_process_ends_is_kept_whatever_the_moment() {
     assert!(tried > 80, "only {tried} moments were reached");
 }
 
+fn now_at(repo: &Repo) -> Vec<String> {
+    let all = repo.given_back();
+    all.into_iter().map(|one| one.now_at).collect()
+}
+
 /// An early 0.8.0 ended between the exchange and the look: the edit is with
 /// the prepared files.
 #[test]
@@ -460,7 +465,7 @@ fn an_edit_an_older_ferry_left_with_the_prepared_files_is_given_back() {
     assert_eq!(read(root, "a"), "my edit\n");
     assert_eq!(read(root, "b"), "main\n");
     assert_eq!(repo.branch_name().as_deref(), Some("main"));
-    assert_eq!(repo.given_back(), ["a"]);
+    assert_eq!(now_at(&repo), ["a"]);
 }
 
 /// Ferry ended, and both an edit in its own folder and a newer file in that
@@ -474,13 +479,24 @@ fn an_edit_whose_place_is_taken_goes_beside_it() {
     let repo = Repo::change(root).unwrap();
     assert_eq!(read(root, "notes.md"), "a newer one\n");
     assert_eq!(read(root, "notes (kept by Ferry).md"), "my edit\n");
-    assert_eq!(repo.given_back(), ["notes (kept by Ferry).md"]);
+    assert_eq!(now_at(&repo), ["notes (kept by Ferry).md"]);
+    assert_eq!(repo.given_back()[0].path, "notes.md");
+    assert_eq!(repo.gave_back(), 1);
     drop(repo);
     // And once more: the name beside is taken as well.
     write(root, ".git/ferry/moved-out/notes.md", "another edit\n");
     drop(Repo::change(root).unwrap());
     assert_eq!(read(root, "notes (kept by Ferry).md"), "my edit\n");
     assert_eq!(read(root, "notes (kept by Ferry) 2.md"), "another edit\n");
+    // It is said until somebody has read it, and what came since stays.
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.gave_back(), 0);
+    assert_eq!(now_at(&repo).len(), 2);
+    repo.given_back_seen(&["notes (kept by Ferry).md".to_owned()])
+        .unwrap();
+    drop(repo);
+    let repo = Repo::open(root).unwrap();
+    assert_eq!(now_at(&repo), ["notes (kept by Ferry) 2.md"]);
     // What a commit has needs no second copy.
     write(root, ".git/ferry/moved-out/notes.md", "main\n");
     drop(Repo::change(root).unwrap());
@@ -1395,6 +1411,7 @@ fn a_commit_comes_before_its_parents_when_both_have_the_same_second() {
 /// The window that is left: between the last look at a file and its removal.
 #[test]
 #[ignore = "a measurement: run by hand with --ignored --nocapture"]
+#[allow(clippy::print_stdout)]
 fn measure_the_window_after_the_last_look() {
     let dir = tempfile::tempdir().unwrap();
     let mut took = Vec::new();

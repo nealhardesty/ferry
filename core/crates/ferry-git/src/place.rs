@@ -892,20 +892,23 @@ impl Repo {
     fn give_back(&self, out: &Path, path: &str, over: &dyn Fn(&Stamp) -> bool) -> Result<()> {
         let file = self.root.join(path);
         let failed = |error| Error::io(&file, &error);
-        let mut at = path.to_owned();
+        // Said before it is done: ending in between does it again.
+        self.note_given_back(path, path);
         if !self.folders_for(path)? || !self.give_back_there(out, &file, over).map_err(failed)? {
-            at = self.beside(path, 1);
-            for n in 2.. {
+            self.unnote_given_back(path);
+            for n in 1.. {
+                let at = self.beside(path, n);
+                if fs::symlink_metadata(self.root.join(&at)).is_ok() {
+                    continue;
+                }
+                self.note_given_back(path, &at);
                 if rename_new(out, &self.root.join(&at)).map_err(failed)? {
                     break;
                 }
-                at = self.beside(path, n);
+                self.unnote_given_back(&at);
             }
         }
-        self.given_back
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(at);
+        self.gave_back.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
@@ -956,13 +959,9 @@ impl Repo {
         format!("{folder}{into}{stem} (kept by Ferry){nth}{end}")
     }
 
-    /// Where edits were put that somebody else made while a move was under
-    /// way, and that were found in Ferry's own folder.
-    pub fn given_back(&self) -> Vec<String> {
-        self.given_back
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+    /// How many files were given back since this was opened.
+    pub fn gave_back(&self) -> usize {
+        self.gave_back.load(Ordering::Relaxed)
     }
 
     /// Deletes a file that was taken out.

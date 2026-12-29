@@ -7,7 +7,9 @@ use ferry_git::{Address, Repo};
 
 use super::run::Place;
 use super::state::{refused, set_auto_sync};
-use super::types::{FoundRepo, RepoRecord, RepoSettings, RepoSignIn, RepoSituation, RepoStatus};
+use super::types::{
+    FoundRepo, RepoGivenBack, RepoRecord, RepoSettings, RepoSignIn, RepoSituation, RepoStatus,
+};
 use crate::convert::{joined, now_ms, rel_path};
 use crate::core::Shared;
 use crate::error::{ErrorKind, FerryError};
@@ -299,7 +301,9 @@ impl Shared {
     }
 
     pub(super) async fn repo_status(&self, id: i64) -> Result<RepoStatus, FerryError> {
-        let status = self.look_at_repo(id, |repo| Ok(repo.status()?)).await?;
+        let (status, given_back) = self
+            .look_at_repo(id, |repo| Ok((repo.status()?, repo.given_back())))
+            .await?;
         let of = |test: &dyn Fn(&ferry_git::Change) -> bool| {
             count(status.changes.iter().filter(|change| test(change)).count())
         };
@@ -319,6 +323,14 @@ impl Shared {
             shallow: status.shallow,
             blocked: status.blocked.map(str::to_owned),
             running: self.git.is_running(id),
+            given_back: given_back
+                .into_iter()
+                .map(|one| RepoGivenBack {
+                    path: one.path,
+                    now_at: one.now_at,
+                    at_ms: one.at_ms,
+                })
+                .collect(),
         })
     }
 

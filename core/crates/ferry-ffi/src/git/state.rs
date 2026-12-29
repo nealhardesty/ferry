@@ -265,7 +265,7 @@ impl Shared {
             tokio::task::spawn_blocking(move || {
                 let changing = Repo::change(&root)?;
                 let done = change(&changing);
-                Ok((done, changing.given_back().len()))
+                Ok((done, changing.gave_back()))
             })
             .await,
         );

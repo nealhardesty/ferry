@@ -240,6 +240,38 @@ fn a_clone_that_fails_leaves_no_trace() {
     );
 }
 
+/// The app ended before the person read it, so it is still there.
+#[test]
+fn a_file_that_was_given_back_is_said_until_it_was_read() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let (core, _dir) = started();
+    named(&core);
+    let repo = cloned(&core, &server);
+    let root = core
+        .shared
+        .repo_root(&core.shared.repo_row(repo.id).unwrap())
+        .unwrap();
+    write(&root, ".git/ferry/moved-out/a.txt", "another app's\n");
+    write(&root, "a.txt", "newer\n");
+    synced(&core, repo.id).unwrap();
+    for _ in 0..2 {
+        let status = run(core.repo_status(repo.id)).unwrap();
+        assert_eq!(status.given_back.len(), 1);
+        assert_eq!(status.given_back[0].path, "a.txt");
+        assert_eq!(status.given_back[0].now_at, "a (kept by Ferry).txt");
+    }
+    assert_eq!(read(&root, "a (kept by Ferry).txt"), "another app's\n");
+    assert_eq!(read(&root, "a.txt"), "newer\n");
+    run(core.repo_given_back_seen(repo.id, vec!["a (kept by Ferry).txt".into()])).unwrap();
+    assert!(
+        run(core.repo_status(repo.id))
+            .unwrap()
+            .given_back
+            .is_empty()
+    );
+}
+
 #[test]
 fn a_repository_inside_a_location_is_found_added_and_kept() {
     let server = Server::start(true);

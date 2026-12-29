@@ -38,15 +38,23 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
   Only an explicit push (`repo_push`, `ferry repo push`) sends the history
   again.
 - A process killed at the wrong moment leaves files in `.git/ferry` (`new`,
-  `out`, `back-N`). `new` goes with the next change; the others stay until they
-  are written over. They cost space, nothing else.
+  `moved-out`, `back-N`). The next change sees to the first two, and gives back
+  what no commit has; `back-N` stays until it is written over, and costs space,
+  nothing else.
 - Memory: restoring a discarded file loads it whole, and nothing limits the
   list of branches a server sends. A file of hundreds of megabytes, or a
   hostile server, could end the app on a phone. Not measured.
 - Two names that differ only in case: on a device that ignores case, Sync
   refuses the repository (`git.names.same`).
-- A program that keeps a file open while Ferry replaces it, and writes later,
-  writes into the old file.
+- A program that keeps a file open while Ferry replaces it, and writes after
+  the last look, writes into a file that is gone. The look and the deletion are
+  apart (median of 2,000, and the longest, on a busy computer): a Mac 29 µs and
+  0.75 ms, Android's app storage 3.5 µs and 0.14 ms, its shared storage 1.7 ms
+  and 381 ms. `measure_the_window_after_the_last_look` measures it. A write
+  before that look undoes the move.
+- Giving a late edit back on a file system without an exchange is a look and a
+  rename over the version Ferry put there: a third save between those two would
+  be lost. It takes a file held open, a write during the move and another save.
 
 ## Missing
 

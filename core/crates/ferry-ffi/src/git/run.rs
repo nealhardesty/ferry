@@ -476,7 +476,7 @@ impl Shared {
                 // Runs are when a repository is tidied.
                 let _ =
                     changing.forget_discarded(now_ms() - i64::from(trash_days) * ferry_db::DAY_MS);
-                Ok((report, changing.is_on_github(), changing.given_back().len()))
+                Ok((report, changing.is_on_github(), changing.gave_back()))
             })
             .await,
         );

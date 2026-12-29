@@ -380,6 +380,24 @@ pub struct RepoStatus {
     pub blocked: Option<String>,
     /// Whether a run is under way.
     pub running: bool,
+    /// Files another app saved while Ferry was changing the folder, given
+    /// back and not read about yet: say so (SPEC §11.2) until
+    /// [`repo_given_back_seen`](crate::Core::repo_given_back_seen).
+    #[uniffi(default = [])]
+    pub given_back: Vec<RepoGivenBack>,
+}
+
+/// A file another app saved while Ferry was changing the folder. Nothing of
+/// it was lost.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct RepoGivenBack {
+    /// Its path in the repository.
+    pub path: String,
+    /// Where that version is now: the same path, or beside it because a newer
+    /// file was there already.
+    pub now_at: String,
+    /// When, in milliseconds since 1970.
+    pub at_ms: i64,
 }
 
 /// How a file changed.

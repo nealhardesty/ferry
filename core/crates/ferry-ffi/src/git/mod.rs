@@ -292,6 +292,28 @@ impl Core {
         runtime::run(async move { shared.repo_status(id).await }).await
     }
 
+    /// The person has read about files that were given back: what
+    /// `RepoStatus.given_back` had as `now_at`. One that came since is still
+    /// said.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an ID that is not there, `git.busy` while a run is
+    /// under way, and the codes of `docs/handoff/git-api.md`.
+    pub async fn repo_given_back_seen(
+        &self,
+        id: i64,
+        now_at: Vec<String>,
+    ) -> Result<(), FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared
+                .change_repo(id, move |repo| Ok(repo.given_back_seen(&now_at)?))
+                .await
+        })
+        .await
+    }
+
     /// The files that differ from the last commit, by path.
     ///
     /// # Errors
