@@ -47,7 +47,7 @@ These hold for Android as they do for the iPhone app.
 - **Skipping a folder puts a `.syncignore` file in it**; deleting the file, from anywhere, resumes the
   sync. Setting up a sync offers the same. Being built on the Mac on 2026-12-28: see
   `skip-folders.md` when it exists, and do not build an Android version of the rule: the core has it.
-- **No file on a store names Ferry**, and no file marks a folder as a sync's (SPEC §17.5, §6.19).
+- **No file on a store names Ferry**, and no file says that a folder is a sync's (SPEC §17.5, §6.19).
 - **No backward compatibility is needed** while the owner is the only user. This never loosens the
   engine's nine promises (SPEC §7).
 - **A new build ships when its tests pass**, and work is merged to `master` once it is good.
@@ -68,8 +68,10 @@ and the release key. **The release key is made once, by the owner, and kept offl
 ## What nobody has proven, 2026-12-28
 
 - That any script runs on Linux or under WSL. They were written on a Mac, and run only there.
-- That Ferry opens on an Android phone or an emulator, or reaches a NAS from one. The app compiles,
-  and its unit tests pass over the real core (`android.md`); no screen has been seen.
-- That the release build of the Android app works, or passes `make android-verify`.
+- That Ferry works on a real Android phone, on a tablet, or on Android 12 to 16. It has run in an
+  emulator with Android 17, over the real core and against the Samba container (`android.md`).
+- That the release build of the Android app works once installed. It builds, unsigned, and passes
+  `make android-verify UNSIGNED=1`.
+- That an emulator on Windows can be reached from WSL as the guide describes.
 
-Correct this list as soon as one of them is settled.
+Correct this list as soon as one of them is resolved.

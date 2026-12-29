@@ -71,7 +71,7 @@ To open the files from Windows, use `\\wsl$\Ubuntu\home\<you>\dev\ferry`.
 
 ## 4. A phone (the simplest way to run the app) ⚠
 
-Android 11 or later, on the same Wi-Fi as the computer
+Android 12 or later, on the same Wi-Fi as the computer
 ([Android: wireless debugging](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)).
 On the phone: Developer options › Wireless debugging › Pair using pairing code. In Ubuntu, with the
 addresses the phone shows (the pairing port and the connecting port are different):
@@ -112,7 +112,7 @@ one. So there are two ways, and the first is the one to count on.
 
 WSL 2 offers nested virtualization, on by default on Windows 11 (`nestedVirtualization`). Google does
 not support it. It is worth one try, because then `make android-emulator` and
-`make android-connected-test` work as they do on the Mac:
+`make android-walk` work as they do on the Mac:
 
 ```bash
 ls -l /dev/kvm                                   # must exist
@@ -134,6 +134,15 @@ account).
 | Ubuntu | `127.0.0.1`, port 11445 |
 | An emulator | `10.0.2.2`, port 11445: the emulator's name for the computer it runs on |
 | A phone | `127.0.0.1`, port 11445, after `adb reverse tcp:11445 tcp:11445` |
+
+With the servers up and an emulator running, this goes through the first minutes with Ferry by itself
+and says at which step it stopped. It removes Ferry's debug copy from the emulator first, and refuses
+to run on a phone:
+
+```bash
+make android-walk               # a failure leaves android/build/walk-failed.png
+make android-connected-test     # the other tests that need a device
+```
 
 ## 7. What stays on the Mac
 

@@ -907,9 +907,10 @@ Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scrip
 | XcodeGen | 2.42 or later | Writes `apple/Ferry.xcodeproj` from `apple/project.yml` (§11.2) |
 | librsvg | Current | `rsvg-convert` renders the app icon from `docs/design/icon.svg` |
 | `swift-format` | The one in Xcode | `make ios-lint`, `make ios-fmt` |
-| Android Gradle Plugin | 8.5.1 or later | Needed for 16 KB page alignment when packaging |
+| Gradle, Android Gradle Plugin, Kotlin, Compose | Exact versions in `android/gradle/libs.versions.toml` and the Gradle wrapper, which carries its checksum. The plugin is 8.5.1 or later | 8.5.1 is needed for 16 KB page alignment when packaging |
+| Android SDK packages | Pinned: platform, build tools, emulator image. `make android-setup` installs them and prints the licences it accepts | Google's NDK, `aapt2` and emulator for Linux exist only for x86_64 |
 | Android NDK | r28 or later, pinned | Aligns native libraries to 16 KB by default |
-| JDK | 17 or later | For Gradle |
+| JDK | 17 or later; `make android-setup` installs 21 | For Gradle. The make targets find it without `JAVA_HOME` |
 | `cargo-ndk` | 4.1 | Builds the core for each Android architecture |
 | JNA | 5.12 or later | Required by UniFFI's Kotlin bindings |
 | `cargo-deny`, `cargo-audit` | Current | Licence and vulnerability checks |
@@ -962,11 +963,13 @@ ferry/
     FerryWidgets/           phase 3: Live Activity; phase 6: widgets
     FerryCore/              generated, not in git: Swift package around the built core
     FerryTests/  FerryUITests/   ●
-  android/                  ● a README only
-    settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     phase 4
+  android/                  ● the Android app's Gradle project
+    settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     ●
     version.properties      generated, not in git
-    app/                    phase 4: the Compose app; jniLibs are generated
-    core/                   generated Kotlin bindings, not in git
+    app/                    ● the Compose app: runtime/ words/ ui/, its unit tests
+                              (test/) and the tests that need a device (androidTest/)
+    core/                   ● a library module; the Kotlin bindings and jniLibs in it
+                              are generated, not in git
   docs/                     ● setup guides, handoffs; the list of Help's pages
   dist/                     build outputs, not in git
 ```
@@ -994,7 +997,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
 | iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
-| Android | `android-build` `android-run` `android-test` `android-connected-test` `android-lint` `android-release` `android-verify` |
+| Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-release` `android-verify` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
 
@@ -1089,7 +1092,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 | Git | Local bare repositories stand in for remotes | `core-test` |
 | Server | Requests against the server in-process: ranges, access rules, path escapes, uploads; the standard WebDAV conformance suite | `core-test` |
 | Bindings | Swift and Kotlin call the real core | `ios-test`, `android-test` |
-| Apps | View logic, and interface tests of the main flows against the simulated store | `ios-test`, `android-connected-test` |
+| Apps | View logic, and interface tests of the main flows. On iOS against the simulated store; on Android `android-walk` goes from a fresh install to a sync over the real core and the Samba container, with a restart | `ios-test`, `android-connected-test`, `android-walk` |
 | Performance | The planner at 100,000 files against the targets in SPEC §23 | `core-bench` |
 
 ● exists today. The rest arrive with the code they test.

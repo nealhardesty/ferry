@@ -54,6 +54,10 @@ android-test: ## Unit tests on this machine, against the real core
 android-connected-test: ## Tests on a device or emulator (DEVICE=<serial> ONLY=<class>)
 	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh connected-test
 
+.PHONY: android-walk
+android-walk: ## The first minutes with Ferry on a fresh install, in an emulator, against Samba (needs stores-up)
+	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh walk
+
 .PHONY: android-lint
 android-lint: ## Kotlin format check and Android lint
 	@$(ANDROID_SH)/app.sh lint

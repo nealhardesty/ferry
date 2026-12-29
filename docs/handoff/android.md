@@ -9,9 +9,9 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 | # | Milestone | State |
 |---|---|---|
 | 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac. Written for Ubuntu, **not yet run there** |
-| 2 | Build: Gradle project, bindings, native libraries, tests, lint | **Works on the Mac** (2026-12-28): debug APK for `arm64-v8a` and `x86_64`, unit tests, lint. The release build and `android-verify` have not been run |
-| 3 | First app: core, Keystore, Browse, the phone's storage, SMB | Written and compiled. **Never opened on a phone or emulator** |
-| 4 | New Sync in three taps, a run, its status, review when it asks | The logic is proven by unit tests over the real core; the screens have never been opened |
+| 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. **The release build has never been opened** |
+| 3 | First app: core, Keystore, Browse, the phone's storage, SMB | **Works in the emulator** (Android 17, 16 KB pages) against the Samba container. WebDAV and S3 have forms but were never tried |
+| 4 | New Sync in three taps, a run, its status | **Works in the emulator.** The review screen, for a run that needs approval, compiles and has never been seen |
 | 5 | Background: WorkManager, foreground service, notifications, battery exemption | Not started. A sync runs only while Ferry is open |
 | 6 | File work: copy and move, transfers, share, viewers, editor, search | Not started. A file opens in another app |
 | 7 | Vaults, Google Drive, conflict and trash screens, a sync's options, skipping a folder | Not started. The core has all of it |
@@ -20,30 +20,38 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 
 ## What has been run
 
-On the Mac, 2026-12-28:
+All of it on the Mac, 2026-12-28:
 
 - `make android-setup-build`: installs what is missing, and does nothing the second time.
-- `make bindings-kotlin`, `make android-build`: a debug APK of 130 MB (debug builds
-  of the core, twice), both libraries aligned to 16 KB.
-- `make android-test`: 15 tests, none skipped. Three start the real core: the phone's storage becomes
-  one location; New Sync makes a sync that copies a file, and a second run copies one back; a hidden
-  folder is named after its sync. The storage there is a folder on the Mac, not a phone's.
-- `make android-lint`: passes, warnings counted as errors.
+- `make android-build`: a debug APK of 130 MB (unoptimised core, twice).
+  `make android-build CONFIG=release`: 35 MB, unsigned; `make android-verify UNSIGNED=1` passes:
+  both architectures, no 32-bit library, everything on 16 KB boundaries.
+- `make android-test`: 16 tests, none skipped, four over the real core. `make android-lint`: passes,
+  warnings counted as errors.
+- By hand in the emulator: files allowed on the system's page; the phone's folders; an SMB server with
+  Android 17's local network question; New Sync; a first run that copied two files and asked nothing;
+  a second that sent one file and put a deleted one in `.sync-trash`; Ferry stopped and opened
+  again, which synced by itself with the password from the Keystore. Light and dark.
+- `make android-walk`: the same by itself, from a fresh install, on the emulator with Android 17. The
+  restart in it is a real one: each step has its own process. On its way there it found that a sync's
+  "new" folder could be an old one with files in it (mended, with a unit test).
+- `make android-connected-test`: the Keystore keeps a secret, and a password is bullets to an
+  accessibility service (below).
 
-**Not run by anybody:** the app on an emulator or a phone; its connection to a NAS; the Keystore
-(`KeystoreTest` needs a device); `android-emulator`, `android-run`, `android-connected-test`,
-`android-screenshot`; the release build and its shrinking; anything on Linux or Windows.
+**Not run by anybody:** a real phone; Android 12 to 16; a tablet; the release build once installed;
+WebDAV and S3 from the app; the review screen; TalkBack; anything on Linux or Windows.
 
 ## Next step
 
-1. `make android-emulator android-run` (or a phone), and look at every screen. Expect faults: nobody
-   has seen one yet.
-2. Add the Samba container (`make stores-up`) as an SMB server at `10.0.2.2`, port 11445, make a sync
-   with a folder on the phone, and check the files on both ends. Then write that as a connected test.
-3. `make android-build CONFIG=release android-verify UNSIGNED=1`. Shrinking can remove what JNA looks
-   up by name; the rules are in `android/core/consumer-rules.pro`.
+1. On a new computer: `docs/guides/android-on-windows.md`, then `make android-test`, then
+   `make android-walk` in an emulator. If the walk passes there, everything above holds there too.
+2. Install the release build once and make a sync with it. It needs a signature: for a trial, sign a
+   copy with the debug key and never give it to anybody. Shrinking can remove what JNA looks up by
+   name; the rules are in `android/core/consumer-rules.pro`.
+3. Make a run that needs approval (the same file, different in the two folders, before the first run) and
+   look at the review screen.
 4. Then milestone 5. The core decides what is due: `runDueUntil`, `syncStandings`, `takeNotices`
-   (SPEC §5.7, §20.3, §21.4). A worker calls the first, shows the notices, and asks for the next wake
+   (SPEC §5.7, §20.3, §21.4). A worker calls the first, shows the notices, and asks to be started again
    at the time the report names.
 
 ## Commands
@@ -57,10 +65,11 @@ make android-emulator       starts the emulator, without a window; android-emula
 make android-run            installs and opens the app on a phone or emulator
 make android-screenshot     the device's screen as a picture
 make android-connected-test the tests that need a device
+make android-walk           fresh install to a synced folder, in an emulator (first: make stores-up)
 make android-verify UNSIGNED=1   alignment and contents of a release build
 ```
 
-`CARGO_JOBS=4` limits cargo. `CARGO_TARGET_DIR`, `GRADLE_USER_HOME` and `ANDROID_AVD_HOME` move the
+`CARGO_JOBS=4` limits how much the core's build does at once. `CARGO_TARGET_DIR`, `GRADLE_USER_HOME` and `ANDROID_AVD_HOME` move the
 three big folders to another disk. The first build of the core takes minutes; later ones seconds.
 
 ## How the app is put together
@@ -68,7 +77,7 @@ three big folders to another disk. The first build of the core takes minutes; la
 | Folder in `android/app/src/main/kotlin/com/roadwaffle/ferry/` | Holds |
 |---|---|
 | `runtime/` | One of each for the process: `FerryRuntime` starts the core, `Ferry` holds it, `Places` the locations, `Syncs` every sync's state, `KeystoreSecretStore` the passwords, `DeviceMonitor` network and power |
-| `words/` | Errors, sync states and guards as people read them. Same meaning as the iPhone app's `FerryError+Words.swift` and `SyncWords.swift` |
+| `words/` | Errors, sync states and safety checks as people read them. Same meaning as the iPhone app's `FerryError+Words.swift` and `SyncWords.swift` |
 | `ui/` | Screens by area. `ui/common` has the rows, dialogs and permission questions every screen uses |
 
 - **`android/core`** holds only the generated bindings. They and `jniLibs` are never committed.
@@ -93,11 +102,19 @@ Differs (SPEC §20.5):
 ## Surprises
 
 - Compose 2026.12 refuses to build against platform 37.0; it needs 37.1 or later. The app compiles
-  against 37.2 and still targets 37.
+  against 37.2, and `targetSdk` is still 37.
 - Google's Linux NDK, `aapt2` and emulator exist only for x86_64.
 - Google's download page lists no checksum for the command-line tools. The pinned SHA-256 is of a file
   whose SHA-1 matched Google's SDK repository list.
-- `runCatching` also swallows being cancelled. Use `quietly` (`runtime/Quietly.kt`).
+- `runCatching` also swallows `CancellationException`. Use `quietly` (`runtime/Quietly.kt`).
+- Homebrew's `avdmanager` finds no system image: it looks only in the SDK it is part of. So
+  `emulator.sh` writes the virtual device's two files itself.
+- **Compose tells accessibility services the password itself.** `OutlinedSecureTextField` (foundation
+  1.13.1) draws bullets and declares the field a password, but its `editableText` is what was typed, and
+  any accessibility service the person has switched on could read it. `PasswordField` in
+  `ui/connections` overrides `editableText` and `inputText` with bullets, one for each character;
+  `PasswordFieldTest` reads the tree as a screen reader does. What such a service still learns is the
+  length. Use `PasswordField` for every secret.
 - `android/settings.gradle.kts` turns Gradle on in `make lint`, `make test` and CI for everyone.
 
 ## Decisions for the owner
@@ -117,9 +134,11 @@ Differs (SPEC §20.5):
 
 ## Proposed for others' files
 
-- **CI** (`.github/`): the Android job starts by itself when `android/settings.gradle.kts` is on the
+- **CI** (`.github/`): Android's part starts by itself when `android/settings.gradle.kts` is on the
   branch. After its JDK step it should run `make android-setup-build`; keep
   `make android-build android-test android-lint`; add `make android-build CONFIG=release` and
   `make android-verify UNSIGNED=1`; cache `~/.gradle/caches`, `~/.gradle/wrapper` and `core/target`.
-  `release.yml`'s `check` job runs `make check`, which then includes Android's lint and tests, so it
+  `release.yml`'s `check` step runs `make check`, which then includes Android's lint and tests, so it
   needs the same setup step.
+- **`scripts/check-words.py`** does not read `android/app/src/main/res/values/strings.xml`. It should:
+  three retired phrases had got in, found and mended by hand on 2026-12-28.

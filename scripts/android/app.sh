@@ -6,6 +6,7 @@
 #   app.sh run              builds for the device's architecture, installs, launches
 #   app.sh test             unit tests on this machine, against the real core
 #   app.sh connected-test   tests on a device or emulator
+#   app.sh walk             the first minutes with Ferry, on a fresh install in an emulator
 #   app.sh lint             formatting, then Android lint
 #   app.sh fmt              formats the Kotlin sources
 #   app.sh release          the signed release APK, into dist/ with its checksum
@@ -109,6 +110,21 @@ verify() { # verify APK
     grep 'SHA-256 digest' <<<"$report" | head -n 1 | sed 's/^/    /'
 }
 
+walk() { # walk STEP: one step of WalkTest, in a process of its own
+    local out
+    say "$1"
+    adb -s "$serial" shell am force-stop "$app_id"
+    # `am instrument` always succeeds, so what it prints is read.
+    out="$(adb -s "$serial" shell am instrument -w -r -e walk "$name" -e class "$FERRY_BUNDLE_ID.WalkTest#$1" \
+        "$app_id.test/androidx.test.runner.AndroidJUnitRunner")"
+    if grep -q '^INSTRUMENTATION_STATUS_CODE: 0' <<<"$out" && grep -q '^OK (1 test)' <<<"$out"; then
+        note "passed"
+    else
+        printf '%s\n' "$out" >&2
+        return 1
+    fi
+}
+
 case "$mode" in
 build)
     libs "${ANDROID_ABIS:-}"
@@ -147,6 +163,31 @@ connected-test)
     else
         gradle :app:connectedDebugAndroidTest
     fi
+    ;;
+walk)
+    android_sdk
+    choose_device
+    # It removes Ferry's debug copy first, with everything it knows: never from a phone.
+    # Asked of the device: an emulator on Windows is reached by an address, not a name.
+    [ "$(adb -s "$serial" shell getprop ro.boot.qemu | tr -d '\r')" = 1 ] ||
+        die "android-walk starts from a fresh install, so it runs only in an emulator, and $serial is not one."
+    CONFIG=debug
+    app_id="$FERRY_BUNDLE_ID.debug"
+    libs "$(device_abi)"
+    gradle :app:assembleDebug :app:assembleDebugAndroidTest
+    adb -s "$serial" uninstall "$app_id" >/dev/null 2>&1 || true
+    adb -s "$serial" install -r "$outputs/debug/app-debug.apk"
+    adb -s "$serial" install -r "$outputs/androidTest/debug/app-debug-androidTest.apk"
+    adb -s "$serial" shell rm -f /sdcard/walk-failed.png
+    name="ferry-walk-$(date +%s)"
+    walked=1
+    walk step1_firstSync && walk step2_afterARestart || walked=0
+    if [ "$walked" = 0 ]; then
+        mkdir -p "$ANDROID/build"
+        adb -s "$serial" pull /sdcard/walk-failed.png "$ANDROID/build/walk-failed.png" >/dev/null || true
+    fi
+    walk step3_cleanUp || note "$name may be left on the test server"
+    [ "$walked" = 1 ] || die "the walk stopped. The screen is in android/build/walk-failed.png."
     ;;
 lint)
     # Android lint reads compiled sources, so the bindings must exist.
@@ -207,5 +248,5 @@ screenshot)
     adb -s "$serial" exec-out screencap -p >"$out"
     note "$out"
     ;;
-*) die "usage: app.sh build|run|test|connected-test|lint|fmt|release|verify|screenshot" ;;
+*) die "usage: app.sh build|run|test|connected-test|walk|lint|fmt|release|verify|screenshot" ;;
 esac
