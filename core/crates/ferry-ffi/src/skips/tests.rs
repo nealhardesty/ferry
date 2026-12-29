@@ -204,6 +204,138 @@ fn spec_6_15_a_folder_is_skipped_and_synced_again_on_either_side() {
     .unwrap();
 }
 
+/// A folder's screen reads again whenever it is told of the folder, at
+/// once and never later. What it ends up with must be how things are.
+#[test]
+fn a_screen_that_reads_when_told_ends_with_the_right_mark() {
+    let new = started();
+    crate::runtime::block_on(async {
+        let w = world(new).await;
+        let core = &w.core;
+        let other = tempfile::tempdir().unwrap();
+        let second = core
+            .add_location(device_draft("Second", other.path(), true))
+            .await
+            .unwrap()
+            .id;
+        let mut two = draft(&w);
+        two.target_location_ids = vec![second];
+        let sync = core.add_sync(two).await.unwrap().sync;
+        let (id, pair) = (sync.sync.id, sync.targets[0].pair_id);
+        assert_eq!(run(core, id).await.run.result, Some(RunResult::Done));
+
+        let shown = Arc::new(std::sync::Mutex::new(None));
+        let mut events = core.shared.bus.receiver().unwrap();
+        let reader = {
+            let (core, shown) = (Arc::clone(core), Arc::clone(&shown));
+            tokio::spawn(async move {
+                while let Ok(event) = events.recv().await {
+                    let mode = match event {
+                        Event::FolderChanged { location_id, path }
+                            if location_id == second && path.is_empty() =>
+                        {
+                            BrowseMode::CacheThenRefresh
+                        }
+                        Event::ListingRefreshed {
+                            location_id,
+                            path,
+                            changed: true,
+                        } if location_id == second && path.is_empty() => BrowseMode::CacheOnly,
+                        _ => continue,
+                    };
+                    let page = core
+                        .browse(BrowseRequest {
+                            location_id: second,
+                            path: String::new(),
+                            sort: None,
+                            show_hidden: None,
+                            mode,
+                            offset: 0,
+                            limit: 200,
+                        })
+                        .await
+                        .unwrap();
+                    *shown.lock().unwrap() = mark(&page, "Films");
+                }
+            })
+        };
+        for round in 0..5 {
+            core.skip_folder(id, Some(pair), "Films".into())
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            assert_eq!(
+                *shown.lock().unwrap(),
+                Some(ItemMark::KeptNotSyncing),
+                "skipped, round {round}"
+            );
+            core.unskip_folder(id, Some(pair), "Films".into())
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            assert_ne!(
+                *shown.lock().unwrap(),
+                Some(ItemMark::KeptNotSyncing),
+                "synced again, round {round}"
+            );
+        }
+        reader.abort();
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
+/// The marks worked out for a target's folder are kept for a moment. They
+/// are gone before anyone is told of a change: a screen that asks at once
+/// was given "not syncing" for a folder that is synced again, for good.
+#[test]
+fn a_change_is_told_after_the_kept_marks_are_gone() {
+    let new = started();
+    crate::runtime::block_on(async {
+        let w = world(new).await;
+        let core = &w.core;
+        let other = tempfile::tempdir().unwrap();
+        let second = core
+            .add_location(device_draft("Second", other.path(), true))
+            .await
+            .unwrap()
+            .id;
+        let mut two = draft(&w);
+        two.target_location_ids = vec![second];
+        let sync = core.add_sync(two).await.unwrap().sync;
+        let (id, pair) = (sync.sync.id, sync.targets[0].pair_id);
+        assert_eq!(run(core, id).await.run.result, Some(RunResult::Done));
+        let look = || {
+            core.browse(BrowseRequest {
+                location_id: second,
+                path: String::new(),
+                sort: None,
+                show_hidden: None,
+                mode: BrowseMode::CacheThenRefresh,
+                offset: 0,
+                limit: 200,
+            })
+        };
+        core.skip_folder(id, Some(pair), "Films".into())
+            .await
+            .unwrap();
+        let skipped = look().await.unwrap();
+        assert_eq!(mark(&skipped, "Films"), Some(ItemMark::KeptNotSyncing));
+
+        // Undo, as far as the moment the folder is told of.
+        let engine = core.shared.engine().unwrap();
+        engine
+            .unskip_folder(ferry_db::SyncId(id), Some(ferry_db::PairId(pair)), "Films")
+            .await
+            .unwrap();
+        core.shared.skip_changed(second, "Films");
+        let again = look().await.unwrap();
+        assert_ne!(mark(&again, "Films"), Some(ItemMark::KeptNotSyncing));
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
 #[test]
 fn spec_6_15_the_copies_of_a_skipped_folder_can_go() {
     let new = started();

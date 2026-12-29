@@ -1423,11 +1423,7 @@ impl Shared {
                     },
                 }
             };
-            core.syncs
-                .overlays
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clear();
+            core.forget_overlays();
             let outcome = RunOutcome::from(&report?);
             // Whatever the events said, this is the run it was.
             seen.store(outcome.run.id, Ordering::Relaxed);
@@ -1486,17 +1482,20 @@ impl Shared {
                     Some((pair, side.dir))
                 })?;
         let key = (location_id, path.to_owned());
-        if !fresh
-            && let Some((at, overlay)) = self
+        let forgotten = {
+            let overlays = self
                 .syncs
                 .overlays
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(&key)
-            && at.elapsed() < KEPT
-        {
-            return Some(overlay.clone());
-        }
+                .unwrap_or_else(PoisonError::into_inner);
+            if !fresh
+                && let Some((at, overlay)) = overlays.kept.get(&key)
+                && at.elapsed() < KEPT
+            {
+                return Some(overlay.clone());
+            }
+            overlays.forgotten
+        };
         let sync = self.db.sync(pair.sync_id).ok()?;
         let dir = RelPath::new(dir_in_side.as_str()).ok()?;
         let engine = self.engine().ok()?;
@@ -1536,13 +1535,16 @@ impl Shared {
             });
         }
         let overlay = ferry_ops::Overlay { entries };
-        let mut kept = self
+        let mut overlays = self
             .syncs
             .overlays
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|_, (at, _)| at.elapsed() < KEPT);
-        kept.insert(key, (Instant::now(), overlay.clone()));
+        if overlays.forgotten == forgotten {
+            overlays.kept.retain(|_, (at, _)| at.elapsed() < KEPT);
+            overlays.kept.insert(key, (Instant::now(), overlay.clone()));
+        }
+        drop(overlays);
         Some(overlay)
     }
 }
