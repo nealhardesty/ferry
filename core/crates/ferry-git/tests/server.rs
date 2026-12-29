@@ -8,6 +8,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use ferry_git::{Address, CloneOptions, Credentials, Identity, Net, Outcome, Repo, SyncRequest};
+use ferry_store::Reason;
 use ferry_store::backend::net::fetch_certificate;
 use tokio_util::sync::CancellationToken;
 
@@ -124,9 +125,17 @@ fn sync(bench: &Bench, folder: &Path) -> ferry_git::Report {
 fn only_the_pinned_certificate_and_the_right_token_get_in() {
     let bench = Bench::new("trust");
     let error = bench.net(Some(&bench.token), None).test().unwrap_err();
-    assert_eq!(error.code(), Some("untrusted_certificate"), "{error:?}");
+    let untrusted = |error: &ferry_git::Error| {
+        matches!(error, ferry_git::Error::Net(error)
+            if error.reason() == Some(Reason::UntrustedCertificate))
+    };
+    assert!(untrusted(&error), "{error:?}");
     let other = "00".repeat(32);
-    assert!(bench.net(Some(&bench.token), Some(&other)).test().is_err());
+    let error = bench
+        .net(Some(&bench.token), Some(&other))
+        .test()
+        .unwrap_err();
+    assert!(untrusted(&error), "{error:?}");
     let error = bench
         .net(Some("wrong"), Some(&bench.pin))
         .test()

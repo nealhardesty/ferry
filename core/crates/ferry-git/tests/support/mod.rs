@@ -287,8 +287,8 @@ async fn answer(
     let body = body.to_bytes();
     if path.ends_with("/git-receive-pack") {
         let act = shared.before_push.lock().unwrap().take();
-        if let Some(mut act) = act {
-            tokio::task::spawn_blocking(move || act()).await.unwrap();
+        if let Some(act) = act {
+            tokio::task::spawn_blocking(act).await.unwrap();
         }
     }
     let mut backend = tokio::process::Command::new("git")
