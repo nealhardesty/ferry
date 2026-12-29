@@ -65,6 +65,7 @@ struct TransfersView: View {
             // The oldest question is asked first; answering it brings the next.
             asking = next
         }
+        .modifier(MobileDataAsker(transfers: model, covered: false))
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
     }
@@ -134,7 +135,7 @@ private struct ActiveTransferRow: View {
                 Spacer(minLength: 8)
                 controls
             }
-            if record.phase == .asking {
+            if record.phase == .asking, record.mobileData == nil {
                 Button(action: ask) {
                     Label("Answer…", systemImage: "questionmark.circle")
                 }
@@ -438,6 +439,40 @@ struct ClashAsker: ViewModifier {
     }
 }
 
+/// Asks before a large transfer on mobile data (SPEC §9.7), wherever the
+/// user is when the Transfers sheet is not already doing so. Both answers
+/// are answers: there is no "later", since the job has not begun.
+struct MobileDataAsker: ViewModifier {
+    let transfers: TransfersModel
+    let covered: Bool
+    @State private var asking: MobileDataQuestion?
+
+    private var title: LocalizedStringResource {
+        guard let asking, let record = transfers.records.first(where: { $0.id == asking.transferId }) else {
+            return "Use mobile data?"
+        }
+        return TransferWords.title(record)
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                Text(title), isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
+                presenting: asking
+            ) { question in
+                Button("Continue") { Task { await transfers.useMobileData(question) } }
+                    .accessibilityIdentifier("mobile-data.continue")
+                Button("Cancel", role: .cancel) { Task { await transfers.cancel(question) } }
+                    .accessibilityIdentifier("mobile-data.cancel")
+            } message: { question in
+                Text(TransferWords.ask(question))
+            }
+            .onChange(of: covered ? nil : transfers.mobileQuestions.first, initial: true) { _, next in
+                asking = next
+            }
+    }
+}
+
 /// The compact mark of the queue in a toolbar: a ring that fills as the
 /// unfinished jobs go, and opens Transfers.
 struct TransfersIndicator: View {
@@ -474,13 +509,13 @@ struct TransfersIndicator: View {
     }
 
     private func symbol(_ model: TransfersModel) -> String {
-        if !model.questions.isEmpty { return "questionmark" }
+        if model.needsAnswer { return "questionmark" }
         if model.active.isEmpty { return "exclamationmark" }
         return "arrow.up.arrow.down"
     }
 
     private func value(_ model: TransfersModel) -> String {
-        if !model.questions.isEmpty { return String(localized: "A transfer needs an answer") }
+        if model.needsAnswer { return String(localized: "A transfer needs an answer") }
         if model.active.isEmpty { return String(localized: "\(model.failedCount) finished with problems") }
         if let fraction = model.overallFraction {
             return String(

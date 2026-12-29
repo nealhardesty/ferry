@@ -165,6 +165,9 @@ pub(crate) struct Shared {
     pub(crate) tasks: TaskTracker,
     pub(crate) environment: Mutex<DeviceEnvironment>,
     pub(crate) app_locked: AtomicBool,
+    /// The app shows the question of a large transfer on mobile data
+    /// ([`Core::ask_before_large_transfers`]).
+    pub(crate) asks_first: AtomicBool,
     /// What is kept for repositories (`git`).
     pub(crate) git: crate::git::State,
     /// What is kept for unattended sync (`background.rs`).
@@ -272,6 +275,7 @@ impl Core {
                 tasks: TaskTracker::new(),
                 environment: Mutex::new(DeviceEnvironment::default()),
                 app_locked: AtomicBool::new(false),
+                asks_first: AtomicBool::new(false),
                 git: crate::git::State::default(),
                 background: crate::background::Background::default(),
                 pin: crate::pin::PinGuard::default(),

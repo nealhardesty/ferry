@@ -51,6 +51,9 @@ actor LiveCore: CoreClient {
         transfers = await SystemTransferService.attach(to: core)
         // Subscribe before anything can happen, so nothing is missed.
         subscription = try core.subscribe(listener: hub)
+        // Transfers shows the question of a large transfer on mobile data
+        // (SPEC §9.7); a core nobody has told so does not ask it.
+        core.askBeforeLargeTransfers()
         // The core judges conditions from the last report (SPEC §15.4): it
         // has one before anything can ask what is due.
         let monitor = await EnvironmentMonitor.start(reporting: { [core] in core.reportEnvironment(environment: $0) })

@@ -148,6 +148,10 @@ extension LiveCore {
         try running().answerClash(id: id, choice: choice, applyToRest: applyToRest)
     }
 
+    func useMobileData(id: Int64) async throws {
+        try running().useMobileData(id: id)
+    }
+
     func removeTransfer(id: Int64) async throws {
         try running().removeTransfer(id: id)
     }

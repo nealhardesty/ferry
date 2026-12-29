@@ -34,6 +34,8 @@
             var failures: [TransferFailure] = []
             var created: ItemPlace?
             var answer: CheckedContinuation<(ClashChoice, Bool), Never>?
+            /// A person let it use mobile data.
+            var agreed = false
         }
 
         /// One thing a job does to one item.
@@ -82,6 +84,11 @@
             var clock: Int64 = PreviewData.now
             var pace: Duration = .milliseconds(140)
             var listDelay: Duration = .zero
+            /// The device is on mobile data, and a job that sends or receives
+            /// more than this asks first (SPEC §9.7). `nil`: nothing asks.
+            var asksAbove: UInt64? = LaunchArguments.string("FerryMobileData").flatMap { UInt64($0) }
+            /// Locations reached over the network.
+            var remote: Set<Int64> = [2, 4, 5, 6, 8]
         }
 
         let hub = EventHub()
@@ -105,6 +112,14 @@
         var listDelay: Duration {
             get { state.withLock { $0.listDelay } }
             set { state.withLock { $0.listDelay = newValue } }
+        }
+
+        /// Puts the device on mobile data, with the size above which a job
+        /// asks first, or takes it off again. What is asked and need not be
+        /// any more goes on by itself.
+        func setAsksAbove(_ bytes: UInt64?) {
+            state.withLock { $0.asksAbove = bytes }
+            letGo()
         }
 
         /// Makes listing a folder fail, as a store would.

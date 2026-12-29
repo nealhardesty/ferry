@@ -158,6 +158,10 @@
             try files.answer(id, choice: choice, applyToRest: applyToRest)
         }
 
+        func useMobileData(id: Int64) async throws {
+            try files.useMobileData(id)
+        }
+
         func removeTransfer(id: Int64) async throws {
             files.removeTransfer(id)
         }

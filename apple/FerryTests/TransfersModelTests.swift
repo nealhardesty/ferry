@@ -162,4 +162,66 @@ struct TransfersModelTests {
         }
         #expect(core.world.node(BrowseFixture.place(3, "Passport.pdf")) != nil)
     }
+
+    @Test("On mobile data a large copy asks, and Continue lets it go")
+    func mobileDataContinue() async throws {
+        let core = BrowseFixture.core()
+        core.world.setAsksAbove(1_000)
+        let model = await started(core)
+        let record = try await core.queueCopy(
+            from: 1, paths: ["Photos"], to: BrowseFixture.place(2, "Shared"), clash: .ask)
+        await BrowseFixture.eventually("it asks") { model.mobileQuestions.first?.transferId == record.id }
+        let question = try #require(model.mobileQuestions.first)
+        #expect(question.files > 0 && question.bytes > 1_000)
+        #expect(model.needsAnswer)
+        #expect(core.world.names(in: BrowseFixture.place(2, "Shared/Photos")).isEmpty, "nothing has moved")
+        await model.useMobileData(question)
+        await core.world.settle()
+        await BrowseFixture.eventually("the job ends as done") {
+            model.finished.first { $0.id == record.id }?.state == .done
+        }
+        #expect(!model.needsAnswer)
+        #expect(model.problem == nil)
+    }
+
+    @Test("Cancel copies nothing; the question goes by itself on Wi-Fi, and a late Continue is no problem")
+    func mobileDataCancelAndWifi() async throws {
+        let core = BrowseFixture.core()
+        core.world.setAsksAbove(1_000)
+        let model = await started(core)
+        let first = try await core.queueCopy(
+            from: 1, paths: ["Photos"], to: BrowseFixture.place(2, "Shared"), clash: .ask)
+        await BrowseFixture.eventually("it asks") { !model.mobileQuestions.isEmpty }
+        await model.cancel(try #require(model.mobileQuestions.first))
+        await BrowseFixture.eventually("it is canceled") {
+            model.finished.first { $0.id == first.id }?.state == .cancelled
+        }
+        #expect(core.world.names(in: BrowseFixture.place(2, "Shared/Photos")).isEmpty)
+
+        let second = try await core.queueCopy(
+            from: 1, paths: ["Photos"], to: BrowseFixture.place(2, "Shared"), clash: .ask)
+        await BrowseFixture.eventually("the second asks") { !model.mobileQuestions.isEmpty }
+        let question = try #require(model.mobileQuestions.first)
+        core.world.setAsksAbove(nil)
+        await model.useMobileData(question)
+        #expect(model.problem == nil, "it had already gone on")
+        await core.world.settle()
+        await BrowseFixture.eventually("the second is done") {
+            model.finished.first { $0.id == second.id }?.state == .done
+        }
+    }
+
+    @Test("What is asked says how sure the size is")
+    func mobileDataWords() {
+        func words(_ bytes: UInt64, unknown: UInt64 = 0, resumed: Bool = false) -> String {
+            String(
+                localized: TransferWords.ask(
+                    MobileDataQuestion(transferId: 1, bytes: bytes, files: 3, unknownFiles: unknown, resumed: resumed)))
+        }
+        let size = FileFormat.size(240_000_000)
+        #expect(words(240_000_000) == "You are on mobile data. This is \(size).")
+        #expect(words(240_000_000, unknown: 1).contains("at least \(size)"))
+        #expect(words(240_000_000, resumed: true).contains("at most \(size)"))
+        #expect(words(0, unknown: 3).contains("does not say how large this is"))
+    }
 }

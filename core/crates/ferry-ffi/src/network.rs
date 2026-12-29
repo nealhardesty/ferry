@@ -5,6 +5,7 @@
 //! app has not reported is not taken for mobile data here.
 
 use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
 
 use ferry_db::{LocationId, LocationKind, keys};
 
@@ -81,6 +82,17 @@ impl Shared {
         may_fetch_thumbnails(self.network(), &setting)
     }
 
+    /// The size above which a transfer asks first just now: the setting,
+    /// on mobile data, once the app has said that it shows the question.
+    fn ask_above(&self) -> Option<u64> {
+        if !self.asks_first.load(Ordering::SeqCst) || !is_mobile(self.network()) {
+            return None;
+        }
+        self.db
+            .setting(&keys::TRANSFERS_ASK_ABOVE)
+            .unwrap_or_else(|_| keys::TRANSFERS_ASK_ABOVE.default_value())
+    }
+
     /// The network, as last reported.
     pub(crate) fn network(&self) -> NetworkKind {
         self.environment
@@ -107,6 +119,7 @@ impl Shared {
         ));
         self.ops
             .hold_remote_thumbnails(!self.may_fetch_thumbnails());
+        self.ops.ask_above(self.ask_above());
     }
 }
 

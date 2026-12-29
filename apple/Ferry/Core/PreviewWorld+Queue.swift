@@ -83,6 +83,10 @@
         func pause(_ id: Int64) throws -> TransferRecord {
             let record = try change(id) { job in
                 switch job.record.state {
+                case .running where job.record.mobileData != nil:
+                    job.record.mobileData = nil
+                    job.record.phase = .idle
+                    job.record.state = .paused
                 case .running: job.wantsPause = true
                 case .queued: job.record.state = .paused
                 default: break
@@ -121,6 +125,7 @@
                 job.record.state = .cancelled
                 job.record.phase = .idle
                 job.record.question = nil
+                job.record.mobileData = nil
                 job.record.canResume = false
             }
             waiting?.resume(returning: (.skip, true))
@@ -186,7 +191,9 @@
                 for id in state.jobs.keys.sorted() where running < 2 {
                     guard var job = state.jobs[id], job.record.state == .queued else { continue }
                     job.record.state = .running
-                    job.record.phase = .working
+                    // Before any of it moves (SPEC §9.7).
+                    job.record.mobileData = Self.mobileQuestion(of: job, in: state)
+                    job.record.phase = job.record.mobileData == nil ? .working : .asking
                     job.record.startedMs = job.record.startedMs ?? Self.tick(&state)
                     state.jobs[id] = job
                     started.append(job.record.frozen)
@@ -196,9 +203,56 @@
             }
             for record in starting {
                 send(.transferChanged(transfer: record))
-                Task { await self.run(record.id) }
+                if record.mobileData == nil { Task { await self.run(record.id) } }
             }
             send(.queueProgress(summary: summary()))
+        }
+
+        /// What a job asks before it uses mobile data, if it must.
+        private static func mobileQuestion(of job: Job, in state: State) -> MobileDataQuestion? {
+            guard let limit = state.asksAbove, !job.agreed else { return nil }
+            var question = (bytes: UInt64(0), files: UInt64(0))
+            for step in job.steps {
+                guard case .copyFile = step.action, let from = step.from, let to = step.to,
+                    from.locationId != to.locationId
+                else { continue }
+                let crossings = [from, to].filter { state.remote.contains($0.locationId) }.count
+                guard crossings > 0 else { continue }
+                question.bytes += step.bytes * UInt64(crossings)
+                question.files += 1
+            }
+            guard question.bytes > limit else { return nil }
+            return MobileDataQuestion(
+                transferId: job.record.id, bytes: question.bytes, files: question.files, unknownFiles: 0,
+                resumed: job.next > 0)
+        }
+
+        func useMobileData(_ id: Int64) throws {
+            let asked = state.withLock { state in
+                guard state.jobs[id]?.record.mobileData != nil else { return false }
+                state.jobs[id]?.agreed = true
+                return true
+            }
+            guard asked else { throw FerryError.previewNotFound("transfer \(id)") }
+            letGo()
+        }
+
+        /// Starts the jobs that no longer have anything to ask.
+        func letGo() {
+            let free = state.withLock { state -> [TransferRecord] in
+                var free: [TransferRecord] = []
+                for (id, job) in state.jobs
+                where job.record.mobileData != nil && Self.mobileQuestion(of: job, in: state) == nil {
+                    state.jobs[id]?.record.mobileData = nil
+                    state.jobs[id]?.record.phase = .working
+                    if let record = state.jobs[id]?.record.frozen { free.append(record) }
+                }
+                return free
+            }
+            for record in free {
+                send(.transferChanged(transfer: record))
+                Task { await self.run(record.id) }
+            }
         }
 
         private enum Outcome {
@@ -567,6 +621,7 @@
             var filesTotal: UInt64?
             var current: String?
             var question: ClashQuestion?
+            var mobileData: MobileDataQuestion?
             var errorCode: String?
             var errorPath: String?
             var createdMs: Int64
@@ -579,8 +634,9 @@
                     id: id, kind: kind, state: state, phase: phase, sourceLocationId: sourceLocationId,
                     sourcePaths: sourcePaths, destLocationId: destLocationId, destPath: destPath, clash: clash,
                     bytesDone: bytesDone, bytesTotal: bytesTotal, filesDone: filesDone, filesTotal: filesTotal,
-                    current: current, question: question, errorCode: errorCode, errorPath: errorPath,
-                    createdMs: createdMs, startedMs: startedMs, finishedMs: finishedMs, canResume: canResume)
+                    current: current, question: question, mobileData: mobileData, errorCode: errorCode,
+                    errorPath: errorPath, createdMs: createdMs, startedMs: startedMs, finishedMs: finishedMs,
+                    canResume: canResume)
             }
         }
     }

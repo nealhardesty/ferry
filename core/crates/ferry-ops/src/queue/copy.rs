@@ -23,7 +23,7 @@ use ferry_store::{
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 
-use super::{ClashChoice, JobControl, JobPhase, JobSink, Settled, Tree, next_done, uncarriable};
+use super::{ClashChoice, JobControl, JobSink, Settled, Tree, next_done, uncarriable};
 use crate::error::{DbResultExt, rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
@@ -158,8 +158,20 @@ impl Ops {
         for _ in 0..quick {
             control.file_finished(0);
         }
-        control.set_phase(JobPhase::Working);
-        self.progress(control, true);
+        // Inside one location a store that can, moves or copies the bytes
+        // itself. (Without a rename to swap with it streams a file it
+        // replaces; that is not known before the clash is.)
+        let abilities = carrier.dst.abilities();
+        let within = carrier.same_store()
+            && (abilities.has(Ability::Copy) || (moving && abilities.has(Ability::Rename)));
+        let crossings = self.crossings(src_location, dst_location, within);
+        self.begin_carrying(
+            control,
+            trees.iter().flat_map(Tree::files),
+            crossings,
+            resumed,
+        )
+        .await?;
 
         let mut outcome = Ok(());
         for tree in &trees {

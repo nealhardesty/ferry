@@ -19,7 +19,7 @@ use ferry_store::{Ability, Error, ErrorKind, RelPath, Result, Store};
 use futures_util::StreamExt;
 
 use super::copy::Carrier;
-use super::{DEVICE_FILES, Job, JobControl, JobPhase, Tree, uncarriable};
+use super::{DEVICE_FILES, Job, JobControl, Tree, uncarriable};
 use crate::error::{OpsError, OpsResult, rel};
 use crate::names::is_temporary;
 use crate::ops::Ops;
@@ -161,8 +161,9 @@ impl Ops {
             .map(|entry| entry.size.unwrap_or(0))
             .sum();
         control.set_totals(files, bytes);
-        control.set_phase(JobPhase::Working);
-        self.progress(control, true);
+        let crossings = self.crossings(DEVICE_FILES, dst_location, false);
+        self.begin_carrying(control, all().flat_map(Tree::files), crossings, resumed)
+            .await?;
 
         // What an earlier run of this job left at the top of the
         // destination, when it was cut off and could not clear away.

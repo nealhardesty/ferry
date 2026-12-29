@@ -592,3 +592,110 @@ fn a_folder_listed_from_the_cache_shows_what_a_job_just_did() {
     })
     .unwrap();
 }
+
+/// Reports the network, as the app does.
+fn on(core: &Core, network: crate::core::NetworkKind) {
+    core.report_environment(crate::core::DeviceEnvironment {
+        network,
+        ..crate::core::DeviceEnvironment::default()
+    });
+}
+
+/// Waits until job `id` asks about mobile data; `false` when it ended
+/// without asking.
+async fn asks_first(core: &Core, id: i64) -> bool {
+    for _ in 0..600 {
+        let job = core.transfer(id).await.unwrap();
+        if job.mobile_data.is_some() {
+            return true;
+        }
+        if job.finished_ms.is_some() {
+            return false;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("job {id} neither asked nor ended");
+}
+
+/// The setting "Ask before large transfers on mobile data" against the
+/// network, and an app that does not show the question (SPEC §9.7).
+#[test]
+fn a_large_transfer_asks_first_on_mobile_data_only() {
+    use crate::core::NetworkKind::{Cellular, Other, Unknown, Wifi};
+    let (core, dir) = started();
+    let from = dir.path().join("from");
+    std::fs::create_dir_all(&from).unwrap();
+    std::fs::write(from.join("film.mov"), vec![1_u8; 5_000]).unwrap();
+    let sim = Arc::new(ferry_store::backend::sim::SimStore::new());
+    crate::runtime::block_on(async {
+        let source = core
+            .add_location(device_draft("From", &from, false))
+            .await?
+            .id;
+        let db = core.database();
+        let connection = db
+            .create_connection(
+                &ferry_db::ConnectionSpec::new(ferry_db::ConnectionKind::WebDav, "NAS"),
+                1,
+            )
+            .unwrap();
+        let server = db
+            .create_location(&ferry_db::LocationSpec::remote("NAS", connection.id, ""), 1)
+            .unwrap()
+            .id
+            .0;
+        core.shared.registry.attach(server, sim.clone());
+        let limit = |value: &str| {
+            core.set_setting_json("transfers.ask_above_on_mobile".into(), value.into())
+        };
+        let copy = |to: &str| {
+            core.queue_copy(
+                source,
+                vec!["film.mov".into()],
+                server,
+                to.into(),
+                ClashPolicy::Ask,
+            )
+        };
+        limit("1000").await?;
+
+        // Until the app says that it shows the question, nothing asks.
+        on(&core, Cellular);
+        assert!(!asks_first(&core, copy("0")?.id).await);
+
+        core.ask_before_large_transfers();
+        for (folder, network, asks) in [
+            ("1", Cellular, true),
+            ("2", Wifi, false),
+            ("3", Other, false),
+            ("4", Unknown, false),
+        ] {
+            on(&core, network);
+            let job = copy(folder)?;
+            assert_eq!(asks_first(&core, job.id).await, asks, "{network:?}");
+            if asks {
+                let question = core.transfer(job.id).await?.mobile_data.unwrap();
+                assert_eq!((question.bytes, question.files), (5_000, 1));
+                assert!(sim.get(&RelPath::new("1/film.mov").unwrap()).is_none());
+                core.use_mobile_data(job.id)?;
+            }
+            assert_eq!(ended(&core, job.id).await.state, TransferState::Done);
+        }
+
+        // Wi-Fi comes back, or the setting is changed: it goes on by itself.
+        on(&core, Cellular);
+        let job = copy("5")?;
+        assert!(asks_first(&core, job.id).await);
+        on(&core, Wifi);
+        assert_eq!(ended(&core, job.id).await.state, TransferState::Done);
+        on(&core, Cellular);
+        let job = copy("6")?;
+        assert!(asks_first(&core, job.id).await);
+        limit("null").await?;
+        assert_eq!(ended(&core, job.id).await.state, TransferState::Done);
+        // "Never ask".
+        assert!(!asks_first(&core, copy("7")?.id).await);
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
