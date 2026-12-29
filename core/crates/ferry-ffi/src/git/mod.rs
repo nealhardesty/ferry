@@ -18,6 +18,7 @@ pub use types::*;
 
 use calls::{count, page_of};
 use ferry_db::keys;
+use ferry_git::Repo;
 use run::Work;
 
 use crate::accounts::AccountRecord;
@@ -309,7 +310,11 @@ impl Core {
         let files: Vec<_> = files.into_iter().map(Into::into).collect();
         runtime::run(async move {
             shared
-                .change_repo(id, move |repo| Ok(repo.given_back_seen(&files)?))
+                .hold_repo(
+                    id,
+                    Repo::hold,
+                    move |repo| Ok(repo.given_back_seen(&files)?),
+                )
                 .await
         })
         .await

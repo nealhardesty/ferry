@@ -56,6 +56,20 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
 - A move that changes a `.gitattributes`, cut off and finished later, takes a
   text whose every line ends as on Windows, and that is the committed one
   otherwise, for its own.
+- exFAT has no rename that refuses to replace a file, so a save in the moment
+  between the look and the rename is lost: 4 or 5 of 600 in a test that saved
+  at every moment of a switch.
+- Every path of the working copy is reached through `spot.rs`, folder by
+  folder and through no link, also when a file is staged. `git_status` is
+  libgit2's own and follows none. A submodule is staged with
+  `git_index_add_bypath`, which goes by the whole path.
+- `stamp_at` says "nothing there" only when that is certain. A folder that is
+  shut is an error; git's own status calls its files deleted.
+- `stage` gives the entries that `git_index_add_bypath` gives. That differs
+  from git in one case: a file that the index has as a link keeps its line
+  endings, whatever `core.autocrlf` says.
+- `Repo::open` follows a link once if the repository folder itself is one, as
+  a folder picked on iOS may be. No link is followed after that.
 - Memory: restoring a discarded file loads it whole, and nothing limits the
   list of branches a server sends. A file of hundreds of megabytes, or a
   hostile server, could end the app on a phone. Not measured.

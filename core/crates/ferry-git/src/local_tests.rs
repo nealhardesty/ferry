@@ -675,6 +675,30 @@ fn a_discard_writes_files_as_the_attributes_after_it_say() {
     }
 }
 
+/// A `.gitattributes` that was deleted and is not put back counts as it is
+/// staged, which is what git does.
+#[test]
+fn a_discard_goes_by_the_staged_attributes_while_the_file_is_gone() {
+    let (crlf, none) = ("* text eol=crlf\n", "# nothing\n");
+    for (committed, staged) in [(none, crlf), (crlf, none), (crlf, crlf)] {
+        let main = [(".gitattributes", committed), ("a", "one\ntwo\n")];
+        let dir = two_branches(&main, &[]);
+        let root = dir.path();
+        write(root, ".gitattributes", staged);
+        git(root, &["add", ".gitattributes"]);
+        fs::remove_file(root.join(".gitattributes")).unwrap();
+        write(root, "a", "edit\n");
+        Repo::change(root)
+            .unwrap()
+            .discard(&all(&["a"]), 1)
+            .unwrap();
+        let ferrys = fs::read(root.join("a")).unwrap();
+        fs::remove_file(root.join("a")).unwrap();
+        git(root, &["checkout", "-q", "--", "a"]);
+        assert_eq!(ferrys, fs::read(root.join("a")).unwrap(), "{committed:?}");
+    }
+}
+
 /// Only what git itself does to line ends is not taken for an edit while a
 /// move that changes `.gitattributes` is finished: not another byte of a
 /// binary file, and not the end of one line.
@@ -742,6 +766,354 @@ fn an_edit_is_not_given_back_through_a_link() {
     );
 }
 
+/// A folder nobody may look into, or only by a name one knows already. Git
+/// says its files are gone, and they are not.
+#[test]
+fn a_folder_that_is_shut_is_not_committed_as_deleted() {
+    use std::os::unix::fs::PermissionsExt;
+    for mode in [0o311, 0o000] {
+        let main = [("a", "main\n"), ("p/d/f", "main\n"), ("p/d/g", "main\n")];
+        let dir = two_branches(&main, &[("a", "side\n")]);
+        let root = dir.path();
+        write(root, "a", "my edit\n");
+        let had = git(root, &["ls-files", "-s"]);
+        let may = |mode| {
+            fs::set_permissions(root.join("p/d"), fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may(mode);
+        if fs::read_dir(root.join("p/d")).is_ok() {
+            #[allow(clippy::print_stderr)]
+            let () = eprintln!("SKIPPED: nothing can be shut here");
+            return;
+        }
+        let repo = Repo::change(root).unwrap();
+        let staged = repo.stage(&[]).unwrap_err();
+        let previewed = repo.discard_preview(&all(&[""]));
+        let discarded = repo.discard(&all(&[""]), 1);
+        let switched = repo.switch("side", NO_WORD);
+        may(0o755);
+        assert_eq!(staged.code(), Some("git.commit.unreadable"), "{mode:o}");
+        assert!(previewed.is_err() && discarded.is_err() && switched.is_err());
+        assert_eq!(git(root, &["ls-files", "-s"]), had, "{mode:o}");
+        assert_eq!(read(root, "a"), "my edit\n");
+        assert_eq!(git(root, &["status", "--porcelain"]), " M a", "{mode:o}");
+    }
+}
+
+/// What Ferry stages is what `git add` stages: the content after the
+/// attributes, the mode, and the spelling.
+#[test]
+fn ferry_stages_what_git_stages() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let attributes = [
+        "",
+        "* text=auto\n",
+        "* text eol=crlf\n",
+        "*.txt -text\n",
+        "*.c ident\n",
+        "* text=auto eol=lf\n*.bin binary\n",
+    ];
+    let settings = [
+        ("core.autocrlf", "true"),
+        ("core.autocrlf", "input"),
+        ("core.filemode", "false"),
+        ("core.symlinks", "false"),
+        ("core.ignorecase", "true"),
+    ];
+    let texts: [(&str, &[u8]); 6] = [
+        ("a.txt", b"one\r\ntwo\r\n"),
+        ("mixed.txt", b"one\r\ntwo\n"),
+        ("x.c", b"/* $Id: old $ */\nint x;\n"),
+        ("b.bin", b"\0one\r\n\xff"),
+        ("empty", b""),
+        ("Deep/er/new.txt", b"new\r\n"),
+    ];
+    let mut links = true;
+    for (i, before) in attributes.into_iter().enumerate() {
+        for (j, after) in attributes.into_iter().enumerate() {
+            // Each setting with several pairs; all with all takes a minute.
+            let (name, value) = settings[(i + j) % settings.len()];
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            git(root, &["init", "-q", "-b", "main"]);
+            write(root, ".gitattributes", before);
+            for (path, text) in &texts[..5] {
+                write(root, path, "");
+                fs::write(root.join(path), text).unwrap();
+            }
+            write(root, "run.sh", "#!/bin/sh\n");
+            write(root, "plain.sh", "#!/bin/sh\n");
+            write(root, "deep/old.txt", "old\n");
+            let may = |path: &str, mode| {
+                let _ = fs::set_permissions(root.join(path), fs::Permissions::from_mode(mode));
+            };
+            may("run.sh", 0o755);
+            links &= symlink("a.txt", root.join("link")).is_ok();
+            links &= symlink("nowhere", root.join("becomes")).is_ok();
+            git(root, &["add", "-A"]);
+            git(root, &["commit", "-qm", "one"]);
+            git(root, &["config", name, value]);
+            // Where `Deep` and `deep` are one, the folder is spelled otherwise
+            // on the disk than in the index.
+            if root.join("DEEP").exists() {
+                fs::rename(root.join("deep"), root.join("Deep")).unwrap();
+            }
+            // Everything is another now.
+            write(root, "Deep/.gitattributes", after);
+            write(root, ".gitattributes", after);
+            for (path, text) in texts {
+                write(root, path, "");
+                fs::write(root.join(path), [text, b"more\r\n"].concat()).unwrap();
+            }
+            write(root, "run.sh", "#!/bin/sh\nmore\n");
+            may("run.sh", 0o644);
+            may("plain.sh", 0o755);
+            if links {
+                fs::remove_file(root.join("link")).unwrap();
+                symlink("x.c", root.join("link")).unwrap();
+                fs::remove_file(root.join("becomes")).unwrap();
+                write(root, "becomes", "a file\r\n");
+                symlink("Deep", root.join("folder")).unwrap();
+            }
+            Repo::change(root).unwrap().stage(&[]).unwrap();
+            let ferrys = git(root, &["ls-files", "-s"]);
+            // What Ferry noted of the files is right too.
+            let shown = git(root, &["diff", "--name-only"]);
+            let what = format!("{before:?} {after:?} {name}={value}");
+            // The library's own way, which goes by the whole path.
+            git(root, &["reset", "-q"]);
+            let library = git2::Repository::open(root).unwrap();
+            let mut index = library.index().unwrap();
+            for line in ferrys.lines() {
+                let path = line.split_once('\t').unwrap().1;
+                index.add_path(Path::new(path)).unwrap();
+            }
+            index.write().unwrap();
+            assert_eq!(ferrys, git(root, &["ls-files", "-s"]), "{what}");
+            // git itself. The library leaves the line endings of a file that
+            // was a link as they are, and git does not.
+            let but_becomes = |all: &str| {
+                all.lines()
+                    .filter(|line| !line.ends_with("\tbecomes"))
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            git(root, &["reset", "-q"]);
+            git(root, &["add", "-A"]);
+            let gits = git(root, &["ls-files", "-s"]);
+            assert_eq!(but_becomes(&ferrys), but_becomes(&gits), "{what}");
+            assert_eq!(shown, git(root, &["diff", "--name-only"]), "{what}");
+        }
+    }
+    if !links {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED in part: this file system has no links");
+    }
+}
+
+/// Between the look and the reading the folder is moved away and linked.
+#[test]
+fn nothing_behind_a_link_is_staged() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().join("repo");
+    write(root, "d/f", "main\n");
+    git(root, &["init", "-q", "-b", "main"]);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "main"]);
+    write(root, "d/f", "my edit\n");
+    write(root, "d/new", "new\n");
+    let had = git(root, &["ls-files", "-s"]);
+    MEANWHILE.with(|act| {
+        act.set(Some(|root| {
+            let moved = root.with_file_name("moved");
+            fs::rename(root.join("d"), &moved).unwrap();
+            // Without links the folder is gone, which is as good here.
+            let _ = std::os::unix::fs::symlink(&moved, root.join("d"));
+        }));
+    });
+    let repo = Repo::change(root).unwrap();
+    repo.stage(&[]).unwrap();
+    assert_eq!(git(root, &["ls-files", "-s"]), had);
+}
+
+/// The system may hand over a folder by a link to it.
+#[test]
+fn a_repository_is_opened_through_a_link_to_it() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let place = tempfile::tempdir().unwrap();
+    let link = place.path().join("link");
+    if std::os::unix::fs::symlink(dir.path(), &link).is_err() {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system has no links");
+        return;
+    }
+    let repo = Repo::change(&link).unwrap();
+    repo.switch("side", NO_WORD).unwrap();
+    assert_eq!(read(dir.path(), "a"), "side\n");
+    fs::remove_dir_all(dir.path()).unwrap();
+    assert!(Repo::open(&link).is_err());
+}
+
+/// `main` has a folder `d`, and `side` a link of that name to a folder that
+/// holds the same files: one of the repository, or one outside it. `None`:
+/// this file system has no links.
+fn folder_and_link(outside: bool) -> Option<(tempfile::TempDir, std::path::PathBuf)> {
+    let top = tempfile::tempdir().unwrap();
+    let root = top.path().join("repo");
+    let target = if outside { "../other" } else { "e" };
+    for (path, text) in [
+        ("a", "main\n"),
+        ("z", "main\n"),
+        ("d/f", "same\n"),
+        ("d/in/g", "same too\n"),
+    ] {
+        write(&root, path, text);
+    }
+    write(&root, &format!("{target}/f"), "same\n");
+    write(&root, &format!("{target}/in/g"), "same too\n");
+    write(&root, &format!("{target}/own"), "only here\n");
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "main"]);
+    git(&root, &["switch", "-qc", "side"]);
+    fs::remove_dir_all(root.join("d")).unwrap();
+    if std::os::unix::fs::symlink(target, root.join("d")).is_err() {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system has no links");
+        return None;
+    }
+    write(&root, "a", "side\n");
+    write(&root, "z", "side\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "side"]);
+    let target = root.join(target);
+    Some((top, target))
+}
+
+fn is_whole(target: &Path) {
+    for (path, text) in [
+        ("f", "same\n"),
+        ("in/g", "same too\n"),
+        ("own", "only here\n"),
+    ] {
+        assert_eq!(read(target, path), text, "{path}");
+    }
+}
+
+/// A switch makes a folder a link, or a link a folder, and Ferry ends at any
+/// point of it. What is behind the link is not the repository's `d/f`, also
+/// when it holds the same.
+#[test]
+fn a_switch_that_ends_touches_nothing_behind_a_link() {
+    for outside in [false, true] {
+        for to in ["side", "main"] {
+            for no_exchange in [false, true] {
+                for nth in 0..6 {
+                    let Some((top, target)) = folder_and_link(outside) else {
+                        return;
+                    };
+                    let root = &top.path().join("repo");
+                    if to == "side" {
+                        git(root, &["switch", "-q", "main"]);
+                    }
+                    NO_EXCHANGE.with(|off| off.set(no_exchange));
+                    CUT.with(|at| at.set(Some((Cut::Between, nth))));
+                    let _ = Repo::change(root).unwrap().switch(to, NO_WORD);
+                    CUT.with(|at| at.set(None));
+                    let what = format!("{outside} {to} {no_exchange} {nth}");
+                    let repo = Repo::change(root).unwrap();
+                    NO_EXCHANGE.with(|off| off.set(false));
+                    is_whole(&target);
+                    assert_eq!(repo.branch_name().as_deref(), Some(to), "{what}");
+                    assert!(repo.given_back().is_empty(), "{what}");
+                    assert_eq!(git(root, &["status", "--porcelain"]), "", "{what}");
+                }
+            }
+        }
+    }
+}
+
+/// The same switch, and another program's save of the last file stops it: all
+/// of it is undone, the link too.
+#[test]
+fn a_switch_between_a_folder_and_a_link_is_undone_whole() {
+    for outside in [false, true] {
+        for to in ["side", "main"] {
+            let Some((top, target)) = folder_and_link(outside) else {
+                return;
+            };
+            let root = &top.path().join("repo");
+            if to == "side" {
+                git(root, &["switch", "-q", "main"]);
+            }
+            MEANWHILE.with(|act| act.set(Some(|root| write(root, "z", "my edit\n"))));
+            let error = Repo::change(root).unwrap().switch(to, NO_WORD);
+            assert_eq!(error.unwrap_err().code(), Some("git.switch.changes"));
+            is_whole(&target);
+            assert_eq!(read(root, "z"), "my edit\n");
+            assert_eq!(
+                git(root, &["status", "--porcelain"]),
+                " M z",
+                "{outside} {to}"
+            );
+        }
+    }
+}
+
+/// Between the look and the work somebody moves the folder away and puts a
+/// link to it in its place. Its files are theirs now.
+#[test]
+fn a_folder_that_was_moved_and_linked_is_left_alone() {
+    for discard in [false, true] {
+        for no_exchange in [false, true] {
+            if folder_and_link(false).is_none() {
+                return;
+            }
+            let top = tempfile::tempdir().unwrap();
+            let root = &top.path().join("repo");
+            for (path, text) in [("a", "main\n"), ("d/f", "same\n"), ("d/g", "main\n")] {
+                write(root, path, text);
+            }
+            git(root, &["init", "-q", "-b", "main"]);
+            git(root, &["add", "-A"]);
+            git(root, &["commit", "-qm", "main"]);
+            git(root, &["switch", "-qc", "side"]);
+            git(root, &["rm", "-q", "d/f"]);
+            write(root, "d/g", "side\n");
+            git(root, &["commit", "-qam", "side"]);
+            git(root, &["switch", "-q", "main"]);
+            if discard {
+                write(root, "d/g", "my edit\n");
+                write(root, "d/new", "my file\n");
+            }
+            NO_EXCHANGE.with(|off| off.set(no_exchange));
+            MEANWHILE.with(|act| {
+                act.set(Some(|root| {
+                    let moved = root.with_file_name("moved");
+                    fs::rename(root.join("d"), &moved).unwrap();
+                    std::os::unix::fs::symlink(&moved, root.join("d")).unwrap();
+                }));
+            });
+            let repo = Repo::change(root).unwrap();
+            if discard {
+                let _ = repo.discard(&all(&[""]), 1);
+            } else {
+                assert!(repo.switch("side", NO_WORD).is_err());
+                assert_eq!(read(root, "a"), "main\n");
+            }
+            NO_EXCHANGE.with(|off| off.set(false));
+            let moved = top.path().join("moved");
+            assert_eq!(read(&moved, "f"), "same\n");
+            if discard {
+                assert_eq!(read(&moved, "g"), "my edit\n");
+                assert_eq!(read(&moved, "new"), "my file\n");
+            } else {
+                assert_eq!(read(&moved, "g"), "main\n");
+            }
+        }
+    }
+}
+
 /// The note of a move is damaged, so nothing will finish it. The edits that
 /// wait are put beside their places, once each however often Ferry comes by
 /// and wherever it ends, and told of until they were read, once.
@@ -771,7 +1143,7 @@ fn edits_that_wait_for_a_move_nothing_can_finish_are_put_beside_once() {
                     seen = told;
                     if run == 1 {
                         // It is read, and one of them is thrown away.
-                        fs::remove_file(root.join(".git/ferry/given-back.json")).unwrap();
+                        Repo::hold(root).unwrap().given_back_seen(&seen).unwrap();
                         fs::remove_file(root.join("a (kept by Ferry)")).unwrap();
                     }
                 } else if run >= 2 {
@@ -792,6 +1164,62 @@ fn edits_that_wait_for_a_move_nothing_can_finish_are_put_beside_once() {
             assert_eq!(read(root, "d/c (kept by Ferry) 2"), "a third\n");
         }
     }
+}
+
+/// One that is read-only is copied like any other, and one that cannot be
+/// read keeps none of the others from its place.
+#[test]
+fn a_file_that_is_read_only_keeps_no_other_from_its_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    for path in ["a", "b", "c"] {
+        write(root, &format!(".git/ferry/moved-out/{path}"), "my edit\n");
+    }
+    write(root, ".git/ferry/move.json", "");
+    let may = |path: &str, mode| {
+        let file = root.join(".git/ferry/moved-out").join(path);
+        fs::set_permissions(file, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    may("a", 0o444);
+    may("b", 0);
+    let can_be_read = fs::read(root.join(".git/ferry/moved-out/b")).is_ok();
+    let error = Repo::change(root).map(drop).unwrap_err();
+    if !can_be_read {
+        // Neither root nor a file system without permissions.
+        assert_ne!(error.code(), Some("git.corrupt"));
+        assert_eq!(
+            named(root, "kept by"),
+            ["a (kept by Ferry)", "c (kept by Ferry)"]
+        );
+    }
+    may("b", 0o644);
+    for _ in 0..2 {
+        let error = Repo::change(root).map(drop).unwrap_err();
+        assert_eq!(error.code(), Some("git.corrupt"));
+        assert_eq!(named(root, "kept by").len(), 3);
+    }
+}
+
+/// The folder of the repository can be written to and not listed: that is
+/// an error, and it ends.
+#[test]
+fn a_repository_that_cannot_be_opened_does_not_hang() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path().to_owned();
+    write(&root, ".git/ferry/moved-out/a", "my edit\n");
+    write(&root, ".git/ferry/move.json", "");
+    let may = |mode| fs::set_permissions(&root, fs::Permissions::from_mode(mode)).unwrap();
+    may(0o300);
+    let (tell, told) = std::sync::mpsc::channel();
+    let there = root.clone();
+    std::thread::spawn(move || tell.send(Repo::change(&there).is_err()));
+    let ended = told.recv_timeout(std::time::Duration::from_secs(60));
+    may(0o755);
+    assert_eq!(ended, Ok(true));
+    Repo::change(&root).unwrap_err();
+    assert_eq!(read(&root, "a (kept by Ferry)"), "my edit\n");
 }
 
 /// There is no room for the copy: nothing of it is beside, and the error
@@ -2151,7 +2579,7 @@ fn measure_the_window_after_the_last_look() {
         let file = dir.path().join(format!("file-{n}"));
         fs::write(&file, "text\n").unwrap();
         let began = std::time::Instant::now();
-        assert!(crate::place::stamp(&file).is_some());
+        assert!(crate::spot::stamp(&file).is_some());
         fs::remove_file(&file).unwrap();
         took.push(began.elapsed());
     }
