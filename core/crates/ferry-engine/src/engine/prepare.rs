@@ -372,7 +372,8 @@ impl Engine {
             .collect();
 
         let sync = ctx.sync;
-        let filter = Filter::for_sync(&sync.filter_text, None, sync.include_git, !case_sensitive);
+        let with_git = db.carries_git(sync)?;
+        let filter = Filter::for_sync(&sync.filter_text, None, with_git, !case_sensitive);
 
         // SPEC §6.14: the `.syncignore` files the listings show, and the
         // folders the last run knew to be skipped.

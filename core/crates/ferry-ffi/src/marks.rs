@@ -265,6 +265,7 @@ impl Shared {
                 .into_iter()
                 .map(|x| (folded(&x.path), x.kind == ferry_db::EntryKind::Folder))
                 .collect();
+            let with_git = self.db.carries_git(&sync).unwrap_or(false);
             views.push(PairView {
                 side: role,
                 mode: sync.spec.mode,
@@ -281,7 +282,7 @@ impl Shared {
                     .collect(),
                 // Without the hub's `.syncignore`, which is a file in a
                 // store. A row it leaves out reads as waiting until then.
-                filter: Filter::for_sync(&sync.spec.filter_text, None, sync.spec.include_git, true),
+                filter: Filter::for_sync(&sync.spec.filter_text, None, with_git, true),
             });
         }
         views

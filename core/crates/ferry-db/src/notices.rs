@@ -243,6 +243,22 @@ impl Db {
         })
     }
 
+    /// Takes back what was not yet shown about a repository: it is in
+    /// order again.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn withdraw_repo_notices(&self, repo: RepoId) -> Result<u64> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "DELETE FROM notice WHERE repo_id = ?1 AND taken_at IS NULL",
+                [repo],
+            )?;
+            Ok(u64::try_from(n).unwrap_or(u64::MAX))
+        })
+    }
+
     /// Withdraws a sync's waiting notices of one kind: what they said is
     /// no longer so (an overdue sync has run). Taken ones stay, so the
     /// same subject is not raised again. Returns how many went.

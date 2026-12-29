@@ -863,7 +863,8 @@ impl Engine {
                 });
             }
         }
-        let filter = Filter::for_sync(&sync.filter_text, None, sync.include_git, !case_sensitive);
+        let with_git = db.carries_git(&sync)?;
+        let filter = Filter::for_sync(&sync.filter_text, None, with_git, !case_sensitive);
         Ok((
             merge_listing(&here, &there, &excluded, &filter, case_sensitive),
             reachable,

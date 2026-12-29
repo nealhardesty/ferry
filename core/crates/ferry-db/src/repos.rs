@@ -274,6 +274,47 @@ impl Db {
         })
     }
 
+    /// Whether a sync carries `.git` folders: it was asked to, and none of
+    /// its sides is, holds or is in a repository Ferry looks after. Two
+    /// programs writing one `.git` file by file would ruin it (SPEC §6.12,
+    /// §11.3).
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn carries_git(&self, sync: &crate::syncs::Sync) -> Result<bool> {
+        if !sync.include_git {
+            return Ok(false);
+        }
+        let mut sides = vec![sync.hub_location_id];
+        sides.extend(
+            self.pairs(sync.id)?
+                .into_iter()
+                .map(|pair| pair.target_location_id),
+        );
+        let mut roots = Vec::new();
+        for repo in self.repos()? {
+            if sides.contains(&repo.location_id) {
+                return Ok(false);
+            }
+            roots.push(self.location(repo.location_id)?.root_path.clone());
+        }
+        for side in sides {
+            let side = self.location(side)?;
+            if side.kind != crate::locations::LocationKind::Device {
+                continue;
+            }
+            let side = std::path::Path::new(&side.root_path);
+            if roots
+                .iter()
+                .any(|root| side.starts_with(root) || std::path::Path::new(root).starts_with(side))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Records the outcome of a sync of the repository.
     ///
     /// # Errors
@@ -290,6 +331,23 @@ impl Db {
             let n = tx.execute(
                 "UPDATE repo SET state = ?2, last_result = ?3, last_sync_at = ?4 WHERE id = ?1",
                 params![id, state, result, now],
+            )?;
+            changed_one(n, "repo", id)
+        })
+    }
+
+    /// Dates a repository back. For tests, which cannot wait for a
+    /// schedule.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    #[doc(hidden)]
+    pub fn set_repo_created(&self, id: RepoId, at: UnixMillis) -> Result<()> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE repo SET created_at = ?2 WHERE id = ?1",
+                params![id, at],
             )?;
             changed_one(n, "repo", id)
         })
@@ -314,6 +372,32 @@ mod tests {
     use super::*;
     use crate::accounts::{AccountKind, AccountSpec};
     use crate::locations::LocationSpec;
+
+    #[test]
+    fn a_sync_never_carries_the_git_folder_of_a_repository() {
+        use crate::syncs::SyncSpec;
+        let db = Db::open_in_memory().unwrap();
+        let place = |path: &str| {
+            db.create_location(&LocationSpec::device(path, path), 1)
+                .unwrap()
+                .id
+        };
+        let (repo, above, inside) = (place("/r/notes"), place("/r"), place("/r/notes/sub"));
+        let (other, near) = (place("/other"), place("/r/notes-2"));
+        let carries = |hub, target| {
+            let mut spec = SyncSpec::new("s", hub, crate::syncs::SyncMode::TwoWay);
+            spec.include_git = true;
+            let (sync, _) = db.create_sync(&spec, &[target], 1).unwrap();
+            db.carries_git(&sync).unwrap()
+        };
+        assert!(carries(repo, other), "nobody looks after it yet");
+        db.create_repo(&RepoSpec::new(repo, "", "main"), 1).unwrap();
+        assert!(!carries(repo, other));
+        assert!(!carries(other, repo));
+        assert!(!carries(above, other));
+        assert!(!carries(other, inside));
+        assert!(carries(near, other));
+    }
 
     #[test]
     fn repositories_round_trip() {
