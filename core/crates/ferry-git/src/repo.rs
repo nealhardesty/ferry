@@ -217,7 +217,7 @@ impl Repo {
         {
             repo.saw(&branch, tip)?;
         }
-        Ok(())
+        repo.note_server()
     }
 
     /// The working copy's top folder.
@@ -348,6 +348,13 @@ impl Repo {
     /// When `.git/config` cannot be written.
     pub fn set_remote(&self, address: &Address) -> Result<()> {
         let name = self.remote_name();
+        let same = self
+            .remote_address()
+            .is_ok_and(|now| now.is_some_and(|now| now.address == *address));
+        if !same && let Ok(mut had) = self.git.find_reference(SERVER_HAD) {
+            // Another server, of which nothing is known yet.
+            had.delete()?;
+        }
         if self.git.find_remote(&name).is_ok() {
             self.git.remote_set_url(&name, address.as_str())?;
         } else {
@@ -371,6 +378,41 @@ impl Repo {
             .find_reference(&self.tracking(branch))
             .ok()?
             .target()
+    }
+
+    /// The last known commit of some branch of the remote. `None`: it has
+    /// no branch.
+    pub(crate) fn any_remote_tip(&self) -> Result<Option<Oid>> {
+        let of_remote = format!("refs/remotes/{}/*", self.remote_name());
+        Ok(self
+            .git
+            .references_glob(&of_remote)?
+            .flatten()
+            .find_map(|found| found.target()))
+    }
+
+    /// Writes down that the server has branches, if it has.
+    pub(crate) fn note_server(&self) -> Result<()> {
+        if let Some(tip) = self.any_remote_tip()? {
+            self.git
+                .reference(SERVER_HAD, tip, true, "ferry: the server has branches")?;
+        }
+        Ok(())
+    }
+
+    /// Refuses to give a server its history back that had some, at this
+    /// address, and now has none: somebody may have taken it away for a
+    /// reason, such as a password in it. A new, empty server is told by
+    /// never having had any.
+    ///
+    /// # Errors
+    ///
+    /// `Conflict`, `git.remote.emptied`.
+    pub(crate) fn must_not_be_emptied(&self) -> Result<()> {
+        if self.any_remote_tip()?.is_none() && self.git.find_reference(SERVER_HAD).is_ok() {
+            return Err(Error::new(Kind::Conflict, "git.remote.emptied"));
+        }
+        Ok(())
     }
 
     /// The remote's default branch, as last fetched.
@@ -434,6 +476,9 @@ impl Repo {
         Ok(())
     }
 }
+
+/// Is there once the server at the repository's address had a branch.
+const SERVER_HAD: &str = "refs/ferry/server-had";
 
 fn seen_name(branch: &str) -> String {
     format!("refs/ferry/seen/{branch}")

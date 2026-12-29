@@ -125,7 +125,8 @@ impl Changing {
     /// # Errors
     ///
     /// `Conflict` with a `git.state.…` code for a state it does not touch;
-    /// `git.upstream.gone` when the branch was deleted on the remote;
+    /// `git.upstream.gone` when the branch was deleted on the remote, and
+    /// `git.remote.emptied` when every branch was;
     /// whatever the network says. Files that both sides changed are not an
     /// error but [`Report::conflict`].
     pub fn sync(&self, net: &Net, request: &SyncRequest) -> Result<Report> {
@@ -269,8 +270,12 @@ impl Changing {
         self.must_be_at(net.address())?;
         // Pushed onto a branch that is there, the work would move it.
         let taken = |head: &String| head.to_lowercase() == name.to_lowercase();
-        if net.heads()?.iter().any(taken) {
+        let heads = net.heads()?;
+        if heads.iter().any(taken) {
             return Err(Error::new(Kind::Conflict, "git.branch.exists").at(name));
+        }
+        if heads.is_empty() {
+            return Err(Error::new(Kind::Conflict, "git.remote.emptied"));
         }
         let remote = self.remote_name();
         let mut report = Report {
@@ -322,20 +327,18 @@ impl Changing {
         {
             self.saw(&branch, tip)?;
         }
-        Ok(net.fetch(self, None)?.bytes)
+        let bytes = net.fetch(self, None)?.bytes;
+        self.note_server()?;
+        Ok(bytes)
     }
 
     /// A branch that was on the remote and is not any more was deleted
-    /// there: pushing it would bring it back. A remote without any branch
-    /// is another matter: a new, empty one, whose address the repository
-    /// was given.
+    /// there: pushing it would bring it back.
     fn check_upstream(&self, branch: &str) -> Result<()> {
-        let of_remote = format!("refs/remotes/{}/*", self.remote_name());
-        let is_empty = !self
-            .git
-            .references_glob(&of_remote)?
-            .flatten()
-            .any(|found| found.target().is_some());
+        self.must_not_be_emptied()?;
+        // Of a server that has no branch at all, and never had, none can
+        // have been deleted: the repository was given another address.
+        let is_empty = self.any_remote_tip()?.is_none();
         if !is_empty && self.seen(branch).is_some() && self.remote_tip(branch).is_none() {
             return Err(Error::new(Kind::Conflict, "git.upstream.gone").at(branch));
         }
@@ -554,6 +557,7 @@ impl Changing {
             .reference(&self.tracking(branch), head, true, "ferry: push")?;
         self.follow(branch, &self.remote_name())?;
         self.saw(branch, head)?;
+        self.note_server()?;
         report.pushed += new;
         Ok(())
     }

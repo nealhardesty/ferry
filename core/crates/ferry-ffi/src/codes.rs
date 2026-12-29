@@ -536,6 +536,11 @@ pub(crate) const CODES: &[Code] = &[
         "This branch is no longer on the server. Push it to put it back, or switch to another.",
     ),
     row(
+        "git.remote.emptied",
+        Family::Whole,
+        "The server no longer has any branch of this repository. Nothing was sent back, in case the history was removed on purpose.",
+    ),
+    row(
         "git.branch.exists",
         Family::Whole,
         "There is already a branch with that name.",

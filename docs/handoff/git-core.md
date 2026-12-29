@@ -34,8 +34,15 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
 
 ## Known limits
 
-- A server whose only branch was deleted looks like a new, empty one, and gets
-  the branch back.
+- A server that had branches and has none is left alone (`git.remote.emptied`).
+  Only an explicit push (`repo_push`, `ferry repo push`) sends the history
+  again.
+- A process killed at the wrong moment leaves files in `.git/ferry` (`new`,
+  `out`, `back-N`). `new` goes with the next change; the others stay until they
+  are written over. They cost space, nothing else.
+- Memory: restoring a discarded file loads it whole, and nothing limits the
+  list of branches a server sends. A file of hundreds of megabytes, or a
+  hostile server, could end the app on a phone. Not measured.
 - Two names that differ only in case: on a device that ignores case, Sync
   refuses the repository (`git.names.same`).
 - A program that keeps a file open while Ferry replaces it, and writes later,

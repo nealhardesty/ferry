@@ -149,6 +149,7 @@ one, whichever location the folder was reached through. `None`: draw nothing.
 | `git.push.rejected` | The server did not accept the push. The branch may be protected. |
 | `git.push.workflow` | GitHub does not let this sign-in change workflow files. Use a token that allows it. |
 | `git.upstream.gone` | This branch is no longer on the server. Push it to put it back, or switch to another. |
+| `git.remote.emptied` | The server no longer has any branch of this repository. Nothing was sent back, in case the history was removed on purpose. |
 | `git.branch.exists` | There is already a branch with that name. |
 | `git.branch.invalid` | That name cannot be used for a branch. |
 | `git.branch.missing` | There is no such branch or commit. |

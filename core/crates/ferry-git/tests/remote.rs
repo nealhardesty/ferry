@@ -734,6 +734,59 @@ fn a_new_empty_server_gets_the_first_push() {
     assert_eq!(git(&fresh, &["rev-parse", "main"]), ours);
     let merge = git(repo.root(), &["config", "branch.main.merge"]);
     assert_eq!(merge, "refs/heads/main");
+    // Known from now on: emptied, it does not get it back.
+    git(&fresh, &["update-ref", "-d", "refs/heads/main"]);
+    let synced = change(&repo).sync(&net, &request());
+    assert_eq!(code(synced), "git.remote.emptied");
+}
+
+/// Somebody took the history off the server, perhaps for what was in it.
+#[test]
+fn an_emptied_server_does_not_get_its_history_back() {
+    let (server, repo) = seeded();
+    let bare = server.bare();
+    git(&bare, &["update-ref", "-d", "refs/heads/main"]);
+    write(repo.root(), "a.txt", "mine\n");
+    for _ in 0..2 {
+        let changing = change(&repo);
+        let net = server.net();
+        assert_eq!(code(changing.sync(&net, &request())), "git.remote.emptied");
+        let away = changing.push_to_new_branch(&net, "away", &request());
+        assert_eq!(code(away), "git.remote.emptied");
+    }
+    // Saving the same address again is no change of it.
+    let same = Address::parse(&server.url()).unwrap().address;
+    repo.set_remote(&same).unwrap();
+    // Nor does a branch made since go there.
+    let changing = change(&repo);
+    changing
+        .create_branch("later", None, true, &|_, _| {})
+        .unwrap();
+    let synced = changing.sync(&server.net(), &request());
+    assert_eq!(code(synced), "git.remote.emptied");
+    assert_eq!(git(&bare, &["branch"]), "");
+    assert_eq!(read(repo.root(), "a.txt"), "mine\n");
+    // A person who says "push" is taken at their word, and then all is
+    // as usual.
+    changing.switch("main", &|_, _| {}).unwrap();
+    changing.push(&server.net()).unwrap();
+    changing.sync(&server.net(), &request()).unwrap();
+    assert_eq!(server.show("main:a.txt").as_deref(), Some("mine\n"));
+}
+
+/// The same for a repository Ferry did not clone, whose own fetch is the
+/// first to find the server empty.
+#[test]
+fn an_emptied_server_is_noticed_for_a_repository_that_was_added() {
+    let (server, repo) = seeded();
+    let root = server.dir.path().join("made-by-git");
+    let into = root.to_str().unwrap();
+    git(repo.root(), &["clone", "-q", &server.url(), into]);
+    Repo::adopt(&root).unwrap();
+    git(&server.bare(), &["update-ref", "-d", "refs/heads/main"]);
+    let added = Repo::open(&root).unwrap();
+    let synced = change(&added).sync(&server.net(), &request());
+    assert_eq!(code(synced), "git.remote.emptied");
 }
 
 /// A submodule names a server of its own; nobody asks it anything.
