@@ -184,6 +184,7 @@ struct AddConnectionView: View {
     private func formModel(for server: DiscoveredServer) -> ConnectionFormModel {
         let model = ConnectionFormModel(session: setup, kind: .smb)
         model.use(server)
+        model.begin()
         return model
     }
 

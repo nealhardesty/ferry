@@ -137,6 +137,39 @@ final class SetupFlowTests: FlowTestCase {
         wait(app, "vault.detail.lock", timeout: 120)
     }
 
+    /// As New Vault: what was typed is not lost to a swipe, and a form
+    /// nobody touched still closes with one.
+    func testASwipeClosesOnlyAnUntouchedConnectionForm() {
+        let arguments = [
+            "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "first-location", "-FerryWelcome", "skip",
+            "-FerrySheet", "add-connection",
+        ]
+        var app = launch(arguments)
+        reach(app, "connection.kind.webdav").tap()
+        type(app, "connection.webdav.url", "https://example.com")
+        swipeSheetDown(app, from: wait(app, "connection.form.save"))
+        settle()
+        XCTAssertEqual(
+            element(app, "connection.webdav.url").value as? String, "https://example.com",
+            "a swipe closed the form and lost what was typed")
+        app.terminate()
+
+        app = launch(arguments)
+        reach(app, "connection.kind.webdav").tap()
+        swipeSheetDown(app, from: wait(app, "connection.form.save"))
+        XCTAssertTrue(
+            element(app, "connection.form.save").waitForNonExistence(timeout: FlowTestCase.patience),
+            "an untouched form no longer closes with a swipe")
+    }
+
+    /// Drags a sheet down by its top bar, the way a person closes one.
+    private func swipeSheetDown(_ app: XCUIApplication, from bar: XCUIElement) {
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 700)), withVelocity: .fast,
+            thenHoldForDuration: 0)
+    }
+
     func testAnSMBConnectionFailsItsTestThenPasses() {
         let app = launch(["-FerryPreviewCore", "YES", "-FerrySheet", "add-connection"])
 
