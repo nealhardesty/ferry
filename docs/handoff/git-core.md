@@ -31,8 +31,6 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
 - Very large repositories: no measurement was made.
 - A real power cut. Objects, references and prepared files are flushed; the
   files of a fresh clone are not.
-- A file system that cannot exchange two files in one step (perhaps Android's
-  shared storage): the fallback was read, not run.
 
 ## Known limits
 

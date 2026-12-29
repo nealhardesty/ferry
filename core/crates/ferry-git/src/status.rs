@@ -467,7 +467,9 @@ impl Changing {
                     continue;
                 }
                 return Err(match error.class() {
-                    git2::ErrorClass::Os | git2::ErrorClass::Filesystem => {
+                    git2::ErrorClass::Os | git2::ErrorClass::Filesystem
+                        if !error.message().contains("No space left") =>
+                    {
                         Error::new(Kind::Permission, "git.commit.unreadable")
                             .at(path)
                             .saying(error.message())

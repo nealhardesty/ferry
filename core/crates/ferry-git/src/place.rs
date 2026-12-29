@@ -82,12 +82,13 @@ pub(crate) type Stamp = Option<(u64, Option<SystemTime>, bool, (u64, u64))>;
 
 pub(crate) fn stamp(path: &Path) -> Stamp {
     let found = fs::symlink_metadata(path).ok()?;
-    Some((
-        found.len(),
-        found.modified().ok(),
-        found.is_dir(),
-        number(&found),
-    ))
+    // exFAT numbers an empty file anew when it is renamed.
+    let number = if found.len() == 0 {
+        (0, 0)
+    } else {
+        number(&found)
+    };
+    Some((found.len(), found.modified().ok(), found.is_dir(), number))
 }
 
 /// What the file system knows a file by, whatever its name.
@@ -725,8 +726,7 @@ impl Repo {
                 fs::rename(&file, &out).map_err(|error| Error::io(&file, &error))?;
                 if stamp(&out) != *seen {
                     // Unless there is a newer one again.
-                    rename_with(&out, &file, RenameFlags::NOREPLACE)
-                        .map_err(|error| Error::io(&file, &error))?;
+                    rename_new(&out, &file).map_err(|error| Error::io(&file, &error))?;
                     return Ok(false);
                 }
                 fs::remove_file(&out).map_err(|error| Error::io(&out, &error))?;
@@ -779,21 +779,26 @@ impl Repo {
             remove_empty_folders(&file);
         }
         if seen.is_none_or(|(_, _, is_dir, _)| is_dir) {
-            return rename_with(ready, &file, RenameFlags::NOREPLACE)
-                .map_err(|error| failed(&error));
+            return rename_new(ready, &file).map_err(|error| failed(&error));
         }
         // The two change places in one step, and only then is what came out
         // looked at: between a look and a rename another program could save
         // the file.
-        match rename_with(ready, &file, RenameFlags::EXCHANGE) {
-            Ok(true) => {}
+        match rename_with(ready, &file, RenameFlags::EXCHANGE).map_err(|error| failed(&error))? {
+            Renamed::Yes => {}
             // It was removed just now.
-            Ok(false) => return Ok(false),
-            Err(error) => return Err(failed(&error)),
+            Renamed::No => return Ok(false),
+            Renamed::Unknown => {
+                // Then the look comes first, at the last moment.
+                if stamp(&file) != *seen {
+                    return Ok(false);
+                }
+                return fs::rename(ready, &file)
+                    .map(|()| true)
+                    .map_err(|error| failed(&error));
+            }
         }
-        // Without an exchange (see there) nothing came out.
-        let out = stamp(ready);
-        if out.is_some() && out != *seen {
+        if stamp(ready) != *seen {
             rename_with(ready, &file, RenameFlags::EXCHANGE).map_err(|error| failed(&error))?;
             return Ok(false);
         }
@@ -801,27 +806,41 @@ impl Repo {
     }
 }
 
-/// Renames in one of the ways a plain rename has not. `false`: something is
-/// where nothing should be, or nothing where something should.
-///
-/// A file system that knows no such rename (Android's shared storage may be
-/// one) gets a plain one, after a look at the last moment.
-fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<bool> {
+/// What came of a rename that a plain one cannot do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Renamed {
+    Yes,
+    /// Something is where nothing should be, or nothing where something
+    /// should.
+    No,
+    /// The file system knows no such rename: exFAT, and perhaps Android's
+    /// shared storage. Nothing was done.
+    Unknown,
+}
+
+fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<Renamed> {
     #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
     {
         use rustix::fs::{CWD, renameat_with};
         use rustix::io::Errno;
         match renameat_with(CWD, from, CWD, to, how) {
-            Ok(()) => return Ok(true),
-            Err(Errno::EXIST | Errno::NOENT) => return Ok(false),
+            Ok(()) => return Ok(Renamed::Yes),
+            Err(Errno::EXIST | Errno::NOENT) => return Ok(Renamed::No),
             Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP | Errno::OPNOTSUPP) => {}
             Err(error) => return Err(error.into()),
         }
     }
-    if fs::symlink_metadata(to).is_ok() == (how == RenameFlags::NOREPLACE) {
-        return Ok(false);
+    Ok(Renamed::Unknown)
+}
+
+/// Renames to where nothing is. `false`: something is.
+fn rename_new(from: &Path, to: &Path) -> std::io::Result<bool> {
+    match rename_with(from, to, RenameFlags::NOREPLACE)? {
+        Renamed::Yes => Ok(true),
+        Renamed::No => Ok(false),
+        Renamed::Unknown if fs::symlink_metadata(to).is_ok() => Ok(false),
+        Renamed::Unknown => fs::rename(from, to).map(|()| true),
     }
-    fs::rename(from, to).map(|()| true)
 }
 
 /// The path of some file in a tree, from the tree on.
