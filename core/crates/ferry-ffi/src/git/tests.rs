@@ -477,6 +477,63 @@ fn auto_sync_carries_a_change_and_tells_of_a_conflict() {
     assert_eq!(notices[0].detail.as_deref(), Some("git.conflict"));
 }
 
+/// One answer that a repository is not there is no reason to alarm a
+/// person; a second one is.
+#[test]
+fn an_unattended_run_looks_twice_before_it_says_a_repository_is_gone() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let (core, _dir) = started();
+    named(&core);
+    let repo = cloned(&core, &server);
+    let root = PathBuf::from(&repo.path);
+    let (there, away) = (root.join(".git"), root.join("away"));
+    let unattended = || {
+        core.shared
+            .start_repo_run(repo.id, super::run::Work::Sync { message: None }, true)
+            .unwrap()
+    };
+    let looks = || {
+        let log = PathBuf::from(core.log_info().folder).join("ferry.log");
+        let log = std::fs::read_to_string(log).unwrap_or_default();
+        log.matches("(.git/: No such file or directory").count()
+    };
+    let pause = |ms| {
+        core.shared
+            .git
+            .second_look_ms
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
+    };
+
+    // Not there once. It comes back while Ferry waits.
+    pause(20_000);
+    std::fs::rename(&there, &away).unwrap();
+    let going = unattended();
+    until(|| looks() == 1);
+    std::fs::rename(&away, &there).unwrap();
+    run(going.wait()).unwrap();
+    assert_eq!(core.notices_waiting(), 0);
+    let record = run(core.repo(repo.id)).unwrap();
+    assert_eq!(record.attention, None);
+    assert!(record.last_sync_ms.is_some());
+
+    // Gone.
+    pause(1);
+    std::fs::rename(&there, &away).unwrap();
+    assert_eq!(code(run(unattended().wait())), "git.open.not-a-repository");
+    assert_eq!(looks(), 2);
+    let notices = run(core.take_notices(10)).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].kind, NoticeKind::RepoAttention);
+
+    // A person who asks is answered at once.
+    assert_eq!(
+        code(run(core.repo_sync(repo.id, None).unwrap().wait())),
+        "git.open.not-a-repository"
+    );
+    assert_eq!(looks(), 2);
+}
+
 /// A repository added long ago.
 fn rewind(core: &Core, id: i64) {
     core.shared

@@ -279,6 +279,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-44** | Can the top of On My iPhone (or iPad) be chosen in the system's picker on a device, and what does it hold? On the simulator it can, and it does not hold the apps' folders shown there | Use All of On My iPhone (SPEC §19.6) | 3 | |
 | **V-45** | Can the top of iCloud Drive be chosen in the system's picker on a device, and does the picker open where Ferry points it? | Use All of iCloud Drive (SPEC §19.6) | 3 | |
 | **V-46** | Does Ferry work on a real Android phone, on a tablet, and on Android 12 to 16? It has run only in an emulator with Android 17 | The Android app | 4 | |
+| **V-49** | Why did shared storage on Android once say that a repository was not there? Seen once, in a unit test on `/sdcard`. Not seen again in three runs of that test, nor by probes of `HEAD`, `refs/`, `objects/` and `config` while each was replaced and while real git worked beside them. The probes used `stat` and `read`; libgit2 may ask in another way. The log now says which part was missing | Unattended syncs of repositories (SPEC §11.2) | 4 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 

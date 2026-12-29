@@ -98,7 +98,10 @@ impl Repo {
             Ok(found) if found.is_dir() => {}
             // A submodule or a linked worktree: its history is elsewhere.
             Ok(_) => return Err(unsupported("its .git is not a folder")),
-            Err(_) => return Err(not_one()),
+            Err(error) if error.kind() == Io::NotFound => {
+                return Err(not_one().saying(what_is_missing(root)));
+            }
+            Err(error) => return Err(Error::io(&dot_git, &error)),
         }
         let git = Repository::open_ext(
             root,
@@ -106,7 +109,7 @@ impl Repo {
             std::iter::empty::<&std::ffi::OsStr>(),
         )
         .map_err(|error| match error.code() {
-            git2::ErrorCode::NotFound => not_one(),
+            git2::ErrorCode::NotFound => not_one().saying(what_is_missing(root)),
             _ => unsupported(error.message()),
         })?;
         if git.is_bare() {
@@ -579,6 +582,24 @@ pub fn inspect(root: &Path) -> Option<Found> {
         }
     }
     Some(found)
+}
+
+/// Which part of a repository git did not find, for the log: no path in it.
+/// Looked up afterwards, so it may say that nothing is missing any more.
+fn what_is_missing(root: &Path) -> String {
+    let git = root.join(".git");
+    let missing: Vec<_> = ["", "HEAD", "refs", "objects", "config"]
+        .into_iter()
+        .filter_map(|part| {
+            let error = fs::metadata(git.join(part)).err()?;
+            Some(format!(".git/{part}: {error}"))
+        })
+        .collect();
+    if missing.is_empty() {
+        "every part is there now".to_owned()
+    } else {
+        missing.join(", ")
+    }
 }
 
 /// Looks for working copies in a folder, `depth` folders down at most.
