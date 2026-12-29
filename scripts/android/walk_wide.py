@@ -353,6 +353,9 @@ def pictures() -> None:
 
 
 def main() -> int:
+    if not walk.SERIAL.startswith("emulator-"):  # it wipes the storage's Ferry folder
+        print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
+        return 2
     os.makedirs(PICTURES, exist_ok=True)
     steps = [begin, rows, closes, folding, a_form, a_sync, while_syncing, after_a_launch, a_favorite, a_selection, a_file, settings, half_open, pictures]
     if walk.RESUME[2]:
