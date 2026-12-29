@@ -507,6 +507,29 @@ struct SyncInboxTests {
 @Suite("New Sync and editing")
 @MainActor
 struct SyncFormTests {
+    @Test("Only something chosen or typed keeps New Sync open, not what Ferry filled in")
+    func choices() async {
+        let core = SyncFixture.core()
+        let model = SyncFormModel(core: core, start: NewSyncStart(hub: 1))
+        #expect(!model.hasChoices, "the folder came from the screen that opened it")
+        model.suggestName(from: "Notes")
+        #expect(!model.hasChoices, "Ferry made the name")
+        model.nameIsOwn = true
+        model.name = "Mine"
+        #expect(model.hasChoices)
+        model.name = ""
+        #expect(!model.hasChoices)
+        await model.addTarget(4)
+        #expect(model.hasChoices)
+        await model.removeTarget(4)
+        #expect(!model.hasChoices)
+        model.setSkipped("Letters", true)
+        #expect(model.hasChoices)
+        model.setSkipped("Letters", false)
+        model.runsOnOpen = false
+        #expect(model.hasChoices, "an option was changed")
+    }
+
     @Test("Two folders become a sync whose first run copies the files across and deletes nothing")
     func create() async throws {
         let core = SyncFixture.core()

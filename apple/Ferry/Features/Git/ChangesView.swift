@@ -254,6 +254,7 @@ private struct ChangesList: View {
                         Label("Discard…", systemImage: "arrow.uturn.backward")
                     }
                 }
+                .linkRow()
             }
         } header: {
             let layout =

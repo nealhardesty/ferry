@@ -1719,7 +1719,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Viewer | One file, by type. Swipe to the next file. Slideshow for media |
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
-| Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first |
+| Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
 | Connection detail | Addresses, sign-in, test, shares on the server, remove |
 | Syncs | Each sync with its last result, next run and Sync Now. Conflicts and Problems at the top when there are any |
 | New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind Options or on the sync's screen afterwards. See below |
@@ -1744,7 +1744,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Lock | Shown when the app lock applies |
 | Help | The built-in manual (§22.5), with search. About, with version, build and licences |
 
-**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve.
+**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 
 | Thing | Answer already given |
 |---|---|
@@ -1851,6 +1851,8 @@ Locations in Settings shows every location that is not hidden, vault storage inc
 ### 17.1 Actions
 
 Actions appear in three places with the same names: a long-press menu, the selection toolbar, and on iPad the keyboard and pointer menus.
+
+**A long press never also opens the row (after 0.8.0).** On a row that opens with a tap and has a menu, a finger that was down for half a second or longer, or one the menu took, opens nothing, however late a busy device hears of it. What counts is the touch's own times. A pointer's click, a key, VoiceOver and Switch Control are not timed. iOS does not tell an app how long its own menus wait: with Settings › Accessibility › Touch › Haptic Touch at Slow, a press longer than half a second and shorter than that wait does nothing.
 
 | Action | Applies to | Note |
 |---|---|---|
@@ -2886,3 +2888,4 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | An edit left in place while the other files move on to a new commit looks like a change to the new commit. Committing it silently takes out what others changed in that file. Undo the move, so the edit is judged against the commit it was made on | Review: a pull cut off, then an edit |
 | 2026-12-29 | exFAT has no exchange of two files in one step, and gives an empty file another file number when it is renamed. A check that a renamed file is still the same one must not go by the number alone, and a check made only through the exchange is no check there | Review, with the tests run on an exFAT image |
 | 2026-12-29 | On a file system that ignores case, a commit holding both `README` and `readme` is cloned without an error, one of the two is missing from the index, and the next commit deletes it for everybody. A commit that only changes the case of a name removes the file, if the old name is removed after the new one was looked at | Review, and a test on a Mac |
+| 2026-12-29 | On a busy device a long press shows a row's menu and also opens the row: when the app stops answering before the menu is due and until after the finger is up, SwiftUI acts on both. A refusal in the setter of a `NavigationStack`'s path does not stop a `NavigationLink`: the setter is asked, and the stack goes there anyway. What stops it is a recognizer on the window that recognizes as the finger lifts, so that the list below gets the touch as cancelled. `-FerryPressStall 0.2,1.2` (debug builds) shows the fault on purpose |
