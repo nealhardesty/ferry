@@ -75,6 +75,25 @@ fn two_branches(main: &[(&str, &str)], side: &[(&str, &str)]) -> tempfile::TempD
     dir
 }
 
+/// A copy of a folder, which is quicker than making a repository again.
+fn copied(from: &Path) -> tempfile::TempDir {
+    fn copy(from: &Path, to: &Path) {
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let to = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                fs::create_dir(&to).unwrap();
+                copy(&entry.path(), &to);
+            } else {
+                fs::copy(entry.path(), &to).unwrap();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    copy(from, dir.path());
+    dir
+}
+
 const NO_WORD: crate::place::Files<'static> = &|_, _| {};
 
 #[test]
@@ -299,6 +318,7 @@ fn a_move_cut_off_anywhere_is_finished_by_the_next_call() {
         assert_eq!(read(root, "e"), "my edit\n");
         assert!(!root.join(".git/ferry/move.json").exists());
         assert!(!root.join(".git/ferry/new").exists());
+        assert!(!root.join(".git/ferry/making").exists());
         assert!(!root.join(".git/ferry/moved-out").exists());
         assert!(repo.given_back().is_empty(), "{cut:?}");
     }
@@ -338,6 +358,7 @@ fn an_edit_in_flight_when_the_process_ends_is_kept_whatever_the_moment() {
         ByRename,
     }
     let points = [
+        (Cut::Preparing, 2),
         (Cut::AfterNote, 1),
         (Cut::Staged, 2),
         (Cut::Out, 2),
@@ -348,6 +369,10 @@ fn an_edit_in_flight_when_the_process_ends_is_kept_whatever_the_moment() {
         (Cut::AfterBranch, 1),
     ];
     let mut tried = 0;
+    let made = two_branches(
+        &[("a", "main\n"), ("b", "main\n"), ("folder/gone", "main\n")],
+        &[("a", "side\n"), ("b", "side\n")],
+    );
     for file in ["a", "folder/gone"] {
         for save in [
             Save::JustBefore,
@@ -364,10 +389,7 @@ fn an_edit_in_flight_when_the_process_ends_is_kept_whatever_the_moment() {
                         continue;
                     }
                     for n in 0..times {
-                        let dir = two_branches(
-                            &[("a", "main\n"), ("b", "main\n"), ("folder/gone", "main\n")],
-                            &[("a", "side\n"), ("b", "side\n")],
-                        );
+                        let dir = copied(made.path());
                         let root = dir.path();
                         let place = root.join(file);
                         let repo = Repo::change(root).unwrap();
@@ -446,26 +468,260 @@ fn now_at(repo: &Repo) -> Vec<String> {
     all.into_iter().map(|one| one.now_at).collect()
 }
 
+/// What a person deleted the end of holds the beginning of the committed
+/// file, as a half-written one does.
+#[test]
+fn an_edit_that_is_the_beginning_of_the_file_is_an_edit() {
+    let main = "one\ntwo\nthree\n";
+    let dir = two_branches(&[("a", main), ("b", main)], &[("a", "x\n"), ("b", "x\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/a", "one\n");
+    write(root, ".git/ferry/moved-out/b", "");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(read(root, "a"), "one\n");
+    assert_eq!(read(root, "b"), "");
+    let mut told = now_at(&repo);
+    told.sort();
+    assert_eq!(told, ["a", "b"]);
+}
+
 /// An early 0.8.0 ended between the exchange and the look: the edit is with
 /// the prepared files.
 #[test]
 fn an_edit_an_older_ferry_left_with_the_prepared_files_is_given_back() {
     let dir = two_branches(
-        &[("a", "main\n"), ("b", "main\n")],
-        &[("a", "side\n"), ("b", "side\n")],
+        &[("a", "main\n"), ("b", "main\n"), ("c", "main\n")],
+        &[("a", "side\n"), ("b", "side\n"), ("c", "side\n")],
     );
     let root = dir.path();
     let repo = Repo::change(root).unwrap();
     CUT.with(|at| at.set(Some((Cut::AfterNote, 0))));
     repo.switch("side", NO_WORD).unwrap_err();
     drop(repo);
+    let note = read(root, ".git/ferry/move.json");
+    let old = note.replace(",\"apart\":true", "");
+    assert_ne!(note, old);
+    write(root, ".git/ferry/move.json", &old);
     fs::rename(root.join(".git/ferry/new/a"), root.join("a")).unwrap();
     write(root, ".git/ferry/new/a", "my edit\n");
+    // It had been cut off while it prepared, or somebody deleted the end of
+    // the file: nobody can tell.
+    write(root, ".git/ferry/new/b", "sid");
+    write(root, ".git/ferry/new/c", "");
     let repo = Repo::change(root).unwrap();
     assert_eq!(read(root, "a"), "my edit\n");
     assert_eq!(read(root, "b"), "main\n");
     assert_eq!(repo.branch_name().as_deref(), Some("main"));
-    assert_eq!(now_at(&repo), ["a"]);
+    // The files themselves are as they were, and the short ones are kept.
+    assert_eq!(read(root, "c"), "main\n");
+    assert_eq!(read(root, "b (kept by Ferry)"), "sid");
+    assert_eq!(read(root, "c (kept by Ferry)"), "");
+    let mut told = now_at(&repo);
+    told.sort();
+    assert_eq!(told, ["a", "b (kept by Ferry)", "c (kept by Ferry)"]);
+}
+
+/// Ferry ends, is started again, and ends again while it recovers. Whatever
+/// the two moments, no file is damaged, and an edit is there once.
+/// `FERRY_GIT_ALL=1` tries every pair, which takes minutes.
+#[test]
+fn ending_twice_damages_nothing_and_keeps_an_edit() {
+    let points = [
+        (Cut::Preparing, 3),
+        (Cut::AfterNote, 1),
+        (Cut::Staged, 2),
+        (Cut::Out, 3),
+        (Cut::Looked, 2),
+        (Cut::Between, 4),
+        (Cut::BeforeLast, 1),
+        (Cut::AfterIndex, 1),
+        (Cut::AfterBranch, 1),
+    ];
+    let all = points.map(|(cut, times)| (0..times).map(move |n| (cut, n)));
+    let all: Vec<(Cut, u32)> = all.into_iter().flatten().collect();
+    let main = [("a", "main a\n"), ("b", "main b\n"), ("d/x", "main x\n")];
+    let side = [("a", "side a\n"), ("b", "side b\n"), ("d", "side d\n")];
+    let mut tried = 0;
+    let made = two_branches(&main, &side);
+    let step = if std::env::var_os("FERRY_GIT_ALL").is_some() {
+        1
+    } else {
+        7
+    };
+    let mut pair = 0;
+    for no_exchange in [false, true] {
+        for first in &all {
+            for second in &all {
+                for edited in [None, Some("a"), Some("b")] {
+                    pair += 1;
+                    if !u32::is_multiple_of(pair, step) {
+                        continue;
+                    }
+                    let dir = copied(made.path());
+                    let root = dir.path();
+                    NO_EXCHANGE.with(|on| on.set(no_exchange));
+                    CUT.with(|at| at.set(Some(*first)));
+                    let file = edited.map(|edited| root.join(edited));
+                    if let Some(file) = file {
+                        AT_CUT.with(|act| {
+                            act.set(Some(Box::new(move || {
+                                fs::write(file, "my edit\n").unwrap()
+                            })));
+                        });
+                    }
+                    let _ = Repo::change(root).unwrap().switch("side", NO_WORD);
+                    AT_CUT.with(std::cell::Cell::take);
+                    if CUT.with(std::cell::Cell::take).is_some() {
+                        continue;
+                    }
+                    CUT.with(|at| at.set(Some(*second)));
+                    let _ = Repo::change(root).map(drop);
+                    CUT.with(std::cell::Cell::take);
+                    let what = format!("{first:?} {second:?} {edited:?} {no_exchange}");
+                    let repo = Repo::change(root).unwrap_or_else(|error| panic!("{what}: {error}"));
+                    tried += 1;
+                    let on = repo.branch_name().unwrap();
+                    let whole = if on == "main" { &main[..] } else { &side[..] };
+                    for (path, content) in whole {
+                        if edited != Some(*path) {
+                            assert_eq!(read(root, path), *content, "{what}");
+                        }
+                    }
+                    let edits = files_with(root, "my edit");
+                    assert_eq!(edits.len(), usize::from(edited.is_some()), "{what}");
+                    let status = git(root, &["status", "--porcelain", "-uall"]);
+                    for line in status.lines() {
+                        assert!(line.starts_with([' ', '?']), "staged: {what}: {status}");
+                        assert_eq!(edited, line.get(3..), "{what}: {status}");
+                    }
+                }
+            }
+        }
+    }
+    NO_EXCHANGE.with(|on| on.set(false));
+    assert!(tried > 1000 / step, "only {tried} pairs were reached");
+}
+
+/// What the test below starts, to end it.
+#[test]
+fn a_process_to_end() {
+    let Some(root) = std::env::var_os("FERRY_GIT_END") else {
+        return;
+    };
+    let word = std::env::var("FERRY_GIT_END_HOW").unwrap();
+    NO_EXCHANGE.with(|on| on.set(word.contains("apart")));
+    let repo = Repo::change(Path::new(&root)).unwrap();
+    if word.contains("switch") {
+        let on_main = repo.branch_name().as_deref() == Some("main");
+        let _ = repo.switch(if on_main { "side" } else { "main" }, NO_WORD);
+    }
+}
+
+/// Ferry's process is ended for real, at random moments of a switch and
+/// again of the recovery, while files are saved in place and by a rename.
+/// The last save of each is there afterwards, and no other file is damaged.
+/// `FERRY_GIT_ROUNDS` for more of them.
+#[test]
+#[allow(clippy::print_stderr)]
+fn saves_are_kept_when_the_process_is_ended_again_and_again() {
+    use std::collections::hash_map::RandomState;
+    use std::hash::BuildHasher;
+    use std::time::{Duration, Instant};
+    let rounds: u32 = std::env::var("FERRY_GIT_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(12);
+    let of = |branch: &str| -> Vec<(String, String)> {
+        let text = |n| format!("{branch} {n}\n").repeat(if n % 4 == 0 { 4000 } else { 1 });
+        (0..24).map(|n| (format!("f{n}"), text(n))).collect()
+    };
+    let (main, side) = (of("main"), of("side"));
+    let borrowed = |all: &'_ [(String, String)]| -> Vec<(&'static str, &'static str)> {
+        all.iter()
+            .map(|(path, text)| (&*path.clone().leak(), &*text.clone().leak()))
+            .collect()
+    };
+    let dir = two_branches(&borrowed(&main), &borrowed(&side));
+    let root = dir.path();
+    let start = |how: &str| {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "local_tests::a_process_to_end"])
+            .env("FERRY_GIT_END", root)
+            .env("FERRY_GIT_END_HOW", how)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let began = Instant::now();
+    start("switch").wait().unwrap();
+    start("switch").wait().unwrap();
+    let usual = began.elapsed() / 2;
+    let hasher = RandomState::new();
+    let part = |round: u32, what: u32| -> Duration {
+        let dice = u32::try_from(hasher.hash_one((round, what)) % 1200).unwrap();
+        usual * dice / 1000
+    };
+    let (mut lost, mut damaged, mut ended) = (Vec::new(), Vec::new(), 0);
+    for round in 0..rounds {
+        let way = if round % 4 > 1 { "apart" } else { "" };
+        let at = Instant::now();
+        let mut ferry = start(&format!("switch {way}"));
+        let (saves, end) = (part(round, 0), part(round, 1));
+        let save = |n: u32| {
+            let text = format!("saved {round} {n}\n");
+            let file = root.join(format!("f{n}"));
+            if (round + n).is_multiple_of(2) {
+                fs::write(file, &text).unwrap();
+            } else {
+                let beside = root.join(".git/beside");
+                fs::write(&beside, &text).unwrap();
+                fs::rename(beside, file).unwrap();
+            }
+            text
+        };
+        let sleep_until = |when: Duration| std::thread::sleep(when.saturating_sub(at.elapsed()));
+        let mut saved = Vec::new();
+        if saves < end {
+            sleep_until(saves);
+            saved.extend([1, 8, 23].map(save));
+        }
+        sleep_until(end);
+        // A round in four is not ended.
+        if round % 4 != 3 {
+            let _ = ferry.kill();
+            ended += 1;
+        }
+        ferry.wait().unwrap();
+        if saves >= end {
+            saved.extend([1, 8, 23].map(save));
+        }
+        for again in 0..2 {
+            let mut ferry = start(way);
+            std::thread::sleep(part(round, 2 + again));
+            let _ = ferry.kill();
+            ferry.wait().unwrap();
+        }
+        drop(Repo::change(root).unwrap());
+        for text in &saved {
+            if files_with(root, text).len() != 1 {
+                lost.push((round, text.clone()));
+            }
+        }
+        for ((path, main), (_, side)) in main.iter().zip(&side) {
+            let now = read(root, path);
+            if now != *main && now != *side && !saved.contains(&now) {
+                damaged.push((round, path.clone(), now.len()));
+            }
+        }
+        git(root, &["reset", "-q", "--hard"]);
+        git(root, &["clean", "-fdq"]);
+    }
+    eprintln!("{rounds} rounds, {ended} ended in the switch, usual {usual:?}");
+    assert!(
+        lost.is_empty() && damaged.is_empty(),
+        "lost {lost:?}, damaged {damaged:?}"
+    );
 }
 
 /// Ferry ended, and both an edit in its own folder and a newer file in that

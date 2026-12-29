@@ -247,7 +247,8 @@ impl Changing {
                 .map(String::as_str)
                 .filter(|path| tree.get_path(Path::new(path)).is_ok())
                 .collect();
-            let ready = self.write_out(tree, &back)?;
+            self.write_out(tree, &back)?;
+            let ready = self.is_whole()?;
             for path in &back {
                 let now = stamp(&self.root.join(path));
                 // Where nothing is, or a folder, nothing can be lost.
