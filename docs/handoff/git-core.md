@@ -29,6 +29,19 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
   Android, where file modes, links and locks behave differently.
 - Linux has not built it; CI will be the first.
 - Very large repositories: no measurement was made.
+- A real power cut. Objects, references and prepared files are flushed; the
+  files of a fresh clone are not.
+- A file system that cannot exchange two files in one step (perhaps Android's
+  shared storage): the fallback was read, not run.
+
+## Known limits
+
+- A server whose only branch was deleted looks like a new, empty one, and gets
+  the branch back.
+- Two names that differ only in case: on a device that ignores case, Sync
+  refuses the repository (`git.names.same`).
+- A program that keeps a file open while Ferry replaces it, and writes later,
+  writes into the old file.
 
 ## Missing
 
