@@ -148,6 +148,10 @@ extension LiveCore {
         try running().answerClash(id: id, choice: choice, applyToRest: applyToRest)
     }
 
+    func useMobileData(id: Int64) async throws {
+        try running().useMobileData(id: id)
+    }
+
     func removeTransfer(id: Int64) async throws {
         try running().removeTransfer(id: id)
     }
@@ -163,9 +167,17 @@ extension LiveCore {
         // The core makes no pictures itself (SPEC §9.6): it is handed the
         // system's thumbnail service the first time a thumbnail is wanted.
         ThumbnailMakerService.install(on: core)
-        return try await core.thumbnail(
+        // A picture that may not be fetched on this network waits in the
+        // core (SPEC §9.6), and cancelling a Swift task does not end the
+        // call it is in: the row that goes has to say so.
+        let wait = try core.thumbnailWait(
             locationId: item.locationId, path: item.path, large: large, size: item.size,
             modifiedMs: item.modifiedMs, version: item.version, priority: priority)
+        return try await withTaskCancellationHandler {
+            try await wait.answer()
+        } onCancel: {
+            wait.cancel()
+        }
     }
 
     func storeHasThumbnails(locationId: Int64) async -> Bool {

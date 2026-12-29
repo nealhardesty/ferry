@@ -578,3 +578,87 @@ async fn files_the_database_does_not_know_are_swept_at_start() {
     assert!(kept.exists() && !orphan.exists());
     assert_eq!(w.ops.thumbnail_cache_bytes().unwrap(), 100);
 }
+
+/// Whether a request is still without an answer a moment later.
+async fn waits(task: &tokio::task::JoinHandle<OpsResult<Option<ferry_ops::Thumbnail>>>) -> bool {
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    !task.is_finished()
+}
+
+#[tokio::test]
+async fn a_thumbnail_from_the_network_waits_while_held_and_is_made_afterwards() {
+    let w = World::with(SimStore::new(), SimStore::new(), |c| c.thumb_workers = 1);
+    w.stores.on_the_network(w.a);
+    let painter = Arc::new(Painter {
+        size: 10,
+        ..Painter::default()
+    });
+    w.ops.set_thumbnail_provider(painter.clone());
+    w.ops
+        .thumbnail(request(&w, "kept.jpg", 0))
+        .await
+        .unwrap()
+        .unwrap();
+    w.ops.hold_remote_thumbnails(true);
+
+    let ask = |request: ThumbRequest| {
+        let ops = w.ops.clone();
+        tokio::spawn(async move { ops.thumbnail(request).await })
+    };
+    let held = ask(request(&w, "held.jpg", 9));
+    let scrolled_away = ask(request(&w, "gone.jpg", 9));
+    assert!(waits(&held).await);
+    // One that waits takes no worker from the ones that need no network,
+    // however much more it is wanted.
+    let mut local = request(&w, "local.jpg", 0);
+    local.location = w.b;
+    ask(local).await.unwrap().unwrap().unwrap();
+    // What is cached is always shown.
+    ask(request(&w, "kept.jpg", 0))
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(*painter.asked.lock().unwrap(), ["kept.jpg", "local.jpg"]);
+
+    scrolled_away.abort();
+    let _ = scrolled_away.await;
+    w.ops.hold_remote_thumbnails(false);
+    held.await.unwrap().unwrap().expect("made after all");
+    assert_eq!(
+        *painter.asked.lock().unwrap(),
+        ["kept.jpg", "local.jpg", "held.jpg"],
+        "asked for once, and nothing for the row that left"
+    );
+}
+
+#[tokio::test]
+async fn a_fetch_that_is_running_when_it_is_held_stops_and_starts_again() {
+    let w = World::with(SimStore::new(), SimStore::new(), |c| c.thumb_workers = 1);
+    w.stores.on_the_network(w.a);
+    let painter = Arc::new(Painter {
+        size: 10,
+        delay: Duration::from_millis(60),
+        ..Painter::default()
+    });
+    w.ops.set_thumbnail_provider(painter.clone());
+    let task = tokio::spawn({
+        let (ops, request) = (w.ops.clone(), request(&w, "a.jpg", 0));
+        async move { ops.thumbnail(request).await }
+    });
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    assert_eq!(painter.asked.lock().unwrap().len(), 1, "it had started");
+    w.ops.hold_remote_thumbnails(true);
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(painter.finished.load(Ordering::SeqCst), 0, "it was stopped");
+    assert!(!task.is_finished(), "and the row still waits");
+    w.ops.hold_remote_thumbnails(false);
+    task.await.unwrap().unwrap().expect("made");
+    assert_eq!(painter.finished.load(Ordering::SeqCst), 1);
+    // The one worker is free again.
+    w.ops
+        .thumbnail(request(&w, "b.jpg", 0))
+        .await
+        .unwrap()
+        .unwrap();
+}

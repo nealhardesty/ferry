@@ -17,7 +17,7 @@ final class RowPressFlowTests: FlowTestCase {
             let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0.2,1.2")
             row(app, "Projects").press(forDuration: 1.0)
             XCTAssertFalse(
-                app.navigationBars["Projects"].waitForExistence(timeout: 5),
+                app.navigationBars["Projects"].appears(within: 5),
                 "a long press opened the row in the \(view)")
             XCTAssertTrue(app.buttons["Get Info"].firstMatch.exists, "the menu did not come up in the \(view)")
         }
@@ -29,11 +29,11 @@ final class RowPressFlowTests: FlowTestCase {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryPressStall", "0.2,1.2"])
         if Self.deviceFolder.contains("iPad") {
             sidebarRow(app, "sidebar.sync.Notes", "a sync, in the sidebar").press(forDuration: 1.0)
-            XCTAssertFalse(element(app, "syncdetail").waitForExistence(timeout: 5), "a long press opened the sync")
+            XCTAssertFalse(element(app, "syncdetail").appears(within: 5), "a long press opened the sync")
         } else {
-            wait(app, "home.location.Archive", "a location").press(forDuration: 1.0)
+            press(app, "home.location.Archive", "a location", for: 1.0)
             XCTAssertFalse(
-                app.navigationBars["Archive"].waitForExistence(timeout: 5), "a long press opened the location")
+                app.navigationBars["Archive"].appears(within: 5), "a long press opened the location")
         }
     }
 
@@ -52,14 +52,14 @@ final class RowPressFlowTests: FlowTestCase {
             let row = app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier BEGINSWITH %@", identifier)
             ).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: Self.patience), "\(title) has no row")
-            row.press(forDuration: 1.0)
+            XCTAssertTrue(row.appears(), "\(title) has no row")
+            tapStill(row, for: 1.0)
             // An iPad's list of syncs has no title: the sync's own screen
             // is looked for.
             let followed =
                 title == "Syncs"
-                ? element(app, "syncdetail").waitForExistence(timeout: 5)
-                : app.navigationBars[title].waitForNonExistence(timeout: 5)
+                ? element(app, "syncdetail").appears(within: 5)
+                : app.navigationBars[title].goes(within: 5)
             XCTAssertFalse(followed, "a long press followed a link in \(title)")
         }
     }
@@ -76,7 +76,7 @@ final class RowPressFlowTests: FlowTestCase {
     /// A slow tap, shorter than a menu takes, opens the row as before.
     func testASlowTapOpensTheRow() {
         let app = start(["-FerryBrowse", "1:"], stall: nil)
-        wait(app, "item.Projects", "the folder").press(forDuration: 0.3)
+        press(app, "item.Projects", "the folder", for: 0.3)
         wait(app, "item.ferry", "what is in the folder")
     }
 
@@ -86,7 +86,7 @@ final class RowPressFlowTests: FlowTestCase {
         let row = app.buttons.matching(
             NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "item.\(name)", name)
         ).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: Self.patience), "\(name) is not listed")
+        XCTAssertTrue(row.appears(), "\(name) is not listed")
         return row
     }
 

@@ -52,6 +52,15 @@ final class TransfersModel {
         }
     }
 
+    /// Large transfers waiting to be told that they may use mobile data,
+    /// oldest first (SPEC §9.7). A job's record always says so itself.
+    var mobileQuestions: [MobileDataQuestion] {
+        records.reversed().compactMap { $0.state == .running ? $0.mobileData : nil }
+    }
+
+    /// Whether any job waits for an answer.
+    var needsAnswer: Bool { !questions.isEmpty || !mobileQuestions.isEmpty }
+
     /// Questions as the core announced them (`TransferNeedsAnswer`), until
     /// each is answered: the job's own record may not say it is asking.
     private var asked: [Int64: ClashQuestion] = [:]
@@ -242,6 +251,25 @@ final class TransfersModel {
         if problem != nil, asked[question.transferId] == nil { asked[question.transferId] = held }
     }
 
+    /// "Continue": the job may use mobile data.
+    func useMobileData(_ question: MobileDataQuestion) async {
+        do {
+            try await core.useMobileData(id: question.transferId)
+        } catch {
+            // Wi-Fi may have come back a moment ago, and the job gone on by
+            // itself: only a question that is still there is a problem.
+            await reload()
+            guard mobileQuestions.contains(where: { $0.transferId == question.transferId }) else { return }
+            problem = (error as? FerryError) ?? .unexpected(error)
+        }
+    }
+
+    /// "Cancel": nothing of the job has moved, and nothing will.
+    func cancel(_ question: MobileDataQuestion) async {
+        guard let record = records.first(where: { $0.id == question.transferId }) else { return }
+        await cancel(record)
+    }
+
     private func attempt(_ work: () async throws -> Void) async {
         do {
             try await work()
@@ -255,6 +283,22 @@ final class TransfersModel {
 
 /// A job in words.
 enum TransferWords {
+    /// What a large transfer asks on mobile data: how much, and how sure
+    /// that is (SPEC §9.7).
+    static func ask(_ question: MobileDataQuestion) -> LocalizedStringResource {
+        let size = FileFormat.size(question.bytes)
+        if question.bytes == 0 {
+            return "You are on mobile data, and the server does not say how large this is."
+        }
+        if question.unknownFiles > 0 {
+            return "You are on mobile data. This is at least \(size); the server does not say how large every file is."
+        }
+        if question.resumed {
+            return "You are on mobile data. This is at most \(size); files already copied in full are skipped."
+        }
+        return "You are on mobile data. This is \(size)."
+    }
+
     /// "Copying 3 items", "Moving “Photos”", "Deleted 12 items".
     static func title(_ record: TransferRecord) -> LocalizedStringResource {
         let finished = record.state == .done

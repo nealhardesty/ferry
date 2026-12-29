@@ -64,6 +64,8 @@ import com.roadwaffle.ferry.ui.drive.LeftOut
 import com.roadwaffle.ferry.ui.drive.driveWords
 import com.roadwaffle.ferry.ui.drive.isDrivePage
 import com.roadwaffle.ferry.ui.drive.withContent
+import com.roadwaffle.ferry.ui.git.RepositoryBar
+import com.roadwaffle.ferry.ui.git.rememberGitHere
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
@@ -82,6 +84,7 @@ import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.ItemMark
+import uniffi.ferry_ffi.RepoMark
 
 /** One folder and what can be done in it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,9 +101,11 @@ fun FolderScreen(
     onUnlock: () -> Unit,
     onView: (Long, String) -> Unit,
     onDriveAccount: (Long) -> Unit,
+    onRepository: (Long) -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
+    val git by rememberGitHere(ferry, locationId, path).state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
@@ -183,6 +188,7 @@ fun FolderScreen(
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().testTag("folder")) {
+                item(key = "git") { RepositoryBar(ferry, git.value, locationId, path, onRepository) }
                 val locked = state.problem?.code?.startsWith("vault.locked") == true
                 state.problem?.let { problem ->
                     item {
@@ -217,6 +223,7 @@ fun FolderScreen(
                     ItemRow(
                         item,
                         onPage = if (isDrivePage(places, item)) ({ open(item) }) else null,
+                        git.value?.mark(item.name),
                         model,
                         onClick = {
                             val picked = selected
@@ -284,6 +291,15 @@ fun FolderScreen(
     ProblemDialog(state.failed, model::failureSeen)
 }
 
+/** Never by colour alone: the mark is a word in the row. */
+@StringRes
+private fun RepoMark.words(): Int =
+    when (this) {
+        RepoMark.CHANGED -> R.string.git_mark_changed
+        RepoMark.NEW -> R.string.git_mark_new
+        RepoMark.CONFLICTED -> R.string.mark_conflict
+    }
+
 @Composable
 private fun MenuItem(
     @StringRes words: Int,
@@ -304,6 +320,7 @@ private fun ItemRow(
     item: BrowseItem,
     /** For a Google document or a Drive shortcut: opens it in the browser. */
     onPage: (() -> Unit)?,
+    git: RepoMark?,
     model: FolderModel,
     onClick: () -> Unit,
     onSync: () -> Unit,
@@ -322,7 +339,7 @@ private fun ItemRow(
     Row(
         title = item.name,
         icon = item.icon(),
-        detail = itemDetail(context, item),
+        detail = listOfNotNull(git?.let { stringResource(it.words()) }, itemDetail(context, item)).joinToString(" · "),
         tint =
             if (item.kind == ItemKind.FOLDER) {
                 MaterialTheme.colorScheme.primary

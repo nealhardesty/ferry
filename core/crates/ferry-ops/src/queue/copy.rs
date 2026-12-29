@@ -21,9 +21,9 @@ use ferry_store::{
     Ability, Entry, Error, Reason, RelPath, Result, Store, StoreExt, Timestamp, WriteOptions,
 };
 use futures_util::StreamExt;
-use futures_util::stream;
+use futures_util::stream::FuturesUnordered;
 
-use super::{ClashChoice, JobControl, JobPhase, JobSink, Settled, Tree, uncarriable};
+use super::{ClashChoice, JobControl, JobSink, Settled, Tree, next_done, uncarriable};
 use crate::error::{DbResultExt, rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
@@ -158,8 +158,20 @@ impl Ops {
         for _ in 0..quick {
             control.file_finished(0);
         }
-        control.set_phase(JobPhase::Working);
-        self.progress(control, true);
+        // Inside one location a store that can, moves or copies the bytes
+        // itself. (Without a rename to swap with it streams a file it
+        // replaces; that is not known before the clash is.)
+        let abilities = carrier.dst.abilities();
+        let within = carrier.same_store()
+            && (abilities.has(Ability::Copy) || (moving && abilities.has(Ability::Rename)));
+        let crossings = self.crossings(src_location, dst_location, within);
+        self.begin_carrying(
+            control,
+            trees.iter().flat_map(Tree::files),
+            crossings,
+            resumed,
+        )
+        .await?;
 
         let mut outcome = Ok(());
         for tree in &trees {
@@ -409,13 +421,12 @@ impl Carrier<'_> {
             }
             work.push((entry.clone(), place(&moved, entry)?));
         }
-        let mut running = stream::iter(work)
-            .map(|(entry, target): (Entry, RelPath)| async move {
-                self.carry_and_count(&entry, &target).await
-            })
-            .buffer_unordered(ops.files_at_once());
+        let mut waiting = work
+            .into_iter()
+            .map(|(entry, target)| async move { self.carry_and_count(&entry, &target).await });
+        let mut running = FuturesUnordered::new();
         let mut stopped: Option<Error> = None;
-        while let Some(result) = running.next().await {
+        while let Some(result) = next_done(&mut running, &mut waiting, ops.files_at_once()).await {
             if let Err(error) = result
                 && stopped.is_none()
             {

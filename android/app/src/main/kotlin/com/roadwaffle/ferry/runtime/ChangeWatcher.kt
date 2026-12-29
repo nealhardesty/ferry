@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
-import uniffi.ferry_ffi.SyncOverview
+import uniffi.ferry_ffi.RepoAutoSync
 import uniffi.ferry_ffi.SyncTrigger
 import java.io.File
 
@@ -35,12 +35,13 @@ import java.io.File
 fun folderTrace(
     folder: File,
     most: Int,
+    /** Folders by this name do not count, whatever is in them. */
+    without: Set<String> = setOf(TRASH),
 ): String? {
     if (!folder.isDirectory) return null
     var files = 0
     var sum = 0L
-    // What Ferry itself puts in its trash is no reason to sync.
-    for (file in folder.walkTopDown().onEnter { it.name != TRASH }) {
+    for (file in folder.walkTopDown().onEnter { it.name !in without }) {
         if (file.isDirectory) continue
         files += 1
         if (files > most) return null
@@ -51,7 +52,18 @@ fun folderTrace(
     return "$files/$sum"
 }
 
+/** What Ferry itself puts in its trash is no reason to sync. */
 private const val TRASH = ".sync-trash"
+
+/** Nor is what git writes for itself a change of a repository's files. */
+private const val GIT = ".git"
+
+/** One folder that is synced when something in it changes. */
+private data class Watched(
+    val locationId: Long,
+    val delaySecs: UInt,
+    val isRepository: Boolean,
+)
 
 /**
  * Notices what other apps changed in a sync's folder on this phone (SPEC §5.7,
@@ -105,7 +117,27 @@ class ChangeWatcher(
         scope.launch { quietly { if (hasMissed()) askForWake() } }
     }
 
-    fun isWatching(syncs: Collection<SyncOverview>): Boolean = storage.isAllowed() && syncs.isNotEmpty()
+    fun canWatch(): Boolean = storage.isAllowed()
+
+    private suspend fun watched(): List<Watched> {
+        val syncs =
+            core.syncs().filter { it.sync.settings.enabled }.flatMap { sync ->
+                val delay =
+                    sync.sync.settings.triggers
+                        .filterIsInstance<SyncTrigger.OnChange>()
+                        .firstOrNull()
+                        ?.delaySecs
+                val sides = listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }
+                if (delay == null) emptyList() else sides.map { Watched(it, delay, isRepository = false) }
+            }
+        val repositories =
+            core.repos().mapNotNull { repository ->
+                (repository.autoSync as? RepoAutoSync.OnChange)?.let {
+                    Watched(repository.locationId, it.delaySecs, isRepository = true)
+                }
+            }
+        return syncs + repositories
+    }
 
     /**
      * Tells the core of every folder that changed since the last look. Returns how long the core
@@ -116,19 +148,19 @@ class ChangeWatcher(
             if (!storage.isAllowed()) return null
             val places = core.locations().associateBy { it.id }
             var wait: Long? = null
-            val looked = mutableMapOf<Long, Boolean>()
-            for (sync in core.syncs().filter { it.sync.settings.enabled }) {
-                val delay =
-                    sync.sync.settings.triggers
-                        .filterIsInstance<SyncTrigger.OnChange>()
-                        .firstOrNull()
-                        ?.delaySecs ?: continue
-                for (side in listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }) {
-                    val changed = looked.getOrPut(side) { places[side]?.let { hasChanged(it) } ?: false }
-                    if (changed) wait = maxOf(wait ?: 0L, delay.toLong() * SECOND_MS + SECOND_MS)
-                }
+            val looked = mutableMapOf<Pair<Long, Boolean>, Boolean>()
+            for (one in watched()) {
+                val key = one.locationId to one.isRepository
+                val changed =
+                    looked.getOrPut(key) { places[one.locationId]?.let { hasChanged(it, one.isRepository) } ?: false }
+                if (changed) wait = maxOf(wait ?: 0L, one.delaySecs.toLong() * SECOND_MS + SECOND_MS)
             }
-            looked.filterValues { it }.keys.forEach(core::noteChanged)
+            looked
+                .filterValues { it }
+                .keys
+                .map { it.first }
+                .distinct()
+                .forEach(core::noteChanged)
             wait?.let { ready = maxOf(ready, SystemClock.elapsedRealtime() + it) }
             if (wait != null) settle(wait)
             wait
@@ -161,35 +193,37 @@ class ChangeWatcher(
         looking.withLock {
             if (!storage.isAllowed()) return false
             val places = core.locations().associateBy { it.id }
-            core
-                .syncs()
-                .filter { sync ->
-                    sync.sync.settings.enabled &&
-                        sync.sync.settings.triggers
-                            .any { it is SyncTrigger.OnChange }
-                }.flatMap { sync -> listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId } }
-                .mapNotNull { places[it] }
-                .any { hasChanged(it, remember = false) }
+            watched().any { one ->
+                places[one.locationId]?.let { hasChanged(it, one.isRepository, remember = false) } ?: false
+            }
         }
 
     private suspend fun hasChanged(
         place: LocationRecord,
+        isRepository: Boolean,
         remember: Boolean = true,
     ): Boolean {
         val path = place.path.trimEnd('/')
         if (place.kind != LocationKind.DEVICE || !path.startsWith(storage.root.path + "/")) return false
-        val now = withContext(Dispatchers.IO) { trace(path) } ?: return false
-        val before = told[path] ?: seen.getString(path, null)
+        val now = withContext(Dispatchers.IO) { trace(path, isRepository) } ?: return false
+        val key = if (isRepository) "$GIT:$path" else path
+        val before = told[key] ?: seen.getString(key, null)
         if (before == now) return false
         if (remember) {
-            told[path] = now
+            told[key] = now
             // The first look has nothing to compare with; a new sync runs by itself anyway.
-            if (before == null) seen.edit { putString(path, now) }
+            if (before == null) seen.edit { putString(key, now) }
         }
         return before != null
     }
 
-    private fun trace(path: String): String? = folderTrace(File(path), MOST_FILES) ?: indexTrace(path)
+    private fun trace(
+        path: String,
+        isRepository: Boolean,
+    ): String? {
+        val without = if (isRepository) setOf(TRASH, GIT) else setOf(TRASH)
+        return folderTrace(File(path), MOST_FILES, without) ?: indexTrace(path)
+    }
 
     /** For a folder too large to read at every change: how many files the index has, and the last change among them. */
     private fun indexTrace(path: String): String? {

@@ -61,7 +61,7 @@ final class FirstRunTourTests: FlowTestCase {
         attach(app, "tour-11-editor")
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "typing did not make the file saveable")
-        save.tap()
+        tapStill(save)
         waitFor(save, "isEnabled == false", "the file was not saved")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the editor")
@@ -70,7 +70,7 @@ final class FirstRunTourTests: FlowTestCase {
         goToSyncsHome(app)
         let run = wait(app, "syncs.run.Everyday", "Run, on the sync's row")
         attach(app, "tour-12-syncs")
-        run.tap()
+        tapStill(run)
         let status = element(app, "syncs.status.Everyday")
         waitFor(status, "label BEGINSWITH 'Up to date'", "the run did not end up to date", timeout: 120)
         tap(app, "syncs.row.Everyday", "the sync's row")
@@ -123,13 +123,11 @@ final class FirstRunTourTests: FlowTestCase {
         reach(app, "settings.security", "Security").tap()
         let lock = wait(app, "settings.security.app-lock", "App Lock's switch")
         let notice = element(app, "settings.security.notice")
-        let answered = NSPredicate { _, _ in notice.exists || (lock.value as? String) == "1" }
         // A tap that lands while the form is still settling is taken by
         // the form: tapped again until the app has answered either way.
         for _ in 0..<4 {
             lock.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-            let heard = XCTNSPredicateExpectation(predicate: answered, object: nil)
-            if XCTWaiter().wait(for: [heard], timeout: 5) == .completed { break }
+            if Patience.until(5, { notice.exists || isOn(lock) == true }) { break }
         }
         if notice.exists {
             waitFor(lock, "value == '0'", "App Lock went on with nothing to unlock it")
@@ -143,7 +141,7 @@ final class FirstRunTourTests: FlowTestCase {
             attach(app, "tour-19-security-asked")
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let close = system.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
-            if close.waitForExistence(timeout: 5) {
+            if close.appears(within: 5) {
                 close.tap()
             } else {
                 system.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.108)).tap()

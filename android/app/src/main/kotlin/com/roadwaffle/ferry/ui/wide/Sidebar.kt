@@ -74,6 +74,7 @@ import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersButton
 import com.roadwaffle.ferry.ui.viewers.Viewer
+import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
@@ -132,7 +133,6 @@ fun Sidebar(
             ) {
                 locations(ferry, places, marked)
                 favorites(places, marked, shell)
-                // Repositories, when there are any, go here: under Favorites, before Recents.
                 item(key = "recents") {
                     Heading(null)
                     SidebarRow(
@@ -228,6 +228,8 @@ private fun LocationItem(
 ) {
     val shell = LocalShell.current
     val vault = places.vaults.firstOrNull { it.vault.locationId == location.id }
+    val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
+    val repository = repositories.atLocation(location.id)
     var menu by remember { mutableStateOf(false) }
     Box {
         SidebarRow(
@@ -238,10 +240,20 @@ private fun LocationItem(
                 if (vault != null && !vault.unlocked) shell.task.navigate(UnlockVaultRoute(location.id, ""))
             },
             detail =
-                if (vault == null) {
-                    locationDetail(ferry, places, location)
-                } else {
-                    stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+                when {
+                    vault != null -> {
+                        stringResource(
+                            if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked,
+                        )
+                    }
+
+                    repository != null -> {
+                        GitWords.place(LocalContext.current, repository, repositories)
+                    }
+
+                    else -> {
+                        locationDetail(ferry, places, location)
+                    }
                 },
             tint = MaterialTheme.colorScheme.primary,
             marked = marked,

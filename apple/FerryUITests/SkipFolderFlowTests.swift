@@ -29,7 +29,7 @@ final class SkipFolderFlowTests: FlowTestCase {
         tap(app, "home.location.UI Test To", "the second folder, in Browse")
 
         func skip() {
-            wait(app, "item.Letters", "the synced folder").press(forDuration: 1.0)
+            press(app, "item.Letters", "the synced folder", for: 1.0)
             button(app, "Don't Sync This").tap()
             let notice = wait(app, "skip.notice", "what one tap did")
             XCTAssertTrue(notice.label.contains("The copies stay"), "the notice does not say so: \(notice.label)")
@@ -48,7 +48,7 @@ final class SkipFolderFlowTests: FlowTestCase {
         waitFor(row, "label CONTAINS 'not syncing'", "the row does not say it is not synced: \(row.label)")
         go(app, to: "Syncs")
         // An iPhone is still on the sync's own screen; an iPad lists them.
-        if !element(app, "syncdetail").waitForExistence(timeout: 5) {
+        if !element(app, "syncdetail").appears(within: 5) {
             tap(app, "syncs.row.UI Test From and UI Test To", "the sync's row")
         }
         reach(app, "syncdetail.exclusions", "Not Synced").tap()

@@ -165,6 +165,9 @@ pub(crate) struct Shared {
     pub(crate) tasks: TaskTracker,
     pub(crate) environment: Mutex<DeviceEnvironment>,
     pub(crate) app_locked: AtomicBool,
+    /// The app shows the question of a large transfer on mobile data
+    /// ([`Core::ask_before_large_transfers`]).
+    pub(crate) asks_first: AtomicBool,
     /// What is kept for repositories (`git`).
     pub(crate) git: crate::git::State,
     /// What is kept for unattended sync (`background.rs`).
@@ -272,6 +275,7 @@ impl Core {
                 tasks: TaskTracker::new(),
                 environment: Mutex::new(DeviceEnvironment::default()),
                 app_locked: AtomicBool::new(false),
+                asks_first: AtomicBool::new(false),
                 git: crate::git::State::default(),
                 background: crate::background::Background::default(),
                 pin: crate::pin::PinGuard::default(),
@@ -292,6 +296,9 @@ impl Core {
                 ),
             );
             vaults::spawn_idle_watch(&shared, tuning.vault_idle_check)?;
+            // Before the queue starts, so that its first job is as wide
+            // as the person chose.
+            shared.follow_network();
             crate::ops::start(&shared)?;
             // Sync folders that no sync came to use (SPEC §6.21).
             shared.sweep_sync_folders(true);
@@ -451,14 +458,7 @@ impl Core {
             }
         };
         if changed {
-            // Fewer files at once on a network that is paid for by the
-            // byte or shared with a call (SPEC §9.2).
-            self.shared
-                .ops
-                .set_files_at_once(match environment.network {
-                    NetworkKind::Cellular => 2,
-                    _ => 4,
-                });
+            self.shared.follow_network();
             self.shared
                 .bus
                 .emit(Event::EnvironmentChanged { environment });

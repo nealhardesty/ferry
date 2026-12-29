@@ -55,10 +55,10 @@ final class BrowseFlowTests: FlowTestCase {
         // too, outside the list.
         let swiped = app.collectionViews.buttons["Delete"].firstMatch
         waitHittable(swiped, "the swipe's Delete")
-        swiped.tap()
+        tapStill(swiped)
         // Nothing is deleted until the confirmation, which names the file.
         let question = app.staticTexts["Delete “Ideas.txt”?"].firstMatch
-        if !question.waitForExistence(timeout: FlowTestCase.patience) {
+        if !question.appears() {
             print(app.debugDescription)
             XCTFail("nothing asked before deleting")
         }
@@ -67,7 +67,7 @@ final class BrowseFlowTests: FlowTestCase {
         let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Delete"))
         let confirm = buttons.element(boundBy: buttons.count - 1)
         waitHittable(confirm, "the confirmation's Delete")
-        confirm.tap()
+        tapStill(confirm)
         waitGone(row, "the deleted file")
         XCTAssertTrue(element(app, "item.Packing list.md").exists, "another file went too")
     }
@@ -119,14 +119,14 @@ final class BrowseFlowTests: FlowTestCase {
         reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
         let text = element(app, "editor.text")
-        XCTAssertTrue(text.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        XCTAssertTrue(text.appears(), "the text is missing")
         waitFor(text, "value CONTAINS 'Brass polish'", "the file's text is not shown")
 
         tap(app, "editor.edit", "Edit")
         typeInEditor(app, "Lamp oil")
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "typing did not make the file saveable")
-        save.tap()
+        tapStill(save)
         // Saved: the button goes quiet again, and Done closes without asking.
         waitFor(save, "isEnabled == false", "the file was not saved")
         attach(app, "Editor")
@@ -140,10 +140,10 @@ final class BrowseFlowTests: FlowTestCase {
         wait(app, "transfers.finished.11", "the finished copy")
         let failed = wait(app, "transfers.finished.12", "the job that failed")
         attach(app, "Transfers")
-        failed.tap()
+        tapStill(failed)
         // The sheet opens at half height; the failures are further down.
         XCTAssertTrue(
-            app.staticTexts["Status, Finished with problems"].waitForExistence(timeout: FlowTestCase.patience))
+            app.staticTexts["Status, Finished with problems"].appears())
         // The sheet opens half way: pulled up, it shows the files that failed.
         app.swipeUp()
         wait(app, "transfer.failure.0", "the first file that failed")

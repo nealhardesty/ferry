@@ -1187,3 +1187,33 @@ async fn a_resumed_move_checks_the_content_before_it_trusts_size_and_time() {
         }
     }
 }
+
+/// Waits until the store has had `calls` in flight at once.
+async fn widens_to(store: &SimStore, calls: usize) {
+    for _ in 0..5_000 {
+        if store.max_in_flight() >= calls {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    panic!("never more than {} at once", store.max_in_flight());
+}
+
+#[tokio::test]
+async fn a_running_copy_follows_the_number_of_files_at_once() {
+    let w = World::with(SimStore::new(), SimStore::new(), |c| c.files_at_once = 1);
+    for n in 0..60 {
+        put(&w.sa, &format!("d/f{n:02}.txt"), "content");
+    }
+    w.sb.inject(Fault::delay(Duration::from_millis(15)).on(Op::Write));
+    let job = w
+        .ops
+        .copy(w.a, strings(&["d"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(80)).await;
+    assert_eq!(w.sb.max_in_flight(), 1, "one file at a time");
+    w.ops.set_files_at_once(4);
+    widens_to(&w.sb, 4).await;
+    done(&w.ops, job.id).await;
+    assert_eq!(files(&w.sb).len(), 60);
+}

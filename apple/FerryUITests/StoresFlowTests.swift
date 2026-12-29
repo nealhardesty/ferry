@@ -39,7 +39,7 @@ final class StoresFlowTests: FlowTestCase {
         attach(app, "\(name)-tested")
         let add = wait(app, "connection.form.save", "Add")
         waitFor(add, "isEnabled == true", "a connection that passed its test cannot be added")
-        add.tap()
+        tapStill(add)
     }
 
     /// In the new location: a folder is made, seen, and removed again, so
@@ -70,7 +70,7 @@ final class StoresFlowTests: FlowTestCase {
         pressForMenu(app, row)
         button(app, "Delete").tap()
         XCTAssertTrue(
-            app.staticTexts["Delete “\(name)”?"].firstMatch.waitForExistence(timeout: FlowTestCase.patience),
+            app.staticTexts["Delete “\(name)”?"].firstMatch.appears(),
             "nothing asked before deleting")
         let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Delete"))
         buttons.element(boundBy: buttons.count - 1).tap()
@@ -128,7 +128,7 @@ final class StoresFlowTests: FlowTestCase {
         attach(app, "Test SMB-tested")
         let add = wait(app, "connection.form.save", "Add")
         waitFor(add, "isEnabled == true", "a connection that passed its test cannot be added")
-        add.tap()
+        tapStill(add)
         waitGone(element(app, "connection.form.save"), "the form")
         makeAndRemoveAFolder(app, in: "Test SMB")
     }
@@ -150,7 +150,7 @@ final class StoresFlowTests: FlowTestCase {
         XCTAssertFalse(element(app, "item.ferry-locked").exists, "a share the account cannot open is listed")
         attach(app, "Test Server-shares")
         tap(app, "folder.menu", "the folder's menu")
-        XCTAssertTrue(app.buttons["Select"].firstMatch.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(app.buttons["Select"].firstMatch.appears())
         XCTAssertFalse(
             app.buttons.matching(NSPredicate(format: "label == 'New Folder'")).allElementsBoundByIndex
                 .contains { $0.isHittable }, "a folder can be made beside the shares")

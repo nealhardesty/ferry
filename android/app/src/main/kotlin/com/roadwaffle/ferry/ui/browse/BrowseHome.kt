@@ -39,8 +39,11 @@ import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.drive.driveOf
+import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.Place
+import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
@@ -123,15 +126,17 @@ private fun LocationRow(
     vault: VaultStatus?,
     onOpen: () -> Unit,
 ) {
+    val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
+    val repository = repositories.atLocation(location.id)
     var menu by remember { mutableStateOf(false) }
     Row(
         title = location.name,
         icon = location.icon(places),
         detail =
-            if (vault == null) {
-                locationDetail(ferry, places, location)
-            } else {
-                stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+            when {
+                vault != null -> stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+                repository != null -> GitWords.place(LocalContext.current, repository, repositories)
+                else -> locationDetail(ferry, places, location)
             },
         onLongClick = { menu = true },
         onClick = onOpen,
@@ -169,12 +174,23 @@ fun LocationMenu(
         }
     }
     val drive = places.driveOf(location.id)
+    val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
+    val repository = repositories.atLocation(location.id)
     DropdownMenu(shown, onDismiss) {
         if (vault?.unlocked == true) {
             DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
                 onDismiss()
                 attempt { ferry.core.lockVault(vault.vault.id) }
             })
+        }
+        if (repository != null) {
+            // Its name, and what removing it leaves, are among its own settings.
+            DropdownMenuItem({ Text(stringResource(R.string.git_open_repository)) }, {
+                onDismiss()
+                shell.show(Place.Folder(location.id, ""))
+                shell.place.navigate(RepositoryRoute(repository.id))
+            })
+            return@DropdownMenu
         }
         // A Drive signs in with its account, in a browser.
         if (connection != null && connection.kind != ConnectionKind.GOOGLE_DRIVE) {
@@ -258,7 +274,11 @@ fun LocationRecord.icon(places: PlacesState): Int =
         }
 
         else -> {
-            if (hidden) R.drawable.ic_folder else R.drawable.ic_smartphone
+            when {
+                id in places.repositories -> R.drawable.ic_fork_right
+                hidden -> R.drawable.ic_folder
+                else -> R.drawable.ic_smartphone
+            }
         }
     }
 

@@ -2,7 +2,7 @@
 
 Merged into `android-wide` as one commit. Rules: SPEC §8.5 (On Android). Open: V-03, V-47, V-48 in ROADMAP §3.
 
-**Nothing here has met Google.** Every sign-in so far was with a stand-in.
+**Nothing here has met Google, and nobody has seen these screens running.** What is proven: unit tests over the real core, and the core's own tests, against an imitation of Google.
 
 ## What exists
 
@@ -16,7 +16,9 @@ Merged into `android-wide` as one commit. Rules: SPEC §8.5 (On Android). Open: 
 
 ## Trying it without Google
 
-`make android-drive-walk DEVICE=<emulator>` installs the debug build afresh and goes through all of it: the wizard, a refusal, a forged answer, Ferry ended behind the browser, a sync, Drive's trash, access taken away. Pictures land in `android/build/drive-walk/`. With `FORM=unfolded` it does so beside the sidebar. **Not run since the merge with the sidebar.**
+`make android-drive-walk DEVICE=<emulator>` installs the debug build afresh and goes through all of it: the wizard, a refusal, a forged answer, Ferry ended behind the browser, a sync, Drive's trash, access taken away. Pictures land in `android/build/drive-walk/`. With `FORM=unfolded` it does so beside the sidebar. **It has never run yet, in either form.**
+
+It needs a debug APK (`APK=<file>` saves building one), an emulator with Chrome, and no release copy of Ferry beside it: both would answer `ferry://google-client`. It sets the size of the screen itself and resets it at the end; on the folding emulator that is the unfolded screen. It does not tap the notification of a refused sign-in, but the row in Settings, which opens the same screen.
 
 By hand: run the stand-in (`cargo run --manifest-path core/Cargo.toml -p ferry-store --features drive --example drive_stand_in`), then
 
@@ -42,6 +44,10 @@ With a **release build** (a debug build has another package name and key, and th
 An iPhone that signed in before the project was published signs in once more too: that sign-in still ends after its 7 days.
 
 If the pair is ever refused as already in use, look at every project of yours that names the package, a Firebase one included.
+
+## Where the secrets are
+
+Sealed by the Keystore in `no_backup/secrets`. Each file's name is the base64url of the secret's: `account.N.token`, `account.N.client`, `drive.sign-in` while a sign-in is under way, `app.google-client` for an ID that has not been used yet. Removing the Drive removes them.
 
 ## With the sidebar
 

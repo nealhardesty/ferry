@@ -8,17 +8,6 @@ final class LocalFlowTests: FlowTestCase {
         launch(["-FerryPreviewCore", "YES"] + arguments)
     }
 
-    /// Waits for something no one element's properties say.
-    private func eventually(
-        _ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: @escaping @MainActor () -> Bool
-    ) {
-        let met = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { condition() } }, object: nil)
-        if XCTWaiter().wait(for: [met], timeout: FlowTestCase.patience) != .completed {
-            XCTFail(what, file: file, line: line)
-        }
-    }
-
     /// Control Command S, until what it should bring is there to be
     /// tapped. Pressed a second time if the first brought nothing: once,
     /// in portrait straight after a rotation, the simulator's keyboard
@@ -27,16 +16,12 @@ final class LocalFlowTests: FlowTestCase {
         _ app: XCUIApplication, until wanted: XCUIElement, _ what: String, file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let there = NSPredicate(format: "exists == true AND isHittable == true")
         // A press that arrives late and a second press sent meanwhile undo
-        // each other: each press is given its time, twice over, before
+        // each other: each press is given its time before
         // another is sent.
         for _ in 0..<3 {
             app.typeKey("s", modifierFlags: [.control, .command])
-            for _ in 0..<2 {
-                let seen = XCTNSPredicateExpectation(predicate: there, object: wanted)
-                if XCTWaiter().wait(for: [seen], timeout: 10) == .completed { return }
-            }
+            if wanted.isReady(in: app, within: 20) { return }
         }
         waitHittable(wanted, what, file: file, line: line)
     }
@@ -84,7 +69,7 @@ final class LocalFlowTests: FlowTestCase {
             XCTAssertTrue(wait(app, "root.settings", "Settings, in the sidebar's bar, \(name)").isHittable)
 
             // Closed by its button: the folder has the whole width.
-            hide.tap()
+            tapStill(hide)
             let show = wait(app, "browse.sidebar.show", "Show Sidebar in the folder's bar, \(name)")
             waitFor(hide, "exists == false OR isHittable == false", "the sidebar did not leave, \(name)")
             let photos = element(app, "item.Photos")
@@ -92,7 +77,7 @@ final class LocalFlowTests: FlowTestCase {
             attach(app, "sidebar-closed-\(name)")
 
             // Opened by the same button, closed and opened by the keyboard.
-            show.tap()
+            tapStill(show)
             waitHittable(hide, "the sidebar, opened by its button, \(name)")
             pressSidebarKeys(app, until: show, "Show Sidebar after Control Command S, \(name)")
             // A swipe in from the leading edge brings it back too.
@@ -125,7 +110,7 @@ final class LocalFlowTests: FlowTestCase {
             // Syncs: the list, beside the sidebar, which stays.
             let syncs = sidebarRow(app, "sidebar.syncs", "Syncs, in the sidebar, \(name)")
             XCTAssertFalse(syncs.isSelected, "Syncs is marked while a folder shows, \(name)")
-            syncs.tap()
+            tapStill(syncs)
             wait(app, "syncs.list", "the list of syncs, \(name)")
             waitFor(syncs, "isSelected == true", "Syncs is not marked as where the app is, \(name)")
             XCTAssertTrue(element(app, "browse.sidebar.hide").isHittable, "the sidebar left when Syncs was chosen")
@@ -144,7 +129,7 @@ final class LocalFlowTests: FlowTestCase {
             // One sync, straight from the sidebar: its own screen, and it
             // is the one marked.
             let row = sidebarRow(app, "sidebar.sync.Notes", "a sync, in the sidebar")
-            row.tap()
+            tapStill(row)
             wait(app, "syncdetail", "the sync's own screen, \(name)")
             waitFor(row, "isSelected == true", "the sync is not marked as the one shown, \(name)")
             // Its button in the sidebar runs it without leaving.
@@ -153,7 +138,7 @@ final class LocalFlowTests: FlowTestCase {
 
             // Recents, the same way.
             let recents = sidebarRow(app, "sidebar.recents", "Recents, in the sidebar")
-            recents.tap()
+            tapStill(recents)
             wait(app, "recents.list", "Recents, \(name)")
             waitFor(recents, "isSelected == true", "Recents is not marked as where the app is, \(name)")
             attach(app, "sidebar-recents-\(name)")
@@ -163,7 +148,7 @@ final class LocalFlowTests: FlowTestCase {
             tap(app, "browse.sidebar.hide", "the button that closes the sidebar")
             let show = wait(app, "browse.sidebar.show", "Show Sidebar, in Recents' bar, \(name)")
             attach(app, "sidebar-closed-recents-\(name)")
-            show.tap()
+            tapStill(show)
             waitHittable(element(app, "browse.sidebar.hide"), "the sidebar, back, \(name)")
 
             // And back to a folder, by a location.
@@ -184,7 +169,7 @@ final class LocalFlowTests: FlowTestCase {
         let app = preview(["-FerryWelcome", "skip", "-FerrySyncs", "list"])
         wait(app, "syncs.list", "the list of syncs")
         let syncs = app.tabBars.buttons["Syncs"].firstMatch
-        XCTAssertTrue(syncs.waitForExistence(timeout: FlowTestCase.patience), "there is no tab bar")
+        XCTAssertTrue(syncs.appears(), "there is no tab bar")
         XCTAssertTrue(syncs.isSelected, "Syncs is not the selected tab")
         let settings = app.tabBars.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.exists, "Settings is not in the tab bar")
@@ -199,7 +184,7 @@ final class LocalFlowTests: FlowTestCase {
             "a top bar still carries Settings")
         attach(app, "tabbar-settings")
 
-        settings.tap()
+        tapStill(settings)
         _ = reach(app, "settings.about", "Settings")
         attach(app, "tabbar-settings-open")
         tap(app, "settings.done", "Done")
@@ -212,7 +197,7 @@ final class LocalFlowTests: FlowTestCase {
         // The same from Browse.
         app.tabBars.buttons["Browse"].firstMatch.tap()
         wait(app, "browse.home", "Browse")
-        settings.tap()
+        tapStill(settings)
         _ = reach(app, "settings.about", "Settings, from Browse")
         tap(app, "settings.done", "Done")
         wait(app, "browse.home", "Browse, after Settings")
@@ -246,10 +231,10 @@ final class LocalFlowTests: FlowTestCase {
         // The same strip in every place.
         go(app, to: "Recents")
         wait(app, "recents.list", "Recents")
-        XCTAssertTrue(strip.waitForExistence(timeout: 10), "the strip is not shown in Recents")
+        XCTAssertTrue(strip.appears(within: 10), "the strip is not shown in Recents")
         attach(app, "strip-iphone")
 
-        strip.tap()
+        tapStill(strip)
         wait(app, "strip.sheet", "what is syncing now")
         wait(app, "strip.sheet.stop.Photos to NAS", "Stop, for the sync that is running")
         attach(app, "strip-sheet")
@@ -299,7 +284,7 @@ final class LocalFlowTests: FlowTestCase {
         XCTAssertGreaterThan(frame.minY, app.windows.firstMatch.frame.height * 0.7, "the pill is not at the foot")
         XCTAssertLessThan(frame.minX, 80, "the pill is not at the leading corner")
         attach(app, "strip-ipad-pill")
-        strip.tap()
+        tapStill(strip)
         wait(app, "strip.sheet", "what is syncing now")
         tap(app, "strip.sheet.done", "Done")
     }
@@ -330,7 +315,7 @@ final class LocalFlowTests: FlowTestCase {
         wait(app, "folder.tree", "the tree")
         let expand = button(app, "Expand Photos")
         XCTAssertEqual(expand.value as? String, "Collapsed")
-        expand.tap()
+        tapStill(expand)
         let inside = wait(app, "item.Harbour at dawn.png", "a picture inside Photos, in the tree")
         XCTAssertTrue(element(app, "item.Notes").exists, "the folders beside Photos left the tree")
         attach(app, "tree-open")
@@ -359,7 +344,7 @@ final class LocalFlowTests: FlowTestCase {
             "the slideshow did not move on by itself")
         waitGone(position, "the controls, while it plays")
         // A tap brings the controls back.
-        pictures.tap()
+        tapStill(pictures)
         wait(app, "slideshow.play", "the controls, after a tap")
     }
 

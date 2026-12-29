@@ -74,8 +74,8 @@ final class SidebarMatrixTests: FlowTestCase {
             let favourite = row(app, "home.favourite.\(name)", "a favorite, \(name)")
             favourite.swipeLeft()
             let remove = app.buttons["Remove"].firstMatch
-            XCTAssertTrue(remove.waitForExistence(timeout: 10), "no Remove on \(name)")
-            remove.tap()
+            XCTAssertTrue(remove.appears(within: 10), "no Remove on \(name)")
+            tapStill(remove)
             waitGone(favourite, "\(name), removed")
         }
         _ = row(app, "home.favourites.none", "how to add a favorite")
@@ -104,9 +104,9 @@ final class SidebarMatrixTests: FlowTestCase {
         waitHittable(wait(app, "recents.list", "Recents"), "Recents, from Browse")
         // Syncs kept what it showed, and the tab pressed again goes to its top.
         let syncs = app.tabBars.buttons["Syncs"].firstMatch
-        syncs.tap()
+        tapStill(syncs)
         waitHittable(wait(app, "syncdetail", "the sync's screen, kept"), "the sync's screen, kept")
-        syncs.tap()
+        tapStill(syncs)
         waitHittable(wait(app, "syncs.row.Notes", "the list of syncs"), "the list, by the tab pressed again")
     }
 
@@ -134,13 +134,13 @@ final class SidebarMatrixTests: FlowTestCase {
             shows(app, "syncs.row.Notes", what)
         case .sync:
             let notes = row(app, "sidebar.sync.Notes", what)
-            notes.tap()
+            tapStill(notes)
             // Its top, also when its history was showing.
             shows(app, "syncdetail", what)
             waitFor(notes, "isSelected == true", "\(what): the sync is not the one marked")
         case .otherSync:
             let other = row(app, "sidebar.sync.Documents", what)
-            other.tap()
+            tapStill(other)
             shows(app, "syncdetail", what)
             waitFor(other, "isSelected == true", "\(what): the other sync is not the one marked")
         case .intoHistory:

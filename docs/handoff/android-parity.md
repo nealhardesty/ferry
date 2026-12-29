@@ -10,12 +10,7 @@ This is a working list. Change a row in the commit that changes the feature.
 under `apple/` and all of `android/app/src/main`. Nothing was built or run for it. "Has" means the code is
 there, not that it was tried on a device. What could not be settled that way says *not checked*.
 
-**In progress elsewhere, so not to be started again**
-
-| Work | Where | State on 2026-12-29 |
-|---|---|---|
-| Two panes on wide screens | Not begun. `android-wide.md` says what is ready for it | Next after rank 4 |
-| Git and GitHub | Branch `android`, `ui/git/` | All its screens are written, not yet committed. Not in this branch |
+The order of the work, with what is unproven first, is in [android.md](android.md), "What is next".
 
 **Not to be started yet**, by decision: the text editor on Android.
 
@@ -42,7 +37,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 7 | Get Info, Duplicate, New File, Compress, Extract, opening a zip, and Select on long press | M | Everyday file work. The core has all of it |
 | 8 | Sync from a folder in one tap, with Stop, Options and Undo | M | iOS makes and starts a sync from a folder's menu |
 | 9 | Preview Changes at any time, run details, Pause for one folder, more actions on a sync's row | M | A sync cannot be looked into before or after it runs |
-| 10 | Git and GitHub | L | **In progress** |
+| 10 | Git and GitHub | L | **Written**, and in part walked. GitHub has never run. See `android.md` |
 | 11 | The options of a sync that are missing: several folders, mode afterwards, safety limits, named Wi-Fi, Tailscale | M | A sync made on Android cannot be corrected, only made again |
 | 12 | Markdown and HTML shown as pages | M | Both show as source today |
 | 13 | App Lock, and fingerprint or face for vaults | L | Nothing locks Ferry, and anybody holding the phone can open a vault whose password is kept |
@@ -83,7 +78,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Sidebar with locations, favorites, Recents, each sync, recent folders | `Features/Browse/BrowseRoot.swift`, `Features/Root/SidebarPlaces.swift` | The same sidebar from 640 dp. `ui/wide/Sidebar.kt` | – | Same |
 | Sync, Stop, Review and Unlock buttons on each sync in the sidebar | `SidebarPlaces.swift` | Yes. `ui/wide/Sidebar.kt` | – | Same |
 | Sidebar opens and closes, and remembers | Yes, also by a swipe and a key | Yes, by its button and a key. A swipe from the edge is Android's Back | – | Same |
-| Two panes, Show Two Panes, Close Pane | `Features/Browse/BrowseRoot.swift`, `FolderScreen.swift` | In progress | – | 1 |
+| Two panes, Show Two Panes, Close Pane | `Features/Browse/BrowseRoot.swift`, `FolderScreen.swift` | Prepared; nothing opens it | – | 1 |
 | Opens where it was left after a relaunch | `App/Restoration.swift` | In a wide window the last place, after Ferry was ended too. On a phone the back stack only, as far as Android restores it | S | Later |
 | Several windows | Declared in `Info.plist` | One activity. *Not checked* in split screen | M | Later |
 | Badge on Syncs | What needs a person | The same kind of count, plus runs that failed or left problems. `runtime/Syncs.kt` | S | Later |
@@ -263,7 +258,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | S3: prefix, bucket in the host name | Yes | A folder instead of the prefix; the other is decided by the endpoint | S | Later |
 | Home and away address | Yes | Yes | – | Same |
 | Tailscale | Marked on each location; "is off", with Open Tailscale | "Is off", in words | S | 9 |
-| Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Yes. `ui/drive/`. Tried with a stand-in only, never with Google | – | Same |
+| Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Yes. `ui/drive/`. Never seen running, and never with Google | – | Same |
 | Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | Rename and Remove in the row's menu | S | Later |
 | Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | Refuses, and says to remove the sync first | M | 3 |
 | A single folder of the device as a location | A Folder from Files | The whole storage only. Favorites do for the rest | S | Later |
@@ -293,13 +288,13 @@ file and by its words, not read line by line or run.
 
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
-| Clone from an address or from GitHub | `Features/Git/AddRepositoryView.swift` | Written: `AddRepositoryScreen.kt` | – | 10 |
-| Branch and Sync at the top of a folder | `RepositoryBar.swift` | Written: `RepositoryBar.kt` | – | 10 |
-| Changes, stage, commit, discard, put back | `ChangesView.swift`, `DiffView.swift` | Written: `ChangesScreen.kt`, `DiffScreen.kt` | – | 10 |
-| History, branches | `HistoryView.swift`, `BranchesView.swift` | Written: `HistoryScreen.kt`, `BranchesScreen.kt` | – | 10 |
-| Both have changed: push to a new branch | `ConflictExitView.swift` | Its words are written. Screen *not checked* | – | 10 |
-| Pull requests | `PullRequestsView.swift` | Written: `PullRequestScreens.kt` | – | 10 |
-| GitHub sign-in, settings | `GitHubSignIn.swift`, `GitSettingsView.swift` | Written: `GitHubSignInScreen.kt`, `GitSettingsScreens.kt` | – | 10 |
+| Clone from an address or from GitHub | `Features/Git/AddRepositoryView.swift` | Yes: `AddRepositoryScreen.kt` | – | Same |
+| Branch and Sync at the top of a folder | `RepositoryBar.swift` | Yes: `RepositoryBar.kt` | – | Same |
+| Changes, stage, commit, discard, put back | `ChangesView.swift`, `DiffView.swift` | Yes: `ChangesScreen.kt`, `DiffScreen.kt` | – | Same |
+| History, branches | `HistoryView.swift`, `BranchesView.swift` | Yes: `HistoryScreen.kt`, `BranchesScreen.kt` | – | Same |
+| Both have changed: push to a new branch | `ConflictExitView.swift` | Yes: `ConflictExitScreen` in `BranchesScreen.kt` | – | Same |
+| Pull requests | `PullRequestsView.swift` | Yes: `PullRequestScreens.kt` | – | Same |
+| GitHub sign-in, settings | `GitHubSignIn.swift`, `GitSettingsView.swift` | Yes: `GitHubSignInScreen.kt`, `GitSettingsScreens.kt` | – | Same |
 | Cloning while the app is left | "Keep Ferry open until it is done" | Goes on, with a notification, by its own words | M | *iOS*, later |
 
 ## Viewers and editor
@@ -345,7 +340,7 @@ file and by its words, not read line by line or run.
 | Notifications: overdue, approval, conflicts, failed, locked vault | A switch for each | Android's own page for Ferry; one group for all of these | S | 16 |
 | Notification when a background sync finishes | Yes | Yes | – | Same |
 | Locations and connections | `PlacesView.swift` | Connections, to open and to remove. No locations | S | 19 |
-| Git and GitHub | Yes | In progress | – | 10 |
+| Git and GitHub | Yes | Yes | – | Same |
 | Files access, running while asleep | – | Yes | – | Platform |
 | App Lock: biometrics, passcode or PIN, lock after, blank in the app switcher | `Features/AppLock/` | None | L | 13 |
 | Welcome | Three steps. `Features/Welcome/` | None. Opens on Browse, which asks for files access | M | 23 |

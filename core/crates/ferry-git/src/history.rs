@@ -214,7 +214,7 @@ impl Repo {
         let mine: HashSet<Oid> = mine.flatten().take(50_000).collect();
 
         let mut walk = self.git.revwalk()?;
-        walk.set_sorting(Sort::TIME)?;
+        walk.set_sorting(Sort::TIME | Sort::TOPOLOGICAL)?;
         walk.push(from)?;
         let mut page = History::default();
         let mut at = skip;

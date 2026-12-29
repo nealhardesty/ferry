@@ -62,6 +62,10 @@ android-walk: ## Everything Ferry does, on a fresh install in an emulator, again
 android-drive-walk: ## Google Drive on a fresh install in an emulator, against a stand-in for Google (DEVICE=<serial> FORM=unfolded APK=<debug file>)
 	@DEVICE="$(DEVICE)" FORM="$(FORM)" $(ANDROID_SH)/app.sh drive-walk $(APK)
 
+.PHONY: android-git-storage
+android-git-storage: ## The git core's tests on an emulator's shared storage: saves and ended processes meanwhile (ONLY="race kills" ROUNDS=<n> PRIVATE=1)
+	@DEVICE="$(DEVICE)" ROUNDS="$(ROUNDS)" PRIVATE="$(PRIVATE)" $(ANDROID_SH)/git-storage.sh $(ONLY)
+
 .PHONY: android-lint
 android-lint: ## Kotlin format check and Android lint
 	@$(ANDROID_SH)/app.sh lint

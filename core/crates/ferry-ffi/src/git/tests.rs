@@ -240,6 +240,39 @@ fn a_clone_that_fails_leaves_no_trace() {
     );
 }
 
+/// The app ended before the person read it, so it is still there.
+#[test]
+fn a_file_that_was_given_back_is_said_until_it_was_read() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let (core, _dir) = started();
+    named(&core);
+    let repo = cloned(&core, &server);
+    let root = core
+        .shared
+        .repo_root(&core.shared.repo_row(repo.id).unwrap())
+        .unwrap();
+    write(&root, ".git/ferry/moved-out/a.txt", "another app's\n");
+    write(&root, "a.txt", "newer\n");
+    synced(&core, repo.id).unwrap();
+    for _ in 0..2 {
+        let status = run(core.repo_status(repo.id)).unwrap();
+        assert_eq!(status.given_back.len(), 1);
+        assert_eq!(status.given_back[0].path, "a.txt");
+        assert_eq!(status.given_back[0].now_at, "a (kept by Ferry).txt");
+    }
+    assert_eq!(read(&root, "a (kept by Ferry).txt"), "another app's\n");
+    assert_eq!(read(&root, "a.txt"), "newer\n");
+    let shown = run(core.repo_status(repo.id)).unwrap().given_back;
+    run(core.repo_given_back_seen(repo.id, shown)).unwrap();
+    assert!(
+        run(core.repo_status(repo.id))
+            .unwrap()
+            .given_back
+            .is_empty()
+    );
+}
+
 #[test]
 fn a_repository_inside_a_location_is_found_added_and_kept() {
     let server = Server::start(true);
@@ -442,6 +475,63 @@ fn auto_sync_carries_a_change_and_tells_of_a_conflict() {
     assert_eq!(notices[0].repo_id, Some(repo.id));
     assert_eq!(notices[0].repo_name.as_deref(), Some("My Notes"));
     assert_eq!(notices[0].detail.as_deref(), Some("git.conflict"));
+}
+
+/// One answer that a repository is not there is no reason to alarm a
+/// person; a second one is.
+#[test]
+fn an_unattended_run_looks_twice_before_it_says_a_repository_is_gone() {
+    let server = Server::start(true);
+    server.seed(&[("a.txt", "one\n")]);
+    let (core, _dir) = started();
+    named(&core);
+    let repo = cloned(&core, &server);
+    let root = PathBuf::from(&repo.path);
+    let (there, away) = (root.join(".git"), root.join("away"));
+    let unattended = || {
+        core.shared
+            .start_repo_run(repo.id, super::run::Work::Sync { message: None }, true)
+            .unwrap()
+    };
+    let looks = || {
+        let log = PathBuf::from(core.log_info().folder).join("ferry.log");
+        let log = std::fs::read_to_string(log).unwrap_or_default();
+        log.matches("(.git/: No such file or directory").count()
+    };
+    let pause = |ms| {
+        core.shared
+            .git
+            .second_look_ms
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
+    };
+
+    // Not there once. It comes back while Ferry waits.
+    pause(20_000);
+    std::fs::rename(&there, &away).unwrap();
+    let going = unattended();
+    until(|| looks() == 1);
+    std::fs::rename(&away, &there).unwrap();
+    run(going.wait()).unwrap();
+    assert_eq!(core.notices_waiting(), 0);
+    let record = run(core.repo(repo.id)).unwrap();
+    assert_eq!(record.attention, None);
+    assert!(record.last_sync_ms.is_some());
+
+    // Gone.
+    pause(1);
+    std::fs::rename(&there, &away).unwrap();
+    assert_eq!(code(run(unattended().wait())), "git.open.not-a-repository");
+    assert_eq!(looks(), 2);
+    let notices = run(core.take_notices(10)).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].kind, NoticeKind::RepoAttention);
+
+    // A person who asks is answered at once.
+    assert_eq!(
+        code(run(core.repo_sync(repo.id, None).unwrap().wait())),
+        "git.open.not-a-repository"
+    );
+    assert_eq!(looks(), 2);
 }
 
 /// A repository added long ago.

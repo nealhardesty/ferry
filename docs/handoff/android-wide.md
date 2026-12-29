@@ -24,18 +24,18 @@ navigation's own controller. The Activity handles changes of size itself (`confi
 - A short task (a form, a picker) goes in the list of task routes in `Shell.route`. It is then a card on a wide window.
 - `navigationIcon = { BackButton(onBack) }` gives the right button at every width: back, close, or show the sidebar.
 - `contentPadding = readable()` on its list keeps lines and forms from growing too wide.
-- The sidebar's place for repositories is marked in `Sidebar.kt`: under Favorites, before Recents.
 
-## To merge with the branch `android` (Git)
+## Git beside the sidebar
 
-`repositories(ferry, nav, back)` and `openRepository` take a `NavController`: give them `nav.controller`. In
-`Shell.route`, `AddRepositoryRoute` and `GitSettingsRoute` are tasks and `RepositoryRoute` is a place.
-
-- A cloned repository is a folder inside another place, which the core marks as hidden, so the list left it out after
-  a restart. `listed` in `PlacesState` is mended on `android`. The sidebar reads the same list and gets repositories
-  with it.
-- A repository's row in the sidebar and in Browse should offer **Open Repository**, not Rename and Remove. Both use
-  `LocationMenu` in `ui/browse/BrowseHome.kt`. Not done yet.
+- Cloning, GitHub's sign-in and the Git settings are cards. A repository and everything under it (changes, history,
+  branches, pull requests) are places: they take the room of the folder.
+- A repository stands among the Locations, as on the iPad, with its branch beneath. It is a folder inside another
+  place, which the core marks as hidden, so `PlacesState.listed` asks for repositories as well.
+- Its menu offers Open Repository alone. That shows its folder first and the repository over it, so that the sidebar
+  marks the right row and Back leads to the files.
+- The Git screens were written for a phone. Their lists and forms now keep to `readable()`; a diff has the whole width.
+- **None of this was seen on a wide window.** Look at: a pull request opened from a notification while a card is open;
+  GitHub's code page coming back to its card; cloning from Add Location; the two bars at the top of a folder.
 
 ## To run it
 
@@ -78,12 +78,21 @@ Drive's sign-in and client ID along.
 
 ## What comes next
 
-**Sorting (rank 4).** The core does it and keeps it for each folder, but nothing on Android asks. In `FolderModel`:
-`page.view.sort` is the order in force; `core.setFolderView(location, path, FolderViewSettings(...))` keeps another,
-after which `BrowseMode.CACHE_ONLY` lists again. As on iOS (`FolderModel.swift`, `setSort`): choosing the order in force
-turns it round, Date and Size begin with the most, and Folders First is a switch. It belongs at the end of the folder's
-"More" menu. Change the state at once and send one change after the other: two quick choices once acted on the old
-setting (SPEC §27, 2026-12-23).
+The order of all the work is in [android.md](android.md). Here is the design of its next two pieces.
+
+**Sorting (rank 4).** The core sorts and keeps the order for each folder (SPEC §17.4), but nothing on Android asks.
+
+- *Rules, as on iOS* (`FolderModel.swift`, `setSort`): by Name, Date, Size or Kind. Choosing the order in force turns it
+  round. Date and Size begin with the most. Folders First is a switch.
+- *`FolderModel`* keeps the listed page's `view` in its state. A choice makes the new `BrowseSort` from the one in the
+  state and puts it there **at once**; then `core.setFolderView(location, path, FolderViewSettings(...))`, with the
+  other fields of `view` as they are, and the list is read again with `BrowseMode.CACHE_ONLY`. Each change waits for
+  the one before it (`join` on its job): two quick choices once acted on the old setting (SPEC §27, 2026-12-23).
+- *Screen:* the end of the folder's "More" menu, in a file of its own, `ui/browse/FolderSort.kt`: a line, "Sort By", the
+  four with an arrow at the chosen one, and Folders First with a check mark. The menu stays open, so that the list can
+  be seen to change behind it. To TalkBack the four are radio buttons, and the chosen one says Ascending or Descending.
+- *Tests* over the real core: the rule for the next order; two choices one right after the other both count; an order
+  is there when the folder is opened again, and another folder keeps its own.
 
 **Two folders side by side.** `Shell` has the second stack (`beside`, `openSecond`, `closeSecond`), `WindowPlan` says
 from which width (720 dp), `Bar.kt` has its close button and Back, and `Layout.kt` draws it. Nothing opens it yet, and it
@@ -97,9 +106,6 @@ has never been looked at. What is left:
   favorite folder in the sidebar take a drop. Use `ferry.transfers` as the menus do, so that a name that is taken is
   asked about in the same way.
 - Copy To… and Move To… should offer the other pane's folder first.
-
-After those, the ranks of `android-parity.md` in order, but App Lock and fingerprint for vaults (13) comes directly
-after rank 9, because it protects data.
 
 ## How it was tested, 2026-12-29
 
