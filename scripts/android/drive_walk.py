@@ -451,8 +451,9 @@ def remove_in_settings() -> None:
 
 def is_gone() -> None:
     home()
-    # Something is on the screen, and none of it is the Drive.
-    wait("the Drive to go", lambda: (lambda all_: all_ and not any(words(n) == "Google Drive" for n in all_))(walk.nodes()))
+    # Something is on the screen, and none of it is the Drive or, beside the sidebar, its folder.
+    ghosts = ("Google Drive", "Trip plan")
+    wait("the Drive to go", lambda: (lambda all_: all_ and not any(words(n) in ghosts for n in all_))(walk.nodes()))
     kept_for_drive(False)
     nothing_secret_is_said()
 
