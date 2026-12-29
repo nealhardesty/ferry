@@ -53,9 +53,9 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 
 | Command | Needs | Last passed |
 |---|---|---|
-| `make android-walk` | `make android-emulator stores-up`; for its Git steps `git-stores-up` | 2026-12-29 on 0.9.0, 20 steps, before Git. Of Git's steps, on debug builds and never in one go: clone, commit, sync, discard, put back, branch, and a sync ended in the middle |
+| `make android-walk` | `make android-emulator stores-up`; for its Git steps `git-stores-up` | 2026-12-29 with two panes, under WSL2: every step but Git's and the restart of the phone, in three parts on three emulators. On 0.9.0, 20 steps in one go, before Git. Of Git's steps, on debug builds and never in one go: clone, commit, sync, discard, put back, branch, and a sync ended in the middle |
 | `make android-walk LONG=1` | A quarter of an hour more | Before 0.9.0, not on it |
-| `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 on 0.9.0, in two parts. Pictures in `android/build/wide/` |
+| `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 with two panes, under WSL2, every step in one go. Pictures in `android/build/wide/` |
 | `make android-walk-panes` | `make android-emulator`, no server | 2026-12-29 under WSL2, every step. Pictures in `android/build/panes/` |
 | `make android-drive-walk` | A debug APK, an emulator with Chrome, no release copy of Ferry beside it | **Never run yet.** `FORM=unfolded` does it beside the sidebar |
 | `make android-git-storage` | An emulator. All of it takes hours; `ONLY="unit kills"` is a beginning | Never run whole. Four tests are known to fail; its script names them |
@@ -64,7 +64,11 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 `ONLY=vault,options` does what is needed first and then those steps. `KEEP=1` leaves everything as it was at a stop, and
 `RESUME=<name>:<step>` goes on there; `<name>` is the `walk1234…` in the names of its folders.
 
-Git's steps that have never run: `git_saved_meanwhile`, `git_conflict`, `git_while_closed`, `git_told`, `git_removed`,
+**Git's steps under WSL2, 2026-12-29.** `git_clone` stops on an x86_64 emulator at a fault of the core: a file with an
+accented name is shown as changed right after the clone (`two-machines.md`). With a plain name in its place, in a changed
+copy of the walk, these passed: clone, commit, sync, discard, put back, branch, `git_conflict` and `git_saved_meanwhile`,
+the last two for the first time. `git_while_closed` then stopped: the phone's file was not on the server 240 s after Ferry
+was closed. Nobody has looked into it yet, and it had never run before. Never run: `git_told`, `git_removed`,
 `git_clone_killed`, and the second half of `git_killed`.
 
 ## What is next, in this order
@@ -106,7 +110,7 @@ in the middle, the next change of that repository can delete files through the l
 should not happen there; a repository in Ferry's private storage could meet it. No Android release with Git goes out
 before that is on `master` and reviewed.
 
-**Open faults:** a branch switch that was cut off (1, above); paths in lower case in Review Changes
+**Open faults:** a repository that does not sync while Ferry is closed, and accented names shown as changed (both above, under the walks); a branch switch that was cut off (1, above); paths in lower case in Review Changes
 (`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log
 that holds `not-a-repository` now says which part was missing).
 
