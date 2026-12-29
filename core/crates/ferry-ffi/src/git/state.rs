@@ -24,6 +24,9 @@ use crate::registry::account_secret;
 /// How long a short call waits for a run on the same repository.
 const TURN: Duration = Duration::from_secs(10);
 
+/// Before a person is told that a repository is gone.
+const SECOND_LOOK: Duration = Duration::from_secs(2);
+
 type Turn = Arc<tokio::sync::Mutex<()>>;
 
 /// What is kept for repositories while the core runs.
@@ -38,6 +41,9 @@ pub(crate) struct State {
     /// Not before this, after an unattended run could not reach a server.
     pub(super) not_before: Mutex<HashMap<i64, i64>>,
     endpoints: Mutex<Endpoints>,
+    /// Tests set how long [`State::second_look`] is, in milliseconds.
+    #[cfg(test)]
+    pub(super) second_look_ms: std::sync::atomic::AtomicU64,
 }
 
 pub(super) fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -51,6 +57,21 @@ impl State {
 
     pub(super) fn is_running(&self, id: i64) -> bool {
         locked(&self.running).contains_key(&id)
+    }
+
+    /// How long an unattended run waits before it looks again for a
+    /// repository that was not there.
+    pub(super) fn second_look(&self) -> Duration {
+        #[cfg(test)]
+        {
+            let set = self
+                .second_look_ms
+                .load(std::sync::atomic::Ordering::Relaxed);
+            if set > 0 {
+                return Duration::from_millis(set);
+            }
+        }
+        SECOND_LOOK
     }
 
     /// Tests put a stand-in for GitHub here.
@@ -261,9 +282,30 @@ impl Shared {
         let _held = tokio::time::timeout(TURN, turn.lock())
             .await
             .map_err(|_| FerryError::new(ErrorKind::Conflict, "git.busy"))?;
-        let done = joined(tokio::task::spawn_blocking(move || change(&Repo::change(&root)?)).await);
+        let done = joined(
+            tokio::task::spawn_blocking(move || {
+                let changing = Repo::change(&root)?;
+                let done = change(&changing);
+                Ok((done, changing.gave_back()))
+            })
+            .await,
+        );
         self.repo_changed(id);
+        let (done, given_back) = done?;
+        self.say_given_back(id, given_back);
         done
+    }
+
+    /// Edits that another program made during a move, and that were found in
+    /// Ferry's own folder, are back in the working copy.
+    pub(super) fn say_given_back(&self, id: i64, files: usize) {
+        if files > 0 {
+            crate::log::warn(
+                self,
+                "git",
+                &format!("repository {id}: {files} edits made during a move were given back"),
+            );
+        }
     }
 
     /// Git wrote files of a working copy: what is shown of them is old,

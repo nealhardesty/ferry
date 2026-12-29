@@ -299,7 +299,9 @@ impl Shared {
     }
 
     pub(super) async fn repo_status(&self, id: i64) -> Result<RepoStatus, FerryError> {
-        let status = self.look_at_repo(id, |repo| Ok(repo.status()?)).await?;
+        let (status, given_back) = self
+            .look_at_repo(id, |repo| Ok((repo.status()?, repo.given_back())))
+            .await?;
         let of = |test: &dyn Fn(&ferry_git::Change) -> bool| {
             count(status.changes.iter().filter(|change| test(change)).count())
         };
@@ -319,6 +321,7 @@ impl Shared {
             shallow: status.shallow,
             blocked: status.blocked.map(str::to_owned),
             running: self.git.is_running(id),
+            given_back: given_back.into_iter().map(Into::into).collect(),
         })
     }
 

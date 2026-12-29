@@ -29,6 +29,11 @@ sealed interface Destination {
         val id: Long,
     ) : Destination
 
+    data class Repository(
+        val id: Long,
+        val page: RepositoryPage = RepositoryPage.HOME,
+    ) : Destination
+
     companion object {
         /** Waits here until there is a screen to go to; whoever goes there clears it. */
         val pending = MutableStateFlow<Destination?>(null)
@@ -48,6 +53,7 @@ sealed interface Destination {
                     is Sync -> "sync" to to.id
                     is Review -> "review" to to.id
                     is Conflicts -> "conflicts" to to.id
+                    is Repository -> "repository" to to.id
                 }
             val open =
                 Intent(context, MainActivity::class.java)
@@ -72,6 +78,7 @@ sealed interface Destination {
                 "sync" -> Sync(id)
                 "review" -> Review(id)
                 "conflicts" -> Conflicts(id)
+                "repository" -> Repository(id)
                 else -> null
             }
         }

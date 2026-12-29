@@ -69,6 +69,14 @@ fn needs_a_person(error: &FerryError) -> bool {
     }
 }
 
+/// Whether an error says that there is no repository where one was.
+fn seems_gone(error: &ferry_git::Error) -> bool {
+    matches!(
+        error.code(),
+        Some("git.open.not-a-repository" | "git.repo.missing")
+    )
+}
+
 /// A local date and time, for a message or a branch's name.
 fn local_time(now_ms: i64, offset_minutes: i32) -> (String, String) {
     let minutes = now_ms.div_euclid(60_000) + i64::from(offset_minutes);
@@ -414,7 +422,7 @@ impl Shared {
         locked(&self.git.running).insert(id, job.id());
         self.repo_changed(id);
         let kind = work.kind();
-        let result = self.work_on(id, work, job).await;
+        let result = self.work_on(id, work, unattended, job).await;
         locked(&self.git.running).remove(&id);
         let result = self.record_run(id, kind, unattended, result);
         self.repo_changed(id);
@@ -425,6 +433,7 @@ impl Shared {
         self: &Arc<Self>,
         id: i64,
         work: Work,
+        unattended: bool,
         job: &JobContext,
     ) -> Result<RepoRunReport, FerryError> {
         let repo = self.repo_row(id)?;
@@ -451,9 +460,16 @@ impl Shared {
         let (date, time) = local_time(now_ms(), self.syncs.utc_offset.load(Ordering::Relaxed));
         let away = format!("ferry/{}-{date}-{time}", plain(&self.device_name()));
         let trash_days = self.db.setting(&keys::SYNC_TRASH_DAYS)?;
+        let shared = Arc::clone(self);
         let ran = joined(
             tokio::task::spawn_blocking(move || {
-                let changing = ferry_git::Repo::change(&root)?;
+                let changing = match ferry_git::Repo::change(&root) {
+                    Err(error) if unattended && seems_gone(&error) => {
+                        shared.look_again(id, &error);
+                        ferry_git::Repo::change(&root)?
+                    }
+                    opened => opened?,
+                };
                 let report = match work {
                     Work::Sync { .. } => changing.sync(&net, &request),
                     Work::Fetch => changing.fetch(&net),
@@ -476,7 +492,7 @@ impl Shared {
                 // Runs are when a repository is tidied.
                 let _ =
                     changing.forget_discarded(now_ms() - i64::from(trash_days) * ferry_db::DAY_MS);
-                Ok((report, changing.is_on_github()))
+                Ok((report, changing.is_on_github(), changing.gave_back()))
             })
             .await,
         );
@@ -487,19 +503,36 @@ impl Shared {
         ) {
             self.repo_wrote(id);
         }
-        let (report, on_github) = ran.inspect_err(|error| {
+        let (report, on_github, given_back) = ran.inspect_err(|error| {
             if error.kind() == ErrorKind::Auth
                 && let Some(account) = repo.account_id
             {
                 self.account_refused(account.0);
             }
         })?;
+        self.say_given_back(id, given_back);
         if repo.branch != report.branch {
             let mut spec = self.repo_row(id)?.spec;
             spec.branch.clone_from(&report.branch);
             self.db.update_repo(repo.id, &spec, now_ms())?;
         }
         Ok(run_report(id, kind, &report, &address, on_github))
+    }
+
+    /// A person is not alarmed over one answer: shared storage has once said
+    /// that a repository was not there that was (ROADMAP V-49).
+    fn look_again(&self, id: i64, error: &ferry_git::Error) {
+        let missing = match error {
+            ferry_git::Error::Git {
+                code,
+                message: Some(message),
+                ..
+            } => format!("{code} ({message})"),
+            other => other.code().unwrap_or_default().to_owned(),
+        };
+        let line = format!("repository {id}: {missing}, looking again");
+        crate::log::warn(self, "git", &line);
+        std::thread::sleep(self.git.second_look());
     }
 
     /// Writes down how a run went, and says so when a person has to look

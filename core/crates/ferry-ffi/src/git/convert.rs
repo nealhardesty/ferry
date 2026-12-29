@@ -162,3 +162,23 @@ impl From<git::Mark> for RepoMark {
         }
     }
 }
+
+impl From<ferry_git::GivenBack> for RepoGivenBack {
+    fn from(file: ferry_git::GivenBack) -> Self {
+        Self {
+            path: file.path,
+            now_at: file.now_at,
+            at_ms: file.at_ms,
+        }
+    }
+}
+
+impl From<RepoGivenBack> for ferry_git::GivenBack {
+    fn from(file: RepoGivenBack) -> Self {
+        Self {
+            path: file.path,
+            now_at: file.now_at,
+            at_ms: file.at_ms,
+        }
+    }
+}

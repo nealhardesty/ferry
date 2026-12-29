@@ -47,6 +47,12 @@ import com.roadwaffle.ferry.ui.connections.ConnectionScreen
 import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
 import com.roadwaffle.ferry.ui.drive.DriveArrivals
 import com.roadwaffle.ferry.ui.drive.driveScreens
+import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
+import com.roadwaffle.ferry.ui.git.GitSettingsRoute
+import com.roadwaffle.ferry.ui.git.RepositoryDialogs
+import com.roadwaffle.ferry.ui.git.RepositoryRoute
+import com.roadwaffle.ferry.ui.git.openRepository
+import com.roadwaffle.ferry.ui.git.repositories
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
@@ -197,7 +203,10 @@ fun FerryRoot(runtime: FerryRuntime) =
                     val shell = rememberShell()
                     Main(now.ferry, shell)
                     ClashDialog(now.ferry)
-                    CompositionLocalProvider(LocalShell provides shell) { SharedToFerry(now.ferry) }
+                    CompositionLocalProvider(LocalShell provides shell) {
+                        RepositoryDialogs(now.ferry)
+                        SharedToFerry(now.ferry)
+                    }
                 }
             }
         }
@@ -229,9 +238,10 @@ private fun Main(
         val to = destination ?: return@LaunchedEffect
         Destination.pending.value = null
         shell.closeTasks()
+        if (to is Destination.Repository) return@LaunchedEffect shell.place.openRepository(to)
         open(Tab.SYNCS)
         when (to) {
-            Destination.Syncs -> {}
+            Destination.Syncs, is Destination.Repository -> {}
 
             Destination.Transfers -> {
                 shell.task.navigate(TransfersRoute) { launchSingleTop = true }
@@ -317,12 +327,16 @@ private fun NavGraphBuilder.screens(
             onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
             onDriveAccount = { nav.navigate(DriveAccountRoute(it)) },
+            onRepository = { nav.navigate(RepositoryRoute(it)) },
         )
     }
     composable<RecentsRoute> {
         RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
     }
-    composable<SettingsRoute> { SettingsScreen(ferry) { nav.navigate(AcknowledgementsRoute) } }
+    composable<SettingsRoute> {
+        SettingsScreen(ferry, onGit = { nav.navigate(GitSettingsRoute) }) { nav.navigate(AcknowledgementsRoute) }
+    }
+    repositories(ferry, nav, back)
     composable<AcknowledgementsRoute> {
         AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
     }
@@ -338,6 +352,7 @@ private fun NavGraphBuilder.screens(
                 nav.navigate(if (it == ConnectionKind.GOOGLE_DRIVE) DriveSetupRoute else ConnectionFormRoute(it.name))
             },
             onVault = { nav.navigate(NewVaultRoute) },
+            onRepository = { nav.navigate(AddRepositoryRoute) },
         )
     }
     composable<ConnectionRoute> { entry ->

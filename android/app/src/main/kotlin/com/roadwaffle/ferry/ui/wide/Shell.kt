@@ -43,6 +43,10 @@ import com.roadwaffle.ferry.ui.SyncsRoute
 import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.UnlockVaultRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
+import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
+import com.roadwaffle.ferry.ui.git.GitHubSignInRoute
+import com.roadwaffle.ferry.ui.git.GitSettingsRoute
+import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import kotlinx.serialization.Serializable
 
 /** The bottom of the stack of short tasks: none is open. */
@@ -263,13 +267,14 @@ class Shell(
 
         private fun Any.isPlace() =
             this is FolderRoute || this is SyncRoute || this is SyncsRoute || this is RecentsRoute ||
-                this is ReviewRoute || this is SyncListRoute || this is SearchRoute
+                this is ReviewRoute || this is SyncListRoute || this is SearchRoute || this is RepositoryRoute
 
         /** What an iPad shows as a sheet, or over the whole app. */
         private fun Any.isTask() =
             this is AddLocationRoute || this is ConnectionFormRoute || this is ConnectionRoute ||
                 this is NewSyncRoute || this is NewVaultRoute || this is UnlockVaultRoute || this is TransfersRoute ||
-                this is DriveSetupRoute || this is DriveAccountRoute ||
+                this is DriveSetupRoute || this is DriveAccountRoute || this is AddRepositoryRoute ||
+                this is GitHubSignInRoute || this is GitSettingsRoute ||
                 this is ViewerRoute || this is AcknowledgementsRoute || this is LicenceRoute
 
         internal fun textsOf(facts: Map<String, Fact>): List<String> =
