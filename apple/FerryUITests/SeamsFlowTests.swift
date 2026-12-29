@@ -82,7 +82,7 @@ final class SeamsFlowTests: FlowTestCase {
         let empty = wait(app, "trash.emptyall", "Empty")
         XCTAssertFalse(empty.isEnabled, "the trash can be emptied through a vault that skips")
         let putBack = app.buttons.matching(identifier: "trash.restore").firstMatch
-        XCTAssertTrue(putBack.waitForExistence(timeout: FlowTestCase.patience), "nothing is in the trash")
+        XCTAssertTrue(putBack.appears(), "nothing is in the trash")
         XCTAssertTrue(putBack.isEnabled, "putting a file back removes nothing, and should still work")
         attach(app, "skipping-trash")
         app.terminate()
@@ -106,7 +106,7 @@ final class SeamsFlowTests: FlowTestCase {
         attach(app, "acknowledgements")
 
         let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: FlowTestCase.patience), "the list cannot be searched")
+        XCTAssertTrue(search.appears(), "the list cannot be searched")
         search.tap()
         waitForKeyboard(app)
         search.typeText("tokio")
@@ -119,7 +119,7 @@ final class SeamsFlowTests: FlowTestCase {
 
         // The search is still there, holding what was typed.
         let again = app.searchFields.firstMatch
-        XCTAssertTrue(again.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(again.appears())
         again.tap()
         waitForKeyboard(app)
         let typed = (again.value as? String) ?? ""
@@ -175,7 +175,7 @@ final class SeamsFlowTests: FlowTestCase {
         let copy = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'item.Plan (conflict, Laptop'")
         ).firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: FlowTestCase.patience), "the held-back version was not kept")
+        XCTAssertTrue(copy.appears(), "the held-back version was not kept")
         wait(app, "item.Plan.txt", "the original, still there")
         attach(app, "icloud-folder")
 

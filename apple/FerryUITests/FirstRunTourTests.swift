@@ -123,13 +123,11 @@ final class FirstRunTourTests: FlowTestCase {
         reach(app, "settings.security", "Security").tap()
         let lock = wait(app, "settings.security.app-lock", "App Lock's switch")
         let notice = element(app, "settings.security.notice")
-        let answered = NSPredicate { _, _ in notice.exists || (lock.value as? String) == "1" }
         // A tap that lands while the form is still settling is taken by
         // the form: tapped again until the app has answered either way.
         for _ in 0..<4 {
             lock.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-            let heard = XCTNSPredicateExpectation(predicate: answered, object: nil)
-            if XCTWaiter().wait(for: [heard], timeout: 5) == .completed { break }
+            if Patience.until(5, { notice.exists || isOn(lock) == true }) { break }
         }
         if notice.exists {
             waitFor(lock, "value == '0'", "App Lock went on with nothing to unlock it")
@@ -143,7 +141,7 @@ final class FirstRunTourTests: FlowTestCase {
             attach(app, "tour-19-security-asked")
             let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let close = system.buttons.matching(NSPredicate(format: "label IN {'Cancel', 'Close'}")).firstMatch
-            if close.waitForExistence(timeout: 5) {
+            if close.appears(within: 5) {
                 close.tap()
             } else {
                 system.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.108)).tap()

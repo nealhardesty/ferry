@@ -87,7 +87,7 @@ final class SyncsFlowTests: FlowTestCase {
         wait(app, "item.Readme.txt", "the file that was not deleted")
         tap(app, "item.Letters", "the folder")
         XCTAssertTrue(
-            element(app, "item.Letter 3.txt").waitForNonExistence(timeout: FlowTestCase.patience),
+            element(app, "item.Letter 3.txt").goes(),
             "the deleted file is still there")
     }
 
@@ -106,7 +106,7 @@ final class SyncsFlowTests: FlowTestCase {
         wait(app, "item.Letters", "a folder that no sync carries").press(forDuration: 1.0)
         // By its words: a long menu's rows are not all found by identifier.
         let offer = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync to UI Test To'")).firstMatch
-        XCTAssertTrue(offer.waitForExistence(timeout: FlowTestCase.patience), "the menu has no Sync to ‹destination›")
+        XCTAssertTrue(offer.appears(), "the menu has no Sync to ‹destination›")
         XCTAssertTrue(offer.label.contains("UI Test To"), "the row does not say where to: \(offer.label)")
         attach(app, "one-tap-menu")
         offer.tap()
@@ -140,7 +140,7 @@ final class SyncsFlowTests: FlowTestCase {
         goBack(app)
         wait(app, "item.Letters", "the synced folder").press(forDuration: 1.0)
         let now = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sync Now'")).firstMatch
-        XCTAssertTrue(now.waitForExistence(timeout: FlowTestCase.patience), "the folder is not offered Sync Now")
+        XCTAssertTrue(now.appears(), "the folder is not offered Sync Now")
         XCTAssertTrue(now.label.contains("Up to date"), "Sync Now does not say how the sync stands: \(now.label)")
         attach(app, "one-tap-sync-now")
     }
@@ -182,11 +182,11 @@ final class SyncsFlowTests: FlowTestCase {
         attach(app, "conflicts")
         // Keep the one in the target: the first enabled choice for a stray file in a mirror.
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
-        XCTAssertTrue(keep.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(keep.appears())
         // The card is taller by a line now (Compare the Two Versions), and
         // this choice can sit at the edge of the tab bar: brought clear of it.
         reach(app, keep, "Keep the Version in the target").tap()
-        XCTAssertTrue(card.waitForNonExistence(timeout: FlowTestCase.patience), "the conflict is still open")
+        XCTAssertTrue(card.goes(), "the conflict is still open")
         scrollTo(app, "conflicts.settled", "the settled list")
     }
 
@@ -209,7 +209,7 @@ final class SyncsFlowTests: FlowTestCase {
         wait(app, "newsync.hub.chosen", "the chosen folder")
         tryToClose(app)
         XCTAssertFalse(
-            element(app, "newsync.start").waitForNonExistence(timeout: 5), "New Sync closed and lost the choice")
+            element(app, "newsync.start").goes(within: 5), "New Sync closed and lost the choice")
         XCTAssertTrue(element(app, "newsync.hub.chosen").exists, "the choice is gone")
         app.terminate()
 
@@ -258,7 +258,7 @@ final class SyncsFlowTests: FlowTestCase {
             NSPredicate(format: "identifier == 'syncdetail' OR identifier == 'plan.headline'")
         ).firstMatch
         XCTAssertTrue(
-            landed.waitForExistence(timeout: FlowTestCase.patience),
+            landed.appears(),
             "starting the sync showed neither its screen nor its question")
         attach(app, "sync-folder-side")
     }
@@ -330,7 +330,7 @@ final class SyncsFlowTests: FlowTestCase {
         tap(app, "location.menu.remove", "Remove Location in the row's menu")
         let confirm = app.buttons["Remove Location and 1 Sync"].firstMatch
         XCTAssertTrue(
-            confirm.waitForExistence(timeout: FlowTestCase.patience),
+            confirm.appears(),
             "the question does not offer to remove the location with its sync")
         attach(app, "remove-location-with-sync")
         confirm.tap()
@@ -338,12 +338,12 @@ final class SyncsFlowTests: FlowTestCase {
         XCTAssertTrue(element(app, "home.location.UI Test From").exists, "the other location went too")
         go(app, to: "Syncs")
         // Syncs was left on the sync's own screen: back to the list.
-        if !element(app, "syncs.new").waitForExistence(timeout: 5) { backButton(app)?.tap() }
+        if !element(app, "syncs.new").appears(within: 5) { backButton(app)?.tap() }
         // Other tests' syncs may be in this simulator: this one's is gone.
-        _ = element(app, "syncs.new").waitForExistence(timeout: FlowTestCase.patience)
+        _ = element(app, "syncs.new").appears()
         XCTAssertFalse(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'UI Test To'")).firstMatch
-                .waitForExistence(timeout: 3),
+                .appears(within: 3),
             "the sync that used the removed location is still listed")
     }
 }

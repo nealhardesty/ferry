@@ -22,7 +22,7 @@ final class AllSharesFlowTests: FlowTestCase {
         attach(app, "Shares")
 
         tap(app, "folder.menu", "the folder's menu")
-        XCTAssertTrue(app.buttons["Select"].firstMatch.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(app.buttons["Select"].firstMatch.appears())
         attach(app, "Shares menu")
         for name in ["New Folder", "New File", "Add from Files…", "Paste"] {
             XCTAssertFalse(isOffered(app, name), "\(name) is offered among the shares")

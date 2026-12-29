@@ -48,7 +48,7 @@ final class SkipFolderFlowTests: FlowTestCase {
         waitFor(row, "label CONTAINS 'not syncing'", "the row does not say it is not synced: \(row.label)")
         go(app, to: "Syncs")
         // An iPhone is still on the sync's own screen; an iPad lists them.
-        if !element(app, "syncdetail").waitForExistence(timeout: 5) {
+        if !element(app, "syncdetail").appears(within: 5) {
             tap(app, "syncs.row.UI Test From and UI Test To", "the sync's row")
         }
         reach(app, "syncdetail.exclusions", "Not Synced").tap()

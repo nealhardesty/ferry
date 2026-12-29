@@ -38,7 +38,7 @@ final class IntegrationFlowTests: FlowTestCase {
         wait(app, "viewer.screen", "the viewer")
         wait(app, "viewer.text", "the text viewer")
         let page = element(app, "editor.text")
-        XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        XCTAssertTrue(page.appears(), "the text is missing")
         waitFor(page, "value CONTAINS 'Left behind in the second folder.'", "the version's own text is not shown")
         attach(app, "conflict-version")
         tap(app, "viewer.done", "Done")
@@ -101,7 +101,7 @@ final class IntegrationFlowTests: FlowTestCase {
         let choose = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH 'Sync This Folder' OR label BEGINSWITH 'Sync to Another Place'")
         ).firstMatch
-        XCTAssertTrue(choose.waitForExistence(timeout: FlowTestCase.patience), "the menu has no way into New Sync")
+        XCTAssertTrue(choose.appears(), "the menu has no way into New Sync")
         choose.tap()
         wait(app, "newsync", "New Sync")
         chosen(app, "Letters")

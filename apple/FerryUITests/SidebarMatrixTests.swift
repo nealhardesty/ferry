@@ -74,7 +74,7 @@ final class SidebarMatrixTests: FlowTestCase {
             let favourite = row(app, "home.favourite.\(name)", "a favorite, \(name)")
             favourite.swipeLeft()
             let remove = app.buttons["Remove"].firstMatch
-            XCTAssertTrue(remove.waitForExistence(timeout: 10), "no Remove on \(name)")
+            XCTAssertTrue(remove.appears(within: 10), "no Remove on \(name)")
             remove.tap()
             waitGone(favourite, "\(name), removed")
         }

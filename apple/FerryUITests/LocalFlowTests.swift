@@ -8,17 +8,6 @@ final class LocalFlowTests: FlowTestCase {
         launch(["-FerryPreviewCore", "YES"] + arguments)
     }
 
-    /// Waits for something no one element's properties say.
-    private func eventually(
-        _ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: @escaping @MainActor () -> Bool
-    ) {
-        let met = XCTNSPredicateExpectation(
-            predicate: NSPredicate { _, _ in MainActor.assumeIsolated { condition() } }, object: nil)
-        if XCTWaiter().wait(for: [met], timeout: FlowTestCase.patience) != .completed {
-            XCTFail(what, file: file, line: line)
-        }
-    }
-
     /// Control Command S, until what it should bring is there to be
     /// tapped. Pressed a second time if the first brought nothing: once,
     /// in portrait straight after a rotation, the simulator's keyboard
@@ -27,16 +16,12 @@ final class LocalFlowTests: FlowTestCase {
         _ app: XCUIApplication, until wanted: XCUIElement, _ what: String, file: StaticString = #filePath,
         line: UInt = #line
     ) {
-        let there = NSPredicate(format: "exists == true AND isHittable == true")
         // A press that arrives late and a second press sent meanwhile undo
-        // each other: each press is given its time, twice over, before
+        // each other: each press is given its time before
         // another is sent.
         for _ in 0..<3 {
             app.typeKey("s", modifierFlags: [.control, .command])
-            for _ in 0..<2 {
-                let seen = XCTNSPredicateExpectation(predicate: there, object: wanted)
-                if XCTWaiter().wait(for: [seen], timeout: 10) == .completed { return }
-            }
+            if wanted.isReady(in: app, within: 20) { return }
         }
         waitHittable(wanted, what, file: file, line: line)
     }
@@ -184,7 +169,7 @@ final class LocalFlowTests: FlowTestCase {
         let app = preview(["-FerryWelcome", "skip", "-FerrySyncs", "list"])
         wait(app, "syncs.list", "the list of syncs")
         let syncs = app.tabBars.buttons["Syncs"].firstMatch
-        XCTAssertTrue(syncs.waitForExistence(timeout: FlowTestCase.patience), "there is no tab bar")
+        XCTAssertTrue(syncs.appears(), "there is no tab bar")
         XCTAssertTrue(syncs.isSelected, "Syncs is not the selected tab")
         let settings = app.tabBars.buttons["Settings"].firstMatch
         XCTAssertTrue(settings.exists, "Settings is not in the tab bar")
@@ -246,7 +231,7 @@ final class LocalFlowTests: FlowTestCase {
         // The same strip in every place.
         go(app, to: "Recents")
         wait(app, "recents.list", "Recents")
-        XCTAssertTrue(strip.waitForExistence(timeout: 10), "the strip is not shown in Recents")
+        XCTAssertTrue(strip.appears(within: 10), "the strip is not shown in Recents")
         attach(app, "strip-iphone")
 
         strip.tap()

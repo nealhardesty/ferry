@@ -1,13 +1,13 @@
 import XCTest
+import notify
 
 /// What the interface tests share: launching, finding things by their
 /// identifiers, and waiting for them. Nothing here sleeps; every step waits
 /// for what it needs, for as long as a slow machine may take.
 @MainActor
 class FlowTestCase: XCTestCase {
-    /// How long anything may take to appear. Generous: a hosted runner is
-    /// several times slower than a laptop, and a first launch slower again.
-    static let patience: TimeInterval = 40
+    /// How long anything may take to appear (`Patience`).
+    static let patience: TimeInterval = Patience.usual
 
     /// Ferry's own folder, as this kind of device names it: "Ferry on
     /// My iPhone", or "Ferry on My iPad" on an iPad.
@@ -23,12 +23,64 @@ class FlowTestCase: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Starts the app as the test wants it, and makes sure that it is that
+    /// app which runs.
+    ///
+    /// Launch arguments have been lost, seconds after `xcodebuild` put the
+    /// app back on the simulator: the app then came up on the real core
+    /// with a person's first screen, and the test failed on something else
+    /// (testAConflictLeadsToANewBranchAndAPullRequest, 2026-12-29). A debug
+    /// build says how many of the tests' arguments it was given
+    /// (`LaunchArguments.leaveReceipt`). When that is not how many were sent, the
+    /// app is started once more, and the log says so in capitals. Twice is
+    /// a fault.
+    @discardableResult
     func launch(_ arguments: [String]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = arguments
-        app.launch()
-        launched = app
+        let sent = arguments.filter { $0.hasPrefix("-Ferry") }.count
+        for attempt in 1...2 {
+            app.launchArguments = attempt <= losesArguments ? [] : arguments
+            if let token = Self.receiptToken { notify_set_state(token, Self.noReceipt) }
+            app.launch()
+            launched = app
+            guard let given = receipt(), given != sent else { return app }
+            let what = "Ferry was started with \(sent) of the tests' arguments and was given \(given)"
+            if attempt == 2 {
+                XCTFail("\(what), twice")
+            } else {
+                print("LAUNCH ARGUMENTS LOST: \(what). Starting it once more.")
+                XCTContext.runActivity(named: "LAUNCH ARGUMENTS LOST: started once more") { _ in app.terminate() }
+                relaunches += 1
+            }
+        }
         return app
+    }
+
+    /// How many launches lose their arguments on purpose, for `PatienceTests`.
+    var losesArguments = 0
+    /// How many times an app had to be started once more.
+    private(set) var relaunches = 0
+
+    /// The state the app leaves its receipt in. Held by this process, so
+    /// that it lives on between two launches.
+    private static let receiptToken: Int32? = {
+        var token: Int32 = 0
+        let status = notify_register_check("com.roadwaffle.ferry.tests.launch-receipt", &token)
+        return status == NOTIFY_STATUS_OK ? token : nil
+    }()
+    private static let noReceipt = UInt64.max
+
+    /// How many of the tests' arguments the running app was given; `nil`
+    /// when it does not say in time, which is no proof of anything.
+    private func receipt() -> Int? {
+        guard let token = Self.receiptToken else { return nil }
+        var given = Self.noReceipt
+        guard Patience.until(20, { notify_get_state(token, &given) == NOTIFY_STATUS_OK && given != Self.noReceipt })
+        else {
+            print("PATIENCE: the app does not say what it was started with.")
+            return nil
+        }
+        return Int(given)
     }
 
     /// The app the test launched last: what a helper that is handed only
@@ -45,7 +97,7 @@ class FlowTestCase: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
         let found = element(app, identifier)
-        if !found.waitForExistence(timeout: timeout) {
+        if !found.appears(within: timeout) {
             // What was on screen instead goes to the log.
             print(app.debugDescription)
             XCTFail("\(what) (\(identifier)) is missing", file: file, line: line)
@@ -57,7 +109,7 @@ class FlowTestCase: XCTestCase {
         _ element: XCUIElement, _ what: String, timeout: TimeInterval = FlowTestCase.patience,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        XCTAssertTrue(element.waitForNonExistence(timeout: timeout), "\(what) is still there", file: file, line: line)
+        XCTAssertTrue(element.goes(within: timeout), "\(what) is still there", file: file, line: line)
     }
 
     /// Waits until an element can be tapped, then taps it. An element exists
@@ -80,9 +132,7 @@ class FlowTestCase: XCTestCase {
         _ element: XCUIElement, _ what: String, timeout: TimeInterval = FlowTestCase.patience,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        let ready = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND isHittable == true"), object: element)
-        if XCTWaiter().wait(for: [ready], timeout: timeout) != .completed {
+        if !element.isReady(in: launched ?? XCUIApplication(), within: timeout) {
             XCTFail("\(what) cannot be tapped", file: file, line: line)
         }
     }
@@ -95,7 +145,7 @@ class FlowTestCase: XCTestCase {
         file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
         var found = app.buttons[label].firstMatch
-        if !found.waitForExistence(timeout: timeout) {
+        if !found.appears(within: timeout) {
             print(app.debugDescription)
             XCTFail("no button says \(label)", file: file, line: line)
         }
@@ -115,7 +165,7 @@ class FlowTestCase: XCTestCase {
     ) {
         for _ in 0..<3 {
             row.press(forDuration: 1.0)
-            if app.buttons["Get Info"].firstMatch.waitForExistence(timeout: 8) { return }
+            if app.buttons["Get Info"].firstMatch.appears(within: 8) { return }
         }
         XCTFail("the row's menu did not come up", file: file, line: line)
     }
@@ -128,15 +178,12 @@ class FlowTestCase: XCTestCase {
         _ app: XCUIApplication, _ label: String, file: StaticString = #filePath, line: UInt = #line
     ) -> XCUIElement {
         let all = app.buttons.matching(NSPredicate(format: "label == %@", label))
-        let clock = ContinuousClock()
-        let end = clock.now + .seconds(Int(FlowTestCase.patience))
-        while clock.now < end {
-            for index in 0..<all.count {
-                let candidate = all.element(boundBy: index)
-                if candidate.exists, candidate.isHittable { return candidate }
-            }
-            _ = XCTWaiter().wait(for: [XCTestExpectation()], timeout: 0.3)
+        var found: XCUIElement?
+        _ = Patience.until {
+            found = (0..<all.count).map { all.element(boundBy: $0) }.first { Look($0, hittable: true).isHittable }
+            return found != nil
         }
+        if let found { return found }
         XCTFail("nothing that says \(label) can be tapped", file: file, line: line)
         return all.firstMatch
     }
@@ -151,11 +198,7 @@ class FlowTestCase: XCTestCase {
         // plain view is "not hittable" for several seconds, and scrolling
         // then takes it out of view (found 2026-12-23: New Folder, at the
         // top of the folder's menu, scrolled away and never came back).
-        let ready = NSPredicate(format: "isHittable == true")
-        func comes(within seconds: TimeInterval) -> Bool {
-            XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: ready, object: found)], timeout: seconds)
-                == .completed
-        }
+        func comes(within seconds: TimeInterval) -> Bool { found.isReady(in: app, within: seconds) }
         if comes(within: 10) { return found }
         let window = app.windows.firstMatch
         // Then the menu is moved: up twice, for an item below its edge,
@@ -236,7 +279,7 @@ class FlowTestCase: XCTestCase {
         line: UInt = #line
     ) -> XCUIElement {
         let window = app.windows.firstMatch
-        _ = found.waitForExistence(timeout: 5)
+        _ = found.appears(within: 5)
         // (across, lower, higher), as parts of the window. Never the far
         // right, where the scroll bar is, nor the bottom fifth, where a
         // keyboard or a tab bar would be.
@@ -276,7 +319,7 @@ class FlowTestCase: XCTestCase {
                     // Waited for; then nudged, one way and the other.
                     idle += 1
                     if idle <= 4 {
-                        _ = XCTWaiter().wait(for: [XCTestExpectation()], timeout: 0.5)
+                        Patience.rest(0.5)
                         last = frame
                         continue
                     }
@@ -360,7 +403,7 @@ class FlowTestCase: XCTestCase {
     func typeInEditor(_ app: XCUIApplication, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
         let page = element(app, "editor.text")
         XCTAssertTrue(
-            page.waitForExistence(timeout: FlowTestCase.patience), "the editor has no page", file: file, line: line)
+            page.appears(), "the editor has no page", file: file, line: line)
         page.tap()
         waitForKeyboard(app)
         let keyboard = app.keyboards.firstMatch
@@ -418,14 +461,11 @@ class FlowTestCase: XCTestCase {
         // broken: compared by its longest word.
         let words: [Substring] = text.split { !$0.isLetter }
         let word = words.max { $0.count < $1.count }.map(String.init) ?? text
-        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", word), object: page)
-        if XCTWaiter().wait(for: [typed], timeout: FlowTestCase.patience) != .completed {
-            XCTFail("the typing did not reach the text", file: file, line: line)
-        }
+        waitFor(page, "value CONTAINS '\(word)'", "the typing did not reach the text", file: file, line: line)
     }
 
     func waitForKeyboard(_ app: XCUIApplication) {
-        _ = app.keyboards.firstMatch.waitForExistence(timeout: 10)
+        _ = app.keyboards.firstMatch.appears(within: 10)
     }
 
     /// Whether a switch is on, from one look (`placed` says why); `nil`
@@ -452,20 +492,17 @@ class FlowTestCase: XCTestCase {
         _ toggle: XCUIElement, on wanted: Bool, _ what: String, file: StaticString = #filePath, line: UInt = #line
     ) {
         let app = launched ?? XCUIApplication()
-        let clock = ContinuousClock()
         // How the switch stands once it can be seen, scrolling to it when
         // it cannot; `nil` when it never says what is wanted in time.
-        func becomes(_ state: Bool, within seconds: Int) -> Bool {
-            let end = clock.now + .seconds(seconds)
-            while clock.now < end {
+        func becomes(_ state: Bool, within seconds: TimeInterval) -> Bool {
+            Patience.until(seconds) {
                 switch isOn(toggle) {
                 case .some(state): return true
                 case .none: reach(app, toggle, what, file: file, line: line)
                 default: break
                 }
-                _ = XCTWaiter().wait(for: [XCTestExpectation()], timeout: 0.25)
+                return false
             }
-            return false
         }
         for attempt in 0..<8 {
             if isOn(toggle) == nil { reach(app, toggle, what, file: file, line: line) }
@@ -509,7 +546,7 @@ class FlowTestCase: XCTestCase {
             : [CGVector(dx: 0.94, dy: 0.62), CGVector(dx: 0.94, dy: 0.2), CGVector(dx: 0.5, dy: 0.97)]
         for spot in spots where item.exists {
             app.coordinate(withNormalizedOffset: spot).tap()
-            _ = item.waitForNonExistence(timeout: 5)
+            _ = item.goes(within: 5)
         }
         XCTAssertFalse(item.exists, "the menu did not close")
     }
@@ -519,10 +556,14 @@ class FlowTestCase: XCTestCase {
         _ element: XCUIElement, _ format: String, _ what: String, timeout: TimeInterval = FlowTestCase.patience,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        let met = XCTNSPredicateExpectation(predicate: NSPredicate(format: format), object: element)
-        if XCTWaiter().wait(for: [met], timeout: timeout) != .completed {
-            XCTFail(what, file: file, line: line)
-        }
+        if !element.becomes(format, within: timeout) { XCTFail(what, file: file, line: line) }
+    }
+
+    /// Waits for something no one element's properties say.
+    func eventually(
+        _ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool
+    ) {
+        if !Patience.until(FlowTestCase.patience, condition) { XCTFail(what, file: file, line: line) }
     }
 
     /// Keeps a picture of the screen with the test's results. With
@@ -564,7 +605,7 @@ class FlowTestCase: XCTestCase {
             NSPredicate(format: "identifier == 'newsync.hub.chosen' AND label CONTAINS %@", name)
         ).firstMatch
         XCTAssertTrue(
-            row.waitForExistence(timeout: FlowTestCase.patience), "\(name) is not filled in", file: file, line: line)
+            row.appears(), "\(name) is not filled in", file: file, line: line)
     }
 
     /// The Back button a person could tap now. Not "the first button of a
@@ -582,13 +623,13 @@ class FlowTestCase: XCTestCase {
     }
 
     func goBack(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        let clock = ContinuousClock()
-        let end = clock.now + .seconds(FlowTestCase.patience)
-        repeat {
-            if let back = backButton(app) { return back.tap() }
-            _ = XCTWaiter.wait(for: [XCTestExpectation(description: "a moment")], timeout: 0.5)
-        } while clock.now < end
-        XCTFail("no Back button to tap", file: file, line: line)
+        var back: XCUIElement?
+        _ = Patience.until {
+            back = backButton(app)
+            return back != nil
+        }
+        guard let back else { return XCTFail("no Back button to tap", file: file, line: line) }
+        back.tap()
     }
 
     /// The list of syncs, from wherever the Syncs tab was left.
@@ -598,9 +639,9 @@ class FlowTestCase: XCTestCase {
         for _ in 0..<6 where !home.exists {
             guard let back = backButton(app) else { break }
             back.tap()
-            _ = home.waitForExistence(timeout: 3)
+            _ = home.appears(within: 3)
         }
-        XCTAssertTrue(home.waitForExistence(timeout: FlowTestCase.patience), "the list of syncs is missing")
+        XCTAssertTrue(home.appears(), "the list of syncs is missing")
     }
 
     /// A row of the iPad's sidebar, brought into view by scrolling the
@@ -637,7 +678,7 @@ class FlowTestCase: XCTestCase {
 
     func go(_ app: XCUIApplication, to place: String) {
         let tab = app.tabBars.buttons[place].firstMatch
-        if tab.waitForExistence(timeout: 5) {
+        if tab.appears(within: 5) {
             tab.tap()
             return
         }
@@ -658,17 +699,18 @@ class FlowTestCase: XCTestCase {
     func openSettings(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
         let gear = app.buttons["root.settings"].firstMatch
         let inBar = app.tabBars.buttons["Settings"].firstMatch
-        let found = NSPredicate { _, _ in (gear.exists && gear.isHittable) || (inBar.exists && inBar.isHittable) }
-        let appeared = XCTNSPredicateExpectation(predicate: found, object: nil)
-        if XCTWaiter().wait(for: [appeared], timeout: FlowTestCase.patience) != .completed {
+        let found = Patience.until {
+            Look(gear, hittable: true).isHittable || Look(inBar, hittable: true).isHittable
+        }
+        if !found {
             // On iPad the gear is in the sidebar, which may be closed.
             let show = app.buttons["browse.sidebar.show"].firstMatch
             if show.exists, show.isHittable { show.tap() }
         }
-        if gear.waitForExistence(timeout: 5), gear.isHittable {
+        if gear.appears(within: 5), gear.isHittable {
             gear.tap()
         } else {
-            XCTAssertTrue(inBar.waitForExistence(timeout: 5), "there is no way into Settings", file: file, line: line)
+            XCTAssertTrue(inBar.appears(within: 5), "there is no way into Settings", file: file, line: line)
             inBar.tap()
         }
     }
@@ -702,9 +744,9 @@ class FlowTestCase: XCTestCase {
         for _ in 0..<6 where !home.exists {
             guard let back = backButton(app) else { break }
             back.tap()
-            _ = home.waitForExistence(timeout: 3)
+            _ = home.appears(within: 3)
         }
-        XCTAssertTrue(home.waitForExistence(timeout: FlowTestCase.patience), "Browse's list of places is missing")
+        XCTAssertTrue(home.appears(), "Browse's list of places is missing")
         settle()
     }
 

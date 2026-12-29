@@ -31,16 +31,13 @@ final class FilesAppTests: FlowTestCase {
     private func open(_ name: String, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         let target = row(name)
         XCTAssertTrue(
-            target.waitForExistence(timeout: FlowTestCase.patience),
+            target.appears(),
             "the Files app does not show \(what) (\(name))", file: file, line: line)
         attach(files, "files-before-\(name)")
         target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         // In the icon view the name alone does not open a folder: when the
         // row is still there, its cell is tapped, on the icon.
-        let gone = NSPredicate(format: "exists == false OR hittable == false")
-        if XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: target)], timeout: 3)
-            != .completed
-        {
+        if !target.becomes("exists == false OR hittable == false", within: 3) {
             let cell = files.collectionViews.cells
                 .containing(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
             if cell.exists {
@@ -73,10 +70,10 @@ final class FilesAppTests: FlowTestCase {
         // The Files app, from its top: Browse, On My iPhone, Ferry.
         files.launch()
         let browse = files.tabBars.buttons["Browse"].firstMatch
-        XCTAssertTrue(browse.waitForExistence(timeout: FlowTestCase.patience), "the Files app has no Browse tab")
+        XCTAssertTrue(browse.appears(), "the Files app has no Browse tab")
         browse.tap()
         // A second tap goes back to the top of Browse from wherever it was.
-        if !row("On My iPhone").waitForExistence(timeout: 5) { browse.tap() }
+        if !row("On My iPhone").appears(within: 5) { browse.tap() }
         open("On My iPhone", "On My iPhone")
         // Ferry's folder is there, and Files says it holds something. The
         // test stops here: on the iOS 27.3 simulator the Files app does not
@@ -85,11 +82,11 @@ final class FilesAppTests: FlowTestCase {
         // 2026-12-27) and is not asserted.
         let ferry = row("Ferry")
         XCTAssertTrue(
-            ferry.waitForExistence(timeout: FlowTestCase.patience),
+            ferry.appears(),
             "the Files app does not show Ferry's folder under On My iPhone")
         let holds = files.collectionViews.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'item'")).firstMatch
-        XCTAssertTrue(holds.waitForExistence(timeout: 10), "Files does not say that Ferry's folder holds anything")
+        XCTAssertTrue(holds.appears(within: 10), "Files does not say that Ferry's folder holds anything")
         attach(files, "files-ferry-folder")
     }
 }

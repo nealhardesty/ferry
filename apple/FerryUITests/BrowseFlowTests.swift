@@ -58,7 +58,7 @@ final class BrowseFlowTests: FlowTestCase {
         swiped.tap()
         // Nothing is deleted until the confirmation, which names the file.
         let question = app.staticTexts["Delete “Ideas.txt”?"].firstMatch
-        if !question.waitForExistence(timeout: FlowTestCase.patience) {
+        if !question.appears() {
             print(app.debugDescription)
             XCTFail("nothing asked before deleting")
         }
@@ -119,7 +119,7 @@ final class BrowseFlowTests: FlowTestCase {
         reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
         let text = element(app, "editor.text")
-        XCTAssertTrue(text.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        XCTAssertTrue(text.appears(), "the text is missing")
         waitFor(text, "value CONTAINS 'Brass polish'", "the file's text is not shown")
 
         tap(app, "editor.edit", "Edit")
@@ -143,7 +143,7 @@ final class BrowseFlowTests: FlowTestCase {
         failed.tap()
         // The sheet opens at half height; the failures are further down.
         XCTAssertTrue(
-            app.staticTexts["Status, Finished with problems"].waitForExistence(timeout: FlowTestCase.patience))
+            app.staticTexts["Status, Finished with problems"].appears())
         // The sheet opens half way: pulled up, it shows the files that failed.
         app.swipeUp()
         wait(app, "transfer.failure.0", "the first file that failed")

@@ -70,7 +70,7 @@ final class StoresFlowTests: FlowTestCase {
         pressForMenu(app, row)
         button(app, "Delete").tap()
         XCTAssertTrue(
-            app.staticTexts["Delete “\(name)”?"].firstMatch.waitForExistence(timeout: FlowTestCase.patience),
+            app.staticTexts["Delete “\(name)”?"].firstMatch.appears(),
             "nothing asked before deleting")
         let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Delete"))
         buttons.element(boundBy: buttons.count - 1).tap()
@@ -150,7 +150,7 @@ final class StoresFlowTests: FlowTestCase {
         XCTAssertFalse(element(app, "item.ferry-locked").exists, "a share the account cannot open is listed")
         attach(app, "Test Server-shares")
         tap(app, "folder.menu", "the folder's menu")
-        XCTAssertTrue(app.buttons["Select"].firstMatch.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(app.buttons["Select"].firstMatch.appears())
         XCTAssertFalse(
             app.buttons.matching(NSPredicate(format: "label == 'New Folder'")).allElementsBoundByIndex
                 .contains { $0.isHittable }, "a folder can be made beside the shares")

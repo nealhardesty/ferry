@@ -209,6 +209,8 @@ shots() {
         mkdir -p "$SHOTS"
         export TEST_RUNNER_FERRY_SHOTS="$SHOTS"
     fi
+    # A hosted runner is given more patience (FerryUITests/Patience.swift).
+    if [ -n "${CI:-}" ]; then export TEST_RUNNER_CI="$CI"; fi
 }
 
 plan_shards() {

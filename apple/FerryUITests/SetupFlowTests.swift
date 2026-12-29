@@ -12,7 +12,7 @@ final class SetupFlowTests: FlowTestCase {
         line: UInt = #line
     ) -> XCUIElement {
         let found = element(app, identifier)
-        XCTAssertTrue(found.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
+        XCTAssertTrue(found.appears(within: timeout), "\(identifier) did not appear", file: file, line: line)
         return found
     }
 
@@ -66,7 +66,7 @@ final class SetupFlowTests: FlowTestCase {
         keep(app, "drive-connected")
         reach(app, "drive.done").tap()
         XCTAssertTrue(
-            element(app, "drive.done").waitForNonExistence(timeout: FlowTestCase.patience),
+            element(app, "drive.done").goes(),
             "the sheet closes once Drive is a location and Done is pressed")
         keep(app, "drive-added")
     }
@@ -99,10 +99,10 @@ final class SetupFlowTests: FlowTestCase {
         wait(app, "welcome.finish").tap()
 
         // Welcome is gone and Browse is inside the new location.
-        XCTAssertTrue(element(app, "welcome.finish").waitForNonExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(element(app, "welcome.finish").goes())
         XCTAssertTrue(
-            app.staticTexts["Ferry on My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
-                || app.staticTexts["Ferry on My iPad"].firstMatch.waitForExistence(timeout: 2),
+            app.staticTexts["Ferry on My iPhone"].firstMatch.appears()
+                || app.staticTexts["Ferry on My iPad"].firstMatch.appears(within: 2),
             "the first location is not on screen: \(app.debugDescription)")
     }
 
@@ -158,7 +158,7 @@ final class SetupFlowTests: FlowTestCase {
         reach(app, "connection.kind.webdav").tap()
         swipeSheetDown(app, from: wait(app, "connection.form.save"))
         XCTAssertTrue(
-            element(app, "connection.form.save").waitForNonExistence(timeout: FlowTestCase.patience),
+            element(app, "connection.form.save").goes(),
             "an untouched form no longer closes with a swipe")
     }
 
@@ -230,7 +230,7 @@ final class SetupFlowTests: FlowTestCase {
         let save = wait(app, "connection.form.save")
         XCTAssertTrue(save.isEnabled)
         save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: FlowTestCase.patience), "the sheet did not close")
+        XCTAssertTrue(save.goes(), "the sheet did not close")
     }
 
     func testASettingSurvivesARelaunch() {

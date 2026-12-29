@@ -1,5 +1,9 @@
 import Foundation
 
+#if DEBUG
+    import notify
+#endif
+
 /// The launch arguments the screenshots and the interface tests use
 /// (`-FerryOpen settings`, `-FerryPreviewCore YES`, …). A person never sets
 /// them, and **a release build does not read them**: every screen asks for
@@ -44,6 +48,20 @@ enum LaunchArguments {
         #endif
         return true
     }
+
+    #if DEBUG
+        /// Leaves word of how many of the tests' arguments this process was
+        /// given, for the tests to compare with how many they sent
+        /// (`FlowTestCase.launch`). As the state of a system notification,
+        /// which the two processes share: nothing is on the screen for it.
+        static func leaveReceipt() {
+            let given = ProcessInfo.processInfo.arguments.dropFirst().filter { $0.hasPrefix("-Ferry") }.count
+            var token: Int32 = 0
+            guard notify_register_check("com.roadwaffle.ferry.tests.launch-receipt", &token) == NOTIFY_STATUS_OK
+            else { return }
+            notify_set_state(token, UInt64(given))
+        }
+    #endif
 
     static func bool(_ key: String) -> Bool {
         #if DEBUG

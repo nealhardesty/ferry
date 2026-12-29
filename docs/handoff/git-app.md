@@ -46,6 +46,12 @@ Success is said in the bar for a few seconds. The only confirmations are Discard
 
 A press as long as a menu takes never opens the row, however busy the device (SPEC §17.1). `apple/Ferry/Shared/RowPress.swift` has two parts, and a new row with a `contextMenu` needs one of them: `.buttonStyle(.row)` for a `Button`, `.linkRow()` for a `NavigationLink`. `RowPressFlowTests` shows the fault's circumstances on purpose with `-FerryPressStall`.
 
+## Waiting in the interface tests
+
+Every wait goes through `apple/FerryUITests/Patience.swift`: `appears()`, `goes()`, `becomes("value == '1'")`, `isReady(in:)` and `Patience.until`. Use no `waitForExistence` and no `XCTWaiter` in a test. Patience is 40 seconds, 90 when `CI` is set, and is spent on answered looks, not by the clock. `isReady` also wants an element that is on the screen and has stopped moving.
+
+`launch(_:)` compares the number of `-Ferry…` arguments it sent with what the app says it was given (the state of a system notification the two processes share, debug builds only), and starts the app once more when they differ. The log then says `LAUNCH ARGUMENTS LOST`. A run that says it often has something to look into. `PatienceTests` proves both, and that a missing or covered button still fails.
+
 ## Not done, and not proven
 
 - **Nothing has been tried against GitHub itself**: not the code sign-in, not a token, not a pull request. All of those are proven over the stand-in core only.

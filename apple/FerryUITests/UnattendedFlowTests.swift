@@ -72,7 +72,7 @@ final class UnattendedFlowTests: FlowTestCase {
         attach(app, "background-runs")
         entry.tap()
         wait(app, "wakes.detail", "what the wake did")
-        XCTAssertTrue(app.staticTexts["Notes"].waitForExistence(timeout: Self.patience), "the sync that ran is named")
+        XCTAssertTrue(app.staticTexts["Notes"].appears(), "the sync that ran is named")
         attach(app, "background-run")
     }
 
