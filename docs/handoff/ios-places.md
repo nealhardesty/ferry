@@ -32,6 +32,9 @@ app. `SetupSession.ownLocationName` is the location's name. Do not mix them.
 once. The other two use the real core and the system's own picker, at the top of On My iPhone; they
 skip when that cannot be reached. No test opens another app's folder: no simulated touch did so.
 
+`-FerryPreviewCore YES` shows the card only with `-FerryWelcome card`. In the interface tests
+`deviceFolder` is "Ferry on My iPhone" (the location) and `wholeDevice` is "On My iPhone" (the place).
+
 ## Not known
 
 - Everything about a device: what the system answers for an app's folder, whether the top of On My
@@ -45,3 +48,11 @@ skip when that cannot be reached. No test opens another app's folder: no simulat
   it should say "Ferry on My iPhone / Ferry on My iPad".
 - `Shared/Syncs/SyncEntry.swift`: "Mirror to On My iPhone…" could say "Mirror to Ferry on My iPhone…",
   as "Sync to …" now does. An interface test has the words.
+
+## What surprised me
+
+- An app's folder shows in the picker only when the built `Info.plist` has `UIFileSharingEnabled`.
+  Xcode ignores `INFOPLIST_KEY_UIFileSharingEnabled`.
+- A picker that is not pointed anywhere opens where it was last, which can be Ferry's own folder.
+- The diagnostic report's own test bans "/var/" and "Documents", but only a simulator on which a
+  folder had really been picked showed that the new lines had them.
