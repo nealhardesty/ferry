@@ -348,7 +348,7 @@ async fn list(app: Arc<App>, args: Args) -> Result<(), Failure> {
                     repo.name.clone(),
                     repo.branch.clone(),
                     match (&repo.attention, repo.last_sync_ms) {
-                        (Some(code), _) => format!("needs a look: {code}"),
+                        (Some(code), _) => format!("needs a look: {}", words(code)),
                         (None, Some(at)) => format!("synced {}", out::time(at)),
                         (None, None) => "never synced".to_owned(),
                     },
@@ -418,7 +418,7 @@ async fn find(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                     repo.branch.clone().unwrap_or_default(),
                     match (&repo.repo_id, &repo.blocked) {
                         (Some(id), _) => format!("added (#{id})"),
-                        (None, Some(code)) => format!("cannot be added: {code}"),
+                        (None, Some(code)) => format!("cannot be added: {}", words(code)),
                         (None, None) => "not added".to_owned(),
                     },
                     repo.remote_url.clone().unwrap_or_default(),
@@ -557,7 +557,7 @@ async fn status(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         }
         text.push('\n');
         if let Some(code) = &status.blocked {
-            text.push_str(&format!("cannot be synced as it is: {code}\n"));
+            text.push_str(&format!("cannot be synced as it is: {}\n", words(code)));
         }
         if changes.total == 0 {
             text.push_str("nothing changed\n");
@@ -585,6 +585,11 @@ async fn status(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// A code's sentence, or the code itself.
+fn words(code: &str) -> String {
+    ferry_ffi::error_words(code.to_owned()).unwrap_or_else(|| code.to_owned())
+}
+
 fn commits(n: u32) -> String {
     format!("{n} commit{}", if n == 1 { "" } else { "s" })
 }
@@ -594,7 +599,7 @@ fn told(report: &RepoRunReport) -> String {
     if report.result == RepoRunResult::Conflict {
         text.push_str(&format!(
             "stopped, with nothing changed and nothing pushed: {}\n",
-            report.conflict_reason.as_deref().unwrap_or("git.conflict")
+            words(report.conflict_reason.as_deref().unwrap_or("git.conflict"))
         ));
         for file in &report.conflict_files {
             text.push_str(&format!("  {file}\n"));
