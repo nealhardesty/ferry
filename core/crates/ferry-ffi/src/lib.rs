@@ -71,6 +71,7 @@ pub mod job;
 mod locations;
 mod log;
 mod marks;
+mod network;
 mod ops;
 mod pin;
 mod play;
@@ -145,10 +146,10 @@ pub use crate::log::{LogExport, LogInfo};
 pub use crate::ops::{
     BrowseItem, BrowseMode, BrowsePage, BrowseRequest, BrowseSort, BrowseSortKey, ClashChoice,
     ClashPolicy, ClashQuestion, DifferenceKind, FavouritePlace, FolderViewResolved,
-    FolderViewSettings, IconSize, ItemKind, ItemMark, ItemPlace, QueueSummary, RecentPlace,
-    SearchBatch, SearchHit, SearchRun, SelectionSize, TransferDifference, TransferFailure,
-    TransferKind, TransferPage, TransferPhase, TransferProgress, TransferRecord, TransferReport,
-    TransferState, ViewKind,
+    FolderViewSettings, IconSize, ItemKind, ItemMark, ItemPlace, MobileDataQuestion, QueueSummary,
+    RecentPlace, SearchBatch, SearchHit, SearchRun, SelectionSize, TransferDifference,
+    TransferFailure, TransferKind, TransferPage, TransferPhase, TransferProgress, TransferRecord,
+    TransferReport, TransferState, ViewKind,
 };
 pub use crate::pin::{PinCheck, PinState};
 pub use crate::play::PlayableFile;
@@ -173,7 +174,7 @@ pub use crate::system_transfers::{
     SystemTransferState, SystemTransfers,
 };
 pub use crate::thumbs::{
-    StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest,
+    StoreThumbnail, ThumbnailImage, ThumbnailMaker, ThumbnailRef, ThumbnailRequest, ThumbnailWait,
 };
 pub use crate::vaults::{
     LockReason, NOTICE_UNAUDITED, NoticeLevel, VaultCipher, VaultCreateRequest, VaultDetection,

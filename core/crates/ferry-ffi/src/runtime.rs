@@ -79,9 +79,12 @@ where
 }
 
 /// As [`run`], and the work stops when the caller stops waiting: an
-/// exported `async fn` whose Swift task is cancelled, or whose Kotlin
-/// coroutine is, drops its future, and the work behind it is dropped at
-/// its next await. For calls whose whole point is an answer (a picture, a
+/// exported `async fn` whose Kotlin coroutine is cancelled drops its
+/// future, and the work behind it is dropped at its next await. **A
+/// cancelled Swift task does not**: the generated Swift goes on waiting
+/// until there is an answer (UniFFI 0.33, read in the generated code), so
+/// what a Swift caller must be able to stop needs a call that stops it,
+/// as [`ThumbnailWait::cancel`](crate::thumbs::ThumbnailWait::cancel) is. For calls whose whole point is an answer (a picture, a
 /// download), not for ones that must finish what they began.
 ///
 /// # Errors

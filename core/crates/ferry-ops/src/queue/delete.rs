@@ -10,9 +10,10 @@ use std::sync::Arc;
 
 use ferry_db::Transfer;
 use ferry_store::{Entry, Error, Reason, RelPath, Result};
-use futures_util::{StreamExt, stream};
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
 
-use super::{JobControl, JobPhase, Tree};
+use super::{JobControl, JobPhase, Tree, next_done};
 use crate::error::{rel, stops_the_job};
 use crate::ops::Ops;
 
@@ -108,11 +109,10 @@ impl Ops {
             }
         };
         let files: Vec<Entry> = tree.files().cloned().collect();
-        let mut running = stream::iter(files)
-            .map(one)
-            .buffer_unordered(self.files_at_once());
+        let mut waiting = files.into_iter().map(one);
+        let mut running = FuturesUnordered::new();
         let mut stopped: Option<Error> = None;
-        while let Some(result) = running.next().await {
+        while let Some(result) = next_done(&mut running, &mut waiting, self.files_at_once()).await {
             if let Err(error) = result
                 && stopped.is_none()
             {

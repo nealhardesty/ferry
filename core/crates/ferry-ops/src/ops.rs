@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use ferry_db::{Db, LocationId};
 use ferry_store::{Result, Store};
-use tokio::sync::{Semaphore, broadcast};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast};
 
 use crate::env::{Clock, Stores, system_clock};
 use crate::error::DbResultExt;
@@ -99,7 +99,7 @@ pub(crate) struct Inner {
     pub(crate) next_id: AtomicU64,
     /// How many immediate operations are putting a file in place just now.
     pub(crate) placing: AtomicU64,
-    pub(crate) limits: Mutex<HashMap<LimitKey, Arc<Semaphore>>>,
+    pub(crate) limits: Mutex<HashMap<LimitKey, Arc<Limit>>>,
     pub(crate) listings: crate::browse::ListingState,
     pub(crate) queue: crate::queue::QueueState,
     pub(crate) thumbs: crate::thumbs::ThumbState,
@@ -112,6 +112,70 @@ pub(crate) struct Inner {
 pub(crate) enum LimitKey {
     Connection(i64),
     Location(i64),
+}
+
+/// The cap on transfers of one connection. It can be changed while
+/// transfers run: a slot taken away while it is in use is owed, and is
+/// given up when the transfer that holds it ends.
+#[derive(Debug)]
+pub(crate) struct Limit {
+    slots: Arc<Semaphore>,
+    /// Slots to take back as they come free.
+    owed: Mutex<usize>,
+}
+
+impl Limit {
+    fn new(slots: usize) -> Self {
+        Self {
+            slots: Arc::new(Semaphore::new(slots)),
+            owed: Mutex::new(0),
+        }
+    }
+
+    fn change(&self, before: usize, now: usize) {
+        let mut owed = self.owed.lock().unwrap_or_else(PoisonError::into_inner);
+        if now > before {
+            let more = now - before;
+            let kept = more.min(*owed);
+            *owed -= kept;
+            self.slots.add_permits(more - kept);
+        } else {
+            let fewer = before - now;
+            *owed += fewer - self.slots.forget_permits(fewer);
+        }
+    }
+
+    /// Waits for a slot. `None` never happens: the semaphore is not closed.
+    pub(crate) async fn slot(self: Arc<Self>) -> Option<Slot> {
+        let permit = Arc::clone(&self.slots).acquire_owned().await.ok()?;
+        Some(Slot {
+            limit: self,
+            permit: Some(permit),
+        })
+    }
+}
+
+/// A transfer's place under a [`Limit`], given back when dropped.
+#[derive(Debug)]
+pub(crate) struct Slot {
+    limit: Arc<Limit>,
+    permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut owed = self
+            .limit
+            .owed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(permit) = self.permit.take()
+            && *owed > 0
+        {
+            *owed -= 1;
+            permit.forget();
+        }
+    }
 }
 
 impl std::fmt::Debug for Ops {
@@ -176,29 +240,28 @@ impl Ops {
     }
 
     /// Changes how many files a job moves at once, and with it the cap on
-    /// transfers per connection. Called when the network changes: 4 on
-    /// Wi-Fi, 2 on mobile data (SPEC §23). Takes effect for the next file.
+    /// transfers per connection. Called when the network or the setting
+    /// changes (SPEC §9.7). A running copy, move or delete follows from its
+    /// next file on: more files start at once, and with fewer, the ones in
+    /// flight are finished first.
     pub fn set_files_at_once(&self, files: usize) {
         let files = files.clamp(1, 16);
-        let before = self.inner.files_at_once.swap(files, Ordering::Relaxed);
+        // Under the lock, so that a limit made meanwhile has one width or
+        // the other and is never changed twice.
         let limits = self
             .inner
             .limits
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        for semaphore in limits.values() {
-            if files > before {
-                semaphore.add_permits(files - before);
-            } else {
-                // Shrinking takes back only what is free right now; the rest
-                // is taken back as running transfers finish and find the
-                // job's own width reduced. Good enough for a hint.
-                semaphore.forget_permits(before - files);
-            }
+        let before = self.inner.files_at_once.swap(files, Ordering::Relaxed);
+        for limit in limits.values() {
+            limit.change(before, files);
         }
     }
 
-    pub(crate) fn files_at_once(&self) -> usize {
+    /// How many files a job moves at once just now.
+    #[must_use]
+    pub fn files_at_once(&self) -> usize {
         self.inner.files_at_once.load(Ordering::Relaxed).max(1)
     }
 
@@ -244,7 +307,7 @@ impl Ops {
     /// The limit on transfers for the connection a location belongs to
     /// (ARCHITECTURE §6.4: the cap belongs to a connection, not a
     /// location).
-    pub(crate) fn limit_for(&self, location: LocationId) -> Result<(LimitKey, Arc<Semaphore>)> {
+    pub(crate) fn limit_for(&self, location: LocationId) -> Result<(LimitKey, Arc<Limit>)> {
         let key = match self
             .inner
             .db
@@ -261,10 +324,10 @@ impl Ops {
             .limits
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let semaphore = limits
+        let limit = limits
             .entry(key)
-            .or_insert_with(|| Arc::new(Semaphore::new(self.files_at_once())));
-        Ok((key, Arc::clone(semaphore)))
+            .or_insert_with(|| Arc::new(Limit::new(self.files_at_once())));
+        Ok((key, Arc::clone(limit)))
     }
 }
 
@@ -274,5 +337,40 @@ pub(crate) struct Placing(Arc<Inner>);
 impl Drop for Placing {
     fn drop(&mut self) {
         self.0.placing.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// How many slots can be had right now.
+    fn free(limit: &Arc<Limit>) -> usize {
+        limit.slots.available_permits()
+    }
+
+    #[tokio::test]
+    async fn a_limit_made_smaller_while_every_slot_is_taken_gets_there_and_back() {
+        let limit = Arc::new(Limit::new(4));
+        let mut held = Vec::new();
+        for _ in 0..4 {
+            held.push(Arc::clone(&limit).slot().await.unwrap());
+        }
+        // Nothing is free, so three are owed.
+        limit.change(4, 1);
+        drop(held.pop());
+        drop(held.pop());
+        assert_eq!(free(&limit), 0, "given up as they came free");
+        // One is still owed; wide again, it is simply kept.
+        limit.change(1, 4);
+        assert_eq!(free(&limit), 2);
+        drop(held);
+        assert_eq!(free(&limit), 4, "never more than the limit");
+        // The easy way, with slots to spare.
+        limit.change(4, 2);
+        assert_eq!(free(&limit), 2);
+        limit.change(2, 3);
+        assert_eq!(free(&limit), 3);
     }
 }

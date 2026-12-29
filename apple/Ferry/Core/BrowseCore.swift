@@ -78,6 +78,9 @@ protocol BrowseCore: Sendable {
     @discardableResult
     func cancelTransfer(id: Int64) async throws -> TransferRecord
     func answerClash(id: Int64, choice: ClashChoice, applyToRest: Bool) async throws
+    /// "Continue" to a large transfer on mobile data (SPEC §9.7). The other
+    /// answer is `cancelTransfer`.
+    func useMobileData(id: Int64) async throws
     func removeTransfer(id: Int64) async throws
     @discardableResult
     func clearFinishedTransfers() async throws -> UInt64

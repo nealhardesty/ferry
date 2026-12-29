@@ -256,8 +256,8 @@ for word in FerryGit FerryGitHubCode FerryPreviewCore FerryPreviewScenario Ferry
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
     FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
-    FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryNoticeStays FerryPressStall FerryActivityDemo \
-    PreviewWorld PreviewGit PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
+    FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryNoticeStays FerryPressStall FerryMobileData FerryActivityDemo \
+    PreviewWorld launch-receipt PreviewGit PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
     RecordingTaskScheduler RecordingActivities 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
         bad "the release binary holds '$word', which belongs to debug builds only"

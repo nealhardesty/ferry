@@ -615,6 +615,11 @@ pub struct TransferRecord {
     pub current: Option<String>,
     /// The clash it is waiting on, in the `Asking` phase.
     pub question: Option<ClashQuestion>,
+    /// What it would send and receive over mobile data, when it waits, in
+    /// the `Asking` phase, to be told that it may
+    /// ([`Core::ask_before_large_transfers`]).
+    #[uniffi(default = None)]
+    pub mobile_data: Option<MobileDataQuestion>,
     /// Why it failed: a stable code.
     pub error_code: Option<String>,
     /// The path it failed at.
@@ -648,11 +653,46 @@ impl From<ferry_ops::Job> for TransferRecord {
             files_total: job.files_total,
             current: job.current,
             question: job.question.map(Into::into),
+            mobile_data: job.mobile_data.map(Into::into),
             error_code: job.error_code,
             error_path: job.error_path,
             created_ms: job.created_at,
             started_ms: job.started_at,
             finished_ms: job.finished_at,
+        }
+    }
+}
+
+/// A large transfer on mobile data, asked about before anything of it is
+/// sent or received (SPEC §9.7). Continue is [`Core::use_mobile_data`],
+/// Cancel is [`Core::cancel_transfer`]. The question goes away by itself,
+/// with [`Event::TransferChanged`], when Wi-Fi is back or the setting
+/// changes so that it need not be asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct MobileDataQuestion {
+    /// The job.
+    pub transfer_id: i64,
+    /// Bytes to send and receive. From one server to another counts twice:
+    /// it passes through the device.
+    pub bytes: u64,
+    /// Files.
+    pub files: u64,
+    /// Files whose size the server does not say. With any, say "at least"
+    /// `bytes`; when `bytes` is 0, say that the size is not known.
+    pub unknown_files: u64,
+    /// The job was stopped before and skips what it copied in full: say
+    /// "at most" `bytes`.
+    pub resumed: bool,
+}
+
+impl From<ferry_ops::MobileDataQuestion> for MobileDataQuestion {
+    fn from(question: ferry_ops::MobileDataQuestion) -> Self {
+        Self {
+            transfer_id: question.job.0,
+            bytes: question.bytes,
+            files: question.files,
+            unknown_files: question.unknown_files,
+            resumed: question.resumed,
         }
     }
 }
@@ -901,6 +941,14 @@ impl Stores for CoreStores {
         // server's, never opened in place (SPEC §8.2).
         (found.kind == ferry_db::LocationKind::Device && !shared.is_cloud_location(location.0))
             .then(|| PathBuf::from(&found.root_path).join(path.as_str()))
+    }
+
+    /// A server, or a vault that is kept on one. A location that cannot be
+    /// looked up counts as one, so that a doubt never spends mobile data.
+    fn uses_network(&self, location: LocationId) -> bool {
+        self.0
+            .upgrade()
+            .is_none_or(|shared| shared.uses_network(location))
     }
 
     /// The inside of a vault: a job on it stores no path (SPEC §10.5).
@@ -2087,6 +2135,30 @@ impl Core {
             .shared
             .ops
             .answer_clash(TransferId(id), choice.into(), apply_to_rest)?)
+    }
+
+    /// The app shows [`TransferRecord::mobile_data`] and lets a person
+    /// answer it: from now on a copy, a move or an import above the
+    /// setting "Ask before large transfers on mobile data" (SPEC §18) asks
+    /// before it starts. Call it once, as soon as there is a core. Until it is
+    /// called nothing asks, because nobody could answer.
+    pub fn ask_before_large_transfers(&self) {
+        self.shared
+            .asks_first
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.shared.follow_network();
+    }
+
+    /// Continue: the job may use mobile data, for as long as this launch
+    /// lasts.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`; `Conflict` when the job is not asking this, for
+    /// instance because Wi-Fi came back a moment ago and it went on.
+    pub fn use_mobile_data(&self, id: i64) -> Result<(), FerryError> {
+        let _inside = runtime::handle()?.enter();
+        Ok(self.shared.ops.use_mobile_data(TransferId(id))?)
     }
 
     /// Takes a finished job off the list.

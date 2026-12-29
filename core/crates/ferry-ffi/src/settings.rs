@@ -165,6 +165,7 @@ impl Shared {
             None => return Err(unknown(key)),
         }
         self.db.set_setting_json(key, value, now_ms())?;
+        self.follow_network();
         self.bus.emit(Event::SettingChanged {
             key: key.to_owned(),
         });
@@ -347,6 +348,7 @@ impl Core {
                 }
                 None => return Err(unknown(&key)),
             }
+            shared.follow_network();
             shared.bus.emit(Event::SettingChanged { key });
             Ok(())
         })

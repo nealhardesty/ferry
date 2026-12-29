@@ -15,7 +15,7 @@ final class GapFlowTests: FlowTestCase {
         var app = preview(arguments)
         // A draft an earlier, failed run of this test left: out of the way.
         let stale = app.alerts.buttons["Discard"]
-        if stale.waitForExistence(timeout: 3) { stale.tap() }
+        if stale.appears(within: 3) { tapStill(stale) }
 
         reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
@@ -29,21 +29,21 @@ final class GapFlowTests: FlowTestCase {
 
         app = preview(arguments)
         let open = app.alerts.buttons["Open"]
-        XCTAssertTrue(open.waitForExistence(timeout: FlowTestCase.patience), "Ferry did not say that text was kept")
+        XCTAssertTrue(open.appears(), "Ferry did not say that text was kept")
         attach(app, "draft-offered-at-launch")
-        open.tap()
+        tapStill(open)
         wait(app, "viewer.text", "the text viewer")
         wait(app, "editor.draft", "the offer to put the text back")
         let kept = element(app, "editor.text")
         waitFor(kept, "NOT (value CONTAINS 'Lamp oil')", "the text was put back unasked")
         attach(app, "draft-offered-in-editor")
         let restore = app.buttons["Restore"]
-        XCTAssertTrue(restore.waitForExistence(timeout: FlowTestCase.patience), "there is no Restore")
-        restore.tap()
+        XCTAssertTrue(restore.appears(), "there is no Restore")
+        tapStill(restore)
         waitFor(kept, "value CONTAINS 'Lamp oil'", "the kept text did not come back")
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "restored text is not saveable")
-        save.tap()
+        tapStill(save)
         waitFor(save, "isEnabled == false", "the file was not saved")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
@@ -52,7 +52,7 @@ final class GapFlowTests: FlowTestCase {
         // Saved: nothing is offered the next time.
         app = preview(arguments)
         wait(app, "item.Shopping.txt", "the folder")
-        XCTAssertFalse(app.alerts.buttons["Open"].waitForExistence(timeout: 3), "a saved file still had a draft")
+        XCTAssertFalse(app.alerts.buttons["Open"].appears(within: 3), "a saved file still had a draft")
     }
 
     /// Add Location looks for servers only when asked, lists what it finds

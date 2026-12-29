@@ -22,9 +22,10 @@
 mod copy;
 mod delete;
 mod import;
+mod mobile;
 mod verify;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -34,15 +35,17 @@ use ferry_db::{
     TransferState,
 };
 use ferry_store::{CancelToken, Entry, Error, ErrorKind, RelPath, Result, StoreExt};
-use tokio::sync::{OwnedSemaphorePermit, oneshot};
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use tokio::sync::oneshot;
 
 use crate::error::{DbResultExt, OpsError, OpsResult, rel, stops_the_job};
 use crate::event::OpsEvent;
 use crate::names::numbered_name;
-use crate::ops::Ops;
+use crate::ops::{Ops, Slot};
 use crate::transfer::ProgressSink;
 use crate::types::{Item, ItemKind, ItemRef};
 
+pub use mobile::MobileDataQuestion;
 pub use verify::{Difference, DifferenceKind};
 
 /// What a job is doing right now.
@@ -54,7 +57,8 @@ pub enum JobPhase {
     Preparing,
     /// Doing it.
     Working,
-    /// Waiting for the answer to a name clash.
+    /// Waiting for an answer: to a name clash, or to whether it may use
+    /// mobile data.
     Asking,
 }
 
@@ -92,6 +96,9 @@ pub struct Job {
     /// The question it is waiting on, when its phase is
     /// [`Asking`](JobPhase::Asking).
     pub question: Option<ClashQuestion>,
+    /// What it would send and receive over mobile data, when it is waiting
+    /// to be told that it may. [`Ops::use_mobile_data`] says so.
+    pub mobile_data: Option<MobileDataQuestion>,
     /// Why it failed, as a stable code.
     pub error_code: Option<String>,
     /// The path it failed on.
@@ -122,6 +129,7 @@ impl Job {
             files_total: row.files_total,
             current: None,
             question: None,
+            mobile_data: None,
             error_code: row.error_code.clone(),
             error_path: row.error_path.clone(),
             created_at: row.created_at,
@@ -272,6 +280,7 @@ pub(crate) struct JobControl {
     current: Mutex<Option<String>>,
     policy: tokio::sync::Mutex<ClashPolicy>,
     pending: Mutex<Option<Pending>>,
+    mobile: Mutex<Option<mobile::Asked>>,
     report: Mutex<JobReport>,
     last_event: Mutex<Instant>,
     last_saved: Mutex<Instant>,
@@ -311,6 +320,7 @@ impl JobControl {
             current: Mutex::new(None),
             policy: tokio::sync::Mutex::new(row.clash),
             pending: Mutex::new(None),
+            mobile: Mutex::new(None),
             report: Mutex::new(JobReport::default()),
             last_event: Mutex::new(long_ago),
             last_saved: Mutex::new(Instant::now()),
@@ -381,6 +391,7 @@ impl JobControl {
         job.files_total = progress.files_total.or(job.files_total);
         job.current = progress.current;
         job.question = lock(&self.pending).as_ref().map(|p| p.question.clone());
+        job.mobile_data = lock(&self.mobile).as_ref().map(|asked| asked.question);
     }
 }
 
@@ -418,6 +429,10 @@ pub(crate) struct QueueState {
     /// The paths of jobs that touch a location whose names are private
     /// (SPEC §10.5). Their rows in the database hold no path at all.
     sealed: Mutex<HashMap<TransferId, SealedNames>>,
+    /// Asks before a job that carries more than this ([`Ops::ask_above`]).
+    ask_above: tokio::sync::watch::Sender<Option<u64>>,
+    /// The jobs a person let use mobile data, in this launch.
+    agreed: Mutex<HashSet<TransferId>>,
 }
 
 /// What a sealed job's row would have held, had it been allowed to.
@@ -887,6 +902,7 @@ impl Ops {
         }
         self.inner.db.delete_transfer(id)?;
         lock(&self.inner.queue.sealed).remove(&id);
+        lock(&self.inner.queue.agreed).remove(&id);
         Ok(())
     }
 
@@ -1292,7 +1308,7 @@ impl Ops {
         a: LocationId,
         b: LocationId,
         token: &CancelToken,
-    ) -> Result<Vec<OwnedSemaphorePermit>> {
+    ) -> Result<Vec<Slot>> {
         // Files on the device that belong to no location (an import) are
         // on no connection: only the other side has a limit.
         let mut limits = Vec::with_capacity(2);
@@ -1307,19 +1323,36 @@ impl Ops {
         }
         limits.sort_by_key(|(key, _)| *key);
         let mut permits = Vec::with_capacity(limits.len());
-        for (_, semaphore) in limits {
+        for (_, limit) in limits {
             let permit = token
                 .run(async {
-                    semaphore
-                        .acquire_owned()
+                    limit
+                        .slot()
                         .await
-                        .map_err(|_| Error::internal("the transfer limit was closed"))
+                        .ok_or_else(|| Error::internal("the transfer limit was closed"))
                 })
                 .await?;
             permits.push(permit);
         }
         Ok(permits)
     }
+}
+
+/// The next piece of a job's work to finish, with as many in flight as
+/// `width` allows now: it is asked again each time, so a job that is
+/// running follows a change of the network or the setting (SPEC §9.7).
+pub(crate) async fn next_done<F: Future>(
+    running: &mut FuturesUnordered<F>,
+    waiting: &mut impl Iterator<Item = F>,
+    width: usize,
+) -> Option<F::Output> {
+    while running.len() < width.max(1) {
+        let Some(work) = waiting.next() else {
+            break;
+        };
+        running.push(work);
+    }
+    running.next().await
 }
 
 /// What is below a selection.

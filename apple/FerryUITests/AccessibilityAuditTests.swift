@@ -136,7 +136,7 @@ final class AccessibilityAuditTests: FlowTestCase {
             let app = launch(
                 ["-FerryPreviewCore", "YES", "-FerryPreviewScenario", scenario, "-FerryWelcome", "skip"]
                     + screen.arguments + extra)
-            guard element(app, screen.landmark).waitForExistence(timeout: FlowTestCase.patience) else {
+            guard element(app, screen.landmark).appears() else {
                 problems.append("\(screen.name)\(suffix): the screen did not appear (\(screen.landmark))")
                 print(app.debugDescription)
                 continue

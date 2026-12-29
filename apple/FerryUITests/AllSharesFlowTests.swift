@@ -22,14 +22,14 @@ final class AllSharesFlowTests: FlowTestCase {
         attach(app, "Shares")
 
         tap(app, "folder.menu", "the folder's menu")
-        XCTAssertTrue(app.buttons["Select"].firstMatch.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(app.buttons["Select"].firstMatch.appears())
         attach(app, "Shares menu")
         for name in ["New Folder", "New File", "Add from Files…", "Paste"] {
             XCTAssertFalse(isOffered(app, name), "\(name) is offered among the shares")
         }
         // Closed by choosing: the same menu starts selecting.
         button(app, "Select").tap()
-        share.tap()
+        tapStill(share)
         wait(app, "folder.selection.shares", "what can be done with a share")
         attach(app, "Shares selected")
         XCTAssertFalse(element(app, "folder.selection.move").isEnabled)
@@ -92,14 +92,14 @@ final class AllSharesFlowTests: FlowTestCase {
         let app = preview(["-FerryBrowse", "9:"])
         let choose = button(app, "Choose One Share")
         attach(app, "Shares not listed")
-        choose.tap()
+        tapStill(choose)
         let share = reach(app, "connection.smb.share", "the share's name")
         attach(app, "One share, in the form")
-        share.tap()
+        tapStill(share)
         share.typeText("parts")
         let save = wait(app, "connection.form.save", "Save")
         waitFor(save, "isEnabled == true", "a named share cannot be saved")
-        save.tap()
+        tapStill(save)
         wait(app, "item.Drawings", "the share's own files")
     }
 

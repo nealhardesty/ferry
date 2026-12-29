@@ -13,6 +13,12 @@ struct FerryApp: App {
     /// that a launch with no window (a background task) has it too.
     @State private var model = AppRuntime.shared.model
 
+    init() {
+        #if DEBUG
+            LaunchArguments.leaveReceipt()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -12,7 +12,7 @@ final class SetupFlowTests: FlowTestCase {
         line: UInt = #line
     ) -> XCUIElement {
         let found = element(app, identifier)
-        XCTAssertTrue(found.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
+        XCTAssertTrue(found.appears(within: timeout), "\(identifier) did not appear", file: file, line: line)
         return found
     }
 
@@ -25,7 +25,7 @@ final class SetupFlowTests: FlowTestCase {
 
     private func type(_ app: XCUIApplication, _ identifier: String, _ text: String) {
         let field = reach(app, identifier)
-        field.tap()
+        tapStill(field)
         waitForKeyboard(app)
         field.typeText(text)
     }
@@ -66,7 +66,7 @@ final class SetupFlowTests: FlowTestCase {
         keep(app, "drive-connected")
         reach(app, "drive.done").tap()
         XCTAssertTrue(
-            element(app, "drive.done").waitForNonExistence(timeout: FlowTestCase.patience),
+            element(app, "drive.done").goes(),
             "the sheet closes once Drive is a location and Done is pressed")
         keep(app, "drive-added")
     }
@@ -90,19 +90,19 @@ final class SetupFlowTests: FlowTestCase {
     func testWelcomeLeadsToAFirstLocation() {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryPreviewScenario", "fresh"])
 
-        wait(app, "welcome.start").tap()
+        tap(app, "welcome.start", "welcome.start")
         wait(app, "welcome.name")
-        wait(app, "welcome.name.continue").tap()
+        tap(app, "welcome.name.continue", "welcome.name.continue")
         reach(app, "welcome.location.own").tap()
         wait(app, "welcome.done")
         keep(app, "Welcome, done")
-        wait(app, "welcome.finish").tap()
+        tap(app, "welcome.finish", "welcome.finish")
 
         // Welcome is gone and Browse is inside the new location.
-        XCTAssertTrue(element(app, "welcome.finish").waitForNonExistence(timeout: FlowTestCase.patience))
+        XCTAssertTrue(element(app, "welcome.finish").goes())
         XCTAssertTrue(
-            app.staticTexts["Ferry on My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
-                || app.staticTexts["Ferry on My iPad"].firstMatch.waitForExistence(timeout: 2),
+            app.staticTexts["Ferry on My iPhone"].firstMatch.appears()
+                || app.staticTexts["Ferry on My iPad"].firstMatch.appears(within: 2),
             "the first location is not on screen: \(app.debugDescription)")
     }
 
@@ -117,23 +117,23 @@ final class SetupFlowTests: FlowTestCase {
 
         wait(app, "vault.created.title", timeout: 120)
         keep(app, "Vault created")
-        wait(app, "vault.created.done").tap()
+        tap(app, "vault.created.done", "vault.created.done")
 
         // Lock it from its own screen.
         openSettings(app)
-        wait(app, "settings.vaults").tap()
-        wait(app, "vaults.row.Letters").tap()
-        wait(app, "vault.detail.lock").tap()
-        wait(app, "vault.detail.unlock").tap()
+        reach(app, "settings.vaults").tap()
+        reach(app, "vaults.row.Letters").tap()
+        tap(app, "vault.detail.lock", "vault.detail.lock")
+        tap(app, "vault.detail.unlock", "vault.detail.unlock")
 
         // A wrong password is refused in words; the right one opens it.
         type(app, "vault.unlock.password", "not-the-password")
-        wait(app, "vault.unlock.confirm").tap()
+        tap(app, "vault.unlock.confirm", "vault.unlock.confirm")
         wait(app, "vault.unlock.problem")
         keep(app, "Wrong password")
 
         type(app, "vault.unlock.password", password)
-        wait(app, "vault.unlock.confirm").tap()
+        tap(app, "vault.unlock.confirm", "vault.unlock.confirm")
         wait(app, "vault.detail.lock", timeout: 120)
     }
 
@@ -158,7 +158,7 @@ final class SetupFlowTests: FlowTestCase {
         reach(app, "connection.kind.webdav").tap()
         swipeSheetDown(app, from: wait(app, "connection.form.save"))
         XCTAssertTrue(
-            element(app, "connection.form.save").waitForNonExistence(timeout: FlowTestCase.patience),
+            element(app, "connection.form.save").goes(),
             "an untouched form no longer closes with a swipe")
     }
 
@@ -192,14 +192,14 @@ final class SetupFlowTests: FlowTestCase {
             XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the shares")
         }
         _ = reach(app, "connection.form.test")
-        test.tap()
+        tapStill(test)
         _ = reach(app, "connection.report.failed")
         keep(app, "Test failed")
         // Add tests before it adds: with the wrong password it stays here,
         // with the reason, and nothing is added.
         let add = element(app, "connection.form.save")
         XCTAssertTrue(add.isEnabled, "Add is offered whenever the form is complete")
-        add.tap()
+        tapStill(add)
         _ = reach(app, "connection.report.failed")
         XCTAssertTrue(add.exists, "a failed test must not be saved")
 
@@ -215,7 +215,7 @@ final class SetupFlowTests: FlowTestCase {
                 withVelocity: .default, thenHoldForDuration: 0.3)
         }
         let field = reach(app, "connection.smb.password")
-        field.tap()
+        tapStill(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "right-password")
         reach(app, "connection.form.test").tap()
         _ = reach(app, "connection.report.ok")
@@ -229,14 +229,14 @@ final class SetupFlowTests: FlowTestCase {
         keep(app, "Test passed")
         let save = wait(app, "connection.form.save")
         XCTAssertTrue(save.isEnabled)
-        save.tap()
-        XCTAssertTrue(save.waitForNonExistence(timeout: FlowTestCase.patience), "the sheet did not close")
+        tapStill(save)
+        XCTAssertTrue(save.goes(), "the sheet did not close")
     }
 
     func testASettingSurvivesARelaunch() {
         // The real core: the value is in its database.
         var app = launch(["-FerryWelcome", "skip", "-FerryOpen", "settings"])
-        wait(app, "settings.appearance").tap()
+        reach(app, "settings.appearance").tap()
         var toggle = wait(app, "settings.appearance.folders-first")
         let wasOn = (toggle.value as? String) == "1"
         set(toggle, on: !wasOn, "the switch did not move")
@@ -244,7 +244,7 @@ final class SetupFlowTests: FlowTestCase {
 
         app.terminate()
         app = launch(["-FerryWelcome", "skip", "-FerryOpen", "settings"])
-        wait(app, "settings.appearance").tap()
+        reach(app, "settings.appearance").tap()
         toggle = wait(app, "settings.appearance.folders-first")
         XCTAssertEqual(toggle.value as? String, after, "the setting did not survive a relaunch")
 

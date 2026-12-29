@@ -124,7 +124,9 @@
                 default:
                     break
                 }
+                LaunchArguments.leaveSeedReceipt(made: true)
             } catch {
+                LaunchArguments.leaveSeedReceipt(made: false)
                 print("ferry: the sync test seed failed: \(error)")
             }
         }

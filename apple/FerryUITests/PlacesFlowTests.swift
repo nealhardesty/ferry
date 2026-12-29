@@ -59,7 +59,7 @@ final class PlacesFlowTests: FlowTestCase {
         let field = wait(app, "foldername.field", "the question what the folder is called")
         XCTAssertEqual(field.value as? String, Self.wholeDevice, "a name is suggested")
         attach(app, "places-real-question")
-        field.tap()
+        tapStill(field)
         field.typeText(" Files")
         app.alerts.buttons["Save"].tap()
         goToBrowseHome(app)
@@ -71,14 +71,20 @@ final class PlacesFlowTests: FlowTestCase {
     /// there first when the picker was not pointed at it.
     private func openAtTheTop(_ app: XCUIApplication) throws {
         let open = app.buttons["DOCPicker.actionButton"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: Self.patience), "the system's folder picker did not come")
+        XCTAssertTrue(open.appears(), "the system's folder picker did not come")
         // Ferry's folder is listed at the top and nowhere else. The picker
         // opens where it was last when it is not pointed anywhere.
         let ferry = app.cells.matching(NSPredicate(format: "identifier == 'Ferry, Container'")).firstMatch
         let row = app.cells.containing(.staticText, identifier: Self.wholeDevice).firstMatch
-        for _ in 0..<4 where !ferry.waitForExistence(timeout: 5) {
+        // Inside Ferry's own folder: its title lists the folders above it.
+        let title = app.buttons["Ferry, Actions Menu"].firstMatch
+        for _ in 0..<4 where !ferry.appears(within: 5) {
             if row.exists && row.isHittable {
-                row.tap()
+                tapStill(row)
+            } else if title.exists && title.isHittable {
+                tapStill(title)
+                let above = app.buttons[Self.wholeDevice].firstMatch
+                if above.isReady(in: app, within: 5) { above.tap() }
             } else {
                 app.buttons.matching(identifier: "Browse").allElementsBoundByIndex.last { $0.isHittable }?.tap()
             }
@@ -89,6 +95,9 @@ final class PlacesFlowTests: FlowTestCase {
             throw XCTSkip("SKIPPED: the top of On My iPhone could not be reached in the system's picker.")
         }
         attach(app, "places-real-picker")
-        open.tap()
+        // The picker is another process's: it shows the folder, and moves
+        // on to another, before it takes a tap.
+        waitHittable(open, "the picker's Open")
+        tapStill(open)
     }
 }

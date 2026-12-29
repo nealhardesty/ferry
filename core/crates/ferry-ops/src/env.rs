@@ -50,6 +50,14 @@ pub trait Stores: Send + Sync + 'static {
         false
     }
 
+    /// Whether reading this location's files uses the network: a server,
+    /// or a vault kept on one. What a folder iCloud keeps moves is the
+    /// system's to manage, and does not count. The default is `false`.
+    fn uses_network(&self, location: LocationId) -> bool {
+        let _ = location;
+        false
+    }
+
     /// Told that an operation changed what is in a folder, or below it
     /// when `below` is set: before the event goes out, and before the job
     /// that did it is reported finished.
@@ -68,6 +76,7 @@ pub trait Stores: Send + Sync + 'static {
 pub struct StoreMap {
     stores: RwLock<HashMap<LocationId, Entry>>,
     private: RwLock<Vec<LocationId>>,
+    remote: RwLock<Vec<LocationId>>,
 }
 
 struct Entry {
@@ -97,6 +106,14 @@ impl StoreMap {
     /// clear, as the inside of a vault's are (SPEC §10.5).
     pub fn keep_names_private(&self, location: LocationId) {
         self.private
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(location);
+    }
+
+    /// Says that a location's files are reached over the network.
+    pub fn on_the_network(&self, location: LocationId) {
+        self.remote
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .push(location);
@@ -146,6 +163,13 @@ impl Stores for StoreMap {
             local.push(segment);
         }
         Some(local)
+    }
+
+    fn uses_network(&self, location: LocationId) -> bool {
+        self.remote
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&location)
     }
 
     fn keeps_names_private(&self, location: LocationId) -> bool {

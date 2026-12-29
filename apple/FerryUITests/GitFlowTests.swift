@@ -12,13 +12,13 @@ final class GitFlowTests: FlowTestCase {
         _ app: XCUIApplication, _ identifier: String, file: StaticString = #filePath, line: UInt = #line
     ) {
         XCTAssertTrue(
-            element(app, identifier).waitForExistence(timeout: Self.patience), "\(identifier) did not appear",
+            element(app, identifier).appears(), "\(identifier) did not appear",
             file: file, line: line)
     }
 
     private func type(_ app: XCUIApplication, _ identifier: String, _ text: String) {
         let field = reach(app, identifier, identifier)
-        field.tap()
+        tapStill(field)
         waitForKeyboard(app)
         field.typeText(text)
     }
@@ -73,17 +73,17 @@ final class GitFlowTests: FlowTestCase {
         type(app, "git.commit.message", "Mention the week")
         reach(app, "git.commit", "Commit").tap()
         XCTAssertTrue(
-            element(app, "git.unstage.README.md").waitForNonExistence(timeout: Self.patience), "it was committed")
+            element(app, "git.unstage.README.md").goes(), "it was committed")
         attach(app, "git-changes")
         goBack(app)
         reach(app, "git.history", "History").tap()
         XCTAssertTrue(
-            app.staticTexts["Mention the week"].firstMatch.waitForExistence(timeout: Self.patience)
+            app.staticTexts["Mention the week"].firstMatch.appears()
                 || app.buttons.matching(NSPredicate(format: "label CONTAINS 'Mention the week'")).firstMatch.exists)
         attach(app, "git-history")
         goBack(app)
         let sync = reach(app, "git.repository.sync", "Sync")
-        sync.tap()
+        tapStill(sync)
         waitFor(element(app, "git.standing"), "label CONTAINS 'Pushed'", "Sync did not say what it did")
     }
 
@@ -98,7 +98,7 @@ final class GitFlowTests: FlowTestCase {
         attach(app, "git-new-request")
         let open = reach(app, "git.request.create", "Open")
         waitFor(open, "enabled == true", "the form is filled in and can be sent")
-        open.tap()
+        tapStill(open)
         appears(app, "git.request.detail")
         attach(app, "git-request-made")
     }
@@ -196,11 +196,11 @@ final class GitFlowTests: FlowTestCase {
         reach(app, "git.sync", "Sync").tap()
         // The first commit of all: git needs to know whose it is.
         let question = app.alerts.firstMatch
-        XCTAssertTrue(question.waitForExistence(timeout: Self.patience), "no name was asked for")
+        XCTAssertTrue(question.appears(), "no name was asked for")
         attach(app, "git-identity")
         for (field, text) in [("Name", "Sam Example"), ("Email", "sam@example.invalid")] {
             let box = question.textFields[field].firstMatch
-            box.tap()
+            tapStill(box)
             box.typeText(text)
         }
         question.buttons["Continue"].firstMatch.tap()

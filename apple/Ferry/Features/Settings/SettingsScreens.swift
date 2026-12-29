@@ -283,7 +283,7 @@ struct SecuritySettingsView: View {
     }
 }
 
-/// Files and transfers (SPEC §18): transfers at once, recents, thumbnails.
+/// Files and transfers (SPEC §18): files at once, recents, thumbnails.
 struct FilesSettingsView: View {
     @Environment(SetupSession.self) private var setup
 
@@ -312,7 +312,11 @@ struct FilesSettingsView: View {
                     }
                 }
             } header: {
-                Text("Transfers at once")
+                Text("Files at once in a transfer")
+            } footer: {
+                Text(
+                    "How many files of one copy or move go at the same time. Two transfers run at a time. Asking is for transfers you start yourself, not for syncs."
+                )
             }
 
             Section {

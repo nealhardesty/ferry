@@ -38,7 +38,7 @@ final class IntegrationFlowTests: FlowTestCase {
         wait(app, "viewer.screen", "the viewer")
         wait(app, "viewer.text", "the text viewer")
         let page = element(app, "editor.text")
-        XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        XCTAssertTrue(page.appears(), "the text is missing")
         waitFor(page, "value CONTAINS 'Left behind in the second folder.'", "the version's own text is not shown")
         attach(app, "conflict-version")
         tap(app, "viewer.done", "Done")
@@ -51,7 +51,7 @@ final class IntegrationFlowTests: FlowTestCase {
         waitFor(row, "label CONTAINS 'Conflict'", "the row does not say it is in conflict: \(row.label)")
         attach(app, "conflict-mark")
         // And, being inside a sync, it can be left out of it.
-        row.press(forDuration: 1.0)
+        tapStill(row, for: 1.0)
         let leaveOut = button(app, "Don't Sync This")
         attach(app, "sync-menu")
         dismissMenu(app, showing: leaveOut)
@@ -64,7 +64,7 @@ final class IntegrationFlowTests: FlowTestCase {
         wait(app, "conflicts", "the inbox")
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
         waitHittable(keep, "Keep the one in the second folder")
-        keep.tap()
+        tapStill(keep)
         waitGone(card, "the settled conflict")
     }
 
@@ -74,7 +74,7 @@ final class IntegrationFlowTests: FlowTestCase {
     /// Sync with the folder filled in and the mode chosen.
     func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
-        wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
+        press(app, "item.Documents", "a folder on the server", for: 1.0)
         button(app, "Mirror to \(Self.wholeDevice)…").tap()
         wait(app, "newsync", "New Sync")
         chosen(app, "Documents")
@@ -94,19 +94,19 @@ final class IntegrationFlowTests: FlowTestCase {
         go(app, to: "Browse")
         goToBrowseHome(app)
         tap(app, "home.location.UI Test From", "the first folder, in Browse")
-        wait(app, "item.Letters", "a folder that no sync carries").press(forDuration: 1.0)
+        press(app, "item.Letters", "a folder that no sync carries", for: 1.0)
         // "Sync This Folder…", or "Sync to Another Place…" beneath a
         // one-tap row: the same way into New Sync. By its words: a long
         // menu's rows are not all found by identifier.
         let choose = app.buttons.matching(
             NSPredicate(format: "label BEGINSWITH 'Sync This Folder' OR label BEGINSWITH 'Sync to Another Place'")
         ).firstMatch
-        XCTAssertTrue(choose.waitForExistence(timeout: FlowTestCase.patience), "the menu has no way into New Sync")
-        choose.tap()
+        XCTAssertTrue(choose.appears(), "the menu has no way into New Sync")
+        tapStill(choose)
         wait(app, "newsync", "New Sync")
         chosen(app, "Letters")
         let summary = reach(app, "newsync.target.place.UI Test To", "a place for the other side")
-        summary.tap()
+        tapStill(summary)
         attach(app, "sync-this-folder")
         let start = wait(app, "newsync.start", "Start Syncing")
         waitFor(start, "isEnabled == true", "one tap after the folder's menu, the sync cannot be started")
@@ -116,7 +116,7 @@ final class IntegrationFlowTests: FlowTestCase {
     /// or remove the copies before leaving it out.
     func testDontSyncThisAsksAboutTheCopies() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "1:Notes"])
-        wait(app, "item.Ideas.txt", "a file in a synced folder").press(forDuration: 1.0)
+        press(app, "item.Ideas.txt", "a file in a synced folder", for: 1.0)
         button(app, "Don't Sync This").tap()
         wait(app, "dontsync", "the sheet that asks")
         wait(app, "dontsync.remove", "Remove the Copies")

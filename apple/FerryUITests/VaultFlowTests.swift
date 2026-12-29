@@ -71,7 +71,7 @@ final class VaultFlowTests: FlowTestCase {
         pressForMenu(app, copied)
         button(app, "Delete").tap()
         XCTAssertTrue(
-            app.staticTexts["Delete “Outside.txt”?"].firstMatch.waitForExistence(timeout: FlowTestCase.patience),
+            app.staticTexts["Delete “Outside.txt”?"].firstMatch.appears(),
             "nothing asked before deleting")
         let buttons = app.buttons.matching(NSPredicate(format: "label == %@", "Delete"))
         buttons.element(boundBy: buttons.count - 1).tap()
@@ -80,14 +80,14 @@ final class VaultFlowTests: FlowTestCase {
 
         // Lock it from the list of places.
         goToBrowseHome(app)
-        wait(app, "home.location.Letters", "the vault").press(forDuration: 1.0)
+        press(app, "home.location.Letters", "the vault", for: 1.0)
         button(app, "Lock").tap()
         let row = element(app, "home.location.Letters")
         waitFor(row, "label CONTAINS 'locked'", "the vault does not say it is locked")
 
         // Locked, it shows nothing; tapping it leads to the unlock sheet,
         // and the sheet leads back in.
-        row.tap()
+        tapStill(row)
         // On an iPad too, where the vault is still what the right side shows.
         wait(app, "vault.unlock.password", "the unlock sheet, by itself")
         XCTAssertFalse(element(app, "item.Diary.txt").exists, "a locked vault shows a file")
@@ -95,7 +95,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "vault.unlock.confirm", "Unlock")
         wait(app, "vault.unlock.problem", "the refusal of a wrong password")
         let secret = element(app, "vault.unlock.password")
-        secret.tap()
+        tapStill(secret)
         secret.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + Self.vaultPassword)
         tap(app, "vault.unlock.confirm", "Unlock")
         waitGone(element(app, "vault.unlock.confirm"), "the unlock sheet")
@@ -119,7 +119,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "item.Diary.txt", "the file")
         wait(app, "viewer.text", "the text viewer")
         let page = element(app, "editor.text")
-        XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        XCTAssertTrue(page.appears(), "the text is missing")
         waitFor(page, "value CONTAINS 'Only the password opens this.'", "the file does not hold what was written")
         attach(app, "vault-reopened")
     }
@@ -160,7 +160,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "item.Letter 1.txt", "a letter")
         wait(app, "viewer.text", "the text viewer")
         let page = element(app, "editor.text")
-        XCTAssertTrue(page.waitForExistence(timeout: FlowTestCase.patience), "the text is missing")
+        XCTAssertTrue(page.appears(), "the text is missing")
         waitFor(page, "value CONTAINS 'Letter 1, written for a test.'", "the letter was not decrypted")
     }
 
@@ -176,7 +176,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "item.Sealed", "the folder that is a vault")
         let card = wait(app, "vaulthere", "the card that says this folder is a vault")
         XCTAssertTrue(
-            app.staticTexts["This folder is a Cryptomator vault"].waitForExistence(timeout: 10),
+            app.staticTexts["This folder is a Cryptomator vault"].appears(within: 10),
             "the card does not say what the folder is")
         XCTAssertTrue(element(app, "item.masterkey.cryptomator").exists, "the encrypted files are not listed")
         attach(app, "vault-here")
@@ -194,7 +194,7 @@ final class VaultFlowTests: FlowTestCase {
         waitFor(unlock, "label == 'Unlock'", "a vault was added though the password was wrong: \(unlock.label)")
 
         // The right one: the decrypted view, right there.
-        unlock.tap()
+        tapStill(unlock)
         wait(app, "vault.unlock.password", "the unlock sheet, again")
         type(app, "vault.unlock.password", "made for a test, 27", "the password field")
         tap(app, "vault.unlock.confirm", "Unlock")
@@ -218,7 +218,7 @@ enum SetupNames {
     /// Ferry's own folder: "Ferry on My iPhone" or "Ferry on My iPad".
     static func ownFolder(_ app: XCUIApplication, prefix: String = "home.location.") -> String {
         let pad = prefix + "Ferry on My iPad"
-        return app.descendants(matching: .any)[pad].firstMatch.waitForExistence(timeout: 3)
+        return app.descendants(matching: .any)[pad].firstMatch.appears(within: 3)
             ? pad : prefix + "Ferry on My iPhone"
     }
 }

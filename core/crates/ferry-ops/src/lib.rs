@@ -136,7 +136,7 @@ pub use open::{OpenTask, SaveMode, SaveOutcome, SmallFile, WorkingCopy};
 pub use ops::{CHUNK, Config, Ops, SMALL_READ_LIMIT};
 pub use queue::{
     ClashChoice, ClashQuestion, DEVICE_FILES, Difference, DifferenceKind, ItemFailure, Job,
-    JobPhase, JobProgress, JobReport, Measure, NAMES_NOT_KEPT, QueueSummary,
+    JobPhase, JobProgress, JobReport, Measure, MobileDataQuestion, NAMES_NOT_KEPT, QueueSummary,
 };
 pub use save::{SAVE_PIECE_LIMIT, SaveStream};
 pub use search::{SearchBatch, SearchHit, SearchRequest, SearchStream};

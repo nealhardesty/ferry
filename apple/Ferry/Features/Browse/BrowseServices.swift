@@ -491,6 +491,7 @@ struct BrowseHost: ViewModifier {
                         .environment(services)
                 }
                 .modifier(ClashAsker(transfers: services.transfers, covered: services.showsTransfers))
+                .modifier(MobileDataAsker(transfers: services.transfers, covered: services.showsTransfers))
                 .problemAlert($services.problem)
                 // A tap in the hand when a job ends (SPEC §22.6): felt, not
                 // shown, and silent when the system's haptics are off.
