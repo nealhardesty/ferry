@@ -157,7 +157,7 @@ All twenty choices are settled and nothing is open. Each has a number so that co
 | **D-04** | Cryptomator | Own implementation from the specification: read in phase 1, write in phase 3 | oxcrypt and the official apps serve as test references, not dependencies |
 | **D-05** | Build | Every task in the repository is a Makefile target | People and CI run the same commands |
 | **D-06** | Versioning | Semantic versioning, one number for the whole product | Phase 1 is 0.1.0 and phase 6 is 1.0.0 (§24) |
-| **D-07** | Distribution for now | TestFlight on iOS; a signed APK on GitHub Releases on Android, handed to testers by Firebase App Distribution | A paid Apple developer account; a release key that must never be lost |
+| **D-07** | Distribution for now | TestFlight on iOS; a signed APK on GitHub Releases on Android | A paid Apple developer account; a release key that must never be lost |
 | **D-08** | iCloud Drive | A first-class location on iPhone and iPad | A Swift backend; no Android equivalent exists |
 | **D-09** | Exclusions | Everything syncs by default; items can be left out later | Excluded items stay visible as placeholders that open the source |
 
@@ -2213,7 +2213,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Fingerprint | The certificate's SHA-256 is published in the README so anyone can check an APK with `apksigner verify --print-certs` |
 | Page size | Native libraries are aligned to 16 KB, which newer devices require. `make android-verify` checks the result (⚠ V-12) |
 | Release assets | `ferry-<version>.apk` and `ferry-<version>.apk.sha256` |
-| Builds for testers | GitHub pre-releases of the APK alone, tagged `apk-v<version>`, signed with the same key, so that a later release installs over them. The notes say what was tested and on what (ARCHITECTURE §12) The testers the owner invited also get the same file by email, through Firebase App Distribution; the app itself holds nothing of Firebase's |
+| Builds for testers | GitHub pre-releases of the APK alone, tagged `apk-v<version>`, signed with the same key, so that a later release installs over them. The notes say what was tested and on what (ARCHITECTURE §12) |
 | Licence notices | Settings, Acknowledgments: every library in the app, the core's crates as built for Android and the Kotlin and Java ones, each with its licence's text and where its source is. The lists are generated (ARCHITECTURE §14). A build without them stops, and `make android-verify` refuses an APK in which one is missing or incomplete |
 | Provenance | CI attaches a GitHub build attestation |
 | Updates | There is no store to update the app. Ferry can check GitHub for a newer release from Settings; the check is off by default. The tag equals `versionName`, which is what the Obtainium updater compares |
