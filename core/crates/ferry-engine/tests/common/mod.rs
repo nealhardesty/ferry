@@ -229,6 +229,22 @@ impl Stores for SimStores {
     }
 }
 
+/// Stores that do something of a test's own each time one is opened. A run
+/// opens its hub first, so that is a moment after its start and before its
+/// end.
+pub struct MeddlingStores {
+    pub inner: Arc<SimStores>,
+    pub meddle: Box<dyn Fn() + Send + Sync>,
+}
+
+#[async_trait]
+impl Stores for MeddlingStores {
+    async fn open(&self, location: &Location) -> ferry_store::Result<Arc<dyn Store>> {
+        (self.meddle)();
+        self.inner.open(location).await
+    }
+}
+
 /// How a world is made.
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -246,7 +262,7 @@ pub struct Setup {
     pub review_first_run: bool,
 }
 
-fn engine_config(clock: &Arc<TestClock>) -> EngineConfig {
+pub fn engine_config(clock: &Arc<TestClock>) -> EngineConfig {
     EngineConfig {
         clock: clock.clone(),
         retry_delays: vec![Duration::ZERO; 3],

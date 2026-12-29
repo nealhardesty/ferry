@@ -14,6 +14,7 @@ mod skip;
 pub use handoff::{Handoff, HandoffClaim, Settled};
 
 use std::collections::HashSet;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -24,6 +25,7 @@ use ferry_db::{
     RunPair, RunResult, RunTrigger, Side, Sync as SyncRow, SyncId, SyncPair, keys,
 };
 use ferry_store::{CancelToken, ErrorKind, Store};
+use futures_util::FutureExt;
 use tokio::sync::{Notify, Semaphore, broadcast};
 
 use crate::error::{Error, Result};
@@ -249,8 +251,9 @@ pub struct RunOptions {
     /// Called with the report once the run is closed in the database and
     /// before [`Event::RunFinished`] is sent. Whoever hears that event
     /// reads the state again, once: what the caller keeps about the run
-    /// must be up to date by then. Not called for a run that ends with an
-    /// error, which sends no such event either.
+    /// must be up to date by then. Called once for every run that started,
+    /// one that ended with an error included; the report then says
+    /// *failed*, with the error's code, and names no pairs.
     pub before_finished: Option<BeforeFinished>,
 }
 
@@ -852,7 +855,11 @@ impl Engine {
     ///
     /// When the sync does not exist, is disabled or has no enabled target,
     /// or when the database fails. Everything else is a result, not an
-    /// error.
+    /// error. A run that had started by then ends as *failed* for everyone
+    /// else: every [`Event::RunStarted`] is followed by exactly one
+    /// [`Event::RunFinished`], after an error or a panic too. Only a run
+    /// whose future is dropped says nothing: that is a process that died,
+    /// and [`Engine::recover`] closes it.
     pub async fn run(&self, sync: SyncId, options: RunOptions) -> Result<RunReport> {
         let inner = &*self.inner;
         let sync = inner.db.sync(sync)?;
@@ -882,44 +889,90 @@ impl Engine {
             sync: sync.id,
             trigger: options.trigger,
         });
-        let outcome = self
-            .run_pairs(&sync, &hub_location, &pairs, run.id, &options, started)
-            .await;
+        let ended = AssertUnwindSafe(self.run_to_end(
+            &sync,
+            &hub_location,
+            &pairs,
+            run.id,
+            &options,
+            started,
+        ))
+        .catch_unwind()
+        .await
+        .unwrap_or_else(|_| Err(Error::Task("the run panicked".to_owned())));
+        let (report, error) = match ended {
+            Ok(report) => (report, None),
+            Err(error) => (self.failed(run, &error), Some(error)),
+        };
+        if let Some(BeforeFinished(work)) = &options.before_finished {
+            // Whatever goes wrong in there, the end is announced.
+            let _ = std::panic::catch_unwind(AssertUnwindSafe(|| work(&report)));
+        }
+        inner.emit(Event::RunFinished {
+            run: report.run.id,
+            sync: sync.id,
+            result: report.run.result.unwrap_or(RunResult::Failed),
+            counts: report.run.counts,
+        });
+        error.map_or(Ok(report), Err)
+    }
+
+    /// Closes a run that an error ended. When the database will not have
+    /// even that, the report says so all the same, and the row is closed
+    /// at the next start ([`Engine::recover`]).
+    fn failed(&self, run: Run, error: &Error) -> RunReport {
+        let now = self.inner.clock.now();
+        let closed =
+            self.inner
+                .db
+                .finish_run(run.id, RunResult::Failed, None, Some(error.code()), now);
+        RunReport {
+            run: closed.unwrap_or_else(|_| Run {
+                ended_at: Some(now),
+                result: Some(RunResult::Failed),
+                error_code: Some(error.code().to_owned()),
+                ..run
+            }),
+            pairs: Vec::new(),
+        }
+    }
+
+    /// The whole of a started run but the announcing of its end.
+    async fn run_to_end(
+        &self,
+        sync: &SyncRow,
+        hub_location: &Location,
+        pairs: &[SyncPair],
+        run: RunId,
+        options: &RunOptions,
+        started: i64,
+    ) -> Result<RunReport> {
+        let inner = &*self.inner;
+        let mut reports = self
+            .run_pairs(sync, hub_location, pairs, run, options, started)
+            .await?;
         let now = inner.clock.now();
-        let (reports, result, detail, code) = match outcome {
-            Ok(mut reports) => {
-                // SPEC §15.1: the system's deadline is not a failure and
-                // not a person's doing. Whatever it cut off is waiting.
-                let cut_off =
-                    options.out_of_time.load(Ordering::Relaxed) && cut_short(&mut reports);
-                let (result, detail, code) = if cut_off {
-                    (RunResult::Waiting, Some(OUT_OF_TIME.to_owned()), None)
-                } else {
-                    overall(&reports)
-                };
-                (reports, result, detail, code)
-            }
-            Err(error) => {
-                let _ =
-                    inner
-                        .db
-                        .finish_run(run.id, RunResult::Failed, None, Some(error.code()), now);
-                return Err(error);
-            }
+        // SPEC §15.1: the system's deadline is not a failure and not a
+        // person's doing. Whatever it cut off is waiting.
+        let cut_off = options.out_of_time.load(Ordering::Relaxed) && cut_short(&mut reports);
+        let (result, detail, code) = if cut_off {
+            (RunResult::Waiting, Some(OUT_OF_TIME.to_owned()), None)
+        } else {
+            overall(&reports)
         };
         for (position, report) in reports.iter().enumerate() {
             inner.db.record_pair_result(
                 report.pair,
-                run.id,
+                run,
                 report.result,
                 report.detail.as_deref(),
                 now,
             )?;
             // The same, kept with the run: the pair's own row holds only
             // its latest result (SPEC §6.11).
-            inner.db.record_run_pair(&report.row(run.id, position))?;
+            inner.db.record_run_pair(&report.row(run, position))?;
             inner.emit(Event::PairFinished {
-                run: run.id,
+                run,
                 pair: report.pair,
                 result: report.result,
                 detail: report.detail.clone(),
@@ -935,25 +988,15 @@ impl Engine {
         }
         let run = inner
             .db
-            .finish_run(run.id, result, detail.as_deref(), code.as_deref(), now)?;
+            .finish_run(run, result, detail.as_deref(), code.as_deref(), now)?;
         {
             let db = inner.db.clone();
             let _ = tokio::task::spawn_blocking(move || db.prune(now)).await;
         }
-        let report = RunReport {
+        Ok(RunReport {
             run,
             pairs: reports,
-        };
-        if let Some(BeforeFinished(work)) = &options.before_finished {
-            work(&report);
-        }
-        inner.emit(Event::RunFinished {
-            run: report.run.id,
-            sync: sync.id,
-            result,
-            counts: report.run.counts,
-        });
-        Ok(report)
+        })
     }
 
     /// Goes ahead with a run that a guard stopped (SPEC §6.9).

@@ -1251,20 +1251,16 @@ struct Unlist(Arc<Shared>, u64);
 
 impl Drop for Unlist {
     fn drop(&mut self) {
-        self.0.unlist_run(self.1);
+        self.0
+            .syncs
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.1);
     }
 }
 
 impl Shared {
-    /// Takes a run out of the list of running syncs.
-    fn unlist_run(&self, handle: u64) {
-        self.syncs
-            .running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(&handle);
-    }
-
     /// The runs under way in this process, oldest first.
     pub(crate) fn running_runs(&self) -> Vec<Arc<SyncRun>> {
         let mut runs: Vec<Arc<SyncRun>> = self
@@ -1408,6 +1404,8 @@ impl Shared {
             let options = options.with_before_finished({
                 let (core, seen, handle) = (Arc::clone(&core), Arc::clone(&seen), job.id());
                 move |report| {
+                    // Off the list last, and a panic in here included.
+                    let _unlist = Unlist(Arc::clone(&core), handle);
                     core.forget_overlays();
                     let outcome = RunOutcome::from(report);
                     // Whatever the events said, this is the run it was.
@@ -1422,7 +1420,6 @@ impl Shared {
                         ),
                     );
                     core.after_run(sync_id, trigger, &outcome);
-                    core.unlist_run(handle);
                 }
             });
             let mut events = engine.subscribe();
