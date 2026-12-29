@@ -88,6 +88,7 @@ private val byCode: Map<String, Pair<Int, Int>> =
         "sync.trash.gone" to (R.string.error_trash_gone to R.string.error_trash_gone_advice),
         "sync.skip.read-only" to (R.string.error_skip_read_only to R.string.error_skip_read_only_advice),
         "sync.skip.unreadable" to (R.string.error_skip_unreadable to R.string.error_skip_unreadable_advice),
+        "app.no-app" to (R.string.error_no_app to R.string.error_no_app_advice),
         "sync.overlap" to (R.string.error_overlap to R.string.error_overlap_advice),
         "sync.sync_disabled" to (R.string.error_sync_off to R.string.error_sync_off_advice),
         "sync.not_stopped" to (R.string.error_not_stopped to R.string.error_not_stopped_advice),

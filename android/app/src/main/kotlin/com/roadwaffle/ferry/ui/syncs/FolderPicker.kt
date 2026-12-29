@@ -46,9 +46,11 @@ fun FolderPicker(
     ferry: Ferry,
     locationId: Long,
     onBack: () -> Unit,
+    start: String = "",
+    confirm: String = stringResource(R.string.picker_use),
     onChoose: (String) -> Unit,
 ) {
-    var path by rememberSaveable { mutableStateOf("") }
+    var path by rememberSaveable { mutableStateOf(start) }
     var makes by remember { mutableStateOf(false) }
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val model = viewModel(key = "pick-$locationId/$path") { FolderModel(ferry.core, ferry.events, locationId, path) }
@@ -75,7 +77,7 @@ fun FolderPicker(
                     Note(stringResource(R.string.picker_open_share))
                 } else {
                     Button({ onChoose(path) }, Modifier.fillMaxWidth().testTag("use-folder")) {
-                        Text(stringResource(R.string.picker_use))
+                        Text(confirm)
                     }
                 }
             }

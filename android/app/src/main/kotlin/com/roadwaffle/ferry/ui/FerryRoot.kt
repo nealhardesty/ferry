@@ -43,6 +43,8 @@ import com.roadwaffle.ferry.runtime.FerryRuntime
 import com.roadwaffle.ferry.ui.browse.BrowseHome
 import com.roadwaffle.ferry.ui.browse.FolderScreen
 import com.roadwaffle.ferry.ui.browse.RecentsScreen
+import com.roadwaffle.ferry.ui.browse.SearchScreen
+import com.roadwaffle.ferry.ui.browse.SharedToFerry
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
@@ -58,6 +60,9 @@ import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncStrip
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
+import com.roadwaffle.ferry.ui.transfers.ClashDialog
+import com.roadwaffle.ferry.ui.transfers.TransferStrip
+import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import kotlinx.serialization.Serializable
 
 @Serializable data object BrowseRoute
@@ -90,6 +95,13 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class ReviewRoute(
     val syncId: Long,
+)
+
+@Serializable data object TransfersRoute
+
+@Serializable data class SearchRoute(
+    val locationId: Long,
+    val path: String,
 )
 
 /** One of the lists that hang from a sync. */
@@ -137,6 +149,8 @@ fun FerryRoot(runtime: FerryRuntime) =
 
                 is CoreState.Ready -> {
                     Main(now.ferry)
+                    ClashDialog(now.ferry)
+                    SharedToFerry(now.ferry)
                 }
             }
         }
@@ -166,8 +180,10 @@ private fun Main(ferry: Ferry) {
         Destination.pending.value = null
         open(Tab.SYNCS)
         when (to) {
-            Destination.Syncs -> {
-                Unit
+            Destination.Syncs -> {}
+
+            Destination.Transfers -> {
+                nav.navigate(TransfersRoute) { launchSingleTop = true }
             }
 
             is Destination.Sync -> {
@@ -205,6 +221,7 @@ private fun Main(ferry: Ferry) {
                 }
                 Column(Modifier.weight(1f)) {
                     Screens(ferry, nav, Modifier.weight(1f))
+                    TransferStrip(ferry) { nav.navigate(TransfersRoute) }
                     SyncStrip(ferry) { nav.navigate(SyncRoute(it)) }
                 }
             }
@@ -214,6 +231,7 @@ private fun Main(ferry: Ferry) {
                     // Only where a tab begins: a task on its own screen has the whole height.
                     if (current != null) {
                         Column {
+                            TransferStrip(ferry) { nav.navigate(TransfersRoute) }
                             SyncStrip(ferry) { nav.navigate(SyncRoute(it)) }
                             NavigationBar {
                                 Tab.entries.forEach { tab ->
@@ -264,6 +282,8 @@ private fun Screens(
                 onBack = back,
                 onOpen = { path -> nav.navigate(FolderRoute(route.locationId, path)) },
                 onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
+                onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
+                onSyncScreen = { nav.navigate(SyncRoute(it)) },
             )
         }
         composable<RecentsRoute> {
@@ -311,6 +331,13 @@ private fun Screens(
                 onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
                 onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
             )
+        }
+        composable<TransfersRoute> { TransfersScreen(ferry, back) }
+        composable<SearchRoute> { entry ->
+            val route = entry.toRoute<SearchRoute>()
+            SearchScreen(ferry, route.locationId, route.path, back) { path ->
+                nav.navigate(FolderRoute(route.locationId, path))
+            }
         }
         composable<SyncListRoute> { entry ->
             val route = entry.toRoute<SyncListRoute>()

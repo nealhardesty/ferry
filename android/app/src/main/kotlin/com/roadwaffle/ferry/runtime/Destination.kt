@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 sealed interface Destination {
     data object Syncs : Destination
 
+    data object Transfers : Destination
+
     data class Sync(
         val id: Long,
     ) : Destination
@@ -36,6 +38,7 @@ sealed interface Destination {
             val (word, id) =
                 when (to) {
                     Syncs -> "syncs" to 0L
+                    Transfers -> "transfers" to 0L
                     is Sync -> "sync" to to.id
                     is Review -> "review" to to.id
                     is Conflicts -> "conflicts" to to.id
@@ -58,6 +61,7 @@ sealed interface Destination {
             val id = intent?.getLongExtra(ID, 0L) ?: return null
             return when (intent.getStringExtra(GO)) {
                 "syncs" -> Syncs
+                "transfers" -> Transfers
                 "sync" -> Sync(id)
                 "review" -> Review(id)
                 "conflicts" -> Conflicts(id)

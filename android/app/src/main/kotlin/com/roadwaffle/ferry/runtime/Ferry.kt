@@ -36,9 +36,10 @@ class Ferry(
     private val storage = PhoneStorage(context)
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
+    val transfers = Transfers(core, events, scope, Inbox.folder(context))
     private val changes = ChangeWatcher(context, core, scope, storage)
     val notices = Notices(context, core, events, scope)
-    val background = Background(context, core, scope, syncs, device, changes, notices)
+    val background = Background(context, core, scope, syncs, transfers, device, changes, notices)
 
     fun begin() {
         // The engine is built with this on first use: before anything syncs.
@@ -54,6 +55,7 @@ class Ferry(
         device.begin()
         places.begin()
         syncs.begin()
+        transfers.begin()
         notices.begin()
         changes.begin()
         background.begin()

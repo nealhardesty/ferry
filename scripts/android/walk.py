@@ -177,8 +177,7 @@ def browse_server() -> None:
 
 
 def first_sync() -> None:
-    top = min((n for n in nodes() if words(n) == "More"), key=lambda n: int(re.findall(r"\d+", n.get("bounds", ""))[1]))
-    press(top)  # the folder's own button, above those of its rows
+    press(top_button("More"))  # the folder's own button, above those of its rows
     tap("Sync This Folder…")
     tap("A New Folder on This Phone")
     tap("Start Syncing")
@@ -208,6 +207,11 @@ def restart() -> None:
     wait("the new file on the phone", lambda: "again" == shell(f"cat {PHONE}/again.txt 2>/dev/null").strip())
     tap("Syncs")
     see("Up to date", part=True)
+
+
+def top_button(button: str) -> ET.Element:
+    """The one in the bar at the top, above those of the rows."""
+    return min((n for n in nodes() if words(n) == button), key=lambda n: int(re.findall(r"\d+", n.get("bounds", ""))[1]))
 
 
 def go_back() -> None:
@@ -278,6 +282,66 @@ def leave_out() -> None:
     tap("Sync Now")
     wait("the folder's file on the server", lambda: "left-out.txt" in server(f"ls {SHARE}/Sub"))
     go_back()
+
+
+def files_in_browse() -> None:
+    """Copies two files at once to the server, answers a name that is taken, moves, searches, deletes."""
+    shell(f"mkdir -p {PHONE}-own; echo one >{PHONE}-own/one.txt; echo two >{PHONE}-own/two.txt")
+    server(f"mkdir -p {SHARE}/Kept; echo already >{SHARE}/Kept/two.txt; chown -R ferry {SHARE}/Kept")
+    tap("Browse")
+    tap("This Phone")
+    tap("Ferry")
+    tap(f"{NAME}-own")
+    see("one.txt")
+    press(top_button("More"))
+    tap("Select")
+    tap("Select All")
+    tap("Copy To…")
+    tap("ferry")
+    tap(NAME)
+    tap("Kept")
+    tap("Copy Here")
+    see("“two.txt” is already there")
+    if server(f"cat {SHARE}/Kept/two.txt").strip() != "already":
+        raise Stopped("a file was replaced before anybody answered")
+    tap("Keep Both")
+    wait("both files on the server", lambda: len(server(f"ls {SHARE}/Kept").split("\n")) == 4)
+    if server(f"cat {SHARE}/Kept/one.txt {SHARE}/Kept/two.txt").split() != ["one", "already"]:
+        raise Stopped("the copies on the server are not what was copied")
+    button_of("one.txt", "More")
+    tap("Delete")
+    see("Delete “one.txt”?")
+    tap("Delete", last=True)
+    wait("the file to go from the phone", lambda: "one.txt" not in shell(f"ls {PHONE}-own"))
+    tap("Search")
+    see("Finds files", part=True)
+    shell("input text two")
+    see("two.txt")
+    go_back()
+    go_back()
+
+
+def shared_in() -> None:
+    """Another app shares a file to Ferry, which asks where it goes."""
+    shell("echo shared >/sdcard/Download/walk-shared.txt")
+    shell("content call --uri content://media --method scan_volume --arg external_primary")
+
+    def known():
+        row = shell("content query --uri content://media/external/file --projection _id:_display_name")
+        return re.search(r"_id=(\d+), _display_name=walk-shared.txt", row)
+
+    media = f"content://media/external/file/{wait('Android to list the file', known).group(1)}"
+    shell(
+        f"am start -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM {media} "
+        f"--grant-read-uri-permission -n {PACKAGE}/com.roadwaffle.ferry.MainActivity"
+    )
+    see("Save 1 file to…")
+    tap("ferry")
+    tap(NAME)
+    tap("Kept")
+    tap("Save Here")
+    wait("the shared file on the server", lambda: server(f"cat {SHARE}/Kept/walk-shared.txt").strip() == "shared")
+    shell(f"rm -rf /sdcard/Download/walk-shared.txt {PHONE}-own")
 
 
 def running() -> str:
@@ -377,7 +441,7 @@ def main() -> int:
     server("true")
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
-    steps += [put_back, settle_conflict, leave_out, schedule, change_while_closed, ask_while_closed, phone_restarts]
+    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
     for step in steps:

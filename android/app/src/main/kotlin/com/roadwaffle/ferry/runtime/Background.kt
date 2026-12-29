@@ -39,6 +39,7 @@ class Background(
     private val core: CoreInterface,
     private val scope: CoroutineScope,
     private val syncs: Syncs,
+    private val transfers: Transfers,
     private val device: DeviceMonitor,
     private val changes: ChangeWatcher,
     private val notices: Notices,
@@ -53,6 +54,11 @@ class Background(
         scope.launch {
             // A run begun by hand goes on when the person leaves.
             syncs.state.map { it.live.isNotEmpty() }.distinctUntilChanged().collect { running ->
+                if (running && Visibility.isVisible) SyncService.hold(context)
+            }
+        }
+        scope.launch {
+            transfers.state.map { it.active.isNotEmpty() }.distinctUntilChanged().collect { running ->
                 if (running && Visibility.isVisible) SyncService.hold(context)
             }
         }

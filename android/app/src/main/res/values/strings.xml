@@ -71,7 +71,6 @@
     <string name="folder_delete_title">Delete “%1$s”?</string>
     <string name="folder_delete_body">This cannot be undone. It is not moved to a trash.</string>
     <string name="folder_opening">Opening %1$s</string>
-    <string name="folder_no_app">No app on this phone can open this file.</string>
     <string name="folder_share">A share</string>
     <string name="folder_kind">Folder</string>
     <string name="folder_damaged">Damaged</string>
@@ -505,4 +504,56 @@
     <string name="error_skip_read_only_advice">A folder is skipped by a .syncignore file in it, and this location only lets Ferry read.</string>
     <string name="error_skip_unreadable">The folder has a .syncignore file that cannot be read.</string>
     <string name="error_skip_unreadable_advice">The folder is left alone while that is so. Look at the file, or delete it, then try again.</string>
+    <!-- Copying, moving, sharing, searching -->
+    <string name="share">Share</string>
+    <string name="copy_to">Copy To…</string>
+    <string name="move_to">Move To…</string>
+    <string name="copy_here">Copy Here</string>
+    <string name="move_here">Move Here</string>
+    <string name="select">Select</string>
+    <string name="select_all">Select All</string>
+    <string name="select_count">%1$d selected</string>
+    <plurals name="delete_title">
+        <item quantity="one">Delete %1$d item?</item>
+        <item quantity="other">Delete %1$d items?</item>
+    </plurals>
+    <plurals name="delete_holds">
+        <item quantity="one">%1$d file, %2$s.</item>
+        <item quantity="other">%1$d files, %2$s.</item>
+    </plurals>
+    <plurals name="share_in_title">
+        <item quantity="one">Save %1$d file to…</item>
+        <item quantity="other">Save %1$d files to…</item>
+    </plurals>
+    <string name="share_in_here">Save Here</string>
+    <plurals name="items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="notice_copying">Copying files</string>
+    <string name="transfers_title">Copies and Moves</string>
+    <string name="transfers_clear">Clear</string>
+    <string name="transfers_none">Nothing is being copied</string>
+    <string name="transfers_none_body">What you copy, move or delete is listed here.</string>
+    <string name="transfers_go_on">Continue</string>
+    <string name="transfer_copying">Copying %1$s</string>
+    <string name="transfer_copied">Copied %1$s</string>
+    <string name="transfer_moving">Moving %1$s</string>
+    <string name="transfer_moved">Moved %1$s</string>
+    <string name="transfer_deleting">Deleting %1$s</string>
+    <string name="transfer_deleted">Deleted %1$s</string>
+    <string name="transfer_queued">Waiting for its turn</string>
+    <string name="transfer_interrupted">Not finished. Continue goes on from where it stopped.</string>
+    <string name="clash_title">“%1$s” is already there</string>
+    <string name="clash_there">There now: %1$s</string>
+    <string name="clash_new">New: %1$s</string>
+    <string name="clash_all">Do the same for the rest</string>
+    <string name="clash_replace">Replace</string>
+    <string name="clash_skip">Skip</string>
+    <string name="search">Search</string>
+    <string name="search_in">Search in %1$s</string>
+    <string name="search_none">Nothing found</string>
+    <string name="search_note">Finds files and folders by name, here and in every folder below.</string>
+    <string name="error_no_app">No app on this phone can open this file.</string>
+    <string name="error_no_app_advice">Install one that can, then try again.</string>
 </resources>
