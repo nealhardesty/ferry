@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.areOnPhone
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.browse.locationDetail
 import com.roadwaffle.ferry.ui.common.BackButton
@@ -37,6 +38,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.title
@@ -65,7 +67,8 @@ fun NewSyncScreen(
         }
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
-    val withLocalNetwork = rememberLocalNetwork()
+    val sides = listOfNotNull(state.first, state.other).filterIsInstance<SyncFolder.Existing>()
+    val withLocalNetwork = rememberLocalNetwork(needed = !places.areOnPhone(sides.map { it.locationId }))
 
     /** The location being looked into, and whether for the first folder. */
     var inside by remember { mutableStateOf<Pair<Long, Boolean>?>(null) }
@@ -113,7 +116,7 @@ fun NewSyncScreen(
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).testTag("new-sync")) {
+        LazyColumn(Modifier.padding(padding).testTag("new-sync"), contentPadding = readable()) {
             item { SectionTitle(R.string.new_this) }
             side(ferry, places, state.first, taken = null, { model.setFirst(it) }) { inside = it to true }
             if (state.first != null) {

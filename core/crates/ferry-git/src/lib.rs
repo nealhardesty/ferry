@@ -32,6 +32,7 @@ mod branches;
 mod discard;
 mod error;
 pub mod github;
+mod given_back;
 mod history;
 #[cfg(all(test, unix))]
 mod local_tests;
@@ -47,6 +48,7 @@ pub use address::{Address, ParsedAddress};
 pub use branches::Branch;
 pub use discard::{DiscardPreview, Discarded};
 pub use error::{Error, Kind, Result};
+pub use given_back::GivenBack;
 pub use history::{
     Commit, DiffFile, FileDiff, FileDiffState, History, Hunk, Line, LineKind, Scope,
 };

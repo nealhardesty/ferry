@@ -135,6 +135,7 @@ struct SyncsView: View {
                         }
                     }
                     .contextMenu { SyncRowMenu(sync: sync) }
+                    .linkRow()
                 }
                 .onMove { source, destination in
                     Task { await syncs.move(from: source, to: destination) }

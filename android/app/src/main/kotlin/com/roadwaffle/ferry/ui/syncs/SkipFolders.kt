@@ -34,6 +34,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.childPath
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
@@ -77,7 +78,7 @@ fun SkipFolders(
                         maxLines = 1,
                     )
                 },
-                navigationIcon = { BackButton(up) },
+                navigationIcon = { BackButton(up, inner = true) },
             )
         },
         bottomBar = {
@@ -88,7 +89,7 @@ fun SkipFolders(
         },
     ) { padding ->
         if (!state.loaded) return@Scaffold Waiting(Modifier.padding(padding))
-        LazyColumn(Modifier.padding(padding).testTag("skip-folders")) {
+        LazyColumn(Modifier.padding(padding).testTag("skip-folders"), contentPadding = readable()) {
             item { Note(stringResource(R.string.skip_note)) }
             state.problem?.let { item { ProblemRow(it) } }
             if (folders.isEmpty() && state.problem == null) item { Note(stringResource(R.string.picker_no_folders)) }

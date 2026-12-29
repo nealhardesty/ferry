@@ -73,6 +73,7 @@ struct PlacesView: View {
                         }
                         .accessibilityIdentifier("places.connection.\(connection.name)")
                         .connectionActions(connection)
+                        .linkRow()
                     }
                 } header: {
                     Text("Connections")
@@ -157,6 +158,7 @@ struct PlacesView: View {
         }
         .accessibilityIdentifier("places.location.\(location.name)")
         .locationActions(location, vaultId: location.vaultId)
+        .linkRow()
     }
 
     private var vaultSummary: LocalizedStringResource {

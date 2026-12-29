@@ -876,7 +876,7 @@ Ferry reaches SMB with its own client and **never through a share mounted by the
 | Item | Rule |
 |---|---|
 | Access | The full `drive` scope, which Google classes as restricted |
-| Client ID | Supplied by the user (D-10), one per platform. On iOS an iOS-type client for the bundle ID `com.roadwaffle.ferry`. On Android an Android-type client for the same package name and the published fingerprint of the release signing certificate, with the custom address scheme enabled in the client's advanced settings. ⚠ V-03 |
+| Client ID | Supplied by the user (D-10), one per platform. On iOS an iOS-type client for the bundle ID `com.roadwaffle.ferry`. On Android an Android-type client for the same package name and the SHA-1 of the certificate that signed the running copy, with the custom address scheme enabled in the client's advanced settings. ⚠ V-03. **Google takes one such pair in one project only, worldwide, so for a given release only one person can register it.** How other people's Android phones get Drive is not decided ⚠ V-48 |
 | Sign-in | The system browser sheet on each platform, with PKCE and no client secret. The code-on-another-device flow cannot grant this scope |
 | Consent screen | Must be published as in production, without verification. Left in testing, sign-in expires every 7 days. Unverified apps show a warning to click through and are limited to 100 users |
 | Set Up Google Drive | A wizard, not a field to paste into: see below |
@@ -916,6 +916,15 @@ The client ID lives in the Keychain or Keystore and never in the repository (§2
 - **A client ID that arrives from outside changes nothing.** A link, a scanned code, an opened or shared file only open the wizard with the ID shown. It is kept (in the Keychain) and used only when the person presses the button.
 - **The ID is never in the database, the log, the diagnostic report or a notification.** Tests and pictures use a made-up one.
 - **A shared file that is a client ID is not filed.** Shared to Save to Ferry with no place chosen, the parcel is read, handed to the wizard and removed. With a place chosen it is also saved there, as asked.
+- **On Android (built 2026-12-29).** The same steps, words and faults, with these differences. ⚠ V-47
+  - The browser comes back to `<package name>:/oauth2redirect`, an address fixed when Ferry is built; the one made from the client ID, as on iOS, cannot be declared for an ID that is only known later.
+  - The client is of type Android. The package name and the SHA-1 to paste are read from the running copy's own signature. A copy that is not a release from GitHub is told that its client will not do for one. One more step switches on the custom address scheme. A third choice under Whose Drive, *I have set up Drive on an iPhone or iPad*, leaves two steps: the project does for both.
+  - A client ID known to be for an iPhone, or of type Desktop or Web, is not taken, and the wizard says which type is needed. A bare ID does not show its type; Google then refuses it, and the list of what its pages say covers that.
+  - "Already in use" is explained at the step that registers the pair, before the page is opened: if it was you, use or delete that client; if it was somebody else, Drive cannot be connected on this phone for now.
+  - Any app on the phone can call that address. Only an answer that names the state value of the sign-in under way counts, once; anything else changes nothing and shows nothing.
+  - Android may end Ferry while the browser is in front. The sign-in is kept in the Keystore store, one at a time, for ten minutes, and is finished when the answer arrives. It is removed when it ends in any way or the screen is left.
+  - There is no QR scanner, which would need the camera permission: the phone's own camera reads the code's link.
+  - A Google document or a shortcut opens in the browser at Google's own page for it. Deleting from Drive says it goes to Drive's trash. Neither is said on iOS yet.
 - A computer has a page for the QR code and the link, `docs/guides/google-client-link.html`: one file that loads and sends nothing. `make ios-client-link-check` has macOS read its codes back.
 
 ### 8.6 WebDAV
@@ -1350,7 +1359,12 @@ A repository has a single Sync button. It is deliberately the same gesture as sy
 - **The way out** puts the local commits on the new branch, here and on the server, and returns the old branch to the server's state. The new branch is then the one checked out. If the push fails, everything is as it was. A name that the server already has is refused.
 - **What Ferry itself is writing is not committed:** its temporary files and backups (§6.6), or a file that is gone for the moment because its replacement is being put in place.
 - **Two names that differ only in case,** in a commit made on another system, cannot both be on a device that takes them for one. Sync is refused and says so, and so is a commit, because it would remove one of the two.
-- **Known limits.** A run that is cut off can leave prepared files in `.git/ferry`, which cost space only. Restoring a discarded file loads it into memory whole, and the list of branches a server sends has no limit; neither was measured with very large ones.
+- **A file that another program saves while Ferry replaces it** is kept, whichever way it is saved, also when Ferry ends at that moment. It goes back to its place and the whole move is undone. If a newer file is there already, it goes beside it as `name (kept by Ferry)`, which then shows as a new file. The log says how many there were, never which. One case is not kept: Ferry was ended during a move that changes a `.gitattributes`, and before it finishes that move, another program saves a text file that differs from the committed one in one thing only: every line of it now ends as on Windows. Git itself writes such files, so the two cannot be told apart.
+- **What remains of that.** A file that is replaced or removed is looked at one last time and then deleted. A program that has kept the old file open since before Ferry moved it, and writes to it after that look, loses that write. The look and the deletion are 3.5 µs apart in Android's app storage, 29 µs on a Mac, and 1.7 ms on Android's shared storage (medians of 2,000 on a busy computer; the longest was 0.38 s, on shared storage). After the deletion there is no limit: such a program goes on writing to a file without a name, as with any program that saves by replacing.
+- **If the note of a cut-off move is damaged,** nothing can finish that move, and every change is refused as damaged (`git.corrupt`). Files that were waiting for its end are put beside their places by themselves, once each, and told of as below: the advice to copy the changed files and clone again then covers them too. Nothing is replaced or removed. A note that only cannot be read at the moment changes nothing at all.
+- **The person is told,** on the repository's screen, until they dismiss it, also if the app ended before they read it. A file that comes while they read is told of afterwards. The words, in every app: *Another app saved “notes.md” while Ferry was changing this folder. Nothing was lost.* If it went beside a newer file: *There was a newer file already, so that version is now “notes (kept by Ferry).md”.* If Ferry 0.8.0 or 0.8.1 left it and did not keep its name: *Ferry found a file that another app saved while Ferry was changing this folder. Its name was not kept, so it is now “File kept by Ferry”.* For several: *Another app saved 3 files while Ferry was changing this folder. Nothing was lost.*, with **Show Files** for their paths, and *Now “…”* under one that went beside. The buttons are **OK**, which dismisses it, and **See Changes**.
+- **One answer that a repository is not there alarms nobody.** A run that began by itself looks again after 2 seconds before it says so, and the log keeps which part was missing. A person who taps Sync is answered at once ⚠ V-49.
+- **Known limits.** A run that is cut off can leave prepared files in `.git/ferry` until the next use, which cost space only. Restoring a discarded file loads it into memory whole, and the list of branches a server sends has no limit; neither was measured with very large ones.
 - A repository in a state the button cannot handle, such as a rebase left half-finished by another tool, shows the state and offers only to open the folder.
 - On a remote that is not GitHub, the exit from a conflict is to push to a new branch only.
 - During an unattended auto-sync a conflict pushes nothing: the repository is marked as needing attention and a notification is sent.
@@ -1661,8 +1675,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 |---|---|
 | iPhone | A tab bar: Browse, Syncs, Recents, and Settings set apart at its end. Search is in each tab's title area |
 | iPad | One sidebar that holds everything (locations, favorites, Recents, Syncs and each sync, in that order) beside the place it shows; it opens and closes. No tab bar. Several windows, drag and drop, and keyboard shortcuts |
-| Android phone | A bottom bar with the same three places |
-| Android tablet | A side rail, and two panes |
+| Android phone | A bottom bar with the same three places, and Settings |
+| Android, any window 640 dp wide or more (an unfolded phone, a tablet, a phone on its side) | The iPad's one sidebar, with everything in it, and no bar. See "On Android" below |
 
 **One sidebar on iPad, and everything in it (after 0.4.0).** There is no tab bar on an iPad at full width. 0.3.0 had two sidebars side by side in Browse; 0.4.0 had one sidebar under a tab bar along the top; now the sidebar is the only navigation, in every orientation and at every Split View width that is wide enough for a sidebar at all. Narrower than that (Slide Over, a third of the screen), the iPad shows what an iPhone shows: the tab bar and its stacks. No system control can summon a second sidebar.
 
@@ -1685,6 +1699,22 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - With two panes the sidebar behaves the same; closing it is how two panes get the room.
 - Settings and the alerts button are in the bar at the top of the sidebar.
 - Option Command 1, 2 and 3 go to Browse, Syncs and Recents (§22.8).
+
+**On Android (after 0.8.1).** The same sidebar, with the same rows in the same order, and each leads to the same screen. The width of the window decides, not the kind of device, and nothing is ever narrower than 360 dp, the small phone every screen is made for.
+
+| The window | It shows |
+|---|---|
+| Under 640 dp: a phone, a folded phone's outer screen, a small part of a split screen | The bottom bar, and each screen whole |
+| From 640 dp: 280 for the sidebar and 360 beside it. A Fold unfolded is about 750 to 850 | The sidebar beside the place. It is 36 % of the window, never under 280 dp nor over 320 |
+| At least 480 dp high as well | What an iPad shows in a sheet (Settings, Add Location, New Sync, New Vault, Transfers, a copy's destination) is a card of at most 560 by 720 dp. Lower than that, and on a phone, it is a whole screen |
+
+- **Folding, unfolding, turning and resizing lose nothing**: the place, how far it is scrolled, what is selected, a half-filled form, a file being shown. The screens are the same ones at every width, and Android does not start Ferry's screen anew for a change of size.
+- **Half open.** Like a book, the sidebar ends at the fold when that leaves both parts wide enough. Like a laptop, what stands in the middle of the window (a question, a card, an empty folder's button) moves to the upper half, clear of the fold. Lists run through it: they scroll.
+- **Back.** What a row of the sidebar shows has no Back button, since nothing is above it. Android's own Back returns from Recents, Syncs or a sync to the folder shown before, and from the top of a folder leaves Ferry.
+- **It opens and closes** by its button and by Ctrl Alt S. There is no swipe from the edge: that is Android's Back.
+- **When nothing was chosen yet**, a wide window shows what it showed last, or else the first location.
+- **At its top** the transfers button is there while something is copied and when a copy failed, with the number that failed.
+- Text and forms are at most 680 dp wide, in the middle of what is beside the sidebar.
 
 **The status strip (after 0.4.0).** What is syncing is said in one line at the foot of the window. Nothing Ferry draws, and nothing it asks the system to draw while it is in front, comes down over the top of the screen.
 
@@ -1719,7 +1749,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Viewer | One file, by type. Swipe to the next file. Slideshow for media |
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
-| Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first |
+| Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
 | Connection detail | Addresses, sign-in, test, shares on the server, remove |
 | Syncs | Each sync with its last result, next run and Sync Now. Conflicts and Problems at the top when there are any |
 | New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind Options or on the sync's screen afterwards. See below |
@@ -1744,7 +1774,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Lock | Shown when the app lock applies |
 | Help | The built-in manual (§22.5), with search. About, with version, build and licences |
 
-**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve.
+**New Sync, as built (after 0.4.0, D-19).** From "I want these two folders kept the same" to "it is syncing" is three taps on one screen: a place under *Sync this*, a place under *With this*, Start Syncing. From a folder's menu in Browse (**Sync This Folder…**, §17.1) the first is already given. Before, it was nine taps over five screens and ended at a plan to approve. Once something was chosen or typed, a swipe or a tap beside the sheet no longer closes it; Cancel does, and an untouched one still closes either way (after 0.8.0).
 
 | Thing | Answer already given |
 |---|---|
@@ -1851,6 +1881,8 @@ Locations in Settings shows every location that is not hidden, vault storage inc
 ### 17.1 Actions
 
 Actions appear in three places with the same names: a long-press menu, the selection toolbar, and on iPad the keyboard and pointer menus.
+
+**A long press never also opens the row (after 0.8.0).** On a row that opens with a tap and has a menu, a finger that was down for half a second or longer, or one the menu took, opens nothing, however late a busy device hears of it. What counts is the touch's own times. A pointer's click, a key, VoiceOver and Switch Control are not timed. iOS does not tell an app how long its own menus wait: with Settings › Accessibility › Touch › Haptic Touch at Slow, a press longer than half a second and shorter than that wait does nothing.
 
 | Action | Applies to | Note |
 |---|---|---|
@@ -2228,6 +2260,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | How a wake is arranged | The core says what is due and when (§5.7). Ferry asks WorkManager for one start at that moment, a regular one every 15 minutes while any sync runs unattended, and one for each condition a waiting sync lacks: network, Wi-Fi, power. While the phone is in deep sleep, a start waits for Android's next maintenance window (§27). A start that cannot use the foreground service ends itself after 9 minutes, before Android's limit of 10 |
 | A run that needs approval, with Ferry closed | It changes nothing and shows a notification with Review Changes. No later wake runs it again until it is answered |
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
+| Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
 ---
 
@@ -2284,6 +2317,8 @@ Apps such as Tasker send Ferry a request by name: run a sync, start sharing, sto
 **A link only navigates.** Anything that changes files or settings asks first, because a link can come from anywhere.
 
 **As built (phase 3, iOS).** The first three links work; `ferry://import` is not built and does nothing. A path that climbs (`..`) is refused. `ferry://sync/<id>/run` opens the sync and shows a question, Sync Now or Cancel, that names it. The Live Activity's tap is `ferry://sync/<id>`. `ferry://google-client` (after 0.4.0) opens Add Location at Google Drive with the ID shown, masked; nothing is kept or signed in until the button there is pressed, and a link whose `id` is not shaped like a client ID does nothing. A property list opened in Ferry from another app goes the same way.
+
+On Android `ferry://google-client` works the same way (2026-12-29); the client file or the ID shared to Ferry does too.
 
 ### 21.4 Notifications
 
@@ -2495,6 +2530,8 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Command Right, Command Left | Tree: open or close the folder in focus |
 | Option Command Left | Tree: close every folder |
 | Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
+
+On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
 
 ### 22.9 Languages
 
@@ -2783,6 +2820,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-22 | oxcrypt is not on crates.io; it exists only as a git repository, with a large dependency tree of its own. A vault it creates keeps its master key at `masterkey/masterkey.cryptomator`, which is not where the format or the official apps put it. `deny.toml` refuses git sources, so it cannot be a test dependency of the core as ARCHITECTURE §13.3 planned | `cargo search`, and reading its repository |
 | 2026-12-22 | `openssl enc -id-aes256-wrap` cannot read from a pipe ("Unstreamable cipher mode"); key wrap needs real files | Writing the fixture script |
 | 2026-12-22 | Google lets only a **Desktop-type** OAuth client redirect to a loopback address; the loopback flow has been blocked for iOS, Android and Chrome-app clients since 2022. Signing in from a terminal (`make drive-login`) therefore needs its own Desktop-type client beside the app's iOS-type one. Google's page for this flow is now titled "OAuth 2.0 for Desktop Apps" and no longer documents the raw iOS flow at all; it points to its own sign-in library instead | Reading Google's OAuth documentation; not yet tried with a client |
+| 2026-12-29 | Google registers a pair of Android package name and signing certificate in one project only, across all of Google Cloud and Firebase. A client that every user makes for themselves therefore works for one user of a published APK. An iOS client has no such limit on its bundle ID that Google documents. Read, not yet tried ⚠ V-48 | support.google.com/firebase/answer/6401008 |
+| 2026-12-29 | Google's console, seen signed in: **Publish app** cannot be pressed until Branding has a home page and a privacy policy address, and saving those needs their domain under Authorized domains. An Android client is made without the custom address scheme; it is switched on afterwards, in the client's own page, where Google asks once more and calls it not recommended for Android clients. An Android and an iOS client can be in one External project | The owner's console; no sign-in was tried |
+| 2026-12-29 | An Android client made since late 2023 refuses a custom address scheme until "Enable custom URI scheme" is switched on in its advanced settings. The same page of Google's says such schemes are no longer supported on Android and also gives the package name as a form of one. Read, not yet tried ⚠ V-03 | developers.google.com/identity/protocols/oauth2/native-app; developers.googleblog.com, 2 October 2023 |
 | 2026-12-22 | Google's console now offers a third audience beside Internal and External: **Personal**, limited to the one account that created the project, with no verification, no 100-user cap, no 7-day token expiry and no unverified-app screen. It cannot be changed afterwards, and any other account is refused with `client_user_mismatch`. For someone syncing only their own Drive it is the shortest route (D-10). Read in Google's help, not yet tried ⚠ V-03 | support.google.com/cloud/answer/15549945 |
 | 2026-12-22 | The consent screen is no longer one page. It is **Google Auth Platform** with Branding, Audience (where the publishing status is), Clients, Data Access (scopes) and Verification Center. The owner found that Publish is refused until Branding has a home page and a privacy policy address | Google's documentation, and the owner making Ferry's first client |
 | 2026-12-22 | A Drive listing may return a page with no files and a `nextPageToken`. "Nothing came back" means the end only when there is no token. Ferry's check for an empty folder before trashing it asked for one item and believed an empty first page; it now follows the token | The conformance suite against a fake Drive made to return a short first page: a non-empty folder was trashed |
@@ -2886,3 +2926,4 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | An edit left in place while the other files move on to a new commit looks like a change to the new commit. Committing it silently takes out what others changed in that file. Undo the move, so the edit is judged against the commit it was made on | Review: a pull cut off, then an edit |
 | 2026-12-29 | exFAT has no exchange of two files in one step, and gives an empty file another file number when it is renamed. A check that a renamed file is still the same one must not go by the number alone, and a check made only through the exchange is no check there | Review, with the tests run on an exFAT image |
 | 2026-12-29 | On a file system that ignores case, a commit holding both `README` and `readme` is cloned without an error, one of the two is missing from the index, and the next commit deletes it for everybody. A commit that only changes the case of a name removes the file, if the old name is removed after the new one was looked at | Review, and a test on a Mac |
+| 2026-12-29 | On a busy device a long press shows a row's menu and also opens the row: when the app stops answering before the menu is due and until after the finger is up, SwiftUI acts on both. A refusal in the setter of a `NavigationStack`'s path does not stop a `NavigationLink`: the setter is asked, and the stack goes there anyway. What stops it is a recognizer on the window that recognizes as the finger lifts, so that the list below gets the touch as cancelled. `-FerryPressStall 0.2,1.2` (debug builds) shows the fault on purpose |

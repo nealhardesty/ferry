@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -38,6 +41,7 @@ import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
 import com.roadwaffle.ferry.words.failure
@@ -77,7 +81,7 @@ fun TransfersScreen(
                 Modifier.padding(padding),
             )
         }
-        LazyColumn(Modifier.padding(padding).testTag("transfers")) {
+        LazyColumn(Modifier.padding(padding).testTag("transfers"), contentPadding = readable()) {
             items(state.jobs, key = { it.id }) { job ->
                 Column {
                     ListRow(
@@ -122,6 +126,22 @@ private fun Progress(
     } else {
         val part = (job.bytesDone.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
         LinearProgressIndicator({ part }, modifier.fillMaxWidth())
+    }
+}
+
+/** At the top of the sidebar while something is copied, or when a copy went wrong: the way to the list. */
+@Composable
+fun TransfersButton(
+    ferry: Ferry,
+    onOpen: () -> Unit,
+) {
+    val state by ferry.transfers.state.collectAsStateWithLifecycle()
+    val failed = state.jobs.count { it.state == TransferState.FAILED }
+    if (state.active.isEmpty() && failed == 0) return
+    IconButton(onOpen) {
+        BadgedBox({
+            if (failed > 0) Badge { Text(failed.toString()) }
+        }) { Symbol(R.drawable.ic_swap_vert, description = stringResource(R.string.transfers_title)) }
     }
 }
 

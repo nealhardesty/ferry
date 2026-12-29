@@ -9,7 +9,7 @@ use std::process::Command;
 
 use proptest::prelude::*;
 
-use crate::place::testing::{CUT, Cut, MEANWHILE};
+use crate::place::testing::{AT_CUT, CUT, Cut, MEANWHILE, NO_EXCHANGE, OPEN};
 use crate::{ChangeKind, FileDiffState, Identity, LineKind, Repo, Scope, Situation};
 
 fn git(folder: &Path, args: &[&str]) -> String {
@@ -72,6 +72,25 @@ fn two_branches(main: &[(&str, &str)], side: &[(&str, &str)]) -> tempfile::TempD
         git(root, &["commit", "-qm", branch, "--allow-empty"]);
     }
     git(root, &["switch", "-q", "main"]);
+    dir
+}
+
+/// A copy of a folder, which is quicker than making a repository again.
+fn copied(from: &Path) -> tempfile::TempDir {
+    fn copy(from: &Path, to: &Path) {
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let to = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                fs::create_dir(&to).unwrap();
+                copy(&entry.path(), &to);
+            } else {
+                fs::copy(entry.path(), &to).unwrap();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    copy(from, dir.path());
     dir
 }
 
@@ -264,7 +283,13 @@ fn a_move_cut_off_anywhere_is_finished_by_the_next_call() {
         (Cut::AfterBranch, 0),
     ];
     cuts.extend((0..6).map(|n| (Cut::Between, n)));
-    for cut in cuts {
+    cuts.extend((0..2).map(|n| (Cut::Out, n)));
+    cuts.push((Cut::BeforeLast, 0));
+    let mut ways = cuts.iter().map(|cut| (false, *cut)).collect::<Vec<_>>();
+    ways.extend(cuts.iter().map(|cut| (true, *cut)));
+    ways.extend([(false, (Cut::Staged, 0)), (true, (Cut::Looked, 0))]);
+    for (no_exchange, cut) in ways {
+        NO_EXCHANGE.with(|on| on.set(no_exchange));
         let dir = two_branches(main, side);
         let root = dir.path();
         write(root, "e", "my edit\n");
@@ -292,8 +317,922 @@ fn a_move_cut_off_anywhere_is_finished_by_the_next_call() {
         assert_eq!(read(root, "b"), "side\n");
         assert_eq!(read(root, "e"), "my edit\n");
         assert!(!root.join(".git/ferry/move.json").exists());
-        assert!(!root.join(".git/ferry/new").exists());
+        assert!(!root.join(".git/ferry/ready").exists());
+        assert!(!root.join(".git/ferry/making").exists());
+        assert!(!root.join(".git/ferry/moved-out").exists());
+        assert!(repo.given_back().is_empty(), "{cut:?}");
     }
+    NO_EXCHANGE.with(|on| on.set(false));
+}
+
+/// What of a text is in the files of a working copy, `.git` left out.
+/// The files whose names have a text in them, by their paths.
+fn named(root: &Path, text: &str) -> Vec<String> {
+    let all = git(root, &["ls-files", "-co"]);
+    let mut found: Vec<String> = all
+        .lines()
+        .filter(|path| path.contains(text))
+        .map(str::to_owned)
+        .collect();
+    found.sort();
+    found
+}
+
+fn files_with(folder: &Path, text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            if !path.ends_with(".git") {
+                found.extend(files_with(&path, text));
+            }
+        } else if fs::read_to_string(&path).is_ok_and(|all| all.contains(text)) {
+            found.push(path.to_string_lossy().into_owned());
+        }
+    }
+    found
+}
+
+/// Another program saves a file while a switch is under way, and then
+/// Ferry's process ends. Whatever the moment and however it saves, the next
+/// call has the edit in the working copy.
+#[test]
+fn an_edit_in_flight_when_the_process_ends_is_kept_whatever_the_moment() {
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Save {
+        /// Before the file leaves, and after it was listed.
+        JustBefore,
+        /// Into the file it has had open since before.
+        HeldOpen,
+        /// By its name, at the cut.
+        InPlace,
+        /// Beside, and then renamed over it, at the cut.
+        ByRename,
+    }
+    let points = [
+        (Cut::Preparing, 2),
+        (Cut::AfterNote, 1),
+        (Cut::Staged, 2),
+        (Cut::Out, 2),
+        (Cut::Looked, 2),
+        (Cut::Between, 3),
+        (Cut::BeforeLast, 1),
+        (Cut::AfterIndex, 1),
+        (Cut::AfterBranch, 1),
+    ];
+    let mut tried = 0;
+    let made = two_branches(
+        &[("a", "main\n"), ("b", "main\n"), ("folder/gone", "main\n")],
+        &[("a", "side\n"), ("b", "side\n")],
+    );
+    for file in ["a", "folder/gone"] {
+        for save in [
+            Save::JustBefore,
+            Save::HeldOpen,
+            Save::InPlace,
+            Save::ByRename,
+        ] {
+            for no_exchange in [false, true] {
+                for (cut, times) in points {
+                    // The file has been let go by then: a program that still
+                    // has it open writes to nothing. This is the window.
+                    let gone = matches!(cut, Cut::AfterIndex | Cut::AfterBranch);
+                    if save == Save::HeldOpen && gone {
+                        continue;
+                    }
+                    for n in 0..times {
+                        let dir = copied(made.path());
+                        let root = dir.path();
+                        let place = root.join(file);
+                        let repo = Repo::change(root).unwrap();
+                        NO_EXCHANGE.with(|on| on.set(no_exchange));
+                        CUT.with(|at| at.set(Some((cut, n))));
+                        match save {
+                            Save::JustBefore if file == "a" => {
+                                MEANWHILE.with(|act| {
+                                    act.set(Some(|root| write(root, "a", "my save\n")))
+                                });
+                            }
+                            Save::JustBefore => MEANWHILE.with(|act| {
+                                act.set(Some(|root| write(root, "folder/gone", "my save\n")))
+                            }),
+                            Save::HeldOpen => {
+                                let open =
+                                    fs::OpenOptions::new().append(true).open(&place).unwrap();
+                                OPEN.with(|held| held.replace(Some(open)));
+                            }
+                            Save::InPlace | Save::ByRename => {
+                                let beside = root.join(".git/beside");
+                                AT_CUT.with(|act| {
+                                    act.set(Some(Box::new(move || {
+                                        let _ = fs::create_dir_all(place.parent().unwrap());
+                                        if save == Save::InPlace {
+                                            fs::write(&place, "my save\n").unwrap();
+                                        } else {
+                                            fs::write(&beside, "my save\n").unwrap();
+                                            fs::rename(&beside, &place).unwrap();
+                                        }
+                                    })));
+                                });
+                            }
+                        }
+                        let what = format!("{file} {save:?} {cut:?} {n} {no_exchange}");
+                        // Not every way passes every point.
+                        let _ = repo.switch("side", NO_WORD);
+                        let reached = CUT.with(std::cell::Cell::take).is_none();
+                        MEANWHILE.with(std::cell::Cell::take);
+                        AT_CUT.with(std::cell::Cell::take);
+                        OPEN.with(std::cell::RefCell::take);
+                        drop(repo);
+                        NO_EXCHANGE.with(|on| on.set(false));
+                        let repo =
+                            Repo::change(root).unwrap_or_else(|error| panic!("{what}: {error}"));
+                        assert!(!root.join(".git/ferry/moved-out").exists(), "{what}");
+                        assert!(!root.join(".git/ferry/move.json").exists(), "{what}");
+                        if !reached && matches!(save, Save::InPlace | Save::ByRename) {
+                            continue;
+                        }
+                        tried += 1;
+                        let text = if save == Save::HeldOpen {
+                            "written late"
+                        } else {
+                            "my save"
+                        };
+                        assert_eq!(
+                            files_with(root, text).len(),
+                            1,
+                            "{what}: {:?}",
+                            repo.given_back()
+                        );
+                        // Nothing is lost of the branches either.
+                        assert_eq!(git(root, &["show", "main:a"]), "main", "{what}");
+                        assert_eq!(git(root, &["show", "side:a"]), "side", "{what}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(tried > 80, "only {tried} moments were reached");
+}
+
+fn now_at(repo: &Repo) -> Vec<String> {
+    let all = repo.given_back();
+    all.into_iter().map(|one| one.now_at).collect()
+}
+
+/// 0.8.0 and 0.8.1 moved a file to `out` before they looked at it, and
+/// exchanged one that was put back with `back-0`. Its name is not known.
+#[test]
+fn an_edit_an_older_ferry_left_without_its_name_is_given_back() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/out", "my edit\n");
+    write(root, ".git/ferry/back-0", "mai");
+    let repo = Repo::change(root).unwrap();
+    let mut kept = [
+        read(root, "File kept by Ferry"),
+        read(root, "File kept by Ferry 2"),
+    ];
+    kept.sort();
+    assert_eq!(kept, ["mai", "my edit\n"]);
+    assert_eq!(repo.given_back().len(), 2);
+    assert!(repo.given_back().iter().all(|one| one.path.is_empty()));
+    drop(repo);
+    // What a commit has needs no second copy.
+    write(root, ".git/ferry/out", "main\n");
+    let repo = Repo::change(root).unwrap();
+    assert!(!root.join(".git/ferry/out").exists());
+    assert_eq!(repo.given_back().len(), 2);
+}
+
+/// A name that has no room for what Ferry adds, in letters of two bytes.
+#[test]
+fn an_edit_with_a_very_long_name_goes_beside_it() {
+    let names = ["x".repeat(250), format!("{}.md", "é".repeat(110))];
+    for name in names {
+        let dir = two_branches(&[(&name, "main\n")], &[(&name, "side\n")]);
+        let root = dir.path();
+        for (n, edit) in ["my edit\n", "another\n"].into_iter().enumerate() {
+            write(root, &format!(".git/ferry/moved-out/{name}"), edit);
+            write(root, &name, "a newer one\n");
+            let repo = Repo::change(root).unwrap();
+            assert_eq!(read(root, &name), "a newer one\n");
+            let told = now_at(&repo);
+            assert_eq!(told.len(), n + 1);
+            assert_eq!(read(root, &told[n]), edit);
+            assert!(told[n].contains(" (kept by Ferry)"));
+            assert_eq!(told[n].ends_with(".md"), name.ends_with(".md"));
+        }
+    }
+}
+
+/// Nothing is said that is not so: not while the file is on its way, and
+/// not of one that went elsewhere.
+#[test]
+fn what_is_said_about_a_file_is_so() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/a", "first\n");
+    write(root, "a", "newer\n");
+    CUT.with(|at| at.set(Some((Cut::GivingBack, 0))));
+    Repo::change(root).unwrap_err();
+    assert_eq!(read(root, ".git/ferry/moved-out/a"), "first\n");
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    // The newer one is gone, so there is room where the file was.
+    git(root, &["checkout", "-q", "--", "a"]);
+    let shown = Repo::change(root).unwrap().given_back();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].now_at, "a");
+    // Another of the same path, while a person reads about the first.
+    git(root, &["checkout", "-q", "--", "a"]);
+    write(root, ".git/ferry/moved-out/a", "second\n");
+    let repo = Repo::change(root).unwrap();
+    repo.given_back_seen(&shown).unwrap();
+    assert_eq!(repo.given_back().len(), 1);
+    drop(repo);
+    // And one that goes beside it: both are said.
+    write(root, ".git/ferry/moved-out/a", "third\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(now_at(&repo), ["a", "a (kept by Ferry)"]);
+    fs::remove_file(root.join("a (kept by Ferry)")).unwrap();
+    assert_eq!(now_at(&repo), ["a"]);
+}
+
+/// The list is a file in the folder: what it says need not come from Ferry.
+#[test]
+fn a_list_that_ferry_did_not_write_does_no_harm() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    let list = ".git/ferry/given-back.json";
+    let entry =
+        |path: &str, now_at: &str| format!(r#"{{"path":"{path}","now_at":"{now_at}","at_ms":1}}"#);
+    let bad = [
+        entry("../x", "a"),
+        entry("a", "../../x"),
+        entry("a", "/etc/hosts"),
+        entry("a", ".git/config"),
+        entry("a", ".GIT/config"),
+        entry("a", ""),
+    ];
+    write(root, list, &format!("[{}]", bad.join(",")));
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    write(root, list, &format!("[{}]", entry("a", "a")));
+    assert_eq!(Repo::open(root).unwrap().given_back().len(), 1);
+    let long = vec![entry("a", "a"); 200_000].join(",");
+    write(root, list, &format!("[{long}]"));
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    write(root, ".git/ferry/moved-out/a", "my edit\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.given_back().len(), 1);
+    assert_eq!(read(root, "a"), "my edit\n");
+}
+
+/// Files are written as the `.gitattributes` they come with say, not those
+/// that were there before, and git sees nothing to commit.
+#[test]
+fn a_switch_writes_files_as_the_new_attributes_say() {
+    type Files = &'static [(&'static str, &'static str)];
+    const CRLF: &str = "* text eol=crlf\n";
+    const MAIN: Files = &[("a", "main 1\nmain 2\n"), ("deep/b", "main\n")];
+    const SIDE: Files = &[("a", "side 1\nside 2\n"), ("deep/b", "side\n")];
+    // At the top, further down, and removed.
+    let cases: [(Files, Files); 3] = [
+        (
+            &[(".gitattributes", CRLF)],
+            &[(".gitattributes", "# nothing\n")],
+        ),
+        (
+            &[("deep/.gitattributes", "# nothing\n")],
+            &[("deep/.gitattributes", CRLF)],
+        ),
+        (&[(".gitattributes", CRLF)], &[]),
+    ];
+    let files = |root: &Path| ["a", "deep/b"].map(|file| fs::read(root.join(file)).unwrap());
+    for (main, side) in cases {
+        let dir = two_branches(&[main, MAIN].concat(), &[side, SIDE].concat());
+        let root = dir.path();
+        for to in ["side", "main"] {
+            Repo::change(root).unwrap().switch(to, NO_WORD).unwrap();
+            let ferrys = files(root);
+            assert_eq!(git(root, &["status", "--porcelain"]), "", "{to} {main:?}");
+            // What git itself makes of the same commit.
+            for file in ["a", "deep/b"] {
+                fs::remove_file(root.join(file)).unwrap();
+            }
+            git(root, &["checkout", "-q", "--", "."]);
+            assert_eq!(ferrys, files(root), "{to} {main:?}");
+        }
+    }
+}
+
+/// A discard writes files as the `.gitattributes` say that are there after
+/// it, as `git checkout` does: the committed ones if they come back too,
+/// and the edited ones if they stay.
+#[test]
+fn a_discard_writes_files_as_the_attributes_after_it_say() {
+    let (crlf, none) = ("* text eol=crlf\n", "# nothing\n");
+    let files = |attributes: &'static str| {
+        [
+            (".gitattributes", attributes),
+            ("a", "one\ntwo\n"),
+            ("deep/b", "one\ntwo\n"),
+        ]
+    };
+    for (committed, edited) in [(none, crlf), (crlf, none)] {
+        for all in [true, false] {
+            for deep in [false, true] {
+                let dir = two_branches(&files(committed), &[]);
+                let root = dir.path();
+                // New, and further down.
+                let changed = if deep {
+                    "deep/.gitattributes"
+                } else {
+                    ".gitattributes"
+                };
+                write(root, changed, edited);
+                write(root, "a", "edit\n");
+                write(root, "deep/b", "edit\n");
+                let paths = if all {
+                    vec![String::new()]
+                } else {
+                    vec!["a".to_owned(), "deep/b".to_owned()]
+                };
+                let what = format!("{committed:?} all={all} deep={deep}");
+                Repo::change(root).unwrap().discard(&paths, 1).unwrap();
+                let shown = git(root, &["status", "--porcelain"]);
+                if all {
+                    assert_eq!(shown, "", "{what}");
+                }
+                let read = || ["a", "deep/b"].map(|file| fs::read(root.join(file)).unwrap());
+                let ferrys = read();
+                for file in ["a", "deep/b"] {
+                    fs::remove_file(root.join(file)).unwrap();
+                }
+                git(root, &["checkout", "-q", "--", "a", "deep/b"]);
+                assert_eq!(ferrys, read(), "{what}");
+            }
+        }
+    }
+}
+
+/// Only what git itself does to line ends is not taken for an edit while a
+/// move that changes `.gitattributes` is finished: not another byte of a
+/// binary file, and not the end of one line.
+#[test]
+fn an_edit_with_a_return_in_it_is_kept_when_attributes_change() {
+    let cases: [(&str, &[u8], &[u8], bool); 5] = [
+        ("x.bin", b"\x00\x01\n\x02", b"\x00\r\x01\r\n\x02", true),
+        ("x.txt", b"a\nb\n", b"a\r\nb\n", true),
+        ("x.txt", b"a\nb\n", b"a\rb\n", true),
+        ("x.txt", b"ab", b"a\rb", true),
+        // The one that cannot be told from what git wrote.
+        ("x.txt", b"a\nb\n", b"a\r\nb\r\n", false),
+    ];
+    for (name, committed, edit, is_kept) in cases {
+        for cut in [(Cut::AfterNote, 0), (Cut::Between, 0)] {
+            let text = std::str::from_utf8(committed).unwrap();
+            let dir = two_branches(
+                &[(".gitattributes", "*.bin binary\n"), (name, text)],
+                &[(".gitattributes", "*.bin binary\n# 2\n"), (name, "side")],
+            );
+            let root = dir.path();
+            CUT.with(|at| at.set(Some(cut)));
+            Repo::change(root)
+                .unwrap()
+                .switch("side", NO_WORD)
+                .unwrap_err();
+            fs::write(root.join(name), edit).unwrap();
+            Repo::change(root).unwrap();
+            let kept = fs::read_dir(root)
+                .unwrap()
+                .filter_map(|entry| fs::read(entry.unwrap().path()).ok())
+                .any(|content| content == edit);
+            assert_eq!(kept, is_kept, "{name} {edit:?} {cut:?}");
+        }
+    }
+}
+
+/// The folder of an edit has become a link meanwhile: the edit stays in the
+/// repository.
+#[cfg(unix)]
+#[test]
+fn an_edit_is_not_given_back_through_a_link() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::create_dir(elsewhere.path().join("inner")).unwrap();
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    if std::os::unix::fs::symlink(elsewhere.path(), root.join("d")).is_err() {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system has no links");
+        return;
+    }
+    write(root, ".git/ferry/moved-out/d/c", "my edit\n");
+    write(root, ".git/ferry/moved-out/d/inner/e", "another\n");
+    let repo = Repo::change(root).unwrap();
+    let mut told = now_at(&repo);
+    told.sort();
+    assert_eq!(told, ["c (kept by Ferry)", "e (kept by Ferry)"]);
+    assert_eq!(read(root, "c (kept by Ferry)"), "my edit\n");
+    assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(elsewhere.path().join("inner"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+/// The note of a move is damaged, so nothing will finish it. The edits that
+/// wait are put beside their places, once each however often Ferry comes by
+/// and wherever it ends, and told of until they were read, once.
+#[test]
+fn edits_that_wait_for_a_move_nothing_can_finish_are_put_beside_once() {
+    for note in ["", "{\"from\":"] {
+        for cut in [None, Some(Cut::GivingBack), Some(Cut::Beside)] {
+            let main = [("a", "main\n"), ("b", "main\n"), ("d/c", "main\n")];
+            let dir = two_branches(&main, &[("a", "side\n")]);
+            let root = dir.path();
+            let waiting = [("a", "my edit\n"), ("b", "main\n"), ("d/c", "another\n")];
+            for (path, text) in waiting {
+                write(root, &format!(".git/ferry/moved-out/{path}"), text);
+            }
+            write(root, ".git/ferry/move.json", note);
+            CUT.with(|at| at.set(cut.map(|cut| (cut, 1))));
+            let mut seen = Vec::new();
+            for run in 0..4 {
+                let error = Repo::change(root).map(drop).unwrap_err();
+                let ended = run == 0 && cut.is_some();
+                assert_eq!(error.code() == Some("git.corrupt"), !ended, "{cut:?} {run}");
+                let told = Repo::open(root).unwrap().given_back();
+                if !ended && run < 2 {
+                    let mut now: Vec<_> = told.iter().map(|one| one.now_at.clone()).collect();
+                    now.sort();
+                    assert_eq!(now, ["a (kept by Ferry)", "d/c (kept by Ferry)"], "{cut:?}");
+                    seen = told;
+                    if run == 1 {
+                        // It is read, and one of them is thrown away.
+                        fs::remove_file(root.join(".git/ferry/given-back.json")).unwrap();
+                        fs::remove_file(root.join("a (kept by Ferry)")).unwrap();
+                    }
+                } else if run >= 2 {
+                    assert!(told.is_empty(), "{cut:?} {run}");
+                }
+            }
+            assert_eq!(seen.len(), 2);
+            assert_eq!(named(root, "kept by"), ["d/c (kept by Ferry)"], "{cut:?}");
+            for (path, text) in main {
+                assert_eq!(read(root, path), text);
+            }
+            for (path, text) in waiting {
+                assert_eq!(read(root, &format!(".git/ferry/moved-out/{path}")), text);
+            }
+            // Another edit of the same file is another file.
+            write(root, ".git/ferry/moved-out/d/c", "a third\n");
+            Repo::change(root).unwrap_err();
+            assert_eq!(read(root, "d/c (kept by Ferry) 2"), "a third\n");
+        }
+    }
+}
+
+/// There is no room for the copy: nothing of it is beside, and the error
+/// says why.
+#[test]
+fn an_edit_that_cannot_be_copied_leaves_nothing_half_written() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/a", "my edit\n");
+    write(root, ".git/ferry/move.json", "");
+    // Stands for a full disk: the copy cannot be written.
+    write(root, ".git/ferry/again-waited.json/in-the-way", "");
+    let error = Repo::change(root).map(drop).unwrap_err();
+    assert_ne!(error.code(), Some("git.corrupt"));
+    assert!(named(root, "kept by").is_empty());
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    fs::remove_dir_all(root.join(".git/ferry/again-waited.json")).unwrap();
+    Repo::change(root).unwrap_err();
+    assert_eq!(read(root, "a (kept by Ferry)"), "my edit\n");
+}
+
+/// A move that changes `.gitattributes` is cut off: files written before
+/// and after that differ in how lines end, and none of them is an edit.
+#[test]
+fn a_change_of_line_ends_is_no_edit() {
+    let (crlf, none) = ("* text eol=crlf\n", "# nothing\n");
+    for (main, side) in [(crlf, none), (none, crlf)] {
+        for no_exchange in [false, true] {
+            for cut in [
+                (Cut::AfterNote, 0),
+                (Cut::Between, 0),
+                (Cut::Between, 1),
+                (Cut::Between, 2),
+                (Cut::BeforeLast, 0),
+            ] {
+                let dir = two_branches(
+                    &[(".gitattributes", main), ("a", "main\n"), ("b", "main\n")],
+                    &[(".gitattributes", side), ("a", "side\n"), ("b", "side\n")],
+                );
+                let root = dir.path();
+                NO_EXCHANGE.with(|on| on.set(no_exchange));
+                CUT.with(|at| at.set(Some(cut)));
+                let what = format!("{main:?} {cut:?} {no_exchange}");
+                Repo::change(root)
+                    .unwrap()
+                    .switch("side", NO_WORD)
+                    .unwrap_err();
+                let repo = Repo::change(root).unwrap();
+                assert_eq!(repo.branch_name().as_deref(), Some("side"), "{what}");
+                assert!(repo.given_back().is_empty(), "{what}");
+                assert_eq!(named(root, "kept by").len(), 0, "{what}");
+                assert_eq!(read(root, "a").trim_end(), "side", "{what}");
+                assert_eq!(read(root, "b").trim_end(), "side", "{what}");
+            }
+        }
+    }
+    NO_EXCHANGE.with(|on| on.set(false));
+}
+
+/// What a person deleted the end of holds the beginning of the committed
+/// file, as a half-written one does.
+#[test]
+fn an_edit_that_is_the_beginning_of_the_file_is_an_edit() {
+    let main = "one\ntwo\nthree\n";
+    let dir = two_branches(&[("a", main), ("b", main)], &[("a", "x\n"), ("b", "x\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/a", "one\n");
+    write(root, ".git/ferry/moved-out/b", "");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(read(root, "a"), "one\n");
+    assert_eq!(read(root, "b"), "");
+    let mut told = now_at(&repo);
+    told.sort();
+    assert_eq!(told, ["a", "b"]);
+}
+
+/// 0.8.0 or 0.8.1 ended during a switch or a discard: an edit may be with
+/// the files it had prepared, some of which may be half-written. With a note
+/// and without one, nothing takes the place of another file.
+#[test]
+fn an_edit_an_older_ferry_left_with_the_prepared_files_is_given_back() {
+    let attributes = "*.c ident\n";
+    let main = "// $Id$\nint main;\n";
+    let side = "// $Id$\nint side;\n";
+    let files = |a: &'static str, code: &'static str| {
+        [
+            (".gitattributes", attributes),
+            ("a", a),
+            ("b", a),
+            ("d/c", a),
+            ("e", a),
+            ("x.c", code),
+        ]
+    };
+    for is_noted in [true, false] {
+        let dir = two_branches(&files("main\n", main), &files("side\n", side));
+        let root = dir.path();
+        let repo = Repo::change(root).unwrap();
+        CUT.with(|at| at.set(Some((Cut::AfterNote, 0))));
+        repo.switch("side", NO_WORD).unwrap_err();
+        drop(repo);
+        // Where the older one had them.
+        let (ready, new) = (root.join(".git/ferry/ready"), root.join(".git/ferry/new"));
+        fs::rename(&ready, &new).unwrap();
+        fs::rename(new.join("a"), root.join("a")).unwrap();
+        write(&new, "a", "my edit\n");
+        write(&new, "b", "sid");
+        write(&new, "d/c", "");
+        // Git fills in what stands for `$Id$`, so half of it is nowhere the
+        // beginning of what a commit has.
+        let code = read(&new, "x.c");
+        assert!(code.contains("$Id: "));
+        write(&new, "x.c", &code[..code.len() - 6]);
+        let (branch, is) = if is_noted {
+            ("side", "side\n")
+        } else {
+            fs::remove_file(root.join(".git/ferry/move.json")).unwrap();
+            git(root, &["checkout", "-q", "--", "a"]);
+            ("main", "main\n")
+        };
+
+        let repo = Repo::change(root).unwrap();
+        assert_eq!(repo.branch_name().as_deref(), Some(branch));
+        for file in ["a", "b", "d/c", "e"] {
+            assert_eq!(read(root, file), is, "{file} {is_noted}");
+        }
+        assert_eq!(read(root, "a (kept by Ferry)"), "my edit\n");
+        assert_eq!(read(root, "b (kept by Ferry)"), "sid");
+        assert_eq!(read(root, "d/c (kept by Ferry)"), "");
+        assert!(read(root, "x (kept by Ferry).c").starts_with("// $Id: "));
+        // One that is whole, of a branch, is nobody's edit.
+        assert_eq!(now_at(&repo).len(), 4);
+        assert!(!new.exists() && !ready.exists());
+        // None of what git has is changed.
+        let status = git(root, &["status", "--porcelain"]);
+        assert!(
+            status.lines().all(|line| line.starts_with("??")),
+            "{status}"
+        );
+    }
+}
+
+/// The note of a move that was cut off is there and cannot be read: nothing
+/// is touched, or half a move would be committed. The same for the branch.
+#[cfg(unix)]
+#[test]
+#[allow(clippy::print_stderr)]
+fn a_note_that_cannot_be_read_stops_everything() {
+    use std::os::unix::fs::PermissionsExt;
+    let of = |mode| fs::Permissions::from_mode(mode);
+    let kinds = ["damaged", "empty", "no permission", "the branch"];
+    for kind in kinds {
+        let main = [("a", "main\n"), ("b", "main\n")];
+        let dir = two_branches(&main, &[("a", "side\n"), ("b", "side\n")]);
+        let root = dir.path();
+        let repo = Repo::change(root).unwrap();
+        CUT.with(|at| at.set(Some((Cut::Between, 0))));
+        repo.switch("side", NO_WORD).unwrap_err();
+        drop(repo);
+        write(root, ".git/ferry/moved-out/b", "my edit\n");
+        let note = root.join(".git/ferry/move.json");
+        let tip = root.join(".git/refs/heads/side");
+        let text = fs::read_to_string(&note).unwrap();
+        let shut = match kind {
+            "damaged" => {
+                fs::write(&note, &text[..text.len() / 2]).unwrap();
+                None
+            }
+            "empty" => {
+                fs::write(&note, "").unwrap();
+                None
+            }
+            "no permission" => Some(&note),
+            _ => Some(&tip),
+        };
+        if let Some(shut) = shut {
+            fs::set_permissions(shut, of(0o000)).unwrap();
+            if fs::read(shut).is_ok() {
+                eprintln!("SKIPPED {kind}: this file system has no permissions");
+                continue;
+            }
+        }
+        for _ in 0..2 {
+            let error = Repo::change(root).map(drop).unwrap_err();
+            if shut.is_none() {
+                assert_eq!(error.code(), Some("git.corrupt"), "{kind}");
+            }
+            assert!(note.exists(), "{kind}");
+            assert_eq!(read(root, "a"), "side\n", "{kind}");
+            assert_eq!(read(root, "b"), "main\n", "{kind}");
+            assert!(root.join(".git/ferry/ready/b").exists(), "{kind}");
+        }
+        // It can be read again: the move ends, and the edit is there.
+        if let Some(shut) = shut {
+            fs::set_permissions(shut, of(0o644)).unwrap();
+        } else {
+            fs::write(&note, &text).unwrap();
+        }
+        let repo = Repo::change(root).unwrap();
+        assert!(!note.exists(), "{kind}");
+        assert_eq!(read(root, "b"), "my edit\n", "{kind}");
+        assert_eq!(repo.branch_name().as_deref(), Some("main"), "{kind}");
+        assert_eq!(read(root, "a"), "main\n", "{kind}");
+    }
+}
+
+/// Ferry ends, is started again, and ends again while it recovers. Whatever
+/// the two moments, no file is damaged, and an edit is there once.
+/// `FERRY_GIT_ALL=1` tries every pair, which takes minutes.
+#[test]
+fn ending_twice_damages_nothing_and_keeps_an_edit() {
+    let points = [
+        (Cut::Preparing, 3),
+        (Cut::AfterNote, 1),
+        (Cut::Staged, 2),
+        (Cut::Out, 3),
+        (Cut::Looked, 2),
+        (Cut::Between, 4),
+        (Cut::BeforeLast, 1),
+        (Cut::AfterIndex, 1),
+        (Cut::AfterBranch, 1),
+    ];
+    let all = points.map(|(cut, times)| (0..times).map(move |n| (cut, n)));
+    let all: Vec<(Cut, u32)> = all.into_iter().flatten().collect();
+    let main = [("a", "main a\n"), ("b", "main b\n"), ("d/x", "main x\n")];
+    let side = [("a", "side a\n"), ("b", "side b\n"), ("d", "side d\n")];
+    let mut tried = 0;
+    let made = two_branches(&main, &side);
+    let step = if std::env::var_os("FERRY_GIT_ALL").is_some() {
+        1
+    } else {
+        7
+    };
+    let mut pair = 0;
+    for no_exchange in [false, true] {
+        for first in &all {
+            for second in &all {
+                for edited in [None, Some("a"), Some("b")] {
+                    pair += 1;
+                    if !u32::is_multiple_of(pair, step) {
+                        continue;
+                    }
+                    let dir = copied(made.path());
+                    let root = dir.path();
+                    NO_EXCHANGE.with(|on| on.set(no_exchange));
+                    CUT.with(|at| at.set(Some(*first)));
+                    let file = edited.map(|edited| root.join(edited));
+                    if let Some(file) = file {
+                        AT_CUT.with(|act| {
+                            act.set(Some(Box::new(move || {
+                                fs::write(file, "my edit\n").unwrap()
+                            })));
+                        });
+                    }
+                    let _ = Repo::change(root).unwrap().switch("side", NO_WORD);
+                    AT_CUT.with(std::cell::Cell::take);
+                    if CUT.with(std::cell::Cell::take).is_some() {
+                        continue;
+                    }
+                    CUT.with(|at| at.set(Some(*second)));
+                    let _ = Repo::change(root).map(drop);
+                    CUT.with(std::cell::Cell::take);
+                    let what = format!("{first:?} {second:?} {edited:?} {no_exchange}");
+                    let repo = Repo::change(root).unwrap_or_else(|error| panic!("{what}: {error}"));
+                    tried += 1;
+                    let on = repo.branch_name().unwrap();
+                    let whole = if on == "main" { &main[..] } else { &side[..] };
+                    for (path, content) in whole {
+                        if edited != Some(*path) {
+                            assert_eq!(read(root, path), *content, "{what}");
+                        }
+                    }
+                    let edits = files_with(root, "my edit");
+                    assert_eq!(edits.len(), usize::from(edited.is_some()), "{what}");
+                    let status = git(root, &["status", "--porcelain", "-uall"]);
+                    for line in status.lines() {
+                        assert!(line.starts_with([' ', '?']), "staged: {what}: {status}");
+                        assert_eq!(edited, line.get(3..), "{what}: {status}");
+                    }
+                }
+            }
+        }
+    }
+    NO_EXCHANGE.with(|on| on.set(false));
+    assert!(tried > 1000 / step, "only {tried} pairs were reached");
+}
+
+/// What the test below starts, to end it.
+#[test]
+fn a_process_to_end() {
+    let Some(root) = std::env::var_os("FERRY_GIT_END") else {
+        return;
+    };
+    let word = std::env::var("FERRY_GIT_END_HOW").unwrap();
+    NO_EXCHANGE.with(|on| on.set(word.contains("apart")));
+    let repo = Repo::change(Path::new(&root)).unwrap();
+    if word.contains("switch") {
+        let on_main = repo.branch_name().as_deref() == Some("main");
+        let _ = repo.switch(if on_main { "side" } else { "main" }, NO_WORD);
+    }
+}
+
+/// Ferry's process is ended for real, at random moments of a switch and
+/// again of the recovery, while files are saved in place and by a rename.
+/// The last save of each is there afterwards, and no other file is damaged.
+/// `FERRY_GIT_ROUNDS` for more of them.
+#[test]
+#[allow(clippy::print_stderr)]
+fn saves_are_kept_when_the_process_is_ended_again_and_again() {
+    use std::collections::hash_map::RandomState;
+    use std::hash::BuildHasher;
+    use std::time::{Duration, Instant};
+    let rounds: u32 = std::env::var("FERRY_GIT_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(12);
+    let of = |branch: &str| -> Vec<(String, String)> {
+        let text = |n| format!("{branch} {n}\n").repeat(if n % 4 == 0 { 4000 } else { 1 });
+        (0..24).map(|n| (format!("f{n}"), text(n))).collect()
+    };
+    let (main, side) = (of("main"), of("side"));
+    let borrowed = |all: &'_ [(String, String)]| -> Vec<(&'static str, &'static str)> {
+        all.iter()
+            .map(|(path, text)| (&*path.clone().leak(), &*text.clone().leak()))
+            .collect()
+    };
+    let dir = two_branches(&borrowed(&main), &borrowed(&side));
+    let root = dir.path();
+    let start = |how: &str| {
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "local_tests::a_process_to_end"])
+            .env("FERRY_GIT_END", root)
+            .env("FERRY_GIT_END_HOW", how)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let began = Instant::now();
+    start("switch").wait().unwrap();
+    start("switch").wait().unwrap();
+    let usual = began.elapsed() / 2;
+    let hasher = RandomState::new();
+    let part = |round: u32, what: u32| -> Duration {
+        let dice = u32::try_from(hasher.hash_one((round, what)) % 1200).unwrap();
+        usual * dice / 1000
+    };
+    let (mut lost, mut damaged, mut ended) = (Vec::new(), Vec::new(), 0);
+    for round in 0..rounds {
+        let way = if round % 4 > 1 { "apart" } else { "" };
+        let at = Instant::now();
+        let mut ferry = start(&format!("switch {way}"));
+        let (saves, end) = (part(round, 0), part(round, 1));
+        let save = |n: u32| {
+            let text = format!("saved {round} {n}\n");
+            let file = root.join(format!("f{n}"));
+            if (round + n).is_multiple_of(2) {
+                fs::write(file, &text).unwrap();
+            } else {
+                let beside = root.join(".git/beside");
+                fs::write(&beside, &text).unwrap();
+                fs::rename(beside, file).unwrap();
+            }
+            text
+        };
+        let sleep_until = |when: Duration| std::thread::sleep(when.saturating_sub(at.elapsed()));
+        let mut saved = Vec::new();
+        if saves < end {
+            sleep_until(saves);
+            saved.extend([1, 8, 23].map(save));
+        }
+        sleep_until(end);
+        // A round in four is not ended.
+        if round % 4 != 3 {
+            let _ = ferry.kill();
+            ended += 1;
+        }
+        ferry.wait().unwrap();
+        if saves >= end {
+            saved.extend([1, 8, 23].map(save));
+        }
+        for again in 0..2 {
+            let mut ferry = start(way);
+            std::thread::sleep(part(round, 2 + again));
+            let _ = ferry.kill();
+            ferry.wait().unwrap();
+        }
+        drop(Repo::change(root).unwrap());
+        for text in &saved {
+            if files_with(root, text).len() != 1 {
+                lost.push((round, text.clone()));
+            }
+        }
+        for ((path, main), (_, side)) in main.iter().zip(&side) {
+            let now = read(root, path);
+            if now != *main && now != *side && !saved.contains(&now) {
+                damaged.push((round, path.clone(), now.len()));
+            }
+        }
+        git(root, &["reset", "-q", "--hard"]);
+        git(root, &["clean", "-fdq"]);
+    }
+    eprintln!("{rounds} rounds, {ended} ended in the switch, usual {usual:?}");
+    assert!(
+        lost.is_empty() && damaged.is_empty(),
+        "lost {lost:?}, damaged {damaged:?}"
+    );
+}
+
+/// Ferry ended, and both an edit in its own folder and a newer file in that
+/// place are somebody's: neither replaces the other.
+#[test]
+fn an_edit_whose_place_is_taken_goes_beside_it() {
+    let dir = two_branches(&[("notes.md", "main\n")], &[("notes.md", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/notes.md", "my edit\n");
+    write(root, "notes.md", "a newer one\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(read(root, "notes.md"), "a newer one\n");
+    assert_eq!(read(root, "notes (kept by Ferry).md"), "my edit\n");
+    assert_eq!(now_at(&repo), ["notes (kept by Ferry).md"]);
+    assert_eq!(repo.given_back()[0].path, "notes.md");
+    assert_eq!(repo.gave_back(), 1);
+    drop(repo);
+    // And once more: the name beside is taken as well.
+    write(root, ".git/ferry/moved-out/notes.md", "another edit\n");
+    drop(Repo::change(root).unwrap());
+    assert_eq!(read(root, "notes (kept by Ferry).md"), "my edit\n");
+    assert_eq!(read(root, "notes (kept by Ferry) 2.md"), "another edit\n");
+    // It is said until somebody has read it, and what came since stays.
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.gave_back(), 0);
+    assert_eq!(now_at(&repo).len(), 2);
+    repo.given_back_seen(&repo.given_back()[..1]).unwrap();
+    drop(repo);
+    let repo = Repo::open(root).unwrap();
+    assert_eq!(now_at(&repo), ["notes (kept by Ferry) 2.md"]);
+    // What a commit has needs no second copy.
+    write(root, ".git/ferry/moved-out/notes.md", "main\n");
+    drop(Repo::change(root).unwrap());
+    assert_eq!(files_with(root, "main").len(), 0);
 }
 
 /// Everything goes back, so that the edit is one to the old commit: on the
@@ -329,6 +1268,25 @@ fn a_file_edited_after_the_cut_is_kept_and_everything_goes_back() {
         assert_eq!(git(root, &["status", "--porcelain"]), " M b", "{cut:?}");
         assert!(!root.join(".git/ferry/move.json").exists());
     }
+}
+
+/// The process ends while an edited file is out to be looked at.
+#[test]
+fn a_file_that_was_out_when_the_process_ended_comes_back() {
+    let dir = two_branches(&[("a/gone", "main\n"), ("b", "main\n")], &[("b", "side\n")]);
+    let root = dir.path();
+    let repo = Repo::change(root).unwrap();
+    CUT.with(|at| at.set(Some((Cut::Out, 0))));
+    repo.switch("side", NO_WORD).unwrap_err();
+    assert!(!root.join("a/gone").exists());
+    // It was saved just before it was moved.
+    write(root, ".git/ferry/moved-out/a/gone", "edited\n");
+    drop(repo);
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(read(root, "a/gone"), "edited\n");
+    assert_eq!(repo.branch_name().as_deref(), Some("main"));
+    assert_eq!(git(root, &["status", "--porcelain"]), " M a/gone");
+    assert!(!root.join(".git/ferry/moved-out").exists());
 }
 
 /// A file of the user's that is what the other branch has, by chance.
@@ -375,6 +1333,80 @@ fn a_file_edited_during_the_look_is_kept_and_everything_goes_back() {
     assert_eq!(read(root, "a"), "main\n");
     assert_eq!(read(root, "b"), "just saved\n");
     assert_eq!(git(root, &["status", "--porcelain"]), " M b");
+}
+
+/// Another program saves the file at some moment of a switch, a later one
+/// each time. Android's shared storage cannot make two files change
+/// places, and a save between a look and a rename was lost there
+/// (`FERRY_GIT_ROUNDS=2000` finds it).
+#[test]
+fn a_save_at_any_moment_of_a_switch_is_kept() {
+    let rounds: u32 = std::env::var("FERRY_GIT_ROUNDS")
+        .ok()
+        .and_then(|rounds| rounds.parse().ok())
+        .unwrap_or(40);
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    let began = std::time::Instant::now();
+    Repo::change(root).unwrap().switch("side", NO_WORD).unwrap();
+    Repo::change(root).unwrap().switch("main", NO_WORD).unwrap();
+    let usual = began.elapsed() / 2;
+    let mut lost = Vec::new();
+    for round in 0..rounds {
+        let saved = format!("saved {round}\n");
+        let on = Repo::open(root).unwrap().branch_name().unwrap();
+        let to = if on == "main" { "side" } else { "main" };
+        NO_EXCHANGE.with(|off| off.set(round % 4 > 1));
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(usual * (round * 7 % 100) / 100);
+                // In place, or beside and then renamed over it.
+                if round % 2 == 0 {
+                    fs::write(root.join("a"), &saved).unwrap();
+                } else {
+                    let beside = root.join(".git/beside");
+                    fs::write(&beside, &saved).unwrap();
+                    fs::rename(&beside, root.join("a")).unwrap();
+                }
+            });
+            let _ = Repo::change(root).unwrap().switch(to, NO_WORD);
+        });
+        if read(root, "a") != saved {
+            lost.push(round);
+        }
+        git(root, &["checkout", "-q", "--", "a"]);
+    }
+    NO_EXCHANGE.with(|off| off.set(false));
+    assert!(lost.is_empty(), "{} of {rounds}: {lost:?}", lost.len());
+}
+
+/// Another program opened a file before the switch and writes to it when it
+/// has left already: one that was removed, and one that was replaced.
+#[test]
+fn a_file_written_to_after_it_was_taken_out_is_kept_and_everything_goes_back() {
+    NO_EXCHANGE.with(|on| on.set(true));
+    for late in ["gone", "replaced"] {
+        let dir = two_branches(
+            &[("a", "main\n"), ("gone", "main\n"), ("replaced", "main\n")],
+            &[("a", "side\n"), ("replaced", "side\n")],
+        );
+        let root = dir.path();
+        let open = fs::OpenOptions::new()
+            .append(true)
+            .open(root.join(late))
+            .unwrap();
+        OPEN.with(|file| file.replace(Some(open)));
+        let error = Repo::change(root)
+            .unwrap()
+            .switch("side", NO_WORD)
+            .unwrap_err();
+        assert_eq!(error.code(), Some("git.switch.changes"), "{late}");
+        assert_eq!(read(root, late), "main\nwritten late\n");
+        assert_eq!(git(root, &["branch", "--show-current"]), "main");
+        assert_eq!(git(root, &["status", "--porcelain"]), format!(" M {late}"));
+        assert!(!root.join(".git/ferry/moved-out").exists());
+    }
+    NO_EXCHANGE.with(|on| on.set(false));
 }
 
 #[cfg(unix)]
@@ -1070,4 +2102,62 @@ proptest! {
             prop_assert_eq!(&read(root, path), text);
         }
     }
+}
+
+/// Commits made by a program have the same second often.
+#[test]
+fn a_commit_comes_before_its_parents_when_both_have_the_same_second() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init", "-q", "-b", "main"]);
+    let mut wanted = Vec::new();
+    for n in 0..8 {
+        let summary = format!("commit {n}");
+        let done = Command::new("git")
+            .current_dir(root)
+            .args([
+                "-c",
+                "user.name=Git",
+                "-c",
+                "user.email=git@example.invalid",
+            ])
+            .args(["commit", "-q", "--allow-empty", "-m", &summary])
+            .env("GIT_AUTHOR_DATE", "1767000000 +0000")
+            .env("GIT_COMMITTER_DATE", "1767000000 +0000")
+            .status()
+            .unwrap();
+        assert!(done.success());
+        wanted.insert(0, summary);
+    }
+    let shown: Vec<String> = Repo::open(root)
+        .unwrap()
+        .history(None, None, None, 100)
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|commit| commit.summary)
+        .collect();
+    assert_eq!(shown, wanted);
+}
+
+/// The window that is left: between the last look at a file and its removal.
+#[test]
+#[ignore = "a measurement: run by hand with --ignored --nocapture"]
+#[allow(clippy::print_stdout)]
+fn measure_the_window_after_the_last_look() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut took = Vec::new();
+    for n in 0..2000 {
+        let file = dir.path().join(format!("file-{n}"));
+        fs::write(&file, "text\n").unwrap();
+        let began = std::time::Instant::now();
+        assert!(crate::place::stamp(&file).is_some());
+        fs::remove_file(&file).unwrap();
+        took.push(began.elapsed());
+    }
+    took.sort_unstable();
+    println!(
+        "median {:?}, 99 in 100 under {:?}, longest {:?}",
+        took[1000], took[1980], took[1999]
+    );
 }

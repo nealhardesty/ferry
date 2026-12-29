@@ -64,7 +64,7 @@ fun FolderPicker(
         topBar = {
             TopAppBar(
                 title = { Text(if (path.isEmpty()) places.name(locationId) else lastName(path), maxLines = 1) },
-                navigationIcon = { BackButton(up) },
+                navigationIcon = { BackButton(up, inner = true) },
                 actions = {
                     if (!onlyShares) {
                         SymbolButton(R.drawable.ic_create_new_folder, R.string.folder_new) { makes = true }

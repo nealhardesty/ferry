@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -24,6 +25,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Notices
 import com.roadwaffle.ferry.runtime.quietly
+import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.browse.words
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -35,9 +37,14 @@ import com.roadwaffle.ferry.ui.common.batteryRequest
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.openNotificationSettings
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
+import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.buildInfo
 
@@ -45,15 +52,22 @@ import uniffi.ferry_ffi.buildInfo
 @Composable
 fun SettingsScreen(
     ferry: Ferry,
+    onGit: () -> Unit,
     onAcknowledgements: () -> Unit,
 ) {
+    val shell = LocalShell.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<ConnectionRecord?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }) }) { padding ->
-        LazyColumn(Modifier.padding(padding)) {
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(stringResource(R.string.nav_settings)) },
+            navigationIcon = { BarButtons(onBack = null) },
+        )
+    }) { padding ->
+        LazyColumn(Modifier.padding(padding), contentPadding = readable()) {
             item {
                 SectionTitle(R.string.settings_locations)
                 Row(
@@ -73,13 +87,21 @@ fun SettingsScreen(
                 Row(
                     title = connection.name,
                     icon = R.drawable.ic_dns,
-                    detail = connection.kind.words(),
+                    detail = connection.stateWords() ?: connection.kind.words(),
+                    onClick = { shell.task.navigate(ConnectionRoute(connection.id)) },
                     trailing = {
                         SymbolButton(R.drawable.ic_delete, R.string.remove) { removing = connection }
                     },
                 )
             }
             item {
+                SectionTitle(R.string.git_repositories)
+                Row(
+                    title = stringResource(R.string.git_section),
+                    icon = R.drawable.ic_fork_right,
+                    detail = stringResource(R.string.git_section_line),
+                    onClick = onGit,
+                )
                 SectionTitle(R.string.settings_about)
                 Row(
                     title = stringResource(R.string.settings_version),
@@ -98,13 +120,19 @@ fun SettingsScreen(
     removing?.let { connection ->
         ConfirmDialog(
             title = stringResource(R.string.connection_remove_title, connection.name),
-            body = stringResource(R.string.connection_remove_body),
+            body =
+                if (connection.kind == ConnectionKind.GOOGLE_DRIVE) {
+                    val on = places.all.count { it.connectionId == connection.id && !it.hidden }
+                    pluralStringResource(R.plurals.drive_disconnect_body, on, on)
+                } else {
+                    stringResource(R.string.connection_remove_body)
+                },
             confirm = stringResource(R.string.remove),
             destructive = true,
             onDismiss = { removing = null },
         ) {
             scope.launch {
-                runCatching { ferry.core.removeConnection(connection.id) }.onFailure { problem = it.problem() }
+                runCatching { ferry.drive.remove(connection) }.onFailure { problem = it.problem() }
                 ferry.places.reload()
             }
         }

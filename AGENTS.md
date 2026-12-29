@@ -33,6 +33,11 @@ directly to `master` is fine when requested.
   deletes; guards hold. A change that breaks one is wrong whatever else it achieves.
 - **Nothing secret in the repository** (SPEC §25): no credentials, client IDs, signing keys or
   team IDs. `make secrets-check` runs in `make lint`.
+- **The platforms stay in step** (the owner's rule, 2026-12-29). A feature is for iPhone, iPad and
+  Android, in the same words, and on wide screens as well as narrow ones. They act the same wherever
+  that is possible; they need not look the same, and each follows its own system's look. It is not done while one of
+  them lacks it, unless SPEC §20.5 says the platform cannot. What is still behind is a row in
+  `docs/handoff/android-parity.md`, never a silence.
 - **Nothing derived from another app.** Ferry is written from published specifications. In
   particular, Cryptomator's own libraries (AGPL) are never linked or copied from (SPEC §10.2).
 - **Every dependency passes `make core-deny`.** No GPL or AGPL. A new licence is a decision, made

@@ -39,10 +39,11 @@ fun Context.openFilesAccess() {
  * Android 17 lets nothing reach the local network without a permission. The
  * returned function says why in one sentence, asks, and then does the work;
  * where nothing need be asked it does the work at once. Refused, the work is
- * still tried: an address on the internet needs no permission.
+ * still tried: an address on the internet needs no permission, and nor does
+ * what is only on this phone, for which it is not even asked ([needed]).
  */
 @Composable
-fun rememberLocalNetwork(): ((() -> Unit) -> Unit) {
+fun rememberLocalNetwork(needed: Boolean = true): ((() -> Unit) -> Unit) {
     val context = LocalContext.current
     var waiting by remember { mutableStateOf<(() -> Unit)?>(null) }
     var explains by remember { mutableStateOf(false) }
@@ -58,11 +59,16 @@ fun rememberLocalNetwork(): ((() -> Unit) -> Unit) {
             confirm = stringResource(R.string.allow),
             dismiss = stringResource(R.string.not_now),
             onDismiss = { explains = false },
+            onRefuse = {
+                explains = false
+                waiting?.invoke()
+                waiting = null
+            },
             onConfirm = { if (needsAsking(context)) ask.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) },
         )
     }
     return { work ->
-        if (needsAsking(context)) {
+        if (needed && needsAsking(context)) {
             waiting = work
             explains = true
         } else {

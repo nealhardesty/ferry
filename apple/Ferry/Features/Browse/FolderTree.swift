@@ -192,7 +192,7 @@ struct TreeRow: View {
                 label
             } else {
                 Button(action: open) { label }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.row)
             }
         }
         // A placeholder sits in its place, dimmed (SPEC §17.3).
@@ -201,7 +201,9 @@ struct TreeRow: View {
 
     @ViewBuilder private var disclosure: some View {
         if item.kind == .folder, item.source == nil {
-            Button(action: toggle) {
+            Button {
+                if RowPress.mayOpen { toggle() }
+            } label: {
                 Group {
                     if loading {
                         ProgressView().controlSize(.small)

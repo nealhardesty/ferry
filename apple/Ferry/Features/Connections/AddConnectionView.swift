@@ -107,15 +107,6 @@ struct AddConnectionView: View {
                     Text("On this device")
                 }
 
-                Section("Git") {
-                    NavigationLink(value: AddRepositoryRoute()) {
-                        KindRow(
-                            symbol: "arrow.triangle.branch", tint: .orange, title: "Git Repository",
-                            blurb: "Clone one from GitHub, or from any address that starts with https.")
-                    }
-                    .accessibilityIdentifier("connection.kind.git")
-                }
-
                 Section {
                     ForEach(Self.kinds, id: \.self) { kind in
                         NavigationLink(value: kind) {
@@ -129,6 +120,15 @@ struct AddConnectionView: View {
                     Text("Servers and Accounts")
                 } footer: {
                     Text("Passwords and keys are kept in this device's Keychain and nowhere else.")
+                }
+
+                Section("Git") {
+                    NavigationLink(value: AddRepositoryRoute()) {
+                        KindRow(
+                            symbol: "arrow.triangle.branch", tint: .orange, title: "Git Repository",
+                            blurb: "Clone one from GitHub, or from any address that starts with https.")
+                    }
+                    .accessibilityIdentifier("connection.kind.git")
                 }
 
                 Section {

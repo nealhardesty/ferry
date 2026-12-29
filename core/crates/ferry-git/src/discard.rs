@@ -247,7 +247,9 @@ impl Changing {
                 .map(String::as_str)
                 .filter(|path| tree.get_path(Path::new(path)).is_ok())
                 .collect();
-            let ready = self.write_out(tree, &back)?;
+            let then = self.with_attributes_after(tree, &back, &preview.new_files)?;
+            self.write_out(tree, &back, &then)?;
+            let ready = self.is_whole()?;
             for path in &back {
                 let now = stamp(&self.root.join(path));
                 // Where nothing is, or a folder, nothing can be lost.
@@ -261,6 +263,7 @@ impl Changing {
             }
             let _ = fs::remove_dir_all(&ready);
         }
+        self.last_look()?;
         self.unstage(paths)?;
         Ok(kept)
     }
@@ -305,7 +308,7 @@ impl Changing {
         let own = self.own_folder()?;
         let mut written = Vec::new();
         for (n, (path, id, mode)) in files.iter().enumerate() {
-            let ready = own.join(format!("back-{n}"));
+            let ready = own.join(format!("{}{n}", crate::place::AGAIN));
             let _ = fs::remove_file(&ready);
             let blob = self.git.find_blob(*id)?;
             write_version(&ready, blob.content(), *mode)
@@ -316,6 +319,7 @@ impl Changing {
             }
             let _ = fs::remove_file(&ready);
         }
+        self.last_look()?;
         Ok(written)
     }
 

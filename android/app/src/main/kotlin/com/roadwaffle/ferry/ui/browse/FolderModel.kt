@@ -133,7 +133,8 @@ class FolderModel(
                                     limit = PAGE,
                                 ),
                             )
-                        items += page.items
+                        // A sync's own trash is not for browsing, hidden files shown or not (SPEC §17.5).
+                        items += page.items.filterNot { it.isFerryInternal }
                         offset = page.nextOffset
                         first = false
                         mutableState.update {

@@ -5,12 +5,14 @@
 
 mod common;
 
-use common::{Setup, World, p, put, text, trash_files, user_files};
+use std::sync::{Arc, Mutex};
+
+use common::{MeddlingStores, Setup, World, engine_config, p, put, text, trash_files, user_files};
 use ferry_db::{
     ConflictKind, ConflictRule, ItemFilter, ItemState, PageRequest, RunResult, Side, SyncMode,
 };
 use ferry_engine::plan::Guard;
-use ferry_engine::{Approval, ConflictChoice, Event, Presence, RunOptions};
+use ferry_engine::{Approval, ConflictChoice, Engine, Event, Presence, RunOptions, RunReport};
 use ferry_store::backend::sim::{Fault, Op};
 use ferry_store::{Abilities, Ability, CancelToken, Error as StoreError, RelPath};
 
@@ -2339,6 +2341,195 @@ async fn events_tell_the_story_of_a_run_in_order() {
         ]
     );
     let _ = Approval::Ask;
+}
+
+#[tokio::test]
+async fn what_a_caller_does_at_the_end_of_a_run_comes_before_the_end_is_announced() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    let events = Mutex::new(w.engine.subscribe());
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let (db, sync, kept) = (w.db.clone(), w.sync, Arc::clone(&calls));
+    let options = RunOptions::manual()
+        .approve_everything()
+        .with_before_finished(move |report| {
+            let mut announced = false;
+            while let Ok(event) = events.lock().unwrap().try_recv() {
+                announced |= matches!(event, Event::RunFinished { .. });
+            }
+            let last = db.last_run(sync).unwrap().unwrap();
+            assert_eq!((last.id, last.result), (report.run.id, report.run.result));
+            kept.lock().unwrap().push((report.run.id, announced));
+        });
+    let mut after = w.engine.subscribe();
+    let report = w.engine.run(w.sync, options).await.unwrap();
+    assert_eq!(*calls.lock().unwrap(), [(report.run.id, false)]);
+    let mut announced = 0;
+    while let Ok(event) = after.try_recv() {
+        announced += usize::from(matches!(event, Event::RunFinished { .. }));
+    }
+    assert_eq!(announced, 1);
+}
+
+/// How a run ended for everyone but its caller.
+#[derive(Debug, PartialEq)]
+struct Told {
+    /// Its `RunStarted` events.
+    started: usize,
+    /// Its `RunFinished` events.
+    finished: Vec<RunResult>,
+    /// What the end-of-run work was called with, and whether the end had
+    /// been announced by then.
+    worked: Vec<(Option<RunResult>, Option<String>, bool)>,
+}
+
+/// Runs the sync with `meddle` called whenever a store is opened.
+async fn run_meddled(
+    w: &World,
+    cancel: CancelToken,
+    meddle: impl Fn() + Send + Sync + 'static,
+) -> (ferry_engine::Result<RunReport>, Told) {
+    let stores = MeddlingStores {
+        inner: Arc::clone(&w.stores),
+        meddle: Box::new(meddle),
+    };
+    let engine = Engine::new(w.db.clone(), Arc::new(stores), engine_config(&w.clock));
+    let early = Mutex::new(engine.subscribe());
+    let mut events = engine.subscribe();
+    let worked = Arc::new(Mutex::new(Vec::new()));
+    let kept = Arc::clone(&worked);
+    let options = RunOptions::manual()
+        .approve_everything()
+        .with_cancel(cancel)
+        .with_before_finished(move |report| {
+            let mut announced = false;
+            while let Ok(event) = early.lock().unwrap().try_recv() {
+                announced |= matches!(event, Event::RunFinished { .. });
+            }
+            let run = &report.run;
+            kept.lock()
+                .unwrap()
+                .push((run.result, run.error_code.clone(), announced));
+        });
+    let ended = engine.run(w.sync, options).await;
+    let mut told = Told {
+        started: 0,
+        finished: Vec::new(),
+        worked: std::mem::take(&mut *worked.lock().unwrap()),
+    };
+    while let Ok(event) = events.try_recv() {
+        match event {
+            Event::RunStarted { .. } => told.started += 1,
+            Event::RunFinished { result, .. } => told.finished.push(result),
+            _ => {}
+        }
+    }
+    (ended, told)
+}
+
+fn told_failed(code: &str) -> Told {
+    Told {
+        started: 1,
+        finished: vec![RunResult::Failed],
+        worked: vec![(Some(RunResult::Failed), Some(code.to_owned()), false)],
+    }
+}
+
+#[tokio::test]
+async fn a_run_the_database_fails_says_once_that_it_failed() {
+    // Its target is gone when its result is to be kept.
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    let (db, pair) = (w.db.clone(), w.pair());
+    let (ended, told) = run_meddled(&w, CancelToken::new(), move || {
+        let _ = db.remove_pair(pair, 1);
+    })
+    .await;
+    assert_eq!(ended.unwrap_err().code(), "database");
+    assert_eq!(told, told_failed("database"));
+    let last = w.db.last_run(w.sync).unwrap().unwrap();
+    assert_eq!(last.result, Some(RunResult::Failed));
+    assert_eq!(last.error_code.as_deref(), Some("database"));
+
+    // The whole sync is gone, so not even the run's own row can be closed.
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    let (db, sync) = (w.db.clone(), w.sync);
+    let (ended, told) = run_meddled(&w, CancelToken::new(), move || {
+        let _ = db.delete_sync(sync);
+    })
+    .await;
+    assert!(ended.is_err());
+    assert_eq!(told, told_failed("database"));
+}
+
+#[tokio::test]
+async fn a_run_that_panics_says_once_that_it_failed_and_lets_go_of_its_folders() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    let (ended, told) = run_meddled(&w, CancelToken::new(), || panic!("a mistake")).await;
+    assert_eq!(ended.unwrap_err().code(), "internal");
+    assert_eq!(told, told_failed("internal"));
+    let last = w.db.last_run(w.sync).unwrap().unwrap();
+    assert_eq!(last.error_code.as_deref(), Some("internal"));
+    // The next run is an ordinary one.
+    w.first_run().await;
+    assert_eq!(text(w.target(), "a.txt").as_deref(), Some("alpha"));
+}
+
+#[tokio::test]
+async fn a_cancelled_run_says_once_that_it_ended() {
+    let w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    let cancel = CancelToken::new();
+    let raise = cancel.clone();
+    let (ended, told) = run_meddled(&w, cancel, move || raise.cancel()).await;
+    let run = ended.unwrap().run;
+    assert_eq!(run.result, Some(RunResult::Failed));
+    assert!(run.detail.as_deref().unwrap().starts_with("cancelled"));
+    assert_eq!(
+        told,
+        Told {
+            started: 1,
+            finished: vec![RunResult::Failed],
+            worked: vec![(Some(RunResult::Failed), run.error_code, false)],
+        }
+    );
+}
+
+#[tokio::test]
+async fn work_at_the_end_of_a_run_that_panics_does_not_silence_the_end() {
+    let w = World::new(SyncMode::TwoWay);
+    let mut events = w.engine.subscribe();
+    let options = RunOptions::manual()
+        .approve_everything()
+        .with_before_finished(|_| panic!("a mistake"));
+    w.engine.run(w.sync, options).await.unwrap();
+    let mut finished = 0;
+    while let Ok(event) = events.try_recv() {
+        finished += usize::from(matches!(event, Event::RunFinished { .. }));
+    }
+    assert_eq!(finished, 1);
+}
+
+/// A run whose task is dropped is a run whose process died: it says
+/// nothing and writes nothing, and the next start closes it.
+#[tokio::test]
+async fn a_dropped_run_is_closed_by_the_next_start() {
+    let mut w = World::new(SyncMode::TwoWay);
+    put(&w.hub, "a.txt", "alpha");
+    w.gate.arm(0, false);
+    let options = RunOptions::manual().approve_everything();
+    tokio::select! {
+        _ = w.engine.run(w.sync, options) => panic!("the store never answers"),
+        () = w.gate.tripped() => {}
+    }
+    assert!(w.db.last_run(w.sync).unwrap().unwrap().is_open());
+    w.restart();
+    let last = w.db.last_run(w.sync).unwrap().unwrap();
+    assert_eq!(last.result, Some(RunResult::Failed));
+    assert_eq!(last.error_code.as_deref(), Some("interrupted"));
+    w.first_run().await;
 }
 
 /// What a store probe or the conformance suite left behind is Ferry's

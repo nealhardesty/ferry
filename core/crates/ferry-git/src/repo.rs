@@ -13,6 +13,8 @@
 use std::fs::{self, File};
 use std::io::ErrorKind as Io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 
 use git2::{
     Branch, BranchType, Commit, Oid, Repository, RepositoryOpenFlags, RepositoryState, Signature,
@@ -21,6 +23,7 @@ use git2::{
 use crate::address::{Address, ParsedAddress};
 use crate::error::{Error, Kind, Result};
 use crate::net::ORIGIN;
+use crate::place::Taken;
 use crate::setup;
 use crate::status::Situation;
 
@@ -49,6 +52,14 @@ impl Identity {
 pub struct Repo {
     pub(crate) git: Repository,
     pub(crate) root: PathBuf,
+    /// Files that were replaced or removed, and wait for the last look.
+    pub(crate) taken: Mutex<Vec<Taken>>,
+    /// How many files were given back since this was opened.
+    pub(crate) gave_back: AtomicUsize,
+    /// A move is finished or undone that changes how lines end.
+    pub(crate) line_ends_change: AtomicBool,
+    /// The file system cannot make two files change places.
+    pub(crate) no_exchange: AtomicBool,
 }
 
 impl std::fmt::Debug for Repo {
@@ -87,7 +98,10 @@ impl Repo {
             Ok(found) if found.is_dir() => {}
             // A submodule or a linked worktree: its history is elsewhere.
             Ok(_) => return Err(unsupported("its .git is not a folder")),
-            Err(_) => return Err(not_one()),
+            Err(error) if error.kind() == Io::NotFound => {
+                return Err(not_one().saying(what_is_missing(root)));
+            }
+            Err(error) => return Err(Error::io(&dot_git, &error)),
         }
         let git = Repository::open_ext(
             root,
@@ -95,7 +109,7 @@ impl Repo {
             std::iter::empty::<&std::ffi::OsStr>(),
         )
         .map_err(|error| match error.code() {
-            git2::ErrorCode::NotFound => not_one(),
+            git2::ErrorCode::NotFound => not_one().saying(what_is_missing(root)),
             _ => unsupported(error.message()),
         })?;
         if git.is_bare() {
@@ -117,6 +131,10 @@ impl Repo {
         Ok(Self {
             git,
             root: root.to_owned(),
+            taken: Mutex::default(),
+            gave_back: AtomicUsize::new(0),
+            line_ends_change: AtomicBool::new(false),
+            no_exchange: AtomicBool::new(false),
         })
     }
 
@@ -287,10 +305,15 @@ impl Repo {
     }
 
     pub(crate) fn head_commit(&self) -> Result<Option<Commit<'_>>> {
-        Ok(match self.head_id() {
-            Some(id) => Some(self.git.find_commit(id)?),
-            None => None,
-        })
+        use git2::ErrorCode;
+        match self.git.head() {
+            Ok(head) => Ok(Some(head.peel_to_commit()?)),
+            Err(error) if matches!(error.code(), ErrorCode::UnbornBranch | ErrorCode::NotFound) => {
+                Ok(None)
+            }
+            // One that cannot be read is not one without a commit.
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub(crate) fn local(&self, name: &str) -> Option<Branch<'_>> {
@@ -559,6 +582,24 @@ pub fn inspect(root: &Path) -> Option<Found> {
         }
     }
     Some(found)
+}
+
+/// Which part of a repository git did not find, for the log: no path in it.
+/// Looked up afterwards, so it may say that nothing is missing any more.
+fn what_is_missing(root: &Path) -> String {
+    let git = root.join(".git");
+    let missing: Vec<_> = ["", "HEAD", "refs", "objects", "config"]
+        .into_iter()
+        .filter_map(|part| {
+            let error = fs::metadata(git.join(part)).err()?;
+            Some(format!(".git/{part}: {error}"))
+        })
+        .collect();
+    if missing.is_empty() {
+        "every part is there now".to_owned()
+    } else {
+        missing.join(", ")
+    }
 }
 
 /// Looks for working copies in a folder, `depth` folders down at most.

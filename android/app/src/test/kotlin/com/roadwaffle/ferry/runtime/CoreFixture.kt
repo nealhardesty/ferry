@@ -53,8 +53,14 @@ abstract class CoreFixture {
         override fun isAllowed() = allowed
     }
 
+    /** What the core keeps: passwords, and the sign-ins of accounts. */
+    protected val coreSecrets = MemorySecrets()
+
     protected class MemorySecrets : SecretStore {
-        private val held = mutableMapOf<String, String>()
+        private val held = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        /** What is kept now, by name. */
+        val names: Set<String> get() = held.keys.toSet()
 
         override suspend fun get(name: String) = held[name]
 
@@ -79,7 +85,7 @@ abstract class CoreFixture {
                 AppFolders(File(base, "d"), File(base, "s"), File(base, "c"), File(base, "t"), File(base, "k"))
             folders.make()
             storage = FakeStorage(temporary.newFolder("phone").canonicalFile)
-            core = Core.start(folders.config(), Services(MemorySecrets(), emptyList()))
+            core = Core.start(folders.config(), Services(coreSecrets, emptyList()))
             core.setUtcOffsetMinutes(0)
             subscription =
                 core.subscribe(

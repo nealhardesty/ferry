@@ -26,6 +26,7 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.ExclusionRecord
 import uniffi.ferry_ffi.SkippedFolder
@@ -70,7 +71,7 @@ fun SkippedScreen(
                 Modifier.padding(padding),
             )
         } else {
-            LazyColumn(Modifier.padding(padding).testTag("skipped")) {
+            LazyColumn(Modifier.padding(padding).testTag("skipped"), contentPadding = readable()) {
                 if (skipped.folders.isNotEmpty()) {
                     item {
                         SectionTitle(R.string.skipped_folders)

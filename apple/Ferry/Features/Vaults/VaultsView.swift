@@ -52,6 +52,7 @@ struct VaultsView: View {
                         }
                         .accessibilityIdentifier("vaults.row.\(status.vault.name)")
                         .vaultActions(status.vault.id)
+                        .linkRow()
                     }
                 } footer: {
                     Text("Ferry's vault code is unaudited. Keep a second copy of what you put in a vault.")

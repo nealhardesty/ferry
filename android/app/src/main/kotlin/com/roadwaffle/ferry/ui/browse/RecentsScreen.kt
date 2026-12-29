@@ -23,6 +23,8 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
@@ -44,6 +46,7 @@ fun RecentsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.nav_recents)) },
+                navigationIcon = { BarButtons(onBack = null) },
                 actions = {
                     if (!recents.isNullOrEmpty()) {
                         SymbolButton(R.drawable.ic_delete, R.string.recents_clear) {
@@ -65,7 +68,7 @@ fun RecentsScreen(
                 Modifier.padding(padding),
             )
         }
-        LazyColumn(Modifier.padding(padding)) {
+        LazyColumn(Modifier.padding(padding), contentPadding = readable()) {
             items(list, key = { "${it.locationId}/${it.path}" }) { recent ->
                 val place = places.name(recent.locationId)
                 Row(

@@ -61,7 +61,7 @@ struct SidebarPlaces: View {
                     symbol: summary.running > 0 ? "arrow.triangle.2.circlepath.circle.fill" : Place.syncs.symbol,
                     current: showsList, chevron: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
             .accessibilityIdentifier("sidebar.syncs")
             .accessibilityAddTraits(showsList ? .isSelected : [])
             if summary.needsALook > 0 {
@@ -161,7 +161,7 @@ struct SidebarSyncRow: View {
                 .contentShape(.rect)
                 .accessibilityElement(children: .combine)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.row)
             .accessibilityIdentifier("sidebar.sync.\(name)")
             .accessibilityAddTraits(current ? .isSelected : [])
             action(status, name)

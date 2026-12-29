@@ -453,6 +453,10 @@ pub(crate) struct Syncs {
     pub(crate) utc_offset: Arc<AtomicI32>,
     /// The runs under way in this process, by their handle's number.
     pub(crate) running: Mutex<HashMap<u64, Arc<crate::sync_runs::SyncRun>>>,
+    /// Held for writing by a test, it stops every run just after the
+    /// engine has ended it.
+    #[cfg(test)]
+    pub(crate) hold_ended_runs: tokio::sync::RwLock<()>,
     /// Overlays of target folders, kept for a moment.
     pub(crate) overlays: Mutex<Overlays>,
 }
@@ -473,6 +477,8 @@ impl Default for Syncs {
             engine: OnceLock::new(),
             utc_offset: Arc::new(AtomicI32::new(0)),
             running: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            hold_ended_runs: tokio::sync::RwLock::new(()),
             overlays: Mutex::default(),
         }
     }
