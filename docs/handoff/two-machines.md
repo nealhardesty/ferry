@@ -1,8 +1,8 @@
 # Handoff: one repository, two machines
 
 Written by the supervising session on the Mac, 2026-12-28, for whoever continues the Android app on
-the Windows machine. Read this first, then `android.md`, which says where the code stands and what
-to do next. Everything needed is in the repository; nothing in a chat or on the Mac is.
+the Windows machine; brought up to date on 2026-12-29. Read this first, then `android.md`: it is the one
+entry for Android, with the first commands, where the code stands and what is next, in order. Everything needed is in the repository; nothing in a chat or on the Mac is.
 
 ## Who does what
 
@@ -31,7 +31,8 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 
 | Wanted | Why | State |
 |---|---|---|
-| Nothing yet | | |
+| A debug core that can be pointed at a stand-in for GitHub, and a stand-in that keeps running | The GitHub screens on Android have never run (`android.md`, "What is next", 5) | Not begun. Additive, so it may be made on the Windows machine |
+| Reading a repository first finishes a branch switch that was cut off | Its screen shows the unfinished state until the next Sync | Not begun. Look first whether the app can ask for it |
 
 ## What the owner has decided
 
@@ -45,8 +46,10 @@ These hold for Android as they do for the iPhone app.
 - **An SMB connection is to all shares (the default) or to one.** Both are first-class
   (`core-allshares.md`).
 - **Skipping a folder puts a `.syncignore` file in it**; deleting the file, from anywhere, resumes the
-  sync. Setting up a sync offers the same. Being built on the Mac on 2026-12-28: see
-  `skip-folders.md` when it exists, and do not build an Android version of the rule: the core has it.
+  sync. Setting up a sync offers the same. The core has the rule, and both apps use it
+  (`skip-folders.md`).
+- **Functionality stays the same on every platform**, wide screens too. The apps need not look the same,
+  but they act the same where they can. `android-parity.md` lists the differences.
 - **No file on a store names Ferry**, and no file says that a folder is a sync's (SPEC §17.5, §6.19).
 - **No backward compatibility is needed** while the owner is the only user. This never loosens the
   engine's nine promises (SPEC §7).
@@ -62,17 +65,19 @@ It is an ordinary Intel or AMD PC, so:
 - Setting up, the emulator and a real phone: `docs/guides/android-on-windows.md`.
 
 Not in the repository, to be made on the machine: sign-in to GitHub, `local.properties` (generated),
-and the release key. **The release key is made once, by the owner, and kept offline**
-(`android/README.md`). It is never committed, and losing it means the app can never be updated.
+and the release key. **The release key was made once, by the owner, on the Mac, and is kept offline**
+(`android/README.md`). Releases for Android are therefore made on the Mac until the owner moves it. It is never committed, and losing it means the app can never be updated.
 
-## What nobody has proven, 2026-12-28
+## What nobody has proven, 2026-12-29
 
-- That the core builds on Linux for the app: `make android-test`, `android-libs` and `android-build`.
-  Setup and `make android-lint` passed in an Ubuntu 24.04 container; the tests ran out of time
-  (`android.md`, "What has been run").
+The core, the unit tests, lint and the debug APK build on Linux: CI does it on GitHub's Ubuntu for every change to
+Android. What is left:
+
 - That anything runs under WSL. No script has been tried on Windows.
-- That Ferry works on a real Android phone, on a tablet, or on Android 12 to 16. It has run in an
-  emulator with Android 17, over the real core and against the Samba container (`android.md`).
-- That an emulator on Windows can be reached from WSL as the guide describes.
+- That an emulator on Windows can be reached from WSL as the guide describes, and that the walks pass there. They have
+  run on the Mac only.
+- That Ferry works on a real Android phone for longer than a first look, on a tablet, or on Android 13 to 16. The
+  emulators had Android 12 and 17.
+- Google Drive, Git and GitHub on Android: `android.md` says step by step what was seen and what was not.
 
 Correct this list as soon as one of them is resolved.

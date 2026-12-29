@@ -58,13 +58,13 @@ then the address of rustup; do what it says and run it again until it finishes. 
 that `apt` line. The SDK goes to `~/Android/Sdk`. Running it again changes nothing.
 
 Where only builds are wanted, `make android-setup-build` does the same without the emulator and its 5 GB
-image. That form was run on Ubuntu 24.04, in a container and not under WSL. ⚠ `make android-setup`, with
+image. CI runs that form on Ubuntu; nobody has under WSL. ⚠ `make android-setup`, with
 the emulator, has not been run on Linux.
 
 ```bash
-make android-lint    # passed on Ubuntu 24.04
-make android-test    # ⚠ the unit tests, over the real core
-make android-build   # ⚠ the debug APK
+make android-lint    # these three pass on Ubuntu in CI
+make android-test    # the unit tests, over the real core
+make android-build   # the debug APK
 make doctor          # says what is missing
 ```
 
@@ -129,7 +129,8 @@ If the check fails, use the Windows side. An emulator without acceleration is to
 
 ## 6. The test servers (Samba, WebDAV, S3) ⚠
 
-Docker Desktop for Windows with its WSL integration on for Ubuntu, then `make stores-up` in Ubuntu.
+Docker Desktop for Windows with its WSL integration on for Ubuntu, then `make stores-up` in Ubuntu, and
+`make git-stores-up` for the Git server.
 The servers listen on `127.0.0.1` only (`scripts/stores/compose.yml` has the ports and the made-up
 account).
 

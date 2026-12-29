@@ -1,97 +1,131 @@
 # Handoff: android
 
-Where the Android app stands, and how to go on with it from nothing but this repository. Who works on
-what, and how core changes are asked for: `two-machines.md`. Setting up a Windows computer:
-`docs/guides/android-on-windows.md`. ROADMAP §2 phase 4 is the full list; this is the order.
+The one place to start for the Android app: where it stands, the first commands, and what is next, in order. Nothing
+is needed that is not in this repository. Who works on what, and how core changes are asked for: `two-machines.md`.
 
-## Where each milestone stands
+| Behind this page | Holds |
+|---|---|
+| `docs/guides/android-on-windows.md` | Setting up a Windows computer: WSL2, an emulator, a phone |
+| `android-wide.md` | The sidebar, cards and folding; how to add a screen; Git beside the sidebar; editing a connection; the design of sorting and of two panes |
+| `android-drive.md` | Google Drive on Android, and what only the owner can try |
+| `android-parity.md` | Every feature of the iPhone and iPad app against Android's, with ranks and sizes |
+| `git-api.md`, `git-core.md` | What the core does for Git and GitHub |
 
-| # | Milestone | State |
+## The first evening on a new computer
+
+```
+make android-setup                  tools, SDK, NDK, an emulator. It stops and says what a person must do; run it again
+make android-lint android-test      passes on Ubuntu in CI
+make android-build                  the debug APK. The first build of the core takes many minutes
+make android-emulator               Android 17. On Windows it may have to run outside WSL: the guide, step 5
+make stores-up git-stores-up        Samba, WebDAV, S3 and a Git server, in containers
+make android-walk                   Ferry from a fresh install, by itself. It stops at the first thing that is wrong
+```
+
+Then branch from `master` and begin with "What is next". `make doctor` says what is missing. Correct the guide's ⚠
+marks as you pass them: nobody has done any of this under WSL.
+
+## Where it stands, 2026-12-29
+
+**Ferry 0.9.0 for Android is on GitHub**, signed with the owner's key. Google Drive, Git, GitHub and changing a
+connection came after it: they are written, pass their unit tests and lint, and no release has them.
+
+| Area | State |
+|---|---|
+| Browse, SMB, file work, viewers | Works in the emulator. No editor, archives, sorting or thumbnails. Markdown and HTML show as source |
+| Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
+| Vaults | Works in the emulator |
+| Sidebar on wide windows; folding and turning | Works in the emulator. A real Galaxy Fold ran 0.7.0, which was before the sidebar |
+| WebDAV and S3 | Can be added; **never tried from the Android app** |
+| Changing a connection, signing in again | Unit tests only |
+| Google Drive | Unit tests, against an imitation of Google. **No screen of it has been seen running**, unless the table of walks below says otherwise |
+| Git | Steps of the walk passed on a phone's width (below). Not seen beside the sidebar |
+| GitHub | **Never run.** The part in the core is tested against a stand-in |
+| Two panes, configuration export and QR, automation, sharing over the web | Not built |
+
+No sync, vault or server was ever tried from a real phone by a test of ours. TalkBack was never switched on.
+
+## The walks: Ferry driven through its screen
+
+Each uninstalls Ferry's debug copy first, refuses a real phone, and leaves a picture where it stopped. With several
+devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already built.
+
+| Command | Needs | Last passed |
 |---|---|---|
-| 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac, and the build tools on Ubuntu 24.04 (below) |
-| 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. The signed release build passes the walk below |
-| 3 | First app: core, Keystore, Browse, the phone's storage, SMB | **Works in the emulator** (Android 17, 16 KB pages) against the Samba container. WebDAV and S3 have forms but were never tried |
-| 4 | New Sync in three taps, a run, its status, the review screen | **Works in the emulator** |
-| 5 | Background: WorkManager, foreground service, notifications, battery exemption | **Works in the emulator, with Ferry's process gone** (below). Never on a real phone |
-| 6 | File work | Copy, move, rename, delete, new folder, search, sync marks, share in and out, and viewers for images, PDF, sound, video and text **work in the emulator**. No editor, no archives, no Markdown or HTML view |
-| 7 | The rest of the core's features | Vaults, conflicts, trash, problems, options and folders not synced **work in the emulator**. No Google Drive, no Git |
-| 8 | Tablets with two panes, configuration export and QR, automation receiver | Not started. Wide screens get a side rail only |
-| 9 | Release key (the owner), `android-release`, registration, fingerprint | **Ferry 0.6.0 for Android is on GitHub** as a pre-release, `apk-v0.6.0`, from `c20d9f5`, signed with the owner's key. Registration and the fingerprint in the README are not done |
+| `make android-walk` | `make android-emulator stores-up`; for its Git steps `git-stores-up` | 2026-12-29 on 0.9.0, 20 steps, before Git. Of Git's steps, on debug builds and never in one go: clone, commit, sync, discard, put back, branch, and a sync ended in the middle |
+| `make android-walk LONG=1` | A quarter of an hour more | Before 0.9.0, not on it |
+| `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 on 0.9.0, in two parts. Pictures in `android/build/wide/` |
+| `make android-drive-walk` | A debug APK, an emulator with Chrome, no release copy of Ferry beside it | **Never run yet.** `FORM=unfolded` does it beside the sidebar |
+| `make android-git-storage` | An emulator. All of it takes hours; `ONLY="unit kills"` is a beginning | Never run whole. Four tests are known to fail; its script names them |
+| `make android-connected-test` | A device or an emulator | 2026-12-28 |
 
-## What has been run
+`ONLY=vault,options` does what is needed first and then those steps. `KEEP=1` leaves everything as it was at a stop, and
+`RESUME=<name>:<step>` goes on there; `<name>` is the `walk1234…` in the names of its folders.
 
-On the Mac, 2026-12-28:
+Git's steps that have never run: `git_saved_meanwhile`, `git_conflict`, `git_while_closed`, `git_told`, `git_removed`,
+`git_clone_killed`, and the second half of `git_killed`.
 
-- `make android-setup-build`: installs what is missing, and does nothing the second time.
-- `make android-build`: a debug APK of 130 MB (unoptimised core, twice).
-  `make android-build CONFIG=release`: 35 MB, unsigned; `make android-verify UNSIGNED=1` passes:
-  both architectures, no 32-bit library, everything on 16 KB boundaries.
-- `make android-test`: 16 tests, none skipped, four over the real core. `make android-lint`: passes,
-  warnings counted as errors.
-- By hand in the emulator: files allowed on the system's page; the phone's folders; an SMB server with
-  Android 17's local network question; New Sync; a first run that copied two files and asked nothing;
-  a second that sent one file and put a deleted one in `.sync-trash`; Ferry stopped and opened
-  again, which synced by itself with the password from the Keystore. Light and dark.
-- `make android-walk`: the same by itself, from a fresh install, on the emulator with Android 17. It
-  drives the app through the screen and reads the server's side on the server. It passes on the
-  **signed and shrunk release build**, the very file published as `apk-v0.6.0`; an earlier form of it, inside the app, passed
-  on the debug build. It found that a sync's "new" folder could be an old one with files in it (mended,
-  with a unit test), and the fault told under "Releasing an APK".
-- `make android-connected-test`: the Keystore keeps a secret, and a password is bullets to an
-  accessibility service (below).
+## What is next, in this order
 
-On Ubuntu 24.04, 2026-12-28, from a clean clone of `82556e3`, in a container on the Mac that imitated an
-Intel processor, so slowly that it was stopped after an hour:
+**First, prove what is written.** Mend what is found, and say here what passed, on which commit.
 
-- `make android-setup-build` stopped twice for a person, once with the `apt` line and once for rustup,
-  then finished. Run again, it changed nothing.
-- `make android-lint` passed: Gradle, `aapt2` and the Kotlin and Compose compilers work there.
-- `make docs-lint secrets-check` passed.
-- `make doctor` found everything Android needs. It still fails until `make setup` has installed
-  `cargo-deny`, `cargo-audit` and `git-cliff`, which only the core's checks and releases need.
-- `make android-test` had begun compiling the core when time ran out. **No unit test has run on Linux,
-  and `make android-libs` and `make android-build` were not started there.**
+1. **The walk with Git, in one go**, then `make android-walk-wide`, on the newest commit. The second half of `git_killed`
+   stops today at a known fault: after a branch switch that was cut off, the repository's screen shows the unfinished
+   state ("63 changes") until the next Sync finishes it. No file is lost. Opening the screen should finish the switch.
+2. **Git beside the sidebar.** Nobody has seen a Git screen on a wide window, in the dark, or folded in the middle of a
+   commit message. What to look at is in `android-wide.md`, "Git beside the sidebar"; then add it to `walk_wide.py`.
+3. **Changing a connection and signing in again**, against Samba: the steps are in `android-wide.md`, "Not proven".
+   WebDAV and S3 in the same sitting: `make stores-up` has both, and neither was ever tried from the app.
+4. **Google Drive:** `make android-drive-walk`, then the same with `FORM=unfolded`. It talks to a stand-in, not to Google.
+5. **The GitHub screens against a stand-in:** signing in with a code and with a token, the list of repositories, pull
+   requests, signing out. Never with somebody's real account. Two things have to be made first:
+   - *A stand-in that keeps running.* The one in `core/crates/ferry-git/tests/support/github.rs` ends with its test and
+     takes any free port. Make it an example with a fixed port, as `ferry-store`'s `drive_stand_in` is, reached through
+     `adb reverse`. Its client ID is `stand-in-client`: build with `FERRY_GITHUB_CLIENT_ID=stand-in-client`.
+   - *A way to point a debug build at it.* `set_endpoints` in `core/crates/ferry-ffi/src/git/state.rs` is for tests only.
+     Do as Drive does in `ferry-ffi/src/drive.rs`: a debug core reads the address from a file in the app's storage,
+     `files/support/github-stand-in`; a release does not contain that code, and `make android-verify` fails if it does.
+     This is a change to the core: see `two-machines.md`.
+6. **The release build with all of it:** `make android-publish DRY=1 WALK=1`. A release is shrunk, which has broken things
+   that no debug build shows.
 
-A container shows nothing about WSL itself, an emulator, or a phone.
+**Then build**, by the ranks of `android-parity.md`:
 
-On the Mac, 2026-12-29, all in the emulator with Android 17, on the **signed and shrunk release build** (a
-trial key), by `make android-walk`. Between the steps marked "closed" Ferry's process does not exist:
+7. **Sorting** (rank 4). Designed, not begun: `android-wide.md`, "What comes next".
+8. **Two folders side by side** (rank 1), and dragging between them (14). Prepared, and nothing opens it yet: same place.
+9. Thumbnails and icons (5), the next file in a viewer (6), Get Info, Duplicate and archives (7), a sync from a folder in
+   one tap (8), looking into a sync before and after it runs (9).
+10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
+11. The rest of the list in its order: sync options (11), Markdown (12), and 15 to 23.
 
-- With Ferry open: everything the walk of 2026-12-28 did; a file put back from the trash; a conflict settled;
-  a folder skipped and synced again; two files copied to the server with a taken name answered, a move, a
-  search, a delete; a file shared from another app; a vault made, locked, refused a wrong password and
-  opened; a sync's options; a picture, a sound, a PDF and a text read from the server.
-- **Closed:** a file written on the phone reached the server within half a minute.
-- **Closed:** 40 of 52 files deleted on the phone. The run changed nothing and a notification asked. Its
-  button opened the review screen, and the files went to the trash only after Approve and Sync.
-- **Closed:** after a restart of the phone, with Ferry never opened, a new file reached the server.
-- **Closed, the phone forced into deep sleep:** a sync set to every 15 minutes was ready on time and Android
-  held it. It ran and brought the server's file seconds after a maintenance window was let come by hand, 16
-  minutes in. So a schedule works in deep sleep, but not on time. This step was run on `ec61c76`, whose
-  background code is the same; everything else on `e1f4ec3`, the first build with the viewers.
+**Open faults:** a branch switch that was cut off (1, above); paths in lower case in Review Changes
+(`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log
+that holds `not-a-repository` now says which part was missing).
 
-- **Android 12, dark, three-button navigation:** the build with Acknowledgments and the button fix, every
-  step above but the deep sleep. The walk went on once from the step where its script had stopped.
-- The same build on Android 17, gestures: the steps up to the restart, the conflict, Acknowledgments, the
-  schedule and the three closed ones. The second sync was checked on the server by hand: the automatic run had
-  come first, so the words the script waits for were gone. The other steps were not walked again there.
-- New Sync, its folder picker, Skip Folders and Review Changes looked at with both kinds of navigation.
+**Waits for the owner:** signing in to Google itself (`android-drive.md` has the steps) and to GitHub; a real phone for a
+day with a schedule, since makers change when background work runs; how other people's phones get Drive (V-48); a
+second copy of the release key; and the word to begin the text editor. Its first draft was taken out, because text
+typed and not saved was lost when Android ended Ferry: an unsaved text has to be kept, and for a file in a vault
+never in the clear.
 
-`make android-test`: 38 tests, none skipped, most over the real core.
+## What has been run before 0.9.0
 
-**Not run by anybody:** a real phone; Android 13 to 16; a tablet; WebDAV and S3 from the app; TalkBack; a
-sync that waits for Wi-Fi or power and then runs; a run longer than nine minutes without the foreground
-service; an app update with syncs in place; the unit tests and native build on Linux; anything on Windows.
+On the Mac, 2026-12-28 and 29, in emulators, on signed and shrunk release builds:
 
-## Next step
+- With Ferry open, on Android 17 and on Android 12 (dark, three buttons): a first sync, a second, the trash and putting
+  back, a conflict, skipping a folder, transfers with a taken name, search, sharing in, a vault, options, and a picture,
+  a sound, a PDF and a text read from the server.
+- **Closed:** a file written on the phone reached the server within half a minute. 40 of 52 files deleted: the run
+  changed nothing, a notification asked, and the files went only after Approve and Sync. After a restart of the
+  phone, with Ferry never opened, a new file reached the server.
+- **Closed, in deep sleep:** a sync set to every 15 minutes was ready on time and Android held it until a maintenance
+  window, let come by hand 16 minutes in. So a schedule works in deep sleep, but not on time.
 
-1. On a new computer: `docs/guides/android-on-windows.md`, then `make android-test`, then
-   `make android-walk` in an emulator. If the walk passes there, everything above holds there too.
-2. A real phone, for a day, with a schedule: makers change when background work runs.
-3. The text editor (SPEC §22.2). A first draft was taken out, because text typed and not saved was lost
-   when Android ended Ferry. An unsaved text has to be kept, and for a file in a vault never in the clear.
-4. A schedule in deep sleep, if waiting for a maintenance window proves too late on a real phone.
-5. The tablet layout, then Google Drive.
+On Linux: CI runs `make setup-core android-setup-build`, then `make android-lint android-test android-build`, on GitHub's
+Ubuntu, and passes (2026-12-29). `make android-setup` with its emulator, and every walk, have run on the Mac only.
+
+**Not run by anybody:** Android 13 to 16; a tablet; a sync that waits for Wi-Fi or power and then runs; a run longer than
+nine minutes without the foreground service; an app update with syncs in place; anything under WSL.
 
 ## Commands
 
@@ -104,10 +138,7 @@ make android-emulator       starts the emulator, without a window; android-emula
 make android-run            installs and opens the app on a phone or emulator
 make android-screenshot     the device's screen as a picture
 make android-connected-test the tests that need a device
-make android-walk           everything Ferry does, from a fresh install, in an emulator (first: make
-                            stores-up). APK=<file> walks any APK, a signed release too; LONG=1 adds a
-                            schedule with the phone asleep (a quarter of an hour); ONLY=vault,options
-                            does what is needed first, then those steps
+make android-foldable       a folding phone in an emulator of its own; android-foldable-stop
 make android-verify UNSIGNED=1   alignment and contents of a release build
 make android-publish DRY=1 WALK=1   everything a release does, except the tag and GitHub
 ```
@@ -140,7 +171,7 @@ changed:
 |---|---|
 | `runtime/` | One of each for the process: `FerryRuntime` starts the core, `Ferry` holds it, `Places` the locations, `Syncs` every sync's state, `KeystoreSecretStore` the passwords, `DeviceMonitor` network and power |
 | `words/` | Errors, sync states and safety checks as people read them. Same meaning as the iPhone app's `FerryError+Words.swift` and `SyncWords.swift` |
-| `ui/` | Screens by area. `ui/common` has the rows, dialogs and permission questions every screen uses |
+| `ui/` | Screens by area. `ui/common` has the rows, dialogs and permission questions every screen uses, `ui/wide` the sidebar, cards and folding |
 
 - **`android/core`** holds only the generated bindings. They and `jniLibs` are never committed.
 - **The unit tests start the real core**, built for the computer they run on. There is no imitation of
@@ -212,14 +243,3 @@ lasts, `Notices.kt` says what a person must know, `ChangeWatcher.kt` finds what 
   overdue sync that says so.
 - Some people will refuse All Files Access. Then only servers and hidden folders work.
 - Registering as a developer for apps outside Google Play (D-18) is the owner's, and takes time.
-
-## Proposed for others' files
-
-- **CI** (`.github/`): Android's part starts by itself when `android/settings.gradle.kts` is on the
-  branch. After its JDK step it should run `make android-setup-build`; keep
-  `make android-build android-test android-lint`; add `make android-build CONFIG=release` and
-  `make android-verify UNSIGNED=1`; cache `~/.gradle/caches`, `~/.gradle/wrapper` and `core/target`.
-  `release.yml`'s `check` step runs `make check`, which then includes Android's lint and tests, so it
-  needs the same setup step.
-- **`scripts/check-words.py`** does not read `android/app/src/main/res/values/strings.xml`. It should:
-  three retired phrases had got in, found and mended by hand on 2026-12-28.
