@@ -31,6 +31,7 @@ from walk import PACKAGE, Stopped, adb, go_back, press, shell, tab, wait, words
 
 STAND_IN, PICTURES = sys.argv[5:7]
 PORT = 18765
+walk.WAIT = 90  # seconds: no server and no long run is waited for here
 AT = f"http://127.0.0.1:{PORT}"
 MADE_UP = "123456789012-made_up_for_the_walk.apps.googleusercontent.com"
 SECRET = "made_up_for_the_walk|fake-refresh|fake-access|fake-authorization"  # the client ID, and what the stand-in gives out
@@ -217,6 +218,9 @@ def install() -> None:
     walk.fresh_install()  # it looks for a phone's tabs
     walk.allow_files()
     size(FORM)
+    # A Chrome that was never opened shows its own welcome first. These are its switches for tests.
+    shell("echo 'chrome --disable-fre --no-first-run --no-default-browser-check' >/data/local/tmp/chrome-command-line")
+    shell("am set-debug-app --persistent com.android.chrome; am force-stop com.android.chrome")
     adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
     folder = "files/support"
     out = shell(f"run-as {PACKAGE} sh -c 'mkdir -p {folder}; printf {AT} >{folder}/drive-stand-in; cat {folder}/drive-stand-in'")
@@ -234,9 +238,9 @@ def wizard() -> None:
     picture("1-wizard")
     reach("I have set up Drive on an iPhone or iPad")
     reach("Does Google say they are already in use?")
-    see("somebody else", part=True)
     see(PACKAGE)
     picture("2-client-step")
+    scroll_to("somebody else", part=True)
     # An iPhone's ID is not taken; the link changes nothing but what is shown.
     view("ferry://google-client?id=com.googleusercontent.apps.123456789012-made_up_for_the_walk")
     scroll_to("That is the client ID for Ferry on an iPhone", part=True)
@@ -295,7 +299,9 @@ def ended_behind_the_browser() -> None:
     see("Stand-in for Google")
     browser("Allow")
     scroll_to("Drive connected")
-    see("after 7 days", part=True)  # the project of an iPhone may still be in Testing
+    if any(words(node) == "Paste the Client ID" for node in walk.nodes()):
+        raise Stopped("the client ID is asked for although Drive is connected")
+    scroll_to("after 7 days", part=True)  # the project of an iPhone may still be in Testing
     looks("9-connected")
     reach("Done")
 
@@ -304,11 +310,15 @@ def browse() -> None:
     see("Photos")
     see("Trip plan")
     looks("10-drive")
+    # What Android was asked to open: with the Drive app installed and no account in it, that app
+    # takes the link and closes again at once, so the screen may never be seen.
+    asked = lambda: shell("logcat -d -s ActivityTaskManager | grep -c 'START.*dat=https://drive.google.com/' || true").strip()
+    before = asked()
     tap("Trip plan")
-    wait("the browser", lambda: PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"))
-    if "drive.google.com" not in shell("dumpsys activity activities"):
-        raise Stopped("the Google document did not open at Google")
-    go_back()
+    wait("the Google document to be opened at Google", lambda: asked() != before)
+    time.sleep(5)
+    if PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"):
+        go_back()
     see("Trip plan")
     button_of("Trip plan", "More")
     see("Open in Browser")
@@ -487,7 +497,7 @@ def main() -> int:
                     file.write(shot.stdout)
                 break
     finally:
-        shell("wm size reset; wm density reset; cmd uimode night no")
+        shell("wm size reset; wm density reset; cmd uimode night no; am clear-debug-app; rm -f /data/local/tmp/chrome-command-line")
         stand_in.terminate()
         adb("reverse", "--remove", f"tcp:{PORT}")
     if stopped:
