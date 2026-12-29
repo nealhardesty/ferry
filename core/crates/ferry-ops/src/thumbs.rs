@@ -162,10 +162,15 @@ struct Waiting {
     ticket: u64,
     waiters: HashMap<u64, oneshot::Sender<Reply>>,
     running: Option<AbortHandle>,
+    /// Making it reads over the network, so it waits while that is not
+    /// wanted.
+    fetches: bool,
 }
 
 #[derive(Default)]
 struct Sched {
+    /// Thumbnails that need the network wait ([`Ops::hold_remote_thumbnails`]).
+    held: bool,
     next: u64,
     running: usize,
     jobs: HashMap<Key, Waiting>,
@@ -244,6 +249,37 @@ impl Ops {
             .unwrap_or_else(PoisonError::into_inner) = Some(provider);
     }
 
+    /// Whether thumbnails that have to be fetched over the network wait
+    /// (SPEC §9.6). While they do, a cached one is still answered, one of
+    /// a file on the device is still made, and a request for any other
+    /// simply has no answer yet: it is not a failure and not "there is
+    /// none", so the row that asked keeps its icon and gets its picture
+    /// the moment this is turned off again.
+    ///
+    /// A fetch that is running when this is turned on is stopped, and
+    /// starts again from the beginning when its turn comes.
+    pub fn hold_remote_thumbnails(&self, hold: bool) {
+        {
+            let state = &self.inner.thumbs;
+            let mut guard = state.sched.lock().unwrap_or_else(PoisonError::into_inner);
+            let sched = &mut *guard;
+            if std::mem::replace(&mut sched.held, hold) == hold {
+                return;
+            }
+            if hold {
+                for job in sched.jobs.values_mut().filter(|job| job.fetches) {
+                    if let Some(running) = job.running.take() {
+                        running.abort();
+                        sched.running = sched.running.saturating_sub(1);
+                        // Whatever it had ready to say is not listened to.
+                        job.ticket = self.fresh_id();
+                    }
+                }
+            }
+        }
+        self.pump_thumbnails();
+    }
+
     /// The thumbnail of a file: from the cache at once, otherwise made in
     /// its turn. `None` when there is none to be had.
     ///
@@ -273,6 +309,7 @@ impl Ops {
         {
             return Ok(None);
         }
+        let fetches = self.inner.stores.uses_network(request.location);
         let waiter = self.fresh_id();
         let (reply, answered) = oneshot::channel();
         {
@@ -287,6 +324,7 @@ impl Ops {
                 ticket,
                 waiters: HashMap::new(),
                 running: None,
+                fetches,
             });
             // Asked for again: it is wanted now, so it moves up.
             job.priority = job.priority.max(request.priority);
@@ -428,10 +466,11 @@ impl Ops {
         let state = &self.inner.thumbs;
         let mut sched = state.sched.lock().unwrap_or_else(PoisonError::into_inner);
         while sched.running < state.workers {
+            let held = sched.held;
             let Some(key) = sched
                 .jobs
                 .iter()
-                .filter(|(_, job)| job.running.is_none())
+                .filter(|(_, job)| job.running.is_none() && !(held && job.fetches))
                 .max_by_key(|(_, job)| (job.priority, job.seq))
                 .map(|(key, _)| key.clone())
             else {

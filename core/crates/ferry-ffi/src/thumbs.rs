@@ -325,7 +325,9 @@ impl Core {
     /// # Errors
     ///
     /// `NotFound`; `Locked` inside a locked vault, and while the app is
-    /// locked; `Unreachable` when the server is.
+    /// locked; `Unreachable` when the server is, and, with the code
+    /// `thumbnails.held`, while the setting "Remote thumbnails" keeps them
+    /// from being fetched on this network.
     pub async fn store_thumbnail(
         &self,
         location_id: i64,
@@ -337,6 +339,9 @@ impl Core {
             let Some(store) = shared.picture_store(location_id).await? else {
                 return Ok(None);
             };
+            if !shared.may_fetch_thumbnails() {
+                return Err(FerryError::new(ErrorKind::Unreachable, "thumbnails.held"));
+            }
             let path = RelPath::new(&path)?;
             let size = if large {
                 ThumbSize::Large
@@ -374,6 +379,12 @@ impl Core {
     /// gets a new picture. `priority`: higher first; rows on screen
     /// should outrank rows near it. Dropping the call abandons it.
     ///
+    /// **It may take as long as the network does.** While "Remote
+    /// thumbnails" (SPEC §18) keeps pictures from being fetched on this
+    /// network, a file on a server that has no cached one has no answer
+    /// yet: the call waits, and goes on by itself when Wi-Fi is back or
+    /// the setting changes. Ask from the row and drop it with the row.
+    ///
     /// # Errors
     ///
     /// The app's own, from its maker; `Locked` inside a locked vault.
@@ -389,7 +400,7 @@ impl Core {
         priority: i32,
     ) -> Result<Option<ThumbnailRef>, FerryError> {
         let shared = Arc::clone(&self.shared);
-        runtime::run(async move {
+        runtime::run_until_dropped(async move {
             shared.ensure_running()?;
             if shared.app_locked.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(FerryError::new(ErrorKind::Locked, "core.app-locked"));
@@ -412,14 +423,14 @@ impl Core {
                 },
                 priority,
             );
-            Ok(shared
-                .ops
-                .thumbnail(request)
-                .await?
-                .map(|found| ThumbnailRef {
-                    path: found.path.map(|path| path.to_string_lossy().into_owned()),
-                    bytes: found.bytes.map(|bytes| bytes.as_ref().clone()),
-                }))
+            let found = tokio::select! {
+                () = shared.root.cancelled() => return Err(FerryError::cancelled()),
+                found = shared.ops.thumbnail(request) => found?,
+            };
+            Ok(found.map(|found| ThumbnailRef {
+                path: found.path.map(|path| path.to_string_lossy().into_owned()),
+                bytes: found.bytes.map(|bytes| bytes.as_ref().clone()),
+            }))
         })
         .await
     }

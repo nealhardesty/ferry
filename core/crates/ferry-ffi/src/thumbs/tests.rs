@@ -5,6 +5,7 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::core::testing::{device_draft, started};
+use crate::core::{DeviceEnvironment, NetworkKind};
 
 #[derive(Default)]
 struct Maker {
@@ -143,7 +144,16 @@ fn remote(core: &Core, sim: &Arc<SimStore>) -> i64 {
         .id
         .0;
     core.shared.registry.attach(location, sim.clone());
+    // Pictures are fetched on Wi-Fi only unless a test says otherwise.
+    on(core, NetworkKind::Wifi);
     location
+}
+
+fn on(core: &Core, network: NetworkKind) {
+    core.report_environment(DeviceEnvironment {
+        network,
+        ..DeviceEnvironment::default()
+    });
 }
 
 fn at(path: &str) -> RelPath {
@@ -565,6 +575,167 @@ fn a_vault_never_has_the_pictures_of_the_store_under_it() {
                 .kind(),
             ErrorKind::Locked
         );
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
+/// Every way a thumbnail is fetched (the store's own picture, the preview
+/// in a photograph, a whole small picture), for every choice of the
+/// setting on every kind of network, and then the change that lets it go.
+#[test]
+fn remote_thumbnails_are_fetched_only_where_the_setting_allows() {
+    let (core, dir) = started();
+    let folder = dir.path().join("pics");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("a.jpg"), jpeg(1, 100)).unwrap();
+    let sim = Arc::new(SimStore::new());
+    let big = photo(true, 1, &preview(true), 9_000_000);
+    sim.put(&at("drawn.mp4"), vec![1_u8; 50_000]).unwrap();
+    sim.set_thumbnail(&at("drawn.mp4"), jpeg(2, 700));
+    sim.put(&at("photo.jpg"), big.clone()).unwrap();
+    sim.put(&at("small.png"), vec![3_u8; 2_000]).unwrap();
+    let sizes = [
+        ("drawn.mp4", 50_000),
+        ("photo.jpg", big.len() as u64),
+        ("small.png", 2_000),
+    ];
+    let drawer = Arc::new(Drawer::default());
+    crate::runtime::block_on(async {
+        let device = core
+            .add_location(device_draft("Pics", &folder, false))
+            .await?
+            .id;
+        let location = remote(&core, &sim);
+        core.set_thumbnail_maker(drawer.clone());
+        let ask = |path: &str, size: u64| {
+            let (core, path) = (Arc::clone(&core), path.to_owned());
+            crate::runtime::handle().unwrap().spawn(async move {
+                core.thumbnail(location, path, false, Some(size), Some(1), None, 0)
+                    .await
+            })
+        };
+        let choose = |value: &str| core.set_setting_text("thumbnails.remote".into(), value.into());
+        use NetworkKind::{Cellular, Other, Unknown, Wifi, Wired};
+        for (setting, network, fetched) in [
+            ("wifi", Wifi, true),
+            ("wifi", Wired, true),
+            ("wifi", Cellular, false),
+            ("wifi", Other, false),
+            ("wifi", Unknown, false),
+            ("always", Wifi, true),
+            ("always", Cellular, true),
+            ("always", Unknown, true),
+            ("never", Wifi, false),
+            ("never", Cellular, false),
+        ] {
+            let case = format!("{setting} on {network:?}");
+            core.clear_thumbnails()?;
+            choose(setting).await?;
+            on(&core, network);
+            sim.take_log();
+            let rows: Vec<_> = sizes.iter().map(|(path, size)| ask(path, *size)).collect();
+            // A file on the device has its picture whatever is chosen.
+            let local = core
+                .thumbnail(device, "a.jpg".into(), false, Some(100), Some(1), None, 0)
+                .await?;
+            assert!(local.is_some(), "{case}");
+            if !fetched {
+                tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                assert!(rows.iter().all(|row| !row.is_finished()), "{case}");
+                assert!(sim.log().is_empty(), "{case}: {:?}", sim.log());
+                let direct = core
+                    .store_thumbnail(location, "drawn.mp4".into(), false)
+                    .await
+                    .unwrap_err();
+                assert_eq!(direct.detail().code, "thumbnails.held", "{case}");
+                // The same rows, still waiting, get their pictures when
+                // Wi-Fi is back or the setting changes.
+                if setting == "never" {
+                    choose("always").await?;
+                } else {
+                    on(&core, Wifi);
+                }
+            }
+            for row in rows {
+                assert!(row.await.unwrap()?.is_some(), "{case}");
+            }
+            // And cached, they are shown under any choice.
+            choose("never").await?;
+            sim.take_log();
+            for (path, size) in sizes {
+                assert!(ask(path, size).await.unwrap()?.is_some(), "{case}");
+            }
+            assert!(sim.log().is_empty(), "{case}");
+        }
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_row_that_waits_for_wifi_ends_when_the_core_stops() {
+    let (core, _dir) = started();
+    let sim = Arc::new(SimStore::new());
+    sim.put(&at("small.png"), vec![3_u8; 2_000]).unwrap();
+    crate::runtime::block_on(async {
+        let location = remote(&core, &sim);
+        core.set_thumbnail_maker(Arc::new(Drawer::default()));
+        on(&core, NetworkKind::Cellular);
+        let row = tokio::spawn({
+            let core = Arc::clone(&core);
+            async move {
+                core.thumbnail(
+                    location,
+                    "small.png".into(),
+                    false,
+                    Some(2_000),
+                    Some(1),
+                    None,
+                    0,
+                )
+                .await
+            }
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        assert!(!row.is_finished());
+        core.stop().await;
+        let ended = row.await.unwrap().unwrap_err();
+        assert_eq!(ended.kind(), ErrorKind::Cancelled);
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_vault_uses_the_network_when_what_it_is_kept_on_does() {
+    let (core, dir) = started();
+    let folder = dir.path().join("pics");
+    std::fs::create_dir_all(&folder).unwrap();
+    let sim = Arc::new(SimStore::new());
+    crate::runtime::block_on(async {
+        let device = core
+            .add_location(device_draft("Pics", &folder, false))
+            .await?
+            .id;
+        let server = remote(&core, &sim);
+        let db = core.database();
+        let inside = |kept_on: i64| {
+            let vault = db
+                .create_vault(&ferry_db::VaultSpec::new(LocationId(kept_on), "Letters"), 1)
+                .unwrap();
+            db.create_location(&ferry_db::LocationSpec::vault("Letters", vault.id), 1)
+                .unwrap()
+                .id
+        };
+        let uses = |location| core.shared.uses_network(location);
+        assert!(!uses(LocationId(device)));
+        assert!(uses(LocationId(server)));
+        assert!(!uses(inside(device)));
+        let outer = inside(server);
+        assert!(uses(outer));
+        assert!(uses(inside(outer.0)), "a vault in a vault on a server");
+        assert!(uses(LocationId(9_999)), "a doubt counts as the network");
         Ok::<(), FerryError>(())
     })
     .unwrap();

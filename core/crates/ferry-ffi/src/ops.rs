@@ -903,6 +903,14 @@ impl Stores for CoreStores {
             .then(|| PathBuf::from(&found.root_path).join(path.as_str()))
     }
 
+    /// A server, or a vault that is kept on one. A location that cannot be
+    /// looked up counts as one, so that a doubt never spends mobile data.
+    fn uses_network(&self, location: LocationId) -> bool {
+        self.0
+            .upgrade()
+            .is_none_or(|shared| shared.uses_network(location))
+    }
+
     /// The inside of a vault: a job on it stores no path (SPEC §10.5).
     /// A location that cannot be looked up is treated as one, so that a
     /// doubt never writes a name down.

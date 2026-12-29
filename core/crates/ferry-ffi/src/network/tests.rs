@@ -65,3 +65,19 @@ fn an_unreported_network_is_not_mobile_data() {
     assert_eq!(core.shared.network(), NetworkKind::Unknown);
     assert!(!is_mobile(core.shared.network()));
 }
+
+#[test]
+fn each_choice_of_remote_thumbnails_against_each_network() {
+    use NetworkKind::{Cellular, Offline, Other, Unknown, Wifi, Wired};
+    for network in [Wifi, Wired, Cellular, Other, Unknown, Offline] {
+        assert!(may_fetch_thumbnails(network, "always"), "{network:?}");
+        assert!(!may_fetch_thumbnails(network, "never"), "{network:?}");
+        for setting in ["wifi", "a value from a later version"] {
+            assert_eq!(
+                may_fetch_thumbnails(network, setting),
+                matches!(network, Wifi | Wired),
+                "{setting} on {network:?}"
+            );
+        }
+    }
+}

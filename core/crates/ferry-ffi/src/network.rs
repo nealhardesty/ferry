@@ -6,7 +6,7 @@
 
 use std::sync::PoisonError;
 
-use ferry_db::keys;
+use ferry_db::{LocationId, LocationKind, keys};
 
 use crate::core::{NetworkKind, Shared};
 
@@ -31,7 +31,56 @@ fn files_at_once(network: NetworkKind, on_wifi: u32, on_mobile: u32) -> usize {
     files as usize
 }
 
+/// Whether a thumbnail may be fetched over the network, from the setting
+/// "Remote thumbnails" (SPEC §9.6). "On Wi-Fi only" means a network known
+/// to be Wi-Fi or a cable: on one the app has not reported, or that the
+/// system does not name, nothing is fetched. A value from another version
+/// counts as that too.
+fn may_fetch_thumbnails(network: NetworkKind, setting: &str) -> bool {
+    match setting {
+        "always" => true,
+        "never" => false,
+        _ => matches!(network, NetworkKind::Wifi | NetworkKind::Wired),
+    }
+}
+
 impl Shared {
+    /// Whether reading a location's files uses the network: a server, or a
+    /// vault kept on one, however deep (SPEC §9.6). A folder in iCloud
+    /// Drive does not count: the app asks only for what is downloaded, and
+    /// what iCloud moves is the system's to manage. A vault in such a
+    /// folder does, because nothing says which of its encrypted files are
+    /// on the device.
+    pub(crate) fn uses_network(&self, location: LocationId) -> bool {
+        let mut at = location;
+        // A vault in a vault in a vault; the bound is only a safeguard.
+        for _ in 0..16 {
+            let Ok(found) = self.db.location(at) else {
+                return true;
+            };
+            let in_cloud = found.kind == LocationKind::ICloud || self.is_cloud_location(at.0);
+            match (found.kind, found.vault_id) {
+                _ if in_cloud => return at != location,
+                (LocationKind::Device, _) => return false,
+                (LocationKind::Vault, Some(vault)) => match self.db.vault(vault) {
+                    Ok(vault) => at = vault.location_id,
+                    Err(_) => return true,
+                },
+                _ => return true,
+            }
+        }
+        true
+    }
+
+    /// Whether thumbnails may be fetched over the network just now.
+    pub(crate) fn may_fetch_thumbnails(&self) -> bool {
+        let setting = self
+            .db
+            .setting(&keys::THUMBS_REMOTE)
+            .unwrap_or_else(|_| keys::THUMBS_REMOTE.default_value());
+        may_fetch_thumbnails(self.network(), &setting)
+    }
+
     /// The network, as last reported.
     pub(crate) fn network(&self) -> NetworkKind {
         self.environment
@@ -56,6 +105,8 @@ impl Shared {
             read(&keys::TRANSFERS_WIFI),
             read(&keys::TRANSFERS_MOBILE),
         ));
+        self.ops
+            .hold_remote_thumbnails(!self.may_fetch_thumbnails());
     }
 }
 
