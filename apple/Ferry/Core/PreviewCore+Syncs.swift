@@ -737,7 +737,10 @@
                     hubSize: nil, targetSize: 184_300, age: hour),
                 conflict(
                     id: 2, pair: 51, sync: 5, hub: 2, target: 7, path: "Itinerary.md", kind: .emptyReplacement,
-                    hubSize: 0, targetSize: 4_210, age: hour),
+                    // Older than the one above, not as old: each age is
+                    // taken from a clock of its own, and with equal ages
+                    // the two changed places when a millisecond passed.
+                    hubSize: 0, targetSize: 4_210, age: 2 * hour),
                 conflict(
                     id: 3, pair: 51, sync: 5, hub: 2, target: 7, path: "Maps", kind: .typeChanged, hubSize: 18_400,
                     targetSize: nil, age: 26 * hour, folder: true),

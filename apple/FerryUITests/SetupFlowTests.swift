@@ -169,9 +169,17 @@ final class SetupFlowTests: FlowTestCase {
         _ = reach(app, "connection.report.failed")
         XCTAssertTrue(add.exists, "a failed test must not be saved")
 
-        // Put the right password in its place and test again.
-        app.swipeDown()
-        app.swipeDown()
+        // Put the right password in its place and test again. The field is
+        // above. Not a swipe: at the top of the form a second one pulls the
+        // whole sheet away (2026-12-28). A short drag, held at its end,
+        // only scrolls.
+        let window = app.windows.firstMatch
+        let password = element(app, "connection.smb.password")
+        for _ in 0..<5 where placed(password) == nil {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                withVelocity: .default, thenHoldForDuration: 0.3)
+        }
         let field = reach(app, "connection.smb.password")
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "right-password")
