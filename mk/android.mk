@@ -66,6 +66,10 @@ android-lint: ## Kotlin format check and Android lint
 android-fmt: ## Formats the Kotlin sources
 	@$(ANDROID_SH)/app.sh fmt
 
+.PHONY: android-key
+android-key: ## Makes the release key outside the repository, once; only the owner runs this
+	@$(ANDROID_SH)/key.sh
+
 .PHONY: android-release
 android-release: ## Builds and signs the release APK into dist/ with its checksum (needs the release key)
 	@$(ANDROID_SH)/app.sh release
