@@ -321,11 +321,13 @@ class FlowTestCase: XCTestCase {
         line: UInt = #line
     ) {
         let field = reach(app, identifier, what, file: file, line: line)
-        field.tap()
+        // The caret is put at the end by the tap's side of the field. One
+        // tap, not two: an iPad's number pad is a popover, and a second tap
+        // only closes it, with the caret left where the first one put it
+        // (2026-12-28: 445 became 11445445).
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         waitForKeyboard(app)
         let held = (field.value as? String) ?? ""
-        // The caret is put at the end by the tap's side of the field.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
         waitFor(field, "value == '\(text)'", "\(what) does not hold what was typed", file: file, line: line)
     }
