@@ -115,9 +115,8 @@ def open_repository():
 
 def at_repository():
     """Every step begins on the repository's screen, also the first one after RESUME."""
-    if not walk.running():
-        walk.launch()
     if not any(walk.words(node) == "History" for node in walk.nodes()):
+        ended()  # it may be anywhere, or running with nothing to see
         open_repository()
 
 
@@ -154,7 +153,7 @@ def git_clone():
     # The phone's storage has neither links nor the executable bit: neither may look like a change.
     print(f"        there: {walk.shell(f'ls -l {folder()}').strip()}", flush=True)
     walk.shell(f"am force-stop {walk.PACKAGE}")
-    walk.launch()
+    started()
     walk.tab("Browse")
     walk.reach(name())
     walk.see("No changes")
@@ -301,10 +300,16 @@ def many_on_phone():
     return {line.split(None, 1)[1]: int(line.split()[0]) for line in lines.splitlines() if line.strip()}
 
 
+def started():
+    """Opens Ferry, and waits for its tabs: on a busy computer a Back before they are there would leave it again."""
+    walk.launch()
+    walk.wait("Ferry's tabs", lambda: {"Recents", "Settings"} <= {node.get("text") for node in walk.nodes()})
+
+
 def ended():
     """Ferry is gone at once, as when the system needs the memory, and is opened again."""
     walk.shell(f"am force-stop {walk.PACKAGE}")
-    walk.launch()
+    started()
 
 
 def ended_when(sign):
@@ -334,7 +339,7 @@ def git_killed():
         print(f"        sync ended at {after}, with {found}", flush=True)
         if on_phone("edit.txt") != f"edit {turn}\n":
             raise walk.Stopped(f"an edit is gone after a sync that ended at {after}")
-        walk.launch()
+        started()
         open_repository()
         walk.tap("Sync")
         walk.wait("the files of the sync", lambda: many_on_phone() == {f"sync {turn}": MANY})
@@ -358,7 +363,7 @@ def git_killed():
         found = many_on_phone()
         cut += 0 < sum(found.values()) < MANY
         print(f"        switch ended at {after}, with {found}", flush=True)
-        walk.launch()
+        started()
         walk.tab("Browse")
         walk.reach(name())
         walk.see("1 change")

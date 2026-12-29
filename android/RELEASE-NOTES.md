@@ -42,8 +42,7 @@ somewhere else the same.
 ### What does not exist yet
 
 - No editor: texts are only shown. Office documents and archives open in other apps.
-- No Google Drive.
-- No Git or GitHub yet.
+- Google Drive can be added, with a Google client ID of your own. Nobody has tried it with Google yet.
 - No two folders side by side.
 - Sometimes a very short sync goes on saying "Syncing" after it has ended. Nothing is wrong with the sync;
   opening Ferry again shows its real state. The next version mends it.

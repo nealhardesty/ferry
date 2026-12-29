@@ -78,12 +78,21 @@ Drive's sign-in and client ID along.
 
 ## What comes next
 
-**Sorting (rank 4).** The core does it and keeps it for each folder, but nothing on Android asks. In `FolderModel`:
-`page.view.sort` is the order in force; `core.setFolderView(location, path, FolderViewSettings(...))` keeps another,
-after which `BrowseMode.CACHE_ONLY` lists again. As on iOS (`FolderModel.swift`, `setSort`): choosing the order in force
-turns it round, Date and Size begin with the most, and Folders First is a switch. It belongs at the end of the folder's
-"More" menu. Change the state at once and send one change after the other: two quick choices once acted on the old
-setting (SPEC §27, 2026-12-23).
+The order of all the work is in [android.md](android.md). Here is the design of its next two pieces.
+
+**Sorting (rank 4).** The core sorts and keeps the order for each folder (SPEC §17.4), but nothing on Android asks.
+
+- *Rules, as on iOS* (`FolderModel.swift`, `setSort`): by Name, Date, Size or Kind. Choosing the order in force turns it
+  round. Date and Size begin with the most. Folders First is a switch.
+- *`FolderModel`* keeps the listed page's `view` in its state. A choice makes the new `BrowseSort` from the one in the
+  state and puts it there **at once**; then `core.setFolderView(location, path, FolderViewSettings(...))`, with the
+  other fields of `view` as they are, and the list is read again with `BrowseMode.CACHE_ONLY`. Each change waits for
+  the one before it (`join` on its job): two quick choices once acted on the old setting (SPEC §27, 2026-12-23).
+- *Screen:* the end of the folder's "More" menu, in a file of its own, `ui/browse/FolderSort.kt`: a line, "Sort By", the
+  four with an arrow at the chosen one, and Folders First with a check mark. The menu stays open, so that the list can
+  be seen to change behind it. To TalkBack the four are radio buttons, and the chosen one says Ascending or Descending.
+- *Tests* over the real core: the rule for the next order; two choices one right after the other both count; an order
+  is there when the folder is opened again, and another folder keeps its own.
 
 **Two folders side by side.** `Shell` has the second stack (`beside`, `openSecond`, `closeSecond`), `WindowPlan` says
 from which width (720 dp), `Bar.kt` has its close button and Back, and `Layout.kt` draws it. Nothing opens it yet, and it
@@ -97,9 +106,6 @@ has never been looked at. What is left:
   favorite folder in the sidebar take a drop. Use `ferry.transfers` as the menus do, so that a name that is taken is
   asked about in the same way.
 - Copy To… and Move To… should offer the other pane's folder first.
-
-After those, the ranks of `android-parity.md` in order, but App Lock and fingerprint for vaults (13) comes directly
-after rank 9, because it protects data.
 
 ## How it was tested, 2026-12-29
 
