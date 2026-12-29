@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,6 +54,8 @@ import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
+import com.roadwaffle.ferry.ui.vaults.VaultHere
+import com.roadwaffle.ferry.ui.vaults.VaultSigns
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
@@ -74,6 +78,7 @@ fun FolderScreen(
     onSync: (String) -> Unit,
     onSearch: () -> Unit,
     onSyncScreen: (Long) -> Unit,
+    onUnlock: () -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -150,7 +155,18 @@ fun FolderScreen(
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
             LazyColumn(Modifier.fillMaxSize().testTag("folder")) {
-                state.problem?.let { problem -> item { ProblemRow(problem) } }
+                val locked = state.problem?.code?.startsWith("vault.locked") == true
+                state.problem?.let { problem ->
+                    item {
+                        ProblemRow(problem)
+                        if (locked) {
+                            Button(onUnlock, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
+                                Text(stringResource(R.string.vault_unlock))
+                            }
+                        }
+                    }
+                }
+                VaultSigns.of(state.items)?.let { signs -> item(key = "vault") { VaultHere(signs, onUnlock) } }
                 syncs.carrying(places, locationId, path).firstOrNull()?.sync?.let { sync ->
                     item(key = "sync") {
                         val status = syncs.status(sync)

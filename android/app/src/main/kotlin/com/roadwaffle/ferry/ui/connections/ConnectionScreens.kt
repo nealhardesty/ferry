@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -67,6 +68,7 @@ fun AddLocationScreen(
     ferry: Ferry,
     onBack: () -> Unit,
     onKind: (ConnectionKind) -> Unit,
+    onVault: () -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -106,6 +108,9 @@ fun AddLocationScreen(
             }
             KindRow(R.string.kind_s3, R.string.kind_s3_body, R.drawable.ic_cloud) { onKind(ConnectionKind.S3) }
             KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud, null)
+            SectionTitle(R.string.vaults)
+            KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
+            Note(stringResource(R.string.vault_existing))
         }
     }
 }
@@ -309,7 +314,8 @@ internal fun PasswordField(
     value: String,
     onChange: (String) -> Unit,
 ) {
-    val typed = rememberTextFieldState(value)
+    // Held in memory only: a saved state would leave the app with the password in it.
+    val typed = remember { TextFieldState(value) }
     val change by rememberUpdatedState(onChange)
     LaunchedEffect(typed) { snapshotFlow { typed.text.toString() }.collect { change(it) } }
     OutlinedSecureTextField(

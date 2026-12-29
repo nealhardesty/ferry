@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.vaults.rememberVaults
+import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
@@ -43,6 +45,7 @@ import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionState
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
+import uniffi.ferry_ffi.VaultStatus
 
 /** Favorites and locations: where every file is reached from (SPEC §16.4). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,6 +57,7 @@ fun BrowseHome(
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val vaults = rememberVaults(ferry)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -90,7 +94,8 @@ fun BrowseHome(
                 }
             }
             items(places.listed, key = { it.id }) { location ->
-                LocationRow(ferry, places, location) { onOpen(location.id, "") }
+                val vault = vaults.firstOrNull { it.vault.locationId == location.id }
+                LocationRow(ferry, places, location, vault) { onOpen(location.id, "") }
             }
             if (places.listed.isEmpty() && places.storageAllowed) {
                 item {
@@ -112,6 +117,7 @@ private fun LocationRow(
     ferry: Ferry,
     places: PlacesState,
     location: LocationRecord,
+    vault: VaultStatus?,
     onOpen: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -129,7 +135,12 @@ private fun LocationRow(
     Row(
         title = location.name,
         icon = location.icon(places),
-        detail = locationDetail(ferry, places, location),
+        detail =
+            if (vault == null) {
+                locationDetail(ferry, places, location)
+            } else {
+                stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+            },
         onLongClick = { menu = true },
         onClick = onOpen,
         trailing = {
@@ -137,6 +148,12 @@ private fun LocationRow(
             Box {
                 SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
+                    if (vault?.unlocked == true) {
+                        DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
+                            menu = false
+                            attempt { ferry.core.lockVault(vault.vault.id) }
+                        })
+                    }
                     DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
                         menu = false
                         renames = true
@@ -155,15 +172,37 @@ private fun LocationRow(
             stringResource(R.string.save),
             location.name,
             onDismiss = { renames = false },
-        ) { name -> attempt { ferry.core.renameLocation(location.id, name) } }
+        ) { name ->
+            attempt {
+                if (vault == null) {
+                    ferry.core.renameLocation(location.id, name)
+                } else {
+                    ferry.core.updateVault(vault.vault.id, vault.vault.settings(name = name), null)
+                }
+            }
+        }
     }
     if (removes) {
         ConfirmDialog(
-            title = stringResource(R.string.location_remove_title, location.name),
-            body = stringResource(R.string.location_remove_body),
+            title =
+                stringResource(
+                    if (vault ==
+                        null
+                    ) {
+                        R.string.location_remove_title
+                    } else {
+                        R.string.vault_remove_title
+                    },
+                    location.name,
+                ),
+            body = stringResource(if (vault == null) R.string.location_remove_body else R.string.vault_remove_body),
             confirm = stringResource(R.string.remove),
             onDismiss = { removes = false },
-        ) { attempt { ferry.core.removeLocation(location.id) } }
+        ) {
+            attempt {
+                if (vault == null) ferry.core.removeLocation(location.id) else ferry.core.removeVault(vault.vault.id)
+            }
+        }
     }
     ProblemDialog(problem, { problem = null })
 }

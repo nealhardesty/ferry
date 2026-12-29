@@ -28,7 +28,9 @@ import xml.etree.ElementTree as ET
 
 SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
 WAIT = 240  # seconds: a busy computer is slow, not broken
-NAME = f"walk{int(time.time())}"
+# To go on after a stop, with the emulator as it was left: RESUME=<name>:<step>, and KEEP=1 the time before.
+RESUME = os.environ.get("RESUME", "").partition(":")
+NAME = RESUME[0] or f"walk{int(time.time())}"
 PHONE = f"/sdcard/Ferry/{NAME}"
 SHARE = f"/shares/ferry/{NAME}"
 
@@ -99,21 +101,43 @@ def press(node: ET.Element) -> None:
 
 def reach(text: str) -> None:
     """Scrolls down until the words are on the screen, then taps them."""
-    for _ in range(6):
-        match = [n for n in nodes() if words(n) == text]
+    end = time.time() + WAIT
+    before, still = None, 0
+    while time.time() < end:
+        shown = nodes()
+        match = [n for n in shown if words(n) == text]
         if match:
             press(match[0])
             return
+        # At the end nothing moves any more. A few looks more, since a screen may still be opening.
+        now = [(words(n), n.get("bounds")) for n in shown]
+        still = still + 1 if now == before else 0
+        if still > 5:
+            break
+        before = now
         shell("input swipe 540 1700 540 900 400")
         time.sleep(1)
     raise Stopped(f"“{text}” is nowhere on the form")
+
+
+def typed(text: str) -> None:
+    """Types into the field that has the focus, and reads it back: a busy emulator doubles or loses keys."""
+    for _ in range(4):
+        shell(f"input text {text}")
+        time.sleep(0.5)
+        field = wait("the field", lambda: [n for n in nodes() if n.get("focused") == "true" and "EditText" in n.get("class", "")])[0]
+        # A field with nothing in it has its label for a text, and a password has bullets.
+        if field.get("text") in (text, "\u2022" * len(text)):
+            return
+        shell("input keyevent MOVE_END" + " DEL" * 40)
+    raise Stopped(f"the emulator does not type “{text}” as it is")
 
 
 def fill(label: str, text: str, clear: int = 0) -> None:
     reach(label)
     if clear:
         shell("input keyevent MOVE_END" + " DEL" * clear)
-    shell(f"input text {text}")
+    typed(text)
     if "mInputShown=true" in shell("dumpsys input_method"):
         shell("input keyevent BACK")  # the keyboard
     time.sleep(0.5)
@@ -129,6 +153,9 @@ def launch() -> None:
 
 
 def fresh_install() -> None:
+    # A tap on something that is still sliding in goes nowhere.
+    for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        shell(f"settings put global {scale} 0")
     adb("uninstall", PACKAGE)
     out = adb("install", APK)
     if "Success" not in out:
@@ -147,6 +174,7 @@ def allow_files() -> None:
 
 def add_server() -> None:
     tap("Add Location")
+    see("Servers and Accounts")
     tap("Windows or NAS Share (SMB)")
     fill("Address", "10.0.2.2")
     fill("445", "11445", clear=3)
@@ -166,7 +194,7 @@ def add_server() -> None:
 def browse_server() -> None:
     tap("New Folder")
     see("Cancel")
-    shell(f"input text {NAME}")
+    typed(NAME)
     tap("New Folder", last=True)
     see(NAME)
     if NAME not in server("ls /shares/ferry").split():
@@ -233,9 +261,9 @@ def button_of(row: str, button: str) -> None:
 
 def put_back() -> None:
     """What a run removed is brought back from the sync's trash."""
-    tap("Up to date")
+    tap(NAME)
     reach("Trash")
-    see("deep.txt")
+    see("Sub/deep.txt")
     tap("Put Back")
     see("The trash is empty")
     if server(f"cat {SHARE}/Sub/deep.txt").strip() != "deep":
@@ -269,7 +297,7 @@ def leave_out() -> None:
     wait("the file that skips the folder", lambda: ".syncignore" in shell(f"ls -a {PHONE}/Sub"))
     shell(f"echo left-out >{PHONE}/Sub/left-out.txt; echo taken >{PHONE}/taken.txt")
     tap("Syncs")
-    press(see(NAME, part=True))
+    tap(NAME)
     tap("Sync Now")
     wait("the other file on the server", lambda: on_server("taken.txt"))
     if "left-out.txt" in server(f"ls {SHARE}/Sub"):
@@ -315,7 +343,7 @@ def files_in_browse() -> None:
     wait("the file to go from the phone", lambda: "one.txt" not in shell(f"ls {PHONE}-own"))
     tap("Search")
     see("Finds files", part=True)
-    shell("input text two")
+    typed("two")
     see("two.txt")
     go_back()
     go_back()
@@ -344,6 +372,42 @@ def shared_in() -> None:
     shell(f"rm -rf /sdcard/Download/walk-shared.txt {PHONE}-own")
 
 
+def vault() -> None:
+    """Makes a vault on the phone, puts a folder in it, locks it and opens it again."""
+    tap("Browse")
+    tap("Add Location")
+    reach("New Vault")
+    fill("Name", f"{NAME}-vault")
+    fill("Password", "walk-the-plank")
+    fill("Password again", "walk-the-plank")
+    reach("Create Vault")
+    see(f"{NAME}-vault")
+    tap("New Folder")
+    see("Cancel")
+    typed("Secret")
+    tap("New Folder", last=True)
+    see("Secret")
+    if "vault.cryptomator" not in shell(f"ls {PHONE}-vault") or "Secret" in shell(f"ls -R {PHONE}-vault"):
+        raise Stopped("the vault's files are not on the phone, or show a name")
+    tap("Browse")
+    button_of(f"{NAME}-vault", "More")
+    tap("Lock")
+    see("Locked")
+    tap(f"{NAME}-vault")
+    tap("Unlock")
+    fill("Password", "wrong-password")
+    tap("Unlock")
+    see("That password does not open this vault.")
+    fill("Password", "walk-the-plank", clear=20)
+    tap("Unlock")
+    see("Secret")
+    tap("Browse")
+    button_of(f"{NAME}-vault", "More")
+    tap("Remove Location…")
+    tap("Remove")
+    shell(f"rm -rf {PHONE}-vault")
+
+
 def running() -> str:
     return shell(f"pidof {PACKAGE}").strip()
 
@@ -365,7 +429,7 @@ def on_server(name: str) -> bool:
 
 def schedule() -> None:
     """The first schedule explains and asks, once, for the two things Android has to allow."""
-    tap("Up to date")
+    tap(NAME)
     see("Sync Now")
     reach("On a schedule")
     tap("Every 15 minutes")
@@ -441,9 +505,16 @@ def main() -> int:
     server("true")
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
-    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, schedule, change_while_closed, ask_while_closed, phone_restarts]
+    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
+    only = os.environ.get("ONLY")
+    if only:  # the way to a first sync, then these: ONLY=schedule,change_while_closed
+        way = steps[: steps.index(restart) + 1]
+        steps = way + [globals()[name] for name in only.split(",")]
+    if RESUME[2]:
+        steps = steps[steps.index(globals()[RESUME[2]]) :]
+    print(f"    in {NAME}", flush=True)
     for step in steps:
         print(f"    {step.__name__.replace('_', ' ')}", flush=True)
         try:
@@ -457,8 +528,9 @@ def main() -> int:
             if PACKAGE in crash:
                 print(crash, file=sys.stderr)
             break
-    server(f"rm -rf {SHARE}")
-    shell(f"rm -rf {PHONE} /sdcard/walk.xml")
+    if not (stopped and os.environ.get("KEEP")):
+        server(f"rm -rf {SHARE}")
+        shell(f"rm -rf {PHONE} /sdcard/walk.xml")
     if stopped:
         print(f"ferry: the walk stopped at {stopped}. The screen: {FAILED}", file=sys.stderr)
         return 1

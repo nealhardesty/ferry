@@ -40,6 +40,7 @@ import com.roadwaffle.ferry.runtime.CoreState
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.FerryRuntime
+import com.roadwaffle.ferry.runtime.holds
 import com.roadwaffle.ferry.ui.browse.BrowseHome
 import com.roadwaffle.ferry.ui.browse.FolderScreen
 import com.roadwaffle.ferry.ui.browse.RecentsScreen
@@ -63,6 +64,9 @@ import com.roadwaffle.ferry.ui.syncs.TrashScreen
 import com.roadwaffle.ferry.ui.transfers.ClashDialog
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
+import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
+import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
+import com.roadwaffle.ferry.ui.vaults.rememberVaults
 import kotlinx.serialization.Serializable
 
 @Serializable data object BrowseRoute
@@ -98,6 +102,14 @@ import kotlinx.serialization.Serializable
 )
 
 @Serializable data object TransfersRoute
+
+@Serializable data object NewVaultRoute
+
+/** Asks for a vault's password: one Ferry has, or the one a folder holds. */
+@Serializable data class UnlockVaultRoute(
+    val locationId: Long,
+    val path: String,
+)
 
 @Serializable data class SearchRoute(
     val locationId: Long,
@@ -283,6 +295,7 @@ private fun Screens(
                 onOpen = { path -> nav.navigate(FolderRoute(route.locationId, path)) },
                 onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
                 onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
+                onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
                 onSyncScreen = { nav.navigate(SyncRoute(it)) },
             )
         }
@@ -291,7 +304,12 @@ private fun Screens(
         }
         composable<SettingsRoute> { SettingsScreen(ferry) }
         composable<AddLocationRoute> {
-            AddLocationScreen(ferry, onBack = back) { kind -> nav.navigate(ConnectionFormRoute(kind.name)) }
+            AddLocationScreen(
+                ferry,
+                onBack = back,
+                onKind = { kind -> nav.navigate(ConnectionFormRoute(kind.name)) },
+                onVault = { nav.navigate(NewVaultRoute) },
+            )
         }
         composable<ConnectionFormRoute> { entry ->
             ConnectionFormScreen(
@@ -331,6 +349,23 @@ private fun Screens(
                 onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
                 onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
             )
+        }
+        composable<NewVaultRoute> {
+            NewVaultScreen(ferry, back) { inside ->
+                nav.popBackStack<BrowseRoute>(inclusive = false)
+                nav.navigate(FolderRoute(inside, ""))
+            }
+        }
+        composable<UnlockVaultRoute> { entry ->
+            val route = entry.toRoute<UnlockVaultRoute>()
+            val places by ferry.places.state.collectAsStateWithLifecycle()
+            val vaults = rememberVaults(ferry)
+            val vault =
+                vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
+            UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
+                nav.popBackStack()
+                nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
+            }
         }
         composable<TransfersRoute> { TransfersScreen(ferry, back) }
         composable<SearchRoute> { entry ->
