@@ -13,6 +13,8 @@
 use std::fs::{self, File};
 use std::io::ErrorKind as Io;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
 
 use git2::{
     Branch, BranchType, Commit, Oid, Repository, RepositoryOpenFlags, RepositoryState, Signature,
@@ -21,6 +23,7 @@ use git2::{
 use crate::address::{Address, ParsedAddress};
 use crate::error::{Error, Kind, Result};
 use crate::net::ORIGIN;
+use crate::place::Taken;
 use crate::setup;
 use crate::status::Situation;
 
@@ -49,6 +52,12 @@ impl Identity {
 pub struct Repo {
     pub(crate) git: Repository,
     pub(crate) root: PathBuf,
+    /// Files that were replaced or removed, and wait for the last look.
+    pub(crate) taken: Mutex<Vec<Taken>>,
+    /// Where edits were put that were found in Ferry's own folder.
+    pub(crate) given_back: Mutex<Vec<String>>,
+    /// The file system cannot make two files change places.
+    pub(crate) no_exchange: AtomicBool,
 }
 
 impl std::fmt::Debug for Repo {
@@ -117,6 +126,9 @@ impl Repo {
         Ok(Self {
             git,
             root: root.to_owned(),
+            taken: Mutex::default(),
+            given_back: Mutex::default(),
+            no_exchange: AtomicBool::new(false),
         })
     }
 

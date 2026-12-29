@@ -476,7 +476,7 @@ impl Shared {
                 // Runs are when a repository is tidied.
                 let _ =
                     changing.forget_discarded(now_ms() - i64::from(trash_days) * ferry_db::DAY_MS);
-                Ok((report, changing.is_on_github()))
+                Ok((report, changing.is_on_github(), changing.given_back().len()))
             })
             .await,
         );
@@ -487,13 +487,14 @@ impl Shared {
         ) {
             self.repo_wrote(id);
         }
-        let (report, on_github) = ran.inspect_err(|error| {
+        let (report, on_github, given_back) = ran.inspect_err(|error| {
             if error.kind() == ErrorKind::Auth
                 && let Some(account) = repo.account_id
             {
                 self.account_refused(account.0);
             }
         })?;
+        self.say_given_back(id, given_back);
         if repo.branch != report.branch {
             let mut spec = self.repo_row(id)?.spec;
             spec.branch.clone_from(&report.branch);

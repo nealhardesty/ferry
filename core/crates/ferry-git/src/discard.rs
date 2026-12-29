@@ -261,6 +261,7 @@ impl Changing {
             }
             let _ = fs::remove_dir_all(&ready);
         }
+        self.last_look()?;
         self.unstage(paths)?;
         Ok(kept)
     }
@@ -316,6 +317,7 @@ impl Changing {
             }
             let _ = fs::remove_file(&ready);
         }
+        self.last_look()?;
         Ok(written)
     }
 

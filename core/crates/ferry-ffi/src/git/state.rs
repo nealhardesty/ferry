@@ -261,9 +261,30 @@ impl Shared {
         let _held = tokio::time::timeout(TURN, turn.lock())
             .await
             .map_err(|_| FerryError::new(ErrorKind::Conflict, "git.busy"))?;
-        let done = joined(tokio::task::spawn_blocking(move || change(&Repo::change(&root)?)).await);
+        let done = joined(
+            tokio::task::spawn_blocking(move || {
+                let changing = Repo::change(&root)?;
+                let done = change(&changing);
+                Ok((done, changing.given_back().len()))
+            })
+            .await,
+        );
         self.repo_changed(id);
+        let (done, given_back) = done?;
+        self.say_given_back(id, given_back);
         done
+    }
+
+    /// Edits that another program made during a move, and that were found in
+    /// Ferry's own folder, are back in the working copy.
+    pub(super) fn say_given_back(&self, id: i64, files: usize) {
+        if files > 0 {
+            crate::log::warn(
+                self,
+                "git",
+                &format!("repository {id}: {files} edits made during a move were given back"),
+            );
+        }
     }
 
     /// Git wrote files of a working copy: what is shown of them is old,
