@@ -527,6 +527,10 @@ struct TriggerFormTests {
         let device = Set(locations.filter { $0.kind == .device && !$0.hasBookmark }.map(\.id))
         #expect(!wanted.isEmpty)
         #expect(Set(wanted.keys).isSubset(of: device), "a server has no watcher")
+        // A repository that syncs after changes is watched with no sync there.
+        let one = try #require(device.first)
+        let repository = FolderWatchers.wanted(syncs: [], locations: locations, repositoryLocations: [one, 999])
+        #expect(Array(repository.keys) == [one])
     }
 
     @Test("A watched folder tells of a burst of changes once")

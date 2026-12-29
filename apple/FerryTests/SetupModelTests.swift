@@ -126,6 +126,30 @@ struct SetupVaultTests {
 @Suite("Connection form")
 @MainActor
 struct SetupConnectionTests {
+    @Test("A form knows whether anything was typed in it, so that a swipe closes only an untouched one")
+    func typedOrUntouched() async throws {
+        let session = await makeSession()
+        let new = ConnectionFormModel(session: session, kind: .smb)
+        #expect(!new.hasTyped)
+        new.host = "nas.local"
+        #expect(new.hasTyped)
+        new.host = ""
+        #expect(!new.hasTyped, "emptied again, there is nothing to lose")
+        new.secret = "secret"
+        #expect(new.hasTyped)
+
+        let record = try #require(session.connections.first)
+        let editing = ConnectionFormModel(session: session, editing: record)
+        #expect(!editing.hasTyped, "what is saved already was not typed now")
+        editing.name += "!"
+        #expect(editing.hasTyped)
+
+        let found = ConnectionFormModel(session: session, kind: .smb)
+        found.host = "found.local"
+        found.begin()
+        #expect(!found.hasTyped, "a server that was found filled it in")
+    }
+
     @Test("An SMB connection to one share fails its test, then passes, offers shares, and is saved with a location")
     func smbFailsThenPasses() async throws {
         let session = await makeSession(.fresh)

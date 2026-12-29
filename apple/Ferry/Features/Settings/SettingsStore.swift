@@ -47,11 +47,16 @@ extension SettingKey where Value == String {
     static let iconSize = SettingKey(name: "appearance.icon_size", fallback: "medium")
     static let appLockFallback = SettingKey(name: "security.app_lock_fallback", fallback: "passcode")
     static let remoteThumbnails = SettingKey(name: "thumbnails.remote", fallback: "wifi")
+    /// What the Sync button of a repository writes (SPEC §11.2).
+    static let gitCommitMessage = SettingKey(
+        name: "git.commit_message", fallback: "Update from {device}: {count} files")
     static let logDetail = SettingKey(name: "diagnostics.log_detail", fallback: "normal")
 }
 
 extension SettingKey where Value == String? {
     static let deviceName = SettingKey(name: "general.device_name", fallback: nil)
+    static let gitAuthorName = SettingKey(name: "git.author_name", fallback: nil)
+    static let gitAuthorEmail = SettingKey(name: "git.author_email", fallback: nil)
     static let accentColour = SettingKey(name: "appearance.accent_colour", fallback: nil)
 }
 

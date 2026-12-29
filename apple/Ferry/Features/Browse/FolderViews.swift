@@ -159,6 +159,7 @@ private struct FolderDropTarget: ViewModifier {
 /// One row of the list. Extensions are always shown (SPEC §17.4).
 struct ItemRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(GitSession.self) private var git: GitSession?
     let item: BrowseItem
     var selecting = false
     /// Shown instead of size and date: where a search hit is.
@@ -195,6 +196,7 @@ struct ItemRow: View {
             if let mark = item.mark {
                 ItemMarkView(mark: mark)
             }
+            GitMarkView(item: item)
             // Where the file is, in a folder iCloud keeps (SPEC §17.2).
             if let cloud = item.cloud?.shown {
                 CloudMark(shown: cloud)
@@ -218,7 +220,7 @@ struct ItemRow: View {
         .opacity(item.source == nil ? 1 : 0.55)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: Self.spoken(item)))
+        .accessibilityLabel(Text(verbatim: Self.spoken(item, git: git?.mark(of: item))))
         .accessibilityAddTraits(item.kind == .folder ? .isButton : [])
     }
 
@@ -233,7 +235,7 @@ struct ItemRow: View {
 
     /// The row as VoiceOver says it: name, kind, size, date, and the mark
     /// in words.
-    static func spoken(_ item: BrowseItem) -> String {
+    static func spoken(_ item: BrowseItem, git: GitMark? = nil) -> String {
         if item.isDamaged {
             return [item.name, String(localized: "Damaged"), String(localized: "It cannot be opened")]
                 .joined(separator: ", ")
@@ -243,6 +245,7 @@ struct ItemRow: View {
         if item.modifiedMs != nil { parts.append(FileFormat.day(item.modifiedMs)) }
         if item.hidden { parts.append(String(localized: "Hidden")) }
         if let mark = item.mark { parts.append(String(localized: ItemMarkView(mark: mark).label)) }
+        if let git { parts.append(String(localized: git.label)) }
         if item.source != nil { parts.append(String(localized: "Opens from where it is kept")) }
         if let cloud = item.cloud?.shown { parts.append(cloud.label) }
         return parts.joined(separator: ", ")
@@ -284,6 +287,7 @@ struct DamagedGlyph: View {
 /// One cell of the grid.
 struct GridCell: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(GitSession.self) private var git: GitSession?
     let item: BrowseItem
     let side: CGFloat
     var selecting = false
@@ -309,6 +313,10 @@ struct GridCell: View {
                         if item.isDamaged {
                             DamagedGlyph()
                                 .padding(4)
+                        } else if git?.mark(of: item) != nil {
+                            GitMarkView(item: item)
+                                .padding(4)
+                                .background(.regularMaterial, in: .circle)
                         }
                     }
                 Text(verbatim: item.name)
@@ -329,7 +337,7 @@ struct GridCell: View {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: ItemRow.spoken(item)))
+        .accessibilityLabel(Text(verbatim: ItemRow.spoken(item, git: git?.mark(of: item))))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

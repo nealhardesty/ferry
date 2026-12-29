@@ -264,6 +264,11 @@ private struct FolderBody: View {
         VStack(spacing: 6) {
             if paneChrome.inline { paneBar }
             PathBar(ref: ref) { pane.show($0) }
+            // A folder in a repository: its branch, and Sync (SPEC §11.1).
+            RepositoryBar(
+                place: ItemPlace(locationId: ref.locationId, path: ref.path),
+                isWorkingCopy: services.location(ref.locationId)?.kind == .device
+                    && model.items.contains { $0.name == ".git" && $0.kind == .folder })
             // Whether this folder is being synced, where the person is
             // looking (SPEC §16.1).
             FolderSyncMark(locationId: ref.locationId, path: ref.path)

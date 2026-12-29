@@ -48,6 +48,11 @@ pub struct RepoSpec {
     /// The name of the Keychain or Keystore item holding a token, for a
     /// host that is not a signed-in account.
     pub secret_ref: Option<String>,
+    /// Whose token that is: a name, sent beside the token.
+    pub user_name: Option<String>,
+    /// The fingerprint of the one certificate to trust, for a server with
+    /// one of its own (SPEC §8.7).
+    pub pinned_certificate: Option<String>,
     /// The branch checked out.
     pub branch: String,
     /// When it syncs by itself.
@@ -77,6 +82,8 @@ impl RepoSpec {
             remote_url: remote_url.into(),
             account_id: None,
             secret_ref: None,
+            user_name: None,
+            pinned_certificate: None,
             branch: branch.into(),
             auto_sync: AutoSync::Off,
             schedule: None,
@@ -115,17 +122,20 @@ impl std::ops::Deref for Repo {
 }
 
 const COLS: &str = "id, location_id, remote_url, account_id, secret_ref, branch, auto_sync, schedule, author_name, \
-     author_email, commit_message, state, last_sync_at, last_result, created_at, updated_at";
+     author_email, commit_message, state, last_sync_at, last_result, created_at, updated_at, \
+     user_name, pinned_certificate";
 
 fn repo_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Repo> {
     let mut c = Cols::new(row);
-    Ok(Repo {
+    let mut repo = Repo {
         id: c.get()?,
         spec: RepoSpec {
             location_id: c.get()?,
             remote_url: c.get()?,
             account_id: c.get()?,
             secret_ref: c.get()?,
+            user_name: None,
+            pinned_certificate: None,
             branch: c.get()?,
             auto_sync: c.get()?,
             schedule: c.opt_json()?,
@@ -138,7 +148,11 @@ fn repo_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Repo> {
         last_result: c.get()?,
         created_at: c.get()?,
         updated_at: c.get()?,
-    })
+    };
+    // Added by migration 9, so last in the list of columns.
+    repo.spec.user_name = c.get()?;
+    repo.spec.pinned_certificate = c.get()?;
+    Ok(repo)
 }
 
 fn get_repo(c: &Sqlite, id: RepoId) -> Result<Repo> {
@@ -160,8 +174,9 @@ impl Db {
         self.write(|tx| {
             tx.execute(
                 "INSERT INTO repo (location_id, remote_url, account_id, secret_ref, branch, auto_sync, schedule, \
-                 author_name, author_email, commit_message, created_at, updated_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11)",
+                 author_name, author_email, commit_message, created_at, updated_at, \
+                 user_name, pinned_certificate) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13)",
                 params![
                     spec.location_id,
                     spec.remote_url,
@@ -173,7 +188,9 @@ impl Db {
                     spec.author_name,
                     spec.author_email,
                     spec.commit_message,
-                    now
+                    now,
+                    spec.user_name,
+                    spec.pinned_certificate
                 ],
             )
             .map_err(|e| Error::from(e).on("repo"))?;
@@ -233,7 +250,7 @@ impl Db {
                 .execute(
                     "UPDATE repo SET location_id = ?2, remote_url = ?3, account_id = ?4, secret_ref = ?5, branch = ?6, \
                      auto_sync = ?7, schedule = ?8, author_name = ?9, author_email = ?10, commit_message = ?11, \
-                     updated_at = ?12 WHERE id = ?1",
+                     updated_at = ?12, user_name = ?13, pinned_certificate = ?14 WHERE id = ?1",
                     params![
                         id,
                         spec.location_id,
@@ -246,13 +263,61 @@ impl Db {
                         spec.author_name,
                         spec.author_email,
                         spec.commit_message,
-                        now
+                        now,
+                        spec.user_name,
+                        spec.pinned_certificate
                     ],
                 )
                 .map_err(|e| Error::from(e).on("repo"))?;
             changed_one(n, "repo", id)?;
             get_repo(tx, id)
         })
+    }
+
+    /// Whether a sync carries `.git` folders: it was asked to, and none of
+    /// its sides is, holds or is in a repository Ferry looks after. Two
+    /// programs writing one `.git` file by file would ruin it (SPEC §6.12,
+    /// §11.3).
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn carries_git(&self, sync: &crate::syncs::Sync) -> Result<bool> {
+        if !sync.include_git {
+            return Ok(false);
+        }
+        let mut sides = vec![sync.hub_location_id];
+        sides.extend(
+            self.pairs(sync.id)?
+                .into_iter()
+                .map(|pair| pair.target_location_id),
+        );
+        // One folder can have two names: `/var` is `/private/var` on Apple
+        // systems.
+        let real = |path: &str| {
+            std::fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path))
+        };
+        let mut roots = Vec::new();
+        for repo in self.repos()? {
+            if sides.contains(&repo.location_id) {
+                return Ok(false);
+            }
+            roots.push(real(&self.location(repo.location_id)?.root_path));
+        }
+        for side in sides {
+            let side = self.location(side)?;
+            if side.kind != crate::locations::LocationKind::Device {
+                continue;
+            }
+            let side = real(&side.root_path);
+            if roots
+                .iter()
+                .any(|root| side.starts_with(root) || root.starts_with(&side))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Records the outcome of a sync of the repository.
@@ -271,6 +336,23 @@ impl Db {
             let n = tx.execute(
                 "UPDATE repo SET state = ?2, last_result = ?3, last_sync_at = ?4 WHERE id = ?1",
                 params![id, state, result, now],
+            )?;
+            changed_one(n, "repo", id)
+        })
+    }
+
+    /// Dates a repository back. For tests, which cannot wait for a
+    /// schedule.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    #[doc(hidden)]
+    pub fn set_repo_created(&self, id: RepoId, at: UnixMillis) -> Result<()> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE repo SET created_at = ?2 WHERE id = ?1",
+                params![id, at],
             )?;
             changed_one(n, "repo", id)
         })
@@ -295,6 +377,57 @@ mod tests {
     use super::*;
     use crate::accounts::{AccountKind, AccountSpec};
     use crate::locations::LocationSpec;
+
+    #[test]
+    fn a_sync_never_carries_the_git_folder_of_a_repository() {
+        use crate::syncs::SyncSpec;
+        let db = Db::open_in_memory().unwrap();
+        let place = |path: &str| {
+            db.create_location(&LocationSpec::device(path, path), 1)
+                .unwrap()
+                .id
+        };
+        let (repo, above, inside) = (place("/r/notes"), place("/r"), place("/r/notes/sub"));
+        let (other, near) = (place("/other"), place("/r/notes-2"));
+        let carries = |hub, target| {
+            let mut spec = SyncSpec::new("s", hub, crate::syncs::SyncMode::TwoWay);
+            spec.include_git = true;
+            let (sync, _) = db.create_sync(&spec, &[target], 1).unwrap();
+            db.carries_git(&sync).unwrap()
+        };
+        assert!(carries(repo, other), "nobody looks after it yet");
+        db.create_repo(&RepoSpec::new(repo, "", "main"), 1).unwrap();
+        assert!(!carries(repo, other));
+        assert!(!carries(other, repo));
+        assert!(!carries(above, other));
+        assert!(!carries(other, inside));
+        assert!(carries(near, other));
+    }
+
+    /// `/var` and `/private/var` are one folder on Apple systems.
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_is_known_by_its_folder_and_not_by_the_name_of_it() {
+        use crate::syncs::SyncSpec;
+        let dir = std::env::temp_dir().join(format!("ferry-db-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real/notes")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("other")).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let place = |path: &str| {
+            let path = dir.join(path).to_string_lossy().into_owned();
+            db.create_location(&LocationSpec::device(&path, &path), 1)
+                .unwrap()
+                .id
+        };
+        let (repo, same, far) = (place("real/notes"), place("other/notes"), place("far"));
+        db.create_repo(&RepoSpec::new(repo, "", "main"), 1).unwrap();
+        let mut spec = SyncSpec::new("s", same, crate::syncs::SyncMode::TwoWay);
+        spec.include_git = true;
+        let (sync, _) = db.create_sync(&spec, &[far], 1).unwrap();
+        let carries = db.carries_git(&sync).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!carries);
+    }
 
     #[test]
     fn repositories_round_trip() {
@@ -336,6 +469,8 @@ mod tests {
         spec.author_email = Some("ada@example.org".into());
         spec.commit_message = Some("Notes from {device}".into());
         spec.secret_ref = Some("ferry.repo.1".into());
+        spec.user_name = Some("ada".into());
+        spec.pinned_certificate = Some("ab".repeat(32));
         assert_eq!(db.update_repo(repo.id, &spec, 7).unwrap().spec, spec);
 
         db.record_repo_sync(

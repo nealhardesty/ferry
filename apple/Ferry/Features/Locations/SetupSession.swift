@@ -703,6 +703,7 @@ struct SetupLaunch: Sendable, Equatable {
         switch parts.first.map(String.init) {
         case "places": return .places
         case "quicksync": return .quickSync
+        case "git": return .git
         case "vaults": return .vaults
         case "security": return .security
         case "appearance": return .appearance

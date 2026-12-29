@@ -12,12 +12,13 @@ enum NoticeCategory: String, Sendable, CaseIterable {
     case needsSignIn = "ferry.needs-sign-in"
     case lockedVault = "ferry.locked-vault"
     case runFinished = "ferry.run-finished"
+    case repository = "ferry.repository"
 
     /// The button, when there is one.
     var action: NoticeAction? {
         switch self {
         case .overdue: .runNow
-        case .needsApproval, .conflict: .review
+        case .needsApproval, .conflict, .repository: .review
         case .runFailed, .needsSignIn: .open
         case .lockedVault: .unlock
         case .runFinished: nil
@@ -62,6 +63,7 @@ struct LocalNotice: Equatable, Sendable {
     var runId: Int64?
     var connectionId: Int64?
     var vaultId: Int64?
+    var repositoryId: Int64?
     /// `nil`: now. A date: the overdue notice, set in advance.
     var fireAt: Date?
 
@@ -74,6 +76,7 @@ struct LocalNotice: Equatable, Sendable {
         if let runId { info["run"] = String(runId) }
         if let connectionId { info["connection"] = String(connectionId) }
         if let vaultId { info["vault"] = String(vaultId) }
+        if let repositoryId { info["repository"] = String(repositoryId) }
         return info
     }
 }
@@ -116,6 +119,15 @@ enum NoticeWords {
             category = .lockedVault
             title = String(localized: "“\(name)” is waiting for a vault")
             body = String(localized: "Unlock the vault and it runs. Nothing is wrong.")
+        case .repoAttention:
+            // A repository that syncs by itself and could not (SPEC §11.2).
+            category = .repository
+            title = String(localized: "“\(record.repoName ?? String(localized: "A repository"))” needs attention")
+            body =
+                record.detail == GitCode.conflict
+                ? String(localized: "You and somebody else changed the same files. Nothing was pushed or lost.")
+                : record.detail.flatMap { errorWords(code: $0) }
+                    ?? String(localized: "It could not sync. Nothing was pushed or lost.")
         case .runFinished:
             category = .runFinished
             title = String(localized: "“\(name)” finished")
@@ -123,7 +135,8 @@ enum NoticeWords {
         }
         return LocalNotice(
             identifier: record.identifier, title: title, body: body, category: category, syncId: record.syncId,
-            runId: record.runId, connectionId: record.connectionId, vaultId: record.vaultId, fireAt: nil)
+            runId: record.runId, connectionId: record.connectionId, vaultId: record.vaultId,
+            repositoryId: record.repoId, fireAt: nil)
     }
 
     /// The overdue notice a sync's standing lets the app set in advance
@@ -134,7 +147,8 @@ enum NoticeWords {
         let (title, body) = overdue(name: name, waitingFor: standing.waitingFor)
         return LocalNotice(
             identifier: identifier, title: title, body: body, category: .overdue, syncId: standing.syncId,
-            runId: nil, connectionId: nil, vaultId: nil, fireAt: Date(timeIntervalSince1970: Double(at) / 1000))
+            runId: nil, connectionId: nil, vaultId: nil, repositoryId: nil,
+            fireAt: Date(timeIntervalSince1970: Double(at) / 1000))
     }
 
     /// "Overdue, waiting for power" tells the truth where "Overdue" alone

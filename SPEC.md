@@ -1309,7 +1309,7 @@ The engine's own rules cover what these leave open for a sync: a first run never
 
 ## 11. Git and GitHub
 
-Git arrives in phase 5. A repository is a location like any other: a working copy in Ferry's storage that Browse, the editor and other apps can all use.
+Git arrives in phase 5. A repository is a location like any other: a working copy in Ferry's storage that Browse, the editor and other apps can all use. The core and the `ferry` command do everything below; ARCHITECTURE §7.9 says how.
 
 ### 11.1 Scope
 
@@ -1321,9 +1321,13 @@ Git arrives in phase 5. A repository is a location like any other: a working cop
 | Stage, commit, view history and diffs | Merge-conflict editor |
 
 - **Library.** libgit2, which is GPLv2 with a linking exception that permits use in an app under any licence. gitoxide is pure Rust but cannot push or merge; revisit when push lands.
+- **What Ferry refuses to open:** a bare repository, one with its files elsewhere (`core.worktree`), a linked worktree, and a folder inside a repository. No hook, filter or other command that a repository names is ever run, and no settings outside the repository are read.
 - **Where repositories live.** By default in a `Repositories` folder in the app's visible storage, so the Files app and other apps can reach them. A repository can also be cloned into any device location.
 - **Remotes.** HTTPS only in version 1.0. Any host that accepts a user name and token works: GitHub, GitLab, Gitea, a home server. Pull request features are GitHub only.
 - **Identity.** Author name and email are settings, with a per-repository override. They default to the GitHub account's name and its no-reply address.
+- **Large files.** On GitHub a file over 100 MB is refused before it is committed, because the push would fail with the commit already made. A repository that uses large-file storage (LFS) can be read and pulled, but a changed file that belongs in it is not committed.
+- **Discarding a change can be undone.** Before a file is put back, its present version is kept inside the repository, and the staged one if that is another, for as long as the trash is kept (§6.9: 30 days unless changed). The question before a discard names what is lost. Restoring keeps what it replaces in the same way. A file that another program saves during a discard or a restore stays as that program left it.
+- **Switching branches takes changes along** and never overwrites one. If the other branch would replace a changed, staged, new or ignored file, the switch is refused with the file's name and nothing is touched.
 - **Line endings and file modes** are left as git's defaults. The executable bit cannot be set on iOS and is preserved from the index.
 - Browse shows the current branch in the title bar and marks changed, new and conflicted files with badges, using the same badge slots as sync state.
 
@@ -1337,6 +1341,16 @@ A repository has a single Sync button. It is deliberately the same gesture as sy
 4. If both have new commits, rebase the local ones onto the remote. If that conflicts, undo the rebase and offer one safe exit: push the work to a new branch and open a pull request.
 5. Push. The first push of a new branch sets its upstream. **Nothing is ever force-pushed.**
 
+- **A branch syncs with the branch of the same name on the server, and no other.** One made with `git checkout -b feature origin/main` is recorded as following `main`; what is made on it goes to `feature`. A branch that belongs to another remote than the repository's is refused.
+- **If somebody pushes in between,** the steps are done again, four times at most. A file edited during a run is committed too, not overwritten.
+- **If a file is edited while others are being written,** everything goes back to the commit before, and the edit is then committed there and merged. Going on without that file would later undo what others had changed in it.
+- **If history on the server was replaced** (somebody else forced a push), or the branch was deleted there, the button stops and says so. It neither follows the replacement nor brings the branch back. A server that never had a branch gets the first push, and so does one at an address that was changed.
+- **If a server had branches and now has none,** the button stops and says so too. Somebody may have removed the history on purpose, because of a password in it for example. Only a push that a person asks for sends it again.
+- **Cut off at any point,** by the system or a flat battery, nothing committed or edited is lost, and the next use of the repository finishes or undoes what was begun.
+- **The way out** puts the local commits on the new branch, here and on the server, and returns the old branch to the server's state. The new branch is then the one checked out. If the push fails, everything is as it was. A name that the server already has is refused.
+- **What Ferry itself is writing is not committed:** its temporary files and backups (§6.6), or a file that is gone for the moment because its replacement is being put in place.
+- **Two names that differ only in case,** in a commit made on another system, cannot both be on a device that takes them for one. Sync is refused and says so, and so is a commit, because it would remove one of the two.
+- **Known limits.** A run that is cut off can leave prepared files in `.git/ferry`, which cost space only. Restoring a discarded file loads it into memory whole, and the list of branches a server sends has no limit; neither was measured with very large ones.
 - A repository in a state the button cannot handle, such as a rebase left half-finished by another tool, shows the state and offers only to open the folder.
 - On a remote that is not GitHub, the exit from a conflict is to push to a new branch only.
 - During an unattended auto-sync a conflict pushes nothing: the repository is marked as needing attention and a notification is sent.
@@ -1345,11 +1359,18 @@ A repository has a single Sync button. It is deliberately the same gesture as sy
 
 Auto-sync runs the same steps a short time after a file is saved in Ferry, or on a schedule, using the sync trigger system. It is off by default for each repository.
 
-**Git as a sync source.** A repository's working copy can be the hub or target of an ordinary sync. Notes kept in git can then be mirrored into another app's folder. The `.git` folder is always excluded (§6.12).
+- **When:** some seconds after the last change (5 to 3,600), every so many minutes (15 at least), or daily at a time.
+- **After a change** a run starts only if there is something to commit or push, so what git itself writes starts nothing. A change made while Ferry was closed is carried at the next opening or background run.
+- **The conditions of a sync hold** (§5.4), as set for all syncs: Wi-Fi only means no mobile data here too.
+- **A server that cannot be reached** is tried again after fifteen minutes and is not reported. What needs a person, such as a conflict or a refused sign-in, is reported once a day at most.
+
+**Git as a sync source.** A repository's working copy can be the hub or target of an ordinary sync. Notes kept in git can then be mirrored into another app's folder. The `.git` folder is always excluded (§6.12), even when the sync asks for `.git` folders (§6.14), if one of its sides is, holds or is inside a repository Ferry looks after.
 
 ### 11.4 GitHub
 
 - **Sign-in** uses GitHub's device flow: Ferry shows a code, you approve it in a browser, and no client secret exists to leak from a public repository. The device flow needs a client ID for a GitHub OAuth app; a client ID is a public value, not a secret, and is compiled in. Pasting a fine-grained token works too.
+- **What the sign-in asks for** is one permission, `repo`: reading and writing all of the account's repositories, public and private. That is broad, and the sign-in screen says so. GitHub offers nothing narrower that can push to a private repository and open a pull request. A fine-grained token is the way to allow only some repositories; it needs Contents and Pull requests (read and write), and Commit statuses (read) to show checks. A push that changes `.github/workflows` needs a permission Ferry does not ask for: GitHub refuses it and Ferry says why.
+- **Tokens** are in the platform's secret store and nowhere else: not in the repository's address or settings, the database, the log or an error. A token found in a repository's address is moved there and taken out of the address. A token goes only to the server it was given for: a redirect to another server is refused, and changing a repository's address to another server drops its sign-in.
 - **Repositories:** list yours and clone with one tap.
 - **Pull requests:** list, read the description and comments, see check status and changed files, and open a new one from the current branch.
 - Reviewing and merging stay in the GitHub app or the browser, one tap away.
@@ -2849,3 +2870,10 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-28 | Android's release build can end the core's events while the debug build works. R8 removes a field that is only ever written, so an object kept alive by that field alone is collected as garbage. `Ferry.subscription` went that way, and no screen heard of a change. Walk the signed release APK, not only the debug one |
 | 2026-12-28 | Compose's `OutlinedSecureTextField` (foundation 1.13.1) draws bullets but gives accessibility services the typed password as its `editableText`. Ferry overrides it with one bullet per character |
 | 2026-12-28 | Homebrew's `avdmanager` finds no system image: it looks only in the SDK it is part of |
+| 2026-12-29 | libgit2 writes nothing where a folder becomes a file, if the folder is not there: it takes a missing folder for one the user removed (`checkout_action_no_wd`, "T->B"). Right in a working copy; wrong when checking out into an empty folder, where the file is silently left out. The remedy is to give it one of the old folder's files to remove first, and to check afterwards that every file asked for exists | A property test that compares a switch of branches with git's own, on its seventh case |
+| 2026-12-29 | A `flock` can outlive the file it was taken on. A process started at the moment the file is closed holds a copy of it until it has begun, and the lock with it: the next attempt finds the repository busy. Unlock before closing | A test that failed only beside others that start `git` |
+| 2026-12-29 | An empty repository does not tell a client what its first branch will be called, and libgit2 then says `master`. The first push made a branch nobody else looked at. Ferry says `main`, as the hosts do | The empty-repository test against git's own server |
+| 2026-12-29 | `git checkout -b feature origin/main` records that `feature` follows `main`. Pushing a branch to "what it follows" therefore puts unfinished work on `main`. git's own default refuses; Ferry uses only the branch of the same name | Review, with a test against a real server |
+| 2026-12-29 | An edit left in place while the other files move on to a new commit looks like a change to the new commit. Committing it silently takes out what others changed in that file. Undo the move, so the edit is judged against the commit it was made on | Review: a pull cut off, then an edit |
+| 2026-12-29 | exFAT has no exchange of two files in one step, and gives an empty file another file number when it is renamed. A check that a renamed file is still the same one must not go by the number alone, and a check made only through the exchange is no check there | Review, with the tests run on an exFAT image |
+| 2026-12-29 | On a file system that ignores case, a commit holding both `README` and `readme` is cloned without an error, one of the two is missing from the index, and the next commit deletes it for everybody. A commit that only changes the case of a name removes the file, if the old name is removed after the new one was looked at | Review, and a test on a Mac |

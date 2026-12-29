@@ -1,34 +1,66 @@
 # Git
 
-*One Sync button, and what happens when two histories are different.*
+*Repositories, one Sync button, and what happens when both have changed.*
 
-> **Note:** Not available yet. This page describes how it will work.
+A repository is a location like any other: a folder on this device that Browse, the editor and other apps can all use. Ferry adds a branch, a Sync button and a history to it.
 
-A repository is a location like any other: a working copy in Ferry's folder that Browse, the editor and other apps can all use.
+## Add a repository
+
+1. In Browse, tap Add Location, then Git Repository.
+2. Tap one of your repositories on GitHub. Or type an address that starts with `https`, with a user name and a token if it asks for them.
+3. Ferry clones it and opens it.
+
+It goes into a folder called Repositories, which the Files app shows under Ferry. Under Options you can keep it in another location on this device.
+
+**Recent History Only** copies the latest commits and not the rest, which is quicker for a large repository. The files are all there. Get Older Commits, at the end of History, copies the rest later.
+
+A repository that is already on this device, cloned by another app, is added from its folder: open the folder in Browse and tap Add.
+
+SSH addresses do not work in Ferry. Every host that offers one also offers an `https` address.
+
+## Sign in
+
+Settings › Git and GitHub has the GitHub account. You can sign in with a token made on GitHub. Where Ferry offers a code, type it on GitHub's page and you are signed in.
+
+Any other host takes a user name and a token when you add the repository. Tokens are kept in this device's Keychain and nowhere else.
 
 ## The Sync button
 
-A repository has one button, on purpose the same gesture as syncing a folder.
+Every folder of a repository shows its branch at the top, and Sync beside it. One tap does all of this:
 
-1. Fetch from the remote.
-2. If files changed, stage everything not ignored and commit, with a message such as "Update from iPhone: 3 files".
-3. If only the remote has new commits, move forward to them.
-4. If you and the remote both have new commits, replay yours on top of the remote's.
-5. Push.
+1. Gets what is new from the server.
+2. Commits what you changed, with a message such as "Update from iPhone: 3 files". You can change the message in Settings.
+3. Puts your commits after the new ones.
+4. Pushes.
 
-**Nothing is ever force-pushed.**
+**Nothing is ever force-pushed.** Files that the repository's `.gitignore` names are not committed.
 
-## When there is a conflict
+## Changes, history and branches
 
-If step 4 cannot be done cleanly, Ferry undoes it and offers one safe way out: push your work to a new branch and open a pull request. Your commits are safe, the main branch is untouched, and the merge can be resolved wherever you prefer.
+Tap the branch to open the repository.
 
-During an automatic sync a conflict pushes nothing. The repository is shown as needing attention.
+- **Changes** lists what is different from the last commit. Tap a file to see its lines. Write a message and commit everything, or stage only some files first.
+- **Discard** puts a file back as the last commit has it. Ferry keeps the discarded version for a while: Recently Discarded, under Changes, puts it back.
+- **History** lists the commits, and which of them are not pushed yet.
+- **Branches** switches to another branch, or makes a new one.
 
-## What else is there
+In Browse, a status icon shows which files are new, changed or in conflict.
 
-- Clone, with a shallow option for large repositories.
-- Create and switch branches; view history and changes.
-- HTTPS remotes on any host that takes a name and a token.
-- On GitHub: sign in with a code, list and clone your repositories, read pull requests and open new ones.
+## When both have changed
 
-Reviewing and merging stay in GitHub's own app or the browser, one tap away.
+If you and somebody else changed the same lines, Ferry undoes its attempt and pushes nothing. Your commits are safe on this device. The repository needs attention, and offers one way on:
+
+1. Push your work to a new branch. Ferry suggests a name.
+2. On GitHub, open a pull request from it. There the two can be brought together.
+
+## Sync automatically
+
+Repository Settings has a switch, off to start with. It does what the button does, after you change files or at set times. If both have changed the same lines it pushes nothing, and tells you.
+
+## Pull requests
+
+For a repository on GitHub you can read pull requests, with their comments, checks and changed files, and open a new one. Open in GitHub leads to the page where you review and merge.
+
+## If something is unfinished
+
+Another tool may have started a merge or a rebase and not finished it. Ferry says so and turns Sync off. Finish it in that tool. Until then the files can still be opened.

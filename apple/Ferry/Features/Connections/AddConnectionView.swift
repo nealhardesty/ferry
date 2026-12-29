@@ -107,6 +107,15 @@ struct AddConnectionView: View {
                     Text("On this device")
                 }
 
+                Section("Git") {
+                    NavigationLink(value: AddRepositoryRoute()) {
+                        KindRow(
+                            symbol: "arrow.triangle.branch", tint: .orange, title: "Git Repository",
+                            blurb: "Clone one from GitHub, or from any address that starts with https.")
+                    }
+                    .accessibilityIdentifier("connection.kind.git")
+                }
+
                 Section {
                     ForEach(Self.kinds, id: \.self) { kind in
                         NavigationLink(value: kind) {
@@ -160,6 +169,15 @@ struct AddConnectionView: View {
                     }
                 }
             }
+            .navigationDestination(for: AddRepositoryRoute.self) { _ in
+                AddRepositoryView { locationId in
+                    Task {
+                        await setup.refresh()
+                        dismiss()
+                        setup.openRequest = locationId
+                    }
+                }
+            }
             .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
                 switch result {
                 case .success(let url):
@@ -184,6 +202,7 @@ struct AddConnectionView: View {
     private func formModel(for server: DiscoveredServer) -> ConnectionFormModel {
         let model = ConnectionFormModel(session: setup, kind: .smb)
         model.use(server)
+        model.begin()
         return model
     }
 
@@ -205,6 +224,9 @@ struct AddConnectionView: View {
         }
     }
 }
+
+/// The way from Add Location to Add Repository.
+private struct AddRepositoryRoute: Hashable {}
 
 /// One kind of place in the Add Location list.
 private struct KindRow: View {

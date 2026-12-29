@@ -68,6 +68,8 @@ struct ConnectionFormView: View {
         }
         .navigationTitle(model.isEditing ? Text("Edit Connection") : Text(model.kind.shortTitle))
         .navigationBarTitleDisplayMode(.inline)
+        // As New Vault: a swipe never throws away what was typed.
+        .interactiveDismissDisabled(model.hasTyped)
         .task { await model.learnSharesUse() }
         // The server search lives as long as the form does (FoundServers).
         .onAppear { if model.kind == .smb, !model.isEditing { finder.appear() } }

@@ -793,7 +793,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 5),
             migrate::backup_path(&path, 6),
             migrate::backup_path(&path, 7),
-            migrate::backup_path(&path, 8)
+            migrate::backup_path(&path, 8),
+            migrate::backup_path(&path, 9)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -967,7 +968,8 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
         [
             migrate::backup_path(&path, 6),
             migrate::backup_path(&path, 7),
-            migrate::backup_path(&path, 8)
+            migrate::backup_path(&path, 8),
+            migrate::backup_path(&path, 9)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -1012,4 +1014,52 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
     );
     drop(db);
     assert!(!columns(&migrate::backup_path(&path, 6), "sync").contains("review_first_run"));
+}
+
+/// Migration 9 (SPEC §11): what the released app has recorded is still
+/// there, and the new columns work on the old rows.
+#[test]
+fn a_schema_8_file_opens_as_schema_9_with_everything_it_held() {
+    let dir = TempDir::new("schema-8");
+    let path = dir.path().join("ferry.db");
+    let now = 1;
+    let (account, before) = {
+        let db = Db::open_migrating(&path, OpenOptions::default(), &MIGRATIONS[..8]).unwrap();
+        assert_eq!(db.open_report().schema_now, 8);
+        db.write(|tx| {
+            tx.execute_batch(
+                "INSERT INTO location (id, kind, name, root_path, created_at, updated_at) VALUES \
+                   (1, 'device', 'Hub', '/hub', 1, 1), (2, 'device', 'Target', '/target', 1, 1); \
+                 INSERT INTO sync (id, name, hub_location_id, mode, conflict_rule, created_at, updated_at) \
+                   VALUES (1, 'Photos', 1, 'two_way', 'keep_both', 1, 1); \
+                 INSERT INTO sync_pair (id, sync_id, target_location_id, created_at) VALUES (1, 1, 2, 1); \
+                 INSERT INTO snapshot_entry (pair_id, path, kind, synced_at) VALUES (1, 'kept.txt', 'file', 4); \
+                 INSERT INTO account (id, kind, display_name, state, created_at, updated_at) \
+                   VALUES (1, 'google', 'Ada', 'ok', 1, 1);",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        (
+            crate::AccountId(1),
+            db.location(crate::LocationId(2)).unwrap().name.clone(),
+        )
+    };
+    assert!(!columns(&path, "repo").contains("user_name"));
+
+    let db = Db::open(&path).unwrap();
+    assert_eq!(db.open_report().backups, [migrate::backup_path(&path, 9)]);
+    assert!(db.integrity_check().unwrap().is_ok());
+    assert_eq!(db.sync(crate::SyncId(1)).unwrap().name, "Photos");
+    assert_eq!(db.location(crate::LocationId(2)).unwrap().name, before);
+    assert_eq!(db.snapshot_children(crate::PairId(1), "").unwrap().len(), 1);
+    assert_eq!(db.account(account).unwrap().display_name, "Ada");
+    db.set_account_commit_email(account, Some("a@example.invalid"), now)
+        .unwrap();
+    let mut spec = crate::RepoSpec::new(crate::LocationId(2), "https://h/r.git", "main");
+    spec.user_name = Some("ada".to_owned());
+    let repo = db.create_repo(&spec, now).unwrap();
+    assert_eq!(db.repo(repo.id).unwrap().user_name.as_deref(), Some("ada"));
+    drop(db);
+    assert!(!columns(&migrate::backup_path(&path, 9), "repo").contains("user_name"));
 }

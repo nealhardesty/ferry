@@ -106,6 +106,7 @@ final class ConnectionFormModel {
         self.session = session
         self.kind = kind
         self.editing = nil
+        begin()
     }
 
     /// `oneShare`: begin with One Share chosen, because the server would
@@ -139,7 +140,27 @@ final class ConnectionFormModel {
         case .googleDrive(let drive):
             driveRoot = drive.rootFolderId
         }
+        begin()
     }
+
+    // MARK: Typed or untouched
+
+    /// What the form held when it was put up.
+    private var untouched: [String] = []
+
+    private var fields: [String] {
+        [
+            name, secret, folder, host, awayHost, port, share, user, domain, endpoint, region, bucket, prefix,
+            accessKey, url, "\(sharesChoice)", "\(signIn)", "\(virtualHostStyle)",
+        ]
+    }
+
+    /// Takes what the form holds now as its beginning: a server found on
+    /// the network filled it in, and nobody typed anything.
+    func begin() { untouched = fields }
+
+    /// Whether something would be lost if the sheet were swiped away.
+    var hasTyped: Bool { saved == nil && fields != untouched }
 
     // MARK: What the form shows
 

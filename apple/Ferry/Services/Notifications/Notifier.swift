@@ -111,6 +111,8 @@ enum AppDestination: Equatable, Sendable {
     case conflicts(Int64?)
     case connection(Int64)
     case unlockVault(Int64)
+    /// A repository that needs attention.
+    case repository(Int64)
     /// A favourite folder, or any folder, in Browse.
     case folder(locationId: Int64, path: String)
     case backgroundRuns
@@ -151,6 +153,7 @@ enum NoticeResponse: Equatable, Sendable {
         let category = (userInfo["kind"] as? String).flatMap(NoticeCategory.init(rawValue:))
         let sync = number("sync")
         if action == NoticeAction.runNow.rawValue, let sync { return .run(syncId: sync) }
+        if category == .repository { return number("repository").map { .go(.repository($0)) } }
         guard let category else { return sync.map { .go(.sync($0)) } }
         switch category {
         case .needsApproval:
@@ -164,7 +167,7 @@ enum NoticeResponse: Equatable, Sendable {
             // Only the button unlocks; a tap shows the sync that waits.
             if action == NoticeAction.unlock.rawValue, let vault = number("vault") { return .go(.unlockVault(vault)) }
             return sync.map { .go(.sync($0)) }
-        case .overdue, .runFailed, .runFinished:
+        case .overdue, .runFailed, .runFinished, .repository:
             return sync.map { .go(.sync($0)) } ?? .go(.syncs)
         }
     }

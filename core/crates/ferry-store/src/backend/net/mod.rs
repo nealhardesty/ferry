@@ -264,6 +264,27 @@ pub(crate) fn http_client(options: &TlsOptions, redirects: Redirects) -> Result<
         .map_err(|_| Error::internal("the HTTP client could not be built"))
 }
 
+/// The same client for `ferry-git`, which speaks git's HTTP protocol and
+/// GitHub's API over it (ARCHITECTURE §7.9): one place decides about
+/// certificates for everything Ferry connects to. It never follows a
+/// redirect by itself, because a redirect can lead a token to another
+/// server.
+///
+/// # Errors
+///
+/// `Unsupported` for a certificate that is not one; `Internal` when the
+/// client cannot be built.
+pub fn client(options: &TlsOptions) -> Result<reqwest::Client> {
+    http_client(options, Redirects::Refuse)
+}
+
+/// What a failure of that client means, sorted as every backend's
+/// failures are (ARCHITECTURE §5.1).
+#[must_use]
+pub fn client_error(error: &reqwest::Error) -> Error {
+    from_reqwest(error)
+}
+
 /// Accepts exactly one certificate, by fingerprint.
 ///
 /// A pin is stronger than a chain: the user looked at this certificate and

@@ -818,6 +818,7 @@ name = "ferry-ffi"
 version = "0.7.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "ferry-db",
  "ferry-engine",
  "ferry-git",
@@ -827,6 +828,9 @@ dependencies = [
  "ferry-vault",
  "futures-util",
  "getrandom 0.4.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "scrypt",
  "serde",
  "serde_json",
@@ -842,7 +846,25 @@ dependencies = [
 name = "ferry-git"
 version = "0.7.0"
 dependencies = [
- "ferry-db",
+ "bytes",
+ "ferry-store",
+ "futures-util",
+ "git2",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "libgit2-sys",
+ "percent-encoding",
+ "proptest",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
@@ -1153,6 +1175,17 @@ checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
 dependencies = [
  "polyval",
  "zeroize",
+]
+
+[[package]]
+name = "git2"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c497be5cd0f0d090cea6eb2dfc4a241900a884379509ab78d7cca2a30f5b8150"
+dependencies = [
+ "bitflags",
+ "libc",
+ "libgit2-sys",
 ]
 
 [[package]]
@@ -1656,12 +1689,36 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libgit2-sys"
+version = "0.19.0+2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0124c60fca92c1c21f68e342143c8f40e8731af94856c6bfde41ef0ee2de0750"
+dependencies = [
+ "cc",
+ "libc",
+ "libz-sys",
+ "pkg-config",
+]
+
+[[package]]
 name = "libsqlite3-sys"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7afda52a0fe64b054cb7027592478e1121f85e3a81cb767e9920eeb4578572aa"
 dependencies = [
  "cc",
+ "pkg-config",
+ "vcpkg",
+]
+
+[[package]]
+name = "libz-sys"
+version = "1.1.33"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fee3f59f4321dab0c78d828942e7aa09d0bd8ad6e78a501977e6bf3d02938045"
+dependencies = [
+ "cc",
+ "libc",
  "pkg-config",
  "vcpkg",
 ]

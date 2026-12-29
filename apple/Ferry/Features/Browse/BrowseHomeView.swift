@@ -97,6 +97,7 @@ struct BrowseHomeView: View {
     /// Whether Browse is what the window shows: always, under a tab bar.
     private var browsing: Bool { !holdsEverything || app?.place == .browse }
 
+    @Environment(GitSession.self) private var git: GitSession?
     @State private var holder = Holder()
 
     @MainActor
@@ -126,7 +127,8 @@ struct BrowseHomeView: View {
                     } label: {
                         PlaceRow(
                             title: location.name, subtitle: subtitle(location, vault, model),
-                            symbol: PlaceSymbol.name(for: location, vault: vault),
+                            symbol: git?.repository(inLocation: location.id) == nil
+                                ? PlaceSymbol.name(for: location, vault: vault) : "arrow.triangle.branch",
                             tint: location.kind == .vault ? .indigo : .accentColor,
                             warning: model.isUnreachable(location),
                             current: current, chevron: !holdsEverything)
@@ -306,6 +308,10 @@ struct BrowseHomeView: View {
     private func subtitle(_ location: LocationRecord, _ vault: VaultStatus?, _ model: BrowseHomeModel) -> String {
         switch location.kind {
         case .device:
+            if let repository = git?.repository(inLocation: location.id) {
+                return repository.needsAttention
+                    ? "\(repository.branch) · \(GitWords.standing(repository))" : repository.branch
+            }
             if let caption = location.deviceCaption { return caption }
             return location.isInICloud ? String(localized: "iCloud Drive") : String(localized: "On this device")
         case .iCloud: return String(localized: "iCloud Drive")

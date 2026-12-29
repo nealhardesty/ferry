@@ -22,6 +22,8 @@
         let syncWorld = PreviewSyncs()
         /// What is due, standings, notices and the log (`PreviewCore+Background.swift`).
         let background = PreviewBackground()
+        /// Repositories and the sample GitHub (PreviewGit.swift).
+        let git = PreviewGit()
         private var hub: EventHub { world.hub }
 
         init(
@@ -49,6 +51,7 @@
                     millis: 10
                 )
             Self.applyLaunchStandings(to: background)
+            if setup.scenario == .git { git.seed(setup: setup, world: world) }
         }
 
         /// `-FerryPreviewStandings late`: the sample's first sync is

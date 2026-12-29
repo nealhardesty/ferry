@@ -361,7 +361,7 @@ pub(crate) fn base_name(path: &str) -> &str {
 /// Finds the one of `all` that `text` names: by exact name, else by
 /// number (`7` or `#7`), else by name without regard to case when only
 /// one fits.
-fn pick<T>(
+pub(crate) fn pick<T>(
     what: &str,
     text: &str,
     all: Vec<T>,
