@@ -74,6 +74,13 @@ data class Ending(
     /** It asks for somebody: it stays until it is seen. */
     val stays: Boolean get() = kind == Kind.PROBLEMS
 
+    /** Whether it is still true: what was wrong may have been settled since, or the sync removed. */
+    fun holds(state: SyncsState): Boolean {
+        if (!stays) return true
+        val sync = state.sync(syncId) ?: return false
+        return state.status(sync).let { it is SyncStatus.Problems || it is SyncStatus.Failed }
+    }
+
     fun words(context: Context): String =
         when (kind) {
             Kind.SYNCED -> context.resources.getQuantityString(R.plurals.strip_synced, files, name, files)
@@ -217,7 +224,7 @@ private fun line(
             )
         }
 
-        ending != null -> {
+        ending != null && ending.holds(state) -> {
             val icon =
                 when (ending.kind) {
                     Ending.Kind.SYNCED, Ending.Kind.NOTHING -> R.drawable.ic_check

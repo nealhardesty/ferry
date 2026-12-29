@@ -6,13 +6,16 @@ import com.roadwaffle.ferry.runtime.SyncsState
 import com.roadwaffle.ferry.ui.syncs.SyncFolder
 import com.roadwaffle.ferry.words.SyncStatus
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.ferry_ffi.Event
 import java.io.File
@@ -52,8 +55,10 @@ class SyncsSummaryTest : CoreFixture() {
 
             suspend fun end(): Ending? {
                 val heard = CompletableDeferred<Event.SyncRunFinished>()
-                val ear = scope.launch { heard.complete(events.filterIsInstance<Event.SyncRunFinished>().first()) }
-                kotlinx.coroutines.delay(200)
+                val ear =
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        heard.complete(events.filterIsInstance<Event.SyncRunFinished>().first())
+                    }
                 syncs.run(id)
                 val event = withTimeout(30.seconds) { heard.await() }
                 ear.cancel()
@@ -62,5 +67,10 @@ class SyncsSummaryTest : CoreFixture() {
             }
             assertEquals(Ending(id, "One", Ending.Kind.SYNCED, 1), end())
             assertEquals(Ending(id, "One", Ending.Kind.NOTHING), end())
+            // Problems stay on the strip until they are seen, and not longer than there are any.
+            syncs.reload()
+            assertFalse(Ending(id, "One", Ending.Kind.PROBLEMS).holds(syncs.state.value))
+            assertFalse(Ending(id + 1, "Gone", Ending.Kind.PROBLEMS).holds(syncs.state.value))
+            assertTrue(Ending(id, "One", Ending.Kind.NOTHING).holds(syncs.state.value))
         }
 }
