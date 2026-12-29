@@ -351,7 +351,12 @@ final class LocalFlowTests: FlowTestCase {
         // Playing leaves only the picture; the pictures say where they are.
         tap(app, "slideshow.play", "Play")
         let pictures = element(app, "folder.slideshow")
-        waitFor(pictures, "value BEGINSWITH '3 of'", "the slideshow did not move on by itself")
+        // Any picture but the second: each stays five seconds, and on a busy
+        // machine the looks are further apart than that, so the third can
+        // come and go unseen (iPad, 2026-12-29).
+        waitFor(
+            pictures, "value CONTAINS ' of ' AND NOT value BEGINSWITH '2 of'",
+            "the slideshow did not move on by itself")
         waitGone(position, "the controls, while it plays")
         // A tap brings the controls back.
         pictures.tap()
@@ -365,7 +370,8 @@ final class LocalFlowTests: FlowTestCase {
         wait(app, "share-inbox", "the question about what was shared")
         attach(app, "share-inbox")
         tap(app, "share-inbox.choose", "Choose Where")
-        tap(app, "destination.location.\(Self.deviceFolder)", "the device's location, in the picker")
+        // Below the fold on an iPad, where the picker is a short sheet.
+        reach(app, "destination.location.\(Self.deviceFolder)", "the device's location, in the picker").tap()
         tap(app, "destination.choose", "Save Here")
         waitGone(element(app, "share-inbox"), "the question, once answered")
         wait(app, "item.Shared note.txt", "the shared note, in the folder it was sent to")

@@ -11,6 +11,8 @@ struct SetupServices: Sendable {
     var defaults: SetupDefaults
     /// iCloud Drive (SPEC §8.2).
     var icloud: any ICloudAccount = ICloud.account
+    /// The folder picker, and the question what a folder is called.
+    var asking: any FolderAsking = SystemFolderAsking()
     /// Where the Ferry PIN is kept and checked (SPEC §14.3).
     var pin: any PinVerifier = StoredPinVerifier.keychain()
 
@@ -28,12 +30,13 @@ struct SetupServices: Sendable {
             authenticator: any DeviceAuthenticator = PreviewAuthenticator.fromLaunch(),
             folders: any DeviceFolders = PreviewDeviceFolders(),
             web: any WebSignIn = PreviewWebSignIn(),
-            icloud: any ICloudAccount = PretendICloudAccount(signedIn: true, folder: ICloud.pretendFolder())
+            icloud: any ICloudAccount = PretendICloudAccount(signedIn: true, folder: ICloud.pretendFolder()),
+            asking: any FolderAsking = PreviewFolderAsking()
         ) -> SetupServices {
             SetupServices(
                 authenticator: authenticator, web: web,
                 discovery: PreviewDiscovery(), folders: folders, clientIDs: PreviewClientIDStore(),
-                defaults: .volatile(), icloud: icloud,
+                defaults: .volatile(), icloud: icloud, asking: asking,
                 pin: StoredPinVerifier(vault: MemoryPinVault(), cost: .test))
         }
     #endif
@@ -86,6 +89,13 @@ struct SetupDefaults: @unchecked Sendable {
     var ownFolderRemoved: Bool {
         get { store.bool(forKey: "FerryOwnFolderRemoved") }
         nonmutating set { store.set(newValue, forKey: "FerryOwnFolderRemoved") }
+    }
+
+    /// The two "Use All of …" offers have been seen, on Welcome or on the
+    /// card in Browse, and the card is not shown again.
+    var wholePlacesOffered: Bool {
+        get { store.bool(forKey: "FerryWholePlacesOffered") }
+        nonmutating set { store.set(newValue, forKey: "FerryWholePlacesOffered") }
     }
 
     var welcomeDone: Bool {

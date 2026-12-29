@@ -33,7 +33,7 @@ final class UnattendedFlowTests: FlowTestCase {
         tap(app, "wifi.add-current", "the network this device is on")
         wait(app, "wifi.remove.Harbour", "the network, named")
         attach(app, "sync-networks")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         let row = reach(app, "syncoptions.wifi-names", "the networks' row")
         waitFor(row, "label CONTAINS 'Harbour'", "the row names the network")
         tap(app, "syncedit.save", "Save")

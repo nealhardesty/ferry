@@ -14,7 +14,7 @@ No dates are attached. This is a personal project and the order matters more tha
 
 ## 1. Where things stand
 
-**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and three builds are on TestFlight: 0.1.0 (135) of 2026-12-23, 0.2.0 (171) of 2026-12-24 and 0.3.0 (203) of 2026-12-24, the first with every phase 2 item built. CI passed on the whole tree for the first time on 2026-12-25. Phase 3 is built on the `phase-3` branch and is on TestFlight as 0.4.0 (256) of 2026-12-26: the version numbers beside the phases below were plans, and releases have run one ahead of them since 0.3.0 completed phase 2. Its gate, a week of nightly syncs on a real phone, is not yet met.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
+**Phase 0 is done. Phases 1 and 2 are built on the `phase-1` branch, and three builds are on TestFlight: 0.1.0 (135) of 2026-12-23, 0.2.0 (171) of 2026-12-24 and 0.3.0 (203) of 2026-12-24, the first with every phase 2 item built. CI passed on the whole tree for the first time on 2026-12-25. Phase 3 is built on the `phase-3` branch and is on TestFlight as 0.4.0 (256) of 2026-12-26: the version numbers beside the phases below were plans, and releases have run one ahead of them since 0.3.0 completed phase 2. Its gate, a week of nightly syncs on a real phone, is not yet met. The work since, a simpler setup, is on `master` and on TestFlight as 0.6.0 (332) of 2026-12-28. Phase 4 has begun: see `android/` below.** The core (stores, database, vault layer, sync engine, file operations, loopback player, API, command-line tool) and the app's screens (setup, Browse, viewers, editor, Transfers, Syncs, Conflicts, sync trash) exist and pass their tests on a Mac and in the simulator. Nothing has run on a physical phone, and no backend has met a real service: each handoff in `docs/handoff/` says exactly what was and was not proven. The unticked lines of phase 2 below are what is still being finished.
 
 | Exists | State |
 |---|---|
@@ -27,7 +27,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
 | `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 457 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
-| `android/` | Configuration stubs and a README. No Gradle project |
+| `android/` | An app over the real core, since 2026-12-28: browsing and file operations, SMB, WebDAV and S3 connections, New Sync, syncing while Ferry is closed, review, conflicts, trash, skipped folders, vaults, and viewers for images, PDF, text, sound and video. Proven in emulators with Android 12 and 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist |
 
 ```mermaid
 flowchart LR
@@ -149,17 +149,18 @@ Open questions to settle: V-07, V-08, V-09, V-10.
 
 The first APK on GitHub Releases. Designs are already settled by the iOS app.
 
-- [ ] The Gradle project, `make bindings-kotlin`, `make android-libs`, and the `android-*` targets
+- [x] The Gradle project, `make bindings-kotlin`, `make android-libs`, and the `android-*` targets
 - [ ] The Compose app at feature parity with the iOS app, differing only where SPEC §20.5 says
-- [ ] All Files Access; scheduled sync to any folder through WorkManager; the foreground sync service
-- [ ] Battery-optimisation exemption, asked once and explained
-- [ ] Ferry's own viewers; the editor (Sora Editor)
+- [x] All Files Access; scheduled sync to any folder through WorkManager; the foreground sync service. In deep sleep a schedule waits for Android's next maintenance window
+- [x] Battery-optimisation exemption, asked once and explained
+- [x] Ferry's own viewers: images, PDF, text, sound and video
+- [ ] The editor (Sora Editor), and viewers for Markdown, HTML and archives
 - [ ] Two panes on Android tablets **and** on iPad
 - [ ] **Configuration export**, and QR import from another phone (SPEC §13)
 - [ ] The automation receiver for Tasker and similar apps
 - [ ] The release key, generated once and stored offline and in CI; `make android-release` and `android-verify`
 - [ ] Registration with Google's limited-distribution account (D-18)
-- [ ] The APK's certificate fingerprint published in the README
+- [x] The APK's certificate fingerprint published in the README
 
 Before this phase: a JDK, the Android NDK r28 or later (`make doctor` lists both).
 
@@ -169,17 +170,17 @@ Open questions to settle: V-11, V-12.
 
 > **Gate: clone, edit, push and open a pull request from a phone.**
 
-- [ ] **First: libgit2 built with HTTPS for both platforms.** Before any feature work
-- [ ] Clone (with a shallow option), fetch, pull, push; branches; stage, commit, history, diffs
-- [ ] The one-button Sync, which never forces (SPEC §11.2)
-- [ ] Auto-sync per repository, on the sync trigger system
-- [ ] A working copy as the hub or target of an ordinary sync
-- [ ] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
-- [ ] Git marks in Browse, in the same slots as sync marks
+- [x] **First: libgit2 built with HTTPS for both platforms.** Before any feature work
+- [x] Clone (with a shallow option), fetch, pull, push; branches; stage, commit, history, diffs
+- [x] The one-button Sync, which never forces (SPEC §11.2)
+- [x] Auto-sync per repository, on the sync trigger system
+- [x] A working copy as the hub or target of an ordinary sync
+- [x] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
+- [x] Git marks in Browse, in the same slots as sync marks
 
-Before this phase: a GitHub OAuth app, for its public client ID.
+Built on 2026-12-29 in the core and the iPhone and iPad app, for 0.8.0; Android has no Git screens yet. Tested against local Git servers and a stand-in for GitHub: **the gate is not met until it has been used with GitHub itself on a phone.** `docs/handoff/git-core.md` has the known limits. The OAuth app exists; its client ID is compiled in.
 
-Open questions to settle: V-13.
+Open question left from V-13: the same build on Linux, which GitHub's checks will show.
 
 ### Phase 6 · Version 1.0 · 1.0.0
 
@@ -244,7 +245,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-10** | Do the official Cryptomator apps open and modify a vault Ferry wrote? | Vault writing ships in phase 2 with the unaudited notice; this confirms it. The command-line half passes (SPEC §10.7); the apps need a person | 2 | |
 | **V-11** | Do file-change notices work on Android shared storage with All Files Access? | On-change sync on Android | 4 | |
 | **V-12** | Are the Rust libraries 16 KB aligned in the final APK? | Required by newer devices | 4 | |
-| **V-13** | Does libgit2 build with HTTPS for both platforms? | First task of the git phase | 5 | |
+| **V-13** | Does libgit2 build with HTTPS for both platforms? | First task of the git phase | 5 | Yes, 2026-12-29: built without TLS, its HTTP carried by the core's own client (ARCHITECTURE §7.9), for iPhone, the simulator, both Android architectures and the Mac. Not yet built on Linux |
 | **V-14** | Is the server reachable over Tailscale on iOS? Does an iPhone answer to a `.local` name? Are the standard ports usable? | Addresses shown on the Sharing screen | 6 | |
 | **V-15** | Do Windows and macOS mount a WebDAV share using Ferry's certificate authority? | The advice given for mounting | 6 | |
 | **V-16** | Can the preview image be pulled from JPEG and HEIC files with a short ranged read, using the chosen library? | Remote thumbnails | 6 | |
@@ -274,6 +275,10 @@ The design was checked against documentation. These points can only be settled b
 | **V-40** | Does a server that will not list its shares answer `store.permission.shares_not_listed`, with a named share still working? Proven against simulated shares only | One share on a server that hides its list (SPEC §8.11) | 3 | |
 | **V-41** | Does a NAS keep SMB file numbers and the volume serial across a restart and a firmware update? If not, a sync asks whether its folder is the same after each | A sync's folders are known by their ID (SPEC §6.19) | 3 | |
 | **V-42** | Does iCloud Drive keep a folder's file number when it is evicted and fetched again, and does a device folder's hold on iOS across an app update or a restore? | A sync's folders are known by their ID (SPEC §6.19) | 3 | |
+| **V-43** | What does the system answer, on a device, when another app's folder is picked: the app's name, its folder's, or nothing useful? Never seen, not even on the simulator, where no simulated touch opened such a folder | Picked folders are named for their app (SPEC §19.6) | 3 | |
+| **V-44** | Can the top of On My iPhone (or iPad) be chosen in the system's picker on a device, and what does it hold? On the simulator it can, and it does not hold the apps' folders shown there | Use All of On My iPhone (SPEC §19.6) | 3 | |
+| **V-45** | Can the top of iCloud Drive be chosen in the system's picker on a device, and does the picker open where Ferry points it? | Use All of iCloud Drive (SPEC §19.6) | 3 | |
+| **V-46** | Does Ferry work on a real Android phone, on a tablet, and on Android 12 to 16? It has run only in an emulator with Android 17 | The Android app | 4 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -285,12 +290,11 @@ Asked for by the owner, after 1.0.
 
 | Item | Size | Depends on |
 |---|---|---|
+| Skip single files while making a sync, and show folder sizes there | Small | New Sync switches whole folders off (SPEC §6.15). A file can be skipped once the sync exists, or by a pattern in `.syncignore` |
 | Photos, basic support | Medium on iOS; nothing on Android | The Swift backend pattern used for iCloud Drive (ARCHITECTURE §7.2) |
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
-| Exclude from Sync, in one tap (asked 2026-12-28) | Small | The filters a sync already has (SPEC §6.7). On a folder or file that lies inside a sync, its menu offers "Exclude from Sync" (and "Include in Sync" to undo it); the sync's own screen lists what is excluded |
-| Skip folders and files when making a sync (asked 2026-12-28) | Small | The same filters. New Sync shows the folder's contents with a switch on each, before the first run; still three taps for anyone who skips nothing |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline

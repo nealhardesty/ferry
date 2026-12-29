@@ -50,6 +50,30 @@ impl Excluded {
     }
 }
 
+/// A `.syncignore` file as a listing showed it (SPEC §6.14).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IgnoreFile {
+    /// The side it is on.
+    pub side: Side,
+    /// The file as listed.
+    pub entry: Entry,
+    /// What it says. `None`: it cannot be read, and its folder is left
+    /// alone for this run.
+    pub text: Option<String>,
+}
+
+/// A folder a sync skips because of a `.syncignore` (SPEC §6.15).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SkippedFolder {
+    /// The side whose file says so.
+    pub side: Side,
+    /// The folder, as that side spells it. `""` is the side's top.
+    pub path: String,
+    /// The folder is gone from that side, its file with it, and the other
+    /// side still has it: it stays skipped (SPEC §6.14).
+    pub gone: bool,
+}
+
 /// The optional limits of a sync (SPEC §6.14).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
@@ -83,8 +107,15 @@ pub struct PairInput<'a> {
     pub target: SideInput<'a>,
     /// The pair's snapshot.
     pub snapshot: &'a [SnapshotEntry],
-    /// The patterns that apply (SPEC §6.14), already compiled.
+    /// The patterns that apply (SPEC §6.14), already compiled: the
+    /// built-in ones and the sync's own.
     pub filter: &'a Filter,
+    /// The `.syncignore` files the listings show, on both sides. One in a
+    /// folder that is out in any case may be missing.
+    pub ignore_files: &'a [IgnoreFile],
+    /// Folders skipped at the last run that are gone from the side whose
+    /// file skipped them, while the other side has them (SPEC §6.14).
+    pub gone_skips: &'a [SkippedFolder],
     /// What is left out by hand (SPEC §6.15).
     pub exclusions: &'a [Excluded],
     /// Size and age limits.
@@ -604,6 +635,9 @@ pub struct Plan {
     pub bookkeeping: Vec<SnapshotChange>,
     /// Files the sync cannot handle.
     pub issues: Vec<PlanIssue>,
+    /// The folders that are skipped by a `.syncignore`, on either side.
+    /// One inside another skipped folder is not named.
+    pub skipped: Vec<SkippedFolder>,
     /// The guards that tripped. Not empty means: ask first.
     pub guards: Vec<Guard>,
     /// Comparisons that would let the planner decide better. When this is

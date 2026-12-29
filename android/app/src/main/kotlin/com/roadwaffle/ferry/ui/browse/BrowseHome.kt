@@ -1,0 +1,274 @@
+package com.roadwaffle.ferry.ui.browse
+
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.ui.common.ConfirmDialog
+import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.common.NameDialog
+import com.roadwaffle.ferry.ui.common.Note
+import com.roadwaffle.ferry.ui.common.ProblemDialog
+import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.vaults.settings
+import com.roadwaffle.ferry.words.Problem
+import com.roadwaffle.ferry.words.parentPath
+import com.roadwaffle.ferry.words.problem
+import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ConnectionState
+import uniffi.ferry_ffi.LocationKind
+import uniffi.ferry_ffi.LocationRecord
+import uniffi.ferry_ffi.VaultStatus
+
+/** Favorites and locations: where every file is reached from (SPEC §16.4). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BrowseHome(
+    ferry: Ferry,
+    onOpen: (Long, String) -> Unit,
+    onAdd: () -> Unit,
+) {
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.nav_browse)) },
+                actions = { SymbolButton(R.drawable.ic_add, R.string.home_add_location, onClick = onAdd) },
+            )
+        },
+    ) { padding ->
+        if (!places.loaded) return@Scaffold Waiting(Modifier.padding(padding))
+        LazyColumn(Modifier.padding(padding).testTag("browse")) {
+            item { SectionTitle(R.string.home_favorites) }
+            if (places.favourites.isEmpty()) item { Note(stringResource(R.string.home_favorites_none)) }
+            items(places.favourites, key = { "favorite-${it.id}" }) { favorite ->
+                Row(
+                    title = favorite.name,
+                    icon = if (favorite.isFolder) R.drawable.ic_folder else R.drawable.ic_draft,
+                    detail = places.name(favorite.locationId),
+                    onClick = {
+                        // A file is shown where it is, with everything that can be done to it.
+                        onOpen(favorite.locationId, if (favorite.isFolder) favorite.path else parentPath(favorite.path))
+                    },
+                )
+            }
+            item { SectionTitle(R.string.home_locations) }
+            if (!places.storageAllowed) {
+                item {
+                    Row(
+                        title = stringResource(R.string.home_allow_title),
+                        icon = R.drawable.ic_smartphone,
+                        detail = stringResource(R.string.home_allow_body),
+                        modifier = Modifier.testTag("allow-files"),
+                        onClick = context::openFilesAccess,
+                    )
+                }
+            }
+            items(places.listed, key = { it.id }) { location ->
+                val vault = places.vaults.firstOrNull { it.vault.locationId == location.id }
+                LocationRow(ferry, places, location, vault) { onOpen(location.id, "") }
+            }
+            if (places.listed.isEmpty() && places.storageAllowed) {
+                item {
+                    EmptyState(
+                        icon = R.drawable.ic_folder_open,
+                        title = stringResource(R.string.home_none),
+                        detail = stringResource(R.string.home_none_advice),
+                        action = stringResource(R.string.home_add_location),
+                        onAction = onAdd,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationRow(
+    ferry: Ferry,
+    places: PlacesState,
+    location: LocationRecord,
+    vault: VaultStatus?,
+    onOpen: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var renames by remember { mutableStateOf(false) }
+    var removes by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Problem?>(null) }
+
+    fun attempt(work: suspend () -> Unit) {
+        scope.launch {
+            runCatching { work() }.onFailure { problem = it.problem() }
+            ferry.places.reload()
+        }
+    }
+    Row(
+        title = location.name,
+        icon = location.icon(places),
+        detail =
+            if (vault == null) {
+                locationDetail(ferry, places, location)
+            } else {
+                stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+            },
+        onLongClick = { menu = true },
+        onClick = onOpen,
+        trailing = {
+            // The menu hangs from its button, not from the row.
+            Box {
+                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    if (vault?.unlocked == true) {
+                        DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
+                            menu = false
+                            attempt { ferry.core.lockVault(vault.vault.id) }
+                        })
+                    }
+                    DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
+                        menu = false
+                        renames = true
+                    })
+                    DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
+                        menu = false
+                        removes = true
+                    })
+                }
+            }
+        },
+    )
+    if (renames) {
+        NameDialog(
+            stringResource(R.string.location_rename_title),
+            stringResource(R.string.save),
+            location.name,
+            onDismiss = { renames = false },
+        ) { name ->
+            attempt {
+                if (vault == null) {
+                    ferry.core.renameLocation(location.id, name)
+                } else {
+                    ferry.core.updateVault(vault.vault.id, vault.vault.settings(name = name), null)
+                }
+            }
+        }
+    }
+    if (removes) {
+        ConfirmDialog(
+            title =
+                stringResource(
+                    if (vault ==
+                        null
+                    ) {
+                        R.string.location_remove_title
+                    } else {
+                        R.string.vault_remove_title
+                    },
+                    location.name,
+                ),
+            body = stringResource(if (vault == null) R.string.location_remove_body else R.string.vault_remove_body),
+            confirm = stringResource(R.string.remove),
+            onDismiss = { removes = false },
+        ) {
+            attempt {
+                if (vault == null) ferry.core.removeLocation(location.id) else ferry.core.removeVault(vault.vault.id)
+            }
+        }
+    }
+    ProblemDialog(problem, { problem = null })
+}
+
+@DrawableRes
+fun LocationRecord.icon(places: PlacesState): Int =
+    when (kind) {
+        LocationKind.VAULT -> {
+            R.drawable.ic_lock
+        }
+
+        LocationKind.REMOTE -> {
+            when (places.connections[connectionId]?.kind) {
+                ConnectionKind.SMB -> R.drawable.ic_dns
+                else -> R.drawable.ic_cloud
+            }
+        }
+
+        else -> {
+            if (hidden) R.drawable.ic_folder else R.drawable.ic_smartphone
+        }
+    }
+
+/** Where it is, and what is wrong with it if anything is. A location that works says no more. */
+@Composable
+fun locationDetail(
+    ferry: Ferry,
+    places: PlacesState,
+    location: LocationRecord,
+): String {
+    val connection = places.connections[location.connectionId]
+    val where =
+        when {
+            location.kind == LocationKind.VAULT -> stringResource(R.string.place_vault)
+            connection != null -> connection.kind.words()
+            ferry.places.isHiddenFromOthers(location) -> stringResource(R.string.place_hidden)
+            else -> stringResource(R.string.place_on_device)
+        }
+    val state =
+        when (connection?.state) {
+            ConnectionState.UNREACHABLE -> {
+                stringResource(
+                    if (connection.stateCode == "store.unreachable.tailscale_off") {
+                        R.string.state_tailscale
+                    } else {
+                        R.string.state_unreachable
+                    },
+                )
+            }
+
+            ConnectionState.NEEDS_SIGN_IN -> {
+                stringResource(R.string.state_sign_in)
+            }
+
+            else -> {
+                return where
+            }
+        }
+    return stringResource(R.string.home_state, where, state)
+}
+
+@Composable
+fun ConnectionKind.words(): String =
+    stringResource(
+        when (this) {
+            ConnectionKind.SMB -> R.string.kind_smb
+            ConnectionKind.S3 -> R.string.kind_s3
+            ConnectionKind.WEB_DAV -> R.string.kind_webdav
+            ConnectionKind.GOOGLE_DRIVE -> R.string.kind_drive
+        },
+    )

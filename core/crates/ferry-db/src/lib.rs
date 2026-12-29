@@ -139,6 +139,7 @@ mod runs;
 mod scan;
 mod settings;
 mod shares;
+mod skipped;
 mod snapshot;
 mod syncs;
 mod system_transfers;
@@ -178,6 +179,7 @@ pub use settings::{Setting, keys};
 pub use shares::{
     NewServerLogEntry, SERVER_LOG_CAP, ServerLogEntry, Share, ShareAccess, ShareKind, ShareSpec,
 };
+pub use skipped::{SkippedFolder, SkippedFolderRow};
 pub use snapshot::{SnapshotChange, SnapshotEntry, SnapshotSummary};
 pub use syncs::{ConflictRule, Sync, SyncMode, SyncOverview, SyncPair, SyncSpec};
 pub use system_transfers::{NewSystemTransfer, SystemTransfer, SystemTransferState};

@@ -80,9 +80,17 @@ impl Failure {
             Self::Quiet(_) => String::new(),
             Self::Core(error) => {
                 let detail = error.detail();
-                let mut text = match &detail.message {
-                    Some(message) => message.clone(),
-                    None => describe(error.kind()).to_owned(),
+                // Git's codes have a sentence each, and what comes with one
+                // is the server's or the library's own words.
+                let of_git = detail.code.starts_with("git.") || detail.code.starts_with("github.");
+                let words = of_git
+                    .then(|| ferry_ffi::error_words(detail.code.clone()))
+                    .flatten();
+                let mut text = match (words, &detail.message) {
+                    (Some(words), Some(message)) => format!("{words} ({message})"),
+                    (Some(words), None) => words,
+                    (None, Some(message)) => message.clone(),
+                    (None, None) => describe(error.kind()).to_owned(),
                 };
                 if let Some(path) = &detail.path
                     && !text.contains(path.as_str())

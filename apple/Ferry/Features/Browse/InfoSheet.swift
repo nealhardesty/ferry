@@ -9,6 +9,8 @@ struct InfoSheet: View {
     let item: BrowseItem
 
     @State private var measured: SelectionSize?
+    /// A share's own space (SPEC §8.11).
+    @State private var space: StorageUsage?
     @State private var checksum: String?
     @State private var checksumError: FerryError?
     @State private var hashing = false
@@ -35,7 +37,17 @@ struct InfoSheet: View {
                     .accessibilityElement(children: .combine)
                 }
                 Section {
-                    if item.kind == .folder {
+                    if item.isShare {
+                        // Not added up: a share can hold millions of files,
+                        // and the server says how much room it has.
+                        if let used = space?.used {
+                            LabeledContent("Used") { Text(verbatim: FileFormat.size(used)) }
+                        }
+                        if let free = space?.available {
+                            LabeledContent("Available") { Text(verbatim: FileFormat.size(free)) }
+                                .accessibilityIdentifier("info.share.available")
+                        }
+                    } else if item.kind == .folder {
                         LabeledContent("Size") {
                             if let measured {
                                 Text(verbatim: FileFormat.size(measured.bytes))
@@ -138,6 +150,10 @@ struct InfoSheet: View {
             }
             .task {
                 guard item.kind == .folder else { return }
+                if item.isShare {
+                    space = try? await services.core.locationUsage(id: item.locationId, path: item.path)
+                    return
+                }
                 measured = try? await services.core.measure(locationId: item.locationId, paths: [item.path])
             }
         }

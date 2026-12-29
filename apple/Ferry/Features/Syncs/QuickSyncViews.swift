@@ -10,7 +10,7 @@ extension SyncsSession {
         }
         return QuickSync.Scene(
             syncs: syncs, locations: locations, running: Set(live.keys), locked: locked,
-            destination: QuickSyncStore.shared.resolved(among: locations))
+            destination: QuickSyncStore.shared.resolved(among: locations), shareTops: shareTops)
     }
 
     /// One tap: makes a two-way sync of a folder with a folder of its name
@@ -264,7 +264,11 @@ struct QuickSyncSettingsView: View {
     @State private var store = QuickSyncStore.shared
 
     private var places: [LocationRecord] {
-        setup.storageLocations.filter { !$0.hidden && $0.kind != .vault && PlaceWhere.of($0) != .hidden }
+        // Not a server's list of shares: a new folder cannot be made there.
+        let shareTops = ShareLevel.tops(among: setup.storageLocations, connections: setup.connections)
+        return setup.storageLocations.filter {
+            !$0.hidden && $0.kind != .vault && PlaceWhere.of($0) != .hidden && !shareTops.contains($0.id)
+        }
     }
 
     var body: some View {

@@ -145,6 +145,8 @@ fn planner_alone_no_changes() {
         },
         snapshot: &snapshot,
         filter: &filter,
+        ignore_files: &[],
+        gone_skips: &[],
         exclusions: &[],
         limits: Limits::default(),
         guard_percent: 25,

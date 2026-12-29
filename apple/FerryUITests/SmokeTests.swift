@@ -17,8 +17,9 @@ final class SmokeTests: XCTestCase {
         app.launch()
 
         // The three places of SPEC §16.1 are there: a tab bar on iPhone, a
-        // sidebar or top bar on iPad.
-        for place in ["Browse", "Syncs", "Recents"] {
+        // sidebar on iPad, where Browse is its locations.
+        let browse = UIDevice.current.userInterfaceIdiom == .pad ? "Locations" : "Browse"
+        for place in [browse, "Syncs", "Recents"] {
             XCTAssertTrue(
                 app.descendants(matching: .any)[place].firstMatch.waitForExistence(timeout: 60),
                 "\(place) is missing")

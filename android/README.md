@@ -1,8 +1,19 @@
 # android/
 
-The Android phone and tablet app, in Jetpack Compose with Material 3. **It arrives in phase 4** (ROADMAP §2), one phase behind the iOS app, with designs already settled. Until then this folder holds only this note.
+The Android phone and tablet app, in Jetpack Compose with Material 3. **It is phase 4** (ROADMAP §2) and under way: `docs/handoff/android.md` says what exists.
 
-## What will be here
+## Start
+
+```
+make android-setup      # once: JDK, SDK, NDK, Rust targets, an emulator. Safe to repeat
+make android-emulator   # or connect a phone
+make android-run
+```
+
+`make android-test` runs the unit tests on this machine against the real core;
+`make android-connected-test` runs those that need a device. Nothing has to be set in a shell profile.
+
+## What is here
 
 | Path | Holds |
 |---|---|
@@ -24,4 +35,34 @@ The Android phone and tablet app, in Jetpack Compose with Material 3. **It arriv
 
 Permissions and when each is asked are SPEC §20.2. Where Android differs from iOS is SPEC §20.5. Tool versions (Android Gradle Plugin, NDK, JDK, JNA, `cargo-ndk`) are pinned in `scripts/toolchain.env`; `make doctor` says what this machine has.
 
-**Never committed:** `local.properties`, `keystore.properties`, any `.jks` or `.keystore` file. `make secrets-check` refuses them.
+**Never committed:** `local.properties`, `keystore.properties`, any key file. `make secrets-check` refuses them.
+
+## The release key
+
+**The owner makes this key, once, and nobody else.** Android accepts an update only when it is signed
+with the same key. If the key is lost, everyone has to uninstall Ferry, and with it lose their syncs
+and settings.
+
+1. `make android-key`. It writes two files in `~/.config/ferry`, outside the repository, that only you
+   can read: `android-release.p12`, the key, and `android-release.properties`, which holds its password.
+   It never replaces a key that is there, and prints the fingerprint, which is public.
+2. **Back up both files**, in two places that do not fail together: a password manager, and a drive
+   that is not in this building. Then open a copy once to see that it works.
+3. For CI, set three repository secrets: `ANDROID_KEYSTORE_BASE64` (`base64 -i android-release.p12`),
+   `ANDROID_KEYSTORE_PASSWORD` (the password in the properties file) and `ANDROID_KEY_ALIAS` (`ferry`).
+
+`FERRY_KEY_DIR=<folder>` makes and uses a key somewhere else, for a trial. Gradle builds the release
+unsigned; `make android-release` signs it afterwards, so the key is never in a build folder or a cache.
+
+## A release for people to install
+
+```
+make stores-up android-emulator             # for the walk
+make android-publish DRY=1 WALK=1           # everything except the tag and GitHub
+make android-publish WALK=1                 # a draft on GitHub. PUBLISH=1: published at once
+```
+
+It releases a commit that is on GitHub already (`COMMIT=`, otherwise the current one), from a clean copy,
+never the files being worked on. The tag is `apk-v` and the version in `VERSION`. A tag is used once:
+for another build of the same version add `TAG_SUFFIX=2`, which makes `apk-v0.6.0-2`. Phones go by the
+build number, which is the number of commits, so there has to be a new commit. `RELEASE-NOTES.md` here is the start of what testers read: keep it true.

@@ -468,7 +468,9 @@ struct SyncActivityTests {
     @Test("Never stale: at launch an activity whose run is gone is ended with what the history says")
     func gone() async throws {
         let (core, presenter, centre) = rig()
-        // Sync 1 is not running; sync 2 is started here and still going.
+        // Sync 1 is not running; sync 2 is started here and still going, for
+        // as long as a slow computer takes to look (2026-12-28).
+        core.syncWorld.pace = .seconds(60)
         let running = try await core.startSync(id: 2, trigger: .manual)
         defer { running.cancel() }
         _ = presenter.leave(syncId: 1, name: "Notes", state: .init(phase: .copying, filesDone: 2, filesTotal: 9))
@@ -636,9 +638,9 @@ struct SmallThingsTests {
     func deviceFolder() {
         #expect(DeviceFolderName.name(pad: true) == "On My iPad")
         #expect(DeviceFolderName.name(pad: false) == "On My iPhone")
-        #expect(DeviceFolderName.corrected("On My iPhone", pad: true) == "On My iPad")
-        #expect(DeviceFolderName.corrected("On My iPad", pad: false) == "On My iPhone")
-        #expect(DeviceFolderName.corrected("On My iPad", pad: true) == nil)
+        #expect(DeviceFolderName.corrected("On My iPhone", pad: true) == "Ferry on My iPad")
+        #expect(DeviceFolderName.corrected("On My iPad", pad: false) == "Ferry on My iPhone")
+        #expect(DeviceFolderName.corrected("Ferry on My iPad", pad: true) == nil)
         #expect(DeviceFolderName.corrected("My files", pad: true) == nil, "a name the person chose is left")
         #expect(DeviceFolderName.fitted("under On My iPhone, and", pad: true) == "under On My iPad, and")
         #expect(DeviceFolderName.fitted("under On My iPhone", pad: false) == "under On My iPhone")

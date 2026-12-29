@@ -292,8 +292,15 @@ async fn a_store_that_fails_part_way_closes_the_connection_short() {
     let reply = get(&Target::of(&registration.url), None).await;
     assert_eq!(reply.status, 200);
     assert!(!reply.complete, "the client can tell the body is short");
-    assert_eq!(reply.body.len(), 1_200_000);
-    assert_eq!(reply.body, &content[..1_200_000]);
+    // What did arrive is right, and nothing past the failure was made up.
+    // Not all of it need arrive: closing drops what was not yet sent, which
+    // on a busy computer was the last 12,836 bytes (2026-12-28).
+    let arrived = reply.body.len();
+    assert!(
+        arrived > 0 && arrived <= 1_200_000,
+        "{arrived} bytes arrived"
+    );
+    assert!(reply.body == content[..arrived], "the bytes differ");
 }
 
 #[tokio::test]

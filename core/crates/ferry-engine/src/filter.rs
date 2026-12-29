@@ -25,8 +25,22 @@
 //! backups of a replace (SPEC §6.6, §6.8, §17.5). A `!` pattern cannot bring
 //! them back, because a sync that copied its own trash would grow without
 //! end.
+//!
+//! # `.syncignore` files in folders
+//!
+//! A [`Filter`] has a base, which is the built-in list and the sync's own
+//! text, and any number of files laid over it, each for one folder of one
+//! side ([`Filter::nest`]). The nearest file on a side that mentions a path
+//! speaks for that side; what either side leaves out is left out; the base
+//! decides only what no file mentions. A folder whose file leaves out
+//! everything in it is out itself ([`skips_everything`]), and a folder
+//! whose file cannot be read is *held*: not synced, and not forgotten
+//! ([`Standing::Held`]).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::Arc;
+
+use ferry_db::Side;
 
 /// The folder each side's trash lives in (SPEC §6.8).
 pub const TRASH_DIR: &str = ferry_store::own::TRASH_DIR;
@@ -36,8 +50,80 @@ pub const TEMP_INFIX: &str = ferry_store::own::TEMP_INFIX;
 /// moved aside by a file operation while its replacement is moved into
 /// place (`ferry_store::own`).
 pub const BACKUP_INFIX: &str = ferry_store::own::BACKUP_INFIX;
-/// The file at the hub's root that adds patterns to a sync (SPEC §6.14).
+/// The file that adds patterns to a sync for the folder it is in
+/// (SPEC §6.14).
 pub const IGNORE_FILE: &str = ferry_store::own::IGNORE_FILE;
+
+/// The largest `.syncignore` that is read (SPEC §6.14).
+pub const IGNORE_FILE_LIMIT: u64 = 1024 * 1024;
+
+/// The comment in the file Ferry writes to skip a folder (SPEC §6.15). It
+/// names no app (SPEC §17.5). An old one is recognised by this text, so a
+/// change of wording keeps the old wording recognised too.
+pub const SKIP_COMMENT: &str = "# This folder is not synced. Delete this file to sync it again.";
+
+/// Whether a name is that of a `.syncignore` file. Where a pair ignores
+/// letter case, so does this: a store that would open the file under
+/// another spelling must not have it overlooked.
+#[must_use]
+pub fn is_ignore_name(name: &str, case_sensitive: bool) -> bool {
+    name == IGNORE_FILE || (!case_sensitive && name.eq_ignore_ascii_case(IGNORE_FILE))
+}
+
+/// The text of a `.syncignore` file, or `None` when it cannot be one: a
+/// zero byte, or not UTF-8. A byte order mark at the start is no part of
+/// the first pattern.
+#[must_use]
+pub fn ignore_text(bytes: &[u8]) -> Option<String> {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    if bytes.contains(&0) {
+        return None;
+    }
+    std::str::from_utf8(bytes).ok().map(str::to_owned)
+}
+
+/// Whether a file with this text leaves out everything in its folder, and
+/// so skips the folder itself (SPEC §6.14): a pattern that matches every
+/// name, and no `!` pattern after it.
+#[must_use]
+pub fn skips_everything(text: &str) -> bool {
+    rules_skip_everything(&Filter::parse(text).rules)
+}
+
+/// The text to write so that a folder is skipped, given what its
+/// `.syncignore` holds now, if it has one. The user's lines stay, first.
+#[must_use]
+pub fn skip_text(existing: Option<&str>) -> String {
+    let mut text = existing.unwrap_or_default().to_owned();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(SKIP_COMMENT);
+    text.push_str("\n*\n");
+    text
+}
+
+/// What is left of a `.syncignore` once it no longer skips its whole
+/// folder: the lines that match every name go, and Ferry's comment with
+/// them. `None` when no pattern is left, and the file should go too.
+#[must_use]
+pub fn unskip_text(existing: &str) -> Option<String> {
+    let mut kept = String::new();
+    let mut patterns = false;
+    for line in existing.split_inclusive('\n') {
+        let bare = line.trim_end_matches(['\n', '\r']);
+        if bare.trim_end() == SKIP_COMMENT {
+            continue;
+        }
+        let rule = compile(bare, false);
+        if rule.as_ref().is_some_and(Rule::matches_every_name) {
+            continue;
+        }
+        patterns |= rule.is_some();
+        kept.push_str(line);
+    }
+    patterns.then_some(kept)
+}
 
 /// Ferry's built-in patterns (SPEC §6.14), without `.git/`, which a sync
 /// may opt in to.
@@ -120,6 +206,65 @@ struct Rule {
     segs: Vec<Seg>,
 }
 
+impl Rule {
+    /// Whether the rule leaves out whatever its folder holds.
+    fn matches_every_name(&self) -> bool {
+        let every = |seg: &Seg| match seg {
+            Seg::Any => true,
+            Seg::Glob(toks) => toks.as_slice() == [Tok::Star],
+        };
+        let globs = self
+            .segs
+            .iter()
+            .filter(|seg| matches!(seg, Seg::Glob(_)))
+            .count();
+        // `*/*` reaches only what is two levels down.
+        !self.negated && !self.dir_only && globs <= 1 && self.segs.iter().all(every)
+    }
+}
+
+fn rules_skip_everything(rules: &[Rule]) -> bool {
+    rules
+        .iter()
+        .rev()
+        .take_while(|rule| !rule.negated)
+        .any(Rule::matches_every_name)
+}
+
+/// What the patterns say about exactly this path, ignoring the folders
+/// above it: `Some(true)` excluded, `Some(false)` included again by a `!`
+/// pattern, `None` not mentioned.
+fn verdict_of(rules: &[Rule], segments: &[&str], is_dir: bool) -> Option<bool> {
+    rules
+        .iter()
+        .rev()
+        .find(|rule| (is_dir || !rule.dir_only) && match_segs(&rule.segs, segments))
+        .map(|rule| !rule.negated)
+}
+
+/// The patterns of one `.syncignore`: about its own folder, on one side.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Nested {
+    side: Side,
+    /// The folder's key; the root is `""`.
+    dir: String,
+    /// How many folders deep that is.
+    depth: usize,
+    rules: Vec<Rule>,
+}
+
+/// How a path stands in a sync (SPEC §6.14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// Synced.
+    In,
+    /// Left out: dropped from the snapshot, and left alone.
+    Out,
+    /// Left alone for this run only, because a `.syncignore` above it
+    /// cannot be read. The snapshot keeps what it knows.
+    Held,
+}
+
 /// A compiled list of patterns.
 ///
 /// Cheap to clone. Matching is by [`Filter::excludes`]; a [`FilterMemo`]
@@ -128,6 +273,12 @@ struct Rule {
 pub struct Filter {
     rules: Vec<Rule>,
     fold_case: bool,
+    /// The `.syncignore` files, in the order they were added.
+    nested: Vec<Nested>,
+    /// Folders that are out as a whole, by key.
+    skipped: BTreeSet<String>,
+    /// Folders whose `.syncignore` cannot be read, by key.
+    held: BTreeSet<String>,
 }
 
 impl Filter {
@@ -146,8 +297,9 @@ impl Filter {
     }
 
     /// The filter a sync uses (SPEC §6.14): the built-in list, then the
-    /// sync's own text, then the hub's `.syncignore`, in that order.
-    /// `.git/` is excluded unless `include_git`.
+    /// sync's own text, then the `.syncignore` at the hub's top, in that
+    /// order. `.git/` is excluded unless `include_git`. The files in other
+    /// folders, and on the target, are added with [`Filter::nest`].
     ///
     /// With `fold_case` the patterns match without regard to letter case,
     /// which is how a pair with a side that ignores case keys its paths
@@ -160,8 +312,8 @@ impl Filter {
         fold_case: bool,
     ) -> Self {
         let mut filter = Self {
-            rules: Vec::new(),
             fold_case,
+            ..Self::default()
         };
         filter.add(BUILT_IN);
         if !include_git {
@@ -169,9 +321,56 @@ impl Filter {
         }
         filter.add(sync_text);
         if let Some(text) = syncignore {
-            filter.add(text);
+            filter.nest(Side::Hub, "", text);
         }
         filter
+    }
+
+    /// Lays a `.syncignore` over the filter: `text`, found on `side` in the
+    /// folder whose key is `dir` (`""` is the top). When the file leaves
+    /// out everything in its folder, the folder is skipped as a whole.
+    pub fn nest(&mut self, side: Side, dir: &str, text: &str) {
+        let rules: Vec<Rule> = text
+            .lines()
+            .filter_map(|line| compile(line, self.fold_case))
+            .collect();
+        if rules.is_empty() {
+            return;
+        }
+        let dir = self.folded(dir);
+        if rules_skip_everything(&rules) {
+            self.skipped.insert(dir.clone());
+        }
+        self.nested.push(Nested {
+            side,
+            depth: if dir.is_empty() {
+                0
+            } else {
+                dir.split('/').count()
+            },
+            dir,
+            rules,
+        });
+    }
+
+    /// Leaves a folder out as a whole, whatever the patterns say.
+    pub fn skip(&mut self, dir: &str) {
+        let dir = self.folded(dir);
+        self.skipped.insert(dir);
+    }
+
+    /// Holds a folder: its `.syncignore` cannot be read.
+    pub fn hold(&mut self, dir: &str) {
+        let dir = self.folded(dir);
+        self.held.insert(dir);
+    }
+
+    fn folded(&self, path: &str) -> String {
+        if self.fold_case {
+            path.to_lowercase()
+        } else {
+            path.to_owned()
+        }
     }
 
     /// Appends patterns. They outrank the ones already there.
@@ -186,92 +385,102 @@ impl Filter {
     /// How many patterns were understood.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.rules.len()
+        self.rules.len() + self.nested.iter().map(|n| n.rules.len()).sum::<usize>()
     }
 
     /// Whether there are no patterns.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.rules.is_empty()
-    }
-
-    /// What the patterns say about exactly this path, ignoring the folders
-    /// above it: `Some(true)` excluded, `Some(false)` included again by a
-    /// `!` pattern, `None` not mentioned.
-    fn verdict(&self, segments: &[&str], is_dir: bool) -> Option<bool> {
-        self.rules
-            .iter()
-            .rev()
-            .find(|rule| (is_dir || !rule.dir_only) && match_segs(&rule.segs, segments))
-            .map(|rule| !rule.negated)
+            && self.nested.is_empty()
+            && self.skipped.is_empty()
+            && self.held.is_empty()
     }
 
     /// Whether the path is left out of the sync: one of Ferry's own names,
-    /// or excluded by the patterns, or inside a folder that is.
+    /// or excluded by the patterns, or inside a folder that is. A held
+    /// path is left out too, for as long as it is held.
     ///
     /// `path` is relative, `/`-separated, without a leading slash.
     #[must_use]
     pub fn excludes(&self, path: &str, is_dir: bool) -> bool {
-        if path.is_empty() {
-            return false;
-        }
-        let folded;
-        let path = if self.fold_case {
-            folded = path.to_lowercase();
-            folded.as_str()
-        } else {
-            path
-        };
-        let segments: Vec<&str> = path.split('/').collect();
-        if segments.iter().any(|name| is_internal_name(name)) {
-            return true;
-        }
-        if self.rules.is_empty() {
-            return false;
-        }
-        for depth in 1..segments.len() {
-            if self.verdict(&segments[..depth], true) == Some(true) {
-                return true;
-            }
-        }
-        self.verdict(&segments, is_dir) == Some(true)
+        FilterMemo::new(self).excludes(path, is_dir)
     }
 }
+
+/// How a folder stands, and the `.syncignore` files that speak about what
+/// is in it, outermost first, as positions in [`Filter::nested`].
+type Folder = (Standing, Arc<[usize]>);
 
 /// Remembers which folders a [`Filter`] excludes, so that deciding every
 /// path of a large listing costs one folder lookup each.
 #[derive(Debug)]
 pub struct FilterMemo<'a> {
     filter: &'a Filter,
-    dirs: HashMap<String, bool>,
+    /// The files in each folder that has any.
+    files: HashMap<&'a str, Vec<usize>>,
+    dirs: HashMap<String, Folder>,
 }
 
 impl<'a> FilterMemo<'a> {
     /// A memo over `filter`.
     #[must_use]
     pub fn new(filter: &'a Filter) -> Self {
+        let mut files: HashMap<&'a str, Vec<usize>> = HashMap::new();
+        for (at, nested) in filter.nested.iter().enumerate() {
+            files.entry(nested.dir.as_str()).or_default().push(at);
+        }
         Self {
             filter,
+            files,
             dirs: HashMap::new(),
         }
     }
 
     /// As [`Filter::excludes`].
     pub fn excludes(&mut self, path: &str, is_dir: bool) -> bool {
+        self.standing(path, is_dir) != Standing::In
+    }
+
+    /// Whether the folder with this key is skipped or held as a whole, by
+    /// its own `.syncignore` and not by a pattern above it.
+    #[must_use]
+    pub fn skips(&self, dir: &str) -> bool {
+        let dir = self.filter.folded(dir);
+        self.filter.skipped.contains(&dir) || self.filter.held.contains(&dir)
+    }
+
+    /// Whether a folder above this one is skipped or held.
+    #[must_use]
+    pub(crate) fn skipped_above(&self, dir: &str) -> bool {
+        let dir = self.filter.folded(dir);
+        let mut at = dir.as_str();
+        while !at.is_empty() {
+            at = at.rfind('/').map_or("", |slash| &at[..slash]);
+            if self.filter.skipped.contains(at) || self.filter.held.contains(at) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// How a path stands.
+    pub fn standing(&mut self, path: &str, is_dir: bool) -> Standing {
         if path.is_empty() {
-            return false;
+            return Standing::In;
         }
-        let (parent, name) = match path.rfind('/') {
-            Some(at) => (&path[..at], &path[at + 1..]),
-            None => ("", path),
-        };
-        if is_internal_name(name) {
-            return true;
+        if self.filter.fold_case {
+            let path = path.to_lowercase();
+            self.look(&path, is_dir)
+        } else {
+            self.look(path, is_dir)
         }
-        if self.dir_excluded(parent) {
-            return true;
-        }
-        if self.filter.rules.is_empty() {
+    }
+
+    /// Whether it is a `.syncignore` that leaves this very path out, and
+    /// not the sync's own text or the built-in list.
+    pub(crate) fn left_out_by_file(&mut self, path: &str, is_dir: bool) -> bool {
+        if self.filter.nested.is_empty() {
             return false;
         }
         let folded;
@@ -281,20 +490,94 @@ impl<'a> FilterMemo<'a> {
         } else {
             path
         };
+        let parent = path.rfind('/').map_or("", |at| &path[..at]);
+        let (standing, files) = self.dir(parent);
         let segments: Vec<&str> = path.split('/').collect();
-        self.filter.verdict(&segments, is_dir) == Some(true)
+        standing == Standing::In && self.said(&files, &segments, is_dir) == Some(true)
     }
 
-    fn dir_excluded(&mut self, dir: &str) -> bool {
-        if dir.is_empty() {
-            return false;
+    fn look(&mut self, path: &str, is_dir: bool) -> Standing {
+        let (parent, name) = match path.rfind('/') {
+            Some(at) => (&path[..at], &path[at + 1..]),
+            None => ("", path),
+        };
+        if is_internal_name(name) {
+            return Standing::Out;
         }
+        let (standing, files) = self.dir(parent);
+        if standing != Standing::In {
+            return standing;
+        }
+        if self.filter.is_empty() {
+            return Standing::In;
+        }
+        if self.filter.skipped.contains(path) {
+            return Standing::Out;
+        }
+        let segments: Vec<&str> = path.split('/').collect();
+        let said = self
+            .said(&files, &segments, is_dir)
+            .or_else(|| verdict_of(&self.filter.rules, &segments, is_dir));
+        if said == Some(true) {
+            Standing::Out
+        } else if self.filter.held.contains(path) {
+            Standing::Held
+        } else {
+            Standing::In
+        }
+    }
+
+    /// What the `.syncignore` files say: excluded when either side's say
+    /// so, included again when one says that and none says otherwise.
+    fn said(&self, files: &[usize], segments: &[&str], is_dir: bool) -> Option<bool> {
+        let mut said = None;
+        for side in [Side::Hub, Side::Target] {
+            // The nearest folder whose file mentions the path. Two files
+            // for one folder of a side are two folders whose names the
+            // pair cannot tell apart; either may leave the path out.
+            let mut nearest: Option<(usize, bool)> = None;
+            for nested in files.iter().rev().map(|at| &self.filter.nested[*at]) {
+                if nested.side != side {
+                    continue;
+                }
+                if nearest.is_some_and(|(depth, out)| nested.depth < depth || out) {
+                    break;
+                }
+                if let Some(out) = verdict_of(&nested.rules, &segments[nested.depth..], is_dir) {
+                    nearest = Some((nested.depth, out));
+                }
+            }
+            match nearest {
+                Some((_, true)) => return Some(true),
+                Some((_, false)) => said = Some(false),
+                None => {}
+            }
+        }
+        said
+    }
+
+    fn dir(&mut self, dir: &str) -> Folder {
         if let Some(known) = self.dirs.get(dir) {
-            return *known;
+            return known.clone();
         }
-        let excluded = self.excludes(dir, true);
-        self.dirs.insert(dir.to_owned(), excluded);
-        excluded
+        let (standing, above): Folder = if dir.is_empty() {
+            let standing = if self.filter.held.contains("") {
+                Standing::Held
+            } else {
+                Standing::In
+            };
+            (standing, Arc::from([]))
+        } else {
+            let standing = self.look(dir, true);
+            let parent = dir.rfind('/').map_or("", |at| &dir[..at]);
+            (standing, self.dir(parent).1)
+        };
+        let files = match self.files.get(dir) {
+            Some(own) => above.iter().chain(own).copied().collect(),
+            None => above,
+        };
+        self.dirs.insert(dir.to_owned(), (standing, files.clone()));
+        (standing, files)
     }
 }
 
@@ -630,6 +913,156 @@ mod tests {
         assert!(!filter.excludes(".DS_Store", false));
         assert!(filter.excludes("x.bak", false));
         assert!(!filter.excludes("keep.bak", false));
+    }
+
+    /// A filter with these `.syncignore` files and the usual base.
+    fn nested(files: &[(Side, &str, &str)]) -> Filter {
+        let mut filter = Filter::for_sync("*.bak", None, false, false);
+        for (side, dir, text) in files {
+            filter.nest(*side, dir, text);
+        }
+        filter
+    }
+
+    #[test]
+    fn spec_6_14_a_nested_file_is_about_its_own_folder() {
+        let filter = nested(&[(Side::Hub, "a/b", "/x.txt\n*.log\nsub/y\n")]);
+        for path in ["a/b/x.txt", "a/b/c/d.log", "a/b/sub/y"] {
+            assert!(filter.excludes(path, false), "{path}");
+        }
+        for path in ["x.txt", "a/x.txt", "a/b/c/x.txt", "a/d.log", "a/b/c/sub/y"] {
+            assert!(!filter.excludes(path, false), "{path}");
+        }
+        assert!(!filter.excludes("a/b", true));
+        assert!(!filter.excludes("a/bc/d.log", false));
+    }
+
+    #[test]
+    fn spec_6_14_the_nearest_file_of_a_side_outranks_the_ones_above_and_the_sync() {
+        let filter = nested(&[
+            (Side::Hub, "", "*.log\n"),
+            (Side::Hub, "a", "!*.log\n!*.bak\n"),
+            (Side::Hub, "a/b", "*.log\n"),
+        ]);
+        assert!(filter.excludes("x.log", false));
+        assert!(!filter.excludes("a/x.log", false));
+        assert!(!filter.excludes("a/x.bak", false));
+        assert!(filter.excludes("a/b/x.log", false));
+        assert!(!filter.excludes("a/b/x.bak", false));
+        assert!(filter.excludes("x.bak", false));
+    }
+
+    #[test]
+    fn spec_6_14_what_either_side_leaves_out_is_left_out() {
+        let filter = nested(&[
+            (Side::Hub, "a", "!*.log\n!*.bak\n"),
+            (Side::Target, "", "*.log\n"),
+        ]);
+        assert!(
+            filter.excludes("a/x.log", false),
+            "the target's file says so"
+        );
+        assert!(!filter.excludes("a/x.bak", false), "no file does");
+    }
+
+    #[test]
+    fn spec_6_14_a_file_that_leaves_out_everything_skips_its_folder() {
+        for text in [
+            "*",
+            "# why\n*\n",
+            "**\n",
+            "/*\n",
+            "/**",
+            "!a\n*\n",
+            "*\nb\n",
+        ] {
+            assert!(skips_everything(text), "{text:?}");
+            let filter = nested(&[(Side::Target, "a/b", text)]);
+            assert!(filter.excludes("a/b", true), "{text:?}");
+            assert!(filter.excludes("a/b", false), "a file of that name too");
+            assert!(filter.excludes("a/b/c/d", false), "{text:?}");
+            assert!(filter.excludes("a/b/.syncignore", false), "itself");
+            assert!(!filter.excludes("a", true));
+            assert!(!filter.excludes("a/c", false));
+        }
+        for text in [
+            "",
+            "#*\n",
+            "*/\n",
+            "*/*\n",
+            "*\n!keep\n",
+            "*.*\n",
+            "?*\n",
+            "\\*\n",
+        ] {
+            assert!(!skips_everything(text), "{text:?}");
+            assert!(
+                !nested(&[(Side::Hub, "a", text)]).excludes("a", true),
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn spec_6_14_nothing_inside_brings_a_skipped_folder_back() {
+        let filter = nested(&[(Side::Hub, "a", "*"), (Side::Target, "a/b", "!*\n")]);
+        assert!(filter.excludes("a/b/c", false));
+        // Nor a pattern above it.
+        let filter = nested(&[(Side::Hub, "", "!a\n!a/**\n"), (Side::Hub, "a", "*")]);
+        assert!(filter.excludes("a", true));
+        assert!(filter.excludes("a/c", false));
+    }
+
+    #[test]
+    fn spec_6_14_a_folder_whose_file_cannot_be_read_is_held() {
+        let mut filter = nested(&[(Side::Hub, "", "gone/\n")]);
+        filter.hold("a/b");
+        filter.hold("gone/x");
+        let mut memo = FilterMemo::new(&filter);
+        assert_eq!(memo.standing("a", true), Standing::In);
+        assert_eq!(memo.standing("a/b", true), Standing::Held);
+        assert_eq!(memo.standing("a/b/c/d", false), Standing::Held);
+        assert_eq!(memo.standing("gone/x/y", false), Standing::Out);
+        filter.hold("");
+        assert_eq!(
+            FilterMemo::new(&filter).standing("z", false),
+            Standing::Held
+        );
+    }
+
+    #[test]
+    fn a_nested_file_matches_without_regard_to_case_where_the_pair_does() {
+        let mut filter = Filter::for_sync("", None, false, true);
+        filter.nest(Side::Hub, "Films", "*");
+        assert!(filter.excludes("films/A.mkv", false));
+        assert!(is_ignore_name(".SyncIgnore", false));
+        assert!(!is_ignore_name(".SyncIgnore", true));
+    }
+
+    #[test]
+    fn spec_6_15_the_text_that_skips_a_folder_and_what_is_left_after() {
+        let own = skip_text(None);
+        assert_eq!(own, format!("{SKIP_COMMENT}\n*\n"));
+        assert!(skips_everything(&own));
+        assert_eq!(unskip_text(&own), None, "the file goes");
+        let mine = "# mine\n*.log\n!keep.log";
+        let both = skip_text(Some(mine));
+        assert!(skips_everything(&both));
+        assert_eq!(
+            unskip_text(&both).as_deref(),
+            Some("# mine\n*.log\n!keep.log\n")
+        );
+        assert_eq!(unskip_text("# by hand\r\n*\r\n"), None);
+        assert_eq!(unskip_text("**\na\n").as_deref(), Some("a\n"));
+        assert!(!SKIP_COMMENT.to_lowercase().contains("ferry"));
+    }
+
+    #[test]
+    fn spec_6_14_what_is_not_text_is_not_a_list_of_patterns() {
+        assert_eq!(ignore_text(b"\xEF\xBB\xBF*\n").as_deref(), Some("*\n"));
+        assert_eq!(ignore_text(b"").as_deref(), Some(""));
+        assert_eq!(ignore_text(b"caf\xE9\n"), None);
+        assert_eq!(ignore_text(b"\xFF\xFE*\0"), None);
     }
 
     #[test]

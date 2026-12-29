@@ -454,7 +454,17 @@ pub(crate) struct Syncs {
     /// The runs under way in this process, by their handle's number.
     pub(crate) running: Mutex<HashMap<u64, Arc<crate::sync_runs::SyncRun>>>,
     /// Overlays of target folders, kept for a moment.
-    pub(crate) overlays: Mutex<HashMap<(i64, String), (Instant, ferry_ops::Overlay)>>,
+    pub(crate) overlays: Mutex<Overlays>,
+}
+
+/// What is known of target folders beside their listings, kept for a
+/// moment ([`Shared::overlay_for`]).
+#[derive(Default)]
+pub(crate) struct Overlays {
+    pub(crate) kept: HashMap<(i64, String), (Instant, ferry_ops::Overlay)>,
+    /// How often everything was forgotten. One that was begun before the
+    /// last time is out of date when it is ready, and is not kept.
+    pub(crate) forgotten: u64,
 }
 
 impl Default for Syncs {
@@ -463,7 +473,7 @@ impl Default for Syncs {
             engine: OnceLock::new(),
             utc_offset: Arc::new(AtomicI32::new(0)),
             running: Mutex::new(HashMap::new()),
-            overlays: Mutex::new(HashMap::new()),
+            overlays: Mutex::default(),
         }
     }
 }
@@ -535,6 +545,29 @@ impl From<ferry_engine::Error> for FerryError {
 }
 
 impl Shared {
+    /// What a draft for a new sync comes to, refused where a side cannot
+    /// be one.
+    pub(crate) fn checked_draft(
+        &self,
+        draft: SyncDraft,
+    ) -> Result<(ferry_db::SyncSpec, Vec<LocationId>), FerryError> {
+        self.refuse_share_level_sides(&[draft.hub_location_id])?;
+        self.refuse_share_level_sides(&draft.target_location_ids)?;
+        let targets = locations(&draft.target_location_ids);
+        Ok((spec_of(draft)?, targets))
+    }
+
+    /// A sync that has just been made, for the app.
+    pub(crate) fn sync_created(
+        &self,
+        created: ferry_engine::CreatedSync,
+    ) -> Result<SyncCreated, FerryError> {
+        Ok(SyncCreated {
+            sync: self.overview_of(created.sync.id.0)?,
+            warnings: warnings(created.warnings),
+        })
+    }
+
     /// The engine. Made at the first call that needs it, so that the app
     /// has had the chance to say what the local time is.
     pub(crate) fn engine(self: &Arc<Self>) -> Result<&Engine, FerryError> {
@@ -667,12 +700,21 @@ impl Shared {
     /// Syncs changed: tell the app, and forget what was worked out about
     /// their folders.
     pub(crate) fn syncs_changed(&self) {
-        self.syncs
+        self.forget_overlays();
+        self.bus.emit(Event::SyncsChanged);
+    }
+
+    /// Forgets what was worked out about targets' folders. Always before
+    /// the app is told of a change: it asks again at once, and would be
+    /// given the old marks for good.
+    pub(crate) fn forget_overlays(&self) {
+        let mut overlays = self
+            .syncs
             .overlays
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clear();
-        self.bus.emit(Event::SyncsChanged);
+            .unwrap_or_else(PoisonError::into_inner);
+        overlays.kept.clear();
+        overlays.forgotten += 1;
     }
 }
 
@@ -772,16 +814,10 @@ impl Core {
     pub async fn add_sync(&self, draft: SyncDraft) -> Result<SyncCreated, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
-            shared.refuse_share_level_sides(&[draft.hub_location_id])?;
-            shared.refuse_share_level_sides(&draft.target_location_ids)?;
-            let targets = locations(&draft.target_location_ids);
-            let spec = spec_of(draft)?;
+            let (spec, targets) = shared.checked_draft(draft)?;
             let created = shared.engine()?.create_sync(&spec, &targets)?;
             shared.syncs_changed();
-            Ok(SyncCreated {
-                sync: shared.overview_of(created.sync.id.0)?,
-                warnings: warnings(created.warnings),
-            })
+            shared.sync_created(created)
         })
         .await
     }

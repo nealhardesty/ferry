@@ -95,6 +95,10 @@ pub struct AccountRecord {
     pub created_ms: i64,
     /// When it last changed, in Unix milliseconds.
     pub updated_ms: i64,
+    /// GitHub: the no-reply address commits are made with unless Settings
+    /// or the repository says otherwise (SPEC §11.1).
+    #[uniffi(default = None)]
+    pub commit_email: Option<String>,
 }
 
 impl From<&ferry_db::Account> for AccountRecord {
@@ -115,6 +119,7 @@ impl From<&ferry_db::Account> for AccountRecord {
             has_token: account.secret_ref.is_some(),
             created_ms: account.created_at,
             updated_ms: account.updated_at,
+            commit_email: account.commit_email.clone(),
         }
     }
 }

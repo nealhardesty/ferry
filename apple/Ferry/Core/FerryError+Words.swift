@@ -16,6 +16,7 @@ extension FerryError {
     /// One sentence saying what happened.
     var headline: LocalizedStringResource {
         // A few refusals have a reason of their own, by their code.
+        if let words = gitWords { return words.headline }
         switch detail().code {
         case "files.ferry-own": return "That file is Ferry's own."
         case "location.hidden": return "That folder belongs to a sync or a vault."
@@ -34,6 +35,12 @@ extension FerryError {
         case "location.in-use", "connection.in-use", "account.in-use", "vault.in-use":
             return "A sync or a vault still uses this."
         case "location.is-vault": return "That folder is a vault's inside."
+        // All of an SMB server's shares in one connection (SPEC §8.11).
+        case "store.unsupported.share_level": return "Only shares are here."
+        case "store.permission.shares_not_listed": return "The server does not list its shares for this account."
+        case "sync.side.all-shares": return "A sync needs a folder inside a share."
+        case "connection.smb.share.in-use":
+            return "Syncs use this connection, and changing its shares would change where they point."
         case "vault.exists": return "There is already a vault in that folder."
         case "vault.already-added": return "That vault is already in Ferry."
         case "sync.overlap": return "Those two folders overlap."
@@ -41,6 +48,11 @@ extension FerryError {
         case "sync.not_stopped": return "This sync is still running."
         case "sync.trash.in-the-way": return "Something is already where this was."
         case "sync.trash.gone": return "That is no longer in the trash."
+        case "sync.skip.read-only": return "No file can be written there."
+        case "sync.skip.unreadable": return "The folder has a .syncignore file that cannot be read."
+        case "sync.skip.top": return "That is the whole of a sync's folder."
+        case "sync.skip.not-a-folder": return "That is not a folder."
+        case "sync.skip.not-skipped": return "That folder is synced."
         case "save.ended": return "The file was closed before it was saved."
         case "transfers.system.busy": return "The system is already running as many transfers as it allows."
         case "store.unreachable.tailscale_off": return "Tailscale is off."
@@ -70,6 +82,7 @@ extension FerryError {
 
     /// One sentence saying what to do next.
     var advice: LocalizedStringResource {
+        if let words = gitWords { return words.advice }
         switch detail().code {
         case "files.ferry-own":
             return "A sync keeps its record there, so it cannot be changed here. Deleted files are in the sync's Trash."
@@ -96,6 +109,11 @@ extension FerryError {
             return
                 "Remove it from its own screen: Ferry lists what uses it and removes those with it, after asking once."
         case "location.is-vault": return "Open the vault instead, or choose another folder."
+        case "store.unsupported.share_level": return "Open a share first."
+        case "store.permission.shares_not_listed": return "Name one share in the connection."
+        case "sync.side.all-shares": return "Open a share and choose a folder there."
+        case "connection.smb.share.in-use":
+            return "Add a new connection for the other shares, or remove the syncs first."
         case "vault.exists": return "Add it as an existing vault, or choose another folder for the new one."
         case "vault.already-added": return "It is in Browse and in Settings, under Vaults."
         case "sync.overlap":
@@ -105,6 +123,13 @@ extension FerryError {
         case "sync.not_stopped": return "Stop it, or wait until it has finished, then try again."
         case "sync.trash.in-the-way": return "Rename or move the file that is there now, then put this one back."
         case "sync.trash.gone": return "It was put back or deleted already."
+        case "sync.skip.read-only":
+            return "A folder is skipped by a .syncignore file in it, and this location only lets Ferry read."
+        case "sync.skip.unreadable":
+            return "The folder is left alone while that is so. Look at the file, or delete it, then try again."
+        case "sync.skip.top": return "Turn the sync off, or remove it, to stop syncing all of it."
+        case "sync.skip.not-a-folder": return "Look at the folder again: it may have been replaced."
+        case "sync.skip.not-skipped": return "Its copies were not removed. Choose Don't Sync This first."
         case "save.ended": return "Nothing was changed. Open it and save again."
         case "transfers.system.busy": return "Try again when one of them has finished."
         case "store.unreachable.tailscale_off": return "Turn Tailscale on, then try again."

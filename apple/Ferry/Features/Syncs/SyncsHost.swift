@@ -86,6 +86,7 @@ struct SyncsHost: ViewModifier {
         @Environment(SetupSession.self) private var setup: SetupSession?
         @Environment(BrowseServices.self) private var browse: BrowseServices?
         @Environment(AppModel.self) private var model
+        @Environment(GitSession.self) private var git: GitSession?
 
         /// The core runs, the app is in front, and nothing is locked.
         private var ready: Bool {
@@ -96,9 +97,16 @@ struct SyncsHost: ViewModifier {
             @Bindable var session = session
             content
                 .overlay(alignment: .bottom) { QuickSyncBanner().environment(session) }
+                .overlay(alignment: .bottom) { SkipBanner().environment(session) }
                 .sheet(item: $session.excluding) { request in
                     DontSyncThisSheet(request: request)
                         .environment(session)
+                }
+                .sheet(item: $session.skipping) { request in
+                    SkipFolderSheet(request: request).environment(session)
+                }
+                .sheet(item: $session.removingCopies) { item in
+                    RemoveCopiesSheet(item: item).environment(session)
                 }
                 // Over the whole app, and not on the Syncs screen: the
                 // iPad's sidebar and a folder's menu in Browse ask for
@@ -189,6 +197,13 @@ struct SyncsHost: ViewModifier {
                 model.showsSettings = true
             case .unlockVault(let id):
                 setup?.present(.unlock(vaultId: id))
+            case .repository(let id):
+                model.showsSettings = false
+                setup?.sheet = nil
+                Task {
+                    await git?.reload()
+                    git?.open(id)
+                }
             case .folder(let locationId, let path):
                 model.showsSettings = false
                 model.place = .browse

@@ -31,17 +31,28 @@ enum DeviceFolderName {
         isPad ? String(localized: "On My iPad") : String(localized: "On My iPhone")
     }
 
-    /// The right name for a stored one that is the other kind of device's.
-    /// `nil` when there is nothing to put right: the name is already this
-    /// device's, or it is one the person chose.
+    /// The name of the *location* that is Ferry's own folder: it holds
+    /// Ferry's files and not everything On My iPhone, and says so.
+    static var own: String { own(pad: isPad) }
+
+    static func own(pad isPad: Bool) -> String {
+        isPad ? String(localized: "Ferry on My iPad") : String(localized: "Ferry on My iPhone")
+    }
+
+    /// The right name for a stored name of that location: Ferry called it
+    /// "On My iPhone" through 0.6.0, and a name can be the other kind of
+    /// device's. `nil` when there is nothing to put right: the name is
+    /// already this device's, or it is one the person chose.
     static func corrected(_ stored: String, pad isPad: Bool) -> String? {
-        let other = isPad ? phone : pad
-        return stored == other ? name(pad: isPad) : nil
+        let given = [phone, pad, own(pad: true), own(pad: false)]
+        return given.contains(stored) && stored != own(pad: isPad) ? own(pad: isPad) : nil
     }
 
     /// A text that names the folder, for this kind of device: the handbook
     /// and the notes under a choice are written with the iPhone's name.
     static func fitted(_ text: String, pad isPad: Bool) -> String {
-        isPad ? text.replacingOccurrences(of: phone, with: pad) : text
+        guard isPad else { return text }
+        return text.replacingOccurrences(of: phone, with: pad)
+            .replacingOccurrences(of: own(pad: false), with: own(pad: true))
     }
 }

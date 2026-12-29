@@ -9,6 +9,7 @@
 #
 # From the environment: DEVICE (a simulator's name, or "generic"),
 # CONFIG (debug|release), ONLY (one test target or Target/Class/test), TIMES (run each test that many times), SCREEN (settings|about|diagnostics), OUT (a path),
+# SHARDS (for test: that many simulators at once, by shards.sh),
 # VERBOSE=1 for xcodebuild's full output.
 #
 # The project and the core's package must exist: the make targets see to it.
@@ -68,6 +69,8 @@ run)
     echo "Ferry is running on $SIM_NAME."
     ;;
 test)
+    # SHARDS=2: the same tests divided between two simulators.
+    if [ "${SHARDS:-1}" != 1 ]; then exec "$ROOT/scripts/ios/shards.sh" test; fi
     simulator
     say "Testing Ferry on $SIM_NAME"
     result="$BUILD_DIR/test.xcresult"

@@ -55,7 +55,7 @@ struct KindIcon: View {
     var side: CGFloat = 40
 
     var body: some View {
-        if kind == .folder {
+        if kind == .folder || kind == .share {
             Image(systemName: kind.symbol)
                 .resizable()
                 .aspectRatio(contentMode: .fit)

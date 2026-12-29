@@ -69,6 +69,28 @@ struct CoreNotices: Decodable, Sendable, Equatable {
     static func asksForSource(_ crate: Crate) -> Bool { crate.licence.contains("MPL") }
 }
 
+/// libgit2, the C library that does the work of git (SPEC §11.1). The
+/// generated list names only the Rust binding around it, so its own
+/// licence, the GPL version 2 with a linking exception, is kept here:
+/// `Resources/Acknowledgements-libgit2.txt` is its COPYING file, unchanged.
+/// A new version of libgit2 brings a new copy.
+enum LibGit2Notice {
+    static let version = "2.0.0"
+    static let source = "https://github.com/libgit2/libgit2"
+
+    static var crate: CoreNotices.Crate {
+        CoreNotices.Crate(
+            name: "libgit2", version: version, licence: "GPL-2.0 with a linking exception", source: source, texts: [0])
+    }
+
+    static func text(from bundle: Bundle = .main) -> CoreNotices.LicenceText? {
+        guard let url = bundle.url(forResource: "Acknowledgements-libgit2", withExtension: "txt"),
+            let text = try? String(contentsOf: url, encoding: .utf8)
+        else { return nil }
+        return CoreNotices.LicenceText(licence: crate.licence, name: "COPYING", text: text)
+    }
+}
+
 /// The notices of the open-source work in the app, as their licences ask
 /// (SPEC §19.8): the editor's Swift packages, written by hand in
 /// `Resources/Acknowledgements.txt` (ARCHITECTURE §14), and the core's
@@ -103,6 +125,17 @@ struct AcknowledgementsView: View {
                     }
                 }
                 .accessibilityIdentifier("about.acknowledgements.editor")
+                NavigationLink {
+                    CrateNoticeView(crate: LibGit2Notice.crate, texts: LibGit2Notice.text().map { [$0] } ?? [])
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: "libgit2 \(LibGit2Notice.version)")
+                        Text(verbatim: LibGit2Notice.crate.licence)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .accessibilityIdentifier("about.acknowledgements.libgit2")
             } footer: {
                 Text("Ferry is built with the work of other people, used under their licenses.")
             }

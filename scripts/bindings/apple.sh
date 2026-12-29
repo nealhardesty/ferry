@@ -161,7 +161,9 @@ let package = Package(
         .target(
             name: "$module",
             dependencies: ["$ffi_module"],
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [.swiftLanguageMode(.v6)],
+            // libgit2, in the static library, uses the system's own.
+            linkerSettings: [.linkedLibrary("z"), .linkedLibrary("iconv")]
         ),
     ]
 )

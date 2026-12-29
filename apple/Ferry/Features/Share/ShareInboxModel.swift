@@ -141,7 +141,13 @@ final class ShareInboxModel {
     /// not left where the lock does not cover them (SPEC §14.3), and the
     /// extension then only offers "Decide in Ferry". Vaults are never
     /// listed: one is only writable while unlocked.
-    func publish(places: [LocationRecord], favourites: [FavouritePlace], names: (Int64) -> String, appLock: Bool) {
+    ///
+    /// `shareTops`: servers whose top holds only shares. Nothing can be put
+    /// there, so they are not offered; a favourite inside one is.
+    func publish(
+        places: [LocationRecord], favourites: [FavouritePlace], names: (Int64) -> String, appLock: Bool,
+        shareTops: Set<Int64> = []
+    ) {
         guard let container else { return }
         guard !appLock else {
             Task.detached { ShareInbox.writeDestinations(nil, in: container) }
@@ -150,12 +156,13 @@ final class ShareInboxModel {
         let open = places.filter { $0.kind != .vault }
         var offered: [ShareInbox.Place] = favourites.filter { favourite in
             favourite.isFolder && open.contains { $0.id == favourite.locationId }
+                && !(favourite.path.isEmpty && shareTops.contains(favourite.locationId))
         }.map { favourite in
             ShareInbox.Place(
                 locationId: favourite.locationId, path: favourite.path, name: favourite.name,
                 detail: names(favourite.locationId), symbol: "star", isFavourite: true)
         }
-        offered += open.map { location in
+        offered += open.filter { !shareTops.contains($0.id) }.map { location in
             ShareInbox.Place(
                 locationId: location.id, path: "", name: names(location.id), detail: nil,
                 symbol: PlaceSymbol.name(for: location, vault: nil), isFavourite: false)

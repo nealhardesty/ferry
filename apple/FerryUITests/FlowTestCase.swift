@@ -9,11 +9,15 @@ class FlowTestCase: XCTestCase {
     /// several times slower than a laptop, and a first launch slower again.
     static let patience: TimeInterval = 40
 
-    /// Ferry's own folder, as this kind of device names it: "On My
-    /// iPhone", or "On My iPad" on an iPad.
+    /// Ferry's own folder, as this kind of device names it: "Ferry on
+    /// My iPhone", or "Ferry on My iPad" on an iPad.
     static let deviceFolder =
         (ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? "").hasPrefix("iPad")
-        ? "On My iPad" : "On My iPhone"
+        ? "Ferry on My iPad" : "Ferry on My iPhone"
+
+    /// The place that folder is in, as the Files app names it: "On My
+    /// iPhone" or "On My iPad".
+    static let wholeDevice = deviceFolder.replacingOccurrences(of: "Ferry on", with: "On")
 
     override func setUp() {
         continueAfterFailure = false
@@ -192,6 +196,20 @@ class FlowTestCase: XCTestCase {
         return frame
     }
 
+    /// Whether a row's middle is below the end of the list that holds it.
+    ///
+    /// An iPad's sheet ends well above the end of the screen. A row that
+    /// only peeks over the sheet's edge says it can be tapped, and a tap on
+    /// its middle lands beside the sheet and closes it (New Sync's options,
+    /// iPad Pro 11-inch, 2026-12-29). A phone's lists end with its screen.
+    func isPastItsList(_ app: XCUIApplication, _ row: XCUIElement) -> Bool {
+        guard UIDevice.current.userInterfaceIdiom == .pad,
+            let look = try? row.snapshot(), !look.identifier.isEmpty,
+            let list = placed(app.collectionViews.containing(.any, identifier: look.identifier).firstMatch)
+        else { return false }
+        return look.frame.midY + 8 > list.maxY
+    }
+
     /// Scrolls a form or a list, a little at a time, until the element is
     /// in the middle of the screen and can be tapped. Rows are made as they
     /// come into view.
@@ -234,15 +252,21 @@ class FlowTestCase: XCTestCase {
             let screen = placed(window) ?? CGRect(x: 0, y: 0, width: 400, height: 800)
             let keys = placed(app.keyboards.firstMatch)
             let low = screen.minY + screen.height * 0.14
-            let high = min(screen.minY + screen.height * 0.86, (keys?.minY ?? screen.maxY) - 8)
             let frame = placed(found)
+            // New Sync keeps Start Syncing in a bar over the end of its
+            // list. A row behind it says it can be tapped, and the bar
+            // takes the tap (found 2026-12-28 on an iPad's short sheet).
+            var bar = screen.maxY
+            if let start = placed(app.buttons["newsync.start"].firstMatch), start != frame { bar = start.minY - 50 }
+            let high = min(screen.minY + screen.height * 0.86, (keys?.minY ?? screen.maxY) - 8, bar)
             if let frame {
                 let comfortable = frame.midY >= low && frame.midY <= high
                 // As far as it goes, or no part of what scrolls: on the
                 // screen at all will have to do.
                 let settled = frame == last && frame.midY > screen.minY && frame.midY < (keys?.minY ?? screen.maxY)
-                if (comfortable || settled), found.isHittable { return found }
-                if frame.midY > high {
+                let hidden = (comfortable || settled) && isPastItsList(app, found)
+                if (comfortable || settled), !hidden, found.isHittable { return found }
+                if hidden || frame.midY > high {
                     towardsEnd = true
                 } else if frame.midY < low {
                     towardsEnd = false
@@ -312,11 +336,13 @@ class FlowTestCase: XCTestCase {
         line: UInt = #line
     ) {
         let field = reach(app, identifier, what, file: file, line: line)
-        field.tap()
+        // The caret is put at the end by the tap's side of the field. One
+        // tap, not two: an iPad's number pad is a popover, and a second tap
+        // only closes it, with the caret left where the first one put it
+        // (2026-12-28: 445 became 11445445).
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         waitForKeyboard(app)
         let held = (field.value as? String) ?? ""
-        // The caret is put at the end by the tap's side of the field.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: held.count) + text)
         waitFor(field, "value == '\(text)'", "\(what) does not hold what was typed", file: file, line: line)
     }
@@ -474,9 +500,14 @@ class FlowTestCase: XCTestCase {
     /// Closes a context menu without choosing from it, and waits until it
     /// has gone: a tap made while it is leaving is lost.
     func dismissMenu(_ app: XCUIApplication, showing item: XCUIElement) {
-        // Outside the menu and the row it belongs to: the dimmed edge of the screen.
-        for spot in [CGVector(dx: 0.94, dy: 0.62), CGVector(dx: 0.94, dy: 0.2), CGVector(dx: 0.5, dy: 0.97)]
-        where item.exists {
+        // Outside the menu and the row it belongs to: the dimmed edge of the
+        // screen. On an iPad a folder's rows are on the right and the menu
+        // reaches that edge, so there it is the sidebar's.
+        let spots =
+            Self.wholeDevice == "On My iPad"
+            ? [CGVector(dx: 0.01, dy: 0.75), CGVector(dx: 0.01, dy: 0.3)]
+            : [CGVector(dx: 0.94, dy: 0.62), CGVector(dx: 0.94, dy: 0.2), CGVector(dx: 0.5, dy: 0.97)]
+        for spot in spots where item.exists {
             app.coordinate(withNormalizedOffset: spot).tap()
             _ = item.waitForNonExistence(timeout: 5)
         }
@@ -526,13 +557,46 @@ class FlowTestCase: XCTestCase {
     }
 
     /// One of the three places: a tab on iPhone, a sidebar row on iPad.
+    /// The first side of New Sync is this folder. Its row is a symbol and
+    /// words under one identifier, and on an iPad the symbol comes first.
+    func chosen(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let row = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == 'newsync.hub.chosen' AND label CONTAINS %@", name)
+        ).firstMatch
+        XCTAssertTrue(
+            row.waitForExistence(timeout: FlowTestCase.patience), "\(name) is not filled in", file: file, line: line)
+    }
+
+    /// The Back button a person could tap now. Not "the first button of a
+    /// navigation bar": on an iPad that is Hide Sidebar, behind a sheet as
+    /// well, and tapping it goes nowhere (SPEC §27).
+    func backButton(_ app: XCUIApplication) -> XCUIElement? {
+        for query in [
+            app.navigationBars.buttons.matching(identifier: "BackButton"),
+            app.buttons.matching(identifier: "pane.back"),
+        ] {
+            // The last is in front: a sheet comes after what it covers.
+            if let back = query.allElementsBoundByIndex.last(where: { $0.exists && $0.isHittable }) { return back }
+        }
+        return nil
+    }
+
+    func goBack(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(FlowTestCase.patience)
+        repeat {
+            if let back = backButton(app) { return back.tap() }
+            _ = XCTWaiter.wait(for: [XCTestExpectation(description: "a moment")], timeout: 0.5)
+        } while clock.now < end
+        XCTFail("no Back button to tap", file: file, line: line)
+    }
+
     /// The list of syncs, from wherever the Syncs tab was left.
     func goToSyncsHome(_ app: XCUIApplication) {
         go(app, to: "Syncs")
         let home = element(app, "syncs.new")
         for _ in 0..<6 where !home.exists {
-            let back = app.navigationBars.buttons.firstMatch
-            guard back.exists, back.isHittable else { break }
+            guard let back = backButton(app) else { break }
             back.tap()
             _ = home.waitForExistence(timeout: 3)
         }
@@ -636,8 +700,7 @@ class FlowTestCase: XCTestCase {
         go(app, to: "Browse")
         let home = element(app, "browse.home")
         for _ in 0..<6 where !home.exists {
-            let back = app.navigationBars.buttons.firstMatch
-            guard back.exists, back.isHittable else { break }
+            guard let back = backButton(app) else { break }
             back.tap()
             _ = home.waitForExistence(timeout: 3)
         }
@@ -688,7 +751,7 @@ class FlowTestCase: XCTestCase {
     func walkThroughWelcome(_ app: XCUIApplication) {
         tap(app, "welcome.start", "Welcome's first button")
         tap(app, "welcome.name.continue", "Continue, past the device's name")
-        tap(app, "welcome.location.own", "Ferry's own folder")
+        reach(app, "welcome.location.own", "Ferry's own folder").tap()
         tap(app, "welcome.finish", "the end of Welcome")
         waitGone(element(app, "welcome.finish"), "Welcome")
     }

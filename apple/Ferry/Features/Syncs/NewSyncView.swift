@@ -61,6 +61,8 @@ struct NewSyncView: View {
                     }
                 case .options:
                     NewSyncOptions(model: model)
+                case .skip(let folder):
+                    SkipFoldersView(model: model, folder: folder)
                 }
             }
             .overlay {
@@ -198,6 +200,12 @@ struct NewSyncView: View {
         model.hub == location.id || model.targets.contains(location.id)
     }
 
+    /// Under a place of which only a folder inside can be chosen.
+    private func insideWords(taken: Bool) -> LocalizedStringResource {
+        if taken { return "Already in this sync. Choose a folder inside it." }
+        return "All of this server's shares. Open one and choose a folder."
+    }
+
     @ViewBuilder
     private func placeRow(_ location: LocationRecord, _ role: SyncSideRole, _ model: SyncFormModel, prefix: String)
         -> some View
@@ -212,10 +220,13 @@ struct NewSyncView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("\(prefix).locked.\(location.name)")
         } else {
+            // Only shares are at the top of a server: the whole of it
+            // cannot be a side, and one tap opens it (SPEC §8.11).
+            let onlyShares = syncs.shareTops.contains(location.id)
             let taken = isTaken(location, model)
             HStack(spacing: 4) {
                 Button {
-                    if taken {
+                    if taken || onlyShares {
                         path.append(.folder(role, PickerFolder(location: location, path: "")))
                     } else {
                         chose(location, as: role, model)
@@ -223,8 +234,8 @@ struct NewSyncView: View {
                 } label: {
                     placeLabel(
                         location,
-                        detail: taken
-                            ? "Already in this sync. Choose a folder inside it."
+                        detail: taken || onlyShares
+                            ? insideWords(taken: taken)
                             : SyncPlaceWords.detail(for: location, role: role, vaults: syncs.vaults),
                         symbol: SyncPlaceWords.symbol(for: location, unlockedVault: vault != nil)
                     )
@@ -232,7 +243,9 @@ struct NewSyncView: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(taken ? Text("Opens it, to choose a folder inside") : Text("Uses all of it"))
+                .accessibilityHint(
+                    taken || onlyShares ? Text("Opens it, to choose a folder inside") : Text("Uses all of it")
+                )
                 .accessibilityIdentifier("\(prefix).place.\(location.name)")
                 Button {
                     path.append(.folder(role, PickerFolder(location: location, path: "")))
@@ -411,6 +424,16 @@ struct NewSyncView: View {
                 }
                 .accessibilityIdentifier("newsync.target.add")
             }
+            if let hub = model.hub.flatMap(syncs.location) {
+                NavigationLink(value: NewSyncRoute.skip(PickerFolder(location: hub, path: ""))) {
+                    LabeledContent {
+                        if !model.skipped.isEmpty { Text(verbatim: "\(model.skipped.count)") }
+                    } label: {
+                        Label("Skip Folders…", systemImage: "folder.badge.minus")
+                    }
+                }
+                .accessibilityIdentifier("newsync.skip")
+            }
             NavigationLink(value: NewSyncRoute.options) {
                 Label("Options", systemImage: "slider.horizontal.3")
             }
@@ -484,6 +507,8 @@ enum NewSyncRoute: Hashable, Sendable {
     /// Down into a place, for a folder inside it.
     case folder(SyncSideRole, PickerFolder)
     case options
+    /// The folders of the first folder, to switch some off.
+    case skip(PickerFolder)
 }
 
 /// Everything a new sync can be told beyond its two folders: its name,
@@ -623,7 +648,9 @@ struct SyncPlaceLabel: View {
                 }
             }
         } icon: {
-            Image(systemName: symbol(location, vault))
+            // The words say what the place is; the symbol alone was read
+            // out by its own name ("Iphone").
+            Image(systemName: symbol(location, vault)).accessibilityHidden(true)
         }
     }
 

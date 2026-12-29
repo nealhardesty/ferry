@@ -1,0 +1,10 @@
+# How UniFFI writes the Kotlin form of the core (scripts/bindings/kotlin.sh).
+# Kept here and not in core/crates/ferry-ffi/uniffi.toml: it is the Android
+# app's business, and the generator reads both.
+[defaults.bindings.kotlin]
+package_name = "uniffi.ferry_ffi"
+cdylib_name = "ferry_ffi"
+generate_immutable_records = true
+kotlin_target_version = "2.5.0"
+# Not "android = true": the cleaner that brings would tie the source to
+# Android, and the unit tests run it on this machine against the real core.

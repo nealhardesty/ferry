@@ -115,7 +115,7 @@ final class SeamsFlowTests: FlowTestCase {
         let text = reach(app, "about.acknowledgements.licence", "the licence's text")
         waitFor(text, "label CONTAINS 'Permission is hereby granted'", "tokio's notice is not the MIT licence")
         attach(app, "acknowledgements-tokio")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
 
         // The search is still there, holding what was typed.
         let again = app.searchFields.firstMatch
@@ -143,7 +143,7 @@ final class SeamsFlowTests: FlowTestCase {
         }
         wait(app, "diagnostics.report.share", "Share")
         attach(app, "diagnostic-report")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         reach(app, "diagnostics.export-config", "Export the Configuration")
         XCTAssertFalse(element(app, "diagnostics.export-log").exists, "a log that cannot be exported is offered")
         XCTAssertFalse(element(app, "diagnostics.log-detail").exists)
@@ -161,7 +161,7 @@ final class SeamsFlowTests: FlowTestCase {
         tap(app, "connection.kind.icloud", "iCloud Drive")
         waitGone(element(app, "connection.kind.icloud"), "Add Location")
         goToBrowseHome(app)
-        reach(app, "home.location.iCloud Drive", "Ferry's folder in iCloud Drive").tap()
+        reach(app, "home.location.Ferry in iCloud Drive", "Ferry's folder in iCloud Drive").tap()
 
         // Listed by its own name, never the stand-in's, and marked.
         let minutes = wait(app, "item.Minutes.txt", "the file that is in iCloud only")

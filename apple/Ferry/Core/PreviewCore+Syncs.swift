@@ -123,6 +123,7 @@
                 state.runs.removeAll { $0.syncId == id }
                 state.conflicts.removeAll { $0.syncId == id }
                 state.exclusions.removeAll { $0.syncId == id }
+                state.skips.removeAll { $0.syncId == id }
                 state.trash.removeAll { pairs.contains($0.pairId) }
                 state.pending[id] = nil
             }
@@ -210,6 +211,7 @@
                 switch state.files[place.id]?[inside]?.kind {
                 case .folder: break
                 case nil where createFolder:
+                    try PreviewWorld.refuseShareLevel(place.id, [inside], in: state)
                     for crumb in FileNames.crumbs(of: inside) where state.files[place.id]?[crumb.path] == nil {
                         state.files[place.id, default: [:]][crumb.path] = PreviewWorld.Node(
                             kind: .folder, size: nil, modifiedMs: PreviewData.now)
@@ -456,6 +458,78 @@
                 state.exclusions.remove(at: index)
             }
         }
+
+        // MARK: Skipped folders
+
+        func skippedFolders(syncId: Int64) async throws -> [SkippedFolder] {
+            try syncWorld.read(context) { state in state.skips.filter { $0.syncId == syncId } }
+        }
+
+        func skipFolder(syncId: Int64, pairId: Int64?, path: String) async throws {
+            try syncWorld.change(context) { state in
+                let entry = state.syncs[try PreviewSyncs.index(of: syncId, in: state)]
+                let hub = entry.record.settings.hubLocationId
+                for target in entry.targets where pairId == nil || target.pairId == pairId {
+                    let location = pairId == nil ? hub : target.locationId
+                    if state.readOnly.contains(location) {
+                        throw PreviewSyncs.error(.permission, SyncCode.skipReadOnly, path: path)
+                    }
+                    state.skips.removeAll {
+                        $0.pairId == target.pairId && $0.path == path && $0.locationId == location
+                    }
+                    state.skips.append(
+                        SkippedFolder(
+                            syncId: syncId, pairId: target.pairId, side: pairId == nil ? .hub : .target,
+                            locationId: location, path: path, isGone: false, sinceMs: PreviewSyncs.now))
+                }
+            }
+            send(.syncsChanged)
+        }
+
+        func unskipFolder(syncId: Int64, pairId: Int64?, path: String) async throws -> UnskipOutcome {
+            let outcome = try syncWorld.change(context) { state -> UnskipOutcome in
+                _ = try PreviewSyncs.index(of: syncId, in: state)
+                let files = Set(
+                    state.skips.filter {
+                        $0.syncId == syncId && $0.path == path && (pairId == nil || $0.pairId == pairId)
+                    }.map(\.locationId))
+                state.skips.removeAll { $0.syncId == syncId && $0.path == path && files.contains($0.locationId) }
+                let before = state.exclusions.count
+                state.exclusions.removeAll {
+                    $0.syncId == syncId && $0.path == path
+                        && (pairId == nil || $0.pairId == nil || $0.pairId == pairId)
+                }
+                let above = state.skips.first { $0.syncId == syncId && path.hasPrefix($0.path + "/") }?.path
+                return UnskipOutcome(
+                    files: UInt64(files.count), exclusions: UInt64(before - state.exclusions.count),
+                    stillInside: above)
+            }
+            send(.syncsChanged)
+            return outcome
+        }
+
+        func removeSkippedCopies(syncId: Int64, pairId: Int64?, path: String) async throws -> CopiesRemoved {
+            try syncWorld.change(context) { state in
+                try PreviewSyncs.refuseIfSkipping(state)
+                _ = try PreviewSyncs.index(of: syncId, in: state)
+                return CopiesRemoved(removed: 12, freed: 48_000_000, kept: [])
+            }
+        }
+
+        func alreadySkipped(locationId: Int64, folders: [String]) async throws -> [String] {
+            try syncWorld.read(context) { state in
+                let skipped = state.skips.filter { $0.locationId == locationId }.map(\.path)
+                return folders.filter { folder in
+                    skipped.contains { folder == $0 || folder.hasPrefix($0 + "/") }
+                }
+            }
+        }
+
+        func addSync(draft: SyncDraft, skipping: [String]) async throws -> SyncCreatedSkipping {
+            let created = try await addSync(draft: draft)
+            for path in skipping { try await skipFolder(syncId: created.sync.sync.id, pairId: nil, path: path) }
+            return SyncCreatedSkipping(created: created, byFile: skipping, byExclusion: [])
+        }
     }
 
     // MARK: The sample syncs
@@ -663,7 +737,10 @@
                     hubSize: nil, targetSize: 184_300, age: hour),
                 conflict(
                     id: 2, pair: 51, sync: 5, hub: 2, target: 7, path: "Itinerary.md", kind: .emptyReplacement,
-                    hubSize: 0, targetSize: 4_210, age: hour),
+                    // Older than the one above, not as old: each age is
+                    // taken from a clock of its own, and with equal ages
+                    // the two changed places when a millisecond passed.
+                    hubSize: 0, targetSize: 4_210, age: 2 * hour),
                 conflict(
                     id: 3, pair: 51, sync: 5, hub: 2, target: 7, path: "Maps", kind: .typeChanged, hubSize: 18_400,
                     targetSize: nil, age: 26 * hour, folder: true),

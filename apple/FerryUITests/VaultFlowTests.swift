@@ -58,7 +58,7 @@ final class VaultFlowTests: FlowTestCase {
         button(app, "Copy").tap()
         wait(app, "destination.picker", "the destination picker")
         tap(app, "destination.locations", "Locations, in the picker")
-        tap(app, "destination.location.Letters", "the vault in the picker")
+        reach(app, "destination.location.Letters", "the vault in the picker").tap()
         tap(app, "destination.choose", "the button that copies here")
         waitGone(element(app, "destination.picker"), "the picker")
 
@@ -88,6 +88,7 @@ final class VaultFlowTests: FlowTestCase {
         // Locked, it shows nothing; tapping it leads to the unlock sheet,
         // and the sheet leads back in.
         row.tap()
+        // On an iPad too, where the vault is still what the right side shows.
         wait(app, "vault.unlock.password", "the unlock sheet, by itself")
         XCTAssertFalse(element(app, "item.Diary.txt").exists, "a locked vault shows a file")
         type(app, "vault.unlock.password", "not-the-password", "the password field")
@@ -214,10 +215,10 @@ final class VaultFlowTests: FlowTestCase {
 /// Names the app gives things, as the tests find them.
 @MainActor
 enum SetupNames {
-    /// Ferry's own folder: "On My iPhone" or "On My iPad".
+    /// Ferry's own folder: "Ferry on My iPhone" or "Ferry on My iPad".
     static func ownFolder(_ app: XCUIApplication, prefix: String = "home.location.") -> String {
-        let pad = prefix + "On My iPad"
+        let pad = prefix + "Ferry on My iPad"
         return app.descendants(matching: .any)[pad].firstMatch.waitForExistence(timeout: 3)
-            ? pad : prefix + "On My iPhone"
+            ? pad : prefix + "Ferry on My iPhone"
     }
 }

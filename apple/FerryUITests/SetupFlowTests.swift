@@ -93,7 +93,7 @@ final class SetupFlowTests: FlowTestCase {
         wait(app, "welcome.start").tap()
         wait(app, "welcome.name")
         wait(app, "welcome.name.continue").tap()
-        wait(app, "welcome.location.own").tap()
+        reach(app, "welcome.location.own").tap()
         wait(app, "welcome.done")
         keep(app, "Welcome, done")
         wait(app, "welcome.finish").tap()
@@ -101,8 +101,8 @@ final class SetupFlowTests: FlowTestCase {
         // Welcome is gone and Browse is inside the new location.
         XCTAssertTrue(element(app, "welcome.finish").waitForNonExistence(timeout: FlowTestCase.patience))
         XCTAssertTrue(
-            app.staticTexts["On My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
-                || app.staticTexts["On My iPad"].firstMatch.waitForExistence(timeout: 2),
+            app.staticTexts["Ferry on My iPhone"].firstMatch.waitForExistence(timeout: FlowTestCase.patience)
+                || app.staticTexts["Ferry on My iPad"].firstMatch.waitForExistence(timeout: 2),
             "the first location is not on screen: \(app.debugDescription)")
     }
 
@@ -137,10 +137,44 @@ final class SetupFlowTests: FlowTestCase {
         wait(app, "vault.detail.lock", timeout: 120)
     }
 
+    /// As New Vault: what was typed is not lost to a swipe, and a form
+    /// nobody touched still closes with one.
+    func testASwipeClosesOnlyAnUntouchedConnectionForm() {
+        let arguments = [
+            "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "first-location", "-FerryWelcome", "skip",
+            "-FerrySheet", "add-connection",
+        ]
+        var app = launch(arguments)
+        reach(app, "connection.kind.webdav").tap()
+        type(app, "connection.webdav.url", "https://example.com")
+        swipeSheetDown(app, from: wait(app, "connection.form.save"))
+        settle()
+        XCTAssertEqual(
+            element(app, "connection.webdav.url").value as? String, "https://example.com",
+            "a swipe closed the form and lost what was typed")
+        app.terminate()
+
+        app = launch(arguments)
+        reach(app, "connection.kind.webdav").tap()
+        swipeSheetDown(app, from: wait(app, "connection.form.save"))
+        XCTAssertTrue(
+            element(app, "connection.form.save").waitForNonExistence(timeout: FlowTestCase.patience),
+            "an untouched form no longer closes with a swipe")
+    }
+
+    /// Drags a sheet down by its top bar, the way a person closes one.
+    private func swipeSheetDown(_ app: XCUIApplication, from bar: XCUIElement) {
+        let start = bar.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 700)), withVelocity: .fast,
+            thenHoldForDuration: 0)
+    }
+
     func testAnSMBConnectionFailsItsTestThenPasses() {
         let app = launch(["-FerryPreviewCore", "YES", "-FerrySheet", "add-connection"])
 
-        wait(app, "connection.kind.smb").tap()
+        // Below the fold on an iPhone: this device and Git come first.
+        reach(app, "connection.kind.smb").tap()
         type(app, "connection.smb.host", "nas.local")
         type(app, "connection.smb.user", "sam")
         // The stand-in refuses exactly this password.
@@ -148,12 +182,16 @@ final class SetupFlowTests: FlowTestCase {
         // Test Connection is directly under the sign-in fields, above the share.
         let test = reach(app, "connection.form.test")
         let domain = element(app, "connection.smb.domain")
-        let share = element(app, "connection.smb.share")
-        XCTAssertTrue(domain.exists && share.exists, "the fields around Test Connection are not on the form")
+        XCTAssertTrue(domain.exists, "the sign-in fields are not on the form")
         XCTAssertGreaterThan(test.frame.minY, domain.frame.maxY - 1, "Test Connection is above the sign-in fields")
-        XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the share")
         XCTAssertLessThan(
             test.frame.minY - domain.frame.maxY, 80, "something stands between the sign-in fields and Test Connection")
+        // The shares are below the fold of an iPad's shorter sheet.
+        let share = reach(app, "connection.smb.shares")
+        if test.exists {
+            XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the shares")
+        }
+        _ = reach(app, "connection.form.test")
         test.tap()
         _ = reach(app, "connection.report.failed")
         keep(app, "Test failed")
@@ -165,17 +203,27 @@ final class SetupFlowTests: FlowTestCase {
         _ = reach(app, "connection.report.failed")
         XCTAssertTrue(add.exists, "a failed test must not be saved")
 
-        // Put the right password in its place and test again.
-        app.swipeDown()
-        app.swipeDown()
+        // Put the right password in its place and test again. The field is
+        // above. Not a swipe: at the top of the form a second one pulls the
+        // whole sheet away (2026-12-28). A short drag, held at its end,
+        // only scrolls.
+        let window = app.windows.firstMatch
+        let password = element(app, "connection.smb.password")
+        for _ in 0..<5 where placed(password) == nil {
+            window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).press(
+                forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                withVelocity: .default, thenHoldForDuration: 0.3)
+        }
         let field = reach(app, "connection.smb.password")
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "right-password")
         reach(app, "connection.form.test").tap()
         _ = reach(app, "connection.report.ok")
 
-        // The server offered its shares: choose one, and the form can be saved.
-        app.swipeDown()
+        // All Shares is what a new connection is to; One Share offers the
+        // names the test found, and the form can be saved with one.
+        reach(app, "connection.smb.shares").tap()
+        button(app, "One Share").tap()
         reach(app, "connection.smb.share.home").tap()
         _ = reach(app, "connection.report.ok")
         keep(app, "Test passed")

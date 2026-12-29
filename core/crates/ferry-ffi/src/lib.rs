@@ -66,6 +66,7 @@ mod error;
 pub mod events;
 mod files;
 mod folders;
+mod git;
 pub mod job;
 mod locations;
 mod log;
@@ -80,6 +81,7 @@ pub mod runtime;
 mod save;
 pub mod services;
 mod settings;
+mod skips;
 #[cfg(test)]
 mod stress;
 mod sync_runs;
@@ -124,6 +126,17 @@ pub use crate::files::{
     EntryKind, EntryPage, FileEntry, FileJob, FileProgress, FileReport, ListRequest, SMALL_LIMIT,
     SkippedEntry, SortKey,
 };
+pub use crate::git::{
+    FoundRepo, GitHubRepository, GitHubRepositoryPage, GitHubScope, GitHubSignIn, GitHubSignInInfo,
+    PullRequest, PullRequestCheck, PullRequestCheckState, PullRequestComment, PullRequestComments,
+    PullRequestDetail, PullRequestDraft, PullRequestFile, PullRequestFilePage, PullRequestFilter,
+    PullRequestPage, PullRequestState, RepoAutoSync, RepoBranch, RepoBranchPage, RepoChange,
+    RepoChangeKind, RepoChangePage, RepoCloneRequest, RepoCloneRun, RepoCommit, RepoDiffFile,
+    RepoDiffFiles, RepoDiffHunk, RepoDiffScope, RepoDiscardPreview, RepoDiscarded, RepoFileDiff,
+    RepoFolderMarks, RepoHistoryPage, RepoHistoryRequest, RepoIdentity, RepoIdentitySource,
+    RepoItemMark, RepoMark, RepoPhase, RepoPlace, RepoProgress, RepoPullMode, RepoRecord, RepoRun,
+    RepoRunKind, RepoRunReport, RepoRunResult, RepoSettings, RepoSignIn, RepoSituation, RepoStatus,
+};
 pub use crate::locations::{
     LocationDraft, LocationKind, LocationRecord, LocationUse, ProbeFinding, ProbeLine, ProbeRun,
     ProbeSummary, StorageUsage,
@@ -142,6 +155,7 @@ pub use crate::play::PlayableFile;
 pub use crate::save::SaveStream;
 pub use crate::services::{MemorySecretStore, PlatformEntry, PlatformStore, SecretStore, Services};
 pub use crate::settings::SettingRecord;
+pub use crate::skips::{CopiesRemoved, SkippedFolder, SyncCreatedSkipping, UnskipOutcome};
 pub use crate::sync_runs::{
     ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
     ConflictVersion, DueSync, ExcludeOutcome, ExclusionRecord, IssuePage, MergedListing, MergedRow,
@@ -168,9 +182,5 @@ pub use crate::vaults::{
 pub use crate::working::{
     ArchivePage, FileVersion, OpenFileJob, SaveMode, SaveResult, SmallFile, WorkingCopy,
 };
-
-// The crates below are the core. Those not yet called from here are named
-// so the dependency graph in ARCHITECTURE §4 stays real.
-use ferry_git as _;
 
 uniffi::setup_scaffolding!();

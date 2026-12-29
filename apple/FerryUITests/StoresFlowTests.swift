@@ -26,7 +26,8 @@ final class StoresFlowTests: FlowTestCase {
 
     private func addLocation(kind: String) -> XCUIApplication {
         let app = launch(["-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySheet", "add-connection"])
-        tap(app, "connection.kind.\(kind)", "the kind of server")
+        // Below the fold: the places on this device come first.
+        reach(app, "connection.kind.\(kind)", "the kind of server").tap()
         return app
     }
 
@@ -62,7 +63,7 @@ final class StoresFlowTests: FlowTestCase {
             attach(app, "\(location)-new-folder")
             newTextFile(app, named: "Note", saying: "In a bucket.")
             wait(app, "item.Note.txt", "the file in the new folder")
-            app.navigationBars.buttons.firstMatch.tap()
+            goBack(app)
         }
         let row = reach(app, "item.\(name)", "the new folder, listed by the server")
         attach(app, "\(location)-browsed")
@@ -115,7 +116,14 @@ final class StoresFlowTests: FlowTestCase {
         type(app, "connection.form.name", "Test SMB", "the name")
         reach(app, "connection.form.test", "Test Connection").tap()
         // The server lists its shares; one is chosen, and the test passes with it.
+        _ = reach(app, "connection.report.ok", "the passed test of the whole server")
+        reach(app, "connection.smb.shares", "All Shares or One Share").tap()
+        button(app, "One Share").tap()
         reach(app, "connection.smb.share.ferry", "the share the server offered").tap()
+        // The result is above the shares. Looked for downwards first, it is
+        // never come back to: the caret in the name field blinks, so the
+        // form never looks as if it had stopped moving.
+        app.swipeDown()
         _ = reach(app, "connection.report.ok", "the passed test")
         attach(app, "Test SMB-tested")
         let add = wait(app, "connection.form.save", "Add")
@@ -123,5 +131,28 @@ final class StoresFlowTests: FlowTestCase {
         add.tap()
         waitGone(element(app, "connection.form.save"), "the form")
         makeAndRemoveAFolder(app, in: "Test SMB")
+    }
+
+    /// All of the server's shares in one location, over the real core.
+    func testAllOfAnSMBServersSharesAreAddedAndBrowsed() throws {
+        try XCTSkipUnless(listening(on: 11445), "SKIPPED: no SMB server on 127.0.0.1:11445. Run make stores-up.")
+        let app = addLocation(kind: "smb")
+        type(app, "connection.smb.host", "127.0.0.1", "the address")
+        retype(app, "connection.smb.port", "11445", "the port")
+        type(app, "connection.smb.user", "ferry", "the user name")
+        type(app, "connection.smb.password", Self.secret, "the password")
+        testAndAdd(app, named: "Test Server")
+        waitGone(element(app, "connection.form.save"), "the form")
+        goToBrowseHome(app)
+        tap(app, "home.location.Test Server", "the new location")
+        wait(app, "item.ferry", "a share the account can open")
+        wait(app, "item.ferry-ro", "another")
+        XCTAssertFalse(element(app, "item.ferry-locked").exists, "a share the account cannot open is listed")
+        attach(app, "Test Server-shares")
+        tap(app, "folder.menu", "the folder's menu")
+        XCTAssertTrue(app.buttons["Select"].firstMatch.waitForExistence(timeout: FlowTestCase.patience))
+        XCTAssertFalse(
+            app.buttons.matching(NSPredicate(format: "label == 'New Folder'")).allElementsBoundByIndex
+                .contains { $0.isHittable }, "a folder can be made beside the shares")
     }
 }

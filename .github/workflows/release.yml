@@ -44,10 +44,16 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          # The JDK `make android-setup` uses (JDK_FORMULA, scripts/toolchain.env).
+          java-version: "21"
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny,cargo-audit,git-cliff
-      - run: make setup-core
+      # `make check` includes Android's lint and tests, so its tools too.
+      - run: make setup-core android-setup-build
       - run: make check core-deny core-audit
 
   android:
@@ -68,8 +74,12 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "17"
-      - run: make setup
+          # The JDK `make android-setup` uses (JDK_FORMULA, scripts/toolchain.env).
+          java-version: "21"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-audit,git-cliff
+      - run: make setup-core android-setup-build
       - run: make android-release android-verify
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

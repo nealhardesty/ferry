@@ -89,7 +89,7 @@ struct OwnFolderDuplicateNote: View {
                 }
                 .font(.footnote)
                 Text(
-                    "“\(SetupSession.ownFolderName)” is the same folder and syncs with Ferry closed. Switching moves this location's syncs to it and removes “\(duplicate.location.name)” from Ferry. No file is moved or changed; each sync then checks its two folders once more, and asks only if they are different."
+                    "“\(SetupSession.ownLocationName)” is the same folder and syncs with Ferry closed. Switching moves this location's syncs to it and removes “\(duplicate.location.name)” from Ferry. No file is moved or changed; each sync then checks its two folders once more, and asks only if they are different."
                 )
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -98,7 +98,7 @@ struct OwnFolderDuplicateNote: View {
                 Button {
                     Task { await use(duplicate, setup: setup) }
                 } label: {
-                    if working { ProgressView() } else { Text("Use \(SetupSession.ownFolderName) Instead") }
+                    if working { ProgressView() } else { Text("Use \(SetupSession.ownLocationName) Instead") }
                 }
                 .buttonStyle(.bordered)
                 .disabled(working)

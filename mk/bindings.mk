@@ -1,9 +1,9 @@
 # UniFFI bindings and the native libraries the apps link.
 # Everything these targets write is generated and never committed.
 #
-# The work is in scripts/bindings/apple.sh, which is incremental: cargo
-# rebuilds only what changed, and the files Xcode watches are rewritten only
-# when their content differs.
+# The work is in scripts/bindings/ (apple.sh, kotlin.sh), incremental: cargo
+# rebuilds only what changed, and the files Xcode and Gradle watch are
+# rewritten only when their content differs.
 
 ##@ Bindings
 
@@ -16,8 +16,8 @@ bindings-swift: ## Generates the Swift sources and headers with UniFFI
 	@CONFIG=$(CONFIG) $(SCRIPTS)/bindings/apple.sh bindings
 
 .PHONY: bindings-kotlin
-bindings-kotlin: ## Generates the Kotlin sources
-	$(call pending,4,Kotlin bindings (the UniFFI surface in ferry-ffi))
+bindings-kotlin: ## Generates the Kotlin sources with UniFFI, from the core built for this machine
+	@$(SCRIPTS)/bindings/kotlin.sh bindings
 
 .PHONY: xcframework
 xcframework: ## Builds the core for device and simulator and assembles the framework and its Swift package (CONFIG= IOS_SLICES=all|sim|device)
@@ -25,5 +25,5 @@ xcframework: ## Builds the core for device and simulator and assembles the frame
 	@CONFIG=$(CONFIG) IOS_SLICES=$(IOS_SLICES) $(SCRIPTS)/bindings/apple.sh xcframework
 
 .PHONY: android-libs
-android-libs: ## Builds the core for each Android architecture into jniLibs
-	$(call pending,4,the Android native libraries (cargo-ndk; arm64-v8a and x86_64; 16 KB aligned))
+android-libs: ## Builds the core for each Android architecture into jniLibs, 16 KB aligned (CONFIG= ANDROID_ABIS="arm64-v8a x86_64")
+	@CONFIG=$(CONFIG) $(SCRIPTS)/bindings/kotlin.sh libs

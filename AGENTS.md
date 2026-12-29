@@ -18,7 +18,11 @@ Read these for more information as necessary:
 
 Ferry is a sync-first file manager for iPhone, iPad and Android: one Rust core (`core/`) under a
 SwiftUI app (`apple/`) and a Compose app (`android/`). The core and the iPhone and iPad app are
-built; the Android app is not. ROADMAP §1 says exactly what exists.
+built; the Android app has begun. ROADMAP §1 says exactly what exists.
+
+Two machines share the work: `apple/`, `core/` and releases on a Mac, `android/` on a Windows PC.
+`docs/handoff/two-machines.md` says who owns what and how to ask for a change on the other side.
+They share nothing but GitHub: each works on its own branch and merges `master` often.
 
 Note, the repository is public (SPEC decision D-11), so nothing secret ever goes in it.  Releasing
 directly to `master` is fine when requested.

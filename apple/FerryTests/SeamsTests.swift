@@ -376,4 +376,16 @@ struct CoreNoticesTests {
         #expect(!mpl.isEmpty && mpl.allSatisfy { $0.source.hasPrefix("https://") })
         #expect(!notices.crates.contains { $0.licence.contains("GPL") && !$0.licence.contains("MPL") })
     }
+
+    @Test("libgit2's own licence ships whole: the exception, the GPL, and what is bundled with it")
+    func libgit2() throws {
+        let text = try #require(LibGit2Notice.text()?.text, "Acknowledgements-libgit2.txt is not in the app")
+        for part in ["LINKING EXCEPTION", "GNU GENERAL PUBLIC LICENSE", "ZLib license", "PCRE", "llhttp"] {
+            #expect(text.contains(part), "\(part)")
+        }
+        // A new libgit2 brings a new COPYING.
+        let notices = try #require(CoreNotices.load())
+        let binding = try #require(notices.crates.first { $0.name == "libgit2-sys" })
+        #expect(binding.version.hasSuffix("+\(LibGit2Notice.version)"))
+    }
 }

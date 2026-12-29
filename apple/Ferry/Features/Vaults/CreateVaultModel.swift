@@ -56,8 +56,13 @@ final class CreateVaultModel {
         core.vaultNotices.first { $0.level == .caution }
     }
 
-    /// The locations a vault's files can go in.
-    var locations: [LocationRecord] { session.storageLocations }
+    /// The locations a vault's files can go in. Not a server's list of
+    /// shares: nothing is made beside a share (SPEC §8.11).
+    var locations: [LocationRecord] {
+        let all = session.storageLocations
+        let shares = ShareLevel.tops(among: all, connections: session.connections)
+        return all.filter { !shares.contains($0.id) }
+    }
 
     var location: LocationRecord? {
         locationId.flatMap { session.location($0) }
@@ -100,7 +105,7 @@ final class CreateVaultModel {
     /// Chooses a location when none was given: Ferry's own folder, added
     /// here if this is the very first thing the user does.
     func prepare() async {
-        if locationId == nil || location == nil {
+        if !locations.contains(where: { $0.id == locationId }) {
             if let own = await session.ownFolder() {
                 locationId = own.id
             } else if let first = locations.first {

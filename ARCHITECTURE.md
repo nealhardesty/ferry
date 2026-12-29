@@ -112,7 +112,7 @@ flowchart BT
     engine --> db
     ops[ferry-ops] --> store
     ops --> db
-    git[ferry-git] --> db
+    git[ferry-git] --> store
     serve[ferry-serve] --> store
     serve --> db
     ffi[ferry-ffi] --> vault & engine & ops & git & serve
@@ -127,7 +127,7 @@ flowchart BT
 | `ferry-vault` | Cryptomator format 8 as a location that wraps another location | `ferry-store` | 1 read, 3 write |
 | `ferry-engine` | Sync planning, snapshots, conflicts, trash, run journal, triggers | `ferry-store`, `ferry-db` | 1 |
 | `ferry-ops` | Copy, move, delete, archive, search, thumbnails, the transfer queue | `ferry-store`, `ferry-db` | 2 |
-| `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-db` | 5 |
+| `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-store`, for its HTTPS client | 5 |
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
@@ -139,6 +139,7 @@ Why the graph is this shape:
 - `ferry-store` and `ferry-db` are leaves. A backend never knows about syncs; the database never knows about stores.
 - `ferry-vault` depends only on `ferry-store` because a vault *is* a store. The engine never learns that one of its sides is encrypted.
 - `ferry-engine` and `ferry-ops` do not depend on each other. The engine is the automatic path and the operations queue is the manual one; they share stores and the database, not code paths, so a change to manual copying cannot change what sync does.
+- `ferry-git` knows a folder and its remote, not the database. Which location that is, whose token it uses and when it syncs by itself is `ferry-ffi`'s to know. It uses `ferry-store` for one thing: certificates and trust are set up in one place (§7.8).
 - Nothing but `ferry-ffi` sees everything, and nothing but `ferry-cli` and the apps sees `ferry-ffi`.
 
 ### 4.1 Runtime
@@ -148,7 +149,7 @@ Why the graph is this shape:
 - **In an iOS app** this works: on the iOS 27.3 simulator the app with the core running uses about 24 MB, of which the core's runtime is a small part (SPEC §27 has the measurements). On a device, and inside an extension's limit, it is not yet measured: ⚠ V-02.
 - **Cancellation.** Every long-running call returns a handle with a cancel method. Cancellation takes effect between files, and between chunks inside a transfer.
 - **Platform services.** The core cannot reach the Keychain, picked folders, system transfer sessions or network state by itself. The app supplies each as an object the core calls back into (§9.3).
-- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` relaxes that for the generated UniFFI scaffolding, and only that crate may: its own lint table is the workspace's with `unsafe_code` denied, not forbidden, and the crate allows it at its root, because the macros expand to `extern "C"` functions wherever something is exported. No `unsafe` is written by hand there. `core/crates/ferry-ffi/tests/boundary_rules.rs` fails if any appears, or if the crate's lints drift from the workspace's.
+- **Unsafe code** is forbidden across the workspace by lint. `ferry-ffi` relaxes that for the generated UniFFI scaffolding, and only that crate may: its own lint table is the workspace's with `unsafe_code` denied, not forbidden, and the crate allows it at its root, because the macros expand to `extern "C"` functions wherever something is exported. No `unsafe` is written by hand there. `core/crates/ferry-ffi/tests/boundary_rules.rs` fails if any appears, or if the crate's lints drift from the workspace's. **`ferry-git` holds the only hand-written `unsafe`: one block, in `src/setup.rs`.** git2 marks three functions unsafe because they change libgit2 for the whole process: registering a transport, setting where configuration is looked for, and turning off the check of who owns a folder. A fourth call, to `libgit2-sys` itself, turns on flushing to the disk (§7.9). The block runs once, behind a `OnceLock` that every use of libgit2 waits for. `core/crates/ferry-git/tests/unsafe_code.rs` fails if there is a second one or if the lints drift.
 
 ---
 
@@ -519,6 +520,21 @@ Connections to public services are checked against a root list compiled into the
 
 The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` feature selects. It builds C with the platform compiler; that it cross-compiles for iOS and Android inside `make ios-core` and `make android-core` has not been tried with these backends switched on.
 
+### 7.9 Git over HTTPS, and GitHub
+
+`ferry-git` is libgit2 (`git2` 0.22, vendored) built **without TLS and without SSH**, so no OpenSSL and no second list of root certificates. libgit2 lets a program carry its smart HTTP itself. `transport.rs` does, over the client of §7.8, so certificates, pinning and proxies behave as for every other server.
+
+- **The transport** sends the two requests of git's smart protocol. A body up to 1 MB is sent whole; a larger push is streamed in pieces. libgit2 blocks, so each request runs on the core's runtime while the blocking thread waits, and cancelling or a minute without a byte ends it.
+- **What the platform must link.** libgit2 uses the system's zlib, and on Apple systems its iconv, which mends how a Mac spells accented names. A static library cannot say so, so the generated Swift package names both. On Android zlib is the NDK's own and iconv is not used.
+- **Credentials** are added to requests for the server they belong to and are never given to libgit2. A redirect to another host is an error. An `insteadOf` in a repository's settings cannot send a token elsewhere, because the address is Ferry's and not the file's.
+- **Placing files** is Ferry's own (`place.rs`), not libgit2's checkout: look, prepare the new files in `.git/ferry/new`, write down where it is going, then rename each file into place. A run that was cut off is finished by the next one. If a file holds neither the old version nor the new one by then, somebody has edited it, and the move is undone instead: the edit has to be judged against the commit it was made on. The new file and the old one change places in one step (`renameatx_np`, `renameat2`), and what came out is compared with what was looked at; if another program has saved it meanwhile, they change back. A file system without that step gets a look at the last moment and a plain rename.
+- **One holder at a time:** a lock on `.git/ferry/lock`, beside git's own `index.lock`, which other programs hold. Lock files a cut-off run left are removed; one that is older than the run is somebody else's and means busy.
+- **On the disk before it counts.** libgit2's option to flush objects and references is on, and prepared files are flushed before the note is written. `git2` has no call for the option, so `setup.rs` calls `libgit2-sys` in the crate's one unsafe block. A commit of 1,000 files took 1.4 s with it and between 0.7 and 2.2 s without, on a busy Mac. A clone's own files are not flushed.
+- **Names that only look like `.git`.** An Apple disk takes `.g`, an invisible character and `it` for `.git`. libgit2 refuses such a name by itself only on Apple's systems; on Android and Linux Ferry sets `core.protectHFS` in the repository, before a clone writes its first file and whenever one is opened to change it, so a sync cannot carry the folder to a Mac.
+- **Discarded files** are commits under `refs/ferry/discarded/<time>`, which nothing pushes.
+- **No refspec forces a push.** The only `+` is on the refspec that records what the server has.
+- **GitHub is asked with plain REST over the same client, not with `octocrab`.** Ferry uses thirteen addresses. `octocrab` would bring a second HTTP stack with its own certificates and retries, for types that are mostly unused. The cost is that the answers are read by structures of our own, tested against a stand-in written from GitHub's published descriptions.
+
 ---
 
 ## 8. Data model
@@ -551,6 +567,7 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 | `conflict` | Unresolved or resolved conflict | Pair, path, kind, both sides' details, path of the kept copy, state, resolution, run, times raised, updated and resolved |
 | `trash_entry` | File moved to a sync's trash | Pair, side, original path, trash path, kind, size, run, time trashed, expiry |
 | `exclusion` | Item left out of a sync by hand | Sync, pair or all pairs, hub path, kind, stable ID, whether copies were kept |
+| `skipped_folder` | Folder skipped by a `.syncignore` in it (SPEC §6.14), as the last run found it (schema 8) | Pair, side whose file it is, path, whether the folder is gone from that side, since when |
 | `transfer` | Manual copy, move, delete or archive job | Kind, source location and paths, destination location and path, state, clash answer, bytes and files done and total, error code and path, times |
 | `repo` | Git working copy | Location, remote address, account, `secret_ref`, branch, auto-sync policy and schedule, author and message overrides, state, last sync and result |
 | `share` | Web share | Location, path, file or folder, name in the address, kind, access, `secret_ref`, upload, WebDAV, hidden files, home flag, enabled, expiry |
@@ -575,6 +592,7 @@ The core keeps one SQLite database, `ferry.db`, in write-ahead mode, in the app'
 - **A run item's action and side** are the vocabulary of SPEC §6.2: copy, trash, delete, rename, create folder, remove folder, record, forget, conflict, skip; the side is the one written to. States are planned, running, done, failed, skipped. The temporary name is kept from the start of a transfer until the item is done or the file is known to be gone.
 - **One open conflict per path per pair.** A run that meets the conflict again updates the same row.
 - **An excluded path is never in the snapshot.** Adding an exclusion removes its rows, and for a folder everything below it, in the same transaction.
+- **`skipped_folder` is a record, not the rule.** The rule is the `.syncignore` in the folder, read at every run; the rows serve lists and marks without a request, and remember a skipped folder that is gone from the side that skipped it. A run rewrites its pair's rows, and drops the snapshot rows of what is skipped, in one transaction.
 - **`needs_preview`** on a sync is set when it is reset, or when its mode, hub or targets change after it has run, that is, while one of its pairs has a trusted snapshot (SPEC §6.18, and SPEC §6.20 rule 26), and cleared by the engine when a previewed plan is approved. A new sync is not flagged: whether its first run asks is the planner's to decide from the plan (SPEC §6.10). Migration 6 lowers the flag on a sync made before that rule and never run to its end.
 - **Changing a folder discards a snapshot** (SPEC §6.18) inside the transaction that changes it: a new hub discards every pair's, a new target that pair's.
 - **Deleting.** A definition that others are built on cannot be deleted from under them: an account with connections, a connection with locations, a location a sync or vault uses. Deleting a sync or a pair removes its snapshot, runs, conflicts, trash records, exclusions and issues with it and touches no file. Deleting a location takes its favourites, recents, views, cached listings, thumbnail records, shares, transfers and repository record. Records that named a run which has since been pruned keep their rows and lose the link.
@@ -748,7 +766,7 @@ What `ferry-ffi` exports today, by the groups of §9.2. Everything is a method o
 | Browse | `browse`, `folder_view`, `set_folder_view`, `set_show_hidden`, `note_recent`, `recents`, `remove_recent`, `clear_recents`, `favourites`, `add_favourite`, `remove_favourite`, `reorder_favourites`, `search` (a `SearchRun`: `next_batch`, `cancel`), `measure`, `checksum`, `set_thumbnail_maker`, `thumbnail`, `store_thumbnail`, `store_has_thumbnails`, `thumbnail_cache_bytes`, `clear_thumbnails`, `is_favourite` | `ferry-ops` |
 | Operations | `queue_copy`, `queue_move`, `queue_delete`, `queue_duplicate`, `queue_verify`, `queue_compress`, `queue_extract`, `queue_import`, `transfers`, `transfer`, `transfer_report`, `queue_summary`, `pause_transfer`, `resume_transfer`, `cancel_transfer`, `answer_clash`, `remove_transfer`, `clear_finished_transfers` | `ferry-ops` |
 | Open and edit | `open_file` (an `OpenFileJob`), `working_copies`, `working_copy`, `save_working_copy`, `discard_working_copy`, `read_small`, `save_small`, `begin_save` (a `SaveStream`: `changed`, `written`, `piece_limit`, `write`, `commit`, `abort`), `new_file`, `is_writable`, `list_archive`, `open_archive_entry` | `ferry-ops` |
-| Syncs | `new_sync_draft` (free), `set_utc_offset_minutes`, `syncs`, `sync`, `check_sync_folders`, `add_sync`, `update_sync`, `set_sync_enabled`, `reorder_syncs`, `reset_sync`, `remove_sync`, `add_sync_target`, `remove_sync_target`, `set_sync_target_enabled`, `exclusions`, `exclude`, `include`, `merged_listing` | `ferry-engine`, `ferry-db` |
+| Syncs | `new_sync_draft` (free), `set_utc_offset_minutes`, `syncs`, `sync`, `check_sync_folders`, `add_sync`, `update_sync`, `set_sync_enabled`, `reorder_syncs`, `reset_sync`, `remove_sync`, `add_sync_target`, `remove_sync_target`, `set_sync_target_enabled`, `exclusions`, `exclude`, `include`, `skipped_folders`, `skip_folder`, `unskip_folder`, `remove_skipped_copies`, `already_skipped`, `add_sync_skipping`, `merged_listing` | `ferry-engine`, `ferry-db` |
 | Runs | `preview_sync` (a `SyncPreview`: `pairs`, `items`, `is_empty`), `start_sync`, `start_sync_approved`, `approve_run`, `pending_approval`, `pending_approval_detail` (each run a `SyncRun`: `id`, `sync_id`, `run_id`, `trigger`, `cancel`, `is_cancelled`, `is_finished`, `wait`), `running_syncs`, `due_syncs`, `run_due`, `next_sync_run`, `sync_runs`, `sync_run`, `sync_run_pairs`, `sync_run_items`, `sync_run_progress`, `sync_issues` | `ferry-engine`, `ferry-db` |
 | Conflicts and trash | `conflicts`, `conflict`, `open_conflict_count`, `resolve_conflict`, `sync_trash`, `sync_trash_summary`, `restore_trash`, `empty_sync_trash` | `ferry-engine`, `ferry-db` |
 | Server | `play_address`, `play_renew`, `play_release`, `play_recover` | `ferry-serve` |
@@ -905,9 +923,10 @@ Pinned and minimum versions are written once, in [`scripts/toolchain.env`](scrip
 | XcodeGen | 2.42 or later | Writes `apple/Ferry.xcodeproj` from `apple/project.yml` (§11.2) |
 | librsvg | Current | `rsvg-convert` renders the app icon from `docs/design/icon.svg` |
 | `swift-format` | The one in Xcode | `make ios-lint`, `make ios-fmt` |
-| Android Gradle Plugin | 8.5.1 or later | Needed for 16 KB page alignment when packaging |
+| Gradle, Android Gradle Plugin, Kotlin, Compose | Exact versions in `android/gradle/libs.versions.toml` and the Gradle wrapper, which carries its checksum. The plugin is 8.5.1 or later | 8.5.1 is needed for 16 KB page alignment when packaging |
+| Android SDK packages | Pinned: platform, build tools, emulator image. `make android-setup` installs them and prints the licences it accepts | Google's NDK, `aapt2` and emulator for Linux exist only for x86_64 |
 | Android NDK | r28 or later, pinned | Aligns native libraries to 16 KB by default |
-| JDK | 17 or later | For Gradle |
+| JDK | 17 or later; `make android-setup` installs 21 | For Gradle. The make targets find it without `JAVA_HOME` |
 | `cargo-ndk` | 4.1 | Builds the core for each Android architecture |
 | JNA | 5.12 or later | Required by UniFFI's Kotlin bindings |
 | `cargo-deny`, `cargo-audit` | Current | Licence and vulnerability checks |
@@ -960,11 +979,13 @@ ferry/
     FerryWidgets/           phase 3: Live Activity; phase 6: widgets
     FerryCore/              generated, not in git: Swift package around the built core
     FerryTests/  FerryUITests/   ●
-  android/                  ● a README only
-    settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     phase 4
+  android/                  ● the Android app's Gradle project
+    settings.gradle.kts  build.gradle.kts  gradle/libs.versions.toml     ●
     version.properties      generated, not in git
-    app/                    phase 4: the Compose app; jniLibs are generated
-    core/                   generated Kotlin bindings, not in git
+    app/                    ● the Compose app: runtime/ words/ ui/, its unit tests
+                              (test/) and the tests that need a device (androidTest/)
+    core/                   ● a library module; the Kotlin bindings and jniLibs in it
+                              are generated, not in git
   docs/                     ● setup guides, handoffs; the list of Help's pages
   dist/                     build outputs, not in git
 ```
@@ -992,7 +1013,7 @@ The Makefile is the only entry point (D-05). People and CI run the same targets,
 | Core | `core-build` `core-test` `core-lint` `core-deny` `core-audit` `core-bench` `core-doc` `cli-build` `cli-install` `test-scenarios` `stores-up` `stores-down` `test-stores` `test-drive` |
 | Bindings | `bindings-swift` `bindings-kotlin` `xcframework` `android-libs` |
 | iOS | `ios-assets` `ios-project` `ios-build` `ios-run` `ios-test` `ios-screenshot` `ios-lint` `ios-strings` `ios-strings-check` `ios-archive` `ios-export` `ios-validate` `ios-upload` `ios-release` |
-| Android | `android-build` `android-run` `android-test` `android-connected-test` `android-lint` `android-release` `android-verify` |
+| Android | `android-setup` `android-setup-build` `android-build` `android-run` `android-emulator` `android-emulator-stop` `android-screenshot` `android-test` `android-connected-test` `android-walk` `android-lint` `android-fmt` `android-key` `android-release` `android-verify` `android-publish` |
 | Release | `bump-patch` `bump-minor` `bump-major` `bump-pre` `version-sync` `version-check` `changelog` `release-notes` `release` `github-release` |
 | Repository | `scripts-lint` `docs-lint` `secrets-check` `hooks` `icon` |
 
@@ -1020,6 +1041,8 @@ How version numbers behave is SPEC §24. Two mechanics worth knowing:
 
 - Bumping a part that a pre-release was already for finishes it: `0.2.0-beta.3` and `make bump-minor` gives `0.2.0`.
 - `make bump-pre` on a released version puts the label on the next minor version, since `0.2.0-beta.1` would sort before `0.2.0`. `PART=patch` or `PART=major` chooses another part.
+
+**The Android app can also be released by itself, from a laptop**, for people who install the APK by hand: `make android-publish`. It builds a commit that is already on GitHub, in a git worktree of its own, runs the unit tests and lint, signs the APK, checks its signature, alignment and version, and makes a GitHub pre-release tagged `apk-v<version>`: a draft unless `PUBLISH=1`. The tag does not match `v[0-9]*`, so `release.yml` does not start. `DRY=1` stops before the tag, and `WALK=1` walks the signed file in an emulator first (§13). Gradle builds the release unsigned and `apksigner` signs it afterwards, so that the key's password is never in a build folder, a cache or an argument (`android/README.md`).
 
 ### 12.2 TestFlight
 
@@ -1087,7 +1110,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 | Git | Local bare repositories stand in for remotes | `core-test` |
 | Server | Requests against the server in-process: ranges, access rules, path escapes, uploads; the standard WebDAV conformance suite | `core-test` |
 | Bindings | Swift and Kotlin call the real core | `ios-test`, `android-test` |
-| Apps | View logic, and interface tests of the main flows against the simulated store | `ios-test`, `android-connected-test` |
+| Apps | View logic, and interface tests of the main flows. On iOS against the simulated store; on Android `android-walk` drives any APK from outside, the signed release too, from a fresh install to a sync over the real core with the Samba container, and through a restart | `ios-test`, `android-connected-test`, `android-walk` |
 | Performance | The planner at 100,000 files against the targets in SPEC §23 | `core-bench` |
 
 ● exists today. The rest arrive with the code they test.
@@ -1132,6 +1155,9 @@ The engine is killed in these tests by a wrapper around the simulated store that
 | `smb-test` | The SMB backend's unit and documentation tests | Nothing |
 | `drive-test` | The Drive backend against a fake Drive written for the purpose (`tests/drive/`): no account and no network | Nothing |
 | `test-drive` | `drive.rs` against a real test account, by hand, after `make drive-login`. With no client or no sign-in it tests nothing and says so loudly, naming what is missing (§13.4) | A Desktop-type Google client and a sign-in (SPEC §8.5) |
+| `test-git` | `ferry-git` against Gitea over HTTPS, in a container with a certificate it signed itself: the pinned and the untrusted certificate, a wrong token, sync, conflict and the way out, a push in pieces, shallow and deepened | `make git-stores-up` |
+| `test-git-scenarios` | Two devices with random edits, syncs and killed processes, checked with the real `git`: nothing committed or edited is lost and no history on the server is replaced. `core-test` runs four; `SCENARIOS=20` runs more and `SEED=` repeats one | `git` |
+| `test-git-live` | One anonymous clone of a small public repository from GitHub | The internet |
 
 No container stands in for Google Drive: none exists. Its fake is in the test suite, and the real service is `make test-drive`.
 
@@ -1153,11 +1179,26 @@ They are conveniences, not the measure of compatibility. rclone's S3 server is a
 
 A test that needs something absent (a container, a sign-in, a device) **skips loudly**, naming what is missing. It never passes quietly. Fixtures in git are synthetic or made for the purpose; nothing from a user's real data is ever committed (SPEC §25).
 
+### 13.5 The iOS tests, divided
+
+One simulator runs the whole iOS suite in over an hour, a hosted runner in over two. So the suite can be divided into **shards**, each a simulator of its own running at the same time as the others, over one build (`scripts/ios/shards.sh`, `shards.py`).
+
+| Where | How |
+|---|---|
+| One Mac | `make ios-test SHARDS=2`. The default is 1, one simulator, as before. Two is the most the script allows, and it waits while its simulators would make more than three booted on the Mac. Three shards were tried on 2026-12-28 on 14 cores and 24 GB with other work going on: the load average passed 400 and 5 GB of swap was in use |
+| CI | `ios-test-plan` builds, divides and packs on one runner; `ios-test-shard SHARD=<k>` runs on a runner for each shard; `ios-test-merge` adds up. ⚠ Not yet run in CI |
+
+- **The list of tests is the build's own** (`xcodebuild -enumerate-tests`), never kept by hand. A new class is in a shard without anyone adding it.
+- **The unit is a class**, longest first, each to the shard with the least to do, by the seconds in `scripts/ios/test-durations.tsv` (`make ios-test-durations` renews it from the last whole sharded run). A class with no time there is given a guess, never left out.
+- **What passes is the list, not a number.** The run fails unless every listed test ran exactly once: a test that never ran, a shard that ran nothing or left no report, and a name in `ONLY` that matches nothing are each failures, by name.
+- **Classes that use the test stores (§13.2) stay in one shard**, because those servers are the Mac's and not the simulator's. They are found by reading the test sources for the stores' ports.
+- **Every shard's simulator is made for it and deleted when it ends**, also when it fails or is interrupted. No other simulator is touched.
+
 ---
 
 ## 14. Dependencies
 
-The chosen parts. Versions were checked on 2026-12-22, and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `git2` and `octocrab` (phase 5), `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
+The chosen parts. Versions were checked on 2026-12-22 (git2 on 2026-12-28), and the rows for what is built were read against `core/Cargo.toml` on 2026-12-24. A dependency is added to `core/Cargo.toml` when the code that needs it lands, not before, and every addition must pass `make core-deny` and `make core-audit`. So the rows for what is not built yet are choices and not dependencies: `rcgen` and `dav-server` (phase 6) and `age` (phase 4) are in no manifest today, and neither is `oxcrypt` (§13.3).
 
 | Concern | Choice | Licence |
 |---|---|---|
@@ -1169,8 +1210,8 @@ The chosen parts. Versions were checked on 2026-12-22, and the rows for what is 
 | SMB | `smb2` 0.44 | MIT or Apache-2.0 |
 | Vault primitives | RustCrypto crates | MIT or Apache-2.0 |
 | Vault second opinion (tests only) | `oxcrypt` | MPL-2.0 |
-| Git | `git2` 0.22 over libgit2 | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
-| GitHub | `octocrab` | MIT or Apache-2.0 |
+| Git | `git2` 0.22 over libgit2, vendored, without TLS or SSH (§7.9) | MIT or Apache-2.0; libgit2 GPLv2 with linking exception |
+| GitHub | None: plain REST over the client of §7.8, which is why (§7.9). `octocrab` was the plan | |
 | Web server | `hyper` 1 with `hyper-util`, `http` and `http-body`, used directly: the loopback player (SPEC §9.5) speaks HTTP/1.1 through them. They are the versions `reqwest` already brings, so the core carries one HTTP stack. No router framework: `axum` was the first plan and was not taken, because the addresses of SPEC §12.2 are a handful of fixed prefixes | MIT; `http` MIT or Apache-2.0 |
 | TLS and certificates | `rustls` 0.23, `rcgen` 0.14 | Apache-2.0, MIT or ISC |
 | WebDAV server | `dav-server` 0.12 | Apache-2.0 |
@@ -1178,11 +1219,15 @@ The chosen parts. Versions were checked on 2026-12-22, and the rows for what is 
 | Database | SQLite | Public domain |
 | iOS editor | Runestone 0.5.2, pinned exactly in `apple/project.yml`; it brings tree-sitter 0.20.9 | MIT |
 | iOS editor's grammars | TreeSitterLanguages 0.1.10, pinned exactly: Bash, C, C++, CSS, Go, HTML, Java, JavaScript, JSON, Markdown, Python, Rust, Swift, TOML, TypeScript, YAML. SQL and Ruby are left out for their size (25 MB and 14 MB of generated source) | MIT, each grammar checked; some highlighting queries come from nvim-treesitter, Apache-2.0 |
-| Android editor | Sora Editor | LGPL 2.1 (SPEC §22.2) |
+| Android background work | WorkManager 2.12.0 | Apache-2.0 |
+| Android sound and video | Media3 1.11.2, `exoplayer` and `ui`, over the core's loopback player | Apache-2.0 |
+| Android editor, not in the app yet | Sora Editor | LGPL 2.1 (SPEC §22.2) |
 
 **Swift packages** are the same kind of decision as crates: a name, an exact version (`exactVersion` in `apple/project.yml`, never a range), a licence and a reason, in the table above. The two there are the only ones. Runestone was chosen over writing an editor because line numbers, a gutter, structural colouring and a find bar over a five-megabyte file are a year of work that already exists under MIT; it is used through one file (`Features/Editor/CodeTextView.swift`), and the languages through another (`EditorLanguages.swift`), so replacing it touches two files. Their notices ship in the app (`Resources/Acknowledgements.txt`, shown in About), and `make ios-release-check` fails if they are missing: a package added to `project.yml` adds its notice there. The crates' notices do not ship yet.
 
 **The notices ship in the app.** Most of these licences ask that their text go wherever the binary goes, and the app links some 250 crates. `make ios-notices` (`scripts/ios/notices.sh`, run before every build of the app) has cargo-about read `core/Cargo.lock` for exactly what `ferry-ffi` links on the two iOS targets, without build or development dependencies, and writes `apple/Ferry/Resources/CoreAcknowledgements.json`: each crate with its version, the licence chosen where it offered several, where its source is, and its licence's text, each distinct text once. The file is generated and not in git. [`core/about.toml`](core/about.toml) says which licences may appear, MIT first where a crate offers a choice; it must list exactly what `deny.toml` allows, and the script fails when the two differ, so a licence is still decided in one place. The script also fails on a crate with no text, an empty text, a licence of the GPL family, or an MPL-2.0 crate with no source address: MPL-2.0 (UniFFI's runtime) asks that whoever receives the binary be told where the source is, and the screen says so beside the link. Settings, About, Acknowledgements shows them, one row a crate, searchable by name or licence, after the hand-written notices of the two Swift packages. `make ios-release-check` refuses a bundle without the file or with a half-made one (SPEC §19.8). The Android app will need the same file from the same script.
+
+**On Android** `scripts/android/notices.sh` does the same before every build, into `android/build/notices`, which Gradle packs. The crates come from the same generator and `core/about.toml`, with Android's targets instead of iOS's, because the two apps link different ones. The Kotlin and Java libraries come from Gradle's own list of what the release build holds (`:app:libraryList`) and each one's POM: Apache-2.0 is taken where it is offered, a notice inside the library is passed on, and any other licence stops the build. Two things no list mentions are named in `scripts/android/notices.py`: libffi, which JNA's native part contains, and the Material Symbols.
 
 Nothing in the list is GPL without an exception, so the project can take any licence; it takes Apache-2.0 (D-11). The policy is in SPEC §14.5 and is enforced by [`deny.toml`](deny.toml): a licence is allowed by being listed, so a new one is a decision someone makes on purpose.
 
@@ -1192,7 +1237,7 @@ Nothing in the list is GPL without an exception, so the project can take any lic
 |---|---|
 | Pure-Rust SMB is unproven on phones | `smb2` builds for iOS and passes every test against Samba (§7.3); it has still to run on a phone against the NAS (⚠ V-01). The `smb` crate was tried and ruled out, so the fallback is libsmb2, behind the same interface |
 | One young library carries SMB | Everything Ferry needs of it is pinned by tests that run against a real server (`make test-smb`), so an upgrade that changes behaviour fails loudly |
-| libgit2 with TLS is awkward to cross-compile | HTTPS only at first; build spike is the first task of phase 5 (⚠ V-13) |
+| libgit2 with TLS is awkward to cross-compile | HTTPS only at first; solved: libgit2 is built without TLS and its HTTP goes over the core's client (§7.9) |
 | UniFFI changes between releases | Pin the version; keep the boundary small |
 
 ---

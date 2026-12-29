@@ -39,6 +39,10 @@
 
         func updateConnection(id: Int64, draft: ConnectionDraft) async throws -> ConnectionRecord {
             try Self.check(draft)
+            // Asked first: a use is read with a lock of its own.
+            var used = false
+            for location in setup.read({ state in state.locations.filter { $0.connectionId == id }.map(\.id) })
+            where try await !locationUse(id: location).removable { used = true }
             let record = try setup.change { state -> ConnectionRecord in
                 guard let index = state.connections.firstIndex(where: { $0.id == id }) else {
                     throw PreviewSetup.error(.notFound, "connection.not-found")
@@ -47,6 +51,12 @@
                 guard old.kind == draft.settings.kind else {
                     throw PreviewSetup.error(.unsupported, "connection.kind.fixed")
                 }
+                // Refused while something uses a location on it (SPEC §8.11).
+                if case .smb(let before) = old.settings, case .smb(let after) = draft.settings,
+                    before.share.lowercased() != after.share.lowercased(), used
+                {
+                    throw PreviewSetup.error(.conflict, "connection.smb.share.in-use")
+                }
                 if let secret = draft.secret { state.secrets[id] = secret.isEmpty ? nil : secret }
                 let record = PreviewSetup.connection(
                     id: id, name: draft.name, settings: draft.settings,
@@ -54,8 +64,18 @@
                 state.connections[index] = record
                 return record
             }
+            showShares(of: record)
             send(.definitionsChanged(what: .connections))
             return record
+        }
+
+        /// The tops of a connection's locations show what its shares now are.
+        private func showShares(of record: ConnectionRecord) {
+            guard case .smb(let smb) = record.settings else { return }
+            let tops = setup.read { state in
+                state.locations.filter { $0.connectionId == record.id && $0.path.isEmpty && !$0.hidden }.map(\.id)
+            }
+            for id in tops { world.setTop(of: id, smb: smb) }
         }
 
         func removeConnection(id: Int64) async throws {
@@ -306,6 +326,11 @@
                 state.bookmarks[record.id] = draft.bookmark
                 return record
             }
+            if let connection = setup.read({ state in state.connections.first { $0.id == record.connectionId } }),
+                connection.isToAllShares
+            {
+                showShares(of: connection)
+            }
             send(.definitionsChanged(what: .locations))
             return record
         }
@@ -330,14 +355,17 @@
         }
 
         func locationUse(id: Int64) async throws -> LocationUse {
-            try setup.read { state in
+            let syncs = try await syncs()
+            let asHub = UInt64(syncs.filter { $0.sync.settings.hubLocationId == id }.count)
+            let asTarget = UInt64(syncs.flatMap(\.targets).filter { $0.locationId == id }.count)
+            return try setup.read { state in
                 guard state.locations.contains(where: { $0.id == id }) else {
                     throw PreviewSetup.error(.notFound, "location.not-found")
                 }
                 let vaults = UInt64(state.vaults.filter { $0.record.storageLocationId == id }.count)
                 return LocationUse(
-                    syncsAsHub: 0, syncTargets: 0, vaults: vaults, shares: 0, repos: 0,
-                    favourites: id == 2 ? 2 : 0, removable: vaults == 0)
+                    syncsAsHub: asHub, syncTargets: asTarget, vaults: vaults, shares: 0, repos: 0,
+                    favourites: id == 2 ? 2 : 0, removable: vaults + asHub + asTarget == 0)
             }
         }
 
@@ -368,6 +396,17 @@
                 throw PreviewSetup.error(.notFound, "location.not-found")
             default:
                 throw PreviewSetup.error(.unsupported, "store.unsupported.missing_ability")
+            }
+        }
+
+        func locationUsage(id: Int64, path: String) async throws -> StorageUsage {
+            guard world.state.withLock({ $0.shareTops.contains(id) }) else { return try await locationUsage(id: id) }
+            // Each share has its own space, and the list of them none.
+            switch path.split(separator: "/").first {
+            case nil: throw PreviewSetup.error(.unsupported, "store.unsupported.missing_ability")
+            case "home"?: return StorageUsage(used: 210_000_000_000, available: 290_000_000_000, total: 500_000_000_000)
+            default:
+                return StorageUsage(used: 5_200_000_000_000, available: 2_800_000_000_000, total: 8_000_000_000_000)
             }
         }
 
@@ -469,7 +508,10 @@
             ShareInfo(name: "home", comment: "Home folders"),
             ShareInfo(name: "media", comment: "Films and music"),
             ShareInfo(name: "backups", comment: ""),
+            // Offered to everyone, and closed to this account.
+            ShareInfo(name: lockedShare, comment: ""),
         ]
+        static let lockedShare = "payroll"
 
         private static func check(_ draft: ConnectionDraft) throws {
             if draft.name.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -523,17 +565,37 @@
                 }
                 let who = smb.signIn == .account ? (smb.user ?? "") : "guest"
                 lines.append(line("Sign-in", "as \(who), signed and encrypted, SMB 3.1.1"))
-                if smb.share.isEmpty {
-                    lines.append(line("Shares", "\(sampleShares.count) offered"))
+                let listed = smb.host != PreviewSetup.unlistedHost
+                let offered = listed ? sampleShares : []
+                lines.append(
+                    line(
+                        "Shares",
+                        listed ? "\(offered.count) offered" : "the server does not let this account list them"))
+                func refusedShare(_ error: FerryError, _ words: String) -> ConnectionReport {
+                    ConnectionReport(
+                        ok: false, state: .unknown, summary: "Could not use \(target): \(words).",
+                        lines: lines + [line("Result", words, false)], shares: offered, failure: error, millis: 266)
+                }
+                if smbMode(settings: smb) == .allShares {
+                    guard listed else {
+                        return refusedShare(
+                            PreviewSetup.sharesNotListed, "the server does not list its shares for this account")
+                    }
+                    let open = offered.filter { $0.name != lockedShare }.count
+                    lines.append(line("Listing", "\(open) shares this account can open"))
                     return ConnectionReport(
-                        ok: true, state: .ok,
-                        summary: "Connected to \(target): \(sampleShares.count) shares. Choose one to finish.",
-                        lines: lines, shares: sampleShares, failure: nil, millis: 238)
+                        ok: true, state: .ok, summary: "Connected to \(target): \(open) shares.",
+                        lines: lines, shares: offered, failure: nil, millis: 238)
+                }
+                if smb.share == lockedShare {
+                    return refusedShare(
+                        PreviewSetup.error(.permission, "store.permission", message: "STATUS_ACCESS_DENIED"),
+                        "the server refused this account")
                 }
                 lines.append(line("Listing", "12 entries at the top"))
                 return ConnectionReport(
                     ok: true, state: .ok, summary: "Connected to \(target): 12 entries at the top.",
-                    lines: lines, shares: [], failure: nil, millis: 301)
+                    lines: lines, shares: offered, failure: nil, millis: 301)
 
             case .s3(let s3):
                 let target = s3.bucket

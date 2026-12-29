@@ -1423,11 +1423,7 @@ impl Shared {
                     },
                 }
             };
-            core.syncs
-                .overlays
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clear();
+            core.forget_overlays();
             let outcome = RunOutcome::from(&report?);
             // Whatever the events said, this is the run it was.
             seen.store(outcome.run.id, Ordering::Relaxed);
@@ -1486,17 +1482,20 @@ impl Shared {
                     Some((pair, side.dir))
                 })?;
         let key = (location_id, path.to_owned());
-        if !fresh
-            && let Some((at, overlay)) = self
+        let forgotten = {
+            let overlays = self
                 .syncs
                 .overlays
                 .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .get(&key)
-            && at.elapsed() < KEPT
-        {
-            return Some(overlay.clone());
-        }
+                .unwrap_or_else(PoisonError::into_inner);
+            if !fresh
+                && let Some((at, overlay)) = overlays.kept.get(&key)
+                && at.elapsed() < KEPT
+            {
+                return Some(overlay.clone());
+            }
+            overlays.forgotten
+        };
         let sync = self.db.sync(pair.sync_id).ok()?;
         let dir = RelPath::new(dir_in_side.as_str()).ok()?;
         let engine = self.engine().ok()?;
@@ -1536,13 +1535,16 @@ impl Shared {
             });
         }
         let overlay = ferry_ops::Overlay { entries };
-        let mut kept = self
+        let mut overlays = self
             .syncs
             .overlays
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        kept.retain(|_, (at, _)| at.elapsed() < KEPT);
-        kept.insert(key, (Instant::now(), overlay.clone()));
+        if overlays.forgotten == forgotten {
+            overlays.kept.retain(|_, (at, _)| at.elapsed() < KEPT);
+            overlays.kept.insert(key, (Instant::now(), overlay.clone()));
+        }
+        drop(overlays);
         Some(overlay)
     }
 }
@@ -2364,19 +2366,23 @@ impl Core {
                     remove_copies,
                 )
                 .await?;
-            if report.removed > 0 {
-                // The copies went from the targets: the folder they were
-                // in is not what any list has kept.
-                let folder = path
-                    .trim_matches('/')
-                    .rsplit_once('/')
-                    .map_or("", |(folder, _)| folder);
-                let targets = match pair_id {
-                    Some(pair) => vec![shared.db.pair(PairId(pair))?],
-                    None => shared.db.pairs(SyncId(sync_id))?,
-                };
-                for target in targets {
-                    shared.folder_written(target.target_location_id.0, folder, true);
+            // The item has another mark now. And where the copies went from
+            // the targets, the folder they were in is not what any list
+            // has kept.
+            let folder = path
+                .trim_matches('/')
+                .rsplit_once('/')
+                .map_or("", |(folder, _)| folder);
+            let targets = match pair_id {
+                Some(pair) => vec![shared.db.pair(PairId(pair))?],
+                None => shared.db.pairs(SyncId(sync_id))?,
+            };
+            for target in targets {
+                let target = target.target_location_id.0;
+                if report.removed > 0 {
+                    shared.folder_written(target, folder, true);
+                } else {
+                    shared.drop_and_tell(target, folder, false);
                 }
             }
             shared.syncs_changed();

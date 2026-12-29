@@ -46,6 +46,10 @@ struct AddConnectionView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("connection.kind.folder")
+                    WholePlaceRows { location in
+                        onAdded(location)
+                        dismiss()
+                    }
                     // Ferry's own folder, taken out of the list on purpose
                     // at some time: one tap brings it back.
                     if setup.ownFolderIsMissing {
@@ -62,7 +66,7 @@ struct AddConnectionView: View {
                         } label: {
                             KindRow(
                                 symbol: DeviceFolderName.isPad ? "ipad" : "iphone", tint: .blue,
-                                title: "\(SetupSession.ownFolderName) › Ferry",
+                                title: "\(SetupSession.ownLocationName)",
                                 blurb:
                                     "In the Files app under Ferry. The one folder here Ferry can sync with the app closed."
                             )
@@ -89,7 +93,7 @@ struct AddConnectionView: View {
                             }
                         } label: {
                             KindRow(
-                                symbol: "icloud", tint: .cyan, title: "iCloud Drive",
+                                symbol: "icloud", tint: .cyan, title: "Ferry in iCloud Drive",
                                 blurb:
                                     "Ferry's folder in iCloud Drive. It appears in the Files app and on your other devices.",
                                 note: setup.iCloudAvailable
@@ -101,6 +105,15 @@ struct AddConnectionView: View {
                     }
                 } header: {
                     Text("On this device")
+                }
+
+                Section("Git") {
+                    NavigationLink(value: AddRepositoryRoute()) {
+                        KindRow(
+                            symbol: "arrow.triangle.branch", tint: .orange, title: "Git Repository",
+                            blurb: "Clone one from GitHub, or from any address that starts with https.")
+                    }
+                    .accessibilityIdentifier("connection.kind.git")
                 }
 
                 Section {
@@ -156,6 +169,15 @@ struct AddConnectionView: View {
                     }
                 }
             }
+            .navigationDestination(for: AddRepositoryRoute.self) { _ in
+                AddRepositoryView { locationId in
+                    Task {
+                        await setup.refresh()
+                        dismiss()
+                        setup.openRequest = locationId
+                    }
+                }
+            }
             .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
                 switch result {
                 case .success(let url):
@@ -180,6 +202,7 @@ struct AddConnectionView: View {
     private func formModel(for server: DiscoveredServer) -> ConnectionFormModel {
         let model = ConnectionFormModel(session: setup, kind: .smb)
         model.use(server)
+        model.begin()
         return model
     }
 
@@ -201,6 +224,9 @@ struct AddConnectionView: View {
         }
     }
 }
+
+/// The way from Add Location to Add Repository.
+private struct AddRepositoryRoute: Hashable {}
 
 /// One kind of place in the Add Location list.
 private struct KindRow: View {

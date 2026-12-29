@@ -644,27 +644,11 @@ struct VaultSignsTests {
 struct PickedFolderTests {
     private let app = "/private/var/mobile/Containers/Data/Application/1A2B/Documents"
 
-    @Test("an app's own folder is offered the app's name, not the Documents it is on disk")
+    @Test("the top of an app's folder, and what is below it")
     func appRoot() {
-        #expect(PickedFolderName.name(shown: "Pages", onDisk: "Documents") == "Pages")
         #expect(PickedFolderName.appFolder(holding: app)?.below == "")
-    }
-
-    @Test("a folder deeper in another app's folder is offered the app and the folder")
-    func deeper() {
-        let inside = PickedFolderName.appFolder(holding: app + "/Scans/2026")
-        #expect(inside?.root == app)
-        #expect(inside?.below == "Scans/2026")
-        #expect(PickedFolderName.name(shown: "2026", onDisk: "2026", app: "Scanner") == "Scanner › 2026")
-        // The app's name unread: the folder's own.
-        #expect(PickedFolderName.name(shown: "2026", onDisk: "2026", app: nil) == "2026")
-    }
-
-    @Test("a plain folder keeps its name, and one with no shown name falls back to the name on disk")
-    func plain() {
-        #expect(PickedFolderName.name(shown: "Holiday", onDisk: "Holiday") == "Holiday")
-        #expect(PickedFolderName.name(shown: nil, onDisk: "Holiday") == "Holiday")
-        #expect(PickedFolderName.name(shown: "  ", onDisk: "Holiday") == "Holiday")
+        #expect(PickedFolderName.appFolder(holding: app + "/Scans/2026")?.root == app)
+        #expect(PickedFolderName.appFolder(holding: app + "/Scans/2026")?.below == "Scans/2026")
         #expect(PickedFolderName.appFolder(holding: "/private/var/mobile/Library/Mobile Documents/x/Documents") == nil)
         #expect(PickedFolderName.appFolder(holding: "/Volumes/USB/Documents") == nil)
     }

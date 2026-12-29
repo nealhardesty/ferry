@@ -29,11 +29,11 @@ struct SyncFolderSideTests {
         // It is no place: no picker offers it. Names still find it.
         #expect(session.places.map(\.id) == before)
         #expect(session.locations.contains { $0.id == notes.id })
-        #expect(session.name(of: notes.id) == "On My iPhone › Notes")
+        #expect(session.name(of: notes.id) == "\(DeviceFolderName.own) › Notes")
         #expect(session.name(of: notes.id) != notes.name, "never the hidden location's own name")
         #expect(session.place(of: notes.id)?.id == 1)
         #expect(SyncPlaces.suggestedName(for: notes) == "Notes")
-        #expect(SyncPlaces.suggestedName(for: phone) == "On My iPhone")
+        #expect(SyncPlaces.suggestedName(for: phone) == DeviceFolderName.own)
 
         // Asked again, the same one. The top of a place is the place.
         let again = try await SyncPlaces.location(for: "Notes", in: phone, role: .target, core: core)
@@ -80,9 +80,9 @@ struct SyncFolderSideTests {
 
         let sync = try #require(session.sync(made.sync.id))
         let names = session.names(sync)
-        #expect(names.hub == "On My iPhone › Notes")
+        #expect(names.hub == "\(DeviceFolderName.own) › Notes")
         #expect(names.target == archive.name + " › From the phone")
-        #expect(SyncSidesLine.spoken(.twoWay, names).contains("On My iPhone › Notes"))
+        #expect(SyncSidesLine.spoken(.twoWay, names).contains("\(DeviceFolderName.own) › Notes"))
 
         let plan = PlanPreviewModel(core: core, syncId: made.sync.id)
         await plan.load()

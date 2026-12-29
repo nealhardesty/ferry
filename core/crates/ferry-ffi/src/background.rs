@@ -284,6 +284,11 @@ mirror!(
         LockedVault,
         /// A run finished normally. Off unless the user asks.
         RunFinished,
+        /// A repository that syncs by itself needs a person: both sides
+        /// changed the same files, or it cannot be synced as it is
+        /// (SPEC §11.2). `NoticeRecord.repo_id` says which. Button:
+        /// Review.
+        RepoAttention,
     }
 );
 
@@ -316,6 +321,12 @@ pub struct NoticeRecord {
     pub count: u64,
     /// When it was raised, in Unix milliseconds.
     pub raised_ms: i64,
+    /// The repository, when it is about one.
+    #[uniffi(default = None)]
+    pub repo_id: Option<i64>,
+    /// That repository's name, to show.
+    #[uniffi(default = None)]
+    pub repo_name: Option<String>,
 }
 
 /// What the core keeps for unattended work.
@@ -400,7 +411,7 @@ impl Shared {
     /// Whether a location can be read and written with the app closed:
     /// not a folder the user picked outside Ferry (SPEC §19.6), nor a
     /// folder or a vault inside one.
-    fn reachable_unattended(&self, location: LocationId) -> bool {
+    pub(crate) fn reachable_unattended(&self, location: LocationId) -> bool {
         let mut next = Some(location);
         // A vault in a folder in a location: three steps at most.
         for _ in 0..8 {
@@ -621,7 +632,7 @@ impl Shared {
     }
 
     /// Raises a notice and tells the app that one waits.
-    fn raise(&self, notice: &NewNotice) {
+    pub(crate) fn raise(&self, notice: &NewNotice) {
         match self.db.raise_notice(notice, now_ms()) {
             Ok(Some(_)) => {
                 crate::log::info(
@@ -835,6 +846,11 @@ impl Shared {
         })
     }
 
+    fn repo_name(&self, id: ferry_db::RepoId) -> Option<String> {
+        let repo = self.db.repo(id).ok()?;
+        Some(self.db.location(repo.location_id).ok()?.name.clone())
+    }
+
     fn notice_record(&self, notice: ferry_db::Notice) -> NoticeRecord {
         let sync_name = notice
             .sync_id
@@ -852,6 +868,8 @@ impl Shared {
             detail: notice.detail,
             count: notice.count,
             raised_ms: notice.raised_at,
+            repo_id: notice.repo_id.map(|id| id.0),
+            repo_name: notice.repo_id.and_then(|id| self.repo_name(id)),
         }
     }
 
@@ -1075,6 +1093,33 @@ impl Shared {
                 retry_at_ms: None,
             });
         }
+        // SPEC §11.3: then the repositories that are owed a run, for as
+        // long as there is time. One is asked for by its sync's ID only
+        // when that is what the wake is about.
+        if request.sync_id.is_none() && !cut_off && !cancelled.is_cancelled() {
+            let stop = expired.child_token();
+            let work = self.run_due_repos(request.in_background, &stop);
+            tokio::pin!(work);
+            let time = async {
+                match left(now_ms()) {
+                    Some(left) => tokio::time::sleep(left).await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                _ = &mut work => {}
+                () = time => {
+                    stop.cancel();
+                    work.await;
+                    cut_off = true;
+                }
+                () = cancelled.cancelled() => {
+                    stop.cancel();
+                    work.await;
+                }
+            }
+            cut_off |= expired.is_cancelled();
+        }
         let report = self.close_wake(started_ms, ran, waiting, cut_off)?;
         crate::log::info(
             self,
@@ -1133,6 +1178,10 @@ impl Shared {
                 wants_network |= looked.remote;
             }
         }
+        if let Some(at) = self.next_repo_wake() {
+            next_wake = Some(next_wake.map_or(at, |known| known.min(at)));
+            wants_network = true;
+        }
         Ok(DueReport {
             started_ms,
             ended_ms: now,
@@ -1153,6 +1202,16 @@ impl Shared {
     /// with the on-change trigger run once it has been quiet for their
     /// delay (SPEC §5.3). A hint only: every run still scans.
     pub(crate) fn note_change(&self, location_id: i64, except: Option<SyncId>) {
+        self.note_sync_change(location_id, except);
+        // SPEC §11.3: and for the repositories that hold it.
+        if !self.root.is_cancelled() {
+            self.note_repo_change(location_id);
+        }
+    }
+
+    /// The same for syncs alone: what git itself wrote is no change for
+    /// the repository it is in.
+    pub(crate) fn note_sync_change(&self, location_id: i64, except: Option<SyncId>) {
         if self.root.is_cancelled() {
             return;
         }

@@ -36,7 +36,7 @@ final class FirstRunTourTests: FlowTestCase {
         reach(app, "newsync.more", "Options").tap()
         retype(app, "newsync.name", "Everyday", "the sync's name")
         attach(app, "tour-08-more-options")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         tap(app, "newsync.start", "Start Syncing")
 
         // It runs at once: a first run deletes nothing, and there is
@@ -114,7 +114,7 @@ final class FirstRunTourTests: FlowTestCase {
             reach(app, row, "the \(name) row").tap()
             waitGone(element(app, "settings.done"), "Settings' first screen", timeout: 10)
             attach(app, "tour-18-settings-\(name)")
-            app.navigationBars.buttons.firstMatch.tap()
+            goBack(app)
             wait(app, "settings.done", "Settings' first screen")
         }
 

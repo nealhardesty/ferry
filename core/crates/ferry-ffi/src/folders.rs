@@ -125,7 +125,10 @@ impl Shared {
         self.note_change(location_id, None);
     }
 
-    fn drop_and_tell(&self, location_id: i64, folder: &str, below: bool) {
+    /// The same where nothing was written: only what is said about the
+    /// items has changed, their marks.
+    pub(crate) fn drop_and_tell(&self, location_id: i64, folder: &str, below: bool) {
+        self.forget_overlays();
         for (place, path) in self.places_of(location_id, folder) {
             // The database's listing, and through `CoreStores` the one
             // kept in memory for a vault.

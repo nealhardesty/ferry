@@ -14,6 +14,8 @@
             case 5: "Nextcloud"
             case 6: "Scans"
             case 7: "Travel"
+            case 8: "Office"
+            case 9: "Workshop"
             default: "Location \(location)"
             }
         }
@@ -32,7 +34,44 @@
                 path: "Manifest.txt", name: "Manifest.txt", isFolder: false, size: 640, modifiedMs: PreviewData.now),
         ]
 
+        /// All of a server's shares (SPEC §8.11): the ones the account can
+        /// open, one of them hidden. "payroll" is offered and not here.
+        static func fillShares(_ state: inout PreviewWorld.State, location: Int64) {
+            state.files[location] = [:]
+            func add(_ path: String, _ size: UInt64? = nil) {
+                for crumb in FileNames.crumbs(of: FileNames.parent(of: path))
+                where state.files[location]?[crumb.path] == nil {
+                    state.files[location]?[crumb.path] = PreviewWorld.Node(
+                        kind: .folder, size: nil, modifiedMs: PreviewData.now)
+                }
+                state.files[location]?[path] = PreviewWorld.Node(
+                    kind: size == nil ? .folder : .file, size: size, modifiedMs: PreviewData.now)
+            }
+            add("home/Letters/Harbour board.docx", 41_002)
+            add("home/Timetable.pdf", 310_400)
+            add("media/Films/Night Crossing.mp4", 2_301_004_112)
+            add("media/Photos/Slipway.png", 2_904_112)
+            add("media/Photos/Winch.png", 3_310_400)
+            add("backups/Laptop 2026-12-01.zip", 12_110_400_210)
+            add("C$/Windows")
+        }
+
+        /// The top of a connection to one share: that share's own files.
+        static func fillOneShare(_ state: inout PreviewWorld.State, location: Int64) {
+            let now = PreviewData.now
+            state.files[location] = [
+                "Drawings": PreviewWorld.Node(kind: .folder, size: nil, modifiedMs: now),
+                "Drawings/Hull.pdf": PreviewWorld.Node(kind: .file, size: 1_210_400, modifiedMs: now),
+                "Parts list.csv": PreviewWorld.Node(kind: .file, size: 18_220, modifiedMs: now),
+            ]
+        }
+
         static func fill(_ state: inout PreviewWorld.State) {
+            // Seen only with the all-shares scenario, which has their locations.
+            fillShares(&state, location: 8)
+            state.shareTops.insert(9)
+            state.faults[ItemPlace(locationId: 9, path: "")] = PreviewSetup.sharesNotListed
+
             var age: Int64 = 0
             func add(_ location: Int64, _ path: String, _ size: UInt64? = nil, content: String? = nil) {
                 // Each file is a little older than the one before, so sorting by

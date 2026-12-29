@@ -15,6 +15,8 @@ struct ConnectionDetailView: View {
     @State private var shares: [ShareInfo]?
     @State private var problem: Problem?
     @State private var edits = false
+    /// The form opens with One Share chosen.
+    @State private var editsToOneShare = false
 
     private var record: ConnectionRecord? { setup.connection(connectionId) }
     private var locations: [LocationRecord] { setup.locations.filter { $0.connectionId == connectionId } }
@@ -72,7 +74,12 @@ struct ConnectionDetailView: View {
                     LabeledContent(smb.awayHost == nil ? "Address" : "Home address") { Text(verbatim: smb.host) }
                     if let away = smb.awayHost { LabeledContent("Away address") { Text(verbatim: away) } }
                     if smb.port != 445 { LabeledContent("Port") { Text(verbatim: String(smb.port)) } }
-                    LabeledContent("Share") { Text(verbatim: smb.share) }
+                    if smbMode(settings: smb) == .allShares {
+                        LabeledContent("Shares") { Text("All Shares") }
+                            .accessibilityIdentifier("connection.detail.all-shares")
+                    } else {
+                        LabeledContent("Share") { Text(verbatim: smb.share) }
+                    }
                     LabeledContent("Signs in as") {
                         switch smb.signIn {
                         case .account: Text(verbatim: smb.user ?? "")
@@ -128,6 +135,13 @@ struct ConnectionDetailView: View {
                 .accessibilityIdentifier("connection.detail.test")
                 if let report {
                     ConnectionReportView(report: report)
+                    if report.failure?.wantsOneShare == true {
+                        Button("Choose One Share") {
+                            editsToOneShare = true
+                            edits = true
+                        }
+                        .accessibilityIdentifier("connection.choose-one-share")
+                    }
                 }
             }
 
@@ -187,17 +201,8 @@ struct ConnectionDetailView: View {
                 }
             }
         }
-        .sheet(isPresented: $edits) {
-            NavigationStack {
-                ConnectionFormView(model: ConnectionFormModel(session: setup, editing: record)) { _, _ in
-                    edits = false
-                }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { edits = false }
-                    }
-                }
-            }
+        .sheet(isPresented: $edits, onDismiss: { editsToOneShare = false }) {
+            ConnectionEditSheet(connectionId: connectionId, oneShare: editsToOneShare)
         }
     }
 

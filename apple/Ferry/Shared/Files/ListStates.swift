@@ -25,12 +25,25 @@ struct LoadingState: View {
 /// What failed, what to do next, the code under Details, and a way to try
 /// again (SPEC §16.4, "Error"; §22.4).
 struct ErrorState: View {
+    @Environment(SetupSession.self) private var setup: SetupSession?
     /// What was being done, in words: "Could not open Photos".
     let title: LocalizedStringResource
     let error: FerryError
+    /// Where it happened, for a next step on the location's connection.
+    var locationId: Int64?
     var retry: (() -> Void)?
+    @State private var choosesOneShare = false
+
+    /// The connection to name one share in, when the server does not list
+    /// them (SPEC §8.11).
+    private var unlisted: Int64? {
+        guard error.wantsOneShare, let locationId else { return nil }
+        return setup?.location(locationId)?.connectionId
+    }
 
     var body: some View {
+        // For the button and for the sheet it opens.
+        let unlisted = unlisted
         ContentUnavailableView {
             Label {
                 Text(title)
@@ -43,6 +56,10 @@ struct ErrorState: View {
             ErrorDetails(error: error)
                 .padding(.top, 4)
         } actions: {
+            if unlisted != nil {
+                Button("Choose One Share") { choosesOneShare = true }
+                    .buttonStyle(.borderedProminent)
+            }
             if let retry {
                 Button("Try Again", action: retry)
                     .buttonStyle(.borderedProminent)
@@ -50,6 +67,12 @@ struct ErrorState: View {
             }
         }
         .accessibilityIdentifier("list.error")
+        .sheet(isPresented: $choosesOneShare, onDismiss: retry) {
+            if let unlisted, let setup {
+                ConnectionEditSheet(connectionId: unlisted, oneShare: true)
+                    .environment(setup)
+            }
+        }
     }
 
     private var symbol: String {

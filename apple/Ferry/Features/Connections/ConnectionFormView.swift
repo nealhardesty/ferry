@@ -10,6 +10,7 @@ struct ConnectionFormView: View {
     /// when it is new.
     var onSaved: (ConnectionRecord, LocationRecord?) -> Void
 
+    @FocusState private var namesShare: Bool
     @State private var finderHolder = FinderHolder()
 
     @MainActor
@@ -67,6 +68,9 @@ struct ConnectionFormView: View {
         }
         .navigationTitle(model.isEditing ? Text("Edit Connection") : Text(model.kind.shortTitle))
         .navigationBarTitleDisplayMode(.inline)
+        // As New Vault: a swipe never throws away what was typed.
+        .interactiveDismissDisabled(model.hasTyped)
+        .task { await model.learnSharesUse() }
         // The server search lives as long as the form does (FoundServers).
         .onAppear { if model.kind == .smb, !model.isEditing { finder.appear() } }
         .onDisappear { finderHolder.finder?.stop() }
@@ -160,41 +164,68 @@ struct ConnectionFormView: View {
         // Directly under the sign-in, where it is looked for (the owner's,
         // 2026-12-28). What it finds, the shares, is the section below.
         testSection
+        shares
+    }
+
+    /// All Shares or One Share (SPEC §8.11), and for one, which.
+    @ViewBuilder private var shares: some View {
+        @Bindable var model = model
         Section {
-            TextField(text: $model.share, prompt: Text("Chosen after testing")) { Text("Share") }
-                .address()
-                .accessibilityIdentifier("connection.smb.share")
-            if !model.shares.isEmpty {
-                ForEach(model.shares, id: \.name) { share in
-                    Button {
-                        Task { await model.choose(share: share) }
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(verbatim: share.name)
-                                if !share.comment.isEmpty {
-                                    Text(verbatim: share.comment)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            if share.name == model.share {
-                                Image(systemName: "checkmark")
-                                    .accessibilityLabel(Text("Chosen"))
-                            }
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("connection.smb.share.\(share.name)")
+            Picker("Shares", selection: $model.sharesChoice) {
+                Text("All Shares").tag(ConnectionFormModel.SharesChoice.all)
+                Text("One Share").tag(ConnectionFormModel.SharesChoice.one)
+            }
+            .disabled(!model.canChangeShares)
+            .accessibilityIdentifier("connection.smb.shares")
+            if model.sharesChoice == .one {
+                TextField(text: $model.share, prompt: Text("Its name on the server")) { Text("Share") }
+                    .address()
+                    .focused($namesShare)
+                    .disabled(!model.canChangeShares)
+                    .foregroundStyle(model.canChangeShares ? .primary : .secondary)
+                    .accessibilityIdentifier("connection.smb.share")
+                if model.canChangeShares {
+                    ForEach(model.shares, id: \.name) { offered($0) }
                 }
             }
         } header: {
-            Text("Share")
+            Text("Shares")
         } footer: {
-            Text("Leave it empty and test: Ferry lists the shares the server offers.")
+            if let use = model.sharesUse {
+                Text(use.words)
+                    .accessibilityIdentifier("connection.smb.shares.in-use")
+            } else if model.sharesChoice == .all {
+                Text("Every share you can open on this server appears as a folder.")
+            } else {
+                Text("Use this for a single share, or when the server does not list its shares.")
+            }
         }
+    }
+
+    /// A share the server offered in the last test.
+    private func offered(_ share: ShareInfo) -> some View {
+        Button {
+            Task { await model.choose(share: share) }
+        } label: {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(verbatim: share.name)
+                    if !share.comment.isEmpty {
+                        Text(verbatim: share.comment)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                if share.name.lowercased() == model.share.lowercased() {
+                    Image(systemName: "checkmark")
+                        .accessibilityLabel(Text("Chosen"))
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("connection.smb.share.\(share.name)")
     }
 
     // MARK: S3
@@ -321,6 +352,13 @@ struct ConnectionFormView: View {
             }
             if let report = model.report {
                 ConnectionReportView(report: report)
+                if model.offersOneShare {
+                    Button("Choose One Share") {
+                        model.chooseOneShare()
+                        namesShare = true
+                    }
+                    .accessibilityIdentifier("connection.choose-one-share")
+                }
             }
             if model.canSaveForLater {
                 Button("Save It Anyway, for Later") {
@@ -332,8 +370,12 @@ struct ConnectionFormView: View {
             if let missing = model.missing {
                 Text(missing)
                     .accessibilityIdentifier("connection.form.missing")
-            } else if model.report?.ok == true, model.needsShare {
-                Text("Choose a share above to finish.")
+            } else if model.needsShare {
+                if model.report?.ok == true {
+                    Text("Choose a share below to finish.")
+                } else {
+                    Text("Type the share's name below, or test to see the shares the server offers.")
+                }
             } else if !model.isEditing, !model.testedAndUnchanged {
                 Text("A connection is added once its test passes.")
             }

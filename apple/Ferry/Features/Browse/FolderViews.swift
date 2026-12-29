@@ -15,7 +15,7 @@ struct FolderList: View {
                     }
                     .modifier(ItemInteractions(item: item, model: model, actions: actions))
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        if model.canWrite {
+                        if model.canWrite, !item.isShare {
                             Button(role: .destructive) {
                                 actions.confirmDelete([item])
                             } label: {
@@ -33,7 +33,7 @@ struct FolderList: View {
                         }
                     }
                     .swipeActions(edge: .leading) {
-                        if model.canWrite {
+                        if model.canWrite, !item.isShare {
                             Button {
                                 actions.rename(item)
                             } label: {
@@ -159,6 +159,7 @@ private struct FolderDropTarget: ViewModifier {
 /// One row of the list. Extensions are always shown (SPEC §17.4).
 struct ItemRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(GitSession.self) private var git: GitSession?
     let item: BrowseItem
     var selecting = false
     /// Shown instead of size and date: where a search hit is.
@@ -195,6 +196,7 @@ struct ItemRow: View {
             if let mark = item.mark {
                 ItemMarkView(mark: mark)
             }
+            GitMarkView(item: item)
             // Where the file is, in a folder iCloud keeps (SPEC §17.2).
             if let cloud = item.cloud?.shown {
                 CloudMark(shown: cloud)
@@ -218,13 +220,14 @@ struct ItemRow: View {
         .opacity(item.source == nil ? 1 : 0.55)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: Self.spoken(item)))
+        .accessibilityLabel(Text(verbatim: Self.spoken(item, git: git?.mark(of: item))))
         .accessibilityAddTraits(item.kind == .folder ? .isButton : [])
     }
 
     static func detail(_ item: BrowseItem) -> String {
         // No size is known for a file cut short (SPEC §10.4).
         if item.isDamaged { return String(localized: "Damaged") }
+        if item.isShare { return String(localized: FileKind.share.name) }
         let when = FileFormat.day(item.modifiedMs)
         if item.kind == .folder { return when }
         return [FileFormat.size(item.size), when].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -232,7 +235,7 @@ struct ItemRow: View {
 
     /// The row as VoiceOver says it: name, kind, size, date, and the mark
     /// in words.
-    static func spoken(_ item: BrowseItem) -> String {
+    static func spoken(_ item: BrowseItem, git: GitMark? = nil) -> String {
         if item.isDamaged {
             return [item.name, String(localized: "Damaged"), String(localized: "It cannot be opened")]
                 .joined(separator: ", ")
@@ -242,6 +245,7 @@ struct ItemRow: View {
         if item.modifiedMs != nil { parts.append(FileFormat.day(item.modifiedMs)) }
         if item.hidden { parts.append(String(localized: "Hidden")) }
         if let mark = item.mark { parts.append(String(localized: ItemMarkView(mark: mark).label)) }
+        if let git { parts.append(String(localized: git.label)) }
         if item.source != nil { parts.append(String(localized: "Opens from where it is kept")) }
         if let cloud = item.cloud?.shown { parts.append(cloud.label) }
         return parts.joined(separator: ", ")
@@ -283,6 +287,7 @@ struct DamagedGlyph: View {
 /// One cell of the grid.
 struct GridCell: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(GitSession.self) private var git: GitSession?
     let item: BrowseItem
     let side: CGFloat
     var selecting = false
@@ -308,6 +313,10 @@ struct GridCell: View {
                         if item.isDamaged {
                             DamagedGlyph()
                                 .padding(4)
+                        } else if git?.mark(of: item) != nil {
+                            GitMarkView(item: item)
+                                .padding(4)
+                                .background(.regularMaterial, in: .circle)
                         }
                     }
                 Text(verbatim: item.name)
@@ -328,7 +337,7 @@ struct GridCell: View {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: ItemRow.spoken(item)))
+        .accessibilityLabel(Text(verbatim: ItemRow.spoken(item, git: git?.mark(of: item))))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -342,7 +351,14 @@ struct FolderFooter: View {
             if model.hasMore {
                 ProgressView()
             }
-            Text(model.total == 1 ? "1 item" : "\(model.total) items")
+            if model.isShareLevel {
+                Text("^[\(model.total) share](inflect: true)")
+                // Why nothing here offers New Folder, Rename or Delete.
+                Text("Open a share to add, move or delete things.")
+                    .multilineTextAlignment(.center)
+            } else {
+                Text(model.total == 1 ? "1 item" : "\(model.total) items")
+            }
             if model.hiddenCount > 0 {
                 Text("\(model.hiddenCount) hidden")
             }
@@ -460,6 +476,29 @@ struct EmptyFolderState: View {
     @Binding var prompts: FolderPrompts
 
     var body: some View {
+        if model.isShareLevel { noShares } else { emptyFolder }
+    }
+
+    /// A server with nothing this account can open (SPEC §8.11): there is
+    /// nothing to add here, only to look again.
+    private var noShares: some View {
+        ContentUnavailableView {
+            Label("No Shares", systemImage: FileKind.share.symbol)
+        } description: {
+            if model.hiddenCount > 0 {
+                Text("This server has only hidden shares. Show them from the menu.")
+            } else {
+                Text("This server has no share that this account can open.")
+            }
+        } actions: {
+            Button("Try Again") { Task { await model.refresh() } }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("folder.no-shares.retry")
+        }
+        .accessibilityIdentifier("folder.no-shares")
+    }
+
+    private var emptyFolder: some View {
         ContentUnavailableView {
             Label("This Folder Is Empty", systemImage: "folder")
         } description: {

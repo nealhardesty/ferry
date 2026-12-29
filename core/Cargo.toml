@@ -10,7 +10,7 @@ members = ["crates/*", "tests"]
 default-members = ["crates/*", "tests"]
 
 [workspace.package]
-version = "0.6.0" # ferry:version (written by make version-sync)
+version = "0.8.0" # ferry:version (written by make version-sync)
 edition = "2024"
 rust-version = "1.95"
 license = "Apache-2.0"
@@ -84,9 +84,16 @@ flate2 = { version = "1.1", default-features = false, features = ["rust_backend"
 # handful of fixed address prefixes in SPEC §12.2.
 http = "1.6"
 http-body = "1.1"
+http-body-util = "0.1.3"
 httpdate = "1.0.4"
 hyper = { version = "1.13", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", default-features = false, features = ["tokio"] }
+# ferry-git (SPEC §11, ARCHITECTURE §7.9): libgit2, compiled in, with its own
+# HTTPS and SSH left out. Ferry carries git's HTTP over the client the other
+# stores use, so no OpenSSL is linked and one place decides about trust.
+git2 = { version = "0.22.0", default-features = false, features = ["vendored-libgit2"] }
+# What git2 is made of, named for one option git2 does not offer.
+libgit2-sys = { version = "0.19.0", default-features = false }
 # Tests only.
 # ferry-engine's benchmark (SPEC §23): an allocator that counts, so that the
 # memory of a run is read as bytes the engine holds and not as pages the

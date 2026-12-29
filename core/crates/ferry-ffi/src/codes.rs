@@ -240,6 +240,11 @@ pub(crate) const CODES: &[Code] = &[
         "The file is damaged and cannot be read, so it was left as it is. Delete it, or put a good copy in its place.",
     ),
     row("skipped", Family::Item, "It was skipped."),
+    row(
+        "ignore_unreadable",
+        Family::Item,
+        "This .syncignore file cannot be read, so its folder was left alone. Correct the file or delete it.",
+    ),
     // Whole codes.
     row(
         TLS_UNTRUSTED,
@@ -260,6 +265,32 @@ pub(crate) const CODES: &[Code] = &[
         "cloud.not-uploaded",
         Family::Whole,
         "iCloud does not have this version yet, so the copy on this device is the only one.",
+    ),
+    // Skipping a folder with a file in it (SPEC §6.15).
+    row(
+        "sync.skip.read-only",
+        Family::Whole,
+        "The folder cannot be written to, so no .syncignore file can be put in it or taken away.",
+    ),
+    row(
+        "sync.skip.unreadable",
+        Family::Whole,
+        "The folder has a .syncignore file that cannot be read. Correct the file or delete it.",
+    ),
+    row(
+        "sync.skip.top",
+        Family::Whole,
+        "The top folder of a sync cannot be skipped. Switch the sync off instead.",
+    ),
+    row(
+        "sync.skip.not-a-folder",
+        Family::Whole,
+        "Only a folder can be skipped with a .syncignore file.",
+    ),
+    row(
+        "sync.skip.not-skipped",
+        Family::Whole,
+        "The folder is synced, so its copies were not removed.",
     ),
     // What a sync waits for (SPEC §16.3, §5.7).
     row("offline", Family::Whole, "Waiting for a network."),
@@ -347,6 +378,309 @@ pub(crate) const CODES: &[Code] = &[
         "retry_later",
         Family::Whole,
         "It will be tried again shortly.",
+    ),
+    // Repositories and GitHub (SPEC §11).
+    row(
+        "git.auth",
+        Family::Whole,
+        "The server did not accept the sign-in. Sign in again, or check the token.",
+    ),
+    row(
+        "git.busy",
+        Family::Whole,
+        "Another program is using this repository. Try again shortly.",
+    ),
+    row(
+        "git.names.same",
+        Family::Whole,
+        "Two names in this repository differ only in upper and lower case, and this device can keep only one of them. Change it on a computer.",
+    ),
+    row(
+        "git.remote.other",
+        Family::Whole,
+        "This branch belongs to another server than the one Ferry syncs with. Switch to another branch.",
+    ),
+    row(
+        "git.remote.missing",
+        Family::Whole,
+        "This repository has no server to sync with.",
+    ),
+    row(
+        "git.remote.ssh",
+        Family::Whole,
+        "The server's address is for SSH. Ferry works with addresses that begin with https://.",
+    ),
+    row(
+        "git.remote.invalid",
+        Family::Whole,
+        "That is not an address Ferry can use. It must begin with https://.",
+    ),
+    row(
+        "git.remote.not-found",
+        Family::Whole,
+        "There is no such repository, or this sign-in may not see it.",
+    ),
+    row(
+        "git.remote.refused",
+        Family::Whole,
+        "The server refused the request.",
+    ),
+    row(
+        "git.remote.rewritten",
+        Family::Whole,
+        "The history on the server was replaced. Your commits are safe here and were not pushed.",
+    ),
+    row(
+        "git.remote.odd-answer",
+        Family::Whole,
+        "The server's answer was not what a git server sends.",
+    ),
+    row(
+        "git.redirect",
+        Family::Whole,
+        "The server sent Ferry to a different server. Use that server's address instead.",
+    ),
+    row(
+        "git.clone.exists",
+        Family::Whole,
+        "Something with that name is already there.",
+    ),
+    row(
+        "git.repo.exists",
+        Family::Whole,
+        "Ferry already has this repository.",
+    ),
+    row(
+        "git.repo.missing",
+        Family::Whole,
+        "The repository's folder is not there.",
+    ),
+    row(
+        "git.open.not-a-repository",
+        Family::Whole,
+        "This folder is not a git repository.",
+    ),
+    row(
+        "git.open.unsupported",
+        Family::Whole,
+        "This repository uses a feature of git that Ferry does not support.",
+    ),
+    row(
+        "git.state.merge",
+        Family::Whole,
+        "A merge was left unfinished by another app. Finish it there first.",
+    ),
+    row(
+        "git.state.rebase",
+        Family::Whole,
+        "A rebase was left unfinished by another app. Finish it there first.",
+    ),
+    row(
+        "git.state.other",
+        Family::Whole,
+        "Another app left something unfinished in this repository. Finish it there first.",
+    ),
+    row(
+        "git.state.detached",
+        Family::Whole,
+        "The repository is on a commit and not on a branch. Switch to a branch first.",
+    ),
+    row(
+        "git.state.conflicts",
+        Family::Whole,
+        "Files in this repository are still in conflict. Settle them first.",
+    ),
+    row(
+        "git.conflict",
+        Family::Whole,
+        "You and someone else changed the same files. Nothing was pushed, and your commits are safe.",
+    ),
+    row(
+        "git.conflict.merges",
+        Family::Whole,
+        "Your commits hold a merge, which cannot be moved on top of the server's. Nothing was pushed.",
+    ),
+    row(
+        "git.switch.changes",
+        Family::Whole,
+        "A changed file is in the way. Commit or discard it first.",
+    ),
+    row(
+        "git.pull.changes",
+        Family::Whole,
+        "A changed file is in the way. Commit or discard it first.",
+    ),
+    row(
+        "git.pull.diverged",
+        Family::Whole,
+        "Both you and the server have new commits.",
+    ),
+    row(
+        "git.push.behind",
+        Family::Whole,
+        "The server has commits you do not have yet. Sync first.",
+    ),
+    row(
+        "git.push.rejected",
+        Family::Whole,
+        "The server did not accept the push. The branch may be protected.",
+    ),
+    row(
+        "git.push.workflow",
+        Family::Whole,
+        "GitHub does not let this sign-in change workflow files. Use a token that allows it.",
+    ),
+    row(
+        "git.upstream.gone",
+        Family::Whole,
+        "This branch is no longer on the server. Push it to put it back, or switch to another.",
+    ),
+    row(
+        "git.remote.emptied",
+        Family::Whole,
+        "The server no longer has any branch of this repository. Nothing was sent back, in case the history was removed on purpose.",
+    ),
+    row(
+        "git.branch.exists",
+        Family::Whole,
+        "There is already a branch with that name.",
+    ),
+    row(
+        "git.branch.invalid",
+        Family::Whole,
+        "That name cannot be used for a branch.",
+    ),
+    row(
+        "git.branch.missing",
+        Family::Whole,
+        "There is no such branch or commit.",
+    ),
+    row(
+        "git.clone.name",
+        Family::Whole,
+        "That name cannot be used for a folder.",
+    ),
+    row(
+        "git.place",
+        Family::Whole,
+        "A repository has to be in a folder on this device.",
+    ),
+    row(
+        "git.commit.too-large",
+        Family::Whole,
+        "A file is over 100 MB, and GitHub accepts nothing larger. Ignore it or move it out of the repository, then sync again.",
+    ),
+    row(
+        "git.commit.nothing",
+        Family::Whole,
+        "There is nothing to commit.",
+    ),
+    row(
+        "git.commit.message",
+        Family::Whole,
+        "A commit needs a message.",
+    ),
+    row(
+        "git.commit.lfs",
+        Family::Whole,
+        "A changed file is kept in large-file storage, which Ferry does not support.",
+    ),
+    row(
+        "git.commit.unreadable",
+        Family::Whole,
+        "A changed file could not be read, so nothing was committed.",
+    ),
+    row(
+        "git.identity.missing",
+        Family::Whole,
+        "Git needs a name and an email address for your commits. Add them in Settings.",
+    ),
+    row(
+        "git.discard.nothing",
+        Family::Whole,
+        "Choose the files to discard.",
+    ),
+    row(
+        "git.discard.missing",
+        Family::Whole,
+        "That discarded version is no longer kept.",
+    ),
+    row(
+        "git.auto-sync.invalid",
+        Family::Whole,
+        "That schedule cannot be used.",
+    ),
+    row("git.corrupt", Family::Whole, "The repository is damaged."),
+    row("git.internal", Family::Whole, "Git could not do that."),
+    row(
+        "github.client.missing",
+        Family::Whole,
+        "This build of Ferry cannot sign in with a code. Use a token.",
+    ),
+    row(
+        "github.sign-in.unavailable",
+        Family::Whole,
+        "GitHub did not offer a sign-in code. Use a token instead.",
+    ),
+    row(
+        "github.sign-in.denied",
+        Family::Whole,
+        "GitHub was told not to allow the sign-in.",
+    ),
+    row(
+        "github.sign-in.expired",
+        Family::Whole,
+        "The code is too old. Start again to get a new one.",
+    ),
+    row(
+        "github.token.refused",
+        Family::Whole,
+        "GitHub did not accept the sign-in. Sign in again.",
+    ),
+    row(
+        "github.account.missing",
+        Family::Whole,
+        "Sign in to GitHub first.",
+    ),
+    row(
+        "github.not-github",
+        Family::Whole,
+        "This repository is not on GitHub.",
+    ),
+    row(
+        "github.not-found",
+        Family::Whole,
+        "GitHub has no such thing, or this sign-in may not see it.",
+    ),
+    row(
+        "github.permission",
+        Family::Whole,
+        "This sign-in does not allow that on GitHub.",
+    ),
+    row(
+        "github.rate-limited",
+        Family::Whole,
+        "GitHub is limiting requests. Try again later.",
+    ),
+    row(
+        "github.pull-request.refused",
+        Family::Whole,
+        "GitHub did not accept the pull request.",
+    ),
+    row(
+        "github.pull-request.exists",
+        Family::Whole,
+        "There is already a pull request for this branch.",
+    ),
+    row(
+        "github.pull-request.nothing",
+        Family::Whole,
+        "The branch has nothing new to put in a pull request.",
+    ),
+    row(
+        "github.unavailable",
+        Family::Whole,
+        "GitHub is not answering properly. Try again later.",
     ),
     row(
         "cloud.not-a-cloud-folder",

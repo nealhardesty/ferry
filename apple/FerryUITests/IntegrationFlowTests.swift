@@ -18,7 +18,7 @@ final class IntegrationFlowTests: FlowTestCase {
         reach(app, "newsync.target.place.UI Test To", "the other seeded folder").tap()
         reach(app, "newsync.more", "Options").tap()
         reach(app, "newsync.mode.mirror", "the mirror choice").tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         tap(app, "newsync.start", "Start Syncing")
         // A first run that would raise a conflict is one of the few that
         // asks (D-19), and it says why, with the number.
@@ -58,7 +58,10 @@ final class IntegrationFlowTests: FlowTestCase {
 
         // Settled from the inbox: keep the stray file where it is.
         go(app, to: "Syncs")
-        wait(app, "conflicts", "the inbox, where it was left")
+        // Where it was left on an iPhone. An iPad's sidebar shows the list
+        // of syncs, whatever was open (SPEC §16.1).
+        if UIDevice.current.userInterfaceIdiom == .pad { tap(app, "syncs.conflicts", "the conflicts row") }
+        wait(app, "conflicts", "the inbox")
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
         waitHittable(keep, "Keep the one in the second folder")
         keep.tap()
@@ -72,10 +75,9 @@ final class IntegrationFlowTests: FlowTestCase {
     func testKeepOnThisDeviceStartsASyncFromBrowse() throws {
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryBrowse", "2:"])
         wait(app, "item.Documents", "a folder on the server").press(forDuration: 1.0)
-        button(app, "Mirror to On My iPhone…").tap()
+        button(app, "Mirror to \(Self.wholeDevice)…").tap()
         wait(app, "newsync", "New Sync")
-        let hub = wait(app, "newsync.hub.chosen", "what to sync")
-        waitFor(hub, "label CONTAINS 'Documents'", "the folder is not filled in: \(hub.label)")
+        chosen(app, "Documents")
         attach(app, "keep-on-this-device")
         // One question is left: where to put it.
         XCTAssertFalse(
@@ -102,8 +104,7 @@ final class IntegrationFlowTests: FlowTestCase {
         XCTAssertTrue(choose.waitForExistence(timeout: FlowTestCase.patience), "the menu has no way into New Sync")
         choose.tap()
         wait(app, "newsync", "New Sync")
-        let hub = wait(app, "newsync.hub.chosen", "what to sync")
-        waitFor(hub, "label CONTAINS 'Letters'", "the folder is not filled in: \(hub.label)")
+        chosen(app, "Letters")
         let summary = reach(app, "newsync.target.place.UI Test To", "a place for the other side")
         summary.tap()
         attach(app, "sync-this-folder")
@@ -139,7 +140,7 @@ final class IntegrationFlowTests: FlowTestCase {
         let toggle = reach(app, "settings.files.storage-locations", "Show Vaults' Encrypted Files")
         XCTAssertEqual(toggle.value as? String, "0")
         turnOn(toggle, "the switch did not go on")
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(app)
         tap(app, "settings.done", "Done")
         reach(app, "home.location.Letters (encrypted files)", "the vault's encrypted files, now listed")
     }

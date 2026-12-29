@@ -210,7 +210,9 @@ struct LocationDetailView: View {
     private func kind(_ record: LocationRecord) -> LocalizedStringResource {
         switch record.kind {
         case .device:
-            if record.isInICloud {
+            if WholePlace.iCloudDrive.isTop(record.path) {
+                "All of iCloud Drive"
+            } else if record.isInICloud {
                 record.hasBookmark ? "A folder chosen in iCloud Drive" : "Ferry's folder in iCloud Drive"
             } else {
                 record.hasBookmark ? "A folder from Files" : "Ferry's folder, shown in Files"

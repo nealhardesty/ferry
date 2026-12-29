@@ -1,0 +1,160 @@
+package com.roadwaffle.ferry.runtime
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ClashChoice
+import uniffi.ferry_ffi.ClashPolicy
+import uniffi.ferry_ffi.ClashQuestion
+import uniffi.ferry_ffi.CoreInterface
+import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.TransferKind
+import uniffi.ferry_ffi.TransferRecord
+import uniffi.ferry_ffi.TransferState
+import java.io.File
+
+/** Something in a location, to be copied, moved, deleted or shared. */
+data class Selection(
+    val locationId: Long,
+    val paths: List<String>,
+)
+
+data class TransfersState(
+    /** Newest first. */
+    val jobs: List<TransferRecord> = emptyList(),
+) {
+    val active: List<TransferRecord> = jobs.filter { it.isActive }
+
+    /** The first job that stopped at a name that is taken. */
+    val question: ClashQuestion? = active.firstNotNullOfOrNull { it.question }
+}
+
+val TransferRecord.isActive: Boolean get() = state == TransferState.QUEUED || state == TransferState.RUNNING
+
+/** Copies, moves and deletes, which go on while the person does something else (SPEC §9). */
+class Transfers(
+    private val core: CoreInterface,
+    private val events: Flow<Event>,
+    private val scope: CoroutineScope,
+    private val inbox: File,
+) {
+    private val mutableState = MutableStateFlow(TransfersState())
+    val state: StateFlow<TransfersState> = mutableState.asStateFlow()
+
+    fun begin() {
+        // Looked at before anything can be shared: what comes in from now on is wanted.
+        val left = inbox.listFiles().orEmpty()
+        scope.launch {
+            events.collect { event ->
+                when (event) {
+                    is Event.TransferChanged -> put(event.transfer)
+                    is Event.TransferProgress -> progress(event.progress)
+                    is Event.TransferNeedsAnswer -> quietly { put(core.transfer(event.question.transferId)) }
+                    is Event.Missed -> reload()
+                    else -> Unit
+                }
+            }
+        }
+        scope.launch {
+            reload()
+            // What was shared to Ferry and never got anywhere, because Ferry was closed under it.
+            val unfinished = mutableState.value.jobs.any { it.kind == TransferKind.UPLOAD && !it.isOver }
+            if (!unfinished) left.forEach { it.deleteRecursively() }
+        }
+    }
+
+    suspend fun reload() =
+        quietly {
+            val jobs = core.transfers(null, SHOWN).transfers
+            mutableState.update { TransfersState(jobs) }
+        }
+
+    private fun put(job: TransferRecord) {
+        mutableState.update { state ->
+            val known = state.jobs.any { it.id == job.id }
+            TransfersState(
+                if (known) {
+                    state.jobs.map {
+                        if (it.id == job.id) job else it
+                    }
+                } else {
+                    listOf(job) + state.jobs
+                },
+            )
+        }
+        if (job.kind == TransferKind.UPLOAD && job.state == TransferState.DONE) {
+            job.sourcePaths
+                .map(::File)
+                .filter { it.startsWith(inbox) }
+                .forEach { it.parentFile?.deleteRecursively() }
+        }
+    }
+
+    private fun progress(now: uniffi.ferry_ffi.TransferProgress) =
+        mutableState.update { state ->
+            TransfersState(
+                state.jobs.map {
+                    if (it.id != now.transferId) {
+                        it
+                    } else {
+                        it.copy(
+                            phase = now.phase,
+                            bytesDone = now.bytesDone,
+                            bytesTotal = now.bytesTotal,
+                            filesDone = now.filesDone,
+                            filesTotal = now.filesTotal,
+                            current = now.current,
+                        )
+                    }
+                },
+            )
+        }
+
+    fun copy(
+        from: Selection,
+        to: Long,
+        folder: String,
+    ) = put(core.queueCopy(from.locationId, from.paths, to, folder, ClashPolicy.ASK))
+
+    fun move(
+        from: Selection,
+        to: Long,
+        folder: String,
+    ) = put(core.queueMove(from.locationId, from.paths, to, folder, ClashPolicy.ASK))
+
+    fun delete(what: Selection) = put(core.queueDelete(what.locationId, what.paths))
+
+    /** Files another app gave Ferry, already copied into [inbox]. */
+    fun bringIn(
+        files: List<File>,
+        to: Long,
+        folder: String,
+    ) = put(core.queueImport(files.map { it.path }, to, folder, ClashPolicy.ASK))
+
+    fun answer(
+        question: ClashQuestion,
+        choice: ClashChoice,
+        forAll: Boolean,
+    ) = quietly { core.answerClash(question.transferId, choice, forAll) }
+
+    fun stop(id: Long) = quietly { put(core.cancelTransfer(id)) }
+
+    fun goOn(id: Long) = quietly { put(core.resumeTransfer(id)) }
+
+    fun clear() {
+        quietly { core.clearFinishedTransfers() }
+        scope.launch { reload() }
+    }
+
+    private companion object {
+        const val SHOWN = 100u
+    }
+}
+
+/** Whether nothing more will come of it. */
+val TransferRecord.isOver: Boolean
+    get() = state == TransferState.DONE || state == TransferState.FAILED || state == TransferState.CANCELLED

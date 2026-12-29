@@ -1,0 +1,369 @@
+package com.roadwaffle.ferry.ui.connections
+
+import android.os.Build
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.inputText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.Note
+import com.roadwaffle.ferry.ui.common.ProblemRow
+import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.common.needsAsking
+import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.LocationKind
+import uniffi.ferry_ffi.SmbSignIn
+
+/** What can be added: this phone's files, a server, or an account. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddLocationScreen(
+    ferry: Ferry,
+    onBack: () -> Unit,
+    onKind: (ConnectionKind) -> Unit,
+    onVault: () -> Unit,
+) {
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val hasPhone = places.listed.any { it.kind == LocationKind.DEVICE && !ferry.places.isHiddenFromOthers(it) }
+    val usePhone: () -> Unit = {
+        if (places.storageAllowed) {
+            scope.launch { runCatching { ferry.places.phone() }.onSuccess { onBack() } }
+        } else {
+            context.openFilesAccess()
+        }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(title = { Text(stringResource(R.string.add_title)) }, navigationIcon = { BackButton(onBack) })
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+            SectionTitle(R.string.add_on_phone)
+            Row(
+                title = stringResource(if (places.storageAllowed) R.string.add_on_phone else R.string.home_allow_title),
+                icon = R.drawable.ic_smartphone,
+                detail =
+                    stringResource(
+                        when {
+                            !places.storageAllowed -> R.string.home_allow_body
+                            hasPhone -> R.string.add_phone_done
+                            else -> R.string.add_phone_body
+                        },
+                    ),
+                onClick = if (places.storageAllowed && hasPhone) null else usePhone,
+            )
+            SectionTitle(R.string.add_servers)
+            KindRow(R.string.kind_smb, R.string.kind_smb_body, R.drawable.ic_dns) { onKind(ConnectionKind.SMB) }
+            KindRow(R.string.kind_webdav, R.string.kind_webdav_body, R.drawable.ic_cloud) {
+                onKind(ConnectionKind.WEB_DAV)
+            }
+            KindRow(R.string.kind_s3, R.string.kind_s3_body, R.drawable.ic_cloud) { onKind(ConnectionKind.S3) }
+            KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud, null)
+            SectionTitle(R.string.vaults)
+            KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
+            Note(stringResource(R.string.vault_existing))
+        }
+    }
+}
+
+@Composable
+private fun KindRow(
+    @StringRes title: Int,
+    @StringRes detail: Int,
+    icon: Int,
+    onClick: (() -> Unit)?,
+) = Row(stringResource(title), icon, detail = stringResource(detail), onClick = onClick)
+
+/** Where a server or an account is described, tried, and added. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ConnectionFormScreen(
+    ferry: Ferry,
+    kindName: String,
+    onBack: () -> Unit,
+    onAdded: (Long) -> Unit,
+) {
+    val kind = ConnectionKind.valueOf(kindName)
+    val model = viewModel { ConnectionFormModel(ferry.core, kind) }
+    val state by model.state.collectAsStateWithLifecycle()
+    val form = state.form
+    val context = LocalContext.current
+    val withLocalNetwork = rememberLocalNetwork()
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        stringResource(
+                            when (kind) {
+                                ConnectionKind.SMB -> R.string.form_smb
+                                ConnectionKind.WEB_DAV -> R.string.form_webdav
+                                else -> R.string.form_s3
+                            },
+                        ),
+                    )
+                },
+                navigationIcon = { BackButton(onBack) },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .testTag("form"),
+        ) {
+            when (kind) {
+                ConnectionKind.SMB -> {
+                    SmbFields(
+                        form,
+                        state.report
+                            ?.shares
+                            .orEmpty()
+                            .map { it.name },
+                        model::change,
+                    )
+                }
+
+                ConnectionKind.WEB_DAV -> {
+                    WebDavFields(form, model::change)
+                }
+
+                else -> {
+                    S3Fields(form, model::change)
+                }
+            }
+            SectionTitle(R.string.form_in_ferry)
+            Field(R.string.form_name, form.name, placeholder = form.suggestedName()) {
+                model.change { f ->
+                    f.copy(name = it)
+                }
+            }
+            Field(R.string.form_folder, form.folder) { model.change { f -> f.copy(folder = it) } }
+            Note(stringResource(R.string.form_folder_body))
+
+            state.problem?.let { ProblemRow(it) }
+            if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
+                needsAsking(context)
+            ) {
+                Note(stringResource(R.string.local_denied), color = MaterialTheme.colorScheme.error)
+            }
+            if (state.report?.ok == true && state.isCurrent) {
+                Row(
+                    title = stringResource(R.string.form_connected),
+                    icon = R.drawable.ic_check,
+                    detail =
+                        state.report
+                            ?.shares
+                            ?.joinToString(", ") { it.name }
+                            ?.ifEmpty { null },
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val ready = form.missing() == null && !state.busy
+                Button(
+                    onClick = { withLocalNetwork { model.add(onAdded) } },
+                    modifier = Modifier.fillMaxWidth().testTag("add"),
+                    enabled = ready,
+                ) {
+                    if (state.busy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(stringResource(R.string.add))
+                    }
+                }
+                OutlinedButton(
+                    onClick = { withLocalNetwork(model::test) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = ready,
+                ) { Text(stringResource(R.string.form_test)) }
+                Note(stringResource(form.missing() ?: R.string.form_untested))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmbFields(
+    form: ConnectionForm,
+    offered: List<String>,
+    change: ((ConnectionForm) -> ConnectionForm) -> Unit,
+) {
+    SectionTitle(R.string.form_server)
+    Field(R.string.form_address, form.host, KeyboardType.Uri) { change { f -> f.copy(host = it) } }
+    Field(R.string.form_away, form.awayHost, KeyboardType.Uri) { change { f -> f.copy(awayHost = it) } }
+    Note(stringResource(R.string.form_away_body))
+    Field(R.string.form_port, form.port, KeyboardType.Number) { change { f -> f.copy(port = it) } }
+    SectionTitle(R.string.form_sign_in)
+    Choice(
+        listOf(SmbSignIn.ACCOUNT to R.string.form_account, SmbSignIn.GUEST to R.string.form_guest),
+        form.signIn,
+    ) { change { f -> f.copy(signIn = it) } }
+    if (form.signIn == SmbSignIn.ACCOUNT) {
+        Field(R.string.form_user, form.user) { change { f -> f.copy(user = it) } }
+        PasswordField(R.string.form_password, form.password) { change { f -> f.copy(password = it) } }
+        Field(R.string.form_domain, form.domain) { change { f -> f.copy(domain = it) } }
+    }
+    SectionTitle(R.string.form_shares)
+    Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares) {
+        change { f -> f.copy(allShares = it) }
+    }
+    if (!form.allShares) {
+        Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+        // What the server listed when it was last tried.
+        offered.forEach { name ->
+            Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+        }
+    }
+    Note(stringResource(if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body))
+}
+
+@Composable
+private fun WebDavFields(
+    form: ConnectionForm,
+    change: ((ConnectionForm) -> ConnectionForm) -> Unit,
+) {
+    SectionTitle(R.string.form_server)
+    Field(R.string.form_address, form.url, KeyboardType.Uri) { change { f -> f.copy(url = it) } }
+    Note(stringResource(R.string.form_dav_body))
+    SectionTitle(R.string.form_sign_in)
+    Field(R.string.form_user, form.user) { change { f -> f.copy(user = it) } }
+    PasswordField(R.string.form_password, form.password) { change { f -> f.copy(password = it) } }
+    if (form.isInTheOpen()) Note(stringResource(R.string.form_http), color = MaterialTheme.colorScheme.error)
+}
+
+@Composable
+private fun S3Fields(
+    form: ConnectionForm,
+    change: ((ConnectionForm) -> ConnectionForm) -> Unit,
+) {
+    SectionTitle(R.string.form_server)
+    Field(R.string.form_bucket, form.bucket) { change { f -> f.copy(bucket = it) } }
+    Field(R.string.form_endpoint, form.endpoint, KeyboardType.Uri) { change { f -> f.copy(endpoint = it) } }
+    Field(R.string.form_region, form.region) { change { f -> f.copy(region = it) } }
+    SectionTitle(R.string.form_sign_in)
+    Field(R.string.form_access_key, form.user) { change { f -> f.copy(user = it) } }
+    PasswordField(R.string.form_secret_key, form.password) { change { f -> f.copy(password = it) } }
+}
+
+/** Addresses and names are typed as they are: nothing corrects or capitalises them. */
+@Composable
+private fun Field(
+    @StringRes label: Int,
+    value: String,
+    type: KeyboardType = KeyboardType.Text,
+    placeholder: String = "",
+    onChange: (String) -> Unit,
+) = OutlinedTextField(
+    value = value,
+    onValueChange = onChange,
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    label = { Text(stringResource(label)) },
+    placeholder = if (placeholder.isEmpty()) null else ({ Text(placeholder) }),
+    keyboardOptions =
+        KeyboardOptions(
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            keyboardType = type,
+            imeAction = ImeAction.Next,
+        ),
+    singleLine = true,
+)
+
+/**
+ * Compose hides a password on the screen and hands it as it is to every
+ * accessibility service. What is reported here is bullets, one for each
+ * character, as Android's own password fields do: these semantics are the outer ones,
+ * so they win. Autofill is given its value separately and still works.
+ */
+@Composable
+internal fun PasswordField(
+    @StringRes label: Int,
+    value: String,
+    onChange: (String) -> Unit,
+) {
+    // Held in memory only: a saved state would leave the app with the password in it.
+    val typed = remember { TextFieldState(value) }
+    val change by rememberUpdatedState(onChange)
+    LaunchedEffect(typed) { snapshotFlow { typed.text.toString() }.collect { change(it) } }
+    OutlinedSecureTextField(
+        state = typed,
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).semantics {
+                val bullets = AnnotatedString("\u2022".repeat(typed.text.length))
+                inputText = bullets
+                editableText = bullets
+            },
+        label = { Text(stringResource(label)) },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Choice(
+    options: List<Pair<T, Int>>,
+    chosen: T,
+    onChoose: (T) -> Unit,
+) = SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+    options.forEachIndexed { index, (value, words) ->
+        SegmentedButton(
+            selected = value == chosen,
+            onClick = { onChoose(value) },
+            shape = SegmentedButtonDefaults.itemShape(index, options.size),
+        ) { Text(stringResource(words)) }
+    }
+}

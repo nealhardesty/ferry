@@ -1,0 +1,597 @@
+//! A working copy: opened, looked at, and held while it is changed.
+//!
+//! # Being killed at any moment
+//!
+//! Whoever changes a repository holds [`Changing`]: a lock on a file in
+//! `.git/ferry`, which the system releases when the process ends however
+//! it ends, and a mark that says a change is under way. Finding the mark
+//! while holding the lock means the last holder was cut off. Then git's
+//! own lock files that it left are removed, and a move of the working
+//! copy it had begun is finished (`place.rs`). Git's own objects and
+//! references need nothing: each is written whole or not at all.
+
+use std::fs::{self, File};
+use std::io::ErrorKind as Io;
+use std::path::{Path, PathBuf};
+
+use git2::{
+    Branch, BranchType, Commit, Oid, Repository, RepositoryOpenFlags, RepositoryState, Signature,
+};
+
+use crate::address::{Address, ParsedAddress};
+use crate::error::{Error, Kind, Result};
+use crate::net::ORIGIN;
+use crate::setup;
+use crate::status::Situation;
+
+/// Ferry's own folder inside `.git`.
+const OWN: &str = "ferry";
+const LOCK: &str = "lock";
+const RUNNING: &str = "running";
+
+/// Who commits are made as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identity {
+    /// The name.
+    pub name: String,
+    /// The address.
+    pub email: String,
+}
+
+impl Identity {
+    pub(crate) fn signature(&self) -> Result<Signature<'static>> {
+        Signature::now(self.name.trim(), self.email.trim())
+            .map_err(|_| Error::new(Kind::Unsupported, "git.identity.missing"))
+    }
+}
+
+/// A working copy.
+pub struct Repo {
+    pub(crate) git: Repository,
+    pub(crate) root: PathBuf,
+}
+
+impl std::fmt::Debug for Repo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Repo({})", self.root.display())
+    }
+}
+
+impl Repo {
+    /// Opens the working copy whose top is `root`. Changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound`: `git.repo.missing` when the folder is gone, and
+    /// `git.open.not-a-repository`. `Unsupported`, `git.open.unsupported`,
+    /// for a bare repository, for one whose files or history are kept
+    /// somewhere else, and for a feature of git this build does not know.
+    pub fn open(root: &Path) -> Result<Self> {
+        setup::ready()?;
+        let not_one =
+            || Error::new(Kind::NotFound, "git.open.not-a-repository").at(root.to_string_lossy());
+        match fs::symlink_metadata(root) {
+            Ok(found) if found.is_dir() => {}
+            Ok(_) => return Err(not_one()),
+            Err(error) if error.kind() == Io::NotFound => {
+                return Err(
+                    Error::new(Kind::NotFound, "git.repo.missing").at(root.to_string_lossy())
+                );
+            }
+            Err(error) => return Err(Error::io(root, &error)),
+        }
+        let unsupported =
+            |why: &str| Error::new(Kind::Unsupported, "git.open.unsupported").saying(why);
+        let dot_git = root.join(".git");
+        match fs::symlink_metadata(&dot_git) {
+            Ok(found) if found.is_dir() => {}
+            // A submodule or a linked worktree: its history is elsewhere.
+            Ok(_) => return Err(unsupported("its .git is not a folder")),
+            Err(_) => return Err(not_one()),
+        }
+        let git = Repository::open_ext(
+            root,
+            RepositoryOpenFlags::NO_SEARCH,
+            std::iter::empty::<&std::ffi::OsStr>(),
+        )
+        .map_err(|error| match error.code() {
+            git2::ErrorCode::NotFound => not_one(),
+            _ => unsupported(error.message()),
+        })?;
+        if git.is_bare() {
+            return Err(unsupported("it has no working copy"));
+        }
+        // A repository's configuration can say its files are in another
+        // folder. Ferry writes in this one and nowhere else.
+        let same = |a: Option<&Path>, b: &Path| {
+            a.and_then(|a| fs::canonicalize(a).ok()) == fs::canonicalize(b).ok()
+        };
+        if !same(git.workdir(), root) || !same(Some(git.commondir()), &dot_git) {
+            return Err(unsupported(
+                "its files or its history are in another folder",
+            ));
+        }
+        // What an ordinary sync keeps in a synced folder is no part of the
+        // work (SPEC §6.8, §17.5).
+        git.add_ignore_rule(&format!("{}/\n", ferry_store::own::TRASH_DIR))?;
+        Ok(Self {
+            git,
+            root: root.to_owned(),
+        })
+    }
+
+    /// Opens a working copy to change it, and first finishes what a
+    /// holder that was cut off had begun.
+    ///
+    /// # Errors
+    ///
+    /// As [`open`](Self::open); `Conflict`, code `git.busy`, while another
+    /// program holds it.
+    pub fn change(root: &Path) -> Result<Changing> {
+        let repo = Self::open(root)?;
+        setup::refuse_look_alikes(&repo.git)?;
+        let own = repo.own_folder()?;
+        let busy = || Error::new(Kind::Conflict, "git.busy");
+        let path = own.join(LOCK);
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&path)
+            .map_err(|error| Error::io(&path, &error))?;
+        match rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::WOULDBLOCK) => return Err(busy()),
+            // A file system without locks: Ferry's own turn-taking is
+            // what is left, and is enough for one app.
+            Err(_) => {}
+        }
+        let lock = Lock(lock);
+        let running = own.join(RUNNING);
+        let cut_off = fs::metadata(&running)
+            .and_then(|found| found.modified())
+            .ok();
+        if let Some(since) = cut_off {
+            repo.remove_stalelocks(since);
+        }
+        if repo.git.path().join("index.lock").exists() {
+            return Err(busy().at("index.lock"));
+        }
+        fs::write(&running, b"").map_err(|error| Error::io(&running, &error))?;
+        let changing = Changing {
+            repo,
+            running,
+            _lock: lock,
+        };
+        changing.finish_move()?;
+        Ok(changing)
+    }
+
+    pub(crate) fn own_folder(&self) -> Result<PathBuf> {
+        let own = self.git.path().join(OWN);
+        fs::create_dir_all(&own).map_err(|error| Error::io(&own, &error))?;
+        Ok(own)
+    }
+
+    /// Removes git's lock files made since `since`, by a process that is
+    /// gone. An older one is somebody else's.
+    fn remove_stalelocks(&self, since: std::time::SystemTime) {
+        fn walk(folder: &Path, since: std::time::SystemTime, depth: u32) {
+            let Ok(entries) = fs::read_dir(folder) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let Ok(found) = entry.metadata() else {
+                    continue;
+                };
+                if found.is_dir() {
+                    if depth > 0 {
+                        walk(&path, since, depth - 1);
+                    }
+                } else if path.extension().is_some_and(|ext| ext == "lock")
+                    && found.modified().is_ok_and(|made| made >= since)
+                {
+                    let _ = fs::remove_file(&path);
+                }
+            }
+        }
+        // The top holds index.lock, HEAD.lock, config.lock and
+        // packed-refs.lock; the rest are beside the reference they lock.
+        walk(self.git.path(), since, 0);
+        walk(&self.git.path().join("refs"), since, 16);
+    }
+
+    /// What every new repository of Ferry's needs, after a clone and when
+    /// an existing one is added.
+    pub fn adopt(root: &Path) -> Result<()> {
+        let repo = Self::open(root)?;
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            // The executable bit cannot be set here and is taken from the
+            // index (SPEC §11.1). A repository made elsewhere may say it
+            // can, and then every script in it would look changed.
+            repo.git.config()?.set_bool("core.filemode", false)?;
+        }
+        if let (Some(branch), Some(head)) = (repo.branch_name(), repo.head_id())
+            && let Some(tip) = repo.remote_tip(&branch)
+            && repo.contains(head, tip)
+        {
+            repo.saw(&branch, tip)?;
+        }
+        repo.note_server()
+    }
+
+    /// The working copy's top folder.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    // ------------------------------------------------------------ where
+
+    /// What it is in the middle of.
+    #[must_use]
+    pub fn situation(&self) -> Situation {
+        match self.git.state() {
+            RepositoryState::Clean => {}
+            RepositoryState::Merge => return Situation::Merge,
+            RepositoryState::Rebase
+            | RepositoryState::RebaseInteractive
+            | RepositoryState::RebaseMerge => return Situation::Rebase,
+            _ => return Situation::Other,
+        }
+        match self.git.head() {
+            Ok(_) if self.git.head_detached().unwrap_or(false) => Situation::Detached,
+            Ok(_) => Situation::Normal,
+            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => Situation::NoCommits,
+            // The branch's file is damaged. That is not "no commit yet".
+            Err(_) => Situation::Other,
+        }
+    }
+
+    /// Refuses what Sync cannot work with (SPEC §11.2).
+    ///
+    /// # Errors
+    ///
+    /// `Conflict`, with a `git.state.…` code.
+    pub(crate) fn must_be_ordinary(&self) -> Result<()> {
+        if let Some(code) = self.situation().blocked() {
+            return Err(Error::new(Kind::Conflict, code));
+        }
+        if self.git.index()?.has_conflicts() {
+            return Err(Error::new(Kind::Conflict, "git.state.conflicts"));
+        }
+        Ok(())
+    }
+
+    /// The branch checked out, one without a commit yet included.
+    #[must_use]
+    pub fn branch_name(&self) -> Option<String> {
+        let head = self.git.find_reference("HEAD").ok()?;
+        let target = head.symbolic_target().ok().flatten()?;
+        target.strip_prefix("refs/heads/").map(str::to_owned)
+    }
+
+    /// The branch, or the short ID of the commit when there is none.
+    #[must_use]
+    pub fn branch_or_commit(&self) -> String {
+        self.branch_name().unwrap_or_else(|| {
+            self.head_id()
+                .map(|id| id.to_string().chars().take(7).collect())
+                .unwrap_or_default()
+        })
+    }
+
+    pub(crate) fn head_id(&self) -> Option<Oid> {
+        self.git.head().ok()?.target()
+    }
+
+    pub(crate) fn head_commit(&self) -> Result<Option<Commit<'_>>> {
+        Ok(match self.head_id() {
+            Some(id) => Some(self.git.find_commit(id)?),
+            None => None,
+        })
+    }
+
+    pub(crate) fn local(&self, name: &str) -> Option<Branch<'_>> {
+        self.git.find_branch(name, BranchType::Local).ok()
+    }
+
+    /// Whether everything in `old` is in `new` too.
+    pub(crate) fn contains(&self, new: Oid, old: Oid) -> bool {
+        new == old || self.git.graph_descendant_of(new, old).unwrap_or(false)
+    }
+
+    // ------------------------------------------------------- the remote
+
+    /// The name git knows the remote by: the one the branch follows, or
+    /// `origin`, or the only one there is.
+    pub(crate) fn remote_name(&self) -> String {
+        let names: Vec<String> = self
+            .git
+            .remotes()
+            .map(|names| names.iter().flatten().map(str::to_owned).collect())
+            .unwrap_or_default();
+        let followed = self.branch_name().and_then(|branch| {
+            let config = self.git.config().ok()?;
+            config.get_string(&format!("branch.{branch}.remote")).ok()
+        });
+        followed
+            .filter(|name| names.contains(name))
+            .or_else(|| names.iter().find(|name| *name == ORIGIN).cloned())
+            .or_else(|| names.first().cloned())
+            .unwrap_or_else(|| ORIGIN.to_owned())
+    }
+
+    /// The remote's address, with what was hidden in it apart. `None`: it
+    /// has no remote.
+    ///
+    /// # Errors
+    ///
+    /// As [`Address::parse`].
+    pub fn remote_address(&self) -> Result<Option<ParsedAddress>> {
+        let Ok(remote) = self.git.find_remote(&self.remote_name()) else {
+            return Ok(None);
+        };
+        let url = remote
+            .url()
+            .map_err(|_| Error::new(Kind::Unsupported, "git.remote.invalid"))?;
+        if url.is_empty() {
+            return Ok(None);
+        }
+        Address::parse(url).map(Some)
+    }
+
+    /// Gives the repository a remote, or the one it has a new address.
+    ///
+    /// # Errors
+    ///
+    /// When `.git/config` cannot be written.
+    pub fn set_remote(&self, address: &Address) -> Result<()> {
+        let name = self.remote_name();
+        let same = self
+            .remote_address()
+            .is_ok_and(|now| now.is_some_and(|now| now.address == *address));
+        if !same && let Ok(mut had) = self.git.find_reference(SERVER_HAD) {
+            // Another server, of which nothing is known yet.
+            had.delete()?;
+        }
+        if self.git.find_remote(&name).is_ok() {
+            self.git.remote_set_url(&name, address.as_str())?;
+        } else {
+            self.git.remote(&name, address.as_str())?;
+        }
+        Ok(())
+    }
+
+    /// The reference that holds what is known of the remote's side of a
+    /// branch: always the branch of the same name there. A branch made
+    /// with `git checkout -b feature origin/main` says in its
+    /// configuration that it follows `main`; what is made on it is not to
+    /// land there (SPEC §11.2).
+    pub(crate) fn tracking(&self, branch: &str) -> String {
+        format!("refs/remotes/{}/{branch}", self.remote_name())
+    }
+
+    /// The remote's last known commit of the branch a local one follows.
+    pub(crate) fn remote_tip(&self, branch: &str) -> Option<Oid> {
+        self.git
+            .find_reference(&self.tracking(branch))
+            .ok()?
+            .target()
+    }
+
+    /// The last known commit of some branch of the remote. `None`: it has
+    /// no branch.
+    pub(crate) fn any_remote_tip(&self) -> Result<Option<Oid>> {
+        let of_remote = format!("refs/remotes/{}/*", self.remote_name());
+        Ok(self
+            .git
+            .references_glob(&of_remote)?
+            .flatten()
+            .find_map(|found| found.target()))
+    }
+
+    /// Writes down that the server has branches, if it has.
+    pub(crate) fn note_server(&self) -> Result<()> {
+        if let Some(tip) = self.any_remote_tip()? {
+            self.git
+                .reference(SERVER_HAD, tip, true, "ferry: the server has branches")?;
+        }
+        Ok(())
+    }
+
+    /// Refuses to give a server its history back that had some, at this
+    /// address, and now has none: somebody may have taken it away for a
+    /// reason, such as a password in it. A new, empty server is told by
+    /// never having had any.
+    ///
+    /// # Errors
+    ///
+    /// `Conflict`, `git.remote.emptied`.
+    pub(crate) fn must_not_be_emptied(&self) -> Result<()> {
+        if self.any_remote_tip()?.is_none() && self.git.find_reference(SERVER_HAD).is_ok() {
+            return Err(Error::new(Kind::Conflict, "git.remote.emptied"));
+        }
+        Ok(())
+    }
+
+    /// The remote's default branch, as last fetched.
+    #[must_use]
+    pub fn default_branch(&self) -> Option<String> {
+        let name = self.remote_name();
+        let head = self
+            .git
+            .find_reference(&format!("refs/remotes/{name}/HEAD"))
+            .ok()?;
+        let target = head.symbolic_target().ok().flatten()?;
+        target
+            .strip_prefix(&format!("refs/remotes/{name}/"))
+            .map(str::to_owned)
+    }
+
+    /// Makes a branch follow the branch of the same name of a remote.
+    pub(crate) fn follow(&self, branch: &str, remote: &str) -> Result<()> {
+        self.belongs_to(branch, remote)?;
+        self.git.config()?.set_str(
+            &format!("branch.{branch}.merge"),
+            &format!("refs/heads/{branch}"),
+        )?;
+        Ok(())
+    }
+
+    /// Says which remote a new branch is for: the one of the branch it was
+    /// made from.
+    pub(crate) fn belongs_to(&self, branch: &str, remote: &str) -> Result<()> {
+        self.git
+            .config()?
+            .set_str(&format!("branch.{branch}.remote"), remote)?;
+        Ok(())
+    }
+
+    /// Refuses to talk to a server about a branch that is another
+    /// remote's.
+    ///
+    /// # Errors
+    ///
+    /// `Conflict`, `git.remote.other`; `Unsupported`,
+    /// `git.remote.missing`.
+    pub(crate) fn must_be_at(&self, address: &Address) -> Result<()> {
+        match self.remote_address()? {
+            Some(remote) if remote.address == *address => Ok(()),
+            Some(_) => Err(Error::new(Kind::Conflict, "git.remote.other").at(self.remote_name())),
+            None => Err(Error::new(Kind::Unsupported, "git.remote.missing")),
+        }
+    }
+
+    /// The last commit of the remote's side of a branch that was seen and
+    /// is in it. When the remote's new one does not hold it, somebody has
+    /// replaced the history there.
+    pub(crate) fn seen(&self, branch: &str) -> Option<Oid> {
+        self.git.find_reference(&seen_name(branch)).ok()?.target()
+    }
+
+    pub(crate) fn saw(&self, branch: &str, tip: Oid) -> Result<()> {
+        self.git
+            .reference(&seen_name(branch), tip, true, "ferry: seen")?;
+        Ok(())
+    }
+}
+
+/// Is there once the server at the repository's address had a branch.
+const SERVER_HAD: &str = "refs/ferry/server-had";
+
+fn seen_name(branch: &str) -> String {
+    format!("refs/ferry/seen/{branch}")
+}
+
+/// A repository held to be changed. See the top of this file.
+#[derive(Debug)]
+pub struct Changing {
+    repo: Repo,
+    running: PathBuf,
+    /// Let go after the mark is gone.
+    _lock: Lock,
+}
+
+/// A lock that is taken. Closing the file is not enough to let go of it
+/// while a process that is being started at this moment still has a copy.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock);
+    }
+}
+
+impl std::ops::Deref for Changing {
+    type Target = Repo;
+    fn deref(&self) -> &Repo {
+        &self.repo
+    }
+}
+
+impl Drop for Changing {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.running);
+    }
+}
+
+/// A working copy somebody made, as found on the device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// Its folder.
+    pub root: PathBuf,
+    /// The branch checked out.
+    pub branch: Option<String>,
+    /// Its remote, when Ferry can use it.
+    pub remote: Option<Address>,
+    /// Why it cannot be added, as a code.
+    pub blocked: Option<&'static str>,
+}
+
+/// Looks at one working copy. `None`: the folder is not one.
+#[must_use]
+pub fn inspect(root: &Path) -> Option<Found> {
+    if fs::symlink_metadata(root.join(".git")).is_err() {
+        return None;
+    }
+    let mut found = Found {
+        root: root.to_owned(),
+        branch: None,
+        remote: None,
+        blocked: None,
+    };
+    match Repo::open(root) {
+        Ok(repo) => {
+            found.branch = repo.branch_name();
+            match repo.remote_address() {
+                Ok(remote) => found.remote = remote.map(|remote| remote.address),
+                Err(error) => found.blocked = error.code(),
+            }
+        }
+        Err(error) => {
+            if error.code() == Some("git.open.not-a-repository") {
+                return None;
+            }
+            found.blocked = error.code().or(Some("git.open.unsupported"));
+        }
+    }
+    Some(found)
+}
+
+/// Looks for working copies in a folder, `depth` folders down at most.
+/// Does not look inside one that it finds, nor in hidden folders.
+#[must_use]
+pub fn find(root: &Path, depth: u32) -> Vec<Found> {
+    fn walk(folder: &Path, depth: u32, left: &mut u32, found: &mut Vec<Found>) {
+        if *left == 0 {
+            return;
+        }
+        *left -= 1;
+        if let Some(repo) = inspect(folder) {
+            found.push(repo);
+            return;
+        }
+        if depth == 0 {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(folder) else {
+            return;
+        };
+        let mut folders: Vec<PathBuf> = entries
+            .flatten()
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+            .map(|entry| entry.path())
+            .collect();
+        folders.sort();
+        for next in folders {
+            walk(&next, depth - 1, left, found);
+        }
+    }
+    let (mut found, mut left) = (Vec::new(), 20_000);
+    walk(root, depth, &mut left, &mut found);
+    found
+}

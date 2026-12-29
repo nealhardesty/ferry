@@ -27,6 +27,8 @@ struct RootView: View {
         .sheet(isPresented: $model.showsSettings) {
             SettingsView()
         }
+        // A repository's screens, over everything else.
+        .modifier(GitPresenter())
         .modifier(SyncStripAnnouncer())
         // The syncs: the session, and the app's hooks (time zone, run what
         // is due at launch and on coming forward). Inside the app lock.
@@ -37,8 +39,11 @@ struct RootView: View {
         // viewer, Transfers, a name clash, the unlock sheet.
         .modifier(BrowseHost())
         // The setup screens' session and sheets, Welcome, the app lock, and
-        // what Browse asks of them. Outermost, so that every sheet inherits it.
+        // what Browse asks of them. Outside the others, so that every sheet inherits it.
         .modifier(SetupChrome())
+        // The repositories, for the setup sheets too: Add Location clones
+        // and Settings signs in.
+        .modifier(GitHost())
     }
 }
 
@@ -143,7 +148,7 @@ struct SyncsPlace: View {
                         syncs.newSyncStart = nil
                         syncs.showsNewSync = true
                     } label: {
-                        Label("New Sync", systemImage: "plus")
+                        Label("New Sync", systemImage: "plus").tapArea()
                     }
                     .accessibilityIdentifier("syncs.new")
                 }
@@ -186,6 +191,7 @@ private struct PlaceHeader<Trailing: View>: ViewModifier {
                             Button(action: show) {
                                 Label("Show Sidebar", systemImage: "sidebar.left")
                                     .labelStyle(.iconOnly)
+                                    .tapArea()
                             }
                             .accessibilityIdentifier("browse.sidebar.show")
                         }

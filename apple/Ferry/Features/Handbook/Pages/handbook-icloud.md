@@ -6,13 +6,13 @@
 
 ## Ferry's folder
 
-A folder named Ferry appears in iCloud Drive on every device signed in to your Apple account, and in the Files app. It needs no choosing: tap **iCloud Drive** in Add Location, or at first launch. It is the easy way to get a copy onto a Mac.
+A folder named Ferry appears in iCloud Drive on every device signed in to your Apple account, and in the Files app. It needs no choosing: tap **Ferry in iCloud Drive** in Add Location. It is the easy way to get a copy onto a Mac.
 
 It is offered only while the device is signed in to iCloud with iCloud Drive switched on. If it is not, Ferry says so and it can be added later.
 
 ## The rest of iCloud Drive
 
-Any other iCloud folder is chosen once in the system's folder picker, with **A Folder from Files** in Add Location. Ferry remembers the choice. Syncs with a folder from Files run while Ferry is open.
+Tap **Use All of iCloud Drive** at first launch or in Add Location, then **Open** when the folder picker appears. If you want only one folder, choose it with **A Folder from Files**. Ferry remembers the choice. Syncs with a folder from Files run while Ferry is open.
 
 ## Files that are not downloaded
 

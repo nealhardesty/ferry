@@ -16,8 +16,9 @@ import FerryCore
 /// `SetupCore`; vaults are in `VaultCore`; syncs are in `SyncCore`; the line
 /// comparison of a conflict's two versions is in `CompareCore`; what
 /// unattended sync needs (what is due, standing, notices, the log, the
-/// system's own transfers) is in `BackgroundCore`.
-protocol CoreClient: SetupCore, VaultCore, BrowseCore, SyncCore, CompareCore, BackgroundCore, Sendable {
+/// system's own transfers) is in `BackgroundCore`; git and GitHub are in
+/// `GitCore`, which has value types of its own.
+protocol CoreClient: SetupCore, VaultCore, BrowseCore, SyncCore, CompareCore, BackgroundCore, GitCore, Sendable {
     /// The build the app linked. Needs no running core.
     var build: BuildInfo { get }
 

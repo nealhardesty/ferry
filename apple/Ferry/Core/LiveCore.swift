@@ -16,6 +16,8 @@ actor LiveCore: CoreClient {
     private var monitor: EnvironmentMonitor?
     private var transfers: SystemTransferService?
     private var starting: Task<Void, Error>?
+    /// Git runs under way, by repository, so that Stop finds them.
+    var gitRuns: [Int64: RepoRun] = [:]
     /// iCloud for this core: the process's own, unless a test brought one.
     private nonisolated let cloud: CloudService?
 

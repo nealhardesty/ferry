@@ -9,6 +9,7 @@ mod feed;
 mod handoff;
 mod ops;
 mod prepare;
+mod skip;
 
 pub use handoff::{Handoff, HandoffClaim, Settled};
 
@@ -39,6 +40,7 @@ pub use ops::{
 };
 pub use prepare::SKIPPING_UNREADABLE;
 use prepare::{PairSetup, Prepared};
+pub use skip::{CopiesReport, Resumed, SkipRow, SyncWithSkips};
 
 /// Where the engine reads the time. The engine never calls the system
 /// clock directly, so a test can run years in a second.
@@ -471,6 +473,8 @@ pub(crate) struct Inner {
     slots: Semaphore,
     busy: Mutex<HashSet<LocationId>>,
     freed: Notify,
+    /// The `.syncignore` files read so far (SPEC §6.14).
+    ignore_texts: Mutex<skip::IgnoreCache>,
 }
 
 impl Inner {
@@ -542,6 +546,7 @@ impl Engine {
                 events,
                 busy: Mutex::new(HashSet::new()),
                 freed: Notify::new(),
+                ignore_texts: Mutex::default(),
             }),
         }
     }
@@ -1293,7 +1298,8 @@ impl Engine {
                 ctx.sync.use_trash,
                 ctx.sync.trash_days,
                 date.clone(),
-            );
+            )
+            .knowing(&prepared.ignore_files);
             let applied: Applied = applier.apply(plan, &ids).await;
             if applied.replan || applied.failed > 0 {
                 // Something was not as the listing said. Whatever is

@@ -1,35 +1,94 @@
-# The Android app (android/). Arrives in phase 4.
+# The Android app (android/). Works on a Mac and on Linux.
+#
+# No target needs anything set in a shell profile: scripts/android/env.sh
+# finds the JDK, the SDK and the NDK. `make android-setup` installs them.
+#
+#   DEVICE=<serial>     the device or emulator, when several are connected
+#   CONFIG=release      android-build: the release build, unsigned
+#   ONLY=<class>        android-connected-test: one test class
+#   CARGO_JOBS=<n>      how many jobs cargo runs at once
 
 ##@ Android
 
+ANDROID_SH := $(SCRIPTS)/android
+
+# For android-verify and android-walk: another APK than the usual one
+APK ?=
+# Limits cargo when the machine is busy
+CARGO_JOBS ?=
+export CARGO_JOBS
+
+.PHONY: android-setup
+android-setup: ## Installs what the Android app needs: JDK, SDK packages, NDK, Rust targets, an emulator (safe to repeat)
+	@$(ANDROID_SH)/setup.sh all
+
+.PHONY: android-setup-build
+android-setup-build: ## The same without the emulator: what a build machine or CI needs
+	@$(ANDROID_SH)/setup.sh build
+
 .PHONY: android-build
-android-build: ## Builds the debug APK
-	$(call pending,4,the Android app (android/settings.gradle.kts))
+android-build: ## Builds the debug APK for both architectures (CONFIG=release: the release build, unsigned)
+	@CONFIG=$(CONFIG) $(ANDROID_SH)/app.sh build
 
 .PHONY: android-run
 android-run: ## Installs and launches on a device or emulator (DEVICE=<serial>)
-	$(call pending,4,the Android app)
+	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh run
+
+.PHONY: android-emulator
+android-emulator: ## Starts Ferry's emulator without a window and waits for it (WINDOW=1 shows it)
+	@$(ANDROID_SH)/emulator.sh start
+
+.PHONY: android-emulator-stop
+android-emulator-stop: ## Shuts Ferry's emulator down
+	@$(ANDROID_SH)/emulator.sh stop
+
+.PHONY: android-screenshot
+android-screenshot: ## Saves the device's screen (OUT=<file.png>)
+	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh screenshot "$(or $(OUT),$(ANDROID)/build/screenshot.png)"
 
 .PHONY: android-test
-android-test: ## Unit tests
-	$(call pending,4,the Android unit tests)
+android-test: ## Unit tests on this machine, against the real core
+	@$(ANDROID_SH)/app.sh test
 
 .PHONY: android-connected-test
-android-connected-test: ## Tests on a device or emulator
-	$(call pending,4,the Android device tests)
+android-connected-test: ## Tests on a device or emulator (DEVICE=<serial> ONLY=<class>)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" $(ANDROID_SH)/app.sh connected-test
+
+.PHONY: android-walk
+android-walk: ## Everything Ferry does, on a fresh install in an emulator, against Samba (APK=<file> ONLY=<steps> LONG=1; needs stores-up)
+	@DEVICE="$(DEVICE)" ONLY="$(ONLY)" LONG="$(LONG)" $(ANDROID_SH)/app.sh walk $(APK)
 
 .PHONY: android-lint
 android-lint: ## Kotlin format check and Android lint
-	$(call pending,4,the Kotlin format check and Android lint)
+	@$(ANDROID_SH)/app.sh lint
 
 .PHONY: android-fmt
-android-fmt:
-	$(call pending,4,Kotlin formatting)
+android-fmt: ## Formats the Kotlin sources
+	@$(ANDROID_SH)/app.sh fmt
+
+.PHONY: android-key
+android-key: ## Makes the release key outside the repository, once; only the owner runs this
+	@$(ANDROID_SH)/key.sh
 
 .PHONY: android-release
-android-release: ## Builds and signs the release APK into dist/ with its checksum
-	$(call pending,4,the signed release APK (signature schemes v2 and v3))
+android-release: ## Builds and signs the release APK into dist/ with its checksum (needs the release key)
+	@$(ANDROID_SH)/app.sh release
 
 .PHONY: android-verify
-android-verify: ## Verifies the signature and 16 KB alignment of the release APK
-	$(call pending,4,the APK signature and page-alignment check)
+android-verify: ## Verifies the signature and 16 KB alignment of the release APK (APK=<file>, UNSIGNED=1)
+	@UNSIGNED="$(UNSIGNED)" $(ANDROID_SH)/app.sh verify $(APK)
+
+# For android-publish. COMMIT: what to release. DRY=1: everything but the tag
+# and GitHub. WALK=1: also walk the APK in the running emulator. PUBLISH=1:
+# publish at once; without it the release is a draft. TAG_SUFFIX=2: another
+# build of the same version, tagged apk-v<version>-2.
+COMMIT ?= HEAD
+DRY ?=
+WALK ?=
+PUBLISH ?=
+TAG_SUFFIX ?=
+
+.PHONY: android-publish
+android-publish: ## Releases the APK of a pushed commit on GitHub, as a draft (DRY=1 WALK=1 PUBLISH=1 COMMIT=<commit>)
+	@DEVICE="$(DEVICE)" DRY="$(DRY)" WALK="$(WALK)" PUBLISH="$(PUBLISH)" TAG_SUFFIX="$(TAG_SUFFIX)" \
+		$(ANDROID_SH)/publish.sh "$(COMMIT)"

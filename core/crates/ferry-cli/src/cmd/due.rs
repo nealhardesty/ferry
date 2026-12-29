@@ -367,6 +367,7 @@ fn describe_notice(notice: &NoticeRecord) -> String {
         ferry_ffi::NoticeKind::RunFailed => "failed".to_owned(),
         ferry_ffi::NoticeKind::NeedsSignIn => "needs a sign-in".to_owned(),
         ferry_ffi::NoticeKind::LockedVault => "is waiting for a locked vault".to_owned(),
+        ferry_ffi::NoticeKind::RepoAttention => "needs attention".to_owned(),
         ferry_ffi::NoticeKind::RunFinished => format!("finished, {} files", notice.count),
     };
     format!("{}  {sync} {what}{detail}", out::time(notice.raised_ms))

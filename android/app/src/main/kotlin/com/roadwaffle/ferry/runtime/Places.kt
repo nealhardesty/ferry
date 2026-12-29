@@ -1,0 +1,232 @@
+package com.roadwaffle.ferry.runtime
+
+import android.content.Context
+import android.os.Environment
+import com.roadwaffle.ferry.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import uniffi.ferry_ffi.ConnectionRecord
+import uniffi.ferry_ffi.ConnectionSettings
+import uniffi.ferry_ffi.CoreInterface
+import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.FavouritePlace
+import uniffi.ferry_ffi.LocationDraft
+import uniffi.ferry_ffi.LocationKind
+import uniffi.ferry_ffi.LocationRecord
+import uniffi.ferry_ffi.VaultRecord
+import uniffi.ferry_ffi.VaultStatus
+import java.io.File
+
+/** The phone's shared storage: what every file manager shows, and Ferry may once it is allowed. */
+interface DeviceStorage {
+    val root: File
+
+    /** "This Phone", "This Tablet". */
+    val name: String
+
+    /** How the folder Ferry makes for a hidden sync is named. */
+    fun hiddenName(folder: String): String
+
+    /** Whether All Files Access is on (SPEC §20.2). */
+    fun isAllowed(): Boolean
+}
+
+class PhoneStorage(
+    private val context: Context,
+) : DeviceStorage {
+    override val root: File get() = Environment.getExternalStorageDirectory()
+
+    override val name: String
+        get() {
+            val tablet = context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
+            return context.getString(if (tablet) R.string.place_this_tablet else R.string.place_this_phone)
+        }
+
+    override fun hiddenName(folder: String) = context.getString(R.string.place_hidden_name, folder)
+
+    override fun isAllowed() = Environment.isExternalStorageManager()
+
+    private companion object {
+        const val TABLET_WIDTH_DP = 600
+    }
+}
+
+/** What Browse and the syncs list, as the core last said it. */
+data class PlacesState(
+    val loaded: Boolean = false,
+    /** Every location, the hidden ones of syncs included. */
+    val all: List<LocationRecord> = emptyList(),
+    val connections: Map<Long, ConnectionRecord> = emptyMap(),
+    val favourites: List<FavouritePlace> = emptyList(),
+    /** Part of this state, so that a vault that locks changes it like anything else. */
+    val vaults: List<VaultStatus> = emptyList(),
+    val storageAllowed: Boolean = false,
+) {
+    /** The places a person added (SPEC §16.5). */
+    val listed: List<LocationRecord> = all.filter { !it.hidden }
+
+    fun location(id: Long): LocationRecord? = all.firstOrNull { it.id == id }
+
+    /** How a location is named everywhere: "NAS", "NAS › Photos/2026". */
+    fun name(
+        id: Long,
+        removed: String = "",
+    ): String {
+        val location = location(id) ?: return removed
+        if (!location.hidden) return location.name
+        val parent = listed.firstOrNull { it.id == location.parentLocationId }?.name ?: removed
+        val folder = location.folder
+        return if (folder.isEmpty()) parent else "$parent › $folder"
+    }
+
+    /** Whether only a server's shares are at the top of this place, so that all of it cannot be a side (SPEC §8.11). */
+    fun isShareTop(location: LocationRecord): Boolean {
+        val settings = connections[location.connectionId]?.settings
+        return settings is ConnectionSettings.Smb && settings.smb.share.isEmpty() && location.path.isEmpty()
+    }
+}
+
+/** Whether a vault is the one asked for: its inside, or the folder its encrypted files are in. */
+fun PlacesState.holds(
+    vault: VaultRecord,
+    locationId: Long,
+    path: String,
+): Boolean {
+    if (vault.locationId == locationId || (vault.storageLocationId == locationId && path.isEmpty())) return true
+    val storage = location(vault.storageLocationId) ?: return false
+    return storage.hidden && storage.parentLocationId == locationId && storage.folder == path.trim('/')
+}
+
+/** The path of a sync's folder inside its place; empty for a place itself. */
+val LocationRecord.folder: String get() = if (hidden) parentPath.orEmpty().trim('/') else ""
+
+/** Keeps the list of places in step with the core. */
+class Places(
+    private val core: CoreInterface,
+    private val events: Flow<Event>,
+    private val scope: CoroutineScope,
+    private val storage: DeviceStorage,
+    private val folders: AppFolders,
+) {
+    private val mutableState = MutableStateFlow(PlacesState())
+    val state: StateFlow<PlacesState> = mutableState.asStateFlow()
+    private val adding = Mutex()
+
+    fun begin() {
+        scope.launch {
+            events.collect { event ->
+                when (event) {
+                    is Event.DefinitionsChanged, is Event.ConnectionStateChanged, is Event.Missed,
+                    is Event.VaultLocked, is Event.VaultUnlocked,
+                    -> reload()
+
+                    else -> Unit
+                }
+            }
+        }
+        scope.launch { returned() }
+    }
+
+    /** Ferry came to the front: the permission may have been given or taken away meanwhile. */
+    suspend fun returned() {
+        // The phone first, or Browse would say for a moment that there is nothing.
+        if (storage.isAllowed()) quietly { phone() }
+        reload()
+    }
+
+    suspend fun reload() {
+        val fresh =
+            runCatching {
+                PlacesState(
+                    loaded = true,
+                    all = core.locations(),
+                    connections = core.connections().associateBy { it.id },
+                    favourites = core.favourites(),
+                    vaults = core.vaults(),
+                    storageAllowed = storage.isAllowed(),
+                )
+            }.getOrNull()
+        // What is known stays on screen when the core cannot say.
+        mutableState.update { fresh ?: it.copy(storageAllowed = storage.isAllowed()) }
+    }
+
+    /** The phone's own storage as a location, made the first time it may be. */
+    suspend fun phone(): LocationRecord =
+        adding.withLock {
+            val path = storage.root.path
+            core.locations().firstOrNull { it.kind == LocationKind.DEVICE && !it.hidden && it.path == path }
+                ?: core.addLocation(deviceDraft(storage.name, path, create = false)).also { reload() }
+        }
+
+    /**
+     * A folder called Ferry in the phone's storage holds the folders syncs bring down; a new one in it for this
+     * sync. A name that is there is never used again: what an old folder still holds would be sent to the other one.
+     */
+    suspend fun newVisibleFolder(name: String): LocationRecord {
+        val phone = phone()
+        return adding.withLock {
+            val folder = FolderNames.free(name) { File(storage.root, "$OWN_FOLDER/$it").exists() }
+            core.addSyncFolder(phone.id, "$OWN_FOLDER/$folder", createFolder = true)
+        }
+    }
+
+    /** A folder only Ferry can see: the exception, chosen on purpose. */
+    suspend fun newHiddenFolder(name: String): LocationRecord =
+        adding.withLock {
+            val taken = core.locations().map { it.path }.toSet()
+            val folder = FolderNames.free(name) { File(folders.hidden, it).path in taken }
+            val path = File(folders.hidden, folder).path
+            core.addLocation(deviceDraft(storage.hiddenName(folder), path, create = true)).also { reload() }
+        }
+
+    fun isHiddenFromOthers(location: LocationRecord): Boolean =
+        location.kind == LocationKind.DEVICE && location.path.startsWith(folders.hidden.path)
+
+    /** Whether this is all of the phone's shared storage, which is too much to be one folder of a sync. */
+    fun isWholePhone(location: LocationRecord): Boolean =
+        location.kind == LocationKind.DEVICE && location.path.trimEnd('/') == storage.root.path
+
+    private fun deviceDraft(
+        name: String,
+        path: String,
+        create: Boolean,
+    ) = LocationDraft(
+        name = name,
+        connectionId = null,
+        path = path,
+        bookmark = null,
+        createFolder = create,
+        probe = true,
+    )
+
+    companion object {
+        const val OWN_FOLDER = "Ferry"
+    }
+}
+
+/** Names for folders Ferry makes. */
+object FolderNames {
+    private val refused = Regex("[/\\\\:*?\"<>|\\p{Cntrl}]")
+
+    /** The name with what a phone's storage cannot hold replaced. */
+    fun safe(name: String): String {
+        val clean = name.replace(refused, "-").trim().trimEnd('.')
+        return clean.ifEmpty { "Sync" }
+    }
+
+    /** The name, or the name and a number when it is taken. */
+    fun free(
+        name: String,
+        isTaken: (String) -> Boolean,
+    ): String {
+        val base = safe(name)
+        return (sequenceOf(base) + generateSequence(2) { it + 1 }.map { "$base $it" }).first { !isTaken(it) }
+    }
+}

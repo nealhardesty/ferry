@@ -57,6 +57,33 @@ final class AccessibilityAuditTests: FlowTestCase {
         Screen(name: "one-tap-sync", arguments: ["-FerrySettings", "quicksync"], landmark: "settings.quicksync.last"),
     ]
 
+    /// The repositories' screens. Their own list and test: they start from
+    /// the sample data that has repositories.
+    private static let gitScreens: [Screen] = [
+        Screen(name: "git-folder", arguments: ["-FerryBrowse", "21:"], landmark: "git.bar"),
+        Screen(name: "git-repository", arguments: ["-FerryGit", "1"], landmark: "git.changes"),
+        Screen(name: "git-unfinished", arguments: ["-FerryGit", "3"], landmark: "git.unusual"),
+        Screen(name: "git-changes", arguments: ["-FerryGit", "1:changes"], landmark: "git.commit.message"),
+        Screen(name: "git-diff", arguments: ["-FerryGit", "1:diff"], landmark: "git.diff"),
+        Screen(name: "git-history", arguments: ["-FerryGit", "1:history"], landmark: "git.history.list"),
+        Screen(name: "git-commit", arguments: ["-FerryGit", "1:commit"], landmark: "git.commit.detail"),
+        Screen(name: "git-branches", arguments: ["-FerryGit", "1:branches"], landmark: "git.branches.list"),
+        Screen(name: "git-requests", arguments: ["-FerryGit", "1:requests"], landmark: "git.request.12"),
+        Screen(name: "git-request", arguments: ["-FerryGit", "1:request"], landmark: "git.request.detail"),
+        Screen(name: "git-new-request", arguments: ["-FerryGit", "1:new-request"], landmark: "git.request.title"),
+        Screen(
+            name: "git-repository-settings", arguments: ["-FerryGit", "1:settings"], landmark: "git.settings.auto-sync"),
+        Screen(name: "git-settings", arguments: ["-FerrySettings", "git"], landmark: "settings.github.account"),
+    ]
+
+    func testTheGitScreensPassTheAuditAtTheDefaultTextSize() throws {
+        try audit(Self.gitScreens, scenario: "git", extra: [], suffix: "")
+    }
+
+    func testTheGitScreensPassTheAuditAtTheLargestTextSize() throws {
+        try audit(Self.gitScreens, scenario: "git", extra: Self.largest, suffix: "-xxxl")
+    }
+
     func testTheMainScreensPassTheAuditAtTheDefaultTextSize() throws {
         try audit(extra: [], suffix: "")
     }
@@ -97,13 +124,18 @@ final class AccessibilityAuditTests: FlowTestCase {
         contrast = []
     }
 
-    private func audit(extra: [String], suffix: String) throws {
+    private func audit(
+        _ screens: [Screen] = AccessibilityAuditTests.screens, scenario: String = "populated", extra: [String],
+        suffix: String
+    ) throws {
         // Every screen is audited before anything fails, so one run lists
         // all there is to mend.
         continueAfterFailure = true
         var problems: [String] = []
-        for screen in Self.screens {
-            let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip"] + screen.arguments + extra)
+        for screen in screens {
+            let app = launch(
+                ["-FerryPreviewCore", "YES", "-FerryPreviewScenario", scenario, "-FerryWelcome", "skip"]
+                    + screen.arguments + extra)
             guard element(app, screen.landmark).waitForExistence(timeout: FlowTestCase.patience) else {
                 problems.append("\(screen.name)\(suffix): the screen did not appear (\(screen.landmark))")
                 print(app.debugDescription)

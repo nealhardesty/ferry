@@ -9,6 +9,9 @@ struct SecretField: View {
     /// A new secret is offered to the password manager as one to save; an
     /// existing one as one to fill in.
     var isNew = false
+    /// A token of a server: the system does not offer to save it, which it
+    /// does the moment the field goes, before the server has accepted it.
+    var isToken = false
     var identifier: String?
     /// The screen's own focus, when it moves focus to this field itself.
     var focus: FocusState<Bool>.Binding?
@@ -30,7 +33,7 @@ struct SecretField: View {
                     SecureField(text: $text) { Text(title) }
                 }
             }
-            .textContentType(isNew ? .newPassword : .password)
+            .textContentType(isToken ? nil : isNew ? .newPassword : .password)
             .focused(focused)
             .accessibilityIdentifier(identifier ?? "")
 

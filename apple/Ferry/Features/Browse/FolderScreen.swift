@@ -23,8 +23,10 @@ struct FolderScreen: View {
         FolderBody(model: model, search: holder.search ?? FolderSearchModel(ref: ref, core: services.core))
             .task { await model.appear() }
             // A screen that is not showing follows nothing: it asks again
-            // when it is back (`appear`).
-            .onDisappear { model.disappear() }
+            // when it is back (`appear`). Unless it is still what its pane
+            // shows: an iPad calls this some 5 ms after the screen appeared
+            // and never says that it is back (SPEC §27, 2026-12-28).
+            .onDisappear { if !pane.endsAt(ref) { model.disappear() } }
     }
 
     private func make() -> FolderModel {
@@ -115,7 +117,7 @@ private struct FolderBody: View {
             .dropDestination(for: DroppedThing.self) { things, _ in
                 return actions.drop(things, onto: ref.place)
             } isTargeted: {
-                dropTargeted = $0
+                dropTargeted = $0 && !model.isShareLevel
             }
             .overlay {
                 if dropTargeted {
@@ -176,7 +178,7 @@ private struct FolderBody: View {
             case .locked:
                 LockedVaultState(ref: ref)
             case .failed(let error):
-                ErrorState(title: "Could not open “\(ref.title)”", error: error) {
+                ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
                     Task { await model.load(.refresh) }
                 }
             case .loaded:
@@ -212,7 +214,7 @@ private struct FolderBody: View {
                     Button {
                         pane.path.removeLast()
                     } label: {
-                        Label("Back", systemImage: "chevron.backward")
+                        Label("Back", systemImage: "chevron.backward").tapArea()
                     }
                     .accessibilityIdentifier("pane.back")
                 }
@@ -262,6 +264,11 @@ private struct FolderBody: View {
         VStack(spacing: 6) {
             if paneChrome.inline { paneBar }
             PathBar(ref: ref) { pane.show($0) }
+            // A folder in a repository: its branch, and Sync (SPEC §11.1).
+            RepositoryBar(
+                place: ItemPlace(locationId: ref.locationId, path: ref.path),
+                isWorkingCopy: services.location(ref.locationId)?.kind == .device
+                    && model.items.contains { $0.name == ".git" && $0.kind == .folder })
             // Whether this folder is being synced, where the person is
             // looking (SPEC §16.1).
             FolderSyncMark(locationId: ref.locationId, path: ref.path)
@@ -439,50 +446,56 @@ private struct FolderMenu: View {
                     Label("Select", systemImage: "checkmark.circle")
                 }
                 .accessibilityIdentifier("folder.menu.select")
-                Button {
-                    prompts.naming = NameRequest(purpose: .newFolder)
-                } label: {
-                    Label("New Folder", systemImage: "folder.badge.plus")
-                }
-                .disabled(!model.canWrite)
-                .accessibilityIdentifier("folder.menu.new-folder")
-                Menu {
-                    ForEach(NewFileKind.allCases) { kind in
-                        Button {
-                            prompts.naming = NameRequest(purpose: .newFile(kind))
-                        } label: {
-                            Label(kind.title, systemImage: kind.symbol)
-                        }
-                        .accessibilityIdentifier("folder.menu.new-file.\(kind.rawValue)")
-                    }
-                } label: {
-                    Label("New File", systemImage: "doc.badge.plus")
-                }
-                .disabled(!model.canWrite)
-                .accessibilityIdentifier("folder.menu.new-file")
-            }
-            Section {
-                Button {
-                    prompts.importingFiles = true
-                } label: {
-                    Label("Add from Files…", systemImage: "square.and.arrow.down")
-                }
-                Button {
-                    prompts.pickingPhotos = true
-                } label: {
-                    Label("Add from Photos…", systemImage: "photo.on.rectangle")
-                }
-                // What another app copied: a file, a picture, some text.
-                if Clipboard.hasSomething {
+                // Among a server's shares nothing is made and nothing is
+                // put; the line under them says so (SPEC §8.11).
+                if !model.isShareLevel {
                     Button {
-                        Task { await model.paste() }
+                        prompts.naming = NameRequest(purpose: .newFolder)
                     } label: {
-                        Label("Paste", systemImage: "doc.on.clipboard")
+                        Label("New Folder", systemImage: "folder.badge.plus")
                     }
-                    .accessibilityIdentifier("folder.menu.paste")
+                    .disabled(!model.canWrite)
+                    .accessibilityIdentifier("folder.menu.new-folder")
+                    Menu {
+                        ForEach(NewFileKind.allCases) { kind in
+                            Button {
+                                prompts.naming = NameRequest(purpose: .newFile(kind))
+                            } label: {
+                                Label(kind.title, systemImage: kind.symbol)
+                            }
+                            .accessibilityIdentifier("folder.menu.new-file.\(kind.rawValue)")
+                        }
+                    } label: {
+                        Label("New File", systemImage: "doc.badge.plus")
+                    }
+                    .disabled(!model.canWrite)
+                    .accessibilityIdentifier("folder.menu.new-file")
                 }
             }
-            .disabled(!model.canWrite)
+            if !model.isShareLevel {
+                Section {
+                    Button {
+                        prompts.importingFiles = true
+                    } label: {
+                        Label("Add from Files…", systemImage: "square.and.arrow.down")
+                    }
+                    Button {
+                        prompts.pickingPhotos = true
+                    } label: {
+                        Label("Add from Photos…", systemImage: "photo.on.rectangle")
+                    }
+                    // What another app copied: a file, a picture, some text.
+                    if Clipboard.hasSomething {
+                        Button {
+                            Task { await model.paste() }
+                        } label: {
+                            Label("Paste", systemImage: "doc.on.clipboard")
+                        }
+                        .accessibilityIdentifier("folder.menu.paste")
+                    }
+                }
+                .disabled(!model.canWrite)
+            }
             Section {
                 // The ring in the toolbar shows only while something runs
                 // or has failed; what has finished is reached from here.
@@ -539,7 +552,10 @@ private struct FolderMenu: View {
                 }
                 .accessibilityIdentifier("folder.menu.favourite")
                 // The folder on screen, as a sync (SPEC §17.1).
-                SyncEntryMenuItems(locationId: model.ref.locationId, path: model.ref.path, isFolder: true)
+                // Not a list of shares: a sync's folder is inside one.
+                if !model.isShareLevel {
+                    SyncEntryMenuItems(locationId: model.ref.locationId, path: model.ref.path, isFolder: true)
+                }
                 // Where the Files app shows this folder, when it does.
                 ShowInFilesButton(location: services.location(model.ref.locationId), inside: model.ref.path)
                 // At a location's top, the location's own actions: where
@@ -628,6 +644,8 @@ private struct SelectionBar: View {
         // A damaged file is never read (SPEC §10.4): with one among the
         // chosen, nothing that reads is offered. Delete and Rename stay.
         let damaged = chosen.contains(where: \.isDamaged)
+        // A share is copied out of, and is itself never changed (SPEC §8.11).
+        let shares = chosen.contains(where: \.isShare)
         Button {
             actions.pick(chosen, move: false)
         } label: {
@@ -641,7 +659,7 @@ private struct SelectionBar: View {
         } label: {
             Label("Move", systemImage: "folder")
         }
-        .disabled(chosen.isEmpty || !model.canWrite || damaged)
+        .disabled(chosen.isEmpty || !model.canWrite || damaged || shares)
         .accessibilityIdentifier("folder.selection.move")
         Spacer()
         VStack(spacing: 0) {
@@ -656,6 +674,13 @@ private struct SelectionBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityIdentifier("folder.selection.damaged")
+            } else if shares {
+                Text("Shares: copy only")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityIdentifier("folder.selection.shares")
             }
         }
         Spacer()
@@ -664,7 +689,7 @@ private struct SelectionBar: View {
         } label: {
             Label("Delete", systemImage: "trash")
         }
-        .disabled(chosen.isEmpty || !model.canWrite)
+        .disabled(chosen.isEmpty || !model.canWrite || shares)
         .accessibilityIdentifier("folder.selection.delete")
         Spacer()
         Menu {
@@ -676,7 +701,7 @@ private struct SelectionBar: View {
             } label: {
                 Label("Compress", systemImage: "doc.zipper")
             }
-            .disabled(!model.canWrite || damaged)
+            .disabled(!model.canWrite || damaged || shares)
             Button {
                 actions.share(chosen)
             } label: {
@@ -689,12 +714,13 @@ private struct SelectionBar: View {
                 } label: {
                     Label("Rename", systemImage: "pencil")
                 }
+                .disabled(shares)
                 Button {
                     Task { await model.duplicate(only) }
                 } label: {
                     Label("Duplicate", systemImage: "plus.square.on.square")
                 }
-                .disabled(damaged)
+                .disabled(damaged || shares)
                 Button {
                     actions.info(only)
                 } label: {
@@ -724,14 +750,17 @@ private struct FolderShortcuts: View {
         Group {
             Button("New File") { prompts.naming = NameRequest(purpose: .newFile(.text)) }
                 .keyboardShortcut("n", modifiers: .command)
+                .disabled(model.isShareLevel)
             Button("New Folder") { prompts.naming = NameRequest(purpose: .newFolder) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                .disabled(model.isShareLevel)
             Button("Get Info") { prompts.info = model.selectedItems.first }
                 .keyboardShortcut("i", modifiers: .command)
             Button("Delete") {
                 if !model.selectedItems.isEmpty { prompts.deleting = DeleteRequest(items: model.selectedItems) }
             }
             .keyboardShortcut(.delete, modifiers: .command)
+            .disabled(model.isShareLevel)
             Button("Select All") { model.selectAll() }
                 .keyboardShortcut("a", modifiers: .command)
             Button("List") { Task { await model.setView(.list) } }

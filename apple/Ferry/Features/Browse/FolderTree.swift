@@ -167,6 +167,7 @@ struct TreeRow: View {
     static let markWidth: CGFloat = 26
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(GitSession.self) private var git: GitSession?
     let item: BrowseItem
     let depth: Int
     let expanded: Bool
@@ -262,13 +263,14 @@ struct TreeRow: View {
             HStack(spacing: 4) {
                 if item.isDamaged { DamagedGlyph() }
                 if let mark = item.mark { ItemMarkView(mark: mark) }
+                GitMarkView(item: item)
                 if let cloud = item.cloud?.shown { CloudMark(shown: cloud) }
             }
             .frame(minWidth: columns ? Self.markWidth : 0, alignment: .trailing)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: ItemRow.spoken(item)))
+        .accessibilityLabel(Text(verbatim: ItemRow.spoken(item, git: git?.mark(of: item))))
         .accessibilityValue(depth > 0 ? Text("Level \(depth + 1)") : Text(verbatim: ""))
         .accessibilityAddTraits(item.kind == .folder ? .isButton : [])
     }

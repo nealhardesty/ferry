@@ -61,6 +61,9 @@ pub struct Account {
     pub created_at: UnixMillis,
     /// When it last changed.
     pub updated_at: UnixMillis,
+    /// The address the service gives for commits, which keeps the real
+    /// one private (SPEC §11.1).
+    pub commit_email: Option<String>,
 }
 
 impl std::ops::Deref for Account {
@@ -70,8 +73,7 @@ impl std::ops::Deref for Account {
     }
 }
 
-const ACCOUNT_COLS: &str =
-    "id, kind, display_name, login, secret_ref, scopes, state, created_at, updated_at";
+const ACCOUNT_COLS: &str = "id, kind, display_name, login, secret_ref, scopes, state, created_at, updated_at, commit_email";
 
 fn account_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
     let mut c = Cols::new(row);
@@ -87,6 +89,7 @@ fn account_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Account> {
         state: c.get()?,
         created_at: c.get()?,
         updated_at: c.get()?,
+        commit_email: c.get()?,
     })
 }
 
@@ -314,6 +317,26 @@ impl Db {
             let n = tx.execute(
                 "UPDATE account SET state = ?2, updated_at = ?3 WHERE id = ?1",
                 params![id, state, now],
+            )?;
+            changed_one(n, "account", id)
+        })
+    }
+
+    /// Records the address an account's service gives for commits.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NotFound`] if there is none with this ID.
+    pub fn set_account_commit_email(
+        &self,
+        id: AccountId,
+        email: Option<&str>,
+        now: UnixMillis,
+    ) -> Result<()> {
+        self.write(|tx| {
+            let n = tx.execute(
+                "UPDATE account SET commit_email = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, email, now],
             )?;
             changed_one(n, "account", id)
         })

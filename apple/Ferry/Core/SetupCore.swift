@@ -54,6 +54,9 @@ protocol SetupCore: Sendable {
     /// Removes a location. No file is touched.
     func removeLocation(id: Int64) async throws
     func locationUsage(id: Int64) async throws -> StorageUsage
+    /// Space where a path is. The same everywhere but on a connection to
+    /// all of a server's shares, where space belongs to a share (SPEC §8.11).
+    func locationUsage(id: Int64, path: String) async throws -> StorageUsage
     /// Makes a folder inside a location, and any missing parents. Succeeds
     /// when it is already there. For the folder a new vault goes in.
     func makeFolder(locationId: Int64, path: String) async throws

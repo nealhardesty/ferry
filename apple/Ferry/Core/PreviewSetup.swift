@@ -12,6 +12,13 @@
         case fresh
         /// Welcome is done and "On My iPhone" exists; nothing else.
         case firstLocation
+        /// As `populated`, with two servers of which the connection is to
+        /// all shares (SPEC §8.11): one that lists them, and one that will
+        /// not. A scenario of its own, so that no other test's list of
+        /// places gains rows.
+        case allShares
+        /// As `populated`, with three repositories and a GitHub account.
+        case git
     }
 
     /// The setup half of `PreviewCore`: connections, locations, vaults and
@@ -28,6 +35,10 @@
         static let refusedPassword = "wrong"
         /// A host name no sample server answers on.
         static let offlineHost = "offline.example"
+        /// A server that does not list its shares for the account.
+        static let unlistedHost = "workshop.local"
+        static let sharesNotListed = error(
+            .permission, ShareLevel.notListedCode, message: "STATUS_ACCESS_DENIED")
         /// A host whose certificate no authority signed (SPEC §8.7).
         static let selfSignedHost = "home.example"
         /// The address the sample Google account signs in with.
@@ -72,21 +83,25 @@
         let state: Mutex<State>
         /// How long a test or an unlock pretends to take.
         let delay: Duration
+        let scenario: PreviewScenario
         let documents = "/var/mobile/Containers/Data/Application/PREVIEW/Documents"
 
         /// The scenario a launch asks for with `-FerryPreviewScenario
-        /// fresh|first-location|populated`, for the interface tests and the
+        /// fresh|first-location|populated|all-shares`, for the interface tests and the
         /// screenshots. Without it: populated.
         static var launchScenario: PreviewScenario {
             switch UserDefaults.standard.string(forKey: "FerryPreviewScenario") {
             case "fresh": .fresh
             case "first-location": .firstLocation
+            case "all-shares": .allShares
+            case "git": .git
             default: .populated
             }
         }
 
         init(scenario: PreviewScenario = PreviewSetup.launchScenario, delay: Duration = .milliseconds(350)) {
             self.delay = delay
+            self.scenario = scenario
             var state = State()
             switch scenario {
             case .fresh:
@@ -96,8 +111,11 @@
                     PreviewData.location(id: 1, name: PreviewData.deviceFolder, kind: .device, path: documents)
                 ]
                 state.settings["general.device_name"] = "\"My iPhone\""
-            case .populated:
+            case .populated, .git:
                 Self.populate(&state, documents: documents)
+            case .allShares:
+                Self.populate(&state, documents: documents)
+                Self.addServersWithAllShares(&state)
             }
             self.state = Mutex(state)
         }
@@ -167,6 +185,26 @@
             // A vault somebody made with Cryptomator on a Mac, waiting to be added.
             state.unclaimedVaults = [6: .cryptomator]
             state.settings["general.device_name"] = "\"My iPhone\""
+        }
+
+        private static func addServersWithAllShares(_ state: inout State) {
+            func server(_ host: String) -> ConnectionSettings {
+                .smb(
+                    smb: SmbSettings(
+                        host: host, awayHost: nil, port: 445, share: "", user: "sam", domain: nil, signIn: .account))
+            }
+            state.connections += [
+                connection(
+                    id: 4, name: "Office server", settings: server("office.local"), state: .ok,
+                    lastSuccess: PreviewData.now - 60_000),
+                connection(id: 5, name: "Workshop server", settings: server(unlistedHost)),
+            ]
+            state.secrets[4] = "sample"
+            state.secrets[5] = "sample"
+            state.locations += [
+                PreviewData.location(id: 8, name: "Office", kind: .remote, path: "", connection: 4),
+                PreviewData.location(id: 9, name: "Workshop", kind: .remote, path: "", connection: 5),
+            ]
         }
 
         static func connection(

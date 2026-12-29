@@ -14,13 +14,15 @@ use super::apply::{
     delete_from_trash, hash_equals, hash_file, move_file, partial_leftovers, resume_move,
 };
 use super::feed::Made;
+use super::skip::{IgnoreRead, Remembered};
 use super::{Engine, PairReport, RunCtx, pair_unmet, unopened};
 use crate::error::{Error, Result};
 use crate::event::Event;
-use crate::filter::{Filter, IGNORE_FILE, is_temp_name};
+use crate::filter::{Filter, is_temp_name};
 use crate::names::{date_stamp, split_parent, trash_path};
 use crate::plan::{
-    Compare, Excluded, Limits, PairInput, Plan, SideInput, key_of, pair_case_sensitive, plan_pair,
+    Compare, Excluded, IgnoreFile, Limits, PairInput, Plan, SideInput, SkippedFolder, key_of,
+    pair_case_sensitive, plan_pair,
 };
 
 /// Whether a plan would remove anything from either side.
@@ -43,8 +45,6 @@ pub(crate) struct Scan {
     pub(crate) free: Option<u64>,
     /// The top folder's stable ID, where the store has one (SPEC §6.19).
     pub(crate) top_id: Option<String>,
-    /// The hub's `.syncignore`, when this is a hub and it has one.
-    pub(crate) ignore: Option<String>,
 }
 
 /// A pair, scanned and planned.
@@ -55,6 +55,8 @@ pub(crate) struct Prepared {
     /// Each top folder's stable ID as the listing found it (SPEC §6.19).
     pub(crate) hub_id: Option<String>,
     pub(crate) target_id: Option<String>,
+    /// The `.syncignore` files the plan was made with.
+    pub(crate) ignore_files: Vec<IgnoreFile>,
     pub(crate) plan: Plan,
 }
 
@@ -168,7 +170,6 @@ impl Engine {
         store: &Arc<dyn Store>,
         location: &Location,
         ctx: &RunCtx<'_>,
-        is_hub: bool,
         full: bool,
     ) -> ferry_store::Result<Scan> {
         let cancel = &ctx.options.cancel;
@@ -195,17 +196,11 @@ impl Engine {
             None
         };
         let top_id = read_top_id(store).await?;
-        let ignore = if is_hub {
-            read_small(store, IGNORE_FILE).await?
-        } else {
-            None
-        };
         Ok(Scan {
             entries: Arc::new(entries),
             made,
             free,
             top_id,
-            ignore,
         })
     }
 
@@ -299,7 +294,7 @@ impl Engine {
         let hub = match hub_scan {
             Some(scan) => Arc::clone(scan),
             None => {
-                let scan = match self.scan(&ctx.hub, ctx.hub_location, ctx, true, full).await {
+                let scan = match self.scan(&ctx.hub, ctx.hub_location, ctx, full).await {
                     Ok(scan) => Arc::new(scan),
                     Err(error) => return Err(ended(&pair, Side::Hub, &error)),
                 };
@@ -307,7 +302,7 @@ impl Engine {
                 scan
             }
         };
-        let theirs = match self.scan(&target, &target_location, ctx, false, full).await {
+        let theirs = match self.scan(&target, &target_location, ctx, full).await {
             Ok(scan) => scan,
             Err(error) => return Err(ended(&pair, Side::Target, &error)),
         };
@@ -377,12 +372,62 @@ impl Engine {
             .collect();
 
         let sync = ctx.sync;
-        let filter = Filter::for_sync(
-            &sync.filter_text,
-            hub.ignore.as_deref(),
-            sync.include_git,
-            !case_sensitive,
-        );
+        let with_git = db.carries_git(sync)?;
+        let filter = Filter::for_sync(&sync.filter_text, None, with_git, !case_sensitive);
+
+        // SPEC §6.14: the `.syncignore` files the listings show, and the
+        // folders the last run knew to be skipped.
+        let read = self
+            .read_ignore_files(
+                [
+                    (Side::Hub, &ctx.hub, ctx.hub_location, &hub.entries),
+                    (Side::Target, &target, &target_location, &theirs.entries),
+                ],
+                &excluded,
+                case_sensitive,
+                &ctx.options.cancel,
+            )
+            .await;
+        let mut ignore_files = match read {
+            Ok(IgnoreRead::Files(files)) => files,
+            Ok(IgnoreRead::Top(side)) => {
+                // The file is about everything: nothing can be planned.
+                return Err(PairSetup::Ended(Box::new(PairReport::ended(
+                    pair.id,
+                    RunResult::Failed,
+                    format!("ignore_unreadable:{side}"),
+                ))));
+            }
+            Err((side, error)) => return Err(ended(&pair, side, &error)),
+        };
+        let remembered = if first_run {
+            // SPEC §6.10: a first run remembers nothing.
+            Remembered {
+                dropped: db.skipped_folders_of_pair(pair.id)?,
+                ..Remembered::default()
+            }
+        } else {
+            match self
+                .recall_skips(
+                    pair.id,
+                    [
+                        (Side::Hub, &ctx.hub, &hub.entries),
+                        (Side::Target, &target, &theirs.entries),
+                    ],
+                    &mut ignore_files,
+                    case_sensitive,
+                )
+                .await?
+            {
+                Ok(remembered) => remembered,
+                Err((side, error)) => return Err(ended(&pair, side, &error)),
+            }
+        };
+        if touch && !remembered.resumed.is_empty() {
+            // Before the snapshot is read: what it still says of a folder
+            // that was skipped is not believed.
+            db.resume_skipped_folders(pair.id, &remembered.resumed)?;
+        }
         // SPEC §6.14: a smaller size limit applies on mobile data.
         let max_size = match (
             sync.max_file_size,
@@ -400,11 +445,13 @@ impl Engine {
         let snapshot: Arc<Vec<SnapshotEntry>> = {
             let db = db.clone();
             let id = pair.id;
-            Arc::new(
-                tokio::task::spawn_blocking(move || db.load_snapshot(id))
-                    .await
-                    .map_err(|error| Error::Task(error.to_string()))??,
-            )
+            let mut rows = tokio::task::spawn_blocking(move || db.load_snapshot(id))
+                .await
+                .map_err(|error| Error::Task(error.to_string()))??;
+            if !remembered.resumed.is_empty() {
+                rows.retain(|row| !remembered.has_resumed(&row.path));
+            }
+            Arc::new(rows)
         };
         let hub_label = self.label(ctx.hub_location)?;
         let target_label = self.label(&target_location)?;
@@ -427,6 +474,8 @@ impl Engine {
             target_ok,
             snapshot,
             filter,
+            ignore_files,
+            gone_skips: remembered.gone,
             excluded,
             limits,
             guard_percent: sync.guard_percent,
@@ -434,6 +483,7 @@ impl Engine {
             utc_offset_minutes: inner.config.utc_offset_minutes,
         };
         let mut compared: HashMap<String, bool> = HashMap::new();
+        let ignore_files = job.ignore_files.clone();
         let (job, mut plan) = job.run(compared.clone()).await?;
         if !plan.wants_compare.is_empty() {
             // SPEC §6.1: hashes, to avoid a false conflict and to match
@@ -447,6 +497,18 @@ impl Engine {
             }
             plan = job.run(compared).await?.1;
         }
+        if touch {
+            let found: Vec<ferry_db::SkippedFolder> = plan
+                .skipped
+                .iter()
+                .map(|skip| ferry_db::SkippedFolder {
+                    side: skip.side,
+                    path: skip.path.clone(),
+                    gone: skip.gone,
+                })
+                .collect();
+            db.set_skipped_folders(pair.id, &found, &remembered.dropped, inner.clock.now())?;
+        }
         let by_feed = hub.made == Made::Feed || theirs.made == Made::Feed;
         Ok((
             Prepared {
@@ -455,6 +517,7 @@ impl Engine {
                 target,
                 hub_id: hub.top_id.clone(),
                 target_id: theirs.top_id,
+                ignore_files,
                 plan,
             },
             by_feed,
@@ -804,23 +867,6 @@ pub(crate) async fn read_top_id(store: &Arc<dyn Store>) -> ferry_store::Result<O
     }
 }
 
-/// Reads a small text file at the root, if it is there.
-async fn read_small(store: &Arc<dyn Store>, name: &str) -> ferry_store::Result<Option<String>> {
-    const LIMIT: u64 = 1024 * 1024;
-    let path = RelPath::new(name)?;
-    let Some(entry) = store.try_stat(&path).await? else {
-        return Ok(None);
-    };
-    if entry.kind != EntryKind::File || entry.size.unwrap_or(0) > LIMIT {
-        return Ok(None);
-    }
-    match store.read_all(&path).await {
-        Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-        Err(error) if error.is_not_found() => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
 /// Everything a plan is a function of, owned, so that planning a large
 /// pair can leave the async threads.
 struct PlanJob {
@@ -841,6 +887,8 @@ struct PlanJob {
     target_ok: bool,
     snapshot: Arc<Vec<SnapshotEntry>>,
     filter: Filter,
+    ignore_files: Vec<IgnoreFile>,
+    gone_skips: Vec<SkippedFolder>,
     excluded: Vec<Excluded>,
     limits: Limits,
     guard_percent: u8,
@@ -872,6 +920,8 @@ impl PlanJob {
             },
             snapshot: &self.snapshot,
             filter: &self.filter,
+            ignore_files: &self.ignore_files,
+            gone_skips: &self.gone_skips,
             exclusions: &self.excluded,
             limits: self.limits,
             guard_percent: self.guard_percent,

@@ -22,6 +22,8 @@
         let syncWorld = PreviewSyncs()
         /// What is due, standings, notices and the log (`PreviewCore+Background.swift`).
         let background = PreviewBackground()
+        /// Repositories and the sample GitHub (PreviewGit.swift).
+        let git = PreviewGit()
         private var hub: EventHub { world.hub }
 
         init(
@@ -49,6 +51,7 @@
                     millis: 10
                 )
             Self.applyLaunchStandings(to: background)
+            if setup.scenario == .git { git.seed(setup: setup, world: world) }
         }
 
         /// `-FerryPreviewStandings late`: the sample's first sync is
@@ -115,7 +118,7 @@
         static let now: Int64 = 1_797_940_800_000
 
         /// Ferry's own folder, named as this kind of device names it.
-        static var deviceFolder: String { DeviceFolderName.current }
+        static var deviceFolder: String { DeviceFolderName.own }
 
         static func location(
             id: Int64, name: String, kind: LocationKind, path: String, connection: Int64? = nil,
