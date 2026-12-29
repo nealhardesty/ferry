@@ -263,7 +263,8 @@ fn a_file_that_was_given_back_is_said_until_it_was_read() {
     }
     assert_eq!(read(&root, "a (kept by Ferry).txt"), "another app's\n");
     assert_eq!(read(&root, "a.txt"), "newer\n");
-    run(core.repo_given_back_seen(repo.id, vec!["a (kept by Ferry).txt".into()])).unwrap();
+    let shown = run(core.repo_status(repo.id)).unwrap().given_back;
+    run(core.repo_given_back_seen(repo.id, shown)).unwrap();
     assert!(
         run(core.repo_status(repo.id))
             .unwrap()

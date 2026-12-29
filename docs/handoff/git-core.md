@@ -37,10 +37,15 @@ ROADMAP phase 5, the core's half. What it does: SPEC §11. How: ARCHITECTURE
 - A server that had branches and has none is left alone (`git.remote.emptied`).
   Only an explicit push (`repo_push`, `ferry repo push`) sends the history
   again.
-- A process killed at the wrong moment leaves files in `.git/ferry` (`new`,
-  `moved-out`, `back-N`). The next change sees to the first two, and gives back
-  what no commit has; `back-N` stays until it is written over, and costs space,
-  nothing else.
+- A process killed at the wrong moment leaves files in `.git/ferry` (`making`,
+  `new`, `moved-out`, `again-N`). The next change sees to them all, and gives
+  back what no commit has.
+- 0.8.0 and 0.8.1 could leave an edit in `new`, `out` or `back-N`. It is given
+  back too; the last two did not keep its name (`File kept by Ferry`). A short
+  or empty file they left in `new` may be half-written or somebody's: it goes
+  beside the good one.
+- A move that changes a `.gitattributes`, cut off and finished later, takes a
+  file that differs only in how its lines end for its own.
 - Memory: restoring a discarded file loads it whole, and nothing limits the
   list of branches a server sends. A file of hundreds of megabytes, or a
   hostile server, could end the app on a phone. Not measured.

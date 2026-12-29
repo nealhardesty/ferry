@@ -292,9 +292,9 @@ impl Core {
         runtime::run(async move { shared.repo_status(id).await }).await
     }
 
-    /// The person has read about files that were given back: what
-    /// `RepoStatus.given_back` had as `now_at`. One that came since is still
-    /// said.
+    /// The person has read about files that were given back: those that were
+    /// shown, as `RepoStatus.given_back` had them. One that came since is
+    /// still said, also one of the same path.
     ///
     /// # Errors
     ///
@@ -303,12 +303,13 @@ impl Core {
     pub async fn repo_given_back_seen(
         &self,
         id: i64,
-        now_at: Vec<String>,
+        files: Vec<RepoGivenBack>,
     ) -> Result<(), FerryError> {
         let shared = Arc::clone(&self.shared);
+        let files: Vec<_> = files.into_iter().map(Into::into).collect();
         runtime::run(async move {
             shared
-                .change_repo(id, move |repo| Ok(repo.given_back_seen(&now_at)?))
+                .change_repo(id, move |repo| Ok(repo.given_back_seen(&files)?))
                 .await
         })
         .await

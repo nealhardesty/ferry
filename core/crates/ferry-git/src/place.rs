@@ -43,12 +43,16 @@ use std::sync::atomic::Ordering;
 use std::time::SystemTime;
 
 use git2::build::CheckoutBuilder;
-use git2::{Commit, Delta, Diff, IndexEntry, IndexTime, ObjectType, Oid, Status, Tree};
+use git2::{
+    Commit, Delta, Diff, IndexEntry, IndexTime, ObjectType, Oid, Status, Tree, TreeWalkMode,
+    TreeWalkResult,
+};
 use rustix::fs::RenameFlags;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::error::{Error, Kind, Result};
+use crate::given_back::NAMELESS;
 use crate::repo::Repo;
 use crate::status::is_twin;
 
@@ -60,6 +64,8 @@ const MAKING: &str = "making";
 /// Where a file that is replaced or removed waits for the last look, under
 /// its own path. Only whole files get here, by a rename.
 const OUT: &str = "moved-out";
+/// What a discarded file is written to before it goes back, with a number.
+pub(crate) const AGAIN: &str = "again-";
 
 /// A file that was taken out of the working copy.
 #[derive(Debug)]
@@ -272,7 +278,10 @@ impl Repo {
             blocked = self.arrive(&steps, &note)?;
         }
         if let Some(path) = blocked {
-            self.go_back(&steps, &note, from_tree.as_ref())?;
+            self.expect_line_ends(&steps);
+            let back = self.go_back(&steps, &note, from_tree.as_ref());
+            self.line_ends_change.store(false, Ordering::Relaxed);
+            back?;
             return Err(Error::new(Kind::Conflict, in_the_way).at(path));
         }
         Ok(())
@@ -280,18 +289,37 @@ impl Repo {
 
     /// Finishes a move that was cut off.
     pub(crate) fn finish_move(&self) -> Result<()> {
-        let own = self.own_folder()?;
-        let path = own.join(NOTE);
-        let text = fs::read(&path).ok();
-        let mut note = text
+        let text = fs::read(self.own_folder()?.join(NOTE)).ok();
+        let note = text
             .as_ref()
             .and_then(|text| serde_json::from_slice::<Move>(text).ok());
-        let tree = |id: &str| -> Result<Option<Tree<'_>>> {
-            if id.is_empty() {
-                return Ok(None);
-            }
-            Ok(Some(self.git.find_commit(Oid::from_str(id)?)?.tree()?))
-        };
+        if let Some(note) = &note
+            && let Ok(Some(to)) = self.tree_of(&note.to)
+        {
+            let from = self.tree_of(&note.from).ok().flatten();
+            self.expect_line_ends(&self.differences(from.as_ref(), &to)?);
+        }
+        let done = self.finish(note, text.is_some());
+        self.line_ends_change.store(false, Ordering::Relaxed);
+        done
+    }
+
+    fn expect_line_ends(&self, steps: &Steps) {
+        let change = steps.keys().any(|path| path.ends_with(".gitattributes"));
+        self.line_ends_change.store(change, Ordering::Relaxed);
+    }
+
+    /// The files of a commit, by its ID. An empty one: none.
+    fn tree_of(&self, id: &str) -> Result<Option<Tree<'_>>> {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(self.git.find_commit(Oid::from_str(id)?)?.tree()?))
+    }
+
+    fn finish(&self, mut note: Option<Move>, is_noted: bool) -> Result<()> {
+        let own = self.own_folder()?;
+        let tree = |id: &str| self.tree_of(id);
         // Before anything is prepared or put anywhere.
         let mut known: Vec<Tree<'_>> = self.head_commit()?.iter().flat_map(Commit::tree).collect();
         if let Some(note) = &note {
@@ -308,10 +336,12 @@ impl Repo {
             note.apart = true;
             self.write_note(note)?;
         }
+        self.bring_back_nameless(&own, &known)?;
+        self.settle_given_back();
         let Some(note) = note else {
-            if text.is_some() {
+            if is_noted {
                 // The note is renamed into place, so half of one is not ours.
-                let _ = fs::remove_file(&path);
+                let _ = fs::remove_file(own.join(NOTE));
             }
             // Files that were prepared for a move that never began.
             let _ = fs::remove_dir_all(own.join(NEW));
@@ -429,6 +459,18 @@ impl Repo {
         self.version_of(path) == Some(id)
             || (fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
                 && Oid::hash_file(ObjectType::Blob, &file).is_ok_and(|raw| raw == id))
+            || self.is_but_for_line_ends(&file, id)
+    }
+
+    /// While a move is finished that changes a `.gitattributes`, the files
+    /// may be from before that or after it, and git would only know one of
+    /// the two for its own. Never true at another time.
+    fn is_but_for_line_ends(&self, file: &Path, id: Oid) -> bool {
+        self.line_ends_change.load(Ordering::Relaxed)
+            && fs::symlink_metadata(file).is_ok_and(|found| found.is_file())
+            && self.git.find_blob(id).is_ok_and(|blob| {
+                fs::read(file).is_ok_and(|text| without_cr(&text) == without_cr(blob.content()))
+            })
     }
 
     fn differences(&self, from: Option<&Tree<'_>>, to: &Tree<'_>) -> Result<Steps> {
@@ -915,28 +957,40 @@ impl Repo {
     fn give_back(&self, out: &Path, path: &str, over: &dyn Fn(&Stamp) -> bool) -> Result<()> {
         let file = self.root.join(path);
         let failed = |error| Error::io(&file, &error);
-        // Said before it is done: ending in between does it again.
-        self.note_given_back(path, path);
-        if !self.folders_for(path)? || !self.give_back_there(out, &file, over).map_err(failed)? {
-            self.unnote_given_back(path);
-            return self.keep_beside(out, path);
+        self.gives_back(path, path);
+        if self.folders_for(path)? && self.give_back_there(out, &file, over).map_err(failed)? {
+            self.gave_it_back(path);
+            self.gave_back.fetch_add(1, Ordering::Relaxed);
+            return Ok(());
         }
-        self.gave_back.fetch_add(1, Ordering::Relaxed);
-        Ok(())
+        self.keep_beside(out, path)
     }
 
+    /// Puts an edit where nothing is, near its path. An empty path: its name
+    /// is not known.
     fn keep_beside(&self, out: &Path, path: &str) -> Result<()> {
+        // A folder can be so deep that the longer name does not fit.
+        let mut near = path;
         for n in 1.. {
-            let at = self.beside(path, n);
+            let at = beside(&self.root, near, n);
             let file = self.root.join(&at);
             if fs::symlink_metadata(&file).is_ok() {
                 continue;
             }
-            self.note_given_back(path, &at);
-            if rename_new(out, &file).map_err(|error| Error::io(&file, &error))? {
-                break;
+            self.gives_back(path, &at);
+            #[cfg(test)]
+            testing::cut(testing::Cut::GivingBack)?;
+            match rename_new(out, &file) {
+                Ok(true) => {
+                    self.gave_it_back(&at);
+                    break;
+                }
+                Ok(false) => {}
+                Err(error) if error.kind() == Io::InvalidFilename && near.contains('/') => {
+                    near = near.rsplit('/').next().unwrap_or_default();
+                }
+                Err(error) => return Err(Error::io(&file, &error)),
             }
-            self.unnote_given_back(&at);
         }
         self.gave_back.fetch_add(1, Ordering::Relaxed);
         Ok(())
@@ -965,28 +1019,6 @@ impl Repo {
             Renamed::No => rename_new(out, file),
             Renamed::Unknown => fs::rename(out, file).map(|()| true),
         }
-    }
-
-    /// `notes.md` as `notes (kept by Ferry).md`, in the same folder, or in
-    /// the nearest one above it that there can be.
-    fn beside(&self, path: &str, n: u32) -> String {
-        let (mut folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-        while !folder.is_empty() && !self.root.join(folder).is_dir() {
-            folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
-        }
-        let name = Path::new(name);
-        let stem = name.file_stem().unwrap_or_default().to_string_lossy();
-        let end = name
-            .extension()
-            .map(|end| format!(".{}", end.to_string_lossy()))
-            .unwrap_or_default();
-        let into = if folder.is_empty() { "" } else { "/" };
-        let nth = if n > 1 {
-            format!(" {n}")
-        } else {
-            String::new()
-        };
-        format!("{folder}{into}{stem} (kept by Ferry){nth}{end}")
     }
 
     /// How many files were given back since this was opened.
@@ -1047,7 +1079,9 @@ impl Repo {
             }
             let file = self.root.join(&inside);
             let failed = |error| Error::io(&file, &error);
-            if self.is_known(&from, &inside, known) {
+            // One that was written to while it was read is an edit.
+            let read = stamp(&from);
+            if self.is_known(&from, &inside, known) && stamp(&from) == read {
                 if !self.folders_for(&inside)? || !rename_new(&from, &file).map_err(failed)? {
                     fs::remove_file(&from).map_err(|error| Error::io(&from, &error))?;
                 }
@@ -1059,6 +1093,49 @@ impl Repo {
             }
         }
         fs::remove_dir(&here).map_err(|error| Error::io(&here, &error))
+    }
+
+    /// 0.8.0 and 0.8.1 moved a file to `out`, and exchanged one with `back-N`,
+    /// before they looked at it. Whose it was is not written anywhere.
+    fn bring_back_nameless(&self, own: &Path, known: &[Tree<'_>]) -> Result<()> {
+        for entry in fs::read_dir(own).map_err(|error| Error::io(own, &error))? {
+            let entry = entry.map_err(|error| Error::io(own, &error))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let file = entry.path();
+            if name.starts_with(AGAIN) {
+                let _ = fs::remove_file(&file);
+            } else if name == "out" || name.starts_with("back-") {
+                let read = stamp(&file);
+                if self.is_known_somewhere(&file, known)? && stamp(&file) == read {
+                    fs::remove_file(&file).map_err(|error| Error::io(&file, &error))?;
+                } else {
+                    self.keep_beside(&file, "")?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether one of the trees has a file's content, under any name.
+    fn is_known_somewhere(&self, file: &Path, trees: &[Tree<'_>]) -> Result<bool> {
+        let Ok(content) = content_of(file) else {
+            return Ok(false);
+        };
+        let ids = [content.clone(), without_cr(&content)]
+            .map(|content| Oid::hash_object(ObjectType::Blob, &content).ok());
+        let mut found = false;
+        for tree in trees {
+            tree.walk(TreeWalkMode::PreOrder, |_, entry| {
+                found |= ids.contains(&Some(entry.id()));
+                if found {
+                    TreeWalkResult::Abort
+                } else {
+                    TreeWalkResult::Ok
+                }
+            })
+            .or_else(|error| if found { Ok(()) } else { Err(error) })?;
+        }
+        Ok(found)
     }
 
     /// Gives back the edits that 0.8.0 or 0.8.1 left among the files it had
@@ -1124,19 +1201,14 @@ impl Repo {
             .ok()
             .and_then(|index| index.get_path(Path::new(path), 0))
             .map(|entry| entry.id);
-        in_trees.chain(staged).any(|id| found.contains(&id))
+        in_trees
+            .chain(staged)
+            .any(|id| found.contains(&id) || self.is_but_for_line_ends(file, id))
     }
 
     /// Whether a file holds the beginning of what one of the trees has at
     /// this path, whatever the line endings.
     fn is_beginning(&self, file: &Path, path: &str, trees: &[Tree<'_>]) -> bool {
-        let without_cr = |bytes: &[u8]| -> Vec<u8> {
-            bytes
-                .iter()
-                .copied()
-                .filter(|byte| *byte != b'\r')
-                .collect()
-        };
         let Ok(half) = content_of(file).map(|content| without_cr(&content)) else {
             return false;
         };
@@ -1290,6 +1362,34 @@ fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<Rena
     Ok(Renamed::Unknown)
 }
 
+/// `notes.md` as `notes (kept by Ferry).md`, in the same folder, or in the
+/// nearest one above it that there can be.
+fn beside(root: &Path, path: &str, n: u32) -> String {
+    /// Every file system takes a name of 255; some count bytes.
+    const LONGEST: usize = 240;
+    let (mut folder, name) = path.rsplit_once('/').unwrap_or(("", path));
+    while !folder.is_empty() && !root.join(folder).is_dir() {
+        folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
+    }
+    let nth = if n > 1 {
+        format!(" {n}")
+    } else {
+        String::new()
+    };
+    let into = if folder.is_empty() { "" } else { "/" };
+    if name.is_empty() {
+        return format!("{folder}{into}{NAMELESS}{nth}");
+    }
+    // What follows the last dot of a very long name may be no ending.
+    let (stem, end) = match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 40 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let room = LONGEST - end.len() - " (kept by Ferry)".len() - nth.len();
+    let stem = &stem[..stem.floor_char_boundary(room)];
+    format!("{folder}{into}{stem} (kept by Ferry){nth}{end}")
+}
+
 fn remove_folder(folder: &Path) -> Result<()> {
     match fs::remove_dir_all(folder) {
         Err(error) if error.kind() != Io::NotFound => Err(Error::io(folder, &error)),
@@ -1305,6 +1405,14 @@ fn content_of(file: &Path) -> std::io::Result<Vec<u8>> {
         return Ok(fs::read_link(file)?.into_os_string().into_vec());
     }
     fs::read(file)
+}
+
+fn without_cr(bytes: &[u8]) -> Vec<u8> {
+    bytes
+        .iter()
+        .copied()
+        .filter(|byte| *byte != b'\r')
+        .collect()
 }
 
 /// Renames to where nothing is. `false`: something is.
@@ -1438,6 +1546,8 @@ pub(crate) mod testing {
         Between,
         /// The index is written, and the last look is next.
         BeforeLast,
+        /// An edit is in the list and not beside its place yet.
+        GivingBack,
         AfterIndex,
         AfterBranch,
     }

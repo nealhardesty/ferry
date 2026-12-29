@@ -56,6 +56,8 @@ pub struct Repo {
     pub(crate) taken: Mutex<Vec<Taken>>,
     /// How many files were given back since this was opened.
     pub(crate) gave_back: AtomicUsize,
+    /// A move is finished or undone that changes how lines end.
+    pub(crate) line_ends_change: AtomicBool,
     /// The file system cannot make two files change places.
     pub(crate) no_exchange: AtomicBool,
 }
@@ -128,6 +130,7 @@ impl Repo {
             root: root.to_owned(),
             taken: Mutex::default(),
             gave_back: AtomicUsize::new(0),
+            line_ends_change: AtomicBool::new(false),
             no_exchange: AtomicBool::new(false),
         })
     }

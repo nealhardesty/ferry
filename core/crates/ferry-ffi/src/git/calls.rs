@@ -7,9 +7,7 @@ use ferry_git::{Address, Repo};
 
 use super::run::Place;
 use super::state::{refused, set_auto_sync};
-use super::types::{
-    FoundRepo, RepoGivenBack, RepoRecord, RepoSettings, RepoSignIn, RepoSituation, RepoStatus,
-};
+use super::types::{FoundRepo, RepoRecord, RepoSettings, RepoSignIn, RepoSituation, RepoStatus};
 use crate::convert::{joined, now_ms, rel_path};
 use crate::core::Shared;
 use crate::error::{ErrorKind, FerryError};
@@ -323,14 +321,7 @@ impl Shared {
             shallow: status.shallow,
             blocked: status.blocked.map(str::to_owned),
             running: self.git.is_running(id),
-            given_back: given_back
-                .into_iter()
-                .map(|one| RepoGivenBack {
-                    path: one.path,
-                    now_at: one.now_at,
-                    at_ms: one.at_ms,
-                })
-                .collect(),
+            given_back: given_back.into_iter().map(Into::into).collect(),
         })
     }
 

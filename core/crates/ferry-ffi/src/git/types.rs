@@ -388,10 +388,11 @@ pub struct RepoStatus {
 }
 
 /// A file another app saved while Ferry was changing the folder. Nothing of
-/// it was lost.
+/// it was lost. The time tells two of the same path apart.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
 pub struct RepoGivenBack {
-    /// Its path in the repository.
+    /// Its path in the repository. Empty: an earlier Ferry left it and did
+    /// not keep its name.
     pub path: String,
     /// Where that version is now: the same path, or beside it because a newer
     /// file was there already.

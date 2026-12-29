@@ -307,7 +307,7 @@ impl Changing {
         let own = self.own_folder()?;
         let mut written = Vec::new();
         for (n, (path, id, mode)) in files.iter().enumerate() {
-            let ready = own.join(format!("back-{n}"));
+            let ready = own.join(format!("{}{n}", crate::place::AGAIN));
             let _ = fs::remove_file(&ready);
             let blob = self.git.find_blob(*id)?;
             write_version(&ready, blob.content(), *mode)

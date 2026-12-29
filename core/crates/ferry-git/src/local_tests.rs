@@ -468,6 +468,151 @@ fn now_at(repo: &Repo) -> Vec<String> {
     all.into_iter().map(|one| one.now_at).collect()
 }
 
+/// 0.8.0 and 0.8.1 moved a file to `out` before they looked at it, and
+/// exchanged one that was put back with `back-0`. Its name is not known.
+#[test]
+fn an_edit_an_older_ferry_left_without_its_name_is_given_back() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/out", "my edit\n");
+    write(root, ".git/ferry/back-0", "mai");
+    let repo = Repo::change(root).unwrap();
+    let mut kept = [
+        read(root, "File kept by Ferry"),
+        read(root, "File kept by Ferry 2"),
+    ];
+    kept.sort();
+    assert_eq!(kept, ["mai", "my edit\n"]);
+    assert_eq!(repo.given_back().len(), 2);
+    assert!(repo.given_back().iter().all(|one| one.path.is_empty()));
+    drop(repo);
+    // What a commit has needs no second copy.
+    write(root, ".git/ferry/out", "main\n");
+    let repo = Repo::change(root).unwrap();
+    assert!(!root.join(".git/ferry/out").exists());
+    assert_eq!(repo.given_back().len(), 2);
+}
+
+/// A name that has no room for what Ferry adds, in letters of two bytes.
+#[test]
+fn an_edit_with_a_very_long_name_goes_beside_it() {
+    let names = ["x".repeat(250), format!("{}.md", "é".repeat(110))];
+    for name in names {
+        let dir = two_branches(&[(&name, "main\n")], &[(&name, "side\n")]);
+        let root = dir.path();
+        for (n, edit) in ["my edit\n", "another\n"].into_iter().enumerate() {
+            write(root, &format!(".git/ferry/moved-out/{name}"), edit);
+            write(root, &name, "a newer one\n");
+            let repo = Repo::change(root).unwrap();
+            assert_eq!(read(root, &name), "a newer one\n");
+            let told = now_at(&repo);
+            assert_eq!(told.len(), n + 1);
+            assert_eq!(read(root, &told[n]), edit);
+            assert!(told[n].contains(" (kept by Ferry)"));
+            assert_eq!(told[n].ends_with(".md"), name.ends_with(".md"));
+        }
+    }
+}
+
+/// Nothing is said that is not so: not while the file is on its way, and
+/// not of one that went elsewhere.
+#[test]
+fn what_is_said_about_a_file_is_so() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, ".git/ferry/moved-out/a", "first\n");
+    write(root, "a", "newer\n");
+    CUT.with(|at| at.set(Some((Cut::GivingBack, 0))));
+    Repo::change(root).unwrap_err();
+    assert_eq!(read(root, ".git/ferry/moved-out/a"), "first\n");
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    // The newer one is gone, so there is room where the file was.
+    git(root, &["checkout", "-q", "--", "a"]);
+    let shown = Repo::change(root).unwrap().given_back();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].now_at, "a");
+    // Another of the same path, while a person reads about the first.
+    git(root, &["checkout", "-q", "--", "a"]);
+    write(root, ".git/ferry/moved-out/a", "second\n");
+    let repo = Repo::change(root).unwrap();
+    repo.given_back_seen(&shown).unwrap();
+    assert_eq!(repo.given_back().len(), 1);
+    drop(repo);
+    // And one that goes beside it: both are said.
+    write(root, ".git/ferry/moved-out/a", "third\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(now_at(&repo), ["a", "a (kept by Ferry)"]);
+    fs::remove_file(root.join("a (kept by Ferry)")).unwrap();
+    assert_eq!(now_at(&repo), ["a"]);
+}
+
+/// The list is a file in the folder: what it says need not come from Ferry.
+#[test]
+fn a_list_that_ferry_did_not_write_does_no_harm() {
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    let list = ".git/ferry/given-back.json";
+    let entry =
+        |path: &str, now_at: &str| format!(r#"{{"path":"{path}","now_at":"{now_at}","at_ms":1}}"#);
+    let bad = [
+        entry("../x", "a"),
+        entry("a", "../../x"),
+        entry("a", "/etc/hosts"),
+        entry("a", ".git/config"),
+        entry("a", ".GIT/config"),
+        entry("a", ""),
+    ];
+    write(root, list, &format!("[{}]", bad.join(",")));
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    write(root, list, &format!("[{}]", entry("a", "a")));
+    assert_eq!(Repo::open(root).unwrap().given_back().len(), 1);
+    let long = vec![entry("a", "a"); 200_000].join(",");
+    write(root, list, &format!("[{long}]"));
+    assert!(Repo::open(root).unwrap().given_back().is_empty());
+    write(root, ".git/ferry/moved-out/a", "my edit\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.given_back().len(), 1);
+    assert_eq!(read(root, "a"), "my edit\n");
+}
+
+/// A move that changes `.gitattributes` is cut off: files written before
+/// and after that differ in how lines end, and none of them is an edit.
+#[test]
+fn a_change_of_line_ends_is_no_edit() {
+    let (crlf, none) = ("* text eol=crlf\n", "# nothing\n");
+    for (main, side) in [(crlf, none), (none, crlf)] {
+        for no_exchange in [false, true] {
+            for cut in [
+                (Cut::AfterNote, 0),
+                (Cut::Between, 0),
+                (Cut::Between, 1),
+                (Cut::Between, 2),
+                (Cut::BeforeLast, 0),
+            ] {
+                let dir = two_branches(
+                    &[(".gitattributes", main), ("a", "main\n"), ("b", "main\n")],
+                    &[(".gitattributes", side), ("a", "side\n"), ("b", "side\n")],
+                );
+                let root = dir.path();
+                NO_EXCHANGE.with(|on| on.set(no_exchange));
+                CUT.with(|at| at.set(Some(cut)));
+                let what = format!("{main:?} {cut:?} {no_exchange}");
+                Repo::change(root)
+                    .unwrap()
+                    .switch("side", NO_WORD)
+                    .unwrap_err();
+                let repo = Repo::change(root).unwrap();
+                assert_eq!(repo.branch_name().as_deref(), Some("side"), "{what}");
+                assert!(repo.given_back().is_empty(), "{what}");
+                assert_eq!(files_with(root, "kept by").len(), 0, "{what}");
+                assert_eq!(read(root, "a").trim_end(), "side", "{what}");
+                assert_eq!(read(root, "b").trim_end(), "side", "{what}");
+            }
+        }
+    }
+    NO_EXCHANGE.with(|on| on.set(false));
+}
+
 /// What a person deleted the end of holds the beginning of the committed
 /// file, as a half-written one does.
 #[test]
@@ -748,8 +893,7 @@ fn an_edit_whose_place_is_taken_goes_beside_it() {
     let repo = Repo::change(root).unwrap();
     assert_eq!(repo.gave_back(), 0);
     assert_eq!(now_at(&repo).len(), 2);
-    repo.given_back_seen(&["notes (kept by Ferry).md".to_owned()])
-        .unwrap();
+    repo.given_back_seen(&repo.given_back()[..1]).unwrap();
     drop(repo);
     let repo = Repo::open(root).unwrap();
     assert_eq!(now_at(&repo), ["notes (kept by Ferry) 2.md"]);
