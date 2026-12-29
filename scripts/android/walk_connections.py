@@ -1,0 +1,223 @@
+"""The connections part of walk.py: changing one, signing in again, WebDAV and S3 (SPEC §8.10, §16.2).
+
+A wrong password typed in the form, and the right one after it; the password
+changed on the server while Ferry is closed, and the notification that leads
+to the form; then a WebDAV server and an S3 bucket added, browsed and synced
+both ways. The servers are those of `make stores-up` (their made-up accounts
+are in scripts/stores/compose.yml). The Samba account's password is changed for
+one step and put back, so nothing else may use that server meanwhile.
+"""
+
+import subprocess
+import time
+
+walk = None  # walk.py itself, which has the screen and the phone
+SECRET = "ferry-test-secret"
+WRONG = "not-the-password"
+CHANGED = "changed-on-the-server"
+CONNECTION = "ferry"  # named after its share
+DAV = "http://127.0.0.1:18080"
+S3 = "http://127.0.0.1:19000/ferry-test"
+
+
+def open_connection(name):
+    """Its page, from Settings."""
+    walk.tab("Settings")
+    walk.reach(name)
+    walk.see("Locations on it")
+
+
+def sign_in(password):
+    """From the page of a connection whose sign-in was refused, until the form is saved."""
+    walk.tap("Sign In…")
+    walk.see("Domain (optional)")
+    walk.fill("Password", password)
+    walk.reach("Save")
+    walk.see("Locations on it")
+
+
+def connected():
+    walk.see("Connected, ", part=True)
+    if any(walk.words(n) in ("Needs sign-in", "Sign In…") for n in walk.nodes()):
+        raise walk.Stopped("the page says connected, and still asks to sign in")
+
+
+def set_server_password(password):
+    walk.server(f"printf '{password}\\n{password}\\n' | smbpasswd -s ferry")
+    # The server itself is asked, so that a step never passes because the change did not take.
+    if "Disk|ferry|" not in walk.server(f"smbclient -g -L 127.0.0.1 -U 'ferry%{password}' 2>&1"):
+        raise walk.Stopped("the password was not changed on the server")
+
+
+def change_connection() -> None:
+    """The form of a connection in use: its shares are fixed, and an empty password keeps the one there is."""
+    open_connection(CONNECTION)
+    walk.reach("Edit…")
+    walk.see("Domain (optional)")
+    walk.reach("Syncs use this connection. To use other shares, add another connection.")
+    walk.reach("Save")
+    walk.see("Locations on it")
+    if any(walk.words(n) == "Needs sign-in" for n in walk.nodes()):
+        raise walk.Stopped("saving the form as it was lost the password")
+    walk.reach("Edit…")
+    walk.see("Domain (optional)")
+    walk.fill("Password", WRONG)
+    walk.reach("Save")
+    # It is tested without being asked.
+    walk.see("Needs sign-in")
+    walk.see("The sign-in was not accepted.", part=True)
+
+
+def sign_in_again() -> None:
+    """From the folder that no longer opens, and back to it."""
+    walk.tab("Browse")
+    walk.tap(CONNECTION)
+    walk.see("The sign-in was not accepted.", part=True)
+    walk.tap("Sign In…")
+    walk.see("Locations on it")
+    sign_in(SECRET)
+    connected()
+    walk.go_back()
+    walk.see(walk.NAME)
+    walk.wait(
+        "the refusal to go from the folder",
+        lambda: not any("not accepted" in walk.words(n) for n in walk.nodes()),
+    )
+    walk.shell(f"echo signed-in >{walk.PHONE}/signed-in.txt")
+    walk.tab("Syncs")
+    walk.tap(walk.NAME)
+    walk.sync_now()
+    walk.wait("the phone's file on the server", lambda: walk.on_server("signed-in.txt"))
+
+
+def told_to_sign_in() -> None:
+    """The password changes on the server, with Ferry closed. Needs `schedule`, which asks for notifications."""
+    # Its process ends first: a session that is signed in stays so.
+    walk.leave()
+    set_server_password(CHANGED)
+    try:
+        walk.shell(f"echo refused >{walk.PHONE}/refused.txt")
+        walk.wait(
+            "the notification",
+            lambda: "needs you to sign in again" in walk.shell("dumpsys notification --noredact"),
+        )
+        if walk.on_server("refused.txt"):
+            raise walk.Stopped("the file reached a server that refused the sign-in")
+        walk.shell("cmd statusbar expand-notifications")
+        walk.press(walk.see("needs you to sign in again", part=True))
+        walk.see("Locations on it")
+        walk.see("Needs sign-in")
+        sign_in(CHANGED)
+        connected()
+        walk.tab("Syncs")
+        walk.tap(walk.NAME)
+        walk.sync_now()
+        walk.wait("the file that waited, on the server", lambda: walk.on_server("refused.txt"))
+    finally:
+        set_server_password(SECRET)
+    # For the steps after this one.
+    open_connection(CONNECTION)
+    walk.reach("Edit…")
+    walk.see("Domain (optional)")
+    walk.fill("Password", SECRET)
+    walk.reach("Save")
+    connected()
+
+
+def http(method, url, body=None):
+    """The other side, over the server's own protocol: its answer is what any other program would get."""
+    sign = ["--aws-sigv4", "aws:amz:us-east-1:s3"] if url.startswith(S3) else []
+    data = ["--data-binary", body] if body is not None else []
+    done = subprocess.run(
+        ["curl", "-s", "-f", "-m", "30", "-X", method, "-u", f"ferry:{SECRET}", *sign, *data, url],
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout if done.returncode == 0 else None
+
+
+def put(url, text):
+    if http("PUT", url, text) is None:
+        raise walk.Stopped(f"the server did not take {url}. Run make stores-up")
+
+
+def try_store(kind, location, base, fields):
+    """Adds it, makes a folder on it, and syncs that folder with the phone, both ways."""
+    folder = f"{walk.NAME}-{kind}"
+    walk.tab("Browse")
+    # A tab is where it was left, which may be deep in the store before this one.
+    while not any(walk.words(n) == "Add Location" for n in walk.wait("a screen", walk.nodes)):
+        walk.go_back()
+    walk.reach("Add Location")
+    walk.see("Servers and Accounts")
+    walk.reach({"dav": "WebDAV or Nextcloud", "s3": "S3 Bucket"}[kind])
+    for label, text in fields:
+        walk.fill(label, text)
+    walk.reach("Add")
+    walk.tap("New Folder")
+    walk.see("Cancel")
+    walk.typed(folder)
+    walk.tap("New Folder", last=True)
+    if kind == "s3":
+        # It keeps no empty folders, so the new one is opened to be filled.
+        walk.see("On this kind of storage a folder exists once something is in it.")
+        put(f"{base}/{folder}/server.txt", "from-the-server")
+        walk.press(walk.top_button("More"))
+        walk.tap("Refresh")
+    else:
+        walk.see(folder)
+        put(f"{base}/{folder}/server.txt", "from-the-server")
+        walk.tap(folder)
+    walk.see("server.txt")
+    walk.press(walk.top_button("More"))
+    walk.tap("Sync This Folder…")
+    walk.tap("A New Folder on This Phone")
+    walk.tap("Start Syncing")
+    phone = f"/sdcard/Ferry/{folder}"
+    walk.wait("the server's file on the phone", lambda: "from-the-server" == walk.shell(f"cat {phone}/server.txt").strip())
+    walk.see("Up to date")
+    walk.shell(f"echo from-the-phone >{phone}/phone.txt; rm {phone}/server.txt")
+    walk.sync_now()
+    walk.wait(
+        "the phone's file on the server",
+        lambda: (http("GET", f"{base}/{folder}/phone.txt") or "").strip() == "from-the-phone",
+    )
+    walk.wait("the deleted file to leave the server", lambda: http("GET", f"{base}/{folder}/server.txt") is None)
+    walk.see("1 to trash", part=True)
+    open_connection(location)
+    connected()
+
+
+def web_dav() -> None:
+    try_store(
+        "dav",
+        "10.0.2.2",
+        DAV,
+        [("Address", "http://10.0.2.2:18080"), ("User name", "ferry"), ("Password", SECRET)],
+    )
+
+
+def s3() -> None:
+    try_store(
+        "s3",
+        "ferry-test",
+        S3,
+        [
+            ("Bucket", "ferry-test"),
+            ("Endpoint (empty for Amazon)", "http://10.0.2.2:19000"),
+            ("Access key ID", "ferry"),
+            ("Secret access key", SECRET),
+        ],
+    )
+
+
+def clean():
+    """What the steps left on the phone and the two servers."""
+    walk.shell(f"rm -rf /sdcard/Ferry/{walk.NAME}-dav /sdcard/Ferry/{walk.NAME}-s3")
+    for port, folder in ((18080, f"/data/{walk.NAME}-dav"), (19000, f"/data/ferry-test/{walk.NAME}-s3")):
+        found = subprocess.run(["docker", "ps", "-q", "--filter", f"publish={port}"], capture_output=True, text=True)
+        for container in found.stdout.split():
+            subprocess.run(["docker", "exec", container, "rm", "-rf", folder], capture_output=True)
+
+
+STEPS = [change_connection, sign_in_again, told_to_sign_in, web_dav, s3]

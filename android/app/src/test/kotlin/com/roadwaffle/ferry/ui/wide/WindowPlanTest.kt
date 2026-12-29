@@ -12,7 +12,8 @@ class WindowPlanTest {
         open: Boolean = true,
         two: Boolean = false,
         fold: Fold? = null,
-    ) = WindowPlan.of(width, height, open, two, fold)
+        called: Boolean = false,
+    ) = WindowPlan.of(width, height, open, two, fold, called)
 
     @Test
     fun `a phone and an outer screen have the bar at the foot`() {
@@ -34,8 +35,11 @@ class WindowPlanTest {
     fun `two folders side by side are each as wide as a phone`() {
         assertFalse(plan(719, open = false, two = true).twoPanes)
         assertTrue(plan(720, open = false, two = true).twoPanes)
-        // An unfolded phone: the sidebar comes over them. A tablet has room for all three.
-        assertEquals(SidebarPlace.OVER, plan(840, two = true).sidebar)
+        // An unfolded phone: the sidebar comes over them, and only when it is asked for.
+        assertEquals(SidebarPlace.CLOSED, plan(840, two = true).sidebar)
+        assertEquals(SidebarPlace.OVER, plan(840, two = true, called = true).sidebar)
+        assertEquals(SidebarPlace.BESIDE, plan(840, called = true).sidebar)
+        // A tablet has room for all three.
         assertEquals(SidebarPlace.BESIDE, plan(1280, two = true).sidebar)
         assertEquals(SidebarPlace.CLOSED, plan(1280, open = false, two = true).sidebar)
     }

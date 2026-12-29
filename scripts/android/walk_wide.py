@@ -376,10 +376,16 @@ def send(text: str, *more: str) -> None:
 def save_in(place: str) -> None:
     """Chooses in the card that asks where; the same words can be in the sidebar and in what is behind it."""
     left = box(see("Save 1 file to…"))[0]
-    found = [n for n in nodes() if words(n) == place and abs(box(n)[0] - left) < 60]
-    if not found:
-        raise Stopped(f"“{place}” is not offered as a place")
-    press(found[0])
+    before = []
+
+    def still():
+        """Where it stands twice in a row: the favorites come after the locations and push them down."""
+        nonlocal before
+        found = [n for n in nodes() if words(n) == place and abs(box(n)[0] - left) < 60]
+        before, last = [box(n) for n in found], before
+        return found if before == last else None
+
+    press(wait(f"“{place}” as a place", still)[0])
     tap("Save Here")
 
 

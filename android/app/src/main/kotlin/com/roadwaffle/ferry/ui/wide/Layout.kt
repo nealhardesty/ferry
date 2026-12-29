@@ -29,15 +29,15 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +56,6 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.BrowseRoute
-import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.SettingsRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -80,22 +79,37 @@ fun Layout(
     val density = LocalDensity.current
     val width = with(density) { size.width.toDp() }
     val height = with(density) { size.height.toDp() }
+    shell.tall = height > width
+    val split = PanePlan.arrangement(width.value.toInt(), height.value.toInt(), shell.split)
     val plan =
         WindowPlan.of(
             width.value.toInt(),
             height.value.toInt(),
             shell.sidebarOpen,
-            wantsTwo = shell.second != null,
+            wantsTwo = shell.two && !shell.enlarged && split == Arrangement.SIDE,
             fold,
+            shell.sidebarCalled,
         )
     shell.plan = plan
+    val entry by shell.place.controller.currentBackStackEntryAsState()
+    val immersed = entry?.on<ViewerRoute>() == true && (!shell.two || shell.enlarged)
+    SideEffect { shell.immersed = immersed }
+    // Turned or folded, it does not come back by itself.
+    LaunchedEffect(plan.cramped) { shell.dismissSidebar() }
     val task by shell.task.controller.currentBackStackEntryAsState()
     val isTask = task?.on<NoTaskRoute>() == false
-    CompositionLocalProvider(LocalShell provides shell, LocalFold provides fold, LocalPaneWidth provides width) {
-        Box(Modifier.fillMaxSize()) {
+    val drops = remember(shell) { Drops(shell) }
+    CompositionLocalProvider(
+        LocalShell provides shell,
+        LocalFold provides fold,
+        LocalPaneWidth provides width,
+        LocalNavigator provides shell.task,
+        LocalDrops provides drops,
+    ) {
+        Box(Modifier.fillMaxSize().dropsLand(ferry, drops)) {
             Row(Modifier.fillMaxSize().covered(isTask)) {
                 AnimatedVisibility(
-                    plan.sidebar == SidebarPlace.BESIDE,
+                    plan.sidebar == SidebarPlace.BESIDE && !immersed,
                     enter = expandHorizontally(tween(SLIDE_MS), Alignment.End) + fadeIn(tween(SLIDE_MS)),
                     exit = shrinkHorizontally(tween(SLIDE_MS), Alignment.End) + fadeOut(tween(SLIDE_MS)),
                 ) { Sidebar(ferry, Modifier.width(plan.sidebarWidth.dp)) }
@@ -103,7 +117,7 @@ fun Layout(
                     Modifier
                         .weight(1f)
                         .then(
-                            if (plan.sidebar == SidebarPlace.BESIDE) {
+                            if (plan.sidebar == SidebarPlace.BESIDE && !immersed) {
                                 Modifier.consumeWindowInsets(WindowInsets.safeDrawing.only(WindowInsetsSides.Start))
                             } else {
                                 Modifier
@@ -112,6 +126,9 @@ fun Layout(
                 ) {
                     Panes(
                         shell,
+                        // A sidebar that ends at the fold has parted the window already.
+                        if (plan.sidebar == SidebarPlace.BESIDE && fold?.upright == true) null else fold,
+                        covered = isTask,
                         Modifier.weight(1f).then(
                             if (tabs != null && !plan.wide) {
                                 // The tabs stand on the system's bar.
@@ -120,8 +137,8 @@ fun Layout(
                                 Modifier
                             },
                         ),
-                        screens,
-                    )
+                    ) { Stack(it, BrowseRoute, screens) }
+                    if (immersed) return@Column
                     if (plan.sidebar == SidebarPlace.CLOSED) {
                         StatusStrip(ferry, StripStyle.PILL, Modifier.navigationBarsPadding())
                     } else if (plan.sidebar == SidebarPlace.NONE) {
@@ -130,44 +147,25 @@ fun Layout(
                 }
             }
             Over(ferry, shell, plan)
-            Tasks(shell, isTask, whole = task?.on<ViewerRoute>() == true, screens)
+            Tasks(shell, isTask, screens)
         }
         Beginning(ferry, shell, plan)
         ShellKeys(shell, plan)
-        SideEffect { Key.held = isTask }
+        SideEffect {
+            Key.held = isTask
+            Key.pane = shell.active
+        }
     }
 }
 
 private const val SLIDE_MS = 220
 
 @Composable
-private fun Panes(
-    shell: Shell,
-    modifier: Modifier,
-    screens: NavGraphBuilder.(Navigator) -> Unit,
-) {
-    val holder = rememberSaveableStateHolder()
-    Row(modifier) {
-        Box(Modifier.weight(1f)) { Stack(shell.place, BrowseRoute, screens) }
-        val second = shell.second
-        if (second != null && shell.plan.twoPanes) {
-            VerticalDivider()
-            Box(Modifier.weight(1f)) {
-                // Kept while the window is too narrow for it, as the first one is.
-                holder.SaveableStateProvider("second") {
-                    Stack(shell.beside, FolderRoute(second.locationId, second.path), screens)
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun Stack(
     navigator: Navigator,
     start: Any,
     screens: NavGraphBuilder.(Navigator) -> Unit,
-) = CompositionLocalProvider(LocalArea provides navigator.area) {
+) = CompositionLocalProvider(LocalArea provides navigator.area, LocalNavigator provides navigator) {
     NavHost(
         navigator.controller,
         startDestination = start,
@@ -183,13 +181,9 @@ private const val SWITCH_MS = 180
 private fun Tasks(
     shell: Shell,
     shown: Boolean,
-    whole: Boolean,
     screens: NavGraphBuilder.(Navigator) -> Unit,
 ) {
-    // As it was, while it goes.
-    var wasWhole by remember { mutableStateOf(whole) }
-    if (shown) wasWhole = whole
-    Card(shown, shell::closeTasks, whole = if (shown) whole else wasWhole) {
+    Card(shown, shell::closeTasks) {
         Stack(shell.task, NoTaskRoute) { navigator ->
             screen<NoTaskRoute> {}
             screens(navigator)
@@ -224,7 +218,10 @@ private fun Modifier.covered(covered: Boolean): Modifier =
         .focusGroup()
         .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
 
-/** What a wide window shows before anything was chosen: what it showed last, or else the first location. */
+/**
+ * What a wide window shows before anything was chosen: what it showed last, or else the first location. Two
+ * panes on a phone come back as they were too, since somebody arranged them.
+ */
 @Composable
 private fun Beginning(
     ferry: Ferry,
@@ -233,24 +230,34 @@ private fun Beginning(
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
-    val entry by shell.place.controller.currentBackStackEntryAsState()
-    LaunchedEffect(plan.wide, entry?.id, places.listed.size, syncs.loaded) {
-        val now = entry ?: return@LaunchedEffect
-        if (!plan.wide) return@LaunchedEffect
-        if (now.on<SettingsRoute>()) {
-            shell.place.toTop()
-            shell.openSettings()
-            return@LaunchedEffect
+    for (area in shell.panes) {
+        key(area) {
+            val entry by shell.pane(area).controller.currentBackStackEntryAsState()
+            var begun by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(plan.wide, entry?.id, places.listed.size, syncs.loaded) {
+                val now = entry ?: return@LaunchedEffect
+                if (plan.wide && now.on<SettingsRoute>()) {
+                    shell.pane(area).toTop()
+                    shell.openSettings()
+                    return@LaunchedEffect
+                }
+                if (shell.isBeginning(area) || !places.loaded || !syncs.loaded) return@LaunchedEffect
+                val first = !begun
+                begun = true
+                if (!now.on<BrowseRoute>() || (!plan.wide && !(first && shell.two))) return@LaunchedEffect
+                if (Destination.pending.value != null) return@LaunchedEffect
+                val there = syncs.syncs.map { it.sync.id }.toSet()
+                val to =
+                    shell.last(area)?.takeIf { it.isThere(places, there) }
+                        ?: places.listed
+                            .firstOrNull()
+                            ?.takeIf { plan.wide }
+                            ?.let { Place.Folder(it.id, "") }
+                        ?: return@LaunchedEffect
+                // A task that is open stays: this is only what is behind it.
+                shell.show(to, area, again = true)
+            }
         }
-        if (!now.on<BrowseRoute>() || !places.loaded || !syncs.loaded) return@LaunchedEffect
-        if (Destination.pending.value != null) return@LaunchedEffect
-        val there = syncs.syncs.map { it.sync.id }.toSet()
-        val to =
-            shell.last?.takeIf { it.isThere(places, there) }
-                ?: places.listed.firstOrNull()?.let { Place.Folder(it.id, "") }
-                ?: return@LaunchedEffect
-        // A task that is open stays: this is only what is behind it.
-        shell.show(to, again = true)
     }
 }
 
@@ -275,8 +282,13 @@ private fun ShellKeys(
     shell: Shell,
     plan: WindowPlan,
 ) {
-    OnKey(Key.SIDEBAR, plan.wide) { shell.setSidebar(!shell.sidebarOpen) }
+    OnKey(Key.SIDEBAR, plan.wide) { shell.setSidebar(!plan.sidebarShown) }
     OnKey(Key.BROWSE, plan.wide) { shell.showBrowse() }
     OnKey(Key.SYNCS, plan.wide) { shell.show(Place.Syncs) }
     OnKey(Key.RECENTS, plan.wide) { shell.show(Place.Recents) }
+    OnKey(
+        Key.TWO_PANES,
+    ) { if (shell.two) shell.other(shell.active)?.let(shell::close) else shell.openOther(shell.active) }
+    OnKey(Key.OTHER_PANE, shell.two) { shell.useOther() }
+    OnKey(Key.ENLARGE, shell.two) { shell.enlarge(!shell.enlarged) }
 }

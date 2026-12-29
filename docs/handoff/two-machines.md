@@ -19,6 +19,12 @@ entry for Android, with the first commands, where the code stands and what is ne
 - The rules in AGENTS.md about a shared checkout apply on each machine among its own agents. The two
   machines share nothing but GitHub.
 
+## When the iPhone and iPad app needs something Android has
+
+**Two panes.** The owner wants on all three what Android has since 2026-12-29: two whole Ferrys, side by side or one above
+the other, on phones too, with the arrangement chosen by the person. The behavior is in SPEC §16.1, "Two panes", and what
+is missing is in `android-parity.md`, "iPhone and iPad: two panes". It is built on the Mac.
+
 ## When Android needs something from the core
 
 The core is shared, and the iPhone app breaks when its interface changes shape. So:
@@ -32,6 +38,8 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | Wanted | Why | State |
 |---|---|---|
 | A debug core that can be pointed at a stand-in for GitHub, and a stand-in that keeps running | The GitHub screens on Android have never run (`android.md`, "What is next", 5) | Not begun. Additive, so it may be made on the Windows machine |
+| A connection to one named share is not refused because the *list* of shares failed | `examine` in `ferry-ffi/src/connections.rs` goes on only when the list is refused with `Permission`. Any other failure of the list ends the test, though the share itself opens. Samba's list fails now and then (SPEC §27, 2026-12-29), and then no server can be added | Not begun |
+| A file whose name has letters beyond ASCII is not shown as changed when it is not | Seen on the x86_64 emulator on 2026-12-29: right after a clone, `Folder/deep/Ünïcode.txt` is listed twice, Deleted and New. The bytes of the name are the same on disk, in the index and in the commit, and git itself says nothing changed. The repository has `core.ignorecase = true`. The same walk passed on the Mac's arm64 emulator, so begin with how libgit2 compares such names there: C's `char` is signed on x86_64 and not on arm64 (a guess, not tested). What a commit does in that state was not tried | Not begun. `make android-walk ONLY=git_clone` on an x86_64 emulator stops at it |
 | Reading a repository first finishes a branch switch that was cut off | Its screen shows the unfinished state until the next Sync | Not begun. Look first whether the app can ask for it |
 
 ## What the owner has decided
@@ -66,16 +74,16 @@ It is an ordinary Intel or AMD PC, so:
 
 Not in the repository, to be made on the machine: sign-in to GitHub, `local.properties` (generated),
 and the release key. **The release key was made once, by the owner, on the Mac, and is kept offline**
-(`android/README.md`). Releases for Android are therefore made on the Mac until the owner moves it. It is never committed, and losing it means the app can never be updated.
+(`android/README.md`). Since 2026-12-29 it is on both machines, and a copy away from both is still wanted. No release was signed on the Windows machine yet. It is never committed, and losing it means the app can never be updated.
 
 ## What nobody has proven, 2026-12-29
 
 The core, the unit tests, lint and the debug APK build on Linux: CI does it on GitHub's Ubuntu for every change to
 Android. What is left:
 
-- That anything runs under WSL. No script has been tried on Windows.
-- That an emulator on Windows can be reached from WSL as the guide describes, and that the walks pass there. They have
-  run on the Mac only.
+- That an emulator or a phone on the Windows side can be reached from WSL as the guide describes. It was not needed: the
+  emulator runs inside WSL2, and the build, the tests and the walks pass there.
+- A release build under WSL.
 - That Ferry works on a real Android phone for longer than a first look, on a tablet, or on Android 13 to 16. The
   emulators had Android 12 and 17.
 - Google Drive, Git and GitHub on Android: `android.md` says step by step what was seen and what was not.

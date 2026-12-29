@@ -277,6 +277,16 @@ impl Shared {
         id: i64,
         change: impl FnOnce(&Changing) -> Result<T, FerryError> + Send + 'static,
     ) -> Result<T, FerryError> {
+        self.hold_repo(id, Repo::change, change).await
+    }
+
+    /// The same, with [`Repo::change`] or [`Repo::hold`].
+    pub(super) async fn hold_repo<T: Send + 'static>(
+        &self,
+        id: i64,
+        hold: fn(&Path) -> ferry_git::Result<Changing>,
+        change: impl FnOnce(&Changing) -> Result<T, FerryError> + Send + 'static,
+    ) -> Result<T, FerryError> {
         let root = self.repo_root(&self.repo_row(id)?)?;
         let turn = self.git.turn(id);
         let _held = tokio::time::timeout(TURN, turn.lock())
@@ -284,7 +294,7 @@ impl Shared {
             .map_err(|_| FerryError::new(ErrorKind::Conflict, "git.busy"))?;
         let done = joined(
             tokio::task::spawn_blocking(move || {
-                let changing = Repo::change(&root)?;
+                let changing = hold(&root)?;
                 let done = change(&changing);
                 Ok((done, changing.gave_back()))
             })

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
+import uniffi.ferry_ffi.ConnectionState
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.FerryException
@@ -80,6 +81,13 @@ class FolderModel(
                 load(BrowseMode.CACHE_THEN_REFRESH)
             }
 
+            is Event.ConnectionStateChanged -> {
+                // Signed in again, or the server is back: what this folder says of it is no longer true.
+                if (event.state == ConnectionState.OK && state.value.problem != null) {
+                    viewModelScope.launch { quietly { if (isOn(event.connectionId)) load(BrowseMode.REFRESH) } }
+                }
+            }
+
             is Event.VaultLocked -> {
                 viewModelScope.launch { quietly { if (isIn(event.vaultId)) forget() } }
             }
@@ -97,6 +105,12 @@ class FolderModel(
         loading?.cancel()
         mutableState.update { it.copy(items = emptyList()) }
         load(BrowseMode.REFRESH)
+    }
+
+    /** Whether this folder is on that connection, itself or as a vault that is kept there. */
+    private suspend fun isOn(connection: Long): Boolean {
+        val all = core.locations().associateBy { it.id }
+        return generateSequence(all[locationId]) { all[it.parentLocationId] }.any { it.connectionId == connection }
     }
 
     private suspend fun isIn(vault: Long) =
@@ -143,17 +157,21 @@ class FolderModel(
                                 items = items.toList(),
                                 refreshing = page.refreshing,
                                 showHidden = page.view.showHidden,
-                                problem = page.refreshError?.problem(),
+                                problem = page.refreshError?.takeUnless(::isOnlyNamed)?.problem(),
                             )
                         }
                     }
                 } catch (stopped: CancellationException) {
                     throw stopped
                 } catch (error: Exception) {
-                    mutableState.update { it.copy(loaded = true, refreshing = false, problem = error.problem()) }
+                    val problem = error.takeUnless(::isOnlyNamed)?.problem()
+                    mutableState.update { it.copy(loaded = true, refreshing = false, problem = problem) }
                 }
             }
     }
+
+    /** A folder just named on a store that keeps none (S3) is not there until something is in it: it is empty. */
+    private fun isOnlyNamed(error: Exception) = error is FerryException.NotFound && (locationId to path) in named
 
     fun setShowHidden(show: Boolean) =
         attempt {
@@ -161,7 +179,15 @@ class FolderModel(
             load(BrowseMode.CACHE_ONLY)
         }
 
-    fun newFolder(name: String) = attempt { core.createFolder(locationId, childPath(path, name)) }
+    fun newFolder(
+        name: String,
+        onMade: (String) -> Unit = {},
+    ) = attempt {
+        val made = childPath(path, name)
+        core.createFolder(locationId, made)
+        named += locationId to made
+        onMade(made)
+    }
 
     fun rename(
         item: BrowseItem,
@@ -209,6 +235,9 @@ class FolderModel(
         load(BrowseMode.CACHE_ONLY)
     }
 
+    /** Does what this folder was asked for, and says it here when it cannot be begun. */
+    fun trying(work: () -> Unit) = attempt { work() }
+
     fun failureSeen() = mutableState.update { it.copy(failed = null) }
 
     private fun attempt(work: suspend () -> Unit) {
@@ -223,5 +252,8 @@ class FolderModel(
 
     private companion object {
         const val PAGE = 1000u
+
+        /** Folders made since Ferry was opened. */
+        val named = mutableSetOf<Pair<Long, String>>()
     }
 }

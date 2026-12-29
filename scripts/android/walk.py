@@ -26,11 +26,13 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 import time
 import wave
 import xml.etree.ElementTree as ET
 import zlib
 
+import walk_connections
 import walk_git
 
 SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
@@ -184,7 +186,23 @@ def allow_files() -> None:
     see("This Phone")
 
 
+def keep_listing() -> None:
+    """Samba lists its shares through a helper that ends when it is idle, and the first list after that fails.
+
+    Ferry asks for the list whenever it tests a connection, so the helper is kept awake while this runs.
+    """
+
+    def ask() -> None:
+        while True:
+            server("smbclient -L //127.0.0.1 -N >/dev/null 2>&1")
+            time.sleep(3)
+
+    server("true")  # says so when there is no server, which a thread would not
+    threading.Thread(target=ask, daemon=True).start()
+
+
 def add_server() -> None:
+    keep_listing()
     tap("Add Location")
     see("Servers and Accounts")
     tap("Windows or NAS Share (SMB)")
@@ -653,9 +671,10 @@ def main() -> int:
     if os.environ.get("LONG"):
         steps.append(asleep)
     walk_git.walk = sys.modules[__name__]
-    globals().update({step.__name__: step for step in walk_git.STEPS})
+    walk_connections.walk = sys.modules[__name__]
+    globals().update({step.__name__: step for step in walk_connections.STEPS + walk_git.STEPS})
     # Before the phone restarts, after the first schedule has asked for what Android must allow.
-    steps[steps.index(phone_restarts) : steps.index(phone_restarts)] = walk_git.STEPS
+    steps[steps.index(phone_restarts) : steps.index(phone_restarts)] = walk_connections.STEPS + walk_git.STEPS
     only = os.environ.get("ONLY")
     if only:  # the way to a first sync, then these: ONLY=schedule,change_while_closed
         way = steps[: steps.index(restart) + 1]
@@ -681,6 +700,8 @@ def main() -> int:
         shell(f"rm -rf {PHONE} /sdcard/walk.xml")
         if any(step in walk_git.STEPS for step in steps):
             walk_git.clean()
+        if any(step in walk_connections.STEPS for step in steps):
+            walk_connections.clean()
     if stopped:
         print(f"ferry: the walk stopped at {stopped}. The screen: {FAILED}", file=sys.stderr)
         return 1

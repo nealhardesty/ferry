@@ -81,6 +81,13 @@ impl Repo {
         setup::ready()?;
         let not_one =
             || Error::new(Kind::NotFound, "git.open.not-a-repository").at(root.to_string_lossy());
+        // A folder may be handed over by a link to it. It is followed once,
+        // here, and never again.
+        let resolved = fs::symlink_metadata(root)
+            .is_ok_and(|found| found.is_symlink())
+            .then(|| fs::canonicalize(root).ok())
+            .flatten();
+        let root = resolved.as_deref().unwrap_or(root);
         match fs::symlink_metadata(root) {
             Ok(found) if found.is_dir() => {}
             Ok(_) => return Err(not_one()),
@@ -146,6 +153,20 @@ impl Repo {
     /// As [`open`](Self::open); `Conflict`, code `git.busy`, while another
     /// program holds it.
     pub fn change(root: &Path) -> Result<Changing> {
+        let changing = Self::hold(root)?;
+        changing.finish_move()?;
+        Ok(changing)
+    }
+
+    /// Holds a working copy and leaves what was cut off as it is: for what
+    /// touches none of its files, such as
+    /// [`given_back_seen`](Changing::given_back_seen). It works also when
+    /// nothing can finish that move.
+    ///
+    /// # Errors
+    ///
+    /// As [`change`](Self::change), but for those of finishing a move.
+    pub fn hold(root: &Path) -> Result<Changing> {
         let repo = Self::open(root)?;
         setup::refuse_look_alikes(&repo.git)?;
         let own = repo.own_folder()?;
@@ -176,13 +197,11 @@ impl Repo {
             return Err(busy().at("index.lock"));
         }
         fs::write(&running, b"").map_err(|error| Error::io(&running, &error))?;
-        let changing = Changing {
+        Ok(Changing {
             repo,
             running,
             _lock: lock,
-        };
-        changing.finish_move()?;
-        Ok(changing)
+        })
     }
 
     pub(crate) fn own_folder(&self) -> Result<PathBuf> {

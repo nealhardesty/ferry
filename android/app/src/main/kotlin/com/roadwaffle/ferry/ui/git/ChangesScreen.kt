@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -266,7 +267,8 @@ private fun LazyListScope.fileSection(
             }
         }
     }
-    items(files, key = { "$title-${it.path}" }) { file ->
+    // One path can be listed twice, as gone and as new: the list must not end Ferry for it.
+    itemsIndexed(files, key = { at, file -> "$title-${file.path}-$at" }) { _, file ->
         FileChangeRow(file, leading = { mark(file.path) }) { onOpen(file.path) }
     }
 }

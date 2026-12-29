@@ -41,7 +41,10 @@ import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.vaults.settings
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.PanesButton
 import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
@@ -68,7 +71,11 @@ fun BrowseHome(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.nav_browse)) },
-                actions = { SymbolButton(R.drawable.ic_add, R.string.home_add_location, onClick = onAdd) },
+                navigationIcon = { BarButtons(onBack = null) },
+                actions = {
+                    PanesButton(LocalShell.current)
+                    SymbolButton(R.drawable.ic_add, R.string.home_add_location, onClick = onAdd)
+                },
             )
         },
     ) { padding ->
@@ -160,6 +167,7 @@ fun LocationMenu(
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val nav = LocalNavigator.current
     val shell = LocalShell.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val connection = places.connections[location.connectionId]
@@ -177,6 +185,10 @@ fun LocationMenu(
     val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
     val repository = repositories.atLocation(location.id)
     DropdownMenu(shown, onDismiss) {
+        DropdownMenuItem({ Text(stringResource(R.string.pane_open_other)) }, {
+            onDismiss()
+            shell.openOther(nav.area, Place.Folder(location.id, ""))
+        })
         if (vault?.unlocked == true) {
             DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
                 onDismiss()
@@ -187,8 +199,8 @@ fun LocationMenu(
             // Its name, and what removing it leaves, are among its own settings.
             DropdownMenuItem({ Text(stringResource(R.string.git_open_repository)) }, {
                 onDismiss()
-                shell.show(Place.Folder(location.id, ""))
-                shell.place.navigate(RepositoryRoute(repository.id))
+                nav.show(Place.Folder(location.id, ""))
+                nav.navigate(RepositoryRoute(repository.id))
             })
             return@DropdownMenu
         }
@@ -199,14 +211,14 @@ fun LocationMenu(
                 { Text(stringResource(if (refused) R.string.connection_sign_in else R.string.connection_open)) },
                 {
                     onDismiss()
-                    shell.task.navigate(ConnectionRoute(connection.id))
+                    nav.navigate(ConnectionRoute(connection.id))
                 },
             )
         }
         if (drive != null) {
             DropdownMenuItem({ Text(stringResource(R.string.drive_account)) }, {
                 onDismiss()
-                shell.task.navigate(DriveAccountRoute(drive.id))
+                nav.navigate(DriveAccountRoute(drive.id))
             })
         }
         DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {

@@ -7,7 +7,6 @@ import androidx.navigation.toRoute
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.RepositoryPage
-import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.Navigator
 import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.ui.wide.composable
@@ -61,20 +60,18 @@ fun NavGraphBuilder.repositories(
 ) {
     val signIn: () -> Unit = { nav.navigate(GitHubSignInRoute) }
     composable<AddRepositoryRoute> {
-        val shell = LocalShell.current
-        AddRepositoryScreen(ferry, back, signIn) { shell.show(Place.Folder(it, "")) }
+        AddRepositoryScreen(ferry, back, signIn) { nav.show(Place.Folder(it, "")) }
     }
     composable<GitHubSignInRoute> { GitHubSignInScreen(ferry, back) }
     composable<GitSettingsRoute> { GitSettingsScreen(ferry, back, signIn) }
     composable<RepositoryRoute> { entry ->
-        val shell = LocalShell.current
         val id = entry.toRoute<RepositoryRoute>().id
         RepositoryScreen(
             ferry,
             id,
             back,
             onPage = { nav.navigate(RepositoryPageRoute(id, it)) },
-            onFolder = { shell.show(Place.Folder(it, "")) },
+            onFolder = { nav.show(Place.Folder(it, "")) },
             onGitHub = signIn,
         )
     }

@@ -28,9 +28,9 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 
 | Rank | Build on Android | Size | Why here |
 |---|---|---|---|
-| 1 | Two panes. The sidebar is done | L | Next after 4. What an unfolded Fold has the width for |
+| 1 | Two panes | L | **Done** 2026-12-29, and more than iOS has: see "iPhone and iPad: two panes" below |
 | 2 | The faults below | S | **Done** 2026-12-29 |
-| 3 | Edit a connection, and sign in again | M | **Written** 2026-12-29, with unit tests. Not yet seen on a device or with a server |
+| 3 | Edit a connection, and sign in again | M | **Done** 2026-12-29. What was walked against Samba is in `android.md` |
 | 4 | Sort, folders first, and a view remembered for each folder | S | There is no way to sort at all. The core does the work |
 | 5 | Thumbnails, then the Icons view | M | A photo folder is a list of names |
 | 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | Every photo means going back to the list. A favorite file opens its folder |
@@ -41,7 +41,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 11 | The options of a sync that are missing: several folders, mode afterwards, safety limits, named Wi-Fi, Tailscale | M | A sync made on Android cannot be corrected, only made again |
 | 12 | Markdown and HTML shown as pages | M | Both show as source today |
 | 13 | App Lock, and fingerprint or face for vaults | L | Nothing locks Ferry, and anybody holding the phone can open a vault whose password is kept |
-| 14 | Drag and drop, between panes and with other apps | M | Expected as soon as there are two panes |
+| 14 | Drag and drop | M | **Done** 2026-12-29 between folders, panes and locations. Files from another app: written, not tried. Out to other apps: not built |
 | 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | Small, seen all day |
 | 16 | Settings: appearance, recents, thumbnails, transfers at once, asking on mobile data, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | Conflicts are rare, and choosing blind is risky |
@@ -78,7 +78,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Sidebar with locations, favorites, Recents, each sync, recent folders | `Features/Browse/BrowseRoot.swift`, `Features/Root/SidebarPlaces.swift` | The same sidebar from 640 dp. `ui/wide/Sidebar.kt` | – | Same |
 | Sync, Stop, Review and Unlock buttons on each sync in the sidebar | `SidebarPlaces.swift` | Yes. `ui/wide/Sidebar.kt` | – | Same |
 | Sidebar opens and closes, and remembers | Yes, also by a swipe and a key | Yes, by its button and a key. A swipe from the edge is Android's Back | – | Same |
-| Two panes, Show Two Panes, Close Pane | `Features/Browse/BrowseRoot.swift`, `FolderScreen.swift` | Prepared; nothing opens it | – | 1 |
+| Two panes, Show Two Panes, Close Pane | iPad: two folders side by side. `Features/Browse/BrowseRoot.swift`, `FolderScreen.swift` | Two whole Ferrys, on phones too. `ui/wide/Panes.kt`, `PanePlan.kt`, `Shell.kt` | L | iOS |
 | Opens where it was left after a relaunch | `App/Restoration.swift` | In a wide window the last place, after Ferry was ended too. On a phone the back stack only, as far as Android restores it | S | Later |
 | Several windows | Declared in `Info.plist` | One activity. *Not checked* in split screen | M | Later |
 | Badge on Syncs | What needs a person | The same kind of count, plus runs that failed or left problems. `runtime/Syncs.kt` | S | Later |
@@ -134,7 +134,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Select several, select all | Yes | Yes, from the folder's menu | – | Same |
 | Start selecting from a long press | Select in the long-press menu | Long press opens a menu without Select | S | 7 |
 | Actions on a selection | Copy, Move, Delete, Compress, Share; for one also Rename, Duplicate, Get Info | Share, Copy, Move, Delete | S | 7 |
-| Drag and drop: between folders, panes and locations, and with other apps | `BrowseDrop.swift` | None | M | 14 |
+| Drag and drop: between folders, panes and locations, and with other apps | `BrowseDrop.swift` | `ui/wide/Drops.kt`, `DropPlan.kt`. Not out to other apps | S | 14 |
 | Search below a folder, as you type | `Features/Search/` | `ui/browse/SearchScreen.kt` | – | Same |
 | Search the whole location from inside a folder | A choice under the search field | None. Go to the top first | S | 7 |
 | Actions on a search result, Show in Folder | Long-press menu | None. Tap only | S | 7 |
@@ -415,9 +415,22 @@ Only what iOS could have. The rest is in the next table.
 | Colors from the wallpaper | Android | iOS does not give them to an app |
 | Asking for the local network with a sentence of Ferry's own first | Android 17 | iOS shows its own question, with Ferry's words in it |
 
+## iPhone and iPad: two panes
+
+SPEC §16.1, "Two panes", is the owner's word for all three. What the iPhone and iPad app lacks of it, read from
+`Features/Browse/BrowseRoot.swift` on 2026-12-29 and not run:
+
+| Wanted | iPad today | iPhone today | Size |
+|---|---|---|---|
+| Two panes at all, one above the other when upright | Side by side only | One pane | L |
+| Each pane a whole Ferry: files, players, syncs, Git, forms, each with its own way back | Folders. A file covers both | – | L |
+| The choice Automatic, Side by Side, One Above the Other, remembered for each shape of window | None | – | M |
+| A divider that is dragged, with Swap Panes, Enlarge This Pane and Show One Pane | *Not checked* | – | M |
+| Copy to and Move to the other pane's folder in one tap; Open in Other Pane | Dragging. The rest *not checked* | – | S |
+| Two players at once, each with a button that silences it | *Not checked* | – | S |
+
 ## Not checked
 
 - Nothing was run on either platform. Everything marked *not checked* above needs a device.
 - The Git screens on the branch `android`, beyond their files and their words.
-- Android's sidebar and panes: only their first two files existed.
 - Behavior after Ferry was ended by the system, TalkBack, the largest text sizes, and split screen on Android.

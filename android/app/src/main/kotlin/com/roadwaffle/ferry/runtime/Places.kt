@@ -116,6 +116,10 @@ data class PlacesState(
         return if (folder.isEmpty()) parent else "$parent › $folder"
     }
 
+    /** S3 has no folders of its own: one is there once something is in it (SPEC §8). */
+    fun keepsEmptyFolders(id: Long): Boolean =
+        connections[location(id)?.connectionId]?.settings !is ConnectionSettings.S3
+
     /** Whether only a server's shares are at the top of this place, so that all of it cannot be a side (SPEC §8.11). */
     fun isShareTop(location: LocationRecord): Boolean {
         val settings = connections[location.connectionId]?.settings

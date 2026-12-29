@@ -13,3 +13,7 @@ android-foldable-stop: ## Shuts the folding phone down
 .PHONY: android-walk-wide
 android-walk-wide: ## The sidebar, and folding, turning and resizing, in the folding emulator (APK=<file>; pictures in android/build/wide)
 	@$(ANDROID_SH)/foldable.sh walk $(APK)
+
+.PHONY: android-walk-panes
+android-walk-panes: ## Two panes, on a phone's screen and a tablet's, in an emulator (APK=<file>; pictures in android/build/panes)
+	@DEVICE="$(DEVICE)" $(ANDROID_SH)/app.sh panes-walk $(APK)

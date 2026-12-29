@@ -88,7 +88,8 @@ impl Repo {
     }
 
     fn is_there(&self, path: &str) -> bool {
-        fs::symlink_metadata(self.root.join(path)).is_ok()
+        // One that cannot be looked at is still told of.
+        self.stamp_at(path).map_or(true, |there| there.is_some())
     }
 
     /// A file is about to go back. Never fails, as the two below: it goes
