@@ -34,7 +34,8 @@ PORT = 18765
 walk.WAIT = 90  # seconds: no server and no long run is waited for here
 AT = f"http://127.0.0.1:{PORT}"
 MADE_UP = "123456789012-made_up_for_the_walk.apps.googleusercontent.com"
-SECRET = "made_up_for_the_walk|fake-refresh|fake-access|fake-authorization"  # the client ID, and what the stand-in gives out
+TOKENS = "fake-refresh|fake-access|fake-authorization"  # what the stand-in gives out
+SECRET = f"made_up_for_the_walk|{TOKENS}"  # and the client ID
 # Pixels and dots per inch, as in walk_wide.py. Set in full: "reset" is the unfolded screen on a folding device.
 FORMS = {"phone": ("1080x2520", 420), "unfolded": ("1968x2184", 420)}
 FORM = os.environ.get("FORM") or "phone"
@@ -218,8 +219,8 @@ def install() -> None:
     walk.fresh_install()  # it looks for a phone's tabs
     walk.allow_files()
     size(FORM)
-    # A Chrome that was never opened shows its own welcome first. These are its switches for tests.
-    shell("echo 'chrome --disable-fre --no-first-run --no-default-browser-check' >/data/local/tmp/chrome-command-line")
+    # A Chrome that was never opened shows its own welcome first, and its pages cannot always be read.
+    shell("echo 'chrome --disable-fre --no-first-run --no-default-browser-check --force-renderer-accessibility' >/data/local/tmp/chrome-command-line")
     shell("am set-debug-app --persistent com.android.chrome; am force-stop com.android.chrome")
     adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
     folder = "files/support"
@@ -329,6 +330,17 @@ def browse() -> None:
     go_back()
 
 
+FOLDERS: list[str] = []  # what Ferry made on the phone for this walk
+
+
+def the_folder() -> str:
+    """The folder Ferry made: "Photos 2" where somebody's "Photos" was there already."""
+    row = words(see("This Phone › Ferry/", part=True))
+    name = re.search(r"Ferry/(Photos( \d+)?)", row).group(1)
+    FOLDERS.append(f"/sdcard/Ferry/{name}")
+    return FOLDERS[0]
+
+
 def sync() -> None:
     tap("Photos")
     see("one.txt")
@@ -338,10 +350,10 @@ def sync() -> None:
     tap("Start Syncing")
     see("2 to This Phone", part=True)
     see("Up to date")
-    here = "/sdcard/Ferry/Photos"
-    if shell(f"cat {here}/one.txt").strip() != "from-drive":
+    here = the_folder()
+    if shell(f"cat '{here}/one.txt'").strip() != "from-drive":
         raise Stopped("the file is not on the phone as it is in Drive")
-    shell(f"echo from-the-phone >{here}/phone.txt; rm {here}/two.txt")
+    shell(f"echo from-the-phone >'{here}/phone.txt'; rm '{here}/two.txt'")
     sync_now()
     wait("the phone's file in Drive", lambda: "there Photos/phone.txt from-the-phone" in google("files"))
     wait("the deleted file to leave the folder", lambda: "there Photos/two.txt" not in google("files"))
@@ -394,7 +406,7 @@ def signed_out_by_google() -> None:
     go_back()
     see("Trip plan")
     # And a sync goes on by itself with the new sign-in.
-    shell("echo after >/sdcard/Ferry/Photos/after.txt")
+    shell(f"echo after >'{FOLDERS[0]}/after.txt'")
     open_sync()
     sync_now()
     wait("the next file in Drive", lambda: "there Photos/after.txt after" in google("files"))
@@ -465,8 +477,17 @@ def kept_for_drive(is_there: bool) -> None:
 
 def nothing_secret_is_said() -> None:
     """Neither the client ID nor a token is in the log, the database or a notification."""
+    uid = re.search(r"uid:(\d+)", shell(f"pm list packages -U {PACKAGE}")).group(1)
+    own = adb("logcat", "-d", f"--uid={uid}")
+    if not own.strip():
+        raise Stopped("Ferry's own log could not be read")
+    # Android's own window log has the address the browser shows, and in it the client ID. That is
+    # Android's line and only it can read it; a token or an authorization code is in nobody's.
+    whole = "\n".join(line for line in adb("logcat", "-d").splitlines() if " adbd " not in line)
+    if re.search(TOKENS, whole):
+        raise Stopped("a token is in the device's log")
     for what, text in (
-        ("the log", adb("logcat", "-d")),
+        ("Ferry's log", own),
         ("a notification", shell("dumpsys notification --noredact")),
         ("Ferry's files", shell(f"run-as {PACKAGE} sh -c 'grep -rlaE \"{SECRET}\" .'")),
     ):
@@ -498,6 +519,8 @@ def main() -> int:
                 break
     finally:
         shell("wm size reset; wm density reset; cmd uimode night no; am clear-debug-app; rm -f /data/local/tmp/chrome-command-line")
+        for folder in FOLDERS:
+            shell(f"rm -r '{folder}'")
         stand_in.terminate()
         adb("reverse", "--remove", f"tcp:{PORT}")
     if stopped:
