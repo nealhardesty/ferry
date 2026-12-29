@@ -28,11 +28,28 @@ tests again what was last built.
 
 ## Measured
 
-Nothing yet: the full run waits for a release that is being tested on the same Mac (2026-12-28).
+2026-12-28, commit `9deb936`, two shards on the 14-core, 24 GB Mac, with other agents' work running
+(load 24 to 90):
+
+| Device | Wall time, build included | Passed | Failed | Skipped | Run of listed |
+|---|---|---|---|---|---|
+| iPhone 18 Pro, serial, before (fewer tests) | 78 min | 534 | 0 | 15 | |
+| iPhone 18 Pro, `SHARDS=2` | 62 min | 594 | 2 | 10 | 606 of 606 |
+
+- The two shards took 42 and 59 minutes, because most classes had only a guessed time. The measured
+  times are now in `scripts/ios/test-durations.tsv`, and the same tests divide evenly.
+- Both failures were faults of the tests: `SetupFlowTests/testAnSMBConnectionFailsItsTestThenPasses`
+  (a swipe pulled the sheet away) and `SyncsFlowTests/testAConflictIsResolvedFromTheInbox` (two made-up
+  conflicts of equal age changed places).
+- In CI, shard 1 of 3 ran on GitHub: 86 minutes, 202 tests, with one failure
+  (`FerryTests/SyncActivityTests/gone`). Shards 2 and 3 got no machine. That runner takes about twice
+  as long as this Mac. With the measured times the longest of three shards should need about 67
+  minutes of tests (an estimate; the limit is 120), and of four about 49.
 
 ## Not proven
 
-- **The CI jobs have never run.** `actionlint` passes. The time it saves there is not measured.
+- **The three CI shards have never all run.** The build, one shard and the merge job have, and the
+  merge failed as it should for the two shards that left no report. The time saved is not measured.
 - **Runners may be the limit in CI.** On 2026-12-28 GitHub gave no `xcode-27` machine within 15
   minutes, twice. Each shard asks for one more, so there are three and not more. The number is
   `SHARDS=` in the `iOS build` job and nowhere else. "Re-run failed jobs" should run only the shards
@@ -48,8 +65,8 @@ core's build are cached; the NDK and SDK packages are fetched every time. In `re
 job (`make check` includes Android) and the `Signed APK` job have the same setup step. Neither
 restores a cache: what is signed is built from what was fetched for it.
 
-- **Not proven:** nothing Android has ever run on Linux, in CI or out of it, `android-setup-build`
-  included. "CI passed" needs this job, so a fault in the setup holds up a merge.
+- It passed on its first run on GitHub (2026-12-28, 13 minutes, nothing cached). The same setup in
+  `release.yml` has not been run. "CI passed" needs this job, so a fault in the setup holds up a merge.
 - The release build (`make android-build CONFIG=release`, `android-verify UNSIGNED=1`) is not in CI:
   it has not passed anywhere yet. Add it to the last step of the job when it has.
 
