@@ -12,6 +12,7 @@
 #   DRY=1         stops before the tag; nothing leaves this computer
 #   WALK=1        also walks the signed APK in the running emulator
 #   PUBLISH=1     publishes at once
+#   TAG_SUFFIX=2  another build of the same version, as apk-v<version>-2
 #   DEVICE=       which emulator, when several are running
 #   FERRY_KEY_DIR another folder with a key; only with DRY=1
 #   ANDROID_PUBLISH_DIR   where it works (default dist/android-publish)
@@ -26,11 +27,15 @@ sha="$(git rev-parse --verify --quiet "${1:-HEAD}^{commit}")" || die "${1:-HEAD}
 short="$(git rev-parse --short=7 "$sha")"
 version="$(git show "$sha:VERSION" | tr -d ' \n')"
 code="$(git rev-list --count "$sha")"
-tag="apk-v$version"
+suffix="${TAG_SUFFIX:-}"
+suffix="${suffix#-}"
+[[ "$suffix" =~ ^[0-9A-Za-z.]*$ ]] || die "TAG_SUFFIX may hold letters, digits and dots, such as 2."
+label="$version${suffix:+-$suffix}"
+tag="apk-v$label"
 work="${ANDROID_PUBLISH_DIR:-$ROOT/dist/android-publish}"
 src="$work/src"
-out="$work/$version"
-name="ferry-$version.apk"
+out="$work/$label"
+name="ferry-$label.apk"
 dry="${DRY:-}"
 
 # ---- What can be refused before anything is built ---------------------------
@@ -48,20 +53,20 @@ if [ -z "$dry" ]; then
 fi
 git fetch --quiet --tags origin || die "GitHub cannot be reached, so nobody can say whether $tag is taken."
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-    die "$tag exists already. Raise the version first (make bump-patch, bump-pre), commit and push."
+    die "$tag exists already. For another build of this version use TAG_SUFFIX=, such as TAG_SUFFIX=2."
 fi
 if have gh && gh release view "$tag" >/dev/null 2>&1; then
-    die "GitHub has a release or a draft called $tag already. Delete the draft, or raise the version."
+    die "GitHub has a release or a draft called $tag already. Delete the draft, or use TAG_SUFFIX=."
 fi
 if [ -z "$(git branch -r --list 'origin/*' --contains "$sha")" ]; then
     [ -n "$dry" ] || die "$short is not on GitHub. Push it first: the tag has to name a commit that is there."
     warn "$short is not on GitHub yet. The real release needs it there."
 fi
-previous="$(git tag -l 'apk-v*' --sort=-creatordate | head -n 1)"
-if [ -n "$previous" ]; then
+while IFS= read -r previous; do
+    [ -n "$previous" ] || continue
     before="$(git rev-list --count "$previous")"
     [ "$code" -gt "$before" ] || die "build $code is not newer than $previous's ($before): phones would refuse it."
-fi
+done <<<"$(git tag -l 'apk-v*')"
 say "Ferry $version (build $code) from $short, as $tag"
 
 # ---- Build, in a worktree of its own ----------------------------------------
@@ -91,8 +96,10 @@ step release android-release
 step verify android-verify
 [ -z "$(git -C "$src" status --porcelain)" ] || die "the build changed files that are in git: $(git -C "$src" status --porcelain | head -n 5)"
 
-cp "$src/dist/$name" "$src/dist/$name.sha256" "$out/"
-(cd "$out" && [ "$(sha256 "$name")" = "$(cut -d' ' -f1 "$name.sha256")" ]) || die "the checksum does not match the APK."
+cp "$src/dist/ferry-$version.apk" "$out/$name"
+hash="$(sha256 "$out/$name")"
+[ "$hash" = "$(cut -d' ' -f1 "$src/dist/ferry-$version.apk.sha256")" ] || die "the checksum does not match the APK."
+printf '%s  %s\n' "$hash" "$name" >"$out/$name.sha256"
 
 # ---- What the APK says of itself --------------------------------------------
 android_java
@@ -141,7 +148,7 @@ bytes="$(wc -c <"$out/$name" | tr -d ' ')"
 |---|---|
 | File | \`$name\`, $((bytes / 1048576)) MB |
 | Version | $version, build $code, from commit $sha |
-| SHA-256 | \`$(cut -d' ' -f1 "$out/$name.sha256")\` |
+| SHA-256 | \`$hash\` |
 | Signing certificate, SHA-256 | \`$certificate\` |
 
 Every update has the same certificate. To check it: \`apksigner verify --print-certs $name\`.
@@ -152,7 +159,7 @@ note "$out/notes.md"
 
 # ---- Tag and release --------------------------------------------------------
 set -- "$tag" "$out/$name" "$out/$name.sha256" --target "$sha" --prerelease \
-    --title "Ferry $version for Android" --notes-file "$out/notes.md"
+    --title "Ferry $label for Android" --notes-file "$out/notes.md"
 [ -n "${PUBLISH:-}" ] || set -- "$@" --draft
 if [ -n "$dry" ]; then
     echo "DRY=1: everything passed. No tag was made and nothing was sent. It would run:"

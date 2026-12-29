@@ -70,8 +70,6 @@ and the release key. **The release key is made once, by the owner, and kept offl
 - That any script runs on Linux or under WSL. They were written on a Mac, and run only there.
 - That Ferry works on a real Android phone, on a tablet, or on Android 12 to 16. It has run in an
   emulator with Android 17, over the real core and against the Samba container (`android.md`).
-- That the release build of the Android app works once installed. It builds, unsigned, and passes
-  `make android-verify UNSIGNED=1`.
 - That an emulator on Windows can be reached from WSL as the guide describes.
 
 Correct this list as soon as one of them is resolved.

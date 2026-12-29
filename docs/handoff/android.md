@@ -9,14 +9,14 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 | # | Milestone | State |
 |---|---|---|
 | 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac. Written for Ubuntu, **not yet run there** |
-| 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. **The release build has never been opened** |
+| 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. The signed release build passes the walk below |
 | 3 | First app: core, Keystore, Browse, the phone's storage, SMB | **Works in the emulator** (Android 17, 16 KB pages) against the Samba container. WebDAV and S3 have forms but were never tried |
 | 4 | New Sync in three taps, a run, its status | **Works in the emulator.** The review screen, for a run that needs approval, compiles and has never been seen |
 | 5 | Background: WorkManager, foreground service, notifications, battery exemption | Not started. A sync runs only while Ferry is open |
 | 6 | File work: copy and move, transfers, share, viewers, editor, search | Not started. A file opens in another app |
 | 7 | Vaults, Google Drive, conflict and trash screens, a sync's options, skipping a folder | Not started. The core has all of it |
 | 8 | Tablets with two panes, configuration export and QR, automation receiver | Not started. Wide screens get a side rail only |
-| 9 | Release key (the owner), `android-release`, registration, fingerprint | Waits for the owner. `android-release` refuses without a key |
+| 9 | Release key (the owner), `android-release`, registration, fingerprint | `android-release` and `android-publish` work with a trial key. The real key is the owner's to make |
 
 ## What has been run
 
@@ -32,25 +32,24 @@ All of it on the Mac, 2026-12-28:
   Android 17's local network question; New Sync; a first run that copied two files and asked nothing;
   a second that sent one file and put a deleted one in `.sync-trash`; Ferry stopped and opened
   again, which synced by itself with the password from the Keystore. Light and dark.
-- `make android-walk`: the same by itself, from a fresh install, on the emulator with Android 17. The
-  restart in it is a real one: each step has its own process. On its way there it found that a sync's
-  "new" folder could be an old one with files in it (mended, with a unit test).
+- `make android-walk`: the same by itself, from a fresh install, on the emulator with Android 17. It
+  drives the app through the screen and reads the server's side on the server. It passes on the
+  **signed and shrunk release build** (with a trial key); an earlier form of it, inside the app, passed
+  on the debug build. It found that a sync's "new" folder could be an old one with files in it (mended,
+  with a unit test), and the fault told under "Releasing an APK".
 - `make android-connected-test`: the Keystore keeps a secret, and a password is bullets to an
   accessibility service (below).
 
-**Not run by anybody:** a real phone; Android 12 to 16; a tablet; the release build once installed;
+**Not run by anybody:** a real phone; Android 12 to 16; a tablet;
 WebDAV and S3 from the app; the review screen; TalkBack; anything on Linux or Windows.
 
 ## Next step
 
 1. On a new computer: `docs/guides/android-on-windows.md`, then `make android-test`, then
    `make android-walk` in an emulator. If the walk passes there, everything above holds there too.
-2. Install the release build once and make a sync with it. It needs a signature: for a trial, sign a
-   copy with the debug key and never give it to anybody. Shrinking can remove what JNA looks up by
-   name; the rules are in `android/core/consumer-rules.pro`.
-3. Make a run that needs approval (the same file, different in the two folders, before the first run) and
+2. Make a run that needs approval (the same file, different in the two folders, before the first run) and
    look at the review screen.
-4. Then milestone 5. The core decides what is due: `runDueUntil`, `syncStandings`, `takeNotices`
+3. Then milestone 5. The core decides what is due: `runDueUntil`, `syncStandings`, `takeNotices`
    (SPEC §5.7, §20.3, §21.4). A worker calls the first, shows the notices, and asks to be started again
    at the time the report names.
 
@@ -76,6 +75,11 @@ three big folders to another disk. The first build of the core takes minutes; la
 
 ## Releasing an APK for testers
 
+**Walk the release build before anybody gets it** (`WALK=1`). It is shrunk, and that breaks things no
+debug build shows. On its first walk no screen heard of any change: `Ferry.subscription` is only ever
+written, so R8 left the field out, and the subscription was collected as garbage and ended. Whatever is
+held only to keep it alive needs `@Keep`.
+
 `make android-publish`; how, and the owner's key, are in `android/README.md`. What to know when it is
 changed:
 
@@ -83,7 +87,7 @@ changed:
   `apksigner`. Gradle's own signing would put the password in its caches or its build folder.
 - It builds a commit in a git worktree (`dist/android-publish/src`), so what others have half written in
   the checkout is never in a release. The next run removes what an interrupted one left.
-- The version comes from `VERSION`, and a tag is used once: raise the version before each release.
+- The version comes from `VERSION`. A tag is used once; `TAG_SUFFIX=2` makes another build of the version.
 - `android/RELEASE-NOTES.md` is what testers read first. Change it in the commit that makes it untrue.
 - `FERRY_KEY_DIR=<folder> make android-key` makes a key for a trial, and `DRY=1` with the same variable
   uses it. The real release refuses that variable.

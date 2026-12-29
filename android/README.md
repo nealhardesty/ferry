@@ -63,6 +63,6 @@ make android-publish WALK=1                 # a draft on GitHub. PUBLISH=1: publ
 ```
 
 It releases a commit that is on GitHub already (`COMMIT=`, otherwise the current one), from a clean copy,
-never the files being worked on. The tag is `apk-v` and the version in `VERSION`, so each release needs a
-new version first (`make bump-patch`, or `make bump-pre PRE=beta.1`). The build number is the number of commits, so
-it grows by itself. `RELEASE-NOTES.md` here is the start of what testers read: keep it true.
+never the files being worked on. The tag is `apk-v` and the version in `VERSION`. A tag is used once:
+for another build of the same version add `TAG_SUFFIX=2`, which makes `apk-v0.6.0-2`. Phones go by the
+build number, which is the number of commits, so there has to be a new commit. `RELEASE-NOTES.md` here is the start of what testers read: keep it true.

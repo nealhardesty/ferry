@@ -80,12 +80,15 @@ android-verify: ## Verifies the signature and 16 KB alignment of the release APK
 
 # For android-publish. COMMIT: what to release. DRY=1: everything but the tag
 # and GitHub. WALK=1: also walk the APK in the running emulator. PUBLISH=1:
-# publish at once; without it the release is a draft.
+# publish at once; without it the release is a draft. TAG_SUFFIX=2: another
+# build of the same version, tagged apk-v<version>-2.
 COMMIT ?= HEAD
 DRY ?=
 WALK ?=
 PUBLISH ?=
+TAG_SUFFIX ?=
 
 .PHONY: android-publish
 android-publish: ## Releases the APK of a pushed commit on GitHub, as a draft (DRY=1 WALK=1 PUBLISH=1 COMMIT=<commit>)
-	@DEVICE="$(DEVICE)" DRY="$(DRY)" WALK="$(WALK)" PUBLISH="$(PUBLISH)" $(ANDROID_SH)/publish.sh "$(COMMIT)"
+	@DEVICE="$(DEVICE)" DRY="$(DRY)" WALK="$(WALK)" PUBLISH="$(PUBLISH)" TAG_SUFFIX="$(TAG_SUFFIX)" \
+		$(ANDROID_SH)/publish.sh "$(COMMIT)"

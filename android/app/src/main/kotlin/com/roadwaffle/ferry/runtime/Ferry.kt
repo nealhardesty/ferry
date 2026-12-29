@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.runtime
 
 import android.content.Context
+import androidx.annotation.Keep
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -26,7 +27,9 @@ class Ferry(
         MutableSharedFlow<Event>(extraBufferCapacity = 4096, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     val events: SharedFlow<Event> = mutableEvents.asSharedFlow()
 
-    // Kept: letting go of it ends the subscription.
+    // Letting go of this ends the subscription. Nothing reads it, so without @Keep the release build
+    // leaves the field out, and some seconds later no screen hears of any change.
+    @Keep
     private var subscription: EventSubscription? = null
 
     val device = DeviceMonitor(context) { live.reportEnvironment(it) }
