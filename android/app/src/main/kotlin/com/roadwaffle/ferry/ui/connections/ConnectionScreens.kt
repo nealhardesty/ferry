@@ -56,6 +56,7 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.needsAsking
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.LocationKind
@@ -86,7 +87,7 @@ fun AddLocationScreen(
             TopAppBar(title = { Text(stringResource(R.string.add_title)) }, navigationIcon = { BackButton(onBack) })
         },
     ) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(readable())) {
             SectionTitle(R.string.add_on_phone)
             Row(
                 title = stringResource(if (places.storageAllowed) R.string.add_on_phone else R.string.home_allow_title),
@@ -161,6 +162,7 @@ fun ConnectionFormScreen(
                 .padding(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
+                .padding(readable())
                 .testTag("form"),
         ) {
             when (kind) {

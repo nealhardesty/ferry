@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.batteryRequest
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.openNotificationSettings
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
@@ -52,8 +54,13 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<ConnectionRecord?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.nav_settings)) }) }) { padding ->
-        LazyColumn(Modifier.padding(padding)) {
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(stringResource(R.string.nav_settings)) },
+            navigationIcon = { BarButtons(onBack = null) },
+        )
+    }) { padding ->
+        LazyColumn(Modifier.padding(padding), contentPadding = readable()) {
             item {
                 SectionTitle(R.string.settings_locations)
                 Row(

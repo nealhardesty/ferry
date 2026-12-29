@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -32,6 +31,7 @@ import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.viewers.Viewer
+import com.roadwaffle.ferry.ui.wide.Card
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.isCancelled
@@ -168,7 +168,7 @@ fun SharedToFerry(ferry: Ferry) {
     var problem by remember { mutableStateOf<Problem?>(null) }
     if (given.isNotEmpty()) {
         val count = given.size
-        Column {
+        Card(shown = true, onDismiss = { Inbox.pending.value = emptyList() }) {
             ChooseDestination(
                 ferry,
                 title = pluralStringResource(R.plurals.share_in_title, count, count),

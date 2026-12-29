@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.problem
@@ -118,7 +119,7 @@ fun ReviewScreen(
             }
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding).testTag("review")) {
+        LazyColumn(Modifier.padding(padding).testTag("review"), contentPadding = readable()) {
             if (pending != null) {
                 item { Note(stringResource(R.string.review_stopped)) }
                 items(pending.guards) { asked ->

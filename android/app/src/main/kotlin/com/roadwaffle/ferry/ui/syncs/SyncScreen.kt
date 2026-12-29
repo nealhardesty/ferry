@@ -30,6 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.areOnPhone
 import com.roadwaffle.ferry.runtime.folder
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.browse.icon
@@ -43,6 +44,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.ago
@@ -73,7 +75,8 @@ fun SyncScreen(
     val sync = state.sync(id)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val withLocalNetwork = rememberLocalNetwork()
+    val sides = sync?.let { listOf(it.sync.settings.hubLocationId) + it.targets.map { side -> side.locationId } }
+    val withLocalNetwork = rememberLocalNetwork(needed = sides != null && !places.areOnPhone(sides))
     val names = sync?.let { ferry.syncs.names(it, stringResource(R.string.place_removed)) }
     var runs by remember { mutableStateOf<List<RunRecord>>(emptyList()) }
     var removes by remember { mutableStateOf(false) }
@@ -113,7 +116,7 @@ fun SyncScreen(
         }
         val status = state.status(sync)
         val live = state.live[id]
-        LazyColumn(Modifier.padding(padding).testTag("sync")) {
+        LazyColumn(Modifier.padding(padding).testTag("sync"), contentPadding = readable()) {
             item {
                 Row(
                     title = stringResource(status.title()),

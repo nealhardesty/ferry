@@ -16,8 +16,9 @@ there, not that it was tried on a device. What could not be settled that way say
 |---|---|---|
 | Sidebar and two panes on wide screens | Branch `android-wide`, `ui/wide/` | Being written. Not connected to the app yet |
 | Git and GitHub | Branch `android`, `ui/git/` | All its screens are written, not yet committed. Not in this branch |
+| Google Drive | Branch `android-drive`, `ui/drive/` | High priority, the owner's word of 2026-12-29 |
 
-**Not to be started yet**, by decision: Google Drive and the text editor on Android.
+**Not to be started yet**, by decision: the text editor on Android.
 
 **Reading the tables**
 
@@ -56,7 +57,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 21 | Slideshow and Tree views | M | After Icons |
 | 22 | Links, icon shortcuts, automation from other apps | M | |
 | 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | |
-| 24 | Text editor, Google Drive | L | Waits for the owner's word |
+| 24 | Text editor | L | Waits for the owner's word |
 
 ## Faults found while reading
 
@@ -264,7 +265,7 @@ says that two run at once. Do not copy these to Android before they work.
 | S3: prefix, bucket in the host name | Yes | A folder instead of the prefix; the other is decided by the endpoint | S | Later |
 | Home and away address | Yes | Yes | – | Same |
 | Tailscale | Marked on each location; "is off", with Open Tailscale | "Is off", in words | S | 9 |
-| Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Listed as not available yet | L | 24 |
+| Google Drive | Setup guide, sign-in, account, storage. `DriveSetupView.swift` | Listed as not available yet. In progress on `android-drive` | L | 10 |
 | Location details: rename, kind, folder, free space | `Features/Locations/LocationDetailView.swift` | Rename and Remove in the row's menu | S | Later |
 | Removing something in use | Says what goes with it, then removes all of it. `Shared/Setup/RemovalPlan.swift` | Refuses, and says to remove the sync first | M | 3 |
 | A single folder of the device as a location | A Folder from Files | The whole storage only. Favorites do for the rest | S | Later |

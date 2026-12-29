@@ -61,6 +61,9 @@ import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.vaults.VaultHere
 import com.roadwaffle.ferry.ui.vaults.VaultSigns
+import com.roadwaffle.ferry.ui.wide.Card
+import com.roadwaffle.ferry.ui.wide.Key
+import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
@@ -217,6 +220,10 @@ fun FolderScreen(
         }
     }
     BackHandler(selected != null) { selected = null }
+    OnKey(Key.SEARCH, work = onSearch)
+    OnKey(Key.NEW_FOLDER, !onlyShares) { makes = true }
+    OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
+    OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.syncs.run(it.sync.sync.id) } }
     acts?.let { act ->
         ActOn(ferry, act, onDismiss = { acts = null }) {
             acts = null
@@ -391,25 +398,27 @@ private fun ActOn(
                 }
             }
         }
-        ChooseDestination(
-            ferry,
-            title = stringResource(if (moves) R.string.move_to else R.string.copy_to),
-            confirm = stringResource(if (moves) R.string.move_here else R.string.copy_here),
-            onCancel = onDismiss,
-        ) { location, folder ->
-            try {
-                if (moves) {
-                    ferry.transfers.move(
-                        act.on,
-                        location,
-                        folder,
-                    )
-                } else {
-                    ferry.transfers.copy(act.on, location, folder)
+        Card(shown = true, onDismiss) {
+            ChooseDestination(
+                ferry,
+                title = stringResource(if (moves) R.string.move_to else R.string.copy_to),
+                confirm = stringResource(if (moves) R.string.move_here else R.string.copy_here),
+                onCancel = onDismiss,
+            ) { location, folder ->
+                try {
+                    if (moves) {
+                        ferry.transfers.move(
+                            act.on,
+                            location,
+                            folder,
+                        )
+                    } else {
+                        ferry.transfers.copy(act.on, location, folder)
+                    }
+                    onDone()
+                } catch (error: Exception) {
+                    problem = error.problem()
                 }
-                onDone()
-            } catch (error: Exception) {
-                problem = error.problem()
             }
         }
         ProblemDialog(problem, { problem = null })

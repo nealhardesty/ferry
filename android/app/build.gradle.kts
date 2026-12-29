@@ -95,6 +95,8 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    // Where a fold parts the window. Compose brings it along already.
+    implementation(libs.window)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 

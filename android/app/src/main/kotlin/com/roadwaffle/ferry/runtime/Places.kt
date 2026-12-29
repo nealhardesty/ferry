@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.runtime
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Environment
 import com.roadwaffle.ferry.R
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +21,7 @@ import uniffi.ferry_ffi.FavouritePlace
 import uniffi.ferry_ffi.LocationDraft
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
+import uniffi.ferry_ffi.SyncOverview
 import uniffi.ferry_ffi.VaultRecord
 import uniffi.ferry_ffi.VaultStatus
 import java.io.File
@@ -45,7 +47,9 @@ class PhoneStorage(
 
     override val name: String
         get() {
-            val tablet = context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
+            // A phone that unfolds is as wide as a tablet while it is open, and stays a phone.
+            val folds = context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE)
+            val tablet = !folds && context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
             return context.getString(if (tablet) R.string.place_this_tablet else R.string.place_this_phone)
         }
 
@@ -103,6 +107,18 @@ fun PlacesState.holds(
     val storage = location(vault.storageLocationId) ?: return false
     return storage.hidden && storage.parentLocationId == locationId && storage.folder == path.trim('/')
 }
+
+/** The locked vault a sync waits for: one of its folders is in it. */
+fun PlacesState.lockedVault(sync: SyncOverview): VaultStatus? =
+    (listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }).firstNotNullOfOrNull { id ->
+        val location = location(id)
+        val inside = if (location?.hidden == true) location.parentLocationId else id
+        vaults.firstOrNull { !it.unlocked && it.vault.locationId == inside }
+    }
+
+/** Whether these places are all this phone's own storage, which no network is needed for. */
+fun PlacesState.areOnPhone(locationIds: List<Long>): Boolean =
+    locationIds.all { location(it)?.kind == LocationKind.DEVICE }
 
 /** The path of a sync's folder inside its place; empty for a place itself. */
 val LocationRecord.folder: String get() = if (hidden) parentPath.orEmpty().trim('/') else ""

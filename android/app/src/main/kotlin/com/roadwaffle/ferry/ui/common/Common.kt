@@ -45,6 +45,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.ui.wide.AwayFromFold
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.aboveFold
 import com.roadwaffle.ferry.words.Problem
 
 @Composable
@@ -63,8 +66,13 @@ fun SymbolButton(
     onClick: () -> Unit,
 ) = IconButton(onClick, modifier) { Symbol(icon, description = stringResource(description)) }
 
+/** What a screen's bar begins with: Back, or beside a sidebar and in a card whatever stands there instead. */
 @Composable
-fun BackButton(onBack: () -> Unit) = SymbolButton(R.drawable.ic_arrow_back, R.string.back, onClick = onBack)
+fun BackButton(
+    onBack: () -> Unit,
+    /** A step inside a screen, which always leads back to it. */
+    inner: Boolean = false,
+) = BarButtons(onBack, inner)
 
 /** The heading over a group of rows. */
 @Composable
@@ -130,7 +138,7 @@ fun EmptyState(
     action: String? = null,
     onAction: () -> Unit = {},
 ) = Column(
-    modifier.fillMaxSize().padding(32.dp),
+    modifier.fillMaxSize().aboveFold().padding(32.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
@@ -200,7 +208,10 @@ fun ProblemDialog(
             } else {
                 null
             },
-        title = { Text(stringResource(problem.headline)) },
+        title = {
+            AwayFromFold()
+            Text(stringResource(problem.headline))
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(problem.advice))
@@ -219,6 +230,8 @@ fun ConfirmDialog(
     destructive: Boolean = false,
     dismiss: String = stringResource(R.string.cancel),
     onDismiss: () -> Unit,
+    /** The button that says no. Going back or tapping beside the question only closes it. */
+    onRefuse: () -> Unit = onDismiss,
     onConfirm: () -> Unit,
 ) = AlertDialog(
     onDismissRequest = onDismiss,
@@ -228,8 +241,11 @@ fun ConfirmDialog(
             onConfirm()
         }) { Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else Color.Unspecified) }
     },
-    dismissButton = { TextButton(onDismiss) { Text(dismiss) } },
-    title = { Text(title) },
+    dismissButton = { TextButton(onRefuse) { Text(dismiss) } },
+    title = {
+        AwayFromFold()
+        Text(title)
+    },
     text = { Text(body) },
 )
 
@@ -254,7 +270,10 @@ fun NameDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(done, enabled = name.isNotBlank()) { Text(confirm) } },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.cancel)) } },
-        title = { Text(title) },
+        title = {
+            AwayFromFold()
+            Text(title)
+        },
         text = {
             OutlinedTextField(
                 value = name,

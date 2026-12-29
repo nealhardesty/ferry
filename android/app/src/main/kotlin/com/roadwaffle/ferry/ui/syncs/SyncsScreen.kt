@@ -1,10 +1,7 @@
 package com.roadwaffle.ferry.ui.syncs
 
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,12 +10,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -33,6 +28,8 @@ import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.ago
@@ -58,6 +55,7 @@ fun SyncsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.nav_syncs)) },
+                navigationIcon = { BarButtons(onBack = null) },
                 actions = { SymbolButton(R.drawable.ic_add, R.string.syncs_new, onClick = onNew) },
             )
         },
@@ -73,7 +71,7 @@ fun SyncsScreen(
                 onAction = onNew,
             )
         }
-        LazyColumn(Modifier.padding(padding).testTag("syncs")) {
+        LazyColumn(Modifier.padding(padding).testTag("syncs"), contentPadding = readable()) {
             items(state.syncs, key = { it.sync.id }) { sync ->
                 val id = sync.sync.id
                 val status = state.status(sync)
@@ -155,54 +153,3 @@ fun SyncStatus.color(): Color =
         is SyncStatus.Failed -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-
-/** One line over the tabs while something runs, or when a sync waits for an answer. */
-@Composable
-fun SyncStrip(
-    ferry: Ferry,
-    onOpen: (Long) -> Unit,
-) {
-    val state by ferry.syncs.state.collectAsStateWithLifecycle()
-    val running = state.live.entries.firstOrNull()
-    val waiting = state.syncs.firstOrNull { state.status(it) == SyncStatus.NeedsApproval }
-    val (id, words) =
-        when {
-            running != null && state.live.size > 1 -> {
-                running.key to
-                    stringResource(R.string.strip_many, state.live.size)
-            }
-
-            running != null -> {
-                running.key to
-                    stringResource(
-                        R.string.strip_syncing,
-                        state
-                            .sync(running.key)
-                            ?.sync
-                            ?.settings
-                            ?.name
-                            .orEmpty(),
-                    )
-            }
-
-            waiting != null -> {
-                waiting.sync.id to stringResource(R.string.strip_needs, waiting.sync.settings.name)
-            }
-
-            else -> {
-                return
-            }
-        }
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth().clickable { onOpen(id) }.testTag("strip"),
-    ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Symbol(if (running != null) R.drawable.ic_sync else R.drawable.ic_warning)
-                Text(words, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (running != null) RunBar(running.value)
-        }
-    }
-}

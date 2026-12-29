@@ -118,18 +118,7 @@ private fun LocationRow(
     vault: VaultStatus?,
     onOpen: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
-    var renames by remember { mutableStateOf(false) }
-    var removes by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<Problem?>(null) }
-
-    fun attempt(work: suspend () -> Unit) {
-        scope.launch {
-            runCatching { work() }.onFailure { problem = it.problem() }
-            ferry.places.reload()
-        }
-    }
     Row(
         title = location.name,
         icon = location.icon(places),
@@ -145,25 +134,48 @@ private fun LocationRow(
             // The menu hangs from its button, not from the row.
             Box {
                 SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
-                    if (vault?.unlocked == true) {
-                        DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
-                            menu = false
-                            attempt { ferry.core.lockVault(vault.vault.id) }
-                        })
-                    }
-                    DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
-                        menu = false
-                        renames = true
-                    })
-                    DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
-                        menu = false
-                        removes = true
-                    })
-                }
+                LocationMenu(ferry, location, vault, menu) { menu = false }
             }
         },
     )
+}
+
+/** What can be done to a location, and the questions that go with it. */
+@Composable
+fun LocationMenu(
+    ferry: Ferry,
+    location: LocationRecord,
+    vault: VaultStatus?,
+    shown: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var renames by remember { mutableStateOf(false) }
+    var removes by remember { mutableStateOf(false) }
+    var problem by remember { mutableStateOf<Problem?>(null) }
+
+    fun attempt(work: suspend () -> Unit) {
+        scope.launch {
+            runCatching { work() }.onFailure { problem = it.problem() }
+            ferry.places.reload()
+        }
+    }
+    DropdownMenu(shown, onDismiss) {
+        if (vault?.unlocked == true) {
+            DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
+                onDismiss()
+                attempt { ferry.core.lockVault(vault.vault.id) }
+            })
+        }
+        DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
+            onDismiss()
+            renames = true
+        })
+        DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
+            onDismiss()
+            removes = true
+        })
+    }
     if (renames) {
         NameDialog(
             stringResource(R.string.location_rename_title),

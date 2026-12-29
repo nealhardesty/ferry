@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
@@ -76,7 +77,7 @@ fun ConflictsScreen(
                 Modifier.padding(padding),
             )
         } else {
-            LazyColumn(Modifier.padding(padding).testTag("conflicts")) {
+            LazyColumn(Modifier.padding(padding).testTag("conflicts"), contentPadding = readable()) {
                 items(conflicts, key = { it.id }) { conflict ->
                     val names =
                         SideNames(

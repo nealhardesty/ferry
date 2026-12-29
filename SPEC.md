@@ -1661,8 +1661,8 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 |---|---|
 | iPhone | A tab bar: Browse, Syncs, Recents, and Settings set apart at its end. Search is in each tab's title area |
 | iPad | One sidebar that holds everything (locations, favorites, Recents, Syncs and each sync, in that order) beside the place it shows; it opens and closes. No tab bar. Several windows, drag and drop, and keyboard shortcuts |
-| Android phone | A bottom bar with the same three places |
-| Android tablet | A side rail, and two panes |
+| Android phone | A bottom bar with the same three places, and Settings |
+| Android, any window 640 dp wide or more (an unfolded phone, a tablet, a phone on its side) | The iPad's one sidebar, with everything in it, and no bar. See "On Android" below |
 
 **One sidebar on iPad, and everything in it (after 0.4.0).** There is no tab bar on an iPad at full width. 0.3.0 had two sidebars side by side in Browse; 0.4.0 had one sidebar under a tab bar along the top; now the sidebar is the only navigation, in every orientation and at every Split View width that is wide enough for a sidebar at all. Narrower than that (Slide Over, a third of the screen), the iPad shows what an iPhone shows: the tab bar and its stacks. No system control can summon a second sidebar.
 
@@ -1685,6 +1685,22 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - With two panes the sidebar behaves the same; closing it is how two panes get the room.
 - Settings and the alerts button are in the bar at the top of the sidebar.
 - Option Command 1, 2 and 3 go to Browse, Syncs and Recents (§22.8).
+
+**On Android (after 0.8.1).** The same sidebar, with the same rows in the same order, and each leads to the same screen. The width of the window decides, not the kind of device, and nothing is ever narrower than 360 dp, the small phone every screen is made for.
+
+| The window | It shows |
+|---|---|
+| Under 640 dp: a phone, a folded phone's outer screen, a small part of a split screen | The bottom bar, and each screen whole |
+| From 640 dp: 280 for the sidebar and 360 beside it. A Fold unfolded is about 750 to 850 | The sidebar beside the place. It is 36 % of the window, never under 280 dp nor over 320 |
+| At least 480 dp high as well | What an iPad shows in a sheet (Settings, Add Location, New Sync, New Vault, Transfers, a copy's destination) is a card of at most 560 by 720 dp. Lower than that, and on a phone, it is a whole screen |
+
+- **Folding, unfolding, turning and resizing lose nothing**: the place, how far it is scrolled, what is selected, a half-filled form, a file being shown. The screens are the same ones at every width, and Android does not start Ferry's screen anew for a change of size.
+- **Half open.** Like a book, the sidebar ends at the fold when that leaves both parts wide enough. Like a laptop, what stands in the middle of the window (a question, a card, an empty folder's button) moves to the upper half, clear of the fold. Lists run through it: they scroll.
+- **Back.** What a row of the sidebar shows has no Back button, since nothing is above it. Android's own Back returns from Recents, Syncs or a sync to the folder shown before, and from the top of a folder leaves Ferry.
+- **It opens and closes** by its button and by Ctrl Alt S. There is no swipe from the edge: that is Android's Back.
+- **When nothing was chosen yet**, a wide window shows what it showed last, or else the first location.
+- **At its top** the transfers button is there while something is copied and when a copy failed, with the number that failed.
+- Text and forms are at most 680 dp wide, in the middle of what is beside the sidebar.
 
 **The status strip (after 0.4.0).** What is syncing is said in one line at the foot of the window. Nothing Ferry draws, and nothing it asks the system to draw while it is in front, comes down over the top of the screen.
 
@@ -2497,6 +2513,8 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Command Right, Command Left | Tree: open or close the folder in focus |
 | Option Command Left | Tree: close every folder |
 | Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
+
+On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
 
 ### 22.9 Languages
 
