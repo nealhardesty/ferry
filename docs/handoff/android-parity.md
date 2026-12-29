@@ -14,7 +14,7 @@ there, not that it was tried on a device. What could not be settled that way say
 
 | Work | Where | State on 2026-12-29 |
 |---|---|---|
-| Sidebar and two panes on wide screens | Branch `android-wide`, `ui/wide/` | Being written. Not connected to the app yet |
+| Two panes on wide screens | Branch `android-wide`, `ui/wide/` | The sidebar is there. The second folder is next |
 | Git and GitHub | Branch `android`, `ui/git/` | All its screens are written, not yet committed. Not in this branch |
 | Google Drive | Branch `android-drive`, `ui/drive/` | High priority, the owner's word of 2026-12-29 |
 
@@ -34,8 +34,8 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 
 | Rank | Build on Android | Size | Why here |
 |---|---|---|---|
-| 1 | Sidebar and two panes | L | **In progress.** The first thing seen on an unfolded Fold |
-| 2 | Mend four faults: `.sync-trash` is listed, a file "Not on this device" does not open from its source, shared text and links do nothing, damaged files offer Copy and Share | S | Wrong, not missing. See "Faults found while reading" |
+| 1 | Two panes. The sidebar is done | L | **In progress.** What an unfolded Fold has the width for |
+| 2 | The faults below | S | **Done** 2026-12-29, but for signing in again, which is part of 3 |
 | 3 | Edit a connection, and sign in again | M | A changed password cannot be typed in. The connection has to be removed, and a sync that uses it prevents that |
 | 4 | Sort, folders first, and a view remembered for each folder | S | There is no way to sort at all. The core does the work |
 | 5 | Thumbnails, then the Icons view | M | A photo folder is a list of names |
@@ -49,7 +49,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 13 | App Lock, and fingerprint or face for vaults | L | Nothing locks Ferry, and anybody holding the phone can open a vault whose password is kept |
 | 14 | Drag and drop, between panes and with other apps | M | Expected as soon as there are two panes |
 | 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | Small, seen all day |
-| 16 | Settings: appearance, recents, thumbnails, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android |
+| 16 | Settings: appearance, recents, thumbnails, transfers at once, asking on mobile data, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | Conflicts are rare, and choosing blind is risky |
 | 18 | Help | M | The 18 pages are Markdown already. Each needs an Android reading |
 | 19 | Servers found on the network, a server's own certificate, connection details | M | A NAS with its own certificate cannot be used over WebDAV |
@@ -61,32 +61,29 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 
 ## Faults found while reading
 
-Seen in the code, not reproduced on a device.
+Mended on 2026-12-29: `.sync-trash` was listed; what is "Not on this device" did not open from its source; text
+and links shared to Ferry did nothing; a damaged file offered Copy, Move and Share; and with the trash off a
+conflict's other version was deleted without a question. The first, the third and the last were reproduced in an
+emulator before. The other two were seen in the code only.
 
-| Fault | Where | What iOS does |
+| Fault that is left | Where | What iOS does |
 |---|---|---|
-| `.sync-trash` is listed in a synced folder when hidden files are shown, which is the default. SPEC §17.5 says never | `ui/browse/FolderModel.kt` keeps every row. Search and Skip Folders do leave them out | `Shared/Files/OwnFiles.swift` leaves them out |
-| A row marked "Not on this device" opens by its path here, not from its source. SPEC §17.3 | `ui/browse/FolderScreen.kt` never reads `item.source` | "Open from ‹location›" |
-| Text or a link shared to Ferry does nothing. The manifest accepts every type, but only file streams are read | `AndroidManifest.xml`, `runtime/Inbox.kt` | Text becomes a `.txt`, a link a `.webloc` |
-| A damaged file offers Copy, Move and Share, which must read it | `ui/browse/FolderScreen.kt` | Only Get Info, Rename and Delete |
 | "Needs you to sign in again" is a notification with nowhere to sign in | `words/NoticeWords.kt`; no edit form exists | Opens the connection |
-| With the trash off, keeping one version of a conflict deletes the other with no question. A line under the list says so | `ui/syncs/ConflictsScreen.kt` | Asks once |
 
-On iOS, three settings change nothing yet: **Transfers at once**, **Ask before large transfers on mobile
-data** and **Remote thumbnails**. No code outside the settings themselves reads them; the Transfers screen
-says that two run at once. Do not copy these to Android before they work.
+Three settings changed nothing on iOS when this was read. The iOS branch `git` (3c7281b, not merged on
+2026-12-29) has mended them in the core; their rows are under Settings.
 
 ## Navigation and wide layout
 
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | Browse, Syncs, Recents, Settings on a phone | Tab bar. `Features/Root/RootView.swift` | Bottom bar. `ui/FerryRoot.kt` | – | Same |
-| Settings | A sheet over the place that was showing | A tab of its own | – | Same act, other look |
-| Sidebar with locations, favorites, Recents, each sync, recent folders | `Features/Browse/BrowseRoot.swift`, `Features/Root/SidebarPlaces.swift` | A rail with four tabs from 600 dp. The sidebar is in progress | L | 1 |
-| Sync, Stop, Review and Unlock buttons on each sync in the sidebar | `SidebarPlaces.swift` | In progress | – | 1 |
-| Sidebar opens and closes, and remembers | Yes, also by a swipe and a key | In progress | – | 1 |
+| Settings | A sheet over the place that was showing | A tab on a phone, a card over the place in a wide window | – | Same |
+| Sidebar with locations, favorites, Recents, each sync, recent folders | `Features/Browse/BrowseRoot.swift`, `Features/Root/SidebarPlaces.swift` | The same sidebar from 640 dp. `ui/wide/Sidebar.kt` | – | Same |
+| Sync, Stop, Review and Unlock buttons on each sync in the sidebar | `SidebarPlaces.swift` | Yes. `ui/wide/Sidebar.kt` | – | Same |
+| Sidebar opens and closes, and remembers | Yes, also by a swipe and a key | Yes, by its button and a key. A swipe from the edge is Android's Back | – | Same |
 | Two panes, Show Two Panes, Close Pane | `Features/Browse/BrowseRoot.swift`, `FolderScreen.swift` | In progress | – | 1 |
-| Opens where it was left after a relaunch | `App/Restoration.swift` | Back stack only, as far as Android restores it. *Not checked* after Ferry was ended | S | Later |
+| Opens where it was left after a relaunch | `App/Restoration.swift` | In a wide window the last place, after Ferry was ended too. On a phone the back stack only, as far as Android restores it | S | Later |
 | Several windows | Declared in `Info.plist` | One activity. *Not checked* in split screen | M | Later |
 | Badge on Syncs | What needs a person | The same kind of count, plus runs that failed or left problems. `runtime/Syncs.kt` | S | Later |
 | Badge on the app's icon | Count of approvals and conflicts. `Services/Notifications/Notifier.swift` | Android's own dot for notifications | – | Differs by platform |
@@ -336,7 +333,9 @@ file and by its words, not read line by line or run.
 | Accent color | Eleven, or the system's | The wallpaper's colors | – | Differs by platform |
 | Default view, icon size, folders first, hidden files | Yes | None | S | 4 |
 | Decorative Animations | Yes | None, and nothing to switch off | – | 23 |
-| Transfers at once; ask on mobile data; remote thumbnails | Shown, but nothing reads them | None | S | *iOS* first |
+| Ask before large transfers on mobile data | Yes, on the branch `git` | Nothing is asked until the app calls `askBeforeLargeTransfers()` and shows `TransferRecord.mobileData` | S | 16 |
+| Transfers at once | Yes, on the branch `git` | The core obeys it once `git` is merged. No setting | S | 16 |
+| Remote thumbnails | Yes, on the branch `git` | The core obeys it once `git` is merged. No setting, and no thumbnails yet | S | 16 |
 | Thumbnail cache size | Yes | None | S | 5 |
 | Keep recents, how many | Yes | None | S | 16 |
 | Show Vaults' Encrypted Files | Yes | None. *Not checked* whether any would be listed | S | Later |
