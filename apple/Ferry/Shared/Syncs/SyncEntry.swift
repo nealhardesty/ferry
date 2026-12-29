@@ -9,7 +9,8 @@ import SwiftUI
 /// | Sync Now / Stop Sync | a folder a sync carries | Runs that sync, or stops it (`QuickSync`) |
 /// | Sync to ‹destination› | a folder not yet synced, when where to is known | Makes the sync and starts it, in one tap |
 /// | Sync This Folder… / Sync to Another Place… | any folder | New Sync, two-way, with the folder filled in |
-/// | Don't Sync This | an item inside a sync | Leaves it out, asking whether to remove or keep the copies |
+/// | Don't Sync This | a folder inside a sync | Puts a `.syncignore` in it, at once, and says so with Undo (`SkipFolder`) |
+/// | Don't Sync This | a file inside a sync | Leaves it out, asking whether to remove or keep the copies |
 ///
 /// Browse puts them in a context menu with one line:
 ///
@@ -48,13 +49,22 @@ struct SyncEntryMenuItems: View {
             }
             if isLeftOut {
                 Button {
-                    Task { await SyncEntry.syncAgain(locationId: locationId, path: path, syncs: syncs, core: app.core) }
+                    Task {
+                        await SyncEntry.syncAgain(
+                            locationId: locationId, path: path, isFolder: isFolder, syncs: syncs, core: app.core)
+                    }
                 } label: {
                     Label("Sync This Again", systemImage: "plus.circle")
                 }
             } else if !SyncEntry.memberships(locationId: locationId, path: path, syncs: syncs).isEmpty {
                 Button {
-                    SyncEntry.dontSync(locationId: locationId, path: path, isFolder: isFolder, syncs: syncs)
+                    if isFolder {
+                        Task {
+                            await SkipFolder.start(locationId: locationId, path: path, syncs: syncs, core: app.core)
+                        }
+                    } else {
+                        SyncEntry.dontSync(locationId: locationId, path: path, isFolder: false, syncs: syncs)
+                    }
                 } label: {
                     Label("Don't Sync This", systemImage: "minus.circle")
                 }
@@ -142,20 +152,33 @@ enum SyncEntry {
     }
 
     /// Sync This Again (SPEC §17.1): takes back every exclusion that leaves
-    /// this item out, in each sync it is inside. Returns how many it took
-    /// back. The next run brings the item over.
+    /// this item out, in each sync it is inside, and for a folder deletes
+    /// the `.syncignore` that skips it. Returns how many it took back. The
+    /// next run brings the item over.
     @discardableResult
-    static func syncAgain(locationId: Int64, path: String, syncs: SyncsSession, core: any SyncCore) async -> Int {
+    static func syncAgain(
+        locationId: Int64, path: String, isFolder: Bool = false, syncs: SyncsSession, core: any SyncCore
+    ) async -> Int {
         var taken = 0
         do {
             for membership in memberships(locationId: locationId, path: path, syncs: syncs) {
+                if isFolder {
+                    let done = try await core.unskipFolder(
+                        syncId: membership.sync.sync.id, pairId: membership.pairId, path: membership.path)
+                    taken += Int(done.files + done.exclusions)
+                    if let above = done.stillInside { syncs.problem = SkipFolder.stillInside(path, above) }
+                    continue
+                }
                 let all = try await core.exclusions(syncId: membership.sync.sync.id)
                 for exclusion in all where exclusion.path == membership.path {
                     try await core.include(exclusionId: exclusion.id)
                     taken += 1
                 }
             }
-            if taken > 0 { await syncs.refresh() }
+            if taken > 0 {
+                syncs.skipNotice = nil
+                await syncs.refresh()
+            }
         } catch {
             syncs.problem = Problem(FerryError.from(error))
         }

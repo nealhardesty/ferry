@@ -118,6 +118,26 @@ protocol SyncCore: Sendable {
     func exclude(syncId: Int64, pairId: Int64?, path: String, isFolder: Bool, removeCopies: Bool) async throws
         -> ExcludeOutcome
     func include(exclusionId: Int64) async throws
+
+    // MARK: Folders skipped by a `.syncignore` in them (SPEC §6.14, §6.15)
+
+    /// As the last run found them, and as was asked since.
+    func skippedFolders(syncId: Int64) async throws -> [SkippedFolder]
+    /// Puts the file in the folder: on the first folder's side when
+    /// `pairId` is `nil`, on that pair's target otherwise. The copies stay.
+    /// Refused with `sync.skip.read-only` where no file can be written.
+    func skipFolder(syncId: Int64, pairId: Int64?, path: String) async throws
+    /// Takes the file away, on the first folder and the targets asked
+    /// about, and an exclusion of the folder with it.
+    func unskipFolder(syncId: Int64, pairId: Int64?, path: String) async throws -> UnskipOutcome
+    /// Deletes the targets' copies of a skipped folder **without trash**,
+    /// and only those shown to be the first folder's.
+    func removeSkippedCopies(syncId: Int64, pairId: Int64?, path: String) async throws -> CopiesRemoved
+    /// Which of these folders skip themselves already, or are in one that does.
+    func alreadySkipped(locationId: Int64, folders: [String]) async throws -> [String]
+    /// Makes a sync whose first folder has these folders skipped before
+    /// anything can run. If it fails, no file is left behind.
+    func addSync(draft: SyncDraft, skipping: [String]) async throws -> SyncCreatedSkipping
 }
 
 /// The codes the core gives for what the sync screens treat specially.
@@ -128,4 +148,5 @@ enum SyncCode {
     static let trashInTheWay = "sync.trash.in-the-way"
     static let conflictNeedsKeepBoth = "sync.conflict_needs_keep_both"
     static let conflictResolved = "sync.conflict_resolved"
+    static let skipReadOnly = "sync.skip.read-only"
 }

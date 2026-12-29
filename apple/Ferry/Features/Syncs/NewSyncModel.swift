@@ -59,6 +59,10 @@ final class SyncFormModel {
     var nameIsOwn = false
     var hub: Int64?
     var targets: [Int64] = []
+    /// Folders of the first folder that a new sync skips from the start,
+    /// by their paths in it (SPEC §6.15). Nothing is written before the
+    /// sync is made, so leaving New Sync leaves nothing behind.
+    private(set) var skipped: Set<String> = []
     var mode: SyncMode = .twoWay
     var conflictRule: ConflictRule = .keepBoth
     /// Runs each time Ferry opens (SPEC §5.3, "On open").
@@ -252,9 +256,26 @@ final class SyncFormModel {
     }
 
     func setHub(_ id: Int64) async {
+        if hub != id { skipped = [] }
         hub = id
         targets.removeAll { $0 == id }
         await check()
+    }
+
+    /// Switches a folder of the first folder on or off. What is switched
+    /// inside a folder that is off goes with it: one file is enough.
+    func setSkipped(_ path: String, _ skip: Bool) {
+        if skip {
+            skipped = skipped.filter { !$0.hasPrefix(path + "/") }
+            skipped.insert(path)
+        } else {
+            skipped.remove(path)
+        }
+    }
+
+    /// The folder above this one that is switched off, if one is.
+    func skippedAbove(_ path: String) -> String? {
+        skipped.first { path.hasPrefix($0 + "/") }
     }
 
     func addTarget(_ id: Int64) async {
@@ -311,7 +332,10 @@ final class SyncFormModel {
             if let editing {
                 return try await core.updateSync(id: editing, draft: draft)
             }
-            let created = try await core.addSync(draft: draft)
+            let created =
+                skipped.isEmpty
+                ? try await core.addSync(draft: draft)
+                : try await core.addSync(draft: draft, skipping: skipped.sorted()).created
             warnings = created.warnings
             await SyncPlaces.namePrivateFolders(of: created.sync, core: core)
             return created.sync

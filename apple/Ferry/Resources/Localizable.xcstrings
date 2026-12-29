@@ -76,6 +76,7 @@
         }
       }
     },
+    "%@ only lets Ferry read, so no .syncignore file can be put in the folder. Ferry can remember it instead, on this device." : {},
     "%@ s" : {},
     "%@ stays the quick way in. After a face or a finger is added to this device, Ferry asks for the PIN once before it trusts them again." : {},
     "%@ used" : {},
@@ -292,12 +293,14 @@
     "A folder in the Drive" : {},
     "A folder is involved, so both have to be kept." : {},
     "A folder is involved, so only Keep Both is offered: one is renamed beside the other and nothing is removed." : {},
+    "A folder is skipped by a .syncignore file in it, and this location only lets Ferry read." : {},
     "A folder is unexpectedly empty" : {},
     "A folder may not be the one it was, so it needs approval. %@" : {},
     "A folder no longer in this sync" : {},
     "A folder on a connection" : {},
     "A folder only Ferry can see. It is not in the Files app, and no other app can open what is in it. Use it for files from a vault, or anything other apps should not find." : {},
     "A folder that held files is empty, so it needs approval. %@" : {},
+    "A folder that is off gets a .syncignore file when the sync starts, and is not synced. Delete that file, or choose Sync This Again, to sync the folder later." : {},
     "A folder was replaced by a file of the same name" : {},
     "A folder you chose from another app. It is where that app keeps it; Ferry reaches it while iOS lets it." : {},
     "A folder you chose in iCloud Drive. It is where it always was, in the Files app." : {},
@@ -625,6 +628,7 @@
     "Copying “%@”" : {},
     "Core" : {},
     "Core engine" : {},
+    "Correct the file or delete it. Until then nothing in its folder is synced." : {},
     "Could Not Be Done" : {},
     "Could not add the files" : {},
     "Could not change Favorites" : {},
@@ -637,6 +641,7 @@
     "Could not extract “%@”" : {},
     "Could not finish here" : {},
     "Could not get the file ready" : {},
+    "Could not list what is not synced" : {},
     "Could not lock the vault" : {},
     "Could not make “%@”" : {},
     "Could not move" : {},
@@ -730,6 +735,9 @@
     "Document" : {},
     "Domain" : {},
     "Don't Sync In" : {},
+    "Don't Sync It Anywhere" : {},
+    "Don't Sync It in “%@”" : {},
+    "Don't Sync It in “%@” Only" : {},
     "Don't Sync This" : {},
     "Don't Sync This, keeping the copies, still works." : {},
     "Don't Trust" : {},
@@ -750,6 +758,7 @@
     "Duplicate" : {},
     "Each Picture Stays" : {},
     "Each copy is checked against the original first. These are deleted, not moved to trash: the point is the space." : {},
+    "Each has a .syncignore file in it. Delete that file, here or with any other program, and the folder is synced again: what is there is matched, the rest is copied, nothing is deleted. A file put there by another program is listed after the next run." : {},
     "Each is deleted permanently on the date beside it. Putting one back returns it to where it was; the next run treats it as a new file there." : {},
     "Each is still where it was. See why, and what to do." : {},
     "Each run of this sync leaves one line here, with the detail a tap deeper." : {},
@@ -851,6 +860,7 @@
     "Ferry posts every notification itself, on this device. Nothing is sent through a server." : {},
     "Ferry reads Cryptomator vaults of format 8. An older vault is brought up to date by opening it once in Cryptomator. Vaults managed by Cryptomator Hub, and the newer UVF format, are not supported yet." : {},
     "Ferry reads vaults of format 8. Open this one once in Cryptomator, which brings it up to date, then come back." : {},
+    "Ferry remembers it for that sync, and puts nothing in the folder." : {},
     "Ferry signs in to Google Drive with a client ID that is yours." : {},
     "Ferry starts over with these folders. No file is touched. The next run is a first run: it matches what is the same, copies the rest, deletes nothing, and asks first only if files are different in the two folders." : {},
     "Ferry stopped before changing anything. Review the changes first." : {},
@@ -931,6 +941,7 @@
     "Go to Line…" : {},
     "Go to Recents" : {},
     "Go to Syncs" : {},
+    "Gone from %@, where it was skipped. Kept in the other folder." : {},
     "Gone from both folders" : {},
     "Good" : {},
     "Google Drive" : {},
@@ -950,6 +961,7 @@
     "Guest" : {},
     "HTML" : {},
     "Had Problems" : {},
+    "Has a .syncignore file that skips it" : {},
     "Has a status" : {},
     "Help" : {},
     "Help, in Settings, explains each part of Ferry in plain words." : {},
@@ -1032,6 +1044,7 @@
     "It has not run yet. Its first run deletes nothing, and shows what it would do before it does it." : {},
     "It is added locked. Nothing is read but the two files at its top." : {},
     "It is in Browse and in Settings, under Vaults." : {},
+    "It is inside “%@”, which is not synced. Choose Sync This Again on that folder." : {},
     "It is not available yet." : {},
     "It is not where the conflict says it is, or its folder cannot be read now. Refresh the list and try again." : {},
     "It is unlocked now. It locks by itself after %@ without use, and whenever you lock it." : {},
@@ -1044,6 +1057,7 @@
     "It would remove many files, so it needs approval. %@" : {},
     "Its audience is set to Internal. Sign in with an account of that organization, or set the audience to External in a new project." : {},
     "Its content was cut short where it is stored, so it cannot be opened or copied. It can be renamed or deleted. Restore it from another copy if you have one." : {},
+    "Its copies were not removed. Choose Don't Sync This first." : {},
     "Its encrypted files are in %@. Cryptomator can open them there." : {},
     "Its files are on %@. Check the connection, then try again." : {},
     "Its files are on %@. Open that connection and sign in." : {},
@@ -1075,6 +1089,7 @@
     "Kept on this device" : {},
     "Kept the version from %@" : {},
     "Kept, because it holds changes not yet synced: %@" : {},
+    "Kept, because it is not shown to be the same in the first folder: %@" : {},
     "Kept, not syncing" : {},
     "Key" : {},
     "Keychain" : {},
@@ -1132,6 +1147,7 @@
     "Long-press a folder or file, then choose Add to Favorites." : {},
     "Look at Both Versions" : {},
     "Look at the certificate in the connection's settings, and trust it there if it is the server's own." : {},
+    "Look at the folder again: it may have been replaced." : {},
     "Look for Servers on This Network" : {},
     "Looking for a vault…" : {},
     "Looking for servers…" : {},
@@ -1162,6 +1178,7 @@
     "More" : {},
     "More Choices on This Device" : {},
     "More than one account" : {},
+    "More than one sync has this folder. The copies stay either way." : {},
     "Move" : {},
     "Move Here" : {},
     "Move Removed Files to Trash" : {},
@@ -1232,6 +1249,8 @@
     "No changes. Both folders are already the same here." : {},
     "No conditions: on any network" : {},
     "No conflicts" : {},
+    "No copies were removed." : {},
+    "No file can be written there." : {},
     "No file here" : {},
     "No file is in both %@ and %@. Going on merges the two: ^[%llu file](inflect: true) would be copied to %@ and ^[%llu file](inflect: true) to %@. If one of them is the wrong folder, go back." : {
       "localizations" : {
@@ -1244,6 +1263,7 @@
       }
     },
     "No file was deleted or changed." : {},
+    "No folders here" : {},
     "No location is on this connection." : {},
     "No locations yet" : {},
     "No longer synced" : {},
@@ -1303,6 +1323,16 @@
     "Note" : {},
     "Nothing" : {},
     "Nothing ever happens to these in the first folder. Syncing one again brings it back on the next run, as on a first run: what is there is matched, the rest is copied, nothing is deleted." : {},
+    "Nothing happens to it in %@, the first folder of “%@”." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Nothing happens to it in %1$@, the first folder of “%2$@”."
+          }
+        }
+      }
+    },
     "Nothing has answered yet. Servers that do not announce themselves can still be added by address. If Ferry was not allowed to use the local network, allow it in Settings › Privacy & Security › Local Network." : {},
     "Nothing has been changed." : {},
     "Nothing has been changed. If this is what you meant, approve it. If not, go back: the run stays stopped." : {},
@@ -1379,6 +1409,7 @@
     "Only While Charging" : {},
     "Only With Tailscale Connected" : {},
     "Only a sync whose folders are all in Ferry, or on a server, can run while Ferry is closed. A sync with a folder from Files runs while Ferry is open." : {},
+    "Only folders can be skipped before the first run. Use a filter for files." : {},
     "Only in %@: %@" : {
       "localizations" : {
         "en" : {
@@ -1394,6 +1425,7 @@
     "Only on Wi-Fi" : {},
     "Only on the Wi-Fi network %@" : {},
     "Only the account that makes this client can sign in with it, and Google does not let that be changed later. For a second account's Drive, choose “More than one account” above." : {},
+    "Only the first %lld items are listed." : {},
     "Only the password opens it. Write it down somewhere safe: it cannot be reset." : {},
     "Only this list is cleared. No sync, file or setting changes." : {},
     "Only when you start it" : {},
@@ -1496,6 +1528,7 @@
     "Put Back" : {},
     "Put Back All ^[%lld Item](inflect: true) of This Day" : {},
     "Put back %@" : {},
+    "Puts a .syncignore file in the folder. Every sync that has the folder skips it, until that file is deleted." : {},
     "Putting a file back still works." : {},
     "Ran" : {},
     "Ran %@" : {},
@@ -1515,12 +1548,15 @@
     "Refresh" : {},
     "Refresh the folder and try again." : {},
     "Region" : {},
+    "Remembered by Ferry" : {},
     "Remote thumbnails" : {},
     "Remove" : {},
     "Remove %@" : {},
     "Remove %@?" : {},
     "Remove Connection" : {},
     "Remove Connection…" : {},
+    "Remove Copies" : {},
+    "Remove Copies…" : {},
     "Remove Download" : {},
     "Remove Location" : {},
     "Remove Location…" : {},
@@ -1711,9 +1747,14 @@
     "Six digits or more." : {},
     "Size" : {},
     "Skip" : {},
+    "Skip Folders" : {},
+    "Skip Folders…" : {},
     "Skip Large Files" : {},
     "Skip for Now" : {},
     "Skipped" : {},
+    "Skipped by a file in %@: not synced anywhere" : {},
+    "Skipped by a file in %@: not synced there" : {},
+    "Skipped folders" : {},
     "Slideshow" : {},
     "Slideshow Options" : {},
     "Small" : {},
@@ -1812,6 +1853,7 @@
     "Sync this" : {},
     "Sync to %@" : {},
     "Sync to Another Folder…" : {},
+    "Sync “%@”" : {},
     "Sync “%@” now?" : {},
     "Synced" : {},
     "Synced %@" : {},
@@ -1894,6 +1936,7 @@
     "That folder is Ferry's own, and is already here as “%@”. Nothing was added: a second copy of it could only sync while Ferry is open." : {},
     "That folder is a vault's inside." : {},
     "That folder is not empty." : {},
+    "That folder is synced." : {},
     "That folder's version stays. The other goes to trash." : {},
     "That is a file, not a folder." : {},
     "That is allowed. A change one sync makes in “%@” is a change the other sync will copy too." : {},
@@ -1901,8 +1944,10 @@
     "That is no longer in the trash." : {},
     "That is no longer there" : {},
     "That is not a Google client ID." : {},
+    "That is not a folder." : {},
     "That is not the PIN." : {},
     "That is not the PIN. ^[%lld more try](inflect: true) before Ferry makes you wait." : {},
+    "That is the whole of a sync's folder." : {},
     "That name is already taken here." : {},
     "That name is reserved." : {},
     "That password did not open the vault." : {},
@@ -1952,6 +1997,8 @@
       }
     },
     "The files in “%@” stay exactly as they are. The sync stops going there." : {},
+    "The folder has a .syncignore file that cannot be read." : {},
+    "The folder is left alone while that is so. Look at the file, or delete it, then try again." : {},
     "The folder is open again." : {},
     "The folder is where this location starts. Leave it empty for everything." : {},
     "The folder moves to %@ › Ferry, where the Files app and other apps can open it. Its syncs continue as they were; one that is running now is stopped first and started again afterwards." : {},
@@ -2183,6 +2230,7 @@
     "Turn On and Sync" : {},
     "Turn Tailscale on, then try again." : {},
     "Turn it on, then sync." : {},
+    "Turn the sync off, or remove it, to stop syncing all of it." : {},
     "Two transfers run at once; the rest wait their turn." : {},
     "Two-way" : {},
     "Two-way between %@ and %@" : {
@@ -2353,6 +2401,7 @@
     "^[%lld conflict](inflect: true) to resolve." : {},
     "^[%lld digit](inflect: true) entered" : {},
     "^[%lld entry](inflect: true) skipped as unsafe." : {},
+    "^[%lld folder](inflect: true) in it skipped" : {},
     "^[%lld folder](inflect: true), ^[%lld file](inflect: true) here." : {
       "localizations" : {
         "en" : {
@@ -2398,6 +2447,16 @@
     "^[%llu conflict](inflect: true)" : {},
     "^[%llu conflict](inflect: true) to resolve" : {},
     "^[%llu conflict](inflect: true): nothing is lost, both versions are kept or you are asked" : {},
+    "^[%llu copy](inflect: true) removed, %@ freed." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu copy](inflect: true) removed, %2$@ freed."
+          }
+        }
+      }
+    },
     "^[%llu file](inflect: true) Ferry could not copy" : {},
     "^[%llu file](inflect: true) copied to %@" : {
       "localizations" : {
@@ -2576,8 +2635,11 @@
     "“%@” is back where it was." : {},
     "“%@” is locked" : {},
     "“%@” is locked." : {},
+    "“%@” is not synced now. The copies stay." : {},
     "“%@” is overdue" : {},
     "“%@” is starting" : {},
+    "“%@” is still not synced." : {},
+    "“%@” is synced again." : {},
     "“%@” is syncing" : {},
     "“%@” is the same folder and syncs with Ferry closed. Switching moves this location's syncs to it and removes “%@” from Ferry. No file is moved or changed; each sync then checks its two folders once more, and asks only if they are different." : {
       "localizations" : {
@@ -2603,6 +2665,7 @@
         }
       }
     },
+    "“%@” syncs this very folder, and would sync nothing." : {},
     "“%@” uses a folder nested with these." : {},
     "“%@” waited: %@" : {
       "localizations" : {

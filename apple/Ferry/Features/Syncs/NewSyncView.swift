@@ -61,6 +61,8 @@ struct NewSyncView: View {
                     }
                 case .options:
                     NewSyncOptions(model: model)
+                case .skip(let folder):
+                    SkipFoldersView(model: model, folder: folder)
                 }
             }
             .overlay {
@@ -411,6 +413,16 @@ struct NewSyncView: View {
                 }
                 .accessibilityIdentifier("newsync.target.add")
             }
+            if let hub = model.hub.flatMap(syncs.location) {
+                NavigationLink(value: NewSyncRoute.skip(PickerFolder(location: hub, path: ""))) {
+                    LabeledContent {
+                        if !model.skipped.isEmpty { Text(verbatim: "\(model.skipped.count)") }
+                    } label: {
+                        Label("Skip Folders…", systemImage: "folder.badge.minus")
+                    }
+                }
+                .accessibilityIdentifier("newsync.skip")
+            }
             NavigationLink(value: NewSyncRoute.options) {
                 Label("Options", systemImage: "slider.horizontal.3")
             }
@@ -484,6 +496,8 @@ enum NewSyncRoute: Hashable, Sendable {
     /// Down into a place, for a folder inside it.
     case folder(SyncSideRole, PickerFolder)
     case options
+    /// The folders of the first folder, to switch some off.
+    case skip(PickerFolder)
 }
 
 /// Everything a new sync can be told beyond its two folders: its name,
@@ -623,7 +637,9 @@ struct SyncPlaceLabel: View {
                 }
             }
         } icon: {
-            Image(systemName: symbol(location, vault))
+            // The words say what the place is; the symbol alone was read
+            // out by its own name ("Iphone").
+            Image(systemName: symbol(location, vault)).accessibilityHidden(true)
         }
     }
 

@@ -29,13 +29,16 @@ struct SyncDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task(id: syncs.live[syncId] == nil) { await loadCounts() }
+        .onChange(of: syncs.skipNotice) { Task { await loadCounts() } }
         .problemAlert($problem)
         .accessibilityIdentifier("syncdetail")
     }
 
     private func loadCounts() async {
         trash = try? await app.core.syncTrashSummary(syncId: syncId)
-        exclusions = (try? await app.core.exclusions(syncId: syncId))?.count ?? 0
+        let byHand = (try? await app.core.exclusions(syncId: syncId))?.count ?? 0
+        let skipped = (try? await app.core.skippedFolders(syncId: syncId)) ?? []
+        exclusions = byHand + NotSynced.rows(skipped).count
     }
 
     @ViewBuilder

@@ -72,6 +72,11 @@
             var conflicts: [ConflictRecord] = []
             var trash: [TrashRecord] = []
             var exclusions: [ExclusionRecord] = []
+            /// Folders skipped by a file. The stand-in writes no file and
+            /// marks no row: what the file does is the real core's to show.
+            var skips: [SkippedFolder] = []
+            /// Locations no file can be written to, for the refusal.
+            var readOnly: Set<Int64> = []
             var pending: [Int64: Int64] = [:]
             /// How each run ended target by target, by run.
             var pairs: [Int64: [PairOutcome]] = [:]

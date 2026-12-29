@@ -96,9 +96,16 @@ struct SyncsHost: ViewModifier {
             @Bindable var session = session
             content
                 .overlay(alignment: .bottom) { QuickSyncBanner().environment(session) }
+                .overlay(alignment: .bottom) { SkipBanner().environment(session) }
                 .sheet(item: $session.excluding) { request in
                     DontSyncThisSheet(request: request)
                         .environment(session)
+                }
+                .sheet(item: $session.skipping) { request in
+                    SkipFolderSheet(request: request).environment(session)
+                }
+                .sheet(item: $session.removingCopies) { item in
+                    RemoveCopiesSheet(item: item).environment(session)
                 }
                 // Over the whole app, and not on the Syncs screen: the
                 // iPad's sidebar and a folder's menu in Browse ask for

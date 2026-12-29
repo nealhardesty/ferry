@@ -78,6 +78,8 @@ enum IssueAdvice {
             String(localized: "Nothing to do. Links are left where they are.")
         case "read_only":
             String(localized: "Check that the other folder can be written to, then use Sync Now again.")
+        case "ignore_unreadable":
+            String(localized: "Correct the file or delete it. Until then nothing in its folder is synced.")
         default:
             String(localized: "Use Sync Now again. If it comes back, choose Don't Sync This on the file, or move it.")
         }

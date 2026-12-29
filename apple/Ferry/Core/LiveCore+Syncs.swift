@@ -164,4 +164,30 @@ extension LiveCore {
     func include(exclusionId: Int64) async throws {
         try await running().include(exclusionId: exclusionId)
     }
+
+    // MARK: Skipped folders
+
+    func skippedFolders(syncId: Int64) async throws -> [SkippedFolder] {
+        try await running().skippedFolders(syncId: syncId)
+    }
+
+    func skipFolder(syncId: Int64, pairId: Int64?, path: String) async throws {
+        try await running().skipFolder(syncId: syncId, pairId: pairId, path: path)
+    }
+
+    func unskipFolder(syncId: Int64, pairId: Int64?, path: String) async throws -> UnskipOutcome {
+        try await running().unskipFolder(syncId: syncId, pairId: pairId, path: path)
+    }
+
+    func removeSkippedCopies(syncId: Int64, pairId: Int64?, path: String) async throws -> CopiesRemoved {
+        try await running().removeSkippedCopies(syncId: syncId, pairId: pairId, path: path)
+    }
+
+    func alreadySkipped(locationId: Int64, folders: [String]) async throws -> [String] {
+        try await running().alreadySkipped(locationId: locationId, folders: folders)
+    }
+
+    func addSync(draft: SyncDraft, skipping: [String]) async throws -> SyncCreatedSkipping {
+        try await running().addSyncSkipping(draft: draft, skip: skipping)
+    }
 }

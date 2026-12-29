@@ -295,6 +295,12 @@ final class SyncsSession {
     var renaming: Int64?
     /// An item on its way to being left out of a sync (Don't Sync This).
     var excluding: ExcludeRequest?
+    /// A folder about which there is something to ask before it is
+    /// skipped, and one whose copies may be removed (SPEC §6.15).
+    var skipping: SkipRequest?
+    var removingCopies: SkippedItem?
+    /// What Don't Sync This just did to a folder, with Undo.
+    var skipNotice: SkipNotice?
     /// Counted up as runs end: what the haptic at the root follows.
     private(set) var runsFinished = 0
 
