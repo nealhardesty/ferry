@@ -64,9 +64,10 @@ class Computer:
 
     def run(self, *words, at=None):
         # The sign-in goes through the environment, where no list of processes shows it.
-        settings = {"http.extraHeader": AUTH, "http.sslVerify": "false", "user.name": "Computer"}
-        settings.update({"user.email": "computer@example.invalid", "init.defaultBranch": "main"})
+        settings = {"http.extraHeader": AUTH, "http.sslVerify": "false", "init.defaultBranch": "main"}
         env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        for who in ("AUTHOR", "COMMITTER"):  # whoever this computer belongs to, it is not them
+            env[f"GIT_{who}_NAME"], env[f"GIT_{who}_EMAIL"] = "Computer", "computer@example.invalid"
         env["GIT_CONFIG_COUNT"] = str(len(settings))
         for number, (key, value) in enumerate(settings.items()):
             env[f"GIT_CONFIG_KEY_{number}"], env[f"GIT_CONFIG_VALUE_{number}"] = key, value
@@ -110,6 +111,14 @@ def open_repository():
     walk.see("Sync")
     walk.press(walk.see("main"))  # the bar under the path: the branch, and how it stands
     walk.see("History")
+
+
+def at_repository():
+    """Every step begins on the repository's screen, also the first one after RESUME."""
+    if not walk.running():
+        walk.launch()
+    if not any(walk.words(node) == "History" for node in walk.nodes()):
+        open_repository()
 
 
 def git_clone():
@@ -175,6 +184,7 @@ def git_commit():
 
 def git_sync():
     """The button brings the other side's commit, and puts the phone's on top of it."""
+    at_repository()
     other().write("Folder/computer.txt", "from the computer\n")
     other().push("Computer")
     walk.tap("Sync")
@@ -192,6 +202,7 @@ def git_sync():
 
 
 def git_discard():
+    at_repository()
     walk.shell(f"echo 'thrown away' >{folder()}/new.txt")
     walk.tap("Changes")
     walk.tap("new.txt")
@@ -205,7 +216,31 @@ def git_discard():
     walk.go_back()
 
 
+def git_given_back():
+    """What another app saved while Ferry was changing the folder is told until it is read, even if Ferry ends."""
+    at_repository()
+    # As a switch leaves it that ended at the worst moment: the save in Ferry's own folder, a newer one in its place.
+    waiting = f"{folder()}/.git/ferry/moved-out"
+    walk.shell(f"mkdir -p {waiting}; echo 'saved meanwhile' >{waiting}/new.txt; echo 'newer' >{folder()}/new.txt")
+    walk.tap("Sync")
+    walk.see("Another app saved “new.txt” while Ferry was changing this folder. Nothing was lost.")
+    ended()
+    open_repository()
+    walk.see("Another app saved “new.txt”", part=True)
+    walk.see("that version is now “new (kept by Ferry).txt”", part=True)
+    if on_phone("new (kept by Ferry).txt") != "saved meanwhile\n" or on_phone("new.txt") != "newer\n":
+        raise walk.Stopped("one of the two versions is gone")
+    walk.tap("OK")
+    gone = lambda: not any("Another app saved" in walk.words(node) for node in walk.nodes())
+    walk.wait("the message gone", gone)
+    ended()
+    open_repository()
+    if not gone():
+        raise walk.Stopped("a message that was dismissed is back")
+
+
 def git_branch():
+    at_repository()
     walk.reach("Branches")
     walk.tap("New Branch")
     walk.see("It starts from “main”", part=True)
@@ -225,6 +260,7 @@ def git_branch():
 
 def git_conflict():
     """Both sides change one line. Nothing is pushed over anything; the work goes to a new branch."""
+    at_repository()
     other().run("pull", "-q", "--ff-only", "origin", "main")
     other().write("read me.txt", "the computer's line\nsecond line\nthird, from the phone\n")
     other().push("Computer again")
@@ -251,8 +287,137 @@ def git_conflict():
     walk.see("No changes")
 
 
+MANY = 400
+
+
+def many(text):
+    for number in range(MANY):
+        other().write(f"many/{number}.txt", f"{text}\n" * 400)
+
+
+def many_on_phone():
+    """What the first lines of those files say, each with how often."""
+    lines = walk.shell(f"cd {folder()}/many 2>/dev/null && head -qn1 *.txt 2>/dev/null | sort | uniq -c")
+    return {line.split(None, 1)[1]: int(line.split()[0]) for line in lines.splitlines() if line.strip()}
+
+
+def ended():
+    """Ferry is gone at once, as when the system needs the memory, and is opened again."""
+    walk.shell(f"am force-stop {walk.PACKAGE}")
+    walk.launch()
+
+
+def ended_when(sign):
+    """Ferry is ended as soon as a command on the phone says so, which comes sooner than any look from here."""
+    walk.shell(f"cd {folder()}; until {sign}; do :; done; am force-stop {walk.PACKAGE}")
+
+
+def git_killed():
+    """Ferry ends in the middle of a sync, and of a switch. The next one finishes or undoes it; no edit is lost."""
+    at_repository()
+    other().run("checkout", "-q", "main")
+    other().run("pull", "-q", "--ff-only", "origin", "main")
+    cut = 0
+    # A name: ended when that file is the new one. The files come in the order of their names.
+    for turn, after in enumerate((0.2, 0.6, "0", "1", "50", 3.5)):
+        many(f"sync {turn}")
+        other().push(f"Many {turn}")
+        walk.shell(f"echo 'edit {turn}' >{folder()}/edit.txt")
+        walk.tap("Sync")
+        if isinstance(after, str):
+            ended_when(f"grep -qs 'sync {turn}' many/{after}.txt")
+        else:
+            time.sleep(after)
+            walk.shell(f"am force-stop {walk.PACKAGE}")
+        found = many_on_phone()
+        cut += 0 < found.get(f"sync {turn}", 0) < MANY
+        print(f"        sync ended at {after}, with {found}", flush=True)
+        if on_phone("edit.txt") != f"edit {turn}\n":
+            raise walk.Stopped(f"an edit is gone after a sync that ended at {after}")
+        walk.launch()
+        open_repository()
+        walk.tap("Sync")
+        walk.wait("the files of the sync", lambda: many_on_phone() == {f"sync {turn}": MANY})
+        walk.see("No changes")
+        if on_phone("edit.txt") != f"edit {turn}\n" or other().shown("main", "edit.txt") != f"edit {turn}\n":
+            raise walk.Stopped(f"the edit is not in both places after a sync that ended at {after}")
+        other().run("pull", "-q", "--ff-only", "origin", "main")
+    if not cut:
+        raise walk.Stopped("no sync was cut off: the times are wrong for this computer")
+    # The other branch has none of those files, and another version of one.
+    cut = 0
+    for turn, after in enumerate((0.1, "50", "1", "0", "50", 1.5)):
+        walk.shell(f"echo 'not committed {turn}' >{folder()}/loose.txt")
+        walk.reach("Branches")
+        walk.tap("main" if turn % 2 else "phone-work")
+        if isinstance(after, str):
+            ended_when(f"[ {'' if turn % 2 else '! '}-e many/{after}.txt ]")
+        else:
+            time.sleep(after)
+            walk.shell(f"am force-stop {walk.PACKAGE}")
+        found = many_on_phone()
+        cut += 0 < sum(found.values()) < MANY
+        print(f"        switch ended at {after}, with {found}", flush=True)
+        walk.launch()
+        walk.tab("Browse")
+        walk.reach(name())
+        walk.see("1 change")
+        whole = many_on_phone()
+        if whole not in ({}, {"sync 5": MANY}) or on_phone("loose.txt") != f"not committed {turn}\n":
+            raise walk.Stopped(f"after a switch that ended at {after}: {whole}")
+        at = "main" if whole else "phone-work"
+        walk.press(walk.see(at))
+        walk.see("History")
+        wanted = "main" if turn % 2 == 0 else "phone-work"  # where the next turn begins
+        if at != wanted:
+            walk.reach("Branches")
+            walk.tap(wanted)
+            walk.wait("the other branch", lambda: bool(many_on_phone()) == (wanted == "main"))
+            walk.go_back()
+    if not cut:
+        raise walk.Stopped("no switch was cut off half way")
+    walk.shell(f"rm {folder()}/loose.txt")
+    if not many_on_phone():
+        walk.reach("Branches")
+        walk.tap("main")
+        walk.wait("main's files", many_on_phone)
+        walk.go_back()
+
+
+def git_saved_meanwhile():
+    """Another app saves files all through a sync that replaces them. What it saved last stays."""
+    at_repository()
+    many("before")
+    other().write("note.txt", "before\n")
+    other().push("Before")
+    walk.tap("Sync")
+    walk.wait("the files", lambda: many_on_phone() == {"before": MANY} and on_phone("note.txt") == "before\n")
+    walk.see("No changes")
+    many("theirs")
+    other().write("note.txt", "theirs\n")
+    other().push("Theirs")
+    walk.tap("Sync")
+    saves = "i=0; while [ $i -lt 60 ]; do i=$((i+1)); echo $i >note.txt; echo $i >.git/beside; mv .git/beside other.txt; sleep 0.05; done"
+    walk.shell(f"cd {folder()}; {saves}")
+    conflict = lambda: any(walk.words(node) == "Both Have Changed" for node in walk.nodes())
+    walk.wait("the sync's end", lambda: many_on_phone() == {"theirs": MANY} or conflict())
+    if (on_phone("note.txt"), on_phone("other.txt")) != ("60\n", "60\n"):
+        raise walk.Stopped(f"a save is gone: {on_phone('note.txt')!r}, {on_phone('other.txt')!r}")
+    if conflict():  # one of the saves was committed, and the two sides differ
+        walk.reach("Push to a New Branch")
+        walk.see("History")
+        walk.reach("Branches")
+        walk.tap("main")
+        walk.go_back()
+    else:
+        walk.shell(f"echo theirs >{folder()}/note.txt")
+    walk.tap("Sync")
+    walk.wait("the other side's files", lambda: many_on_phone() == {"theirs": MANY})
+
+
 def git_while_closed():
     """A repository that syncs by itself, with Ferry's process gone."""
+    at_repository()
     walk.reach("Repository Settings")
     walk.tap("Sync automatically")
     time.sleep(2)
@@ -292,6 +457,7 @@ def git_told():
 
 
 def git_removed():
+    at_repository()
     walk.reach("Repository Settings")
     walk.reach("Remove from Ferry…")
     walk.see("No file is touched", part=True)
@@ -301,7 +467,29 @@ def git_removed():
         raise walk.Stopped("removing a repository from Ferry touched its files")
 
 
-STEPS = [git_clone, git_commit, git_sync, git_discard, git_branch, git_conflict, git_while_closed, git_told, git_removed]
+def git_clone_killed():
+    """Ferry ends in the middle of a clone. Nothing half is taken for a repository, and it can be cloned again."""
+    walk.shell(f"rm -rf {folder()}")
+    for after in (0.5, 1.5, None):
+        walk.tab("Browse")
+        walk.reach("Add Location")
+        walk.reach("Git Repository")
+        walk.fill("Address", f"{PHONE_HOST}/{USER}/{name()}.git")
+        walk.fill("User name", USER)
+        walk.fill("Token", PASSWORD)
+        walk.reach("Clone")
+        if after is None:
+            break
+        time.sleep(after)
+        ended()
+        left = walk.shell(f"ls -a /sdcard/Ferry/Repositories {folder()} 2>&1 | head -12").split()
+        print(f"        clone ended after {after} s, with {left}", flush=True)
+    walk.wait("the files", lambda: sum(many_on_phone().values()) == MANY)
+    walk.see("No changes")
+
+
+STEPS = [git_clone, git_commit, git_sync, git_discard, git_given_back, git_branch, git_killed, git_saved_meanwhile]
+STEPS += [git_conflict, git_while_closed, git_told, git_removed, git_clone_killed]
 
 
 def clean():
