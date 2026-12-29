@@ -344,6 +344,17 @@
     <string name="git_remove">Remove from Ferry…</string>
     <string name="git_remove_title">Remove “%1$s” from Ferry?</string>
     <string name="git_remove_body">No file is touched, on this device or on the server.</string>
+    <!-- SPEC §11.2 has these words for every app -->
+    <plurals name="git_given_back">
+        <item quantity="one">Another app saved “%2$s” while Ferry was changing this folder. Nothing was lost.</item>
+        <item quantity="other">Another app saved %1$d files while Ferry was changing this folder. Nothing was lost.</item>
+    </plurals>
+    <string name="git_given_back_beside">There was a newer file already, so that version is now “%1$s”.</string>
+    <string name="git_given_back_nameless">Ferry found a file that another app saved while Ferry was changing this folder. Its name was not kept, so it is now “%1$s”.</string>
+    <string name="git_given_back_now">Now “%1$s”</string>
+    <string name="git_given_back_show">Show Files</string>
+    <string name="git_given_back_hide">Hide Files</string>
+    <string name="git_given_back_changes">See Changes</string>
     <plurals name="git_changes">
         <item quantity="one">%1$d change</item>
         <item quantity="other">%1$d changes</item>

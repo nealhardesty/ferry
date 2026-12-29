@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -12,17 +13,21 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -38,6 +43,8 @@ import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.GitWords.unusual
 import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.failure
+import com.roadwaffle.ferry.words.lastName
+import uniffi.ferry_ffi.RepoGivenBack
 import uniffi.ferry_ffi.RepoRecord
 import uniffi.ferry_ffi.RepoSituation
 
@@ -105,6 +112,9 @@ fun RepositoryScreen(
                 SyncButton(ferry, repository, Modifier.fillMaxWidth(), main = true)
             }
             Attention(ferry, repository, state, onPage, onGitHub)
+            status?.givenBack?.takeIf { it.isNotEmpty() }?.let { files ->
+                GivenBackCard(files, { onPage(RepositoryPage.CHANGES) }) { ferry.repositories.givenBackSeen(id, files) }
+            }
             Row(
                 stringResource(R.string.git_changes_title),
                 R.drawable.ic_edit,
@@ -210,6 +220,58 @@ private fun Attention(
     }
     if (signsIn) ServerSignInDialog(ferry, repository) { signsIn = false }
 }
+
+/** Another app saved these while Ferry was changing the folder. Quiet, and there until it is dismissed. */
+@Composable
+private fun GivenBackCard(
+    files: List<RepoGivenBack>,
+    onChanges: () -> Unit,
+    onSeen: () -> Unit,
+) {
+    var listed by rememberSaveable { mutableStateOf(false) }
+    val one = files.singleOrNull()
+    OutlinedCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("git-given-back")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (one != null && one.path.isEmpty()) {
+                    stringResource(R.string.git_given_back_nameless, one.nowAt)
+                } else {
+                    pluralStringResource(R.plurals.git_given_back, files.size, files.size, lastName(files.first().path))
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (one != null && one.path.isNotEmpty() && one.nowAt != one.path) {
+                Text(
+                    stringResource(R.string.git_given_back_beside, lastName(one.nowAt)),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            if (listed) files.forEach { GivenBackFile(it) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onSeen) { Text(stringResource(R.string.ok)) }
+                TextButton(onChanges) { Text(stringResource(R.string.git_given_back_changes)) }
+                if (one == null) {
+                    TextButton({ listed = !listed }) {
+                        Text(stringResource(if (listed) R.string.git_given_back_hide else R.string.git_given_back_show))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GivenBackFile(file: RepoGivenBack) =
+    Column {
+        Text(file.path.ifEmpty { file.nowAt }, style = MaterialTheme.typography.bodyMedium)
+        if (file.path.isNotEmpty() && file.nowAt != file.path) {
+            Text(
+                stringResource(R.string.git_given_back_now, lastName(file.nowAt)),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
 
 @Composable
 private fun AttentionCard(

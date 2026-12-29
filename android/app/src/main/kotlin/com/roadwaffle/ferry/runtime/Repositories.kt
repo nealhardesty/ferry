@@ -26,6 +26,7 @@ import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.RepoAutoSync
 import uniffi.ferry_ffi.RepoCloneRequest
 import uniffi.ferry_ffi.RepoCloneRun
+import uniffi.ferry_ffi.RepoGivenBack
 import uniffi.ferry_ffi.RepoProgress
 import uniffi.ferry_ffi.RepoRecord
 import uniffi.ferry_ffi.RepoRun
@@ -270,6 +271,17 @@ class Repositories(
     fun stopAll() {
         runs.values.forEach { it.cancel() }
         stopCloning()
+    }
+
+    /** The person has read about these files that were given back; one that came since is still told (SPEC §11.2). */
+    fun givenBackSeen(
+        id: Long,
+        files: List<RepoGivenBack>,
+    ) {
+        scope.launch {
+            trying { core.repoGivenBackSeen(id, files) }
+            readStatus(id)
+        }
     }
 
     fun say(
