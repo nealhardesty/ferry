@@ -94,7 +94,9 @@ verify() { # verify APK
             note "no core for $abi: a build for one device"
         }
     done
-    [ ! -d "$dir/lib/armeabi-v7a" ] && [ ! -d "$dir/lib/x86" ] || die "the APK holds 32-bit libraries (SPEC §20.4)."
+    if [ -d "$dir/lib/armeabi-v7a" ] || [ -d "$dir/lib/x86" ]; then
+        die "the APK holds 32-bit libraries (SPEC §20.4)."
+    fi
     while IFS= read -r lib; do
         "$ROOT/scripts/android/alignment.sh" "$lib"
         note "16 KB aligned: ${lib#"$dir"/}"

@@ -8,7 +8,7 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac. Written for Ubuntu, **not yet run there** |
+| 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac, and the build tools on Ubuntu 24.04 (below) |
 | 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. The signed release build passes the walk below |
 | 3 | First app: core, Keystore, Browse, the phone's storage, SMB | **Works in the emulator** (Android 17, 16 KB pages) against the Samba container. WebDAV and S3 have forms but were never tried |
 | 4 | New Sync in three taps, a run, its status | **Works in the emulator.** The review screen, for a run that needs approval, compiles and has never been seen |
@@ -20,7 +20,7 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 
 ## What has been run
 
-All of it on the Mac, 2026-12-28:
+On the Mac, 2026-12-28:
 
 - `make android-setup-build`: installs what is missing, and does nothing the second time.
 - `make android-build`: a debug APK of 130 MB (unoptimised core, twice).
@@ -40,8 +40,22 @@ All of it on the Mac, 2026-12-28:
 - `make android-connected-test`: the Keystore keeps a secret, and a password is bullets to an
   accessibility service (below).
 
-**Not run by anybody:** a real phone; Android 12 to 16; a tablet;
-WebDAV and S3 from the app; the review screen; TalkBack; anything on Linux or Windows.
+On Ubuntu 24.04, 2026-12-28, from a clean clone of `82556e3`, in a container on the Mac that imitated an
+Intel processor, so slowly that it was stopped after an hour:
+
+- `make android-setup-build` stopped twice for a person, once with the `apt` line and once for rustup,
+  then finished. Run again, it changed nothing.
+- `make android-lint` passed: Gradle, `aapt2` and the Kotlin and Compose compilers work there.
+- `make docs-lint secrets-check` passed.
+- `make doctor` found everything Android needs. It still fails until `make setup` has installed
+  `cargo-deny`, `cargo-audit` and `git-cliff`, which only the core's checks and releases need.
+- `make android-test` had begun compiling the core when time ran out. **No unit test has run on Linux,
+  and `make android-libs` and `make android-build` were not started there.**
+
+A container shows nothing about WSL itself, an emulator, or a phone.
+
+**Not run by anybody:** a real phone; Android 12 to 16; a tablet; WebDAV and S3 from the app; the review
+screen; TalkBack; the unit tests and native build on Linux; anything on Windows.
 
 ## Next step
 
@@ -135,6 +149,8 @@ Differs (SPEC §20.5):
   `ui/connections` overrides `editableText` and `inputText` with bullets, one for each character;
   `PasswordFieldTest` reads the tree as a screen reader does. What such a service still learns is the
   length. Use `PasswordField` for every secret.
+- Ubuntu 24.04's `shellcheck` refuses `A && B || die`, which the Mac's newer one lets pass. Write an `if`.
+  With no UTF-8 locale it also stops at the first "§" it wants to print: set `LANG=C.UTF-8`.
 - `android/settings.gradle.kts` turns Gradle on in `make lint`, `make test` and CI for everyone.
 
 ## Decisions for the owner

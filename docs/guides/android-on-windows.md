@@ -41,7 +41,7 @@ networkingMode=mirrored
 `mirrored` (Windows 11 22H2 or later) lets WSL and Windows reach each other at `127.0.0.1`, which the
 emulator below relies on. Then `wsl --shutdown`, and open Ubuntu again.
 
-## 3. The repository ⚠
+## 3. The repository
 
 Clone **inside the Linux file system**, never under `/mnt/c`. Microsoft recommends it for speed
 ([file systems](https://learn.microsoft.com/en-us/windows/wsl/filesystems)), and the Windows disk also
@@ -55,17 +55,21 @@ make android-setup
 
 Setup never uses `sudo`. On a fresh Ubuntu it stops and prints the one `apt` line that needs it, and
 then the address of rustup; do what it says and run it again until it finishes. The JDK comes from
-that `apt` line. The SDK goes to `~/Android/Sdk`. Running
-it again changes nothing.
+that `apt` line. The SDK goes to `~/Android/Sdk`. Running it again changes nothing.
 
-Where only builds are wanted, `make android-setup-build` does the same without the emulator and its 5 GB image.
+Where only builds are wanted, `make android-setup-build` does the same without the emulator and its 5 GB
+image. That form was run on Ubuntu 24.04, in a container and not under WSL. ⚠ `make android-setup`, with
+the emulator, has not been run on Linux.
 
 ```bash
+make android-lint    # passed on Ubuntu 24.04
+make android-test    # ⚠ the unit tests, over the real core
+make android-build   # ⚠ the debug APK
 make doctor          # says what is missing
-make android-test    # the unit tests, over the real core
-make android-build   # the debug APK
-make android-lint
 ```
+
+`make doctor` fails until `make setup` has also installed `cargo-deny`, `cargo-audit` and `git-cliff`.
+The Android targets above do not need them.
 
 To open the files from Windows, use `\\wsl$\Ubuntu\home\<you>\dev\ferry`.
 

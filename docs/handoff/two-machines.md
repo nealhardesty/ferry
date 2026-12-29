@@ -67,7 +67,10 @@ and the release key. **The release key is made once, by the owner, and kept offl
 
 ## What nobody has proven, 2026-12-28
 
-- That any script runs on Linux or under WSL. They were written on a Mac, and run only there.
+- That the core builds on Linux for the app: `make android-test`, `android-libs` and `android-build`.
+  Setup and `make android-lint` passed in an Ubuntu 24.04 container; the tests ran out of time
+  (`android.md`, "What has been run").
+- That anything runs under WSL. No script has been tried on Windows.
 - That Ferry works on a real Android phone, on a tablet, or on Android 12 to 16. It has run in an
   emulator with Android 17, over the real core and against the Samba container (`android.md`).
 - That an emulator on Windows can be reached from WSL as the guide describes.
