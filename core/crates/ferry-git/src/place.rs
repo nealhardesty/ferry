@@ -39,6 +39,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind as Io;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Component, Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
@@ -1017,7 +1018,7 @@ impl Repo {
         let file = self.root.join(path);
         let failed = |error| Error::io(&file, &error);
         self.gives_back(path, path);
-        if self.folders_for(path)? && self.give_back_there(out, &file, over).map_err(failed)? {
+        if self.folders_for(path)? && self.give_back_there(out, path, over).map_err(failed)? {
             self.gave_it_back(path);
             self.gave_back.fetch_add(1, Ordering::Relaxed);
             return Ok(());
@@ -1039,12 +1040,12 @@ impl Repo {
             self.gives_back(path, &at);
             #[cfg(test)]
             testing::cut(testing::Cut::GivingBack)?;
-            match rename_new(out, &file) {
-                Ok(true) => {
+            match rename_in(out, &self.root, &at, RenameFlags::NOREPLACE) {
+                Ok(Renamed::Yes) => {
                     self.gave_it_back(&at);
                     break;
                 }
-                Ok(false) => {}
+                Ok(_) => {}
                 Err(error) if error.kind() == Io::InvalidFilename && near.contains('/') => {
                     near = near.rsplit('/').next().unwrap_or_default();
                 }
@@ -1058,24 +1059,26 @@ impl Repo {
     fn give_back_there(
         &self,
         out: &Path,
-        file: &Path,
+        path: &str,
         over: &dyn Fn(&Stamp) -> bool,
     ) -> std::io::Result<bool> {
-        if rename_new(out, file)? {
+        let file = self.root.join(path);
+        let rename = |how| rename_in(out, &self.root, path, how);
+        if rename(RenameFlags::NOREPLACE)? == Renamed::Yes {
             return Ok(true);
         }
-        let there = stamp(file);
+        let there = stamp(&file);
         if there.is_none_or(|(_, _, is_dir, _)| is_dir) || !over(&there) {
             return Ok(false);
         }
-        match rename_with(out, file, RenameFlags::EXCHANGE)? {
+        match rename(RenameFlags::EXCHANGE)? {
             Renamed::Yes if stamp(out) == there => fs::remove_file(out).map(|()| true),
             Renamed::Yes => {
                 // Saved again just now: that one stays.
-                rename_with(out, file, RenameFlags::EXCHANGE)?;
+                rename(RenameFlags::EXCHANGE)?;
                 Ok(false)
             }
-            Renamed::No => rename_new(out, file),
+            Renamed::No => Ok(rename(RenameFlags::NOREPLACE)? == Renamed::Yes),
             Renamed::Unknown => fs::rename(out, file).map(|()| true),
         }
     }
@@ -1281,20 +1284,13 @@ impl Repo {
     /// Makes the folders a file goes into. `false`: something else is where
     /// one should be.
     fn folders_for(&self, path: &str) -> Result<bool> {
-        let mut folder = self.root.clone();
-        if let Some(above) = Path::new(path).parent() {
-            for part in above.components() {
-                folder.push(part);
-                match fs::symlink_metadata(&folder) {
-                    Ok(found) if found.is_dir() => {}
-                    Ok(_) => return Ok(false),
-                    Err(_) => {
-                        fs::create_dir(&folder).map_err(|error| Error::io(&folder, &error))?;
-                    }
-                }
-            }
+        use rustix::io::Errno;
+        let above = path.rsplit_once('/').map_or("", |(above, _)| above);
+        match folder_at(&self.root, above, true) {
+            Ok(_) => Ok(true),
+            Err(Errno::NOTDIR | Errno::LOOP) => Ok(false),
+            Err(error) => Err(Error::io(&self.root.join(above), &error.into())),
         }
-        Ok(true)
     }
 
     /// Whether a file can go here: every folder above it is one or does
@@ -1400,15 +1396,25 @@ enum Renamed {
 }
 
 fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<Renamed> {
+    rename_between(rustix::fs::CWD, from, rustix::fs::CWD, to, how)
+}
+
+fn rename_between(
+    from_folder: BorrowedFd<'_>,
+    from: &Path,
+    to_folder: BorrowedFd<'_>,
+    to: &Path,
+    how: RenameFlags,
+) -> std::io::Result<Renamed> {
     #[cfg(test)]
     if how == RenameFlags::EXCHANGE && testing::NO_EXCHANGE.with(std::cell::Cell::get) {
         return Ok(Renamed::Unknown);
     }
     #[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
     {
-        use rustix::fs::{CWD, renameat_with};
+        use rustix::fs::renameat_with;
         use rustix::io::Errno;
-        match renameat_with(CWD, from, CWD, to, how) {
+        match renameat_with(from_folder, from, to_folder, to, how) {
             Ok(()) => return Ok(Renamed::Yes),
             Err(Errno::EXIST | Errno::NOENT) => return Ok(Renamed::No),
             // Compared, not matched: Linux has one number for the last two.
@@ -1421,13 +1427,58 @@ fn rename_with(from: &Path, to: &Path, how: RenameFlags) -> std::io::Result<Rena
     Ok(Renamed::Unknown)
 }
 
+/// Opens a folder of the working copy step by step, so that no link is
+/// followed, which could lead out of it: not one that is there, and not one
+/// that takes a folder's place meanwhile. Makes what is not there if `make`.
+fn folder_at(root: &Path, path: &str, make: bool) -> rustix::io::Result<OwnedFd> {
+    use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
+    use rustix::io::Errno;
+    let how = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let mut folder = open(root, how, Mode::empty())?;
+    for part in path.split('/').filter(|part| !part.is_empty()) {
+        let step = || openat(&folder, part, how | OFlags::NOFOLLOW, Mode::empty());
+        let next = match step() {
+            Err(Errno::NOENT) if make => match mkdirat(&folder, part, Mode::from_raw_mode(0o777)) {
+                Ok(()) | Err(Errno::EXIST) => step()?,
+                Err(error) => return Err(error),
+            },
+            next => next?,
+        };
+        folder = next;
+    }
+    Ok(folder)
+}
+
+/// Renames to a path of the working copy, through no link. `No` also when a
+/// folder above it is none.
+fn rename_in(from: &Path, root: &Path, path: &str, how: RenameFlags) -> std::io::Result<Renamed> {
+    use rustix::fs::{AtFlags, CWD, renameat, statat};
+    use rustix::io::Errno;
+    let (above, name) = path.rsplit_once('/').unwrap_or(("", path));
+    let folder = match folder_at(root, above, false) {
+        Ok(folder) => folder,
+        Err(Errno::NOTDIR | Errno::LOOP | Errno::NOENT) => return Ok(Renamed::No),
+        Err(error) => return Err(error.into()),
+    };
+    match rename_between(CWD, from, folder.as_fd(), Path::new(name), how)? {
+        Renamed::Unknown if how == RenameFlags::NOREPLACE => {
+            if statat(&folder, name, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
+                return Ok(Renamed::No);
+            }
+            renameat(CWD, from, &folder, name)?;
+            Ok(Renamed::Yes)
+        }
+        done => Ok(done),
+    }
+}
+
 /// `notes.md` as `notes (kept by Ferry).md`, in the same folder, or in the
 /// nearest one above it that there can be.
 fn beside(root: &Path, path: &str, n: u32) -> String {
     /// Every file system takes a name of 255; some count bytes.
     const LONGEST: usize = 240;
     let (mut folder, name) = path.rsplit_once('/').unwrap_or(("", path));
-    while !folder.is_empty() && !root.join(folder).is_dir() {
+    while folder_at(root, folder, false).is_err() {
         folder = folder.rsplit_once('/').map_or("", |(above, _)| above);
     }
     let nth = if n > 1 {

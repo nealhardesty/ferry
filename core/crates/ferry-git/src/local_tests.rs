@@ -700,6 +700,36 @@ fn an_edit_with_a_return_in_it_is_kept_when_attributes_change() {
     }
 }
 
+/// The folder of an edit has become a link meanwhile: the edit stays in the
+/// repository.
+#[cfg(unix)]
+#[test]
+fn an_edit_is_not_given_back_through_a_link() {
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::create_dir(elsewhere.path().join("inner")).unwrap();
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    if std::os::unix::fs::symlink(elsewhere.path(), root.join("d")).is_err() {
+        #[allow(clippy::print_stderr)]
+        let () = eprintln!("SKIPPED: this file system has no links");
+        return;
+    }
+    write(root, ".git/ferry/moved-out/d/c", "my edit\n");
+    write(root, ".git/ferry/moved-out/d/inner/e", "another\n");
+    let repo = Repo::change(root).unwrap();
+    let mut told = now_at(&repo);
+    told.sort();
+    assert_eq!(told, ["c (kept by Ferry)", "e (kept by Ferry)"]);
+    assert_eq!(read(root, "c (kept by Ferry)"), "my edit\n");
+    assert_eq!(fs::read_dir(elsewhere.path()).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(elsewhere.path().join("inner"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
 /// A move that changes `.gitattributes` is cut off: files written before
 /// and after that differ in how lines end, and none of them is an edit.
 #[test]
