@@ -4,7 +4,9 @@ import XCTest
 /// two seeded folders of `-FerrySyncSeed`.
 final class SkipFolderFlowTests: FlowTestCase {
     private func twoFolders() -> XCUIApplication {
-        let app = launch(["-FerryWelcome", "skip", "-FerrySyncSeed", "fresh", "-FerrySyncs", "new"])
+        let app = launch([
+            "-FerryWelcome", "skip", "-FerrySyncSeed", "fresh", "-FerrySyncs", "new", "-FerryNoticeStays", "YES",
+        ])
         tap(app, "newsync.hub.place.UI Test From", "the seeded folder")
         reach(app, "newsync.target.place.UI Test To", "the other seeded folder").tap()
         return app
@@ -37,7 +39,6 @@ final class SkipFolderFlowTests: FlowTestCase {
         XCTAssertFalse(element(app, "dontsync").exists, "one tap asked about the copies")
         XCTAssertTrue(element(app, "skip.remove-copies").exists, "the notice has no Remove Copies")
         attach(app, "skip-notice")
-        // At once: the notice goes by itself after a few seconds.
         tap(app, "skip.undo", "Undo")
         waitGone(element(app, "skip.undo"), "the notice")
         let row = element(app, "item.Letters")

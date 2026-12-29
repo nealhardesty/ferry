@@ -256,7 +256,7 @@ for word in FerryGit FerryGitHubCode FerryPreviewCore FerryPreviewScenario Ferry
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
     FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \
-    FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryActivityDemo \
+    FerryWifi FerryTailscale FerryNotifications FerryWake FerryPreviewStandings FerryNoticeStays FerryActivityDemo \
     PreviewWorld PreviewGit PreviewSetup PreviewSyncs PreviewBackground RecordingNotificationCentre \
     RecordingTaskScheduler RecordingActivities 'UI Test From'; do
     if grep -q "$word" "$work/words"; then
