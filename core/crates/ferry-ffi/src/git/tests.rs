@@ -263,6 +263,12 @@ fn a_repository_inside_a_location_is_found_added_and_kept() {
         ("work/notes", None)
     );
     assert_eq!(found[0].remote_url.as_deref(), Some(server.url().as_str()));
+    // The token cannot be taken out of .git/config: nothing is half added,
+    // and trying again works.
+    write(&root, ".git/config.lock", "");
+    run(core.add_repo(place.id, "work/notes".into(), RepoSignIn::None)).unwrap_err();
+    assert!(run(core.repos()).unwrap().is_empty());
+    std::fs::remove_file(root.join(".git/config.lock")).unwrap();
     let repo = run(core.add_repo(place.id, "work/notes".into(), RepoSignIn::None)).unwrap();
     assert!(
         repo.has_token,

@@ -404,6 +404,31 @@ mod tests {
         assert!(carries(near, other));
     }
 
+    /// `/var` and `/private/var` are one folder on Apple systems.
+    #[cfg(unix)]
+    #[test]
+    fn a_repository_is_known_by_its_folder_and_not_by_the_name_of_it() {
+        use crate::syncs::SyncSpec;
+        let dir = std::env::temp_dir().join(format!("ferry-db-names-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("real/notes")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("other")).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        let place = |path: &str| {
+            let path = dir.join(path).to_string_lossy().into_owned();
+            db.create_location(&LocationSpec::device(&path, &path), 1)
+                .unwrap()
+                .id
+        };
+        let (repo, same, far) = (place("real/notes"), place("other/notes"), place("far"));
+        db.create_repo(&RepoSpec::new(repo, "", "main"), 1).unwrap();
+        let mut spec = SyncSpec::new("s", same, crate::syncs::SyncMode::TwoWay);
+        spec.include_git = true;
+        let (sync, _) = db.create_sync(&spec, &[far], 1).unwrap();
+        let carries = db.carries_git(&sync).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(!carries);
+    }
+
     #[test]
     fn repositories_round_trip() {
         let db = Db::open_in_memory().unwrap();
