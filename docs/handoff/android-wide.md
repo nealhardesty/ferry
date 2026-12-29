@@ -31,6 +31,12 @@ navigation's own controller. The Activity handles changes of size itself (`confi
 `repositories(ferry, nav, back)` and `openRepository` take a `NavController`: give them `nav.controller`. In
 `Shell.route`, `AddRepositoryRoute` and `GitSettingsRoute` are tasks and `RepositoryRoute` is a place.
 
+- A cloned repository is a folder inside another place, which the core marks as hidden, so the list left it out after
+  a restart. `listed` in `PlacesState` is mended on `android`. The sidebar reads the same list and gets repositories
+  with it.
+- A repository's row in the sidebar and in Browse should offer **Open Repository**, not Rename and Remove. Both use
+  `LocationMenu` in `ui/browse/BrowseHome.kt`. Not done yet.
+
 ## To run it
 
 `make android-foldable` starts an emulator of its own, `ferryfold`, beside the usual one.
