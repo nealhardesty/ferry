@@ -106,6 +106,7 @@
     <string name="folder_opening">Opening %1$s</string>
     <string name="folder_share">A share</string>
     <string name="folder_kind">Folder</string>
+    <string name="folder_open_from">Open from %1$s</string>
     <string name="folder_damaged">Damaged</string>
     <string name="mark_waiting_up">Waiting to be sent</string>
     <string name="mark_waiting_down">Waiting to be fetched</string>

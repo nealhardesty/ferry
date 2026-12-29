@@ -44,6 +44,7 @@ import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ErrorDetail
 import uniffi.ferry_ffi.ErrorKind
+import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.SelectionSize
 import java.io.File
 
@@ -54,9 +55,8 @@ import java.io.File
 @Composable
 fun rememberFetch(
     ferry: Ferry,
-    locationId: Long,
     use: suspend (List<File>, List<String>) -> Boolean,
-): (List<String>) -> Unit {
+): (List<ItemPlace>) -> Unit {
     val scope = rememberCoroutineScope()
     var work by remember { mutableStateOf<Job?>(null) }
     var name by remember { mutableStateOf("") }
@@ -70,13 +70,13 @@ fun rememberFetch(
         )
     }
     ProblemDialog(problem, { problem = null })
-    return { paths ->
+    return { places ->
         if (work == null) {
             work =
                 scope.launch {
                     try {
                         val files =
-                            paths.map { path ->
+                            places.map { (locationId, path) ->
                                 name = lastName(path)
                                 val job = ferry.core.openFile(locationId, path)
                                 try {
@@ -86,8 +86,8 @@ fun rememberFetch(
                                     throw stopped
                                 }
                             }
-                        paths.forEach { quietly { ferry.core.noteRecent(locationId, it, isFolder = false) } }
-                        if (!use(files, paths)) problem = noApp
+                        places.forEach { quietly { ferry.core.noteRecent(it.locationId, it.path, isFolder = false) } }
+                        if (!use(files, places.map { it.path })) problem = noApp
                     } catch (error: Exception) {
                         if (!error.isCancelled()) problem = error.problem()
                     } finally {
@@ -101,27 +101,32 @@ fun rememberFetch(
 private val noApp =
     problemFor(ErrorDetail("app.no-app", false, null, null), ErrorKind.UNSUPPORTED)
 
-/** Opens a file: in Ferry when it can show it, or else in the app the person has for it. */
+/**
+ * Opens a file: in Ferry when it can show it, or else in the app the person has for it. One that a sync keeps
+ * off this device opens from its source, and nobody is told to go and find it there (SPEC §17.3).
+ */
 @Composable
 fun rememberFileOpener(
     ferry: Ferry,
-    locationId: Long,
-    onView: (String) -> Unit,
+    onView: (Long, String) -> Unit,
 ): (BrowseItem) -> Unit {
     val context = LocalContext.current
-    val fetch = rememberFetch(ferry, locationId) { files, paths -> context.show(files.single(), paths.single()) }
-    return { item -> if (Viewer.of(item.path) != null) onView(item.path) else fetch(listOf(item.path)) }
+    val fetch = rememberFetch(ferry) { files, paths -> context.show(files.single(), paths.single()) }
+    return { item ->
+        val place = item.opensFrom
+        if (Viewer.of(place.path) != null) onView(place.locationId, place.path) else fetch(listOf(place))
+    }
 }
+
+/** Where an item is opened from: itself, or for one "Not on this device" the folder it is synced from. */
+val BrowseItem.opensFrom: ItemPlace get() = source ?: ItemPlace(locationId, path)
 
 /** Sends files to another app, through the system's own sheet. */
 @Composable
-fun rememberSharer(
-    ferry: Ferry,
-    locationId: Long,
-): (List<BrowseItem>) -> Unit {
+fun rememberSharer(ferry: Ferry): (List<BrowseItem>) -> Unit {
     val context = LocalContext.current
-    val fetch = rememberFetch(ferry, locationId) { files, paths -> context.share(files, paths) }
-    return { items -> fetch(items.map { it.path }) }
+    val fetch = rememberFetch(ferry) { files, paths -> context.share(files, paths) }
+    return { items -> fetch(items.map { it.opensFrom }) }
 }
 
 /** One question with the count before anything is deleted: there is no trash here (SPEC §17.1). */
@@ -176,11 +181,11 @@ fun SharedToFerry(ferry: Ferry) {
                 onCancel = { Inbox.pending.value = emptyList() },
             ) { location, folder ->
                 // Kept here: [given] is empty as soon as the inbox is.
-                val uris = given
+                val shared = given
                 Inbox.pending.value = emptyList()
                 scope.launch {
                     try {
-                        val files = Inbox.take(context, uris)
+                        val files = Inbox.take(context, shared)
                         ferry.transfers.bringIn(files, location, folder)
                     } catch (error: Exception) {
                         if (!error.isCancelled()) problem = error.problem()

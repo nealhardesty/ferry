@@ -82,12 +82,12 @@ fun FolderScreen(
     locationId: Long,
     path: String,
     onBack: () -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: (Long, String) -> Unit,
     onSync: (String) -> Unit,
     onSearch: () -> Unit,
     onSyncScreen: (Long) -> Unit,
     onUnlock: () -> Unit,
-    onView: (String) -> Unit,
+    onView: (Long, String) -> Unit,
 ) {
     val model = viewModel { FolderModel(ferry.core, ferry.events, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -95,8 +95,8 @@ fun FolderScreen(
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
-    val open = rememberFileOpener(ferry, locationId, onView)
-    val share = rememberSharer(ferry, locationId)
+    val open = rememberFileOpener(ferry, onView)
+    val share = rememberSharer(ferry)
 
     /** The paths that are ticked; `null` while nothing is being selected. */
     var selected by rememberSaveable(stateSaver = listSaver({ it.orEmpty().toList() }, { it.toSet() })) {
@@ -198,7 +198,7 @@ fun FolderScreen(
                             if (picked != null) {
                                 selected = if (item.path in picked) picked - item.path else picked + item.path
                             } else if (item.kind == ItemKind.FOLDER) {
-                                onOpen(item.path)
+                                item.opensFrom.let { onOpen(it.locationId, it.path) }
                             } else {
                                 open(item)
                             }
@@ -208,6 +208,13 @@ fun FolderScreen(
                         onRun = { ferry.syncs.run(it) },
                         ticked = selected?.let { item.path in it },
                         onShare = { share(listOf(item)) },
+                        onOpenSource =
+                            item.source?.let { from ->
+                                {
+                                    if (item.kind == ItemKind.FOLDER) onOpen(from.locationId, from.path) else open(item)
+                                }
+                            },
+                        sourceName = item.source?.let { places.name(it.locationId) }.orEmpty(),
                         onAct = { acts = Act(it, Selection(locationId, listOf(item.path))) },
                     )
                 }
@@ -266,6 +273,9 @@ private fun ItemRow(
     onRun: (Long) -> Unit,
     ticked: Boolean?,
     onShare: () -> Unit,
+    /** For something that is not here: opens it from where it is. */
+    onOpenSource: (() -> Unit)?,
+    sourceName: String,
     onAct: (ActKind) -> Unit,
 ) {
     val context = LocalContext.current
@@ -293,6 +303,24 @@ private fun ItemRow(
                 SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
                 DropdownMenu(menu, { menu = false }) {
                     val leaves = carried.firstOrNull { it.path.isNotEmpty() }
+                    if (onOpenSource != null) {
+                        // Not here, so there is nothing to rename, move or delete (SPEC §17.3).
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.folder_open_from, sourceName)) },
+                            onClick = {
+                                menu = false
+                                onOpenSource()
+                            },
+                            leadingIcon = { Symbol(R.drawable.ic_folder_open) },
+                        )
+                        if (leaves != null) {
+                            MenuItem(R.string.skipped_again, R.drawable.ic_visibility) {
+                                menu = false
+                                model.syncAgain(item, leaves)
+                            }
+                        }
+                        return@DropdownMenu
+                    }
                     if (item.kind == ItemKind.FOLDER) {
                         val by = carried.firstOrNull()
                         if (by == null) {
@@ -440,11 +468,13 @@ private fun SelectionBar(
     actions = {
         SymbolButton(R.drawable.ic_select_all, R.string.select_all, onClick = onAll)
         if (picked.isNotEmpty()) {
-            val writable = picked.none { it.readOnly }
+            // What is not on this device is neither copied nor changed from here.
+            val here = picked.none { it.source != null }
+            val writable = here && picked.none { it.readOnly }
             if (picked.all { it.kind == ItemKind.FILE }) {
                 SymbolButton(R.drawable.ic_share, R.string.share) { onShare(picked) }
             }
-            SymbolButton(R.drawable.ic_content_copy, R.string.copy_to) { onAct(ActKind.COPY) }
+            if (here) SymbolButton(R.drawable.ic_content_copy, R.string.copy_to) { onAct(ActKind.COPY) }
             if (writable) {
                 SymbolButton(R.drawable.ic_drive_file_move, R.string.move_to) { onAct(ActKind.MOVE) }
                 SymbolButton(R.drawable.ic_delete, R.string.delete) { onAct(ActKind.DELETE) }

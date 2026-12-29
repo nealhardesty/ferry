@@ -282,10 +282,10 @@ private fun NavGraphBuilder.screens(
             route.locationId,
             route.path,
             onBack = back,
-            onOpen = { path -> nav.navigate(FolderRoute(route.locationId, path)) },
+            onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
             onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
             onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
-            onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
             onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
         )
@@ -377,7 +377,7 @@ private fun NavGraphBuilder.screens(
             route.path,
             back,
             onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
-            onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
         )
     }
     composable<SyncListRoute> { entry ->
