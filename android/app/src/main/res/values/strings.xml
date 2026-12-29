@@ -209,6 +209,12 @@
     <!-- Settings -->
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
+    <string name="licences_title">Acknowledgments</string>
+    <string name="licences_detail">The open-source work in Ferry, and its licenses</string>
+    <string name="licences_note">Ferry is built with the work of other people, used under their licenses.</string>
+    <string name="licences_app">The App</string>
+    <string name="licences_core">The Core</string>
+    <string name="licences_source">Source code: %s</string>
     <string name="settings_access">Files on this phone</string>
     <string name="settings_access_on">Ferry may use every folder</string>
     <string name="settings_access_off">Not allowed. Tap to allow.</string>

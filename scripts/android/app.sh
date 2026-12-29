@@ -69,6 +69,8 @@ libs() { # libs [ABIS]
     CONFIG="$CONFIG" ANDROID_ABIS="${1:-}" "$ROOT/scripts/bindings/kotlin.sh" libs
 }
 
+notices() { "$ROOT/scripts/android/notices.sh"; }
+
 host_library() {
     CONFIG=debug "$ROOT/scripts/bindings/kotlin.sh" bindings
     FERRY_HOST_LIBRARY_DIR="$("$ROOT/scripts/bindings/kotlin.sh" host-dir)"
@@ -82,6 +84,7 @@ verify() { # verify APK
     android_sdk
     tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
     say "Checking $(basename "$apk")"
+    python3 "$ROOT/scripts/android/notices.py" check "$apk" | sed 's/^/    /'
     "$tools/zipalign" -c -P 16 4 "$apk" || die "the native libraries inside the APK are not on 16 KB boundaries."
     dir="$(mktemp -d)"
     # shellcheck disable=SC2064  # the folder as it is now
@@ -160,6 +163,7 @@ sign() { # sign IN OUT
 case "$mode" in
 build)
     libs "${ANDROID_ABIS:-}"
+    notices
     if [ "$CONFIG" = "release" ]; then
         unset FERRY_KEYSTORE_FILE # never signed by this target
         gradle :app:assembleRelease
@@ -175,6 +179,7 @@ run)
     CONFIG=debug
     app_id="$FERRY_BUNDLE_ID.debug"
     libs "$(device_abi)"
+    notices
     gradle :app:assembleDebug
     say "Installing on $serial"
     adb -s "$serial" install -r "$outputs/debug/app-debug.apk"
@@ -182,6 +187,7 @@ run)
     ;;
 test)
     host_library
+    notices
     gradle :core:testDebugUnitTest :app:testDebugUnitTest
     ;;
 connected-test)
@@ -189,6 +195,7 @@ connected-test)
     choose_device
     CONFIG=debug
     libs "$(device_abi)"
+    notices
     export ANDROID_SERIAL="$serial"
     if [ -n "${ONLY:-}" ]; then
         gradle :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$ONLY"
@@ -207,6 +214,7 @@ walk)
     if [ -z "$apk" ]; then
         CONFIG=debug
         libs "$(device_abi)"
+        notices
         gradle :app:assembleDebug
         apk="$outputs/debug/app-debug.apk"
     fi
@@ -233,6 +241,7 @@ release)
     version="$(ferry_version)"
     out="$ROOT/dist/ferry-$version.apk"
     libs
+    notices
     gradle :app:assembleRelease
     mkdir -p "$ROOT/dist"
     rm -f "$out" "$out.sha256"

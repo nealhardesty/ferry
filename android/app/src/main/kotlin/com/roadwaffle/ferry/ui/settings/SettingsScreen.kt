@@ -43,7 +43,10 @@ import uniffi.ferry_ffi.buildInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(ferry: Ferry) {
+fun SettingsScreen(
+    ferry: Ferry,
+    onAcknowledgements: () -> Unit,
+) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -82,6 +85,12 @@ fun SettingsScreen(ferry: Ferry) {
                     title = stringResource(R.string.settings_version),
                     icon = R.drawable.ic_info,
                     detail = buildInfo().version,
+                )
+                Row(
+                    title = stringResource(R.string.licences_title),
+                    icon = R.drawable.ic_description,
+                    detail = stringResource(R.string.licences_detail),
+                    onClick = onAcknowledgements,
                 )
             }
         }

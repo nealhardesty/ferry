@@ -1,4 +1,4 @@
-**A first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.7.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
 
 ### What works
@@ -16,12 +16,13 @@ somewhere else the same.
 - Files changed in both folders, problems, and folders you do not want synced each have a screen.
 - Encrypted vaults, in the format Cryptomator uses. Nobody outside has checked Ferry's encryption: keep a
   second copy.
+- Settings > Acknowledgments lists the work of others in Ferry, each with its license.
 - WebDAV, Nextcloud and S3 can be added, but nobody has tried them on Android yet.
 
 ### What does not exist yet
 
 - No editor: texts are only shown. Office documents and archives open in other apps.
-- No Google Drive, and no Git or GitHub.
+- No Google Drive.
 - No tablet layout: it runs on a tablet with the phone's screens.
 - Tried only in an emulator with Android 17, never on a real phone.
 

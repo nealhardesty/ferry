@@ -51,6 +51,8 @@ import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.connections.AddLocationScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
+import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
+import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
 import com.roadwaffle.ferry.ui.syncs.ConflictsScreen
 import com.roadwaffle.ferry.ui.syncs.NewSyncScreen
@@ -77,6 +79,13 @@ import kotlinx.serialization.Serializable
 @Serializable data object RecentsRoute
 
 @Serializable data object SettingsRoute
+
+@Serializable data object AcknowledgementsRoute
+
+@Serializable data class LicenceRoute(
+    val list: String,
+    val title: String,
+)
 
 @Serializable data class FolderRoute(
     val locationId: Long,
@@ -309,7 +318,14 @@ private fun Screens(
         composable<RecentsRoute> {
             RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
         }
-        composable<SettingsRoute> { SettingsScreen(ferry) }
+        composable<SettingsRoute> { SettingsScreen(ferry) { nav.navigate(AcknowledgementsRoute) } }
+        composable<AcknowledgementsRoute> {
+            AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
+        }
+        composable<LicenceRoute> { entry ->
+            val route = entry.toRoute<LicenceRoute>()
+            LicenceScreen(route.list, route.title, back)
+        }
         composable<AddLocationRoute> {
             AddLocationScreen(
                 ferry,

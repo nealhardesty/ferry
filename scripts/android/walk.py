@@ -97,6 +97,11 @@ def tap(text: str, last: bool = False) -> None:
     press(see(text, last=last))
 
 
+def tap_system(text: str) -> None:
+    """A button Android draws, which Android 12 writes in capitals."""
+    press(wait(f"“{text}”", lambda: [n for n in nodes() if words(n).lower() == text.lower()])[0])
+
+
 def press(node: ET.Element) -> None:
     left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
     shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
@@ -514,6 +519,18 @@ def viewers() -> None:
     go_back()
 
 
+def acknowledgments() -> None:
+    """The licences of what Ferry is built with: the list, and the text behind a row."""
+    tab("Settings")
+    reach("Acknowledgments")
+    see("The App")
+    press(see("androidx.activity:activity", part=True))
+    see("Source code: https://", part=True)
+    see("TERMS AND CONDITIONS FOR USE", part=True)
+    go_back()
+    go_back()
+
+
 def running() -> str:
     return shell(f"pidof {PACKAGE}").strip()
 
@@ -544,7 +561,7 @@ def schedule() -> None:
         see("send you notifications", part=True)
         tap("Allow")
     see("background", part=True)
-    tap("Allow")
+    tap_system("Allow")
     see("Every 15 minutes")
     if PACKAGE not in shell("cmd deviceidle whitelist"):
         raise Stopped("Ferry is not exempt from battery optimisation after Allow")
@@ -569,7 +586,7 @@ def ask_while_closed() -> None:
     if server(f"ls {SHARE} | grep -c many").strip() != "40":
         raise Stopped("a run nobody approved removed files")
     shell("cmd statusbar expand-notifications")
-    tap("Review Changes")
+    tap_system("Review Changes")
     see("What it would do")
     see("Approve and Sync")
     tap("Approve and Sync")
@@ -582,7 +599,9 @@ def phone_restarts() -> None:
     adb("wait-for-device")
     wait("the phone to start", lambda: shell("getprop sys.boot_completed").strip() == "1")
     wait("the phone's storage", lambda: "closed.txt" in shell(f"ls {PHONE}"))
-    shell(f"echo after-restart >{PHONE}/restarted.txt")
+    # Storage can go away once more while Android starts: write until the file is there.
+    file = f"{PHONE}/restarted.txt"
+    wait("the file to be written", lambda: "after-restart" in shell(f"echo after-restart >{file}; sleep 3; cat {file}"))
     wait("a change after a restart, with Ferry never opened", lambda: on_server("restarted.txt"))
 
 
@@ -614,7 +633,7 @@ def main() -> int:
     server("true")
     stopped = None
     steps = [fresh_install, allow_files, add_server, browse_server, first_sync, second_sync, restart]
-    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, options, viewers]
+    steps += [put_back, settle_conflict, leave_out, files_in_browse, shared_in, vault, options, viewers, acknowledgments]
     steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)

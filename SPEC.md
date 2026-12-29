@@ -2185,6 +2185,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | Page size | Native libraries are aligned to 16 KB, which newer devices require. `make android-verify` checks the result (⚠ V-12) |
 | Release assets | `ferry-<version>.apk` and `ferry-<version>.apk.sha256` |
 | Builds for testers | GitHub pre-releases of the APK alone, tagged `apk-v<version>`, signed with the same key, so that a later release installs over them. The notes say what was tested and on what (ARCHITECTURE §12) |
+| Licence notices | Settings, Acknowledgments: every library in the app, the core's crates as built for Android and the Kotlin and Java ones, each with its licence's text and where its source is. The lists are generated (ARCHITECTURE §14). A build without them stops, and `make android-verify` refuses an APK in which one is missing or incomplete |
 | Provenance | CI attaches a GitHub build attestation |
 | Updates | There is no store to update the app. Ferry can check GitHub for a newer release from Settings; the check is off by default. The tag equals `versionName`, which is what the Obtainium updater compares |
 | Developer verification | Ferry registers with Google's free limited-distribution account (D-18), which ties the package name to the signing key's fingerprint |
