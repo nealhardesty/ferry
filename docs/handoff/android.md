@@ -16,7 +16,7 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 | 6 | File work: copy and move, transfers, share, viewers, editor, search | Not started. A file opens in another app |
 | 7 | Vaults, Google Drive, conflict and trash screens, a sync's options, skipping a folder | Not started. The core has all of it |
 | 8 | Tablets with two panes, configuration export and QR, automation receiver | Not started. Wide screens get a side rail only |
-| 9 | Release key (the owner), `android-release`, registration, fingerprint | `android-release` and `android-publish` work with a trial key. The real key is the owner's to make |
+| 9 | Release key (the owner), `android-release`, registration, fingerprint | **Ferry 0.6.0 for Android is on GitHub** as a pre-release, `apk-v0.6.0`, from `c20d9f5`, signed with the owner's key. Registration and the fingerprint in the README are not done |
 
 ## What has been run
 
@@ -34,7 +34,7 @@ On the Mac, 2026-12-28:
   again, which synced by itself with the password from the Keystore. Light and dark.
 - `make android-walk`: the same by itself, from a fresh install, on the emulator with Android 17. It
   drives the app through the screen and reads the server's side on the server. It passes on the
-  **signed and shrunk release build** (with a trial key); an earlier form of it, inside the app, passed
+  **signed and shrunk release build**, the very file published as `apk-v0.6.0`; an earlier form of it, inside the app, passed
   on the debug build. It found that a sync's "new" folder could be an old one with files in it (mended,
   with a unit test), and the fault told under "Releasing an APK".
 - `make android-connected-test`: the Keystore keeps a secret, and a password is bullets to an
@@ -157,7 +157,7 @@ Differs (SPEC §20.5):
 
 | Question | Recommendation |
 |---|---|
-| The release key: only the owner makes it (`android/README.md`, "The release key") | Before the first APK leaves this computer: an app signed with another key cannot be updated |
+| Is the release key backed up? It exists, on the Mac only (`android/README.md`, "The release key") | Both files, in two places away from the Mac, now: without them no installed Ferry can be updated |
 | "This Phone" is one location holding all shared storage | Yes: it is what every Android file manager shows |
 | New folders for syncs go in `Ferry/` in shared storage | Yes: other apps can open them, and they are in one spot |
 
