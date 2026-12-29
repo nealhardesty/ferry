@@ -76,9 +76,15 @@ final class PlacesFlowTests: FlowTestCase {
         // opens where it was last when it is not pointed anywhere.
         let ferry = app.cells.matching(NSPredicate(format: "identifier == 'Ferry, Container'")).firstMatch
         let row = app.cells.containing(.staticText, identifier: Self.wholeDevice).firstMatch
+        // Inside Ferry's own folder: its title lists the folders above it.
+        let title = app.buttons["Ferry, Actions Menu"].firstMatch
         for _ in 0..<4 where !ferry.appears(within: 5) {
             if row.exists && row.isHittable {
                 row.tap()
+            } else if title.exists && title.isHittable {
+                title.tap()
+                let above = app.buttons[Self.wholeDevice].firstMatch
+                if above.isReady(in: app, within: 5) { above.tap() }
             } else {
                 app.buttons.matching(identifier: "Browse").allElementsBoundByIndex.last { $0.isHittable }?.tap()
             }
@@ -89,6 +95,9 @@ final class PlacesFlowTests: FlowTestCase {
             throw XCTSkip("SKIPPED: the top of On My iPhone could not be reached in the system's picker.")
         }
         attach(app, "places-real-picker")
+        // The picker is another process's: it shows the folder, and moves
+        // on to another, before it takes a tap.
+        waitHittable(open, "the picker's Open")
         open.tap()
     }
 }
