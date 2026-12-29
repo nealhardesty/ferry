@@ -247,7 +247,8 @@ impl Changing {
                 .map(String::as_str)
                 .filter(|path| tree.get_path(Path::new(path)).is_ok())
                 .collect();
-            self.write_out(tree, &back, &self.git)?;
+            let then = self.with_attributes_after(tree, &back, &preview.new_files)?;
+            self.write_out(tree, &back, &then)?;
             let ready = self.is_whole()?;
             for path in &back {
                 let now = stamp(&self.root.join(path));

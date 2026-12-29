@@ -672,6 +672,47 @@ impl Repo {
     fn with_files_of(&self, tree: &Tree<'_>) -> Result<Repository> {
         let mut index = Index::new()?;
         index.read_tree(tree)?;
+        self.with_index(index)
+    }
+
+    /// The same once these files of a tree have been put back and those new
+    /// ones removed: a `.gitattributes` that is neither counts as it is in
+    /// the folder, as it does for git.
+    pub(crate) fn with_attributes_after(
+        &self,
+        tree: &Tree<'_>,
+        back: &[&str],
+        removed: &[String],
+    ) -> Result<Repository> {
+        const NAME: &str = ".gitattributes";
+        let mut index = Index::new()?;
+        index.read_tree(tree)?;
+        let folders: HashSet<&str> = back
+            .iter()
+            .flat_map(|path| {
+                path.match_indices('/')
+                    .map(|(at, _)| &path[..=at])
+                    .chain([""])
+            })
+            .collect();
+        for folder in folders {
+            let path = format!("{folder}{NAME}");
+            if back.contains(&path.as_str()) {
+                continue;
+            }
+            let file = self.root.join(&path);
+            let _ = index.remove(Path::new(&path), 0);
+            if !removed.contains(&path)
+                && fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
+            {
+                let text = fs::read(&file).map_err(|error| Error::io(&file, &error))?;
+                index.add(&entry(&path, self.git.blob(&text)?, 0o100_644))?;
+            }
+        }
+        self.with_index(index)
+    }
+
+    fn with_index(&self, mut index: Index) -> Result<Repository> {
         let making = self.own_folder()?.join(MAKING);
         fs::create_dir_all(&making).map_err(|error| Error::io(&making, &error))?;
         let mut then = Repository::open(self.git.path())?;

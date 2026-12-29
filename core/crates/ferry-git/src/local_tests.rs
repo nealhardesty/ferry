@@ -613,6 +613,56 @@ fn a_switch_writes_files_as_the_new_attributes_say() {
     }
 }
 
+/// A discard writes files as the `.gitattributes` say that are there after
+/// it, as `git checkout` does: the committed ones if they come back too,
+/// and the edited ones if they stay.
+#[test]
+fn a_discard_writes_files_as_the_attributes_after_it_say() {
+    let (crlf, none) = ("* text eol=crlf\n", "# nothing\n");
+    let files = |attributes: &'static str| {
+        [
+            (".gitattributes", attributes),
+            ("a", "one\ntwo\n"),
+            ("deep/b", "one\ntwo\n"),
+        ]
+    };
+    for (committed, edited) in [(none, crlf), (crlf, none)] {
+        for all in [true, false] {
+            for deep in [false, true] {
+                let dir = two_branches(&files(committed), &[]);
+                let root = dir.path();
+                // New, and further down.
+                let changed = if deep {
+                    "deep/.gitattributes"
+                } else {
+                    ".gitattributes"
+                };
+                write(root, changed, edited);
+                write(root, "a", "edit\n");
+                write(root, "deep/b", "edit\n");
+                let paths = if all {
+                    vec![String::new()]
+                } else {
+                    vec!["a".to_owned(), "deep/b".to_owned()]
+                };
+                let what = format!("{committed:?} all={all} deep={deep}");
+                Repo::change(root).unwrap().discard(&paths, 1).unwrap();
+                let shown = git(root, &["status", "--porcelain"]);
+                if all {
+                    assert_eq!(shown, "", "{what}");
+                }
+                let read = || ["a", "deep/b"].map(|file| fs::read(root.join(file)).unwrap());
+                let ferrys = read();
+                for file in ["a", "deep/b"] {
+                    fs::remove_file(root.join(file)).unwrap();
+                }
+                git(root, &["checkout", "-q", "--", "a", "deep/b"]);
+                assert_eq!(ferrys, read(), "{what}");
+            }
+        }
+    }
+}
+
 /// A move that changes `.gitattributes` is cut off: files written before
 /// and after that differ in how lines end, and none of them is an edit.
 #[test]
