@@ -39,7 +39,7 @@ final class StoresFlowTests: FlowTestCase {
         attach(app, "\(name)-tested")
         let add = wait(app, "connection.form.save", "Add")
         waitFor(add, "isEnabled == true", "a connection that passed its test cannot be added")
-        add.tap()
+        tapStill(add)
     }
 
     /// In the new location: a folder is made, seen, and removed again, so
@@ -128,7 +128,7 @@ final class StoresFlowTests: FlowTestCase {
         attach(app, "Test SMB-tested")
         let add = wait(app, "connection.form.save", "Add")
         waitFor(add, "isEnabled == true", "a connection that passed its test cannot be added")
-        add.tap()
+        tapStill(add)
         waitGone(element(app, "connection.form.save"), "the form")
         makeAndRemoveAFolder(app, in: "Test SMB")
     }

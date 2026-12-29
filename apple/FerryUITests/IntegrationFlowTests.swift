@@ -51,7 +51,7 @@ final class IntegrationFlowTests: FlowTestCase {
         waitFor(row, "label CONTAINS 'Conflict'", "the row does not say it is in conflict: \(row.label)")
         attach(app, "conflict-mark")
         // And, being inside a sync, it can be left out of it.
-        row.press(forDuration: 1.0)
+        tapStill(row, for: 1.0)
         let leaveOut = button(app, "Don't Sync This")
         attach(app, "sync-menu")
         dismissMenu(app, showing: leaveOut)
@@ -64,7 +64,7 @@ final class IntegrationFlowTests: FlowTestCase {
         wait(app, "conflicts", "the inbox")
         let keep = app.buttons.matching(identifier: "conflicts.keeptarget").firstMatch
         waitHittable(keep, "Keep the one in the second folder")
-        keep.tap()
+        tapStill(keep)
         waitGone(card, "the settled conflict")
     }
 
@@ -102,11 +102,11 @@ final class IntegrationFlowTests: FlowTestCase {
             NSPredicate(format: "label BEGINSWITH 'Sync This Folder' OR label BEGINSWITH 'Sync to Another Place'")
         ).firstMatch
         XCTAssertTrue(choose.appears(), "the menu has no way into New Sync")
-        choose.tap()
+        tapStill(choose)
         wait(app, "newsync", "New Sync")
         chosen(app, "Letters")
         let summary = reach(app, "newsync.target.place.UI Test To", "a place for the other side")
-        summary.tap()
+        tapStill(summary)
         attach(app, "sync-this-folder")
         let start = wait(app, "newsync.start", "Start Syncing")
         waitFor(start, "isEnabled == true", "one tap after the folder's menu, the sync cannot be started")

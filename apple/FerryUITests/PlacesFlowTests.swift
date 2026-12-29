@@ -59,7 +59,7 @@ final class PlacesFlowTests: FlowTestCase {
         let field = wait(app, "foldername.field", "the question what the folder is called")
         XCTAssertEqual(field.value as? String, Self.wholeDevice, "a name is suggested")
         attach(app, "places-real-question")
-        field.tap()
+        tapStill(field)
         field.typeText(" Files")
         app.alerts.buttons["Save"].tap()
         goToBrowseHome(app)
@@ -80,9 +80,9 @@ final class PlacesFlowTests: FlowTestCase {
         let title = app.buttons["Ferry, Actions Menu"].firstMatch
         for _ in 0..<4 where !ferry.appears(within: 5) {
             if row.exists && row.isHittable {
-                row.tap()
+                tapStill(row)
             } else if title.exists && title.isHittable {
-                title.tap()
+                tapStill(title)
                 let above = app.buttons[Self.wholeDevice].firstMatch
                 if above.isReady(in: app, within: 5) { above.tap() }
             } else {
@@ -98,6 +98,6 @@ final class PlacesFlowTests: FlowTestCase {
         // The picker is another process's: it shows the folder, and moves
         // on to another, before it takes a tap.
         waitHittable(open, "the picker's Open")
-        open.tap()
+        tapStill(open)
     }
 }

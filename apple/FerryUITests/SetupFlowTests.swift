@@ -25,7 +25,7 @@ final class SetupFlowTests: FlowTestCase {
 
     private func type(_ app: XCUIApplication, _ identifier: String, _ text: String) {
         let field = reach(app, identifier)
-        field.tap()
+        tapStill(field)
         waitForKeyboard(app)
         field.typeText(text)
     }
@@ -192,14 +192,14 @@ final class SetupFlowTests: FlowTestCase {
             XCTAssertLessThan(test.frame.maxY, share.frame.minY + 1, "Test Connection is below the shares")
         }
         _ = reach(app, "connection.form.test")
-        test.tap()
+        tapStill(test)
         _ = reach(app, "connection.report.failed")
         keep(app, "Test failed")
         // Add tests before it adds: with the wrong password it stays here,
         // with the reason, and nothing is added.
         let add = element(app, "connection.form.save")
         XCTAssertTrue(add.isEnabled, "Add is offered whenever the form is complete")
-        add.tap()
+        tapStill(add)
         _ = reach(app, "connection.report.failed")
         XCTAssertTrue(add.exists, "a failed test must not be saved")
 
@@ -215,7 +215,7 @@ final class SetupFlowTests: FlowTestCase {
                 withVelocity: .default, thenHoldForDuration: 0.3)
         }
         let field = reach(app, "connection.smb.password")
-        field.tap()
+        tapStill(field)
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 8) + "right-password")
         reach(app, "connection.form.test").tap()
         _ = reach(app, "connection.report.ok")
@@ -229,7 +229,7 @@ final class SetupFlowTests: FlowTestCase {
         keep(app, "Test passed")
         let save = wait(app, "connection.form.save")
         XCTAssertTrue(save.isEnabled)
-        save.tap()
+        tapStill(save)
         XCTAssertTrue(save.goes(), "the sheet did not close")
     }
 

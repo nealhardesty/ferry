@@ -19,7 +19,7 @@ final class SeamsFlowTests: FlowTestCase {
         let app = preview(["-FerryPreviewExtras", "YES", "-FerryBrowse", "7:"])
         let torn = reach(app, "item.Torn ticket.pdf", "the damaged file")
         waitFor(torn, "label CONTAINS 'Damaged'", "the row does not say the file is damaged")
-        torn.tap()
+        tapStill(torn)
         wait(app, "info.damaged", "what tapping a damaged file says")
         attach(app, "damaged-info")
         XCTAssertFalse(element(app, "viewer.screen").exists, "a damaged file was opened")
@@ -56,7 +56,7 @@ final class SeamsFlowTests: FlowTestCase {
         let app = preview(["-FerryPreviewExtras", "YES", "-FerryBrowse", "1:"])
         let row = reach(app, "item.Old films", "the placeholder folder")
         waitFor(row, "label CONTAINS 'Not on this device'", "the row does not say it is a placeholder")
-        row.tap()
+        tapStill(row)
         // The films are on the NAS; the placeholder itself is empty.
         reach(app, "item.Trailer.mov", "a file of the folder it stands for")
         wait(app, "item.Harbour Lights.mkv", "another of them")
@@ -107,7 +107,7 @@ final class SeamsFlowTests: FlowTestCase {
 
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.appears(), "the list cannot be searched")
-        search.tap()
+        tapStill(search)
         waitForKeyboard(app)
         search.typeText("tokio")
         tap(app, "about.acknowledgements.crate.tokio", "tokio")
@@ -120,7 +120,7 @@ final class SeamsFlowTests: FlowTestCase {
         // The search is still there, holding what was typed.
         let again = app.searchFields.firstMatch
         XCTAssertTrue(again.appears())
-        again.tap()
+        tapStill(again)
         waitForKeyboard(app)
         let typed = (again.value as? String) ?? ""
         again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: typed.count) + "uniffi_core")
@@ -195,14 +195,14 @@ final class SeamsFlowTests: FlowTestCase {
         let info = menuItem(app, "Get Info")
         XCTAssertFalse(app.buttons["Remove Download"].exists, "Remove Download is offered for the only copy")
         XCTAssertFalse(app.buttons["Download Now"].exists)
-        info.tap()
+        tapStill(info)
         let where_ = wait(app, "info.cloud", "where iCloud has the file")
         waitFor(where_, "label CONTAINS 'Not uploaded'", "Get Info does not say it is not uploaded")
         tap(app, "info.done", "Done")
         waitGone(element(app, "info.cloud"), "the info sheet")
 
         // Tapping a file that is in iCloud is asking for it: it opens.
-        minutes.tap()
+        tapStill(minutes)
         wait(app, "viewer.screen", "the viewer")
         let text = wait(app, "editor.text", "the file's text")
         waitFor(text, "value CONTAINS 'Kept in iCloud until asked for.'", "the file's content did not come")

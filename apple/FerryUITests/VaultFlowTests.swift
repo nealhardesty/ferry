@@ -87,7 +87,7 @@ final class VaultFlowTests: FlowTestCase {
 
         // Locked, it shows nothing; tapping it leads to the unlock sheet,
         // and the sheet leads back in.
-        row.tap()
+        tapStill(row)
         // On an iPad too, where the vault is still what the right side shows.
         wait(app, "vault.unlock.password", "the unlock sheet, by itself")
         XCTAssertFalse(element(app, "item.Diary.txt").exists, "a locked vault shows a file")
@@ -95,7 +95,7 @@ final class VaultFlowTests: FlowTestCase {
         tap(app, "vault.unlock.confirm", "Unlock")
         wait(app, "vault.unlock.problem", "the refusal of a wrong password")
         let secret = element(app, "vault.unlock.password")
-        secret.tap()
+        tapStill(secret)
         secret.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 20) + Self.vaultPassword)
         tap(app, "vault.unlock.confirm", "Unlock")
         waitGone(element(app, "vault.unlock.confirm"), "the unlock sheet")
@@ -194,7 +194,7 @@ final class VaultFlowTests: FlowTestCase {
         waitFor(unlock, "label == 'Unlock'", "a vault was added though the password was wrong: \(unlock.label)")
 
         // The right one: the decrypted view, right there.
-        unlock.tap()
+        tapStill(unlock)
         wait(app, "vault.unlock.password", "the unlock sheet, again")
         type(app, "vault.unlock.password", "made for a test, 27", "the password field")
         tap(app, "vault.unlock.confirm", "Unlock")

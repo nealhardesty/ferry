@@ -53,7 +53,7 @@ final class RowPressFlowTests: FlowTestCase {
                 NSPredicate(format: "identifier BEGINSWITH %@", identifier)
             ).firstMatch
             XCTAssertTrue(row.appears(), "\(title) has no row")
-            row.press(forDuration: 1.0)
+            tapStill(row, for: 1.0)
             // An iPad's list of syncs has no title: the sync's own screen
             // is looked for.
             let followed =

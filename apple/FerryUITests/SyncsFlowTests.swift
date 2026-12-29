@@ -54,7 +54,7 @@ final class SyncsFlowTests: FlowTestCase {
         attach(app, "new-sync")
         // Three: start.
         waitFor(start, "isEnabled == true", "two folders are chosen and the sync cannot be started")
-        start.tap()
+        tapStill(start)
 
         // The sync's own screen, with the run on it; then how it ended.
         // No plan was shown and nothing was approved.
@@ -109,7 +109,7 @@ final class SyncsFlowTests: FlowTestCase {
         XCTAssertTrue(offer.appears(), "the menu has no Sync to ‹destination›")
         XCTAssertTrue(offer.label.contains("UI Test To"), "the row does not say where to: \(offer.label)")
         attach(app, "one-tap-menu")
-        offer.tap()
+        tapStill(offer)
 
         // Said at the foot of the screen, with Options and Cancel; no
         // sheet, no plan.
@@ -303,7 +303,7 @@ final class SyncsFlowTests: FlowTestCase {
         tap(app, "trash.emptyall", "Empty")
         let confirm = wait(app, "trash.emptyall.confirm", "the confirmation")
         XCTAssertTrue(confirm.label.contains("3"), "the confirmation does not say how many: \(confirm.label)")
-        confirm.tap()
+        tapStill(confirm)
         // What was done is said quietly, with nothing to dismiss; then
         // the trash is empty.
         let said = wait(app, "quicksync.notice", "the notice of how much was removed")
@@ -325,7 +325,7 @@ final class SyncsFlowTests: FlowTestCase {
         go(app, to: "Browse")
         goToBrowseHome(app)
         let row = reach(app, "home.location.UI Test To", "the location's row")
-        row.press(forDuration: 1.0)
+        tapStill(row, for: 1.0)
         // Two taps: Remove, and the one question's answer.
         tap(app, "location.menu.remove", "Remove Location in the row's menu")
         let confirm = app.buttons["Remove Location and 1 Sync"].firstMatch
@@ -333,7 +333,7 @@ final class SyncsFlowTests: FlowTestCase {
             confirm.appears(),
             "the question does not offer to remove the location with its sync")
         attach(app, "remove-location-with-sync")
-        confirm.tap()
+        tapStill(confirm)
         waitGone(element(app, "home.location.UI Test To"), "the removed location's row")
         XCTAssertTrue(element(app, "home.location.UI Test From").exists, "the other location went too")
         go(app, to: "Syncs")

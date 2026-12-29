@@ -155,6 +155,15 @@ class FlowTestCase: XCTestCase {
         found.press(forDuration: seconds)
     }
 
+    /// Taps an element once it stands still, or presses it for a while: a
+    /// sheet's or a cover's controls are there while it is still arriving,
+    /// and a tap then lands on nothing. One that never settles, or is out
+    /// of sight, is tapped all the same, which scrolls to it or fails.
+    func tapStill(_ element: XCUIElement, for seconds: TimeInterval? = nil) {
+        _ = element.isReady(in: launched ?? XCUIApplication(), within: 10)
+        if let seconds { element.press(forDuration: seconds) } else { element.tap() }
+    }
+
     func waitHittable(
         _ element: XCUIElement, _ what: String, timeout: TimeInterval = FlowTestCase.patience,
         file: StaticString = #filePath, line: UInt = #line
@@ -191,7 +200,7 @@ class FlowTestCase: XCTestCase {
         _ app: XCUIApplication, _ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line
     ) {
         for _ in 0..<3 {
-            row.press(forDuration: 1.0)
+            tapStill(row, for: 1.0)
             if app.buttons["Get Info"].firstMatch.appears(within: 8) { return }
         }
         XCTFail("the row's menu did not come up", file: file, line: line)
@@ -395,7 +404,7 @@ class FlowTestCase: XCTestCase {
         line: UInt = #line
     ) {
         let field = reach(app, identifier, what, file: file, line: line)
-        field.tap()
+        tapStill(field)
         waitForKeyboard(app)
         field.typeText(text)
     }
@@ -431,7 +440,7 @@ class FlowTestCase: XCTestCase {
         let page = element(app, "editor.text")
         XCTAssertTrue(
             page.appears(), "the editor has no page", file: file, line: line)
-        page.tap()
+        tapStill(page)
         waitForKeyboard(app)
         let keyboard = app.keyboards.firstMatch
         // Where each key is, from one look at the keyboard a plane, and
@@ -656,7 +665,7 @@ class FlowTestCase: XCTestCase {
             return back != nil
         }
         guard let back else { return XCTFail("no Back button to tap", file: file, line: line) }
-        back.tap()
+        tapStill(back)
     }
 
     /// The list of syncs, from wherever the Syncs tab was left.
@@ -665,7 +674,7 @@ class FlowTestCase: XCTestCase {
         let home = element(app, "syncs.new")
         for _ in 0..<6 where !home.exists {
             guard let back = backButton(app) else { break }
-            back.tap()
+            tapStill(back)
             _ = home.appears(within: 3)
         }
         XCTAssertTrue(home.appears(), "the list of syncs is missing")
@@ -706,14 +715,14 @@ class FlowTestCase: XCTestCase {
     func go(_ app: XCUIApplication, to place: String) {
         let tab = app.tabBars.buttons[place].firstMatch
         if tab.appears(within: 5) {
-            tab.tap()
+            tapStill(tab)
             return
         }
         // iPad at full width: no tab bar, one sidebar that holds every
         // place (SPEC §16.1). Opened first if it is closed. Browse has no
         // row of its own there: its locations are the sidebar's rows.
         let show = app.buttons["browse.sidebar.show"].firstMatch
-        if show.exists, show.isHittable { show.tap() }
+        if show.exists, show.isHittable { tapStill(show) }
         switch place {
         case "Syncs": sidebarRow(app, "sidebar.syncs", "Syncs, in the sidebar").tap()
         case "Recents": sidebarRow(app, "sidebar.recents", "Recents, in the sidebar").tap()
@@ -732,13 +741,13 @@ class FlowTestCase: XCTestCase {
         if !found {
             // On iPad the gear is in the sidebar, which may be closed.
             let show = app.buttons["browse.sidebar.show"].firstMatch
-            if show.exists, show.isHittable { show.tap() }
+            if show.exists, show.isHittable { tapStill(show) }
         }
         if gear.appears(within: 5), gear.isHittable {
-            gear.tap()
+            tapStill(gear)
         } else {
             XCTAssertTrue(inBar.appears(within: 5), "there is no way into Settings", file: file, line: line)
-            inBar.tap()
+            tapStill(inBar)
         }
     }
 
@@ -770,7 +779,7 @@ class FlowTestCase: XCTestCase {
         let home = element(app, "browse.home")
         for _ in 0..<6 where !home.exists {
             guard let back = backButton(app) else { break }
-            back.tap()
+            tapStill(back)
             _ = home.appears(within: 3)
         }
         XCTAssertTrue(home.appears(), "Browse's list of places is missing")
@@ -786,7 +795,7 @@ class FlowTestCase: XCTestCase {
         type(app, "vault.create.confirm", Self.vaultPassword, "the password, again")
         let create = reach(app, "vault.create.confirm-button", "Create Vault")
         waitFor(create, "isEnabled == true", "Create Vault is not offered")
-        create.tap()
+        tapStill(create)
         // Deriving the key takes a second or two on a laptop, and longer elsewhere.
         wait(app, "vault.created.title", "the note that the vault is ready", timeout: 120)
     }
@@ -809,7 +818,7 @@ class FlowTestCase: XCTestCase {
         typeInEditor(app, text)
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "typing did not make the file saveable")
-        save.tap()
+        tapStill(save)
         waitFor(save, "isEnabled == false", "the file was not saved")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the editor")

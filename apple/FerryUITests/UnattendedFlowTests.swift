@@ -70,7 +70,7 @@ final class UnattendedFlowTests: FlowTestCase {
         let entry = wait(app, "wakes.entry", "the wake, recorded")
         wait(app, "wakes.summary", "the history's summary")
         attach(app, "background-runs")
-        entry.tap()
+        tapStill(entry)
         wait(app, "wakes.detail", "what the wake did")
         XCTAssertTrue(app.staticTexts["Notes"].appears(), "the sync that ran is named")
         attach(app, "background-run")

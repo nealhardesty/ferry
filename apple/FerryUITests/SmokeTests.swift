@@ -21,7 +21,7 @@ final class SmokeTests: FlowTestCase {
         // Settings: the gear in the tab bar, or at the top of the iPad's sidebar.
         let inBar = app.tabBars.buttons["Settings"].firstMatch
         if inBar.appears(within: 10) {
-            inBar.tap()
+            tapStill(inBar)
         } else {
             app.buttons["root.settings"].firstMatch.tap()
         }
@@ -33,7 +33,7 @@ final class SmokeTests: FlowTestCase {
             swipes += 1
         }
         XCTAssertTrue(about.exists, "Settings did not open")
-        about.tap()
+        tapStill(about)
 
         // The row reads as one element to VoiceOver: "Version, 0.2.0 (412) a1b2c3d".
         let version = app.descendants(matching: .any)["about.version"].firstMatch
@@ -53,7 +53,7 @@ final class SmokeTests: FlowTestCase {
 
         let run = app.buttons["diagnostics.run"]
         XCTAssertTrue(run.appears(within: 60), "Diagnostics did not open: \(app.debugDescription)")
-        run.tap()
+        tapStill(run)
 
         // Every check ends as Passed, and the button comes back.
         for check in ["runtime", "folders", "secrets", "platform-stores"] {

@@ -18,7 +18,7 @@ final class GitFlowTests: FlowTestCase {
 
     private func type(_ app: XCUIApplication, _ identifier: String, _ text: String) {
         let field = reach(app, identifier, identifier)
-        field.tap()
+        tapStill(field)
         waitForKeyboard(app)
         field.typeText(text)
     }
@@ -83,7 +83,7 @@ final class GitFlowTests: FlowTestCase {
         attach(app, "git-history")
         goBack(app)
         let sync = reach(app, "git.repository.sync", "Sync")
-        sync.tap()
+        tapStill(sync)
         waitFor(element(app, "git.standing"), "label CONTAINS 'Pushed'", "Sync did not say what it did")
     }
 
@@ -98,7 +98,7 @@ final class GitFlowTests: FlowTestCase {
         attach(app, "git-new-request")
         let open = reach(app, "git.request.create", "Open")
         waitFor(open, "enabled == true", "the form is filled in and can be sent")
-        open.tap()
+        tapStill(open)
         appears(app, "git.request.detail")
         attach(app, "git-request-made")
     }
@@ -200,7 +200,7 @@ final class GitFlowTests: FlowTestCase {
         attach(app, "git-identity")
         for (field, text) in [("Name", "Sam Example"), ("Email", "sam@example.invalid")] {
             let box = question.textFields[field].firstMatch
-            box.tap()
+            tapStill(box)
             box.typeText(text)
         }
         question.buttons["Continue"].firstMatch.tap()

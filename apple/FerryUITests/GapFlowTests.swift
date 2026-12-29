@@ -15,7 +15,7 @@ final class GapFlowTests: FlowTestCase {
         var app = preview(arguments)
         // A draft an earlier, failed run of this test left: out of the way.
         let stale = app.alerts.buttons["Discard"]
-        if stale.appears(within: 3) { stale.tap() }
+        if stale.appears(within: 3) { tapStill(stale) }
 
         reach(app, "item.Shopping.txt", "the text file").tap()
         wait(app, "viewer.text", "the text viewer")
@@ -31,7 +31,7 @@ final class GapFlowTests: FlowTestCase {
         let open = app.alerts.buttons["Open"]
         XCTAssertTrue(open.appears(), "Ferry did not say that text was kept")
         attach(app, "draft-offered-at-launch")
-        open.tap()
+        tapStill(open)
         wait(app, "viewer.text", "the text viewer")
         wait(app, "editor.draft", "the offer to put the text back")
         let kept = element(app, "editor.text")
@@ -39,11 +39,11 @@ final class GapFlowTests: FlowTestCase {
         attach(app, "draft-offered-in-editor")
         let restore = app.buttons["Restore"]
         XCTAssertTrue(restore.appears(), "there is no Restore")
-        restore.tap()
+        tapStill(restore)
         waitFor(kept, "value CONTAINS 'Lamp oil'", "the kept text did not come back")
         let save = wait(app, "editor.save", "Save")
         waitFor(save, "isEnabled == true", "restored text is not saveable")
-        save.tap()
+        tapStill(save)
         waitFor(save, "isEnabled == false", "the file was not saved")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
