@@ -107,19 +107,19 @@ flowchart TB
 <!-- words-check: on -->
 ## Getting Ferry
 
-No version has been released yet: nothing is tagged, and there is nothing to download.
+There is no finished release yet. What exists are builds for testing.
 
 | Platform | How | From | Today |
 |---|---|---|---|
 | iPhone and iPad (iOS 27 or later) | TestFlight | Version 0.2.0 | Test builds are on TestFlight for internal testers, who are members of the developer team. There is no public link |
-| Android 12 or later | A signed APK on [GitHub Releases](https://github.com/nealhardesty/ferry/releases) | Version 0.4.0 | Not built |
+| Android 12 or later | A signed APK on [GitHub Releases](https://github.com/nealhardesty/ferry/releases) | Version 0.6.0 | A first test build, `apk-v0.6.0`. It syncs only while it is open, and has been run in an emulator only, not on a real phone |
 | Mac and Linux | The `ferry` command-line tool, built from source | Version 0.1.0 | `make cli-build`, then `core/target/debug/ferry help`. `make cli-install` installs it |
 
-The Android APK is signed with one release key. Its certificate's SHA-256 fingerprint will be published here when the key exists, so anyone can check a download:
+The Android APK is signed with one release key. This is its certificate's SHA-256 fingerprint, so anyone can check a download:
 
 ```sh
-apksigner verify --print-certs ferry-<version>.apk
-gh attestation verify ferry-<version>.apk -R nealhardesty/ferry
+$ apksigner verify --print-certs ferry-<version>.apk
+Signer #1 certificate SHA-256 digest: 2d689eaf7160350af9f066818f7e9df5e88b93fb7c80b2a70e68c1b8712f225a
 ```
 
 <!-- words-check: off -->
@@ -150,14 +150,7 @@ Sync-first file manager: the command-line build of the Ferry core.
 
 `ferry help <command>` has each command's flags, and SPEC §24.6 the whole tool.
 
-A target for something that does not exist yet says so, names its phase, and fails. Nothing pretends to pass:
-
-```console
-$ make android-build
-ferry: 'make android-build' is not built yet.
-       It will run the Android app (android/settings.gradle.kts).
-       Arrives in phase 4. See ROADMAP.md.
-```
+A target for something that does not exist yet says so, names its phase, and fails. Nothing pretends to pass.
 
 ### Useful targets
 

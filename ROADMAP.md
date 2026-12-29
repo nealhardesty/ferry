@@ -159,7 +159,7 @@ The first APK on GitHub Releases. Designs are already settled by the iOS app.
 - [ ] The automation receiver for Tasker and similar apps
 - [ ] The release key, generated once and stored offline and in CI; `make android-release` and `android-verify`
 - [ ] Registration with Google's limited-distribution account (D-18)
-- [ ] The APK's certificate fingerprint published in the README
+- [x] The APK's certificate fingerprint published in the README
 
 Before this phase: a JDK, the Android NDK r28 or later (`make doctor` lists both).
 

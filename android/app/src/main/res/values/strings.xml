@@ -218,7 +218,7 @@
     <string name="settings_connections">Servers and Accounts</string>
     <string name="settings_none">None yet</string>
     <string name="connection_remove_title">Remove “%1$s”?</string>
-    <string name="connection_remove_body">Ferry forgets the address and the password. No file is deleted anywhere.</string>
+    <string name="connection_remove_body">Ferry removes the address and the password. No file is deleted anywhere.</string>
 
     <!-- Status of a sync -->
     <string name="status_off">Off</string>

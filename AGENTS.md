@@ -22,6 +22,7 @@ built; the Android app has begun. ROADMAP §1 says exactly what exists.
 
 Two machines share the work: `apple/`, `core/` and releases on a Mac, `android/` on a Windows PC.
 `docs/handoff/two-machines.md` says who owns what and how to ask for a change on the other side.
+They share nothing but GitHub: each works on its own branch and merges `master` often.
 
 Note, the repository is public (SPEC decision D-11), so nothing secret ever goes in it.  Releasing
 directly to `master` is fine when requested.
