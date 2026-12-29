@@ -67,6 +67,18 @@ def beside(text: str) -> None:
     wait(f"“{text}” beside the sidebar", lambda: [n for n in nodes() if words(n) == text and box(n)[0] > edge])
 
 
+def beyond(text: str) -> None:
+    """Taps the words in what is beside the sidebar, scrolling down to them."""
+    for _ in range(12):
+        found = [n for n in nodes() if words(n) == text and box(n)[0] > 700]
+        if found:
+            press(found[-1])
+            return
+        shell("input swipe 1500 1600 1500 900 400")
+        time.sleep(1)
+    raise Stopped(f"“{text}” is nowhere beside the sidebar")
+
+
 def device() -> str:
     """What Ferry calls it: this emulator folds, but does not say that it has a hinge as a real one does."""
     return "This Phone" if "sensor.hinge_angle" in shell("pm list features") else "This Tablet"
@@ -80,6 +92,7 @@ def enter(*names: str) -> None:
 
 
 def begin() -> None:
+    shell(f"rm -rf {HOME} /sdcard/.~probe*")  # an earlier walk's
     size(OUTER)
     walk.fresh_install()  # it looks for a phone's tabs
     size(INNER)
@@ -195,9 +208,14 @@ def a_sync() -> None:
 
 def while_syncing() -> None:
     """A run that takes a while goes on through a fold, and its strip is there at every width."""
-    shell(f"mkdir -p {HOME}/Holiday/Many; for i in $(seq 1 2500); do echo $i > {HOME}/Holiday/Many/f$i.txt; done")
-    tap("Sync Holiday now")
-    see("Stop Holiday")
+    # Made elsewhere and moved in at once: Ferry sees a file that changes, and would be done before the last.
+    shell(f"mkdir -p {HOME}/New; for i in $(seq 1 4000); do echo $i > {HOME}/New/f$i.txt; done; mv {HOME}/New {HOME}/Holiday/Many")
+    end = time.time() + walk.WAIT
+    while not shown("Stop Holiday"):  # it may have begun by itself
+        if time.time() > end:
+            raise Stopped("the sync does not run")
+        for button in [n for n in nodes() if words(n) == "Sync Holiday now"]:
+            press(button)
     picture("06-syncing")
     size(OUTER)
     picture("06-syncing-outer")
@@ -206,7 +224,7 @@ def while_syncing() -> None:
     picture("06-syncing-closed")
     tap("Show Sidebar")
     many = lambda: shell(f"ls '{HOME}/Holiday 2/Many' | wc -l").strip()
-    wait("all of the copies", lambda: many() == "2500")
+    wait("all of the copies", lambda: many() == "4000")
     wait("the run to end", lambda: shown("Sync Holiday now"))
 
 
