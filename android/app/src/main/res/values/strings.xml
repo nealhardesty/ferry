@@ -121,6 +121,14 @@
     <string name="folder_name">Name</string>
     <string name="folder_show_hidden">Show Hidden Files</string>
     <string name="folder_hide_hidden">Hide Hidden Files</string>
+    <string name="sort_by">Sort By</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_date">Date</string>
+    <string name="sort_size">Size</string>
+    <string name="sort_kind">Kind</string>
+    <string name="sort_folders_first">Folders First</string>
+    <string name="sort_ascending">Ascending</string>
+    <string name="sort_descending">Descending</string>
     <string name="folder_sync">Sync This Folder…</string>
     <string name="folder_favorite">Add to Favorites</string>
     <string name="folder_unfavorite">Remove from Favorites</string>

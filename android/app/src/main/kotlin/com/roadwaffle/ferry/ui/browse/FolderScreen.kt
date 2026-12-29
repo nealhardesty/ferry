@@ -258,6 +258,7 @@ fun FolderScreen(
                             menu = false
                             if (shell.two) shell.other(area)?.let(shell::close) else shell.openOther(area)
                         }
+                        if (!onlyShares) state.view?.let { SortItems(it.sort, model::setSort) }
                     }
                 },
             )
