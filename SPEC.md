@@ -1719,7 +1719,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Viewer | One file, by type. Swipe to the next file. Slideshow for media |
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
-| Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first |
+| Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
 | Connection detail | Addresses, sign-in, test, shares on the server, remove |
 | Syncs | Each sync with its last result, next run and Sync Now. Conflicts and Problems at the top when there are any |
 | New Sync | One screen: both folders, each chosen by one tap from a list that is already open, and **Start Syncing**. Everything else has an answer already and is behind Options or on the sync's screen afterwards. See below |
