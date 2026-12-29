@@ -306,6 +306,7 @@ private fun Screens(
                 ferry,
                 onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
                 onAdd = { nav.navigate(AddLocationRoute) },
+                onRepository = { nav.navigate(RepositoryRoute(it)) },
             )
         }
         composable<FolderRoute> { entry ->

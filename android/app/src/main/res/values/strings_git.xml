@@ -218,6 +218,7 @@
     <string name="git_history">History</string>
     <string name="git_branches">Branches</string>
     <string name="git_requests">Pull Requests</string>
+    <string name="git_open_repository">Open Repository</string>
     <string name="git_settings">Repository Settings</string>
     <string name="git_open_files">Show the Files</string>
     <string name="git_open_github">Open in GitHub</string>

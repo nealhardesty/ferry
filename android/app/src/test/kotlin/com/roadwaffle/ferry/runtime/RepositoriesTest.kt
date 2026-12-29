@@ -53,6 +53,18 @@ class RepositoriesTest : CoreFixture() {
     }
 
     @Test
+    fun `a repository inside another place is a place of its own, and a sync's folder is not`() =
+        runBlocking {
+            val id = added()
+            places.newVisibleFolder("Photos")
+            places.reload()
+            val state = places.state.value
+            val repository = repositories.state.value.repository(id)!!
+            assertEquals(setOf(places.phone().name, "Notes"), state.listed.map { it.name }.toSet())
+            assertEquals("Notes", state.name(repository.locationId))
+        }
+
+    @Test
     fun `what changed is listed, staged, taken back and marked in Browse`() =
         runBlocking {
             val id = added()

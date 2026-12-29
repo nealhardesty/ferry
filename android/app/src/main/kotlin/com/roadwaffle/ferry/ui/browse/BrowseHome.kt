@@ -36,6 +36,7 @@ import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.vaults.settings
+import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
@@ -53,6 +54,7 @@ fun BrowseHome(
     ferry: Ferry,
     onOpen: (Long, String) -> Unit,
     onAdd: () -> Unit,
+    onRepository: (Long) -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -93,7 +95,7 @@ fun BrowseHome(
             }
             items(places.listed, key = { it.id }) { location ->
                 val vault = places.vaults.firstOrNull { it.vault.locationId == location.id }
-                LocationRow(ferry, places, location, vault) { onOpen(location.id, "") }
+                LocationRow(ferry, places, location, vault, onRepository) { onOpen(location.id, "") }
             }
             if (places.listed.isEmpty() && places.storageAllowed) {
                 item {
@@ -116,8 +118,11 @@ private fun LocationRow(
     places: PlacesState,
     location: LocationRecord,
     vault: VaultStatus?,
+    onRepository: (Long) -> Unit,
     onOpen: () -> Unit,
 ) {
+    val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
+    val repository = repositories.atLocation(location.id)
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var renames by remember { mutableStateOf(false) }
@@ -134,10 +139,10 @@ private fun LocationRow(
         title = location.name,
         icon = location.icon(places),
         detail =
-            if (vault == null) {
-                locationDetail(ferry, places, location)
-            } else {
-                stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+            when {
+                vault != null -> stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+                repository != null -> GitWords.place(LocalContext.current, repository, repositories)
+                else -> locationDetail(ferry, places, location)
             },
         onLongClick = { menu = true },
         onClick = onOpen,
@@ -151,6 +156,14 @@ private fun LocationRow(
                             menu = false
                             attempt { ferry.core.lockVault(vault.vault.id) }
                         })
+                    }
+                    if (repository != null) {
+                        // Its name, and what removing it leaves, are among its own settings.
+                        DropdownMenuItem({ Text(stringResource(R.string.git_open_repository)) }, {
+                            menu = false
+                            onRepository(repository.id)
+                        })
+                        return@DropdownMenu
                     }
                     DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
                         menu = false
@@ -220,7 +233,11 @@ fun LocationRecord.icon(places: PlacesState): Int =
         }
 
         else -> {
-            if (hidden) R.drawable.ic_folder else R.drawable.ic_smartphone
+            when {
+                id in places.repositories -> R.drawable.ic_fork_right
+                hidden -> R.drawable.ic_folder
+                else -> R.drawable.ic_smartphone
+            }
         }
     }
 

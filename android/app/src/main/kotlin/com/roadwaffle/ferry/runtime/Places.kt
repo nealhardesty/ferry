@@ -67,10 +67,15 @@ data class PlacesState(
     val favourites: List<FavouritePlace> = emptyList(),
     /** Part of this state, so that a vault that locks changes it like anything else. */
     val vaults: List<VaultStatus> = emptyList(),
+    /** The locations that are repositories. */
+    val repositories: Set<Long> = emptySet(),
     val storageAllowed: Boolean = false,
 ) {
     /** The places a person added (SPEC §16.5). */
-    val listed: List<LocationRecord> = all.filter { !it.hidden }
+    val listed: List<LocationRecord> = all.filter(::isListed)
+
+    /** The core hides a folder inside another place, as a sync's is. A repository is a place, wherever it is kept. */
+    private fun isListed(location: LocationRecord) = !location.hidden || location.id in repositories
 
     fun location(id: Long): LocationRecord? = all.firstOrNull { it.id == id }
 
@@ -80,7 +85,7 @@ data class PlacesState(
         removed: String = "",
     ): String {
         val location = location(id) ?: return removed
-        if (!location.hidden) return location.name
+        if (isListed(location)) return location.name
         val parent = listed.firstOrNull { it.id == location.parentLocationId }?.name ?: removed
         val folder = location.folder
         return if (folder.isEmpty()) parent else "$parent › $folder"
@@ -150,6 +155,7 @@ class Places(
                     connections = core.connections().associateBy { it.id },
                     favourites = core.favourites(),
                     vaults = core.vaults(),
+                    repositories = core.repos().map { it.locationId }.toSet(),
                     storageAllowed = storage.isAllowed(),
                 )
             }.getOrNull()

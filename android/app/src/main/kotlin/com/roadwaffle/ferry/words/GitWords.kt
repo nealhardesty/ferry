@@ -31,6 +31,17 @@ object GitWords {
                     code == "github.account.missing"
             )
 
+    /** Under its name in Browse: the branch, and what is wrong with it if anything is. */
+    fun place(
+        context: Context,
+        repository: RepoRecord,
+        state: RepositoriesState,
+    ): String {
+        val branch = state.statuses[repository.id]?.branch ?: repository.branch
+        val wrong = repository.attention != null || state.statuses[repository.id]?.situation?.unusual() != null
+        return if (wrong) "$branch · ${standing(context, repository, state)}" else branch
+    }
+
     /** How a repository stands, in one line: "3 changes · 1 to push". */
     fun standing(
         context: Context,
