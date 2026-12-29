@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.folder
+import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
@@ -45,16 +46,15 @@ import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SyncStatus
 import com.roadwaffle.ferry.words.ago
+import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.line
+import com.roadwaffle.ferry.words.moment
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.problem
-import com.roadwaffle.ferry.words.problemFor
 import com.roadwaffle.ferry.words.title
 import com.roadwaffle.ferry.words.waitingAdvice
 import kotlinx.coroutines.launch
-import uniffi.ferry_ffi.ErrorDetail
-import uniffi.ferry_ffi.ErrorKind
 import uniffi.ferry_ffi.RunRecord
 
 /** One sync: how it is, its folders, what it did, and the switch that stops it. */
@@ -65,6 +65,7 @@ fun SyncScreen(
     id: Long,
     onBack: () -> Unit,
     onReview: (Long) -> Unit,
+    onList: (Long, SyncList) -> Unit,
     onFolder: (Long, String) -> Unit,
 ) {
     val state by ferry.syncs.state.collectAsStateWithLifecycle()
@@ -200,26 +201,61 @@ fun SyncScreen(
                 val mode = sync.sync.settings.mode
                 Row(title = stringResource(mode.title()), icon = mode.icon(), detail = stringResource(mode.oneLine()))
             }
+            item {
+                SectionTitle(R.string.when_title)
+                val settings = sync.sync.settings
+                WhenRows(settings.triggers) { triggers ->
+                    attempt { ferry.core.updateSync(id, settings.copy(triggers = triggers)) }
+                }
+                state.standings[id]?.nextRunMs?.let { next ->
+                    if (settings.enabled) Note(stringResource(R.string.when_next, moment(context, next)))
+                }
+            }
             if (sync.openConflicts > 0u || sync.issues > 0u) {
                 item {
                     SectionTitle(R.string.sync_problems)
                     val conflicts = sync.openConflicts.toInt()
                     val issues = sync.issues.toInt()
-                    if (conflicts > 0) Note(pluralStringResource(R.plurals.conflicts, conflicts, conflicts))
-                    if (issues > 0) Note(pluralStringResource(R.plurals.problems, issues, issues))
+                    if (conflicts > 0) {
+                        Row(
+                            title = pluralStringResource(R.plurals.conflicts, conflicts, conflicts),
+                            icon = R.drawable.ic_warning,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            detail = stringResource(R.string.conflicts_line),
+                            onClick = { onList(id, SyncList.CONFLICTS) },
+                        )
+                    }
+                    if (issues > 0) {
+                        Row(
+                            title = pluralStringResource(R.plurals.problems, issues, issues),
+                            icon = R.drawable.ic_error,
+                            tint = MaterialTheme.colorScheme.error,
+                            detail = stringResource(R.string.problems_line),
+                            onClick = { onList(id, SyncList.PROBLEMS) },
+                        )
+                    }
                 }
-            }
-            item { SectionTitle(R.string.sync_history) }
-            if (runs.isEmpty()) item { Note(stringResource(R.string.sync_history_none)) }
-            items(runs, key = { "run-${it.id}" }) { run ->
-                Row(
-                    title = run.line(context, names),
-                    icon = R.drawable.ic_history,
-                    detail = ago(context, run.startedMs),
-                )
             }
             item {
                 SectionTitle(R.string.options)
+                Row(
+                    title = stringResource(R.string.option_more),
+                    icon = R.drawable.ic_settings,
+                    detail = stringResource(R.string.option_more_line),
+                    onClick = { onList(id, SyncList.OPTIONS) },
+                )
+                Row(
+                    title = stringResource(R.string.trash_title),
+                    icon = R.drawable.ic_delete,
+                    detail = stringResource(R.string.trash_line),
+                    onClick = { onList(id, SyncList.TRASH) },
+                )
+                Row(
+                    title = stringResource(R.string.skipped_title),
+                    icon = R.drawable.ic_visibility_off,
+                    detail = stringResource(R.string.skipped_line),
+                    onClick = { onList(id, SyncList.SKIPPED) },
+                )
                 Row(
                     title = stringResource(R.string.sync_is_on),
                     icon = R.drawable.ic_sync,
@@ -231,6 +267,15 @@ fun SyncScreen(
                 TextButton({ removes = true }, Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
                     Text(stringResource(R.string.sync_remove), color = MaterialTheme.colorScheme.error)
                 }
+            }
+            item { SectionTitle(R.string.sync_history) }
+            if (runs.isEmpty()) item { Note(stringResource(R.string.sync_history_none)) }
+            items(runs, key = { "run-${it.id}" }) { run ->
+                Row(
+                    title = run.line(context, names),
+                    icon = R.drawable.ic_history,
+                    detail = ago(context, run.startedMs),
+                )
             }
         }
     }
@@ -264,16 +309,6 @@ private fun FolderRow(
         icon = top?.icon(places) ?: R.drawable.ic_warning,
         onClick = top?.let { { onFolder(it.id, location?.folder.orEmpty()) } },
     )
-}
-
-/** The words for a run that ended with only a code. */
-private fun failure(code: String): Problem {
-    val kind =
-        ErrorKind.entries.firstOrNull {
-            code.startsWith(it.name.lowercase()) ||
-                code.startsWith("store.${it.name.lowercase()}")
-        }
-    return problemFor(ErrorDetail(code, false, null, null), kind ?: ErrorKind.INTERNAL)
 }
 
 private const val HISTORY = 20u

@@ -9,6 +9,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.ferry_ffi.Core
@@ -36,7 +37,8 @@ sealed interface CoreState {
 class FerryRuntime(
     private val context: Context,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Lives as long as the process: work that no screen and no job may cut short. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableState = MutableStateFlow<CoreState>(CoreState.Starting)
     val state: StateFlow<CoreState> = mutableState.asStateFlow()
 
@@ -51,6 +53,9 @@ class FerryRuntime(
                 }
         }
     }
+
+    /** The running core, or `null` when it could not start: for work that has no screen. */
+    suspend fun ready(): Ferry? = (state.first { it !is CoreState.Starting } as? CoreState.Ready)?.ferry
 
     private suspend fun open(): Ferry {
         val folders = AppFolders.of(context)

@@ -134,9 +134,7 @@ class Syncs(
                 reloads.trySend(Unit)
             }
 
-            else -> {
-                Unit
-            }
+            else -> {}
         }
     }
 

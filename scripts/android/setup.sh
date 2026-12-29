@@ -3,7 +3,7 @@
 # Safe to run again: what is there is left alone.
 #
 #   setup.sh          the JDK, the SDK packages, the NDK, the Rust targets,
-#                     cargo-ndk, and an emulator with its system image
+#                     cargo-ndk, cargo-about, and an emulator with its system image
 #   setup.sh build    the same without the emulator: what a build machine needs
 #
 # On a Mac it installs with Homebrew. On Linux it fetches Google's command-line
@@ -138,6 +138,14 @@ else
     say "Building cargo-ndk with cargo"
     cargo install --locked cargo-ndk --version "^$CARGO_NDK_VERSION"
 fi
+# The licence notices in the app are made by this version (scripts/android/notices.sh).
+case "$(first_version "$(cargo about --version 2>/dev/null || true)")" in
+"$CARGO_ABOUT_VERSION" | "$CARGO_ABOUT_VERSION".*) note "cargo-about: already installed" ;;
+*)
+    say "Building cargo-about with cargo"
+    cargo install --locked cargo-about --version "^$CARGO_ABOUT_VERSION" --features cli
+    ;;
+esac
 
 "$ROOT/scripts/version.sh" sync
 if [ "$mode" = "all" ]; then "$ROOT/scripts/android/emulator.sh" create; fi

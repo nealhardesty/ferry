@@ -11,10 +11,10 @@ what, and how core changes are asked for: `two-machines.md`. Setting up a Window
 | 1 | Tools: `make android-setup`, `make doctor`, versions pinned | Done on the Mac, and the build tools on Ubuntu 24.04 (below) |
 | 2 | Build: Gradle project, bindings, native libraries, tests, lint, unsigned release APK | Works on the Mac. The signed release build passes the walk below |
 | 3 | First app: core, Keystore, Browse, the phone's storage, SMB | **Works in the emulator** (Android 17, 16 KB pages) against the Samba container. WebDAV and S3 have forms but were never tried |
-| 4 | New Sync in three taps, a run, its status | **Works in the emulator.** The review screen, for a run that needs approval, compiles and has never been seen |
-| 5 | Background: WorkManager, foreground service, notifications, battery exemption | Not started. A sync runs only while Ferry is open |
-| 6 | File work: copy and move, transfers, share, viewers, editor, search | Not started. A file opens in another app |
-| 7 | Vaults, Google Drive, conflict and trash screens, a sync's options, skipping a folder | Not started. The core has all of it |
+| 4 | New Sync in three taps, a run, its status, the review screen | **Works in the emulator** |
+| 5 | Background: WorkManager, foreground service, notifications, battery exemption | **Works in the emulator, with Ferry's process gone** (below). Never on a real phone |
+| 6 | File work | Copy, move, rename, delete, new folder, search, sync marks, share in and out, and viewers for images, PDF, sound, video and text **work in the emulator**. No editor, no archives, no Markdown or HTML view |
+| 7 | The rest of the core's features | Vaults, conflicts, trash, problems, options and folders not synced **work in the emulator**. No Google Drive, no Git |
 | 8 | Tablets with two panes, configuration export and QR, automation receiver | Not started. Wide screens get a side rail only |
 | 9 | Release key (the owner), `android-release`, registration, fingerprint | **Ferry 0.6.0 for Android is on GitHub** as a pre-release, `apk-v0.6.0`, from `c20d9f5`, signed with the owner's key. Registration and the fingerprint in the README are not done |
 
@@ -54,18 +54,44 @@ Intel processor, so slowly that it was stopped after an hour:
 
 A container shows nothing about WSL itself, an emulator, or a phone.
 
-**Not run by anybody:** a real phone; Android 12 to 16; a tablet; WebDAV and S3 from the app; the review
-screen; TalkBack; the unit tests and native build on Linux; anything on Windows.
+On the Mac, 2026-12-29, all in the emulator with Android 17, on the **signed and shrunk release build** (a
+trial key), by `make android-walk`. Between the steps marked "closed" Ferry's process does not exist:
+
+- With Ferry open: everything the walk of 2026-12-28 did; a file put back from the trash; a conflict settled;
+  a folder skipped and synced again; two files copied to the server with a taken name answered, a move, a
+  search, a delete; a file shared from another app; a vault made, locked, refused a wrong password and
+  opened; a sync's options; a picture, a sound, a PDF and a text read from the server.
+- **Closed:** a file written on the phone reached the server within half a minute.
+- **Closed:** 40 of 52 files deleted on the phone. The run changed nothing and a notification asked. Its
+  button opened the review screen, and the files went to the trash only after Approve and Sync.
+- **Closed:** after a restart of the phone, with Ferry never opened, a new file reached the server.
+- **Closed, the phone forced into deep sleep:** a sync set to every 15 minutes was ready on time and Android
+  held it. It ran and brought the server's file seconds after a maintenance window was let come by hand, 16
+  minutes in. So a schedule works in deep sleep, but not on time. This step was run on `ec61c76`, whose
+  background code is the same; everything else on `e1f4ec3`, the first build with the viewers.
+
+- **Android 12, dark, three-button navigation:** the build with Acknowledgments and the button fix, every
+  step above but the deep sleep. The walk went on once from the step where its script had stopped.
+- The same build on Android 17, gestures: the steps up to the restart, the conflict, Acknowledgments, the
+  schedule and the three closed ones. The second sync was checked on the server by hand: the automatic run had
+  come first, so the words the script waits for were gone. The other steps were not walked again there.
+- New Sync, its folder picker, Skip Folders and Review Changes looked at with both kinds of navigation.
+
+`make android-test`: 38 tests, none skipped, most over the real core.
+
+**Not run by anybody:** a real phone; Android 13 to 16; a tablet; WebDAV and S3 from the app; TalkBack; a
+sync that waits for Wi-Fi or power and then runs; a run longer than nine minutes without the foreground
+service; an app update with syncs in place; the unit tests and native build on Linux; anything on Windows.
 
 ## Next step
 
 1. On a new computer: `docs/guides/android-on-windows.md`, then `make android-test`, then
    `make android-walk` in an emulator. If the walk passes there, everything above holds there too.
-2. Make a run that needs approval (the same file, different in the two folders, before the first run) and
-   look at the review screen.
-3. Then milestone 5. The core decides what is due: `runDueUntil`, `syncStandings`, `takeNotices`
-   (SPEC §5.7, §20.3, §21.4). A worker calls the first, shows the notices, and asks to be started again
-   at the time the report names.
+2. A real phone, for a day, with a schedule: makers change when background work runs.
+3. The text editor (SPEC §22.2). A first draft was taken out, because text typed and not saved was lost
+   when Android ended Ferry. An unsaved text has to be kept, and for a file in a vault never in the clear.
+4. A schedule in deep sleep, if waiting for a maintenance window proves too late on a real phone.
+5. The tablet layout, then Google Drive.
 
 ## Commands
 
@@ -78,8 +104,10 @@ make android-emulator       starts the emulator, without a window; android-emula
 make android-run            installs and opens the app on a phone or emulator
 make android-screenshot     the device's screen as a picture
 make android-connected-test the tests that need a device
-make android-walk           fresh install to a synced folder, in an emulator (first: make stores-up).
-                            APK=<file> walks any APK, a signed release too
+make android-walk           everything Ferry does, from a fresh install, in an emulator (first: make
+                            stores-up). APK=<file> walks any APK, a signed release too; LONG=1 adds a
+                            schedule with the phone asleep (a quarter of an hour); ONLY=vault,options
+                            does what is needed first, then those steps
 make android-verify UNSIGNED=1   alignment and contents of a release build
 make android-publish DRY=1 WALK=1   everything a release does, except the tag and GitHub
 ```
@@ -131,7 +159,24 @@ Differs (SPEC §20.5):
   go in `Ferry/` there; "Hidden from Other Apps" is the exception.
 - Android 17 asks before an app may reach the local network. Ferry asks at the first server
   (`ui/common/Permissions.kt`). Without it connections time out, and look like a server that is off.
-- Android can keep a schedule, so once milestone 5 is there Ferry may promise one.
+- Android can keep a schedule, so Ferry promises one, to the nearest quarter of an hour or so.
+
+## How Ferry syncs while it is closed
+
+The core decides what is due (`runDueUntil`, `dueReport`), Android gives time. `Background.kt` asks
+WorkManager for the next moment, `SyncWorker` is that moment, `SyncService` keeps the process while a run
+lasts, `Notices.kt` says what a person must know, `ChangeWatcher.kt` finds what other apps changed.
+
+- **A change counts as seen only once its wait is over**, and while nobody looks at Ferry only a wake may
+  take it. Android freezes a process nobody looks at, and the core's timer with it.
+- **The media index says that something changed, never what** (SPEC §27). Folders are read themselves.
+- WorkManager may cancel the very job that started the process. Whatever must not be missed is checked
+  again when the process starts.
+- **In deep sleep WorkManager waits for Android's next maintenance window**, also for an exempt app.
+  An inexact alarm (`setAndAllowWhileIdle`) that asked for the work was tried and taken out: after 25 minutes
+  no run had started. Look first whether it rang at all; an exact alarm needs a permission of its own.
+- WorkManager refuses to be hurried (`cmd jobscheduler run` does nothing for it), so the schedule can only
+  be proven by waiting for it.
 
 ## Surprises
 

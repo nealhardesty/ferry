@@ -105,6 +105,7 @@ fun Row(
     detailColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    lines: Int = 2,
     trailing: (@Composable () -> Unit)? = null,
 ) = ListItem(
     modifier =
@@ -117,7 +118,7 @@ fun Row(
     leadingContent = { Symbol(icon, tint = tint) },
     trailingContent = trailing,
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-) { Text(title, maxLines = 2, overflow = TextOverflow.MiddleEllipsis) }
+) { Text(title, maxLines = lines, overflow = TextOverflow.Ellipsis) }
 
 /** What an empty list says, with the one button that fills it. */
 @Composable

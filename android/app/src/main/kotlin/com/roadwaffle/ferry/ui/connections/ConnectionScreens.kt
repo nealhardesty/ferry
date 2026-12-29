@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -67,6 +68,7 @@ fun AddLocationScreen(
     ferry: Ferry,
     onBack: () -> Unit,
     onKind: (ConnectionKind) -> Unit,
+    onVault: () -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -106,6 +108,9 @@ fun AddLocationScreen(
             }
             KindRow(R.string.kind_s3, R.string.kind_s3_body, R.drawable.ic_cloud) { onKind(ConnectionKind.S3) }
             KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud, null)
+            SectionTitle(R.string.vaults)
+            KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
+            Note(stringResource(R.string.vault_existing))
         }
     }
 }
@@ -159,9 +164,24 @@ fun ConnectionFormScreen(
                 .testTag("form"),
         ) {
             when (kind) {
-                ConnectionKind.SMB -> SmbFields(form, model::change)
-                ConnectionKind.WEB_DAV -> WebDavFields(form, model::change)
-                else -> S3Fields(form, model::change)
+                ConnectionKind.SMB -> {
+                    SmbFields(
+                        form,
+                        state.report
+                            ?.shares
+                            .orEmpty()
+                            .map { it.name },
+                        model::change,
+                    )
+                }
+
+                ConnectionKind.WEB_DAV -> {
+                    WebDavFields(form, model::change)
+                }
+
+                else -> {
+                    S3Fields(form, model::change)
+                }
             }
             SectionTitle(R.string.form_in_ferry)
             Field(R.string.form_name, form.name, placeholder = form.suggestedName()) {
@@ -220,6 +240,7 @@ fun ConnectionFormScreen(
 @Composable
 private fun SmbFields(
     form: ConnectionForm,
+    offered: List<String>,
     change: ((ConnectionForm) -> ConnectionForm) -> Unit,
 ) {
     SectionTitle(R.string.form_server)
@@ -241,7 +262,13 @@ private fun SmbFields(
     Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares) {
         change { f -> f.copy(allShares = it) }
     }
-    if (!form.allShares) Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+    if (!form.allShares) {
+        Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+        // What the server listed when it was last tried.
+        offered.forEach { name ->
+            Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+        }
+    }
     Note(stringResource(if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body))
 }
 
@@ -309,7 +336,8 @@ internal fun PasswordField(
     value: String,
     onChange: (String) -> Unit,
 ) {
-    val typed = rememberTextFieldState(value)
+    // Held in memory only: a saved state would leave the app with the password in it.
+    val typed = remember { TextFieldState(value) }
     val change by rememberUpdatedState(onChange)
     LaunchedEffect(typed) { snapshotFlow { typed.text.toString() }.collect { change(it) } }
     OutlinedSecureTextField(

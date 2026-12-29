@@ -33,6 +33,12 @@ fun date(
         DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL,
     )
 
+/** A moment's time of day as this phone shows it. */
+fun time(
+    context: Context,
+    ms: Long,
+): String = DateUtils.formatDateTime(context, ms, DateUtils.FORMAT_SHOW_TIME)
+
 /** The last part of a path. */
 fun lastName(path: String): String = path.trimEnd('/').substringAfterLast('/')
 
