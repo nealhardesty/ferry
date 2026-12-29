@@ -13,6 +13,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -24,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.LoadModel
 import com.roadwaffle.ferry.ui.common.Note
@@ -35,12 +39,14 @@ import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
+import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.time
 import uniffi.ferry_ffi.ConflictChoice
 import uniffi.ferry_ffi.ConflictKind
 import uniffi.ferry_ffi.ConflictRecord
 import uniffi.ferry_ffi.ConflictVersion
 import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.SyncDraft
 import uniffi.ferry_ffi.SyncMode
 
 /** The files a sync could not decide about: both versions side by side, and one tap for each answer (SPEC §6.7). */
@@ -63,6 +69,18 @@ fun ConflictsScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val removed = stringResource(R.string.place_removed)
     val sync = syncs.sync(syncId)?.sync?.settings
+    // Asked about before a version goes that no trash will hold (SPEC §6.7).
+    var asking by remember { mutableStateOf<Pair<ConflictRecord, ConflictChoice>?>(null) }
+    val resolve = { id: Long, choice: ConflictChoice -> model.act { ferry.core.resolveConflict(id, choice) } }
+    asking?.let { (conflict, choice) ->
+        ConfirmDialog(
+            title = stringResource(R.string.conflict_delete_title, lastName(conflict.path)),
+            body = stringResource(R.string.conflict_delete_body),
+            confirm = stringResource(R.string.conflict_delete),
+            destructive = true,
+            onDismiss = { asking = null },
+        ) { resolve(conflict.id, choice) }
+    }
     Scaffold(topBar = {
         TopAppBar(title = { Text(stringResource(R.string.conflicts_title)) }, navigationIcon = { BackButton(onBack) })
     }) { padding ->
@@ -85,7 +103,7 @@ fun ConflictsScreen(
                             other = places.name(conflict.targetLocationId, removed),
                         )
                     ConflictCard(conflict, names, !state.working && !conflict.skippingUnreadable, onFolder) { choice ->
-                        model.act { ferry.core.resolveConflict(conflict.id, choice) }
+                        if (choice.deletesForGood(sync)) asking = conflict to choice else resolve(conflict.id, choice)
                     }
                 }
                 item {
@@ -106,6 +124,10 @@ fun ConflictsScreen(
     }
     ProblemDialog(state.failed, model::failureSeen)
 }
+
+/** Whether this answer deletes a version that nothing keeps. Asked too when the sync's settings are not known. */
+internal fun ConflictChoice.deletesForGood(sync: SyncDraft?): Boolean =
+    this != ConflictChoice.KEEP_BOTH && sync?.useTrash != true
 
 @Composable
 private fun ConflictCard(
