@@ -108,7 +108,8 @@ wait_for_room() {
     local booted told=""
     while :; do
         booted="$(xcrun simctl list devices booted | grep -c '(Booted)' || true)"
-        booted=$((booted + $(pgrep qemu-system | wc -l)))
+        # pgrep fails when there is none, which would end the script here.
+        booted=$((booted + $( (pgrep qemu-system || true) | wc -l)))
         [ $((booted + $1)) -gt "$MAX_BOOTED" ] || return 0
         if [ -z "$told" ]; then
             note "$booted simulators and emulators are running. Waiting until $1 more fit under $MAX_BOOTED."
