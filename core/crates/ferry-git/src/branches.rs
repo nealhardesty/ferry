@@ -110,11 +110,7 @@ impl Repo {
                 let (ahead, behind) = self.git.graph_ahead_behind(id, tip)?;
                 branch.ahead = count(ahead);
                 branch.behind = count(behind);
-                branch.upstream = Some(format!(
-                    "{}/{}",
-                    self.remote_name(),
-                    self.followed(&branch.name)
-                ));
+                branch.upstream = Some(format!("{}/{}", self.remote_name(), branch.name));
             }
         }
         Ok((page, total))
@@ -176,6 +172,7 @@ impl Changing {
         files: Files<'_>,
     ) -> Result<()> {
         self.new_name(name)?;
+        let remote = self.remote_name();
         let at = match from {
             Some(from) => self.commit_named(from)?,
             None => match self.head_commit()? {
@@ -183,7 +180,7 @@ impl Changing {
                 None if switch => {
                     // Nothing is committed yet: the branch is only a name.
                     self.git.set_head(&format!("refs/heads/{name}"))?;
-                    return Ok(());
+                    return self.belongs_to(name, &remote);
                 }
                 None => return Err(Error::new(Kind::NotFound, "git.branch.missing")),
             },
@@ -195,7 +192,7 @@ impl Changing {
         } else {
             self.git.branch(name, &at, false)?;
         }
-        Ok(())
+        self.belongs_to(name, &remote)
     }
 
     /// Switches to a branch. One that only the remote has is made here
@@ -211,14 +208,15 @@ impl Changing {
         }
         self.may_leave(None)?;
         let local = self.local(name).is_some();
-        let theirs = format!("refs/remotes/{}/{name}", self.remote_name());
+        let remote = self.remote_name();
+        let theirs = format!("refs/remotes/{remote}/{name}");
         if !local && self.git.find_reference(&theirs).is_err() {
             return Err(Error::new(Kind::NotFound, "git.branch.missing").at(name));
         }
         let to = self.commit_named(name)?;
         self.go(&to, name, "git.switch.changes", files)?;
         if !local {
-            self.follow(name, name)?;
+            self.follow(name, &remote)?;
             self.saw(name, to.id())?;
         }
         self.refresh();

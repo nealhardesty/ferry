@@ -263,6 +263,13 @@ impl Changing {
     ) -> Result<Report> {
         let old = self.branch()?;
         self.new_name(name)?;
+        self.must_be_at(net.address())?;
+        // Pushed onto a branch that is there, the work would move it.
+        let taken = |head: &String| head.to_lowercase() == name.to_lowercase();
+        if net.heads()?.iter().any(taken) {
+            return Err(Error::new(Kind::Conflict, "git.branch.exists").at(name));
+        }
+        let remote = self.remote_name();
         let mut report = Report {
             branch: name.to_owned(),
             ..Report::default()
@@ -273,6 +280,7 @@ impl Changing {
             .ok_or_else(|| Error::new(Kind::Unsupported, "git.commit.nothing"))?;
         // Both branches are at the same commit, so no file changes.
         self.git.branch(name, &head, false)?;
+        self.belongs_to(name, &remote)?;
         self.git.set_head(&format!("refs/heads/{name}"))?;
         if let Err(error) = self.push_branch(net, name, &mut report) {
             self.git.set_head(&format!("refs/heads/{old}"))?;
@@ -376,7 +384,7 @@ impl Changing {
             let pulled = self.commits_between(tip, None)?;
             self.go(&to, branch, "git.pull.changes", &files)?;
             report.pulled += pulled;
-            self.follow(branch, &self.followed(branch))?;
+            self.follow(branch, &self.remote_name())?;
             return self.saw(branch, tip);
         };
         if self.contains(head, tip) {
@@ -522,7 +530,6 @@ impl Changing {
         let Some(head) = self.head_id() else {
             return Ok(());
         };
-        let theirs = self.followed(branch);
         let tip = self.remote_tip(branch);
         if tip == Some(head) {
             return Ok(());
@@ -531,10 +538,10 @@ impl Changing {
             Some(tip) => self.commits_between(head, Some(tip))?,
             None => self.unpushed(head)?.max(1),
         };
-        net.push(self, branch, &theirs)?;
+        net.push(self, branch)?;
         self.git
             .reference(&self.tracking(branch), head, true, "ferry: push")?;
-        self.follow(branch, &theirs)?;
+        self.follow(branch, &self.remote_name())?;
         self.saw(branch, head)?;
         report.pushed += new;
         Ok(())

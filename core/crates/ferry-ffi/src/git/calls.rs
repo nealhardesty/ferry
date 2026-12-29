@@ -136,15 +136,22 @@ impl Shared {
             )
             .await?;
         let clean = address.filter(|_| hidden.is_some());
-        joined(
+        let made = joined(
             tokio::task::spawn_blocking(move || {
+                Repo::adopt(&folder)?;
+                // Last, for it takes the token out of there.
                 if let Some(address) = clean {
                     Repo::open(&folder)?.set_remote(&address)?;
                 }
-                Ok(Repo::adopt(&folder)?)
+                Ok(())
             })
             .await,
-        )?;
+        );
+        if let Err(error) = made {
+            // Not half added.
+            self.remove_repo(record.id).await?;
+            return Err(error);
+        }
         Ok(record)
     }
 

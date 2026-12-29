@@ -130,33 +130,33 @@ fn files_of(commit: &Commit<'_>) -> Result<Vec<(String, Oid, u32)>> {
 }
 
 impl Changing {
-    /// Keeps the present versions of files. `None`: none is there.
-    fn keep(&self, paths: &[&str], now_ms: i64) -> Result<Option<Discarded>> {
-        let mut index = Index::new()?;
-        let mut files = Vec::new();
-        let staged = self.git.index()?;
-        for path in paths {
-            let file = self.root.join(path);
-            let version = match fs::symlink_metadata(&file) {
-                Ok(found) if found.is_symlink() => {
-                    let to = fs::read_link(&file).map_err(|error| Error::io(&file, &error))?;
-                    let to = to.to_string_lossy();
-                    Some((self.git.blob(to.as_bytes())?, 0o120_000))
-                }
-                Ok(found) if found.is_file() => Some((self.raw_blob(&file)?, mode_of(&found))),
-                // Only the index has it.
-                _ => staged
-                    .get_path(Path::new(path), 0)
-                    .map(|entry| (entry.id, entry.mode)),
-            };
-            if let Some((id, mode)) = version {
-                index.add(&entry(path, id, mode))?;
-                files.push((*path).to_owned());
+    /// What is at a path now, to the byte. `None`: no file and no link.
+    fn present(&self, path: &str) -> Result<Option<(Oid, u32)>> {
+        let file = self.root.join(path);
+        Ok(match fs::symlink_metadata(&file) {
+            Ok(found) if found.is_symlink() => {
+                let to = fs::read_link(&file).map_err(|error| Error::io(&file, &error))?;
+                let to = to.to_string_lossy();
+                Some((self.git.blob(to.as_bytes())?, 0o120_000))
             }
-        }
-        if files.is_empty() {
+            Ok(found) if found.is_file() => Some((self.raw_blob(&file)?, mode_of(&found))),
+            _ => None,
+        })
+    }
+
+    /// Keeps versions of files. `None`: there are none.
+    fn keep(&self, versions: &[(&str, Oid, u32)], now_ms: i64) -> Result<Option<Discarded>> {
+        if versions.is_empty() {
             return Ok(None);
         }
+        let mut index = Index::new()?;
+        for (path, id, mode) in versions {
+            index.add(&entry(path, *id, *mode))?;
+        }
+        let files = versions
+            .iter()
+            .map(|(path, _, _)| (*path).to_owned())
+            .collect();
         let tree = index.write_tree_to(&self.git)?;
         let tree = self.git.find_tree(tree)?;
         let who = Signature::now("Ferry", "ferry@localhost")?;
@@ -197,16 +197,42 @@ impl Changing {
     /// something cannot be kept, nothing is discarded.
     pub fn discard(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
         let preview = self.discard_preview(paths)?;
-        let losing: Vec<&str> = preview
+        let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
+        let index = self.git.index()?;
+        // The version staged is lost too, and may be neither the one in
+        // the folder nor the last commit's. A second list, for both are
+        // versions of one path.
+        let (mut present, mut staged) = (Vec::new(), Vec::new());
+        for path in preview
             .changed
             .iter()
             .chain(&preview.new_files)
-            .map(String::as_str)
-            .collect();
-        let kept = self.keep(&losing, now_ms)?;
-        let head = self.head_commit()?;
-        if let Some(head) = &head {
-            let tree = head.tree()?;
+            .chain(&preview.restored)
+        {
+            let here = self.present(path)?;
+            let only_there = index.get_path(Path::new(path), 0).filter(|entry| {
+                let committed = head
+                    .as_ref()
+                    .and_then(|tree| tree.get_path(Path::new(path)).ok())
+                    .is_some_and(|was| was.id() == entry.id);
+                !committed && (here.is_none() || !self.holds(path, entry.id))
+            });
+            match (here, only_there) {
+                (Some((id, mode)), other) => {
+                    present.push((path.as_str(), id, mode));
+                    staged.extend(other.map(|entry| (path.as_str(), entry.id, entry.mode)));
+                }
+                (None, Some(entry)) => present.push((path.as_str(), entry.id, entry.mode)),
+                (None, None) => {}
+            }
+        }
+        let kept = self.keep(&present, now_ms)?;
+        self.keep(&staged, now_ms)?;
+        // New files first: one may be in a folder where a file was.
+        for path in &preview.new_files {
+            self.remove(path)?;
+        }
+        if let Some(tree) = &head {
             let back: Vec<&str> = preview
                 .changed
                 .iter()
@@ -214,17 +240,11 @@ impl Changing {
                 .map(String::as_str)
                 .filter(|path| tree.get_path(Path::new(path)).is_ok())
                 .collect();
-            let ready = self.write_out(&tree, &back)?;
+            let ready = self.write_out(tree, &back)?;
             for path in &back {
-                let from = ready.join(path);
-                if fs::symlink_metadata(&from).is_ok() {
-                    self.put(&from, path)?;
-                }
+                self.put(&ready.join(path), path)?;
             }
             let _ = fs::remove_dir_all(&ready);
-        }
-        for path in &preview.new_files {
-            self.remove(path)?;
         }
         self.unstage(paths)?;
         Ok(kept)
@@ -250,7 +270,6 @@ impl Changing {
         let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
         let mut losing = Vec::new();
         for (path, id, _) in &files {
-            let file = self.root.join(path);
             // What is committed is kept already.
             let committed = head
                 .as_ref()
@@ -259,10 +278,8 @@ impl Changing {
             if committed.is_some() && self.version_of(path) == committed {
                 continue;
             }
-            if fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
-                && self.raw_blob(&file)? != *id
-            {
-                losing.push(path.as_str());
+            if let Some((now, mode)) = self.present(path)?.filter(|(now, _)| now != id) {
+                losing.push((path.as_str(), now, mode));
             }
         }
         self.keep(&losing, now_ms)?;

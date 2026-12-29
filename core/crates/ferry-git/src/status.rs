@@ -1,11 +1,18 @@
 //! What differs from the last commit; staging; committing.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use git2::{AttrCheckFlags, Commit, Oid, Status as Bits, StatusOptions};
+use ferry_store::own;
+use git2::{
+    AttrCheckFlags, Commit, ObjectType, Oid, Status as Bits, StatusOptions, Tree, TreeWalkMode,
+    TreeWalkResult,
+};
 
 use crate::error::{Error, Kind, Result};
+use crate::place::folded;
 use crate::repo::{Changing, Identity, Repo};
 
 /// What a working copy is in the middle of.
@@ -124,9 +131,131 @@ fn options() -> StatusOptions {
     options
 }
 
+/// Whether a path, or a folder it is in, is one of `twins`.
+pub(crate) fn is_twin(twins: &HashSet<String>, path: &str) -> bool {
+    !twins.is_empty()
+        && path
+            .match_indices('/')
+            .map(|(at, _)| at)
+            .chain([path.len()])
+            .any(|end| {
+                path.get(..end)
+                    .is_some_and(|part| twins.contains(&folded(part)))
+            })
+}
+
+/// What Ferry itself is doing to the files right now: the queue and the
+/// ordinary syncs write beside a file and then change places (SPEC §6.6).
+struct Passing<'a> {
+    root: &'a Path,
+    /// The backups in each folder looked at.
+    backups: HashMap<PathBuf, Vec<String>>,
+    /// See [`Repo::twins`].
+    twins: Arc<HashSet<String>>,
+}
+
+impl<'a> Passing<'a> {
+    fn new(repo: &'a Repo) -> Result<Self> {
+        Ok(Self {
+            root: &repo.root,
+            backups: HashMap::new(),
+            twins: match repo.head_commit()? {
+                Some(head) => repo.twins(&head.tree()?)?,
+                None => Arc::default(),
+            },
+        })
+    }
+
+    /// Whether what git says of a path is no change of the user's: a file
+    /// of Ferry's own, one that is gone while its backup is there, or one
+    /// that this file system cannot tell from another.
+    fn is(&mut self, path: &str, bits: Bits) -> bool {
+        path.split('/').any(own::is_transient_name)
+            || is_twin(&self.twins, path)
+            || (bits.is_wt_deleted() && self.is_being_replaced(path))
+    }
+
+    fn is_being_replaced(&mut self, path: &str) -> bool {
+        let mut folder = self.root.to_owned();
+        for part in path.split('/') {
+            let here = folder.join(part);
+            if fs::symlink_metadata(&here).is_err() {
+                let backup = format!(".{part}{}", own::BACKUP_INFIX);
+                return self
+                    .backups
+                    .entry(folder)
+                    .or_insert_with_key(|folder| {
+                        fs::read_dir(folder)
+                            .into_iter()
+                            .flatten()
+                            .flatten()
+                            .filter_map(|entry| entry.file_name().into_string().ok())
+                            .filter(|name| own::is_backup_name(name))
+                            .collect()
+                    })
+                    .iter()
+                    .any(|name| name.starts_with(&backup));
+            }
+            folder = here;
+        }
+        false
+    }
+}
+
 impl Repo {
-    /// Every path that differs, with git's bits for it.
+    /// The names in a commit that are one name to this file system though
+    /// git keeps them apart, such as `README` and `readme`; folded. Only
+    /// one of the two can be there, so what git says of either is about
+    /// the other, and a commit made here would take one out.
+    pub(crate) fn twins(&self, tree: &Tree<'_>) -> Result<Arc<HashSet<String>>> {
+        /// The last answer: most questions are about the same commit.
+        static LAST: Mutex<Option<(Oid, Arc<HashSet<String>>)>> = Mutex::new(None);
+        let folds = self
+            .git
+            .config()
+            .and_then(|config| config.get_bool("core.ignorecase"))
+            .unwrap_or(false);
+        if !folds {
+            return Ok(Arc::default());
+        }
+        let last = || LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, twins)) = &*last()
+            && *of == tree.id()
+        {
+            return Ok(Arc::clone(twins));
+        }
+        let (mut files, mut folders, mut twins) = (HashSet::new(), HashSet::new(), HashSet::new());
+        tree.walk(TreeWalkMode::PreOrder, |folder, item| {
+            let name = folded(&format!(
+                "{folder}{}",
+                String::from_utf8_lossy(item.name_bytes())
+            ));
+            // Two folders of one name are no trouble: both sets of files
+            // are in the one folder there is.
+            if item.kind() == Some(ObjectType::Tree) {
+                folders.insert(name);
+            } else if !files.insert(name.clone()) {
+                twins.insert(name);
+            }
+            TreeWalkResult::Ok
+        })?;
+        twins.extend(files.intersection(&folders).cloned());
+        let twins = Arc::new(twins);
+        *last() = Some((tree.id(), Arc::clone(&twins)));
+        Ok(twins)
+    }
+
+    /// Every path that differs, with git's bits for it, but for what Ferry
+    /// is in the middle of writing.
     pub(crate) fn raw_status(&self) -> Result<Vec<(String, Bits)>> {
+        let mut passing = Passing::new(self)?;
+        let mut all = self.every_status()?;
+        all.retain(|(path, bits)| !passing.is(path, *bits));
+        Ok(all)
+    }
+
+    /// Every path that differs, with git's bits for it.
+    pub(crate) fn every_status(&self) -> Result<Vec<(String, Bits)>> {
         let mut options = options();
         Ok(self
             .git
@@ -153,9 +282,13 @@ impl Repo {
         let mut options = options();
         options.renames_head_to_index(true);
         let statuses = self.git.statuses(Some(&mut options))?;
+        let mut passing = Passing::new(self)?;
         let mut changes: Vec<Change> = statuses
             .iter()
             .filter(|entry| !entry.path_bytes().ends_with(b"/"))
+            .filter(|entry| {
+                !passing.is(&String::from_utf8_lossy(entry.path_bytes()), entry.status())
+            })
             .map(|entry| {
                 let bits = entry.status();
                 let (mut path, mut old_path) = (
@@ -239,7 +372,7 @@ impl Repo {
             situation,
             upstream: tip
                 .and(branch.as_deref())
-                .map(|branch| format!("{}/{}", self.remote_name(), self.followed(branch))),
+                .map(|branch| format!("{}/{branch}", self.remote_name())),
             branch,
             head: head.map(|head| head.to_string()),
             ahead: count(ahead),
@@ -291,7 +424,10 @@ impl Changing {
                 return Err(Error::new(Kind::Permission, "git.commit.unreadable").at(path));
             }
             if bits.is_wt_deleted() {
-                index.remove_path(Path::new(&path))?;
+                // Back since the list was made: the next look sees it.
+                if fs::symlink_metadata(self.root.join(&path)).is_err() {
+                    index.remove_path(Path::new(&path))?;
+                }
                 continue;
             }
             if !bits.intersects(Bits::WT_NEW | Bits::WT_MODIFIED | Bits::WT_TYPECHANGE) {
@@ -379,7 +515,7 @@ impl Changing {
     /// # Errors
     ///
     /// `Unsupported`: `git.commit.nothing`, `git.commit.message`,
-    /// `git.identity.missing`; `Conflict` with a `git.state.…` code.
+    /// `git.identity.missing`, `git.names.same`; `Conflict` with a `git.state.…` code.
     pub fn commit(&self, message: &str, identity: Option<&Identity>) -> Result<Oid> {
         self.must_be_ordinary()?;
         let message = message.trim();
@@ -401,6 +537,11 @@ impl Changing {
             .signature()?;
         let tree = self.git.find_tree(tree)?;
         let parent = self.head_commit()?;
+        if let Some(parent) = &parent
+            && let Some(twin) = self.twins(&parent.tree()?)?.iter().min()
+        {
+            return Err(Error::new(Kind::Unsupported, "git.names.same").at(twin));
+        }
         let parents: Vec<&Commit<'_>> = parent.iter().collect();
         Ok(self.git.commit(
             Some("HEAD"),
@@ -453,6 +594,7 @@ impl Repo {
         }
         let index = self.git.index()?;
         let mut marks = std::collections::BTreeMap::new();
+        let mut passing = Passing::new(self)?;
         for entry in self.git.statuses(Some(&mut options))?.iter() {
             let path = String::from_utf8_lossy(entry.path_bytes()).into_owned();
             let inside = if folder.is_empty() {
@@ -470,6 +612,9 @@ impl Repo {
                 None => (inside, false),
             };
             let bits = entry.status();
+            if passing.is(&path, bits) {
+                continue;
+            }
             let mark = if bits.is_conflicted() {
                 Mark::Conflicted
             } else if bits.intersects(Bits::WT_NEW | Bits::INDEX_NEW)

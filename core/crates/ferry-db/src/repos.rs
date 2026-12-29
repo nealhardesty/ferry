@@ -292,22 +292,27 @@ impl Db {
                 .into_iter()
                 .map(|pair| pair.target_location_id),
         );
+        // One folder can have two names: `/var` is `/private/var` on Apple
+        // systems.
+        let real = |path: &str| {
+            std::fs::canonicalize(path).unwrap_or_else(|_| std::path::PathBuf::from(path))
+        };
         let mut roots = Vec::new();
         for repo in self.repos()? {
             if sides.contains(&repo.location_id) {
                 return Ok(false);
             }
-            roots.push(self.location(repo.location_id)?.root_path.clone());
+            roots.push(real(&self.location(repo.location_id)?.root_path));
         }
         for side in sides {
             let side = self.location(side)?;
             if side.kind != crate::locations::LocationKind::Device {
                 continue;
             }
-            let side = std::path::Path::new(&side.root_path);
+            let side = real(&side.root_path);
             if roots
                 .iter()
-                .any(|root| side.starts_with(root) || std::path::Path::new(root).starts_with(side))
+                .any(|root| side.starts_with(root) || root.starts_with(&side))
             {
                 return Ok(false);
             }

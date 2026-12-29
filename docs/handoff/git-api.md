@@ -120,6 +120,8 @@ one, whichever location the folder was reached through. `None`: draw nothing.
 |---|---|
 | `git.auth` | The server did not accept the sign-in. Sign in again, or check the token. |
 | `git.busy` | Another program is using this repository. Try again shortly. |
+| `git.names.same` | Two names in this repository differ only in upper and lower case, and this device can keep only one of them. Change it on a computer. |
+| `git.remote.other` | This branch belongs to another server than the one Ferry syncs with. Switch to another branch. |
 | `git.remote.missing` | This repository has no server to sync with. |
 | `git.remote.ssh` | The server's address is for SSH. Ferry works with addresses that begin with https://. |
 | `git.remote.invalid` | That is not an address Ferry can use. It must begin with https://. |

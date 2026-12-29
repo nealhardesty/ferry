@@ -578,3 +578,132 @@ fn a_rebase_keeps_author_words_and_time() {
     change(&repo).sync(&server.net(), &request()).unwrap();
     assert_eq!(git(&server.bare(), &["log", "-1", format, "main"]), before);
 }
+
+/// A server with one commit, and a clone of it.
+fn seeded() -> (Server, Repo) {
+    let server = Server::start(false);
+    server.seed(&[("a.txt", "one\n")]);
+    let repo = server.cloned("mine");
+    (server, repo)
+}
+
+/// `git checkout -b feature origin/main` writes down that `feature` follows
+/// `main`. What is made on it is not to land there.
+#[test]
+fn a_branch_is_only_ever_pushed_to_its_own_name() {
+    let (server, repo) = seeded();
+    git(
+        repo.root(),
+        &["checkout", "-q", "-b", "feature", "origin/main"],
+    );
+    write(repo.root(), "wip.txt", "half done\n");
+    let report = change(&repo).sync(&server.net(), &request()).unwrap();
+    assert_eq!(report.pushed, 1);
+    let log = |branch| git(&server.bare(), &["log", "--format=%s", branch]);
+    assert_eq!(log("main").lines().count(), 1);
+    assert_eq!(log("feature").lines().count(), 2);
+    let merge = git(repo.root(), &["config", "branch.feature.merge"]);
+    assert_eq!(merge, "refs/heads/feature");
+}
+
+#[test]
+fn a_branch_of_another_remote_is_not_sent_to_this_one() {
+    let (server, repo) = seeded();
+    let fork = server.create("fork.git");
+    let url = server.url().replace("notes.git", "fork.git");
+    let root = repo.root();
+    git(root, &["remote", "add", "fork", &url]);
+    git(root, &["checkout", "-q", "-b", "work"]);
+    git(root, &["config", "branch.work.remote", "fork"]);
+    git(root, &["config", "branch.work.merge", "refs/heads/work"]);
+    write(root, "private.txt", "for my fork\n");
+    let changing = change(&repo);
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let net = server.net();
+    assert_eq!(code(changing.sync(&net, &request())), "git.remote.other");
+    assert_eq!(code(changing.push(&net)), "git.remote.other");
+    assert_eq!(code(changing.fetch(&net)), "git.remote.other");
+    let away = changing.push_to_new_branch(&net, "away", &request());
+    assert_eq!(code(away), "git.remote.other");
+    assert_eq!(git(root, &["rev-parse", "HEAD"]), head, "nothing committed");
+    assert_eq!(git(&server.bare(), &["branch"]), "* main");
+    assert_eq!(git(&fork, &["branch"]), "");
+    // A branch made here is for the same remote.
+    changing
+        .create_branch("more", None, true, &|_, _| {})
+        .unwrap();
+    assert_eq!(git(root, &["config", "branch.more.remote"]), "fork");
+    changing.switch("main", &|_, _| {}).unwrap();
+    changing.sync(&net, &request()).unwrap();
+}
+
+#[test]
+fn the_exit_does_not_move_a_branch_that_is_there() {
+    let (server, repo) = seeded();
+    // Made after the last fetch, so nothing here knows of it.
+    git(&server.bare(), &["branch", "release", "main"]);
+    write(repo.root(), "a.txt", "mine\n");
+    let changing = change(&repo);
+    let away = changing.push_to_new_branch(&server.net(), "release", &request());
+    assert_eq!(code(away), "git.branch.exists");
+    let log = git(&server.bare(), &["log", "--format=%s", "release"]);
+    assert_eq!(log.lines().count(), 1);
+    assert_eq!(repo.branch_name().as_deref(), Some("main"));
+    assert_eq!(read(repo.root(), "a.txt"), "mine\n");
+}
+
+/// A pull that was cut off, then an edit of a file it was to change: both
+/// changes are in what is pushed.
+#[test]
+fn an_edit_after_a_cut_off_pull_does_not_undo_a_colleagues_change() {
+    let server = Server::start(false);
+    server.seed(&[("n", "1\n2\n3\n4\n5\n6\n7\n")]);
+    let repo = server.cloned("mine");
+    elsewhere(&server, "n", "1 THEIRS\n2\n3\n4\n5\n6\n7\n");
+    change(&repo).fetch(&server.net()).unwrap();
+    let root = repo.root();
+    let id = |name: &str| git(root, &["rev-parse", name]);
+    let (from, to) = (id("HEAD"), id("origin/main"));
+    // As the move writes it down before the first file.
+    let note =
+        format!(r#"{{"from":"{from}","to":"{to}","branch":"refs/heads/main","at":"{from}"}}"#);
+    write(root, ".git/ferry/move.json", &note);
+    write(root, "n", "1\n2\n3\n4\n5\n6\n7 MINE\n");
+    change(&repo).sync(&server.net(), &request()).unwrap();
+    assert_eq!(
+        server.show("main:n").unwrap().trim_end(),
+        "1 THEIRS\n2\n3\n4\n5\n6\n7 MINE"
+    );
+}
+
+/// Made on Linux, cloned where the two are one file: nothing is taken out
+/// on the server.
+#[test]
+fn two_spellings_of_one_name_both_stay_on_the_server() {
+    let server = Server::start(false);
+    server.seed(&[("z", "z\n")]);
+    let bare = server.bare();
+    write(&bare, "blob", "text\n");
+    let blob = git(&bare, &["hash-object", "-w", "blob"]);
+    let raw = git2::Repository::open(&bare).unwrap();
+    let mut tree = raw.treebuilder(None).unwrap();
+    for name in ["README", "readme"] {
+        tree.insert(name, blob.parse().unwrap(), 0o100_644).unwrap();
+    }
+    let tree = tree.write().unwrap().to_string();
+    let commit = git(&bare, &["commit-tree", &tree, "-m", "both"]);
+    git(&bare, &["update-ref", "refs/heads/main", &commit]);
+    let repo = server.cloned("mine");
+    assert_eq!(repo.status().unwrap().changes, []);
+    let changing = change(&repo);
+    changing.sync(&server.net(), &request()).unwrap();
+    write(repo.root(), "new", "new\n");
+    let synced = changing.sync(&server.net(), &request());
+    if !repo.root().join("ReadMe").exists() {
+        synced.unwrap();
+    } else {
+        assert_eq!(code(synced), "git.names.same");
+    }
+    let names = git(&bare, &["ls-tree", "--name-only", "main"]);
+    assert!(names.contains("README") && names.contains("readme"));
+}

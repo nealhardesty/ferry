@@ -16,22 +16,28 @@
 //!    index, then the branch, then the note is removed.
 //!
 //! Cut off before the note, nothing happened. Cut off after it, the next
-//! holder of the repository does step 4 again ([`Repo::finish_move`]),
-//! leaving alone any file that by then holds neither version: somebody has
-//! edited it, and it shows as changed.
+//! holder of the repository does step 4 again ([`Repo::finish_move`]).
+//!
+//! **Somebody edits a file meanwhile**: it then holds neither version, and
+//! everything goes back. Leaving that one file and going on would show the
+//! edit as a change to the *new* commit, so the next one would take out
+//! what others had changed in the file. On the old commit it is an edit
+//! like any other, and merges.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::io::ErrorKind as Io;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
 use git2::build::CheckoutBuilder;
-use git2::{Commit, Delta, Diff, IndexEntry, IndexTime, Oid, Status, Tree};
+use git2::{Commit, Delta, Diff, IndexEntry, IndexTime, ObjectType, Oid, Status, Tree};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::error::{Error, Kind, Result};
 use crate::repo::Repo;
+use crate::status::is_twin;
 
 const NOTE: &str = "move.json";
 const NEW: &str = "new";
@@ -67,15 +73,43 @@ struct Step {
 type Steps = BTreeMap<String, Step>;
 
 /// What tells one state of a file from another without reading it.
-type Stamp = Option<(u64, Option<SystemTime>, bool)>;
+type Stamp = Option<(u64, Option<SystemTime>, bool, (u64, u64))>;
 
 fn stamp(path: &Path) -> Stamp {
     let found = fs::symlink_metadata(path).ok()?;
-    Some((found.len(), found.modified().ok(), found.is_dir()))
+    Some((
+        found.len(),
+        found.modified().ok(),
+        found.is_dir(),
+        number(&found),
+    ))
+}
+
+/// What the file system knows a file by, whatever its name.
+#[cfg(unix)]
+fn number(found: &fs::Metadata) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt;
+    (found.dev(), found.ino())
+}
+
+#[cfg(not(unix))]
+fn number(_: &fs::Metadata) -> (u64, u64) {
+    (0, 0)
+}
+
+/// What is where a file is to be replaced or removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Here {
+    /// What git had there, or nothing.
+    Ours,
+    /// The new version, already.
+    Done,
+    /// Something else: it stays.
+    Somebodys,
 }
 
 /// Two names a file system may take for one.
-fn folded(path: &str) -> String {
+pub(crate) fn folded(path: &str) -> String {
     path.nfc().collect::<String>().to_lowercase()
 }
 
@@ -165,25 +199,37 @@ impl Repo {
             at: at.map(|at| at.to_string()).unwrap_or_default(),
         };
         let steps = self.differences(from_tree.as_ref(), &to_tree)?;
+        let twins = self.twins(&to_tree)?;
+        if let Some((twin, _)) = steps
+            .iter()
+            .find(|(path, step)| step.new.is_some() && is_twin(&twins, path))
+        {
+            return Err(Error::new(Kind::Unsupported, "git.names.same").at(twin));
+        }
         let stamps = self.look(&steps, in_the_way)?;
         self.prepare(&to_tree, &steps)?;
         self.write_note(&note)?;
         #[cfg(test)]
         testing::cut(testing::Cut::AfterNote)?;
-        self.apply(
-            &steps,
-            &note,
-            &|path| {
-                let now = stamp(&self.root.join(path));
-                stamps.get(path).is_none_or(|seen| {
-                    // A folder whose files have all just been taken out is
-                    // gone, or holds nothing but folders.
-                    let folder = |at: &Stamp| at.is_none_or(|(_, _, is_dir)| is_dir);
-                    *seen == now || (seen.is_some() && folder(seen) && folder(&now))
-                })
-            },
-            files,
-        )
+        let ours = |path: &str, _: Step| {
+            let now = stamp(&self.root.join(path));
+            // Where nothing is, nothing can be lost. What was there may
+            // have gone just now under its other spelling: `readme` and
+            // `README` are one file to some file systems.
+            let same = now.is_none()
+                || stamps.get(path).is_some_and(|seen| {
+                    // A folder whose files have all just been taken out
+                    // may still hold empty folders.
+                    let folder = |at: &Stamp| at.is_some_and(|(_, _, is_dir, _)| is_dir);
+                    *seen == now || (folder(seen) && folder(&now))
+                });
+            if same { Here::Ours } else { Here::Somebodys }
+        };
+        if let Some(path) = self.apply(&steps, &ours, true, files)? {
+            self.go_back(&steps, from_tree.as_ref())?;
+            return Err(Error::new(Kind::Conflict, in_the_way).at(path));
+        }
+        self.arrive(&steps, &note)
     }
 
     /// Finishes a move that was cut off.
@@ -206,8 +252,6 @@ impl Repo {
             }
             Ok(Some(self.git.find_commit(Oid::from_str(id)?)?.tree()?))
         };
-        // Another tool has moved the branch since: where this one was
-        // going is no longer where it should be.
         let now = self
             .git
             .find_reference(&note.branch)
@@ -215,27 +259,92 @@ impl Repo {
             .and_then(|found| found.target())
             .map(|at| at.to_string())
             .unwrap_or_default();
-        if now != note.at && now != note.to {
-            let _ = fs::remove_dir_all(own.join(NEW));
-            return fs::remove_file(&path).map_err(|error| Error::io(&path, &error));
+        let on = format!("refs/heads/{}", self.branch_name().unwrap_or_default());
+        let head = self
+            .head_id()
+            .map(|head| head.to_string())
+            .unwrap_or_default();
+        if now == note.to && on == note.branch {
+            // It had arrived: what differs by now is an edit.
+            return self.end_move();
+        }
+        if (now != note.at && now != note.to) || head != note.from {
+            // Another tool has moved the branch or HEAD since: where this
+            // move was going is no longer where it should be.
+            return self.end_move();
         }
         let to = tree(&note.to)?.ok_or_else(|| Error::new(Kind::Corrupt, "git.corrupt"))?;
-        let steps = self.differences(tree(&note.from)?.as_ref(), &to)?;
+        let from = tree(&note.from)?;
+        let steps = self.differences(from.as_ref(), &to)?;
         self.prepare(&to, &steps)?;
-        self.apply(
-            &steps,
-            &note,
-            &|path| {
-                let step = steps.get(path).copied().unwrap_or_default();
-                let there = self.version_of(path);
-                there.is_none()
-                    || [step.old, step.new]
-                        .iter()
-                        .flatten()
-                        .any(|(id, _)| there == Some(*id))
+        let ours = |path: &str, step: Step| self.here(path, step);
+        if self.apply(&steps, &ours, true, &|_, _| {})?.is_some() {
+            return self.go_back(&steps, from.as_ref());
+        }
+        self.arrive(&steps, &note)
+    }
+
+    /// Undoes what a move had done so far, but for the files that somebody
+    /// has edited: those stay as they are.
+    fn go_back(&self, steps: &Steps, from: Option<&Tree<'_>>) -> Result<()> {
+        let back: Steps = steps
+            .iter()
+            .map(|(path, step)| {
+                let step = Step {
+                    old: step.new,
+                    new: step.old,
+                };
+                (path.clone(), step)
+            })
+            .collect();
+        if let Some(from) = from {
+            self.prepare(from, &back)?;
+        }
+        let ours = |path: &str, step: Step| self.here(path, step);
+        self.apply(&back, &ours, false, &|_, _| {})?;
+        self.record(&back)?;
+        self.end_move()
+    }
+
+    fn end_move(&self) -> Result<()> {
+        let own = self.own_folder()?;
+        let path = own.join(NOTE);
+        fs::remove_file(&path).map_err(|error| Error::io(&path, &error))?;
+        let _ = fs::remove_dir_all(own.join(NEW));
+        Ok(())
+    }
+
+    /// What a file holds, told by its content.
+    fn here(&self, path: &str, step: Step) -> Here {
+        match fs::symlink_metadata(self.root.join(path)) {
+            Err(error) => match error.kind() {
+                Io::NotFound | Io::NotADirectory => Here::Ours,
+                _ => Here::Somebodys,
             },
-            &|_, _| {},
-        )
+            // Whether there is room is asked when a file is to go there.
+            Ok(found) if found.is_dir() => Here::Ours,
+            Ok(_) => {
+                let holds = |version: Version| version.is_some_and(|(id, _)| self.holds(path, id));
+                let only_mode = step.old.map(|(id, _)| id) == step.new.map(|(id, _)| id);
+                if holds(step.new) && !only_mode {
+                    Here::Done
+                } else if holds(step.old) {
+                    Here::Ours
+                } else {
+                    // One that cannot be read included.
+                    Here::Somebodys
+                }
+            }
+        }
+    }
+
+    /// Whether a file's content is `id`: as git would keep it, or byte for
+    /// byte, which differ where line endings were kept as they are.
+    pub(crate) fn holds(&self, path: &str, id: Oid) -> bool {
+        let file = self.root.join(path);
+        self.version_of(path) == Some(id)
+            || (fs::symlink_metadata(&file).is_ok_and(|found| found.is_file())
+                && Oid::hash_file(ObjectType::Blob, &file).is_ok_and(|raw| raw == id))
     }
 
     fn differences(&self, from: Option<&Tree<'_>>, to: &Tree<'_>) -> Result<Steps> {
@@ -257,43 +366,74 @@ impl Repo {
     /// each looked like then.
     fn look(&self, steps: &Steps, in_the_way: &'static str) -> Result<HashMap<String, Stamp>> {
         let refuse = |path: &str| Error::new(Kind::Conflict, in_the_way).at(path);
-        let changed: HashMap<String, Status> = self.raw_status()?.into_iter().collect();
-        let going: HashSet<String> = steps
-            .iter()
-            .filter(|(_, step)| step.old.is_some() && step.new.is_none())
-            .map(|(path, _)| folded(path))
+        // First the stamps, then what is changed: a file saved in between
+        // has another stamp when its turn comes. The other way round, its
+        // edit would be taken for what git had there.
+        let stamps: HashMap<String, Stamp> = steps
+            .keys()
+            .map(|path| (path.clone(), stamp(&self.root.join(path))))
             .collect();
-        let mut stamps = HashMap::new();
+        let changed: HashMap<String, Status> = self.every_status()?.into_iter().collect();
+        #[cfg(test)]
+        testing::meanwhile(&self.root);
+        let mut index = self.git.index()?;
+        index.read(false)?;
+        let mut going = Going {
+            root: &self.root,
+            names: HashMap::new(),
+        };
         for (path, step) in steps {
-            let file = self.root.join(path);
-            if is_link(step.old) || is_link(step.new) {
-                // Another repository's folder: only the index has it.
+            if step.old.is_some() && step.new.is_none() && !is_link(step.old) {
+                going.names.entry(folded(path)).or_default().push(path);
+            }
+        }
+        for (path, step) in steps {
+            // Another repository's folder: only the index has it.
+            if is_link(step.new) || (is_link(step.old) && step.new.is_none()) {
                 continue;
             }
-            stamps.insert(path.clone(), stamp(&file));
-            let there = fs::symlink_metadata(&file).ok();
-            let is_new = || {
-                step.new
-                    .is_some_and(|(id, _)| self.version_of(path) == Some(id))
-            };
-            if step.old.is_some() {
+            // The index may answer with another spelling's entry.
+            let staged = index
+                .get_path(Path::new(path), 0)
+                .filter(|entry| entry.path == path.as_bytes());
+            if let Some(staged) = &staged
+                && ![step.old, step.new]
+                    .iter()
+                    .flatten()
+                    .any(|(id, _)| *id == staged.id)
+            {
+                // A third version, which only the index has.
+                return Err(refuse(path));
+            }
+            let there = fs::symlink_metadata(self.root.join(path)).ok();
+            let holds = |version: Version| version.is_some_and(|(id, _)| self.holds(path, id));
+            if step.old.is_some() && !is_link(step.old) {
                 match changed.get(path) {
+                    // Git was told not to look at the file, so its word is
+                    // worth nothing.
+                    None if staged.is_some_and(|entry| is_unwatched(&entry))
+                        && there.is_some()
+                        && !holds(step.old)
+                        && !holds(step.new) =>
+                    {
+                        return Err(refuse(path));
+                    }
                     None => {}
                     // Deleted by hand, and to be deleted: fine.
                     Some(_) if there.is_none() && step.new.is_none() => {}
-                    Some(_) if is_new() => {}
+                    Some(_) if holds(step.new) => {}
                     Some(_) => return Err(refuse(path)),
                 }
             } else if let Some(there) = there {
                 if there.is_dir() {
                     // Everything in it must be on its way out.
-                    if let Some(stays) = self.first_staying(&file, &going)? {
+                    if let Some(stays) = self.first_staying(&self.root.join(path), &going)? {
                         return Err(refuse(&stays));
                     }
-                } else if !going.contains(&folded(path)) && !is_new() {
+                } else if !going.has(path) && !holds(step.new) {
                     return Err(refuse(path));
                 }
-            } else if changed.contains_key(path) {
+            } else if changed.contains_key(path) && !is_link(step.old) {
                 // Staged, and then deleted from the folder.
                 return Err(refuse(path));
             }
@@ -310,14 +450,14 @@ impl Repo {
     fn look_above(
         &self,
         path: &str,
-        going: &HashSet<String>,
+        going: &Going<'_>,
         refuse: &impl Fn(&str) -> Error,
     ) -> Result<()> {
         let mut above = path;
         while let Some((next, _)) = above.rsplit_once('/') {
             above = next;
             match fs::symlink_metadata(self.root.join(above)) {
-                Ok(found) if !found.is_dir() && !going.contains(&folded(above)) => {
+                Ok(found) if !found.is_dir() && !going.has(above) => {
                     return Err(refuse(above));
                 }
                 _ => {}
@@ -327,7 +467,7 @@ impl Repo {
     }
 
     /// The first file under a folder that is not on its way out.
-    fn first_staying(&self, folder: &Path, going: &HashSet<String>) -> Result<Option<String>> {
+    fn first_staying(&self, folder: &Path, going: &Going<'_>) -> Result<Option<String>> {
         for entry in fs::read_dir(folder).map_err(|error| Error::io(folder, &error))? {
             let path = entry.map_err(|error| Error::io(folder, &error))?.path();
             let inside = path
@@ -340,7 +480,7 @@ impl Repo {
                 if let Some(stays) = self.first_staying(&path, going)? {
                     return Ok(Some(stays));
                 }
-            } else if !going.contains(&folded(&inside)) {
+            } else if !going.has(&inside) {
                 return Ok(Some(inside));
             }
         }
@@ -432,25 +572,31 @@ impl Repo {
             .map_err(|error| Error::io(&path, &error))
     }
 
-    /// Step 4. `ours` says whether a file still holds what it did, so that
-    /// it may be replaced.
+    /// Step 4, the files. `here` says what is where each is to go.
+    /// Returns the first one that somebody else's work is in the way of,
+    /// and stops there if `stop`.
     fn apply(
         &self,
         steps: &Steps,
-        note: &Move,
-        ours: &dyn Fn(&str) -> bool,
+        here: &dyn Fn(&str, Step) -> Here,
+        stop: bool,
         files: Files<'_>,
-    ) -> Result<()> {
-        let own = self.own_folder()?;
-        let new = own.join(NEW);
+    ) -> Result<Option<String>> {
+        let new = self.own_folder()?.join(NEW);
         let total = u64::try_from(steps.len()).unwrap_or(u64::MAX);
         let mut done = 0;
+        let mut blocked = None;
         // What goes, first: a new file may need its name or its folder.
         for (path, step) in steps {
             if step.new.is_some() || is_link(step.old) {
                 continue;
             }
-            if ours(path) {
+            if here(path, *step) == Here::Somebodys {
+                blocked.get_or_insert_with(|| path.clone());
+                if stop {
+                    return Ok(blocked);
+                }
+            } else {
                 self.remove(path)?;
             }
             done += 1;
@@ -462,17 +608,26 @@ impl Repo {
             if step.new.is_none() || is_link(step.new) {
                 continue;
             }
-            let ready = new.join(path);
-            // Anything that has come to be in the way since is somebody's:
-            // it stays, and what git has there shows as changed.
-            if fs::symlink_metadata(&ready).is_ok() && ours(path) && self.has_room(path) {
-                self.put(&ready, path)?;
+            match here(path, *step) {
+                Here::Done => {}
+                Here::Ours if self.has_room(path) => self.put(&new.join(path), path)?,
+                _ => {
+                    blocked.get_or_insert_with(|| path.clone());
+                    if stop {
+                        return Ok(blocked);
+                    }
+                }
             }
             done += 1;
             files(done, total);
             #[cfg(test)]
             testing::cut(testing::Cut::Between)?;
         }
+        Ok(blocked)
+    }
+
+    /// Step 4, the rest: the index, the branch, HEAD.
+    fn arrive(&self, steps: &Steps, note: &Move) -> Result<()> {
         self.record(steps)?;
         #[cfg(test)]
         testing::cut(testing::Cut::AfterIndex)?;
@@ -493,10 +648,7 @@ impl Repo {
         if head != note.branch {
             self.git.set_head(&note.branch)?;
         }
-        let path = own.join(NOTE);
-        fs::remove_file(&path).map_err(|error| Error::io(&path, &error))?;
-        let _ = fs::remove_dir_all(&new);
-        Ok(())
+        self.end_move()
     }
 
     /// The index says what the new commit says, for the files that moved.
@@ -617,6 +769,36 @@ fn remove_empty_folders(folder: &Path) {
     let _ = fs::remove_dir(folder);
 }
 
+/// The files that are on their way out.
+struct Going<'a> {
+    root: &'a Path,
+    /// By a spelling that some file systems take for the same.
+    names: HashMap<String, Vec<&'a str>>,
+}
+
+impl Going<'_> {
+    /// Whether the file at `path` is one of them, under this name or, on a
+    /// file system that takes both for one, another spelling of it.
+    fn has(&self, path: &str) -> bool {
+        let known = |path: &str| {
+            fs::symlink_metadata(self.root.join(path))
+                .ok()
+                .map(|found| number(&found))
+        };
+        self.names.get(&folded(path)).is_some_and(|names| {
+            names
+                .iter()
+                .any(|name| *name == path || known(name).is_some_and(|it| known(path) == Some(it)))
+        })
+    }
+}
+
+/// Whether git was told to take a file as unchanged without looking
+/// (`git update-index --assume-unchanged`, `--skip-worktree`).
+fn is_unwatched(entry: &IndexEntry) -> bool {
+    entry.flags & 0x8000 != 0 || entry.flags_extended & 0x4000 != 0
+}
+
 fn is_link(version: Version) -> bool {
     version.is_some_and(|(_, mode)| mode == GITLINK)
 }
@@ -645,6 +827,7 @@ pub(crate) mod testing {
     //! Stops a move at a chosen point, as if the process had ended there.
 
     use std::cell::Cell;
+    use std::path::Path;
 
     use crate::error::{Error, Result};
 
@@ -658,8 +841,17 @@ pub(crate) mod testing {
     }
 
     thread_local! {
+        /// Done once, after a look has asked what changed: somebody saves
+        /// a file.
+        pub(crate) static MEANWHILE: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
         /// Where to stop, and how many times to pass it first.
         pub(crate) static CUT: Cell<Option<(Cut, u32)>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn meanwhile(root: &Path) {
+        if let Some(act) = MEANWHILE.with(Cell::take) {
+            act(root);
+        }
     }
 
     pub(crate) fn cut(here: Cut) -> Result<()> {

@@ -199,6 +199,7 @@ impl Net {
     /// `refs/remotes/origin`, and which is its default.
     pub(crate) fn fetch(&self, repo: &Repo, depth: Option<i32>) -> Result<Fetched> {
         self.check()?;
+        repo.must_be_at(&self.address)?;
         self.tell(Phase::Connecting, 0, 0, 0);
         let ours = format!("refs/remotes/{}", repo.remote_name());
         // The one `+` in this crate: it is about what Ferry knows of the
@@ -232,7 +233,7 @@ impl Net {
         })
     }
 
-    /// Sends a local branch to a branch of the remote. **Never by force**:
+    /// Sends a branch to the remote's branch of the same name. **Never by force**:
     /// the remote's own check and libgit2's both refuse a push that would
     /// drop a commit the remote has.
     ///
@@ -240,11 +241,12 @@ impl Net {
     ///
     /// `Conflict`, code `git.push.behind`, when the remote has commits the
     /// branch does not.
-    pub(crate) fn push(&self, repo: &Repo, local: &str, remote_branch: &str) -> Result<()> {
+    pub(crate) fn push(&self, repo: &Repo, branch: &str) -> Result<()> {
         self.check()?;
+        repo.must_be_at(&self.address)?;
         self.tell(Phase::Connecting, 0, 0, 0);
         let refused: Arc<Mutex<Option<String>>> = Arc::default();
-        let refspec = format!("refs/heads/{local}:refs/heads/{remote_branch}");
+        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
         let pushed = during(&self.op, || {
             let mut callbacks = RemoteCallbacks::new();
             let net = self.clone();

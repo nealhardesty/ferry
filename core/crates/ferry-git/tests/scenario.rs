@@ -67,12 +67,18 @@ fn worker() {
     )
     .unwrap();
     let changing = Repo::change(Path::new(&root)).unwrap();
-    let report = changing.sync(&net, &request()).unwrap();
-    if report.outcome() == Outcome::Conflict {
-        let name = std::env::var("FERRY_GIT_WORKER_EXIT").unwrap();
-        changing
-            .push_to_new_branch(&net, &name, &request())
-            .unwrap();
+    // What a person does: sync; take the way out of a conflict; go back to
+    // `main`, also from where a run that was killed had got to.
+    for n in 0.. {
+        let report = changing.sync(&net, &request()).unwrap();
+        if report.outcome() == Outcome::Conflict {
+            let name = std::env::var("FERRY_GIT_WORKER_EXIT").unwrap();
+            changing
+                .push_to_new_branch(&net, &format!("{name}-{n}"), &request())
+                .unwrap();
+        } else if changing.branch_name().as_deref() == Some("main") {
+            break;
+        }
         changing.switch("main", &|_, _| {}).unwrap();
     }
 }
@@ -209,7 +215,15 @@ impl Devices {
             .contains(&id);
             assert!(held, "step {step}: a version of {path} is gone");
         }
-        git(&self.phone, &["fsck", "--no-dangling", "--no-progress"]);
+        // A process that was killed leaves its lock on a reference, which
+        // git takes for a bad one. The next holder removes it.
+        let whole = run(&self.phone, &["fsck", "--no-dangling", "--no-progress"]);
+        let trouble: Vec<String> = String::from_utf8_lossy(&whole.stderr)
+            .lines()
+            .filter(|line| !line.is_empty() && !line.contains(".lock: badRefContent"))
+            .map(str::to_owned)
+            .collect();
+        assert!(trouble.is_empty(), "step {step}: {trouble:?}");
     }
 
     /// The other device commits, and pulls and pushes as people do.
@@ -279,6 +293,12 @@ fn play(seed: u64) -> u32 {
     devices.phone_syncs(100, None);
     devices.desk_pushes();
     devices.phone_syncs(101, None);
+    let state = git(
+        &devices.phone,
+        &["log", "--all", "--oneline", "--graph", "--decorate"],
+    );
+    let branch = git(&devices.phone, &["branch", "--show-current"]);
+    assert_eq!(branch, "main", "{state}");
     assert_eq!(files(&devices.phone), files(&devices.desk));
     assert_eq!(git(&devices.phone, &["status", "--porcelain"]), "");
     assert_eq!(
@@ -286,6 +306,7 @@ fn play(seed: u64) -> u32 {
         git(&devices.server.bare(), &["rev-parse", "main"])
     );
     assert!(!devices.phone.join(".git/ferry/running").exists());
+    git(&devices.phone, &["fsck", "--no-dangling", "--no-progress"]);
     devices.kills
 }
 

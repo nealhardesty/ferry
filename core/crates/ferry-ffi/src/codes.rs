@@ -391,6 +391,16 @@ pub(crate) const CODES: &[Code] = &[
         "Another program is using this repository. Try again shortly.",
     ),
     row(
+        "git.names.same",
+        Family::Whole,
+        "Two names in this repository differ only in upper and lower case, and this device can keep only one of them. Change it on a computer.",
+    ),
+    row(
+        "git.remote.other",
+        Family::Whole,
+        "This branch belongs to another server than the one Ferry syncs with. Switch to another branch.",
+    ),
+    row(
         "git.remote.missing",
         Family::Whole,
         "This repository has no server to sync with.",

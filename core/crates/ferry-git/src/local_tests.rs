@@ -9,7 +9,7 @@ use std::process::Command;
 
 use proptest::prelude::*;
 
-use crate::place::testing::{CUT, Cut};
+use crate::place::testing::{CUT, Cut, MEANWHILE};
 use crate::{ChangeKind, FileDiffState, Identity, LineKind, Repo, Scope, Situation};
 
 fn git(folder: &Path, args: &[&str]) -> String {
@@ -119,6 +119,40 @@ fn a_switch_moves_files_folders_links_and_modes() {
         assert!(!root.join("only-side").exists());
     }
     git(root, &["fsck"]);
+}
+
+/// macOS and Android's shared storage take both spellings for one file.
+#[test]
+fn a_switch_that_only_changes_the_case_of_a_name_keeps_the_file() {
+    for change in ["one\n", "two\n"] {
+        let dir = two_branches(
+            &[("readme.md", "one\n"), ("docs/deep/a.txt", "a\n")],
+            &[("README.md", change), ("Docs/deep/a.txt", "a\n")],
+        );
+        let root = dir.path();
+        let repo = Repo::change(root).unwrap();
+        for (branch, readme, docs, text) in [
+            ("side", "README.md", "Docs", change),
+            ("main", "readme.md", "docs", "one\n"),
+        ] {
+            repo.switch(branch, &|_, _| {}).unwrap();
+            assert_eq!(read(root, readme), text, "{branch}");
+            assert_eq!(read(root, &format!("{docs}/deep/a.txt")), "a\n");
+            assert_eq!(git(root, &["status", "--porcelain"]), "", "{branch}");
+            let names: Vec<String> = fs::read_dir(root)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            assert!(names.iter().any(|name| name == readme), "{names:?}");
+            assert!(names.iter().any(|name| name == docs), "{names:?}");
+        }
+        write(root, "readme.md", "mine\n");
+        assert_eq!(
+            repo.switch("side", &|_, _| {}).unwrap_err().code(),
+            Some("git.switch.changes")
+        );
+        assert_eq!(read(root, "readme.md"), "mine\n");
+    }
 }
 
 #[test]
@@ -260,47 +294,229 @@ fn a_move_cut_off_anywhere_is_finished_by_the_next_call() {
     }
 }
 
+/// Everything goes back, so that the edit is one to the old commit: on the
+/// new one it would take out what others changed in the same file.
 #[test]
-fn a_file_edited_after_the_cut_is_kept() {
+fn a_file_edited_after_the_cut_is_kept_and_everything_goes_back() {
+    for cut in [(Cut::AfterNote, 0), (Cut::Between, 0), (Cut::Between, 2)] {
+        let dir = two_branches(
+            &[
+                ("a", "main\n"),
+                ("b", "main\n"),
+                ("c", "main\n"),
+                ("d", "d\n"),
+            ],
+            &[
+                ("a", "side\n"),
+                ("b", "side\n"),
+                ("e/f", "side\n"),
+                ("d", "d\n"),
+            ],
+        );
+        let root = dir.path();
+        let repo = Repo::change(root).unwrap();
+        CUT.with(|at| at.set(Some(cut)));
+        repo.switch("side", NO_WORD).unwrap_err();
+        drop(repo);
+        write(root, "b", "edited since\n");
+        let repo = Repo::change(root).unwrap();
+        assert_eq!(repo.branch_name().as_deref(), Some("main"));
+        assert_eq!(read(root, "a"), "main\n");
+        assert_eq!(read(root, "b"), "edited since\n");
+        assert_eq!(read(root, "c"), "main\n");
+        assert_eq!(git(root, &["status", "--porcelain"]), " M b", "{cut:?}");
+        assert!(!root.join(".git/ferry/move.json").exists());
+    }
+}
+
+/// The same with no cut: a file saved while the others are looked at.
+#[test]
+fn a_file_edited_during_the_look_is_kept_and_everything_goes_back() {
     let dir = two_branches(
         &[("a", "main\n"), ("b", "main\n")],
         &[("a", "side\n"), ("b", "side\n")],
     );
     let root = dir.path();
     let repo = Repo::change(root).unwrap();
-    CUT.with(|at| at.set(Some((Cut::Between, 0))));
+    MEANWHILE.with(|act| act.set(Some(|root| write(root, "b", "just saved\n"))));
+    let error = repo.switch("side", NO_WORD).unwrap_err();
+    assert_eq!(error.code(), Some("git.switch.changes"));
+    assert_eq!(repo.branch_name().as_deref(), Some("main"));
+    assert_eq!(read(root, "a"), "main\n");
+    assert_eq!(read(root, "b"), "just saved\n");
+    assert_eq!(git(root, &["status", "--porcelain"]), " M b");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_edit_that_cannot_be_read_after_the_cut_is_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    let repo = Repo::change(root).unwrap();
+    CUT.with(|at| at.set(Some((Cut::AfterNote, 0))));
     repo.switch("side", NO_WORD).unwrap_err();
     drop(repo);
     write(root, "a", "edited since\n");
-    write(root, "b", "edited since\n");
-    let repo = Repo::change(root).unwrap();
-    assert_eq!(repo.branch_name().as_deref(), Some("side"));
+    fs::set_permissions(root.join("a"), fs::Permissions::from_mode(0)).unwrap();
+    let _ = Repo::change(root);
+    fs::set_permissions(root.join("a"), fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(read(root, "a"), "edited since\n");
-    assert_eq!(read(root, "b"), "edited since\n");
-    assert_eq!(repo.changes().unwrap().len(), 2);
 }
 
 #[test]
 fn what_got_in_the_way_after_the_cut_is_kept_and_the_move_still_ends() {
     let dir = two_branches(
         &[("a", "main\n"), ("b/c", "main\n"), ("d", "main\n")],
-        &[("a", "side\n"), ("b", "side\n"), ("d/x", "side\n")],
+        &[("a", "main\n"), ("b", "side\n"), ("d", "side\n")],
     );
     let root = dir.path();
     let repo = Repo::change(root).unwrap();
-    CUT.with(|at| at.set(Some((Cut::AfterNote, 0))));
+    CUT.with(|at| at.set(Some((Cut::Between, 0))));
     repo.switch("side", NO_WORD).unwrap_err();
     drop(repo);
-    // A new file in a folder that becomes a file, and an edit of a file
-    // that becomes a folder.
+    // The folder that was to be a file has something new in it.
     write(root, "b/mine", "mine\n");
-    write(root, "d", "edited\n");
     let repo = Repo::change(root).unwrap();
-    assert_eq!(repo.branch_name().as_deref(), Some("side"));
-    assert_eq!(read(root, "a"), "side\n");
+    assert_eq!(repo.branch_name().as_deref(), Some("main"));
     assert_eq!(read(root, "b/mine"), "mine\n");
-    assert_eq!(read(root, "d"), "edited\n");
+    assert_eq!(read(root, "b/c"), "main\n");
+    assert_eq!(read(root, "d"), "main\n");
+    assert_eq!(git(root, &["status", "--porcelain"]), "?? b/mine");
     assert!(!root.join(".git/ferry/move.json").exists());
+}
+
+#[test]
+fn a_change_git_was_told_not_to_see_is_not_lost() {
+    for flag in ["--assume-unchanged", "--skip-worktree"] {
+        let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+        let root = dir.path();
+        git(root, &["update-index", flag, "a"]);
+        write(root, "a", "my edit\n");
+        let error = Repo::change(root)
+            .unwrap()
+            .switch("side", NO_WORD)
+            .unwrap_err();
+        assert_eq!(error.code(), Some("git.switch.changes"), "{flag}");
+        assert_eq!(read(root, "a"), "my edit\n");
+    }
+}
+
+#[test]
+fn what_is_only_staged_is_not_lost_by_a_switch() {
+    let dir = two_branches(&[("a", "main\n"), ("b", "main\n")], &[("a", "side\n")]);
+    let root = dir.path();
+    write(root, "a", "staged only\n");
+    git(root, &["add", "a"]);
+    write(root, "a", "side\n");
+    let switch = || Repo::change(root).unwrap().switch("side", NO_WORD);
+    assert_eq!(switch().unwrap_err().code(), Some("git.switch.changes"));
+    assert_eq!(git(root, &["show", ":a"]), "staged only");
+    git(root, &["reset", "-q", "--hard"]);
+    write(root, "b", "staged only\n");
+    git(root, &["add", "b"]);
+    fs::remove_file(root.join("b")).unwrap();
+    assert_eq!(switch().unwrap_err().code(), Some("git.switch.changes"));
+    assert_eq!(git(root, &["show", ":b"]), "staged only");
+}
+
+/// Where both spellings are files of their own, one of them the user's.
+#[test]
+fn a_new_file_with_another_spelling_is_not_written_over() {
+    let dir = two_branches(&[("README", "one\n")], &[("Readme", "one\n")]);
+    let root = dir.path();
+    write(root, "Readme", "my own\n");
+    if read(root, "README") == "my own\n" {
+        eprintln!("SKIPPED: this file system takes both spellings for one file");
+        return;
+    }
+    let error = Repo::change(root)
+        .unwrap()
+        .switch("side", NO_WORD)
+        .unwrap_err();
+    assert_eq!(error.code(), Some("git.switch.changes"));
+    assert_eq!(read(root, "Readme"), "my own\n");
+}
+
+#[test]
+fn a_file_where_another_repository_was_is_not_written_over() {
+    let dir = two_branches(&[("z", "z\n")], &[("z", "z\n"), ("lib", "side\n")]);
+    let root = dir.path();
+    let nowhere = "160000,1111111111111111111111111111111111111111,lib";
+    git(root, &["update-index", "--add", "--cacheinfo", nowhere]);
+    git(root, &["commit", "-qm", "a submodule"]);
+    let _ = fs::remove_dir_all(root.join("lib"));
+    write(root, "lib", "my file\n");
+    Repo::change(root)
+        .unwrap()
+        .switch("side", NO_WORD)
+        .unwrap_err();
+    assert_eq!(read(root, "lib"), "my file\n");
+}
+
+/// The queue and an ordinary sync write beside a file, then change places
+/// (SPEC §6.6). A Sync in that moment sees no change of anybody's.
+#[test]
+fn a_file_ferry_is_replacing_is_neither_deleted_nor_new() {
+    let dir = two_branches(&[("note.md", "mine\n"), ("gone", "gone\n")], &[]);
+    let root = dir.path();
+    fs::rename(root.join("note.md"), root.join(".note.md.~old-job12")).unwrap();
+    write(root, ".note.md.~tmp-7", "half wri");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.changes().unwrap(), []);
+    assert_eq!(repo.marks("").unwrap(), []);
+    assert_eq!(repo.has_work().ok(), Some(true), "a commit never pushed");
+    fs::remove_file(root.join("gone")).unwrap();
+    repo.stage(&[]).unwrap();
+    assert_eq!(git(root, &["diff", "--cached", "--name-status"]), "D\tgone");
+}
+
+/// A commit from Linux can hold two files that are one name here.
+#[test]
+fn two_spellings_that_are_one_file_here_are_left_alone() {
+    let dir = two_branches(&[("readme", "lower\n")], &[]);
+    let root = dir.path();
+    write(root, "blob", "upper\n");
+    let blob = git(root, &["hash-object", "-w", "blob"]);
+    fs::remove_file(root.join("blob")).unwrap();
+    git(root, &["config", "core.ignorecase", "false"]);
+    let entry = format!("100644,{blob},README");
+    git(root, &["update-index", "--add", "--cacheinfo", &entry]);
+    git(root, &["commit", "-qm", "both"]);
+    git(root, &["config", "core.ignorecase", "true"]);
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.changes().unwrap(), []);
+    write(root, "z", "new\n");
+    repo.stage(&[]).unwrap();
+    // The commit would hold only one of the two.
+    let error = repo.commit("words", Some(&me())).unwrap_err();
+    assert_eq!(error.code(), Some("git.names.same"));
+    assert_eq!(git(root, &["log", "--format=%s"]), "both\nmain");
+    // Nor is one of the two written over the other.
+    drop(repo);
+    git(root, &["branch", "both"]);
+    git(root, &["reset", "-q", "--hard", "HEAD^"]);
+    // Taking one away, git took the file of both.
+    git(root, &["checkout", "-q", "--", "readme"]);
+    let error = Repo::change(root)
+        .unwrap()
+        .switch("both", NO_WORD)
+        .unwrap_err();
+    assert_eq!(error.code(), Some("git.names.same"));
+    assert_eq!(read(root, "readme"), "lower\n");
+}
+
+#[test]
+fn a_damaged_branch_is_not_taken_for_an_empty_repository() {
+    let dir = two_branches(&[("a", "main\n")], &[]);
+    let root = dir.path();
+    write(root, ".git/refs/heads/main", "");
+    write(root, "a", "edit\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.situation(), Situation::Other);
+    repo.stage(&[]).unwrap_err();
+    repo.commit("words", Some(&me())).unwrap_err();
+    assert_eq!(read(root, "a"), "edit\n");
 }
 
 #[test]
@@ -445,6 +661,61 @@ fn what_is_discarded_can_come_back() {
     assert_eq!(
         repo.restore_discarded(&kept.id, 1).unwrap_err().code(),
         Some("git.discard.missing")
+    );
+}
+
+/// Staged, then edited further: three versions, and only the last commit's
+/// is kept by git.
+#[test]
+fn what_was_staged_comes_back_after_a_discard_too() {
+    let dir = two_branches(&[("a", "main\n"), ("b", "main\n")], &[]);
+    let root = dir.path();
+    for path in ["a", "b"] {
+        write(root, path, "staged\n");
+        git(root, &["add", path]);
+    }
+    write(root, "a", "in the folder\n");
+    fs::remove_file(root.join("b")).unwrap();
+    let repo = Repo::change(root).unwrap();
+    let kept = repo.discard(&all(&["a", "b"]), 1000).unwrap().unwrap();
+    assert_eq!(kept.files, ["a", "b"]);
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
+    let list = repo.discarded().unwrap();
+    assert_eq!(list.len(), 2);
+    repo.restore_discarded(&kept.id, 2000).unwrap();
+    assert_eq!(read(root, "a"), "in the folder\n");
+    assert_eq!(read(root, "b"), "staged\n");
+    let other = list.iter().find(|other| other.id != kept.id).unwrap();
+    assert_eq!(repo.restore_discarded(&other.id, 3000).unwrap(), ["a"]);
+    assert_eq!(read(root, "a"), "staged\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_discard_copes_with_folders_and_links() {
+    let dir = two_branches(&[("a", "main\n"), ("k", "k\n")], &[]);
+    let root = dir.path();
+    fs::remove_file(root.join("a")).unwrap();
+    write(root, "a/x", "mine\n");
+    write(root, "k", "edit\n");
+    let repo = Repo::change(root).unwrap();
+    let kept = repo.discard(&all(&["a", "k"]), 1).unwrap().unwrap();
+    assert_eq!(kept.files, ["k", "a/x"]);
+    assert_eq!(git(root, &["status", "--porcelain"]), "");
+    // Restored over a link: where that led is kept as well.
+    fs::remove_file(root.join("k")).unwrap();
+    std::os::unix::fs::symlink("only-i-know", root.join("k")).unwrap();
+    let error = repo.restore_discarded(&kept.id, 2);
+    assert!(error.is_err() || read(root, "k") == "edit\n");
+    let link = repo
+        .discarded()
+        .unwrap()
+        .into_iter()
+        .find(|it| it.at_ms == 2);
+    repo.restore_discarded(&link.unwrap().id, 3).unwrap();
+    assert_eq!(
+        fs::read_link(root.join("k")).unwrap(),
+        Path::new("only-i-know")
     );
 }
 

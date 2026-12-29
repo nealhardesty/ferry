@@ -241,7 +241,9 @@ impl Repo {
         match self.git.head() {
             Ok(_) if self.git.head_detached().unwrap_or(false) => Situation::Detached,
             Ok(_) => Situation::Normal,
-            Err(_) => Situation::NoCommits,
+            Err(error) if error.code() == git2::ErrorCode::UnbornBranch => Situation::NoCommits,
+            // The branch's file is damaged. That is not "no commit yet".
+            Err(_) => Situation::Other,
         }
     }
 
@@ -353,25 +355,13 @@ impl Repo {
         Ok(())
     }
 
-    /// The remote's branch a local one follows: what its configuration
-    /// says, or the one of the same name.
-    pub(crate) fn followed(&self, branch: &str) -> String {
-        self.git
-            .config()
-            .and_then(|config| config.get_string(&format!("branch.{branch}.merge")))
-            .ok()
-            .and_then(|name| name.strip_prefix("refs/heads/").map(str::to_owned))
-            .unwrap_or_else(|| branch.to_owned())
-    }
-
     /// The reference that holds what is known of the remote's side of a
-    /// branch.
+    /// branch: always the branch of the same name there. A branch made
+    /// with `git checkout -b feature origin/main` says in its
+    /// configuration that it follows `main`; what is made on it is not to
+    /// land there (SPEC §11.2).
     pub(crate) fn tracking(&self, branch: &str) -> String {
-        format!(
-            "refs/remotes/{}/{}",
-            self.remote_name(),
-            self.followed(branch)
-        )
+        format!("refs/remotes/{}/{branch}", self.remote_name())
     }
 
     /// The remote's last known commit of the branch a local one follows.
@@ -396,15 +386,38 @@ impl Repo {
             .map(str::to_owned)
     }
 
-    /// Makes a branch follow the remote's branch of the same name.
-    pub(crate) fn follow(&self, branch: &str, theirs: &str) -> Result<()> {
-        let mut config = self.git.config()?;
-        config.set_str(&format!("branch.{branch}.remote"), &self.remote_name())?;
-        config.set_str(
+    /// Makes a branch follow the branch of the same name of a remote.
+    pub(crate) fn follow(&self, branch: &str, remote: &str) -> Result<()> {
+        self.belongs_to(branch, remote)?;
+        self.git.config()?.set_str(
             &format!("branch.{branch}.merge"),
-            &format!("refs/heads/{theirs}"),
+            &format!("refs/heads/{branch}"),
         )?;
         Ok(())
+    }
+
+    /// Says which remote a new branch is for: the one of the branch it was
+    /// made from.
+    pub(crate) fn belongs_to(&self, branch: &str, remote: &str) -> Result<()> {
+        self.git
+            .config()?
+            .set_str(&format!("branch.{branch}.remote"), remote)?;
+        Ok(())
+    }
+
+    /// Refuses to talk to a server about a branch that is another
+    /// remote's.
+    ///
+    /// # Errors
+    ///
+    /// `Conflict`, `git.remote.other`; `Unsupported`,
+    /// `git.remote.missing`.
+    pub(crate) fn must_be_at(&self, address: &Address) -> Result<()> {
+        match self.remote_address()? {
+            Some(remote) if remote.address == *address => Ok(()),
+            Some(_) => Err(Error::new(Kind::Conflict, "git.remote.other").at(self.remote_name())),
+            None => Err(Error::new(Kind::Unsupported, "git.remote.missing")),
+        }
     }
 
     /// The last commit of the remote's side of a branch that was seen and
