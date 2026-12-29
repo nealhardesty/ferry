@@ -32,17 +32,19 @@ data class LiveRun(
     val file: String? = null,
 ) {
     fun with(progress: RunProgress): LiveRun {
-        if (progress.planned == 0uL) return this
         val finished = progress.done + progress.failed + progress.skipped
+        // "Planned" are those not started yet, not all there are.
+        val all = progress.planned + progress.running + finished
+        if (all == 0uL) return this
         val now =
             if (progress.bytesTotal > 0u) {
                 progress.bytesDone.toDouble() / progress.bytesTotal.toDouble()
             } else {
-                finished.toDouble() / progress.planned.toDouble()
+                finished.toDouble() / all.toDouble()
             }
         return copy(
             done = finished,
-            total = progress.planned,
+            total = all,
             fraction = maxOf(now.toFloat().coerceIn(0f, 1f), fraction ?: 0f),
         )
     }
