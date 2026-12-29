@@ -450,6 +450,11 @@ pub fn clone(net: &Net, folder: &Path, options: &CloneOptions) -> Result<Repo> {
         if let Some(branch) = &options.branch {
             builder.branch(branch)?;
         }
+        // The first moment there is a repository, and before any file.
+        builder.remote_create(|made, name, url| {
+            setup::refuse_look_alikes(made)?;
+            made.remote(name, url)
+        });
         builder.clone(net.address.as_str(), &partial).map(drop)
     });
     cloned?;

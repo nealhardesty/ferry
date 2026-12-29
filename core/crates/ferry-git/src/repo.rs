@@ -129,6 +129,7 @@ impl Repo {
     /// program holds it.
     pub fn change(root: &Path) -> Result<Changing> {
         let repo = Self::open(root)?;
+        setup::refuse_look_alikes(&repo.git)?;
         let own = repo.own_folder()?;
         let busy = || Error::new(Kind::Conflict, "git.busy");
         let path = own.join(LOCK);
