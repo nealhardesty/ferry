@@ -2,7 +2,7 @@
 
 Git and GitHub in the iPhone and iPad app (ROADMAP phase 5, SPEC §11). Started 2026-12-28.
 
-## The screens, decided before building
+## The screens
 
 | Screen | Reached by | Holds |
 |---|---|---|
@@ -19,28 +19,21 @@ Git and GitHub in the iPhone and iPad app (ROADMAP phase 5, SPEC §11). Started 
 
 Success is said in the bar for a few seconds. The only confirmations are Discard and Remove.
 
-## What the app needs from the core
+## Where it is
 
-A wish, for `git-core` to shape as it likes; the app maps it in one file, `LiveCore+Git.swift`.
+- `Core/GitCore.swift` is the app's own idea of git: values and one protocol, part of `CoreClient`. `LiveCore+Git.swift` is the only file that knows the core's types; `PreviewCore+Git.swift` and `PreviewGit.swift` are the stand-in, which keeps real file trees and commits.
+- `Features/Git/`: `GitSession` (what is known of every repository, and the runs), `GitHost` (puts it in the environment, outside every sheet), one file a screen.
+- `FerryError+GitWords.swift` has words for the core's git and GitHub codes. A code it does not know gets the core's own sentence.
+- Browse: `RepositoryBar` in the folder's header; the marks come from `GitSession.mark`, in the slot of the sync marks.
+- Automatic sync is the core's. The app watches the folders of repositories that sync after changes (`FolderWatchers`), and asks for the next wake when a schedule changes.
+- `Resources/Acknowledgements-libgit2.txt` is libgit2's `COPYING`, unchanged. A unit test fails when the version of libgit2 moves on without it.
 
-1. **Repository**: id, location id (a clone makes a location), name, remote address, web address
-   and owner/name on GitHub, branch or detached, ahead, behind, counts of changed and conflicted
-   files, state (ok, or left half-finished by another tool), why it needs attention, auto-sync,
-   shallow, last sync and its result, identity and message of its own. List, get, and "which
-   repository holds this location and path, and the path inside it": the same folder is reached
-   through Ferry's own folder too.
-2. **Clone**: address, folder name, parent location and path, shallow, credentials (GitHub
-   account; user name and token; none). A handle with `cancel` and `wait`; progress events. A
-   clone that fails or is canceled leaves no folder and no location.
-3. **Status** by file, staged and unstaged apart; stage, unstage, discard, commit.
-4. **Diffs** as hunks of lines with both numbers, and binary / too large: unstaged, staged, a
-   commit's file, a pull request's file. **History** paged, with pushed or not.
-5. **Branches**: list, create and switch, switch (a code of its own when changes are in the way).
-6. **Sync**: a handle, and the outcome as an enum: nothing to do; done with counts; conflict with
-   the files; needs sign-in; unusual state. Push to a new branch.
-7. **Per repository**: auto-sync, identity, message, new credentials; removing keeps the files.
-8. **GitHub**: is there a client ID; device sign-in (code, address, expiry, wait, cancel); token
-   sign-in; account; sign out; repositories with search and pages; pull requests: list, one, create.
-9. **Events**: repository changed (id). **Notices** for attention, with the repository's id and name.
+## Running and testing it
 
-Please commit the compiled types early, even over bodies that are not written.
+- Stand-in: `-FerryPreviewCore YES -FerryPreviewScenario git -FerryWelcome skip`, and `-FerryGit 1:changes` (or `history`, `branches`, `conflict`, `requests`, `request`, `new-request`, `settings`, `diff`, `commit`) to open a screen. Repositories 1 (GitHub), 2 (conflicts on Sync), 3 (an unfinished rebase). The token `wrong` is refused. `-FerryGitHubCode NO` is a build with no client ID.
+- `FerryTests/GitTests` and `FerryUITests/GitFlowTests` need nothing. `FerryTests/GitLiveTests` and `GitFlowTests.testARealServerFromCloneToSync` need `make git-stores-up`, and skip without it.
+
+## What was surprising
+
+- A static library cannot name the system libraries it needs. libgit2 wants zlib and iconv, so `scripts/bindings/apple.sh` writes them into the generated package.
+- iOS offers to save a password the moment a password field leaves the screen with text in it, whatever became of the sign-in. So the address form keeps the same field while it clones, and every form empties the token before it closes.

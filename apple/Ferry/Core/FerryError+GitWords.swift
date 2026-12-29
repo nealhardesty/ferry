@@ -64,6 +64,16 @@ extension FerryError {
                 "Something with that name is already there.",
                 "Choose another location under Options, or rename the folder that is there."
             )
+        case "git.clone.name":
+            return (
+                "A folder cannot have that name.",
+                "The folder is named after the end of the address. Check the address."
+            )
+        case "git.place":
+            return (
+                "A repository must be in a folder on this device.",
+                "Choose another location under Options."
+            )
         case "git.repo.exists":
             return (
                 "Ferry already has this repository.",

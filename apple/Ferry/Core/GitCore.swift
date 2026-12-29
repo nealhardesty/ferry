@@ -118,6 +118,11 @@ enum GitAutoSync: Equatable, Hashable, Sendable {
 
     /// Each sync that finds a change is a commit, so not after every key.
     static let afterChanges = GitAutoSync.onChange(seconds: 30)
+
+    var isOnChange: Bool {
+        if case .onChange = self { return true }
+        return false
+    }
 }
 
 /// What can be changed about one repository. `nil`: as in Settings.

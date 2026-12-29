@@ -169,4 +169,83 @@ final class GitFlowTests: FlowTestCase {
         XCTAssertFalse(reach(app, "git.sync", "Sync").isEnabled)
         attach(app, "git-unfinished")
     }
+
+    /// Over the real core and the git server of `make git-stores-up`: an
+    /// address with a user name and a token, the server's own certificate,
+    /// a new file, and Sync.
+    func testARealServerFromCloneToSync() async throws {
+        let server = GitServerForTests()
+        let isUp = await server.answers()
+        try XCTSkipUnless(isUp, "SKIPPED: no git server on 127.0.0.1:19443. Run make git-stores-up.")
+        let name = "ui-\(Int(Date().timeIntervalSince1970))"
+        try await server.make(name)
+        let app = launch(["-FerryFreshStart", "YES", "-FerryWelcome", "skip", "-FerrySheet", "add-connection"])
+        reach(app, "connection.kind.git", "Git Repository").tap()
+        type(app, "git.add.address", "\(GitServerForTests.address)/\(GitServerForTests.user)/\(name).git")
+        type(app, "git.add.user", GitServerForTests.user)
+        type(app, "git.add.token", GitServerForTests.secret)
+        reach(app, "git.add.clone", "Clone").tap()
+        reach(app, "certificate.trust", "Trust This Certificate").tap()
+        appears(app, "git.bar")
+        appears(app, "item.README.md")
+        attach(app, "git-live-cloned")
+        newTextFile(app, named: "Tides", saying: "High at six.")
+        waitFor(element(app, "git.bar"), "label CONTAINS '1 change'", "the new file was not counted")
+        reach(app, "git.sync", "Sync").tap()
+        waitFor(element(app, "git.bar"), "label CONTAINS 'Pushed'", "Sync did not say what it did")
+        attach(app, "git-live-synced")
+        let pushed = try await server.files(name)
+        XCTAssertTrue(pushed.contains("Tides.txt"), "the server has \(pushed)")
+        try await server.remove(name)
+    }
+}
+
+/// The git test server, as much of it as the flow above needs. Its user
+/// name and password are the published test ones of `scripts/git/up.sh`.
+private final class GitServerForTests: NSObject, URLSessionDelegate, Sendable {
+    static let address = "https://127.0.0.1:19443"
+    static let user = "ferry"
+    static let secret = "ferry-test-secret"
+
+    /// Trusts this one server's own certificate.
+    func urlSession(
+        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard challenge.protectionSpace.host == "127.0.0.1", let trust = challenge.protectionSpace.serverTrust else {
+            return (.performDefaultHandling, nil)
+        }
+        return (.useCredential, URLCredential(trust: trust))
+    }
+
+    private func call(_ method: String, _ path: String, _ body: String? = nil) async throws -> Data {
+        let url = try XCTUnwrap(URL(string: "\(Self.address)/api/v1/\(path)"))
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = method
+        let login = Data("\(Self.user):\(Self.secret)".utf8).base64EncodedString()
+        request.setValue("Basic \(login)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body.map { Data($0.utf8) }
+        let session = URLSession(configuration: .ephemeral, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw URLError(.badServerResponse) }
+        return data
+    }
+
+    func answers() async -> Bool { (try? await call("GET", "version")) != nil }
+
+    func make(_ name: String) async throws {
+        _ = try await call(
+            "POST", "user/repos",
+            #"{"name":"\#(name)","private":true,"auto_init":true,"default_branch":"main"}"#)
+    }
+
+    func files(_ name: String) async throws -> [String] {
+        let data = try await call("GET", "repos/\(Self.user)/\(name)/contents")
+        let entries = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+        return entries.compactMap { $0["name"] as? String }
+    }
+
+    func remove(_ name: String) async throws { _ = try await call("DELETE", "repos/\(Self.user)/\(name)") }
 }

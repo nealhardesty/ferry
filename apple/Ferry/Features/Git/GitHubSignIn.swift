@@ -176,7 +176,7 @@ struct GitHubSignInView: View {
     private func tokenSection(_ model: GitHubSignInModel, _ ways: GitHubSignInWays) -> some View {
         @Bindable var model = model
         return Section {
-            SecretField(title: "Token", text: $model.token, identifier: "github.token")
+            SecretField(title: "Token", text: $model.token, isToken: true, identifier: "github.token")
             Button {
                 Task { await model.useToken() }
             } label: {

@@ -248,6 +248,7 @@ struct RepositorySettingsView: View {
                     ForEach(When.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .accessibilityIdentifier("git.settings.when")
+                NotificationPermissionRow()
             }
         } footer: {
             Text(

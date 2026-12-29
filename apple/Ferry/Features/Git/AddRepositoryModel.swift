@@ -142,8 +142,11 @@ final class AddRepositoryModel {
                 for await progress in run.progress() { self?.cloning?.progress = progress }
             }
             defer { follow.cancel() }
-            cloned = try await run.wait()
+            let made = try await run.wait()
+            // Emptied before the form goes: the system offers to save what
+            // is in a password field that leaves the screen.
             token = ""
+            cloned = made
         } catch {
             let error = FerryError.from(error)
             guard error.kind() != .cancelled else { return }

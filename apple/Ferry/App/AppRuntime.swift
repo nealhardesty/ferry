@@ -26,6 +26,8 @@ final class AppRuntime {
     let activities: SyncActivityCentre
     /// The folders of on-change syncs, watched while Ferry is open.
     let watchers: FolderWatchers
+    /// The locations of the repositories that sync after changes.
+    private var repositoryLocations: Set<Int64> = []
     /// Kept: the notification centre holds its delegate weakly.
     private var notificationDelegate: NotificationDelegate?
     private var scheduling: Task<Void, Never>?
@@ -192,14 +194,27 @@ final class AppRuntime {
     /// badge and the next wake follow.
     func syncsChanged(standings: [SyncStanding], names: [Int64: String]) {
         scheduleNextWake()
+        watchFolders()
+        let notifier = notifier
+        Task { await notifier.refresh(standings: standings, names: names) }
+    }
+
+    /// Which repositories sync by themselves changed (SPEC §11.3): their
+    /// folders are watched, and the next wake follows.
+    func repositoriesChanged(watching locations: Set<Int64>) {
+        guard locations != repositoryLocations else { return }
+        repositoryLocations = locations
+        watchFolders()
+    }
+
+    private func watchFolders() {
         Task {
             guard let syncs = try? await core.syncs(), let locations = try? await core.locations() else { return }
             // Not while the app is in the background: see `enteredBackground`.
             guard UIApplication.shared.applicationState != .background else { return }
-            watchers.watch(FolderWatchers.wanted(syncs: syncs, locations: locations))
+            watchers.watch(
+                FolderWatchers.wanted(syncs: syncs, locations: locations, repositoryLocations: repositoryLocations))
         }
-        let notifier = notifier
-        Task { await notifier.refresh(standings: standings, names: names) }
     }
 
     /// Runs one wake by hand, as the system would: for Diagnostics, and

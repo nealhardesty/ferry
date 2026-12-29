@@ -47,11 +47,16 @@ private struct AddRepositoryForm: View {
         Form {
             if let cloning = model.cloning {
                 CloningSection(cloning: cloning, cancel: model.cancel)
-            } else {
-                if let problem = model.problem {
-                    Section { ProblemRow(problem: problem).accessibilityIdentifier("git.add.problem") }
-                }
-                addressSection
+            } else if let problem = model.problem {
+                Section { ProblemRow(problem: problem).accessibilityIdentifier("git.add.problem") }
+            }
+            // The same section throughout, never one made anew: the system
+            // takes a password field that goes for a sign-in that worked,
+            // and offers to save the token (found 2026-12-29).
+            if model.cloning == nil || !model.token.isEmpty {
+                addressSection.disabled(model.cloning != nil)
+            }
+            if model.cloning == nil {
                 options
                 gitHub
             }
@@ -93,11 +98,10 @@ private struct AddRepositoryForm: View {
                 .accessibilityIdentifier("git.add.address")
             if model.normalized != nil {
                 TextField("User name", text: $model.user)
-                    .textContentType(.username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("git.add.user")
-                SecretField(title: "Token", text: $model.token, identifier: "git.add.token")
+                SecretField(title: "Token", text: $model.token, isToken: true, identifier: "git.add.token")
                 Button {
                     Task { await model.cloneAddress(signedIn: git.account != nil) }
                 } label: {

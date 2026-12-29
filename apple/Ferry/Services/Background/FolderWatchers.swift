@@ -27,8 +27,11 @@ final class FolderWatchers {
     }
 
     /// The folders to watch: each device location, without a bookmark, on
-    /// either side of an enabled sync that has the on-change trigger.
-    nonisolated static func wanted(syncs: [SyncOverview], locations: [LocationRecord]) -> [Int64: String] {
+    /// either side of an enabled sync that has the on-change trigger, or
+    /// holding a repository that syncs after changes (SPEC §11.3).
+    nonisolated static func wanted(
+        syncs: [SyncOverview], locations: [LocationRecord], repositoryLocations: Set<Int64> = []
+    ) -> [Int64: String] {
         let byId = Dictionary(locations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var wanted: [Int64: String] = [:]
         for sync in syncs where sync.sync.settings.enabled {
@@ -44,6 +47,11 @@ final class FolderWatchers {
                 else { continue }
                 wanted[id] = location.path
             }
+        }
+        for id in repositoryLocations {
+            guard let location = byId[id], location.kind == .device, !location.hasBookmark, !location.path.isEmpty
+            else { continue }
+            wanted[id] = location.path
         }
         return wanted
     }

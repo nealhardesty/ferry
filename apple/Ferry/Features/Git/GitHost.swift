@@ -26,6 +26,13 @@ struct GitHost: ViewModifier {
             .task(id: model.coreState == .running) {
                 if model.coreState == .running { await session.start() }
             }
+            .onChange(of: session.repositories.map(\.autoSync)) {
+                guard AppRuntime.isLive(model.core) else { return }
+                // Any schedule moves the next wake; only this one is watched for.
+                AppRuntime.shared.scheduleNextWake()
+                AppRuntime.shared.repositoriesChanged(
+                    watching: Set(session.repositories.filter { $0.autoSync.isOnChange }.map(\.locationId)))
+            }
     }
 }
 

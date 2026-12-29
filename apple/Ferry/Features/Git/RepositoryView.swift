@@ -25,14 +25,18 @@ struct RepositoryView: View {
             Section {
                 GitSyncButton(repository: repository, wide: true)
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                Label {
-                    Text(verbatim: git.notices[repository.id] ?? GitWords.standing(repository))
-                } icon: {
-                    Image(systemName: repository.needsAttention ? "exclamationmark.triangle" : "info.circle")
+                    .listRowSeparator(.hidden)
+                // What needs attention is said below, once.
+                if !repository.needsAttention || git.notices[repository.id] != nil {
+                    Label {
+                        Text(verbatim: git.notices[repository.id] ?? GitWords.standing(repository))
+                    } icon: {
+                        Image(systemName: "info.circle")
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("git.standing")
                 }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("git.standing")
             } footer: {
                 if let last = FileFormat.date(repository.lastSyncMs) {
                     Text("Last synced \(last.formatted(.relative(presentation: .named)))")
@@ -179,11 +183,10 @@ private struct RepositoryTokenView: View {
             Form {
                 Section {
                     TextField("User name", text: $user)
-                        .textContentType(.username)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .accessibilityIdentifier("git.token.user")
-                    SecretField(title: "Token", text: $token, identifier: "git.token.token")
+                    SecretField(title: "Token", text: $token, isToken: true, identifier: "git.token.token")
                 } footer: {
                     Text("For \(repository.remote)")
                 }
@@ -213,6 +216,8 @@ private struct RepositoryTokenView: View {
                     user: user.trimmingCharacters(in: .whitespacesAndNewlines),
                     token: token.trimmingCharacters(in: .whitespacesAndNewlines)))
             await git.refresh(repository.id)
+            // Emptied before the form goes, or the system offers to save it.
+            token = ""
             dismiss()
         } catch {
             problem = Problem(FerryError.from(error))
