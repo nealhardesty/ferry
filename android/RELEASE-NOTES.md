@@ -29,4 +29,4 @@ somewhere else the same.
 2. Android asks whether your browser may install apps. Allow it, go back and tap Install. Play Protect
    may say it does not know the app.
 3. To update, install a newer one the same way, over this one. Your syncs and settings stay. Do not
-   uninstall first: that removes them, but not your files.
+   uninstall first: that removes them, and with them every folder you chose to hide from other apps.

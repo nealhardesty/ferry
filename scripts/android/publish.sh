@@ -105,12 +105,12 @@ printf '%s  %s\n' "$hash" "$name" >"$out/$name.sha256"
 android_java
 android_sdk
 tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
-badging="$("$tools/aapt2" dump badging "$out/$name" | head -n 1)"
+badging="$("$tools/aapt2" dump badging "$out/$name" | sed -n 1p)" # not head: it would break the pipe
 case "$badging" in
 "package: name='$FERRY_BUNDLE_ID' versionCode='$code' versionName='$version'"*) ;;
 *) die "the APK is not $FERRY_BUNDLE_ID $version ($code): $badging" ;;
 esac
-certificate="$("$tools/apksigner" verify --print-certs "$out/$name" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1)"
+certificate="$("$tools/apksigner" verify --print-certs "$out/$name" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
 [ -n "$certificate" ] || die "the APK has no certificate."
 tests="$(python3 - "$src" <<'PY'
 import glob, sys
