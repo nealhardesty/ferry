@@ -40,6 +40,7 @@ Success is said in the bar for a few seconds. The only confirmations are Discard
 - The interface tests' own screenshots leave a password field blank even when it holds text; `simctl io screenshot` shows the dots.
 - A sheet shown with `.sheet(item:)` empties its item as it closes, before a button's own work has run. Whatever the answer needs is kept elsewhere (the certificate's fingerprint was lost this way, and only the live interface test saw it).
 - `-FerryBrowse` on an iPhone draws the path over the search field, in every folder and not only a repository's. Reached by tapping, the folder is drawn right.
+- libgit2 reads `mach_absolute_time`, one of Apple's required-reason APIs. `make ios-release-check` refused the build until the app's privacy manifest named it (35F9.1). For whoever owns SPEC §19.2: its row on the privacy manifests should now add the system boot time to the app's list.
 
 ## Not done, and not proven
 
