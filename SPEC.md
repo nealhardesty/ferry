@@ -2102,6 +2102,7 @@ Platform requirements in this section were checked against Apple's documentation
 | Location when-in-use description | Reading the Wi-Fi name, for the named-network condition only |
 | Camera usage description | Scanning the QR code of a Google client ID (§8.5), and when moving to another phone |
 | Background modes: fetch and processing; the permitted task identifiers | Scheduled sync |
+| Background mode: audio | Read Aloud only (§22.10): it goes on with the screen locked. Ferry's own player pauses when Ferry is left, and there is no picture in picture. Nothing ever plays silence to stay alive |
 | File sharing enabled, and open documents in place | Ferry's folders appear in the Files app |
 | Document types: any file and folder | Ferry appears under Open In. Today one type only, a property list, as an alternate handler: the file Google offers for a client ID (§8.5) |
 | An exported type for Ferry's configuration file | Opening an export imports it |

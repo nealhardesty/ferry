@@ -155,4 +155,20 @@ struct ViewerPagerTests {
         try await until("it is still") { player.rate == 0 && player.currentItem == nil }
         window.isHidden = true
     }
+
+    /// Sound in the background is declared for Read Aloud and nothing else.
+    @Test("What plays stops when Ferry is left")
+    func leaving() async throws {
+        let core = BrowseFixture.core()
+        let session = PlaybackSession(
+            item: try await BrowseFixture.item(core, 1, "Music/Harbour bell.wav"), core: core)
+        await session.open()
+        session.player.isMuted = true
+        session.player.play()
+        #expect(session.player.rate > 0)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        try await until("it is still") { session.player.rate == 0 }
+        #expect(!PlaybackSession.isAnyPlaying)
+        await session.close()
+    }
 }

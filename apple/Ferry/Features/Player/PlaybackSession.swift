@@ -1,6 +1,7 @@
 import AVFoundation
 import FerryCore
 import Observation
+import UIKit
 
 /// One file being played from the core's loopback server (SPEC §9.5), and
 /// the life of its address, which follows ferry-serve's rules for apps:
@@ -37,6 +38,7 @@ final class PlaybackSession {
 
     @ObservationIgnored private var watch: NSKeyValueObservation?
     @ObservationIgnored private var gives: NSObjectProtocol?
+    @ObservationIgnored private var leaves: NSObjectProtocol?
 
     private static let all = NSHashTable<PlaybackSession>.weakObjects()
     /// Whether any film or sound of Ferry's plays now.
@@ -55,10 +57,16 @@ final class PlaybackSession {
         gives = NotificationCenter.default.addObserver(
             forName: .ferrySpeechStarted, object: nil, queue: .main
         ) { [weak player] _ in MainActor.assumeIsolated { player?.pause() } }
+        // The declaration for sound in the background is Read Aloud's: what
+        // plays here stops when Ferry is left (SPEC §22.10).
+        leaves = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak player] _ in MainActor.assumeIsolated { player?.pause() } }
     }
 
     isolated deinit {
         if let gives { NotificationCenter.default.removeObserver(gives) }
+        if let leaves { NotificationCenter.default.removeObserver(leaves) }
     }
 
     /// Registers the file and hands its address to the player.

@@ -88,11 +88,15 @@
 	     after the app leaves the screen. Every identifier a task is
 	     submitted under is listed here; the system refuses any other. The
 	     last is a pattern: one continued task for each sync
-	     (Services/Background/BackgroundScheduler.swift). -->
+	     (Services/Background/BackgroundScheduler.swift).
+	     Audio is for Read Aloud alone (SPEC §22.10), which goes on with
+	     the screen locked. Ferry's own player pauses when Ferry is left,
+	     and nothing ever plays silence to stay alive. -->
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
 		<string>processing</string>
+		<string>audio</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>

@@ -285,7 +285,7 @@ struct BrowsePolishTests {
     @Test("The background modes and task identifiers declared are the ones the code registers (SPEC §19.4)")
     func backgroundModes() {
         let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String] ?? []
-        #expect(Set(modes) == ["fetch", "processing"])
+        #expect(Set(modes) == ["fetch", "processing", "audio"])
         let permitted =
             Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String] ?? []
         #expect(

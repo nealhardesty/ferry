@@ -71,7 +71,9 @@ private struct SystemPlayer: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
         controller.player = player
-        controller.allowsPictureInPicturePlayback = true
+        // It would need the sound in the background, which is Read Aloud's
+        // (SPEC §22.10): a film stops when Ferry is left.
+        controller.allowsPictureInPicturePlayback = false
         return controller
     }
 

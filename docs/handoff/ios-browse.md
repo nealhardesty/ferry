@@ -119,7 +119,8 @@ the scope picker. iPhone keeps the ordinary stack.
 - Lines always wrap; there is no switch.
 - An animated GIF and an SVG go to Quick Look.
 - Views are List and Icons. No columns, no gallery.
-- Background audio is not declared, so music stops when the app leaves the foreground.
+- Background audio is declared for Read Aloud only (SPEC §22.10). Music stops when the app leaves the
+  foreground, because `PlaybackSession` pauses it; whether it should go on is not decided.
 - No ⌘R to sync (Syncs is not mine).
 - Drag out to another app gives the first file only.
 - The iPad layout and drag and drop between panes were looked at in the simulator, not used
