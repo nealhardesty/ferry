@@ -22,6 +22,7 @@
 //! Whoever only looks ([`Repo::finish_cut_off`]) removes no lock at all, and
 //! does nothing while one is there.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::ErrorKind as Io;
 use std::path::{Path, PathBuf};
@@ -30,8 +31,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::time::{Duration, SystemTime};
 
 use git2::{
-    Branch, BranchType, Commit, Index, Oid, Repository, RepositoryOpenFlags, RepositoryState,
-    Signature,
+    Branch, BranchType, Commit, Index, IndexEntry, Oid, Repository, RepositoryOpenFlags,
+    RepositoryState, Signature,
 };
 
 use crate::address::{Address, ParsedAddress};
@@ -48,6 +49,12 @@ const RUNNING: &str = "running";
 /// Is there while Ferry writes the index, and so while `index.lock` is its.
 const WRITING: &str = "writing-index";
 const INDEX_LOCK: &str = "index.lock";
+/// The index while Ferry works on it, in Ferry's own folder.
+const COPY: &str = "refreshed-index";
+/// How often the index is changed anew when another git was in the way, and
+/// how much longer is waited each time.
+const TRIES: u32 = 5;
+const BETWEEN: Duration = Duration::from_millis(20);
 const SHALLOW_LOCK: &str = "shallow.lock";
 /// What libgit2 locks for Ferry at the top of `.git`: by a change, and for
 /// the last two by a fetch.
@@ -280,6 +287,7 @@ impl Repo {
         }
         // No lock is there, so none is Ferry's.
         let _ = fs::remove_file(own.join(WRITING));
+        repo.clear_index_copy();
         let keeps_mark = only_looks && left.is_some();
         if !keeps_mark {
             let _ = fs::remove_file(&running);
@@ -305,20 +313,116 @@ impl Repo {
         Ok(own)
     }
 
-    /// Writes the index, and marks that its lock is Ferry's meanwhile.
-    pub(crate) fn write_index(&self, index: &mut Index) -> Result<()> {
-        let mark = self.own_folder()?.join(WRITING);
-        let _ = fs::remove_file(&mark);
-        File::create_new(&mark).map_err(|error| Error::io(&mark, &error))?;
-        let written = index.write();
-        let _ = fs::remove_file(&mark);
-        Ok(written?)
+    /// Changes the index. Another git may change it too while Ferry reads
+    /// files for that, and none of its work may be lost. So the new index is
+    /// written beside the old one, and takes its place only if that is still
+    /// what it was made from. Otherwise all is done again, a few times. What
+    /// `change` does besides must bear that.
+    ///
+    /// # Errors
+    ///
+    /// Those of `change`; `Conflict`, `git.busy`, when another git holds the
+    /// index or goes on changing it.
+    pub(crate) fn change_index<T>(
+        &self,
+        mut change: impl FnMut(&mut Index) -> Result<T>,
+    ) -> Result<T> {
+        let mut index = self.git.index()?;
+        let mut done = Ok(None);
+        for tried in 0..TRIES {
+            std::thread::sleep(BETWEEN * tried);
+            done = self.on_a_copy(|copy, before| {
+                index.read(true)?;
+                if content(&self.git.path().join("index")).ok().as_ref() != Some(before) {
+                    return Ok(None);
+                }
+                let done = change(&mut index)?;
+                write_changes(&index, copy)?;
+                Ok(Some((done, None)))
+            });
+            if !matches!(done, Ok(None)) {
+                break;
+            }
+        }
+        // As it is on the disk now.
+        index.read(true)?;
+        done?.ok_or_else(|| Error::new(Kind::Conflict, "git.busy").at(INDEX_LOCK))
+    }
+
+    /// Lets libgit2 write to the index by itself, on a copy of which it then
+    /// holds the lock: once, and for nothing if another git is in the way.
+    pub(crate) fn let_write_index(&self, write: impl Fn(&Repository) -> Result<()>) -> Result<()> {
+        // A file saved since this moment is read again by whoever looks.
+        let began = SystemTime::now();
+        self.on_a_copy(|copy, before| {
+            if before.is_none() {
+                return Ok(None);
+            }
+            let git = Repository::open(self.git.path())?;
+            git.set_index(&mut Index::open(copy)?)?;
+            write(&git)?;
+            Ok(Some(((), Some(began))))
+        })
+        .map(drop)
+    }
+
+    /// Makes a copy of the index, which `change` may write to and which then
+    /// takes the index's place. `change` is told what the index held, and
+    /// says how old the new one is to be: as old as the one there was, if
+    /// nothing. `None`: another git was in the way.
+    ///
+    /// Git reads a file again that is as new as the index or newer, since it
+    /// may have changed without showing it. An index that is newer than what
+    /// was looked at would hide that.
+    fn on_a_copy<T>(
+        &self,
+        change: impl FnOnce(&Path, &Option<Vec<u8>>) -> Result<Option<(T, Option<SystemTime>)>>,
+    ) -> Result<Option<T>> {
+        let copy = self.own_folder()?.join(COPY);
+        let index = self.git.path().join("index");
+        let failed = |error: std::io::Error| Error::io(&index, &error);
+        self.clear_index_copy();
+        let written = made(&index);
+        let before = content(&index).map_err(failed)?;
+        let as_old_as = |then: Option<SystemTime>| {
+            let file = File::options().write(true).open(&copy)?;
+            if let Some(then) = then {
+                file.set_modified(then)?;
+            }
+            file.sync_all()
+        };
+        let done = (|| {
+            if let Some(before) = &before {
+                fs::write(&copy, before)
+                    .and_then(|()| as_old_as(written))
+                    .map_err(failed)?;
+            }
+            let Some((done, as_of)) = change(&copy, &before)? else {
+                return Ok(None);
+            };
+            if content(&copy).map_err(failed)? == before {
+                return Ok(Some(done));
+            }
+            as_old_as(as_of.or(written)).map_err(failed)?;
+            #[cfg(test)]
+            crate::place::testing::before_the_index(&self.root);
+            let replaced = self.replace_index(before.as_deref(), &copy)?;
+            Ok(replaced.then_some(done))
+        })();
+        self.clear_index_copy();
+        done
+    }
+
+    /// Also what a run that was cut off has left.
+    fn clear_index_copy(&self) {
+        let copy = self.git.path().join(OWN).join(COPY);
+        let _ = fs::remove_file(copy.with_extension("lock"));
+        let _ = fs::remove_file(copy);
     }
 
     /// Puts a new index, whole and on the disk, in the place of the one that
-    /// was `read`, if that is still the one that is there: another git may
-    /// have changed it.
-    pub(crate) fn replace_index(&self, read: &[u8], new: &Path) -> Result<()> {
+    /// was `read`. `false`: another git has the index, or has changed it.
+    fn replace_index(&self, read: Option<&[u8]>, new: &Path) -> Result<bool> {
         let index = self.git.path().join("index");
         let lock = self.git.path().join(INDEX_LOCK);
         let mark = self.own_folder()?.join(WRITING);
@@ -330,16 +434,21 @@ impl Repo {
         let locked = File::create_new(&lock);
         #[cfg(test)]
         crate::place::testing::cut(crate::place::testing::Cut::Refreshing)?;
-        let done = locked.and_then(|_| {
-            let done = fs::read(&index).and_then(|now| {
-                if now == read {
+        let done = match locked {
+            Err(error) if error.kind() == Io::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+            Ok(_) => {
+                let done = content(&index).and_then(|now| {
+                    if now.as_deref() != read {
+                        return Ok(false);
+                    }
                     fs::rename(new, &index)?;
-                }
-                Ok(())
-            });
-            let _ = fs::remove_file(&lock);
-            done
-        });
+                    Ok(true)
+                });
+                let _ = fs::remove_file(&lock);
+                done
+            }
+        };
         let _ = fs::remove_file(&mark);
         done.map_err(|error| Error::io(&index, &error))
     }
@@ -696,6 +805,50 @@ const SERVER_HAD: &str = "refs/ferry/server-had";
 
 fn seen_name(branch: &str) -> String {
     format!("refs/ferry/seen/{branch}")
+}
+
+/// Writes what is in `index` to the one in a file, of which it was made.
+fn write_changes(index: &Index, file: &Path) -> Result<()> {
+    type All = BTreeMap<(Vec<u8>, i32), IndexEntry>;
+    let all = |index: &Index| -> All {
+        let stage = |entry: &IndexEntry| i32::from((entry.flags >> 12) & 3);
+        index
+            .iter()
+            .map(|entry| ((entry.path.clone(), stage(&entry)), entry))
+            .collect()
+    };
+    let parts = |entry: &IndexEntry| {
+        let times = [entry.ctime, entry.mtime].map(|at| (at.seconds(), at.nanoseconds()));
+        let numbers = [entry.dev, entry.ino, entry.mode, entry.uid, entry.gid];
+        let flags = (entry.flags, entry.flags_extended);
+        (times, numbers, entry.file_size, entry.id, flags)
+    };
+    let mut there = Index::open(file)?;
+    let (old, new) = (all(&there), all(index));
+    let gone: Vec<_> = old.keys().filter(|key| !new.contains_key(*key)).collect();
+    let come: Vec<_> = new
+        .iter()
+        .filter(|(key, entry)| old.get(*key).map(parts) != Some(parts(entry)))
+        .map(|(_, entry)| entry)
+        .collect();
+    if gone.is_empty() && come.is_empty() {
+        return Ok(());
+    }
+    for (path, stage) in gone {
+        there.remove(Path::new(&*String::from_utf8_lossy(path)), *stage)?;
+    }
+    for entry in come {
+        there.add(entry)?;
+    }
+    Ok(there.write()?)
+}
+
+/// What a file holds. `None`: it is not there.
+fn content(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Err(error) if error.kind() == Io::NotFound => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 /// When a file was written last. `None`: it is not there.

@@ -1,24 +1,20 @@
 //! What differs from the last commit; staging; committing.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::SystemTime;
 
 use ferry_store::own;
 use git2::{
-    AttrCheckFlags, Commit, Index, ObjectType, Oid, Repository, Status as Bits, StatusOptions,
-    Tree, TreeWalkMode, TreeWalkResult,
+    AttrCheckFlags, Commit, Index, ObjectType, Oid, Status as Bits, StatusOptions, Tree,
+    TreeWalkMode, TreeWalkResult,
 };
 
 use crate::error::{Error, Kind, Result};
-use crate::place::folded;
+use crate::place::{folded, staged_at};
 use crate::repo::{Changing, Identity, Repo};
 use crate::spot::{Candidate, Content};
-
-/// The index while [`Repo::refresh`] works on it, in Ferry's own folder.
-const COPY: &str = "refreshed-index";
 
 /// What a working copy is in the middle of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -489,14 +485,16 @@ impl Changing {
     /// `Unsupported`: `git.commit.lfs` and `git.commit.too-large`, and
     /// `Permission`, `git.commit.unreadable`, with the file.
     pub fn stage(&self, paths: &[String]) -> Result<()> {
-        let mut index = self.git.index()?;
-        index.read(false)?;
+        self.change_index(|index| self.stage_in(index, paths))
+    }
+
+    fn stage_in(&self, index: &mut Index, paths: &[String]) -> Result<()> {
         let on_github = self
             .remote_address()
             .ok()
             .flatten()
             .is_some_and(|remote| remote.address.github_name().is_some());
-        let spelling = Spelling::of(&index, self.setting("core.ignorecase", false));
+        let spelling = Spelling::of(index, self.setting("core.ignorecase", false));
         for (path, bits) in self.raw_status()? {
             if !chosen(&path, paths) || bits.is_conflicted() {
                 continue;
@@ -541,10 +539,10 @@ impl Changing {
             } else {
                 #[cfg(test)]
                 crate::place::testing::meanwhile(&self.root);
-                self.stage_one(&mut index, &spelling, &path)?;
+                self.stage_one(index, &spelling, &path)?;
             }
         }
-        self.write_index(&mut index)
+        Ok(())
     }
 
     fn setting(&self, name: &str, otherwise: bool) -> bool {
@@ -606,11 +604,27 @@ impl Changing {
     ///
     /// When the index cannot be written.
     pub fn unstage(&self, paths: &[String]) -> Result<()> {
+        self.change_index(|index| self.unstage_in(index, paths, None))
+    }
+
+    /// The same, but for what was staged since the index was as it `was`.
+    pub(crate) fn unstage_what_was(&self, paths: &[String], was: &Index) -> Result<()> {
+        self.change_index(|index| self.unstage_in(index, paths, Some(was)))
+    }
+
+    fn unstage_in(&self, index: &mut Index, paths: &[String], was: Option<&Index>) -> Result<()> {
+        let is_newer = |index: &Index, path: &str| {
+            was.is_some_and(|was| {
+                staged_at(index, path).map(|entry| entry.id)
+                    != staged_at(was, path).map(|entry| entry.id)
+            })
+        };
         let staged: Vec<String> = self
             .raw_status()?
             .into_iter()
             .filter(|(path, bits)| {
                 chosen(path, paths)
+                    && !is_newer(index, path)
                     && bits.intersects(
                         Bits::INDEX_NEW
                             | Bits::INDEX_MODIFIED
@@ -625,7 +639,6 @@ impl Changing {
             return Ok(());
         }
         let tree = self.head_commit()?.map(|head| head.tree()).transpose()?;
-        let mut index = self.git.index()?;
         for path in &staged {
             let was = tree
                 .as_ref()
@@ -638,7 +651,7 @@ impl Changing {
                 None => index.remove_path(Path::new(path))?,
             }
         }
-        self.write_index(&mut index)
+        Ok(())
     }
 
     /// Commits what is staged.
@@ -694,67 +707,19 @@ impl Changing {
     /// Lets the index remember what the files looked like, so that the
     /// next look does not read them all again. Best effort.
     ///
-    /// libgit2 would hold `index.lock`, with nothing to say whose it is, and
-    /// reading every file takes long. So it works on a copy in Ferry's own
-    /// folder, which then takes the index's place in one short step.
+    /// Reading every file takes long, and libgit2 then writes the index by
+    /// itself: there would be nothing to say whose its lock is.
     pub(crate) fn refresh(&self) {
-        let _ = self.refresh_a_copy();
-    }
-
-    fn refresh_a_copy(&self) -> Result<()> {
-        let own = self.own_folder()?;
-        let copy = own.join(COPY);
-        let clear = || {
-            let _ = fs::remove_file(&copy);
-            let _ = fs::remove_file(copy.with_extension("lock"));
-        };
-        clear();
-        let done = self.refresh_at(&copy);
-        clear();
-        done
-    }
-
-    fn refresh_at(&self, copy: &Path) -> Result<()> {
-        let index = self.git.path().join("index");
-        let failed = |error: std::io::Error| Error::io(&index, &error);
-        let written = fs::metadata(&index)
-            .and_then(|found| found.modified())
-            .map_err(failed)?;
-        let before = fs::read(&index).map_err(failed)?;
-        // A file written as late as the index may have changed since without
-        // showing it, and git reads those again. So the copy is as old as
-        // what it was made of, and what comes of it as old as this look.
-        let began = SystemTime::now();
-        #[cfg(test)]
-        crate::place::testing::meanwhile(&self.root);
-        fs::write(copy, &before)
-            .and_then(|()| {
-                File::options()
-                    .write(true)
-                    .open(copy)?
-                    .set_modified(written)
-            })
-            .map_err(failed)?;
-        let git = Repository::open(self.git.path())?;
-        git.set_index(&mut Index::open(copy)?)?;
-        let mut options = options();
-        options.update_index(true);
-        git.statuses(Some(&mut options))?;
-        let after = fs::read(copy).map_err(failed)?;
-        if after == before {
-            return Ok(());
-        }
-        #[cfg(test)]
-        crate::place::testing::meanwhile(&self.root);
-        File::options()
-            .write(true)
-            .open(copy)
-            .and_then(|file| {
-                file.set_modified(began)?;
-                file.sync_all()
-            })
-            .map_err(failed)?;
-        self.replace_index(&before, copy)
+        let _ = self.let_write_index(|git| {
+            #[cfg(test)]
+            crate::place::testing::meanwhile(&self.root);
+            let mut options = options();
+            options.update_index(true);
+            git.statuses(Some(&mut options))?;
+            #[cfg(test)]
+            crate::place::testing::meanwhile(&self.root);
+            Ok(())
+        });
     }
 }
 

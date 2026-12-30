@@ -193,6 +193,8 @@ impl Changing {
     /// `Unsupported`, `git.discard.nothing`, for an empty list. When
     /// something cannot be kept, nothing is discarded.
     pub fn discard(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        // What is staged after this is not kept below, and so stays staged.
+        let at_first = Index::open(&self.git.path().join("index"))?;
         let preview = self.discard_preview(paths)?;
         let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
         let index = self.git.index()?;
@@ -260,7 +262,7 @@ impl Changing {
             let _ = remove_dir_all(&ready);
         }
         self.last_look()?;
-        self.unstage(paths)?;
+        self.unstage_what_was(paths, &at_first)?;
         Ok(kept)
     }
 

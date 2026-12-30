@@ -222,7 +222,7 @@ fn steps(diff: &Diff<'_>) -> Result<Steps> {
 
 /// What the index has at a path. It may answer with another spelling's
 /// entry, which is not that.
-fn staged_at(index: &Index, path: &str) -> Option<IndexEntry> {
+pub(crate) fn staged_at(index: &Index, path: &str) -> Option<IndexEntry> {
     index
         .get_path(Path::new(path), 0)
         .filter(|entry| entry.path == path.as_bytes())
@@ -1159,30 +1159,7 @@ impl Repo {
     /// version that only the index has stays: its path is returned, and
     /// nothing is written if `stop`.
     fn record(&self, steps: &Steps, stop: bool) -> Result<Option<String>> {
-        let mut index = self.git.index()?;
-        index.read(false)?;
-        let staged: HashSet<&String> = steps
-            .iter()
-            .filter(|(path, step)| is_only_staged(&index, path, **step))
-            .map(|(path, _)| path)
-            .collect();
-        let first = staged.iter().min().map(|&path| path.clone());
-        if stop && first.is_some() {
-            return Ok(first);
-        }
-        let steps = || steps.iter().filter(|(path, _)| !staged.contains(path));
-        for (path, step) in steps() {
-            if step.new.is_none() {
-                let _ = index.remove(Path::new(path), 0);
-            }
-        }
-        for (path, step) in steps() {
-            if let Some((id, mode)) = step.new {
-                index.add(&entry(path, id, mode))?;
-            }
-        }
-        self.write_index(&mut index)?;
-        Ok(first)
+        self.change_index(|index| record_in(index, steps, stop))
     }
 
     /// Removes a file, and the folders that are empty without it. `seen` is
@@ -1763,6 +1740,30 @@ fn beside(root: &Path, path: &str, n: u32) -> String {
     format!("{folder}{into}{stem} (kept by Ferry){nth}{end}")
 }
 
+fn record_in(index: &mut Index, steps: &Steps, stop: bool) -> Result<Option<String>> {
+    let staged: HashSet<&String> = steps
+        .iter()
+        .filter(|(path, step)| is_only_staged(index, path, **step))
+        .map(|(path, _)| path)
+        .collect();
+    let first = staged.iter().min().map(|&path| path.clone());
+    if stop && first.is_some() {
+        return Ok(first);
+    }
+    let steps = || steps.iter().filter(|(path, _)| !staged.contains(path));
+    for (path, step) in steps() {
+        if step.new.is_none() {
+            let _ = index.remove(Path::new(path), 0);
+        }
+    }
+    for (path, step) in steps() {
+        if let Some((id, mode)) = step.new {
+            index.add(&entry(path, id, mode))?;
+        }
+    }
+    Ok(first)
+}
+
 fn remove_folder(folder: &Path) -> Result<()> {
     match remove_dir_all(folder) {
         Err(error) if error.kind() != Io::NotFound => Err(Error::io(folder, &error)),
@@ -1955,6 +1956,9 @@ pub(crate) mod testing {
         /// Done once, after a look has asked what changed: somebody saves
         /// a file.
         pub(crate) static MEANWHILE: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
+        /// Done once, before an index that was made from the one there is
+        /// written: another git changes it.
+        pub(crate) static INDEX: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
         /// Where to stop, and how many times to pass it first.
         pub(crate) static CUT: Cell<Option<(Cut, u32)>> = const { Cell::new(None) };
         /// Done at the cut, before the process ends.
@@ -1993,6 +1997,12 @@ pub(crate) mod testing {
 
     pub(crate) fn meanwhile(root: &Path) {
         if let Some(act) = MEANWHILE.with(Cell::take) {
+            act(root);
+        }
+    }
+
+    pub(crate) fn before_the_index(root: &Path) {
+        if let Some(act) = INDEX.with(Cell::take) {
             act(root);
         }
     }

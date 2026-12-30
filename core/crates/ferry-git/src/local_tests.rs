@@ -9,7 +9,7 @@ use std::process::Command;
 
 use proptest::prelude::*;
 
-use crate::place::testing::{AT_CUT, CUT, Cut, MEANWHILE, NO_EXCHANGE, OPEN};
+use crate::place::testing::{AT_CUT, CUT, Cut, INDEX, MEANWHILE, NO_EXCHANGE, OPEN};
 use crate::{ChangeKind, FileDiffState, Identity, LineKind, Repo, Scope, Situation};
 
 fn git(folder: &Path, args: &[&str]) -> String {
@@ -574,6 +574,173 @@ fn a_refresh_never_holds_the_index_without_a_mark() {
         .filter(|name| name.contains("index"))
         .collect();
     assert_eq!(left, Vec::<String>::new());
+}
+
+/// What another git stages while Ferry works on the index, and what only
+/// the index has of it.
+fn stage_theirs(root: &Path) {
+    write(root, "theirs", "only staged\n");
+    git(root, &["add", "theirs"]);
+    fs::remove_file(root.join("theirs")).unwrap();
+}
+
+/// Ferry reads the index, reads files, and writes the index: what another
+/// git staged in between must be in it.
+#[test]
+fn what_another_git_stages_meanwhile_is_kept() {
+    type Act = fn(&Path);
+    let acts: [(&str, Act, &str); 4] = [
+        (
+            "stage",
+            |root| Repo::change(root).unwrap().stage(&all(&["a"])).unwrap(),
+            "M  a",
+        ),
+        (
+            "unstage",
+            |root| {
+                git(root, &["add", "a"]);
+                Repo::change(root).unwrap().unstage(&all(&["a"])).unwrap();
+            },
+            " M a",
+        ),
+        (
+            "discard",
+            |root| {
+                let repo = Repo::change(root).unwrap();
+                repo.discard(&all(&["a"]), 1).unwrap();
+            },
+            "",
+        ),
+        (
+            "switch",
+            |root| {
+                fs::write(root.join("a"), "main\n").unwrap();
+                Repo::change(root).unwrap().switch("side", NO_WORD).unwrap();
+            },
+            "",
+        ),
+    ];
+    for (what, act, wanted) in acts {
+        let dir = two_branches(
+            &[("a", "main\n"), ("b", "main\n")],
+            &[("a", "main\n"), ("b", "side\n")],
+        );
+        let root = dir.path();
+        write(root, "a", "changed\n");
+        if what == "discard" {
+            git(root, &["add", "a"]);
+        }
+        INDEX.with(|hook| hook.set(Some(stage_theirs)));
+        act(root);
+        assert!(INDEX.with(std::cell::Cell::take).is_none(), "{what}");
+        assert_eq!(git(root, &["show", ":theirs"]), "only staged", "{what}");
+        let status = git(root, &["status", "--porcelain"]);
+        let ours: Vec<&str> = status
+            .lines()
+            .filter(|line| !line.ends_with(" theirs"))
+            .collect();
+        assert_eq!(ours.join("\n"), wanted.trim_end(), "{what}");
+    }
+}
+
+/// A file changed at the moment the index was written shows as changed only
+/// because it is as new as the index. Staging another must not hide it.
+#[test]
+fn staging_one_file_hides_no_change_of_another() {
+    let dir = two_branches(&[("a", "main\n"), ("b", "main\n")], &[("c", "side\n")]);
+    let root = dir.path();
+    git(root, &["config", "core.trustctime", "false"]);
+    git(root, &["update-index", "--refresh"]);
+    let same = fs::metadata(root.join("b")).unwrap().modified().unwrap();
+    let as_old = |path: &str| {
+        let file = fs::File::options().write(true).open(root.join(path));
+        file.unwrap().set_modified(same).unwrap();
+    };
+    write(root, "b", "MAIN\n");
+    as_old("b");
+    as_old(".git/index");
+    write(root, "a", "changed\n");
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(repo.changes().unwrap().len(), 2);
+    repo.stage(&all(&["a"])).unwrap();
+    let changed: Vec<_> = repo
+        .changes()
+        .unwrap()
+        .into_iter()
+        .map(|change| (change.path, change.staged.is_some()))
+        .collect();
+    assert_eq!(changed, [("a".to_owned(), true), ("b".to_owned(), false)]);
+}
+
+/// One that never stops is not waited for.
+#[test]
+fn a_git_that_goes_on_changing_the_index_makes_it_busy() {
+    fn again(root: &Path) {
+        let n = fs::read_dir(root).unwrap().count();
+        write(root, &format!("n{n}"), "x\n");
+        git(root, &["add", &format!("n{n}")]);
+        INDEX.with(|hook| hook.set(Some(again)));
+    }
+    let dir = two_branches(&[("a", "main\n")], &[("b", "side\n")]);
+    let root = dir.path();
+    write(root, "a", "changed\n");
+    let repo = Repo::change(root).unwrap();
+    INDEX.with(|hook| hook.set(Some(again)));
+    let error = repo.stage(&all(&["a"])).map(drop).unwrap_err();
+    INDEX.with(|hook| hook.set(None));
+    assert_eq!(error.code(), Some("git.busy"));
+    assert!(!git(root, &["status", "--porcelain"]).contains("M  a"));
+    // It holds the lock for good.
+    write(root, ".git/index.lock", "its");
+    let error = repo.stage(&all(&["a"])).map(drop).unwrap_err();
+    assert_eq!(error.code(), Some("git.busy"));
+    assert_eq!(read(root, ".git/index.lock"), "its");
+    fs::remove_file(root.join(".git/index.lock")).unwrap();
+    repo.stage(&all(&["a"])).unwrap();
+    assert_eq!(git(root, &["show", ":a"]), "changed");
+}
+
+/// Discarding keeps what was staged when it began, and puts the commit's
+/// version in the index. One staged after that was not kept, so it stays.
+#[test]
+fn what_is_staged_during_a_discard_is_not_lost() {
+    let dir = two_branches(&[("d/a", "main\n"), ("d/b", "main\n")], &[("c", "side\n")]);
+    let root = dir.path();
+    write(root, "d/a", "changed\n");
+    write(root, "d/b", "changed\n");
+    git(root, &["add", "."]);
+    MEANWHILE.with(|act| {
+        act.set(Some(|root| {
+            let was = read(root, "d/a");
+            write(root, "d/a", "only staged\n");
+            git(root, &["add", "d/a"]);
+            fs::write(root.join("d/a"), was).unwrap();
+            write(root, "d/theirs", "only staged\n");
+            git(root, &["add", "d/theirs"]);
+            fs::remove_file(root.join("d/theirs")).unwrap();
+        }));
+    });
+    let repo = Repo::change(root).unwrap();
+    repo.discard(&all(&["d"]), 1).unwrap();
+    assert_eq!(git(root, &["show", ":d/a"]), "only staged");
+    assert_eq!(git(root, &["show", ":d/theirs"]), "only staged");
+    assert_eq!(git(root, &["show", ":d/b"]), "main");
+    assert_eq!(read(root, "d/b"), "main\n");
+}
+
+/// It only costs space, and goes with the next change.
+#[test]
+fn a_copy_of_the_index_that_was_left_goes_with_the_next_change() {
+    let dir = two_branches(&[("a", "main\n")], &[("b", "side\n")]);
+    let root = dir.path();
+    let left = ["refreshed-index", "refreshed-index.lock"];
+    for name in left {
+        write(root, &format!(".git/ferry/{name}"), "x");
+    }
+    drop(Repo::change(root).unwrap());
+    for name in left {
+        assert!(!root.join(".git/ferry").join(name).exists(), "{name}");
+    }
 }
 
 /// Ended while it has the lock: the next change knows whose that is.
