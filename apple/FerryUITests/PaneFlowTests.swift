@@ -342,11 +342,10 @@ final class PaneFlowTests: FlowTestCase {
         Patience.rest(2)
         XCTAssertTrue(back.descendants(matching: .any)["item.Notes"].firstMatch.exists, "the other window went along")
         attach(app, "two-windows-one-moved")
-        app.terminate()
-        // Gone again, or it would come back in the tests after this one.
-        let alone = start("1:", ["-FerryWindows", "1"])
-        Patience.rest(3)
-        XCTAssertEqual(alone.descendants(matching: .any).matching(identifier: "pane.main").count, 1)
+        // Closed again while both are there: once hidden, a window can no
+        // longer be closed, and the system names it over the next tests.
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(Patience.until { shown.count == 1 }, "the second window did not close")
     }
 
     /// Drags a row. It lifts after half a second and its menu opens a little

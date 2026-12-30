@@ -45,18 +45,10 @@ struct WindowView: View {
         .background { WindowShortcuts(setSidebar: hasSidebar ? { setSidebar(!sidebarOpen) } : nil) }
         .onAppear {
             DragBridge.set(services.core)
-            // `-FerryWindows 2`: a second window beside this one, for the
-            // test of two; `1` closes it again.
+            // `-FerryWindows 2`: a second window beside this one, for the test of two.
             let app = UIApplication.shared
-            switch LaunchArguments.string("FerryWindows") {
-            case "2" where app.connectedScenes.count == 1:
+            if LaunchArguments.string("FerryWindows") == "2", app.connectedScenes.count == 1 {
                 app.activateSceneSession(for: UISceneSessionActivationRequest())
-            case "1":
-                let here = app.connectedScenes.first?.session
-                for session in app.openSessions where session != here {
-                    app.requestSceneSessionDestruction(session, options: nil)
-                }
-            default: break
             }
         }
         .task {
