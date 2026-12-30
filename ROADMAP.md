@@ -405,7 +405,7 @@ both apps then have it without work of their own; what is new is the store, the 
 6. **Perhaps with it:** Git over SSH (below) on the same connection and keys, without more C libraries.
 
 Not tried: `russh` and `russh-sftp` (both Apache-2.0, current in December 2026) on iOS and Android; speed on a slow
-line. OpenDAL, which ARCHITECTURE §7.1 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys, a terminal.
+line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys, a terminal.
 Tests: an OpenSSH server in a container, with a changed host key, a cut line and a full disk.
 
 ## 5. Ideas
