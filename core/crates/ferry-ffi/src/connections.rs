@@ -657,6 +657,14 @@ async fn smb_session_lines(
     Ok(())
 }
 
+/// Whether a list of shares that failed like this ends the test of a
+/// connection to one share. A sign-in that was refused does: tried again with
+/// the same password it only brings the account closer to being locked. All
+/// else is for the share itself to say, a server that does not answer too.
+const fn ends_the_test(kind: ErrorKind) -> bool {
+    matches!(kind, ErrorKind::Auth | ErrorKind::Cancelled)
+}
+
 /// Runs the test and writes the report. Never fails: a failure is the
 /// report.
 async fn examine(
@@ -674,8 +682,11 @@ async fn examine(
     let outcome: Result<String, FerryError> = async {
         job.check()?;
         if let ConnectionSettings::Smb { smb } = &candidate.settings {
+            let all = backends::smb_all_shares(smb);
             // The share list is useful even when it is refused: plenty of
-            // servers let an account use a share and not list them.
+            // servers let an account use a share and not list them. And a
+            // list that fails says nothing about a share that is named:
+            // Samba's fails now and then (SPEC §27).
             match job
                 .until_cancelled(smb_shares(smb, candidate.secret.clone()))
                 .await
@@ -691,9 +702,12 @@ async fn examine(
                         true,
                     ));
                 }
-                Err(error) => return Err(error),
+                Err(error) if all || ends_the_test(error.kind()) => return Err(error),
+                Err(_) => {
+                    lines.push(line("Shares", "the server could not list them", true));
+                }
             }
-            if backends::smb_all_shares(smb) {
+            if all {
                 // All shares (SPEC §8.11): the top lists the ones this
                 // account can open, which proves the address and the
                 // sign-in, and each share by opening it.

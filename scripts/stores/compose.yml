@@ -122,6 +122,32 @@ services:
       timeout: 2s
       retries: 30
 
+  # A server whose shares open and cannot be listed: the helper that lists
+  # them ends at once. Samba's fails like this now and then (SPEC §27).
+  smb-nolist:
+    image: ghcr.io/servercontainers/samba:latest
+    entrypoint:
+      - sh
+      - -c
+      - ln -sf /bin/true /usr/lib/samba/samba-dcerpcd && exec /container/scripts/entrypoint.sh runsvdir -P /container/config/runit
+    environment:
+      SAMBA_CONF_LOG_LEVEL: "1"
+      AVAHI_DISABLE: "1"
+      WSDD2_DISABLE: "1"
+      NETBIOS_DISABLE: "1"
+      ACCOUNT_ferry: "ferry-test-secret"
+      UID_ferry: "1000"
+      SAMBA_VOLUME_CONFIG_ferry: "[ferry]; path=/shares/ferry; valid users = ferry; guest ok = no; read only = no; browseable = yes; force user = ferry"
+    ports:
+      - "127.0.0.1:11447:445"
+    tmpfs:
+      - /shares/ferry:mode=0777
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "445"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   # The same share from a server that speaks nothing newer than SMB 2.1, as
   # an old NAS does: no encryption to offer, and HMAC-SHA256 signing.
   smb-old:
