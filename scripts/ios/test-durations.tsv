@@ -2,6 +2,7 @@
 # From the whole iPhone 18 Pro run of 2026-12-29 on a Mac, commit 088d764 (make ios-test-durations writes this).
 # AllSharesFlowTests and SetupFlowTests had a failure each: that test counts as long as it takes when it passes.
 # GitFlowTests and GitLiveTests include the live test each skipped there, timed in its rerun.
+# PDFFlowTests and ViewerPagerFlowTests: from their own run of 2026-12-30.
 FerryTests/AllSharesLiveTests	1.0
 FerryTests/AllSharesTests	0.0
 FerryTests/AppLockModelTests	0.0
@@ -117,6 +118,7 @@ FerryUITests/GitFlowTests	525.8
 FerryUITests/IntegrationFlowTests	296.6
 FerryUITests/LiveActivityShotTests	0.2
 FerryUITests/LocalFlowTests	222.1
+FerryUITests/PDFFlowTests	604.0
 FerryUITests/PlacesFlowTests	153.0
 FerryUITests/SeamsFlowTests	332.7
 FerryUITests/SetupFlowTests	635.2
@@ -127,3 +129,4 @@ FerryUITests/StoresFlowTests	678.2
 FerryUITests/SyncsFlowTests	558.2
 FerryUITests/UnattendedFlowTests	226.2
 FerryUITests/VaultFlowTests	615.3
+FerryUITests/ViewerPagerFlowTests	108.0
