@@ -1,26 +1,30 @@
-**Ferry 0.9.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.10.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
 
-### New in 0.9.0
+### New in 0.10.0
 
-- **A sidebar on an unfolded phone and on a tablet:** locations, favorites, recent files and folders, every
-  sync with its Run or Stop button, New Sync and Settings. Folding or turning the phone keeps your place and
-  what you had typed.
-- **Fixed: a file could be lost.** In a sync that keeps no trash, choosing one version of a conflict deleted
-  the other for good, without asking. Ferry now asks first.
-- A sync's own `.sync-trash` folder is no longer listed among your files.
-- Text and links shared to Ferry are saved as files.
-- A file that is not on this device opens from where it is kept.
-- A damaged file in a vault offers only what can work, and says why it does not open.
-- A running sync counts all of its files, and a problem you settled leaves the screen.
+- **Two panes, each a whole Ferry,** side by side or one above the other, on a phone too. Each has its own files,
+  viewers, players and Back. Copy, move or drag from one to the other, or play two videos at once. You choose the
+  arrangement from the line between them, once for upright and once for sideways.
+- **Git repositories, GitHub and Google Drive.** What each can do, and what nobody has tried yet, is below.
+- **Sort a folder** by name, date, size or kind, from the folder's menu.
+- **Change a connection, or sign in again,** without making it and its syncs anew. When a password has changed while
+  Ferry was closed, a notification leads to the sign-in.
+- **Fixed: Ferry used the battery for nothing** while another app wrote many files into a synced folder. It woke
+  several times a second; now it waits half a minute between looks.
+- **Fixed: on a wide screen, a tap on an empty place in a card closed it,** with what you had typed.
+- Fixed: a server that opens its share but cannot list its shares was refused.
+- Fixed: a very short sync could go on saying "Syncing" after it had ended.
 
 ### What works
 
-- Browse the files on your phone and on a Windows or NAS share (SMB): copy, move, rename, delete, make
+- Browse the files on your phone, on a Windows or NAS share (SMB), over WebDAV and on S3: copy, move, rename, delete, make
   folders, search, and share files to and from other apps.
-- Sync a folder on the phone with a folder on a share: two-way, a mirror, or add only.
+- Sync a folder on the phone with a folder on any of them: two-way, a mirror, or add only. WebDAV and S3 were tried
+  against test servers only, not against Nextcloud or a real S3 provider.
 - **It syncs while Ferry is closed:** on a schedule, and when a file changes on the phone. Android decides
-  the exact moment, so "every 15 minutes" can be much later while the phone lies unused. Ferry asks once for the two
+  the exact moment, so "every 15 minutes" can be much later while the phone lies unused. A file that another app
+  writes over in place is not reported by Android, and waits for the next regular look. Ferry asks once for the two
   permissions this needs.
 - What a sync removes goes to a trash folder first, and you can put it back. A first run never deletes
   anything. **Delete in Browse is permanent**, and Ferry says so before it does it.
@@ -36,16 +40,16 @@ somewhere else the same.
   itself while Ferry is closed.
 - **GitHub:** sign in with a code or a token, clone from a list of your repositories, and read and open pull
   requests. **Nobody has used these screens yet:** only the part beneath them was tested, against a stand-in.
+- **Google Drive,** with a Google client ID of your own; Ferry leads you through making one. **Nobody has used it with
+  Google itself yet:** it was tested against a stand-in.
 - Settings > Acknowledgments lists the work of others in Ferry, each with its license.
-- WebDAV, Nextcloud and S3 can be added, but nobody has tried them on Android yet.
 
 ### What does not exist yet
 
 - No editor: texts are only shown. Office documents and archives open in other apps.
-- Google Drive can be added, with a Google client ID of your own. Nobody has tried it with Google yet.
-- No two folders side by side.
-- Sometimes a very short sync goes on saying "Syncing" after it has ended. Nothing is wrong with the sync;
-  opening Ferry again shows its real state. The next version mends it.
+- No thumbnails, and no way from one picture to the next without going back to the list.
+- Nothing locks Ferry: whoever holds your unlocked phone can open it.
+- Files can be dragged between Ferry's panes, not out to other apps.
 - Tried only in emulators with Android 12 and Android 17, never on a real phone.
 
 ### Before you start
