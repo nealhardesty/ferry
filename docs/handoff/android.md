@@ -94,7 +94,10 @@ another app writes over in place is not reported by Android and waits for the re
    **Tried 2026-12-29** under WSL2 on 8c04eef (build 567, signed, `DRY=1`, nothing published): the walk in parts on two
    emulators with Android 17, Git with a plain file name and without `git_killed`; the two panes; and 0.9.0 updated to it
    with a server, a sync and a schedule, which all stayed. All passed. Not walked on it: the sidebar and folding, Google
-   Drive, GitHub, Android 12, a real phone. The notes for 0.10.0 are written.
+   Drive, GitHub, Android 12, a real phone.
+   **0.10.0 was published** on 2026-12-30 (`apk-v0.10.0`, build 667, 06f884c), Git, GitHub and Google Drive in it for the
+   first time. On that very file: every step of the walk but `LONG`, in parts; the panes; folding; and the update from
+   0.9.0. Not on it: Google Drive, GitHub, Android 12 to 16, a real phone.
 
 **Then build**, by the ranks of `android-parity.md`:
 
