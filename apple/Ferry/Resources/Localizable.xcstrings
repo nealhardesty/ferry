@@ -174,6 +174,7 @@
       }
     },
     "%lld Selected" : {},
+    "%lld can't be copied or moved" : {},
     "%lld files, %lld folders" : {
       "localizations" : {
         "en" : {
@@ -750,6 +751,7 @@
     "Copy to the Other Pane" : {},
     "Copy to “%@”" : {},
     "Copy your changed files somewhere safe, then clone it again." : {},
+    "Copy, Move, Share and Compress skip %lld: Google documents and shortcuts have no content of their own." : {},
     "Copying %lld items" : {},
     "Copying files" : {},
     "Copying “%@”" : {},
@@ -1241,6 +1243,7 @@
     "It cannot be opened" : {},
     "It could not sync. Nothing was pushed or lost." : {},
     "It did not work" : {},
+    "It goes to Google Drive's trash, which Google empties after 30 days." : {},
     "It has not run yet. Its first run deletes nothing, and asks only if files are different in the two folders." : {},
     "It has not run yet. Its first run deletes nothing, and shows what it would do before it does it." : {},
     "It is added locked. Nothing is read but the two files at its top." : {},
@@ -1718,6 +1721,7 @@
     "Open a share to choose a folder." : {},
     "Open from %@" : {},
     "Open in Browse" : {},
+    "Open in Browser" : {},
     "Open in GitHub" : {},
     "Open in Other Pane" : {},
     "Open in the Viewer" : {},
@@ -2478,6 +2482,7 @@
     "These only leave Ferry. No file is deleted or changed anywhere%@." : {},
     "These versions are too large to compare line by line (over 1 MB). Open each to read it." : {},
     "These versions differ a great deal. They were compared in blocks, so more lines may be marked than changed." : {},
+    "They go to Google Drive's trash, which Google empties after 30 days." : {},
     "They stay where they are and stop updating." : {},
     "This Folder" : {},
     "This Folder Is Empty" : {},

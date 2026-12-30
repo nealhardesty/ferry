@@ -22,6 +22,8 @@
             var modifiedMs: Int64
             var content: Data?
             var version = 1
+            /// The store's own name for it, where the stand-in gives one.
+            var storeId: String?
         }
 
         /// One job of the queue, with what is still to do.
@@ -593,7 +595,8 @@
             let name = FileNames.name(of: path)
             return BrowseItem(
                 locationId: location, path: path, name: name, kind: node.kind, size: node.size,
-                modifiedMs: node.modifiedMs, version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."),
+                modifiedMs: node.modifiedMs, version: "v\(node.version)", storeId: node.storeId,
+                hidden: name.hasPrefix("."),
                 readOnly: false, extension: node.kind == .folder ? "" : FileNames.extension(of: name), mark: nil,
                 source: nil, isFavourite: favourite,
                 // As the core marks them in a folder a sync uses (SPEC §17.5).
@@ -602,10 +605,16 @@
 
         static func entry(_ path: String, _ node: Node, share: Bool = false) -> FileEntry {
             let name = FileNames.name(of: path)
-            let kind: EntryKind = node.kind == .folder ? .folder : .file
+            let kind: EntryKind =
+                switch node.kind {
+                case .file: .file
+                case .folder: .folder
+                case .link: .link
+                case .other: .other
+                }
             return FileEntry(
                 name: name, path: path, kind: kind, size: node.size, modifiedMs: node.modifiedMs,
-                version: "v\(node.version)", storeId: nil, hidden: name.hasPrefix("."), readOnly: false,
+                version: "v\(node.version)", storeId: node.storeId, hidden: name.hasPrefix("."), readOnly: false,
                 share: share)
         }
 

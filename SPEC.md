@@ -886,8 +886,9 @@ Ferry reaches SMB with its own client and **never through a share mounted by the
 | Change feed | One token per account, which does not expire. Ferry filters the feed to the sync's folder. Phase 1 lists folders in full; the feed arrives in phase 3 to make a no-change run nearly free. The storage backend already answers it |
 | Modified time | Set on upload |
 | Uploads | Resumable above 5 MB, in 8 MiB pieces. An upload session lasts a week. An interrupted upload continues from the last byte Drive confirms. A new file is given a type by its extension so Drive can preview it |
-| Deleting | Moves to Drive's trash, which Drive empties after 30 days. Only the owner can trash a file; others' files are reported and left |
+| Deleting | Moves to Drive's trash, which Drive empties after 30 days; the question before deleting says so. Only the owner can trash a file; others' files are reported and left |
 | Google Docs, Sheets, Slides | Have no file content. Listed in Browse with a link that opens them in the browser; skipped by sync |
+| Actions on a Google document or a shortcut | Only what works without content: Open in Browser, Rename, Delete, Get Info, Favorites. Not Copy, Move (the queue refuses it, within one Drive too), Share, Duplicate or Compress: with others selected these act on the others and say how many were left out |
 | Shortcuts | Listed as links; not followed |
 | Duplicate names | Drive allows them. Browse shows all; sync takes one and reports the rest. Of files, the newest modified. Of folders, the oldest created, because a folder's modified time moves whenever its contents change and the choice must not move with it. A folder is taken before a file of the same name, and a file before a shortcut or a Google document |
 | Limits | Two requests at a time per account. Rate-limit replies are retried with growing delays |

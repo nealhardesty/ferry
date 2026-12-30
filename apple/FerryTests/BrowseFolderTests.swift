@@ -368,17 +368,17 @@ struct BrowseNamesTests {
         let core = BrowseFixture.core()
         let folder = try await BrowseFixture.item(core, 1, "Notes")
         var request = DeleteRequest(items: [folder])
-        #expect(request.warning == "This cannot be undone.")
+        #expect(request.warning() == "This cannot be undone.")
         var sizes: [SelectionSize?] = []
         for await size in ItemActions.sizes(of: [folder], core: core, patience: .seconds(60)) { sizes.append(size) }
         let size = try #require(sizes.first ?? nil)
         #expect(sizes.count == 1 && size.files > 1 && size.bytes > 0, "in time: known when it is asked")
         request.size = SelectionSize(files: 12, folders: 2, bytes: 34_000_000)
-        #expect(request.warning == "12 files, 34 MB. This cannot be undone.")
+        #expect(request.warning() == "12 files, 34 MB. This cannot be undone.")
         request.size = SelectionSize(files: 1, folders: 1, bytes: 2_000)
-        #expect(request.warning == "1 file, 2 kB. This cannot be undone.")
+        #expect(request.warning() == "1 file, 2 kB. This cannot be undone.")
         request.size = SelectionSize(files: 0, folders: 1, bytes: 0)
-        #expect(request.warning == "This cannot be undone.", "an empty folder")
+        #expect(request.warning() == "This cannot be undone.", "an empty folder")
     }
 
     @Test("A server that is slow to count does not hold the question back")

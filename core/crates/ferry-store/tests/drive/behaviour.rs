@@ -346,6 +346,30 @@ async fn shortcuts_are_links_and_are_never_followed() {
     assert_eq!(pointer.shortcut_target.as_deref(), Some(target.as_str()));
 }
 
+/// What the apps offer on these two (SPEC §8.5) works though neither has
+/// any content: a new name, and Drive's trash.
+#[tokio::test]
+async fn a_google_document_and_a_shortcut_are_renamed_and_deleted_like_files() {
+    let rig = Rig::new().await;
+    let doc = rig.fake.add(ROOT_ID, "Plan", DOCUMENT, b"");
+    let target = rig.fake.add_folder(ROOT_ID, "Real");
+    let shortcut = rig.fake.add_shortcut(ROOT_ID, "Pointer", &target);
+    for (id, from, to, kind) in [
+        (&doc, "Plan", "Harbour plan", EntryKind::Other),
+        (&shortcut, "Pointer", "To Real", EntryKind::Link),
+    ] {
+        let renamed = rig.drive.rename(&p(from), &p(to)).await.unwrap();
+        assert_eq!((renamed.path, renamed.kind), (p(to), kind));
+        assert_eq!(rig.fake.file(id).unwrap().name, to);
+        rig.drive.delete(&p(to)).await.unwrap();
+        assert!(rig.fake.file(id).unwrap().trashed);
+    }
+    assert!(
+        !rig.fake.file(&target).unwrap().trashed,
+        "a shortcut's target stays"
+    );
+}
+
 #[tokio::test]
 async fn a_name_a_path_cannot_say_is_reported_and_never_rewritten() {
     let rig = Rig::new().await;

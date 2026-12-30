@@ -40,7 +40,7 @@ struct ItemActions {
             next.viaPlaceholder = model.ref.viaPlaceholder
             pane.push(.folder(next))
         default:
-            if FileKind(item) == .archive, item.extension == "zip" {
+            if FileKind(item) == .archive, item.extension == "zip", services.drivePage(of: item) == nil {
                 pane.push(
                     .archive(
                         ArchiveRef(
@@ -195,8 +195,75 @@ struct ItemMenu: View {
             damagedMenu
         } else if let source = item.source {
             placeholderMenu(source)
+        } else if actions.services.drivePage(of: item) != nil {
+            googleMenu
         } else {
             fullMenu
+        }
+    }
+
+    /// A Google document or a Drive shortcut (SPEC §8.5): only what works
+    /// on something with no content. It is not copied, moved, shared,
+    /// duplicated or compressed.
+    @ViewBuilder private var googleMenu: some View {
+        Section {
+            Button {
+                actions.open(item, among: [item])
+            } label: {
+                Label("Open in Browser", systemImage: "safari")
+            }
+            if !inFolder {
+                Button {
+                    actions.reveal(item)
+                } label: {
+                    Label("Show in Folder", systemImage: "folder")
+                }
+            }
+        }
+        Section {
+            if canWrite {
+                Button {
+                    actions.rename(item)
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+            }
+            Button {
+                actions.info(item)
+            } label: {
+                Label("Get Info", systemImage: "info.circle")
+            }
+            favouriteButton
+        }
+        Section {
+            if inFolder { selectButton }
+            if canWrite {
+                Button(role: .destructive) {
+                    actions.confirmDelete([item])
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private var favouriteButton: some View {
+        Button {
+            Task { await actions.model.toggleFavourite(item) }
+        } label: {
+            // The row says whether it is one already (`is_favourite`).
+            Label(
+                item.isFavourite ? "Remove from Favorites" : "Add to Favorites",
+                systemImage: item.isFavourite ? "star.slash" : "star")
+        }
+    }
+
+    private var selectButton: some View {
+        Button {
+            actions.model.isSelecting = true
+            actions.model.selection = [item.path]
+        } label: {
+            Label("Select", systemImage: "checkmark.circle")
         }
     }
 
@@ -364,14 +431,7 @@ struct ItemMenu: View {
                     }
                 }
             }
-            Button {
-                Task { await actions.model.toggleFavourite(item) }
-            } label: {
-                // The row says whether it is one already (`is_favourite`).
-                Label(
-                    item.isFavourite ? "Remove from Favorites" : "Add to Favorites",
-                    systemImage: item.isFavourite ? "star.slash" : "star")
-            }
+            favouriteButton
         }
         // Keep on This Device, Keep in Sync, Don't Sync This (SPEC §17.1):
         // shown only where each applies.
@@ -381,14 +441,7 @@ struct ItemMenu: View {
         }
         Section {
             // Only where selecting works: a row of the folder on screen.
-            if inFolder {
-                Button {
-                    actions.model.isSelecting = true
-                    actions.model.selection = [item.path]
-                } label: {
-                    Label("Select", systemImage: "checkmark.circle")
-                }
-            }
+            if inFolder { selectButton }
             if canWrite {
                 Button(role: .destructive) {
                     actions.confirmDelete([item])

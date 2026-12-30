@@ -19,6 +19,8 @@
         case allShares
         /// As `populated`, with three repositories and a GitHub account.
         case git
+        /// As `populated`, with a Google Drive, signed in.
+        case drive
     }
 
     /// The setup half of `PreviewCore`: connections, locations, vaults and
@@ -89,7 +91,7 @@
         let documents = "/var/mobile/Containers/Data/Application/PREVIEW/Documents"
 
         /// The scenario a launch asks for with `-FerryPreviewScenario
-        /// fresh|first-location|populated|all-shares`, for the interface tests and the
+        /// fresh|first-location|populated|all-shares|drive`, for the interface tests and the
         /// screenshots. Without it: populated.
         static var launchScenario: PreviewScenario {
             switch UserDefaults.standard.string(forKey: "FerryPreviewScenario") {
@@ -97,6 +99,7 @@
             case "first-location": .firstLocation
             case "all-shares": .allShares
             case "git": .git
+            case "drive": .drive
             default: .populated
             }
         }
@@ -123,6 +126,9 @@
             case .allShares:
                 Self.populate(&state, documents: documents)
                 Self.addServersWithAllShares(&state)
+            case .drive:
+                Self.populate(&state, documents: documents)
+                Self.addDrive(&state)
             }
             self.state = Mutex(state)
         }
@@ -212,6 +218,21 @@
                 PreviewData.location(id: 8, name: "Office", kind: .remote, path: "", connection: 4),
                 PreviewData.location(id: 9, name: "Workshop", kind: .remote, path: "", connection: 5),
             ]
+        }
+
+        private static func addDrive(_ state: inout State) {
+            state.accounts = [
+                AccountRecord(
+                    id: 20, kind: .google, displayName: googleLogin, login: googleLogin,
+                    scopes: ["https://www.googleapis.com/auth/drive"], state: .ok, hasToken: true,
+                    createdMs: PreviewData.now, updatedMs: PreviewData.now)
+            ]
+            state.connections.append(
+                connection(
+                    id: 6, name: "Google Drive", settings: .googleDrive(drive: DriveSettings(rootFolderId: nil)),
+                    state: .ok, lastSuccess: PreviewData.now - 60_000, hasSecret: false, accountId: 20))
+            state.locations.append(
+                PreviewData.location(id: 10, name: "Google Drive", kind: .remote, path: "", connection: 6))
         }
 
         static func connection(

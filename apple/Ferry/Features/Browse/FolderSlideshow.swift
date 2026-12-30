@@ -29,7 +29,7 @@ enum SlideshowPace {
 enum SlideshowItems {
     static func of(_ items: [BrowseItem]) -> [BrowseItem] {
         items.filter { item in
-            guard item.kind != .folder, !item.isDamaged, item.source == nil else { return false }
+            guard item.kind == .file, !item.isDamaged, item.source == nil else { return false }
             let kind = FileKind(item)
             return kind == .image || kind == .video
         }

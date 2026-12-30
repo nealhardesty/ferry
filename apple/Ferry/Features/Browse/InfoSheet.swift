@@ -120,7 +120,8 @@ struct InfoSheet: View {
                     }
                     .accessibilityIdentifier("info.copy-path")
                 }
-                if item.kind != .folder {
+                // A link or a Google document has no bytes to add up.
+                if item.kind == .file {
                     Section("Checksum") {
                         if let checksum {
                             Text(verbatim: checksum)
