@@ -23,7 +23,7 @@ stand for several there; keep the two in agreement.
 |---|---|---|---|
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
-| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did in one of three clones; a list at its top now stays there (`StaysAtTop.kt`) | A fault seen on Android | Open; to be looked at |
+| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
 
 ## Android owes (the Windows machine)
 

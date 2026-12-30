@@ -8,7 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -62,7 +64,6 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
-import com.roadwaffle.ferry.ui.common.StaysAtTop
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
@@ -184,7 +185,6 @@ fun FolderScreen(
         return if (fits) items.map { it.path } else emptyList()
     }
     val list = rememberLazyListState()
-    StaysAtTop(list)
     val rows by rememberUpdatedState(state.items)
     val base by rememberUpdatedState(here.takeIf(places::takesFiles))
     val goOn by rememberUpdatedState(onOpen)
@@ -285,6 +285,9 @@ fun FolderScreen(
                     .testTag("folder"),
                 list,
             ) {
+                // Compose holds on to the first item it can see. This one is always there, so what is read later than
+                // the files, such as a repository's bar, comes in below it and in sight (SPEC §27, 2026-12-29).
+                item(key = "top") { Spacer(Modifier.height(1.dp)) }
                 item(key = "git") { RepositoryBar(ferry, git.value, locationId, path, onRepository) }
                 val locked = state.problem?.code?.startsWith("vault.locked") == true
                 state.problem?.let { problem ->
