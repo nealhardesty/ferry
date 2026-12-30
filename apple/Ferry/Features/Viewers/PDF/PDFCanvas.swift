@@ -47,6 +47,12 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
         guard bounds.size != size else { return }
         let here = size == .zero ? nil : place
         size = bounds.size
+        // A finger's turn ends here, before the system's page turner hears
+        // of the new size (SPEC §27, 2026-12-30).
+        if let turning = pager?.panGestureRecognizer, turning.isEnabled {
+            turning.isEnabled = false
+            turning.isEnabled = true
+        }
         pdf.frame = bounds
         pdf.layoutIfNeeded()
         resized?(here)
