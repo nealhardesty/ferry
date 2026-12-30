@@ -205,6 +205,17 @@ class Repositories(
             mutableState.update { it.copy(statuses = it.statuses + (id to status)) }
         }
 
+    /** Whether the core is at work on one that syncs by itself, whoever began it. */
+    suspend fun anyRunning(): Boolean =
+        core.repos().filter { it.isAutomatic }.any { repository ->
+            try {
+                core.repoStatus(repository.id).running
+            } catch (error: FerryException) {
+                // It cannot be read now, or was removed: there is nothing to wait for.
+                false
+            }
+        }
+
     // ---- The Sync button (SPEC §11.2) ----
 
     /** Goes on when the screen it was pressed on is left. */

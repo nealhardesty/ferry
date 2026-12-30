@@ -31,7 +31,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 1 | Two panes | L | **Done** 2026-12-29, and more than iOS has: see "iPhone and iPad: two panes" below |
 | 2 | The faults below | S | **Done** 2026-12-29 |
 | 3 | Edit a connection, and sign in again | M | **Done** 2026-12-29. What was walked against Samba is in `android.md` |
-| 4 | Sort, folders first, and a view remembered for each folder | S | There is no way to sort at all. The core does the work |
+| 4 | Sort, folders first, and a view remembered for each folder | S | **Done** 2026-12-29, at the end of a folder's menu |
 | 5 | Thumbnails, then the Icons view | M | A photo folder is a list of names |
 | 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | Every photo means going back to the list. A favorite file opens its folder |
 | 7 | Get Info, Duplicate, New File, Compress, Extract, opening a zip, and Select on long press | M | Everyday file work. The core has all of it |
@@ -94,8 +94,8 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Icons view, three sizes | `FolderViews.swift` | None | M | 5 |
 | Tree view | `FolderTree.swift` | None | M | 21 |
 | Slideshow of a folder, with a chosen pace and full screen | `FolderSlideshow.swift` | None | M | 21 |
-| View and sort remembered for each folder | `FolderModel.swift` | None. The core keeps them; nothing sets them | S | 4 |
-| Sort by name, date, size, kind; folders first | `FolderScreen.swift` | None | S | 4 |
+| View and sort remembered for each folder | `FolderModel.swift` | The sort: `ui/browse/FolderModel.kt`. There is one view only | S | 5 |
+| Sort by name, date, size, kind; folders first | `FolderScreen.swift` | `ui/browse/FolderSort.kt` | – | Same |
 | Thumbnails | `Services/ThumbnailStore.swift` | None. A symbol by extension | M | 5 |
 | Show or hide hidden files | Menu; remembered for each location | The same | – | Same |
 | Path bar: tap a folder above, long press copies the path | `FolderViews.swift` | None. Back only | S | 15 |

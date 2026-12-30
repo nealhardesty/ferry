@@ -12,6 +12,7 @@ import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,17 +21,23 @@ import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
+import uniffi.ferry_ffi.BrowseSort
 import uniffi.ferry_ffi.ConnectionState
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.FerryException
+import uniffi.ferry_ffi.FolderViewResolved
+import uniffi.ferry_ffi.FolderViewSettings
 import uniffi.ferry_ffi.ItemKind
+import uniffi.ferry_ffi.LocationKind
 
 data class FolderState(
     val loaded: Boolean = false,
     val items: List<BrowseItem> = emptyList(),
     val refreshing: Boolean = false,
     val showHidden: Boolean = false,
+    /** How this folder is shown, once it was read. */
+    val view: FolderViewResolved? = null,
     /** Why this could not be read just now. With items, they are from last time. */
     val problem: Problem? = null,
     /** Why something the person did failed. */
@@ -47,9 +54,19 @@ class FolderModel(
     private val mutableState = MutableStateFlow(FolderState())
     val state: StateFlow<FolderState> = mutableState.asStateFlow()
     private var loading: Job? = null
+    private var arranging: Job? = null
+
+    /** Orders that were chosen and are not kept yet: until then a page read meanwhile knows only the one before. */
+    private var unkept = 0
 
     init {
         viewModelScope.launch { events.collect(::hear) }
+        // The same folder in the other pane is sorted there too.
+        viewModelScope.launch {
+            arranged.collect { (by, location) ->
+                if (by !== this@FolderModel && location == locationId && state.value.loaded) load(BrowseMode.CACHE_ONLY)
+            }
+        }
         load(BrowseMode.CACHE_THEN_REFRESH)
         viewModelScope.launch { quietly { core.noteRecent(locationId, path, isFolder = true) } }
     }
@@ -157,6 +174,7 @@ class FolderModel(
                                 items = items.toList(),
                                 refreshing = page.refreshing,
                                 showHidden = page.view.showHidden,
+                                view = if (unkept > 0) it.view else page.view,
                                 problem = page.refreshError?.takeUnless(::isOnlyNamed)?.problem(),
                             )
                         }
@@ -172,6 +190,47 @@ class FolderModel(
 
     /** A folder just named on a store that keeps none (S3) is not there until something is in it: it is empty. */
     private fun isOnlyNamed(error: Exception) = error is FerryException.NotFound && (locationId to path) in named
+
+    /** Shows this folder in another order, and keeps it for this folder (SPEC §17.4). */
+    fun setSort(sort: BrowseSort) {
+        val view = state.value.view?.copy(sort = sort) ?: return
+        // At once: a second choice right after this one must begin from it (SPEC §27, 2026-12-23).
+        mutableState.update { it.copy(view = view) }
+        unkept += 1
+        val before = arranging
+        arranging =
+            attempt {
+                before?.join()
+                try {
+                    core.setFolderView(
+                        locationId,
+                        path,
+                        FolderViewSettings(
+                            view = view.view,
+                            sortKey = sort.key,
+                            sortDescending = sort.descending,
+                            foldersFirst = sort.foldersFirst,
+                            iconSize = view.iconSize,
+                            showHidden = state.value.showHidden.takeIf { isForAll() },
+                        ),
+                    )
+                } finally {
+                    unkept -= 1
+                    load(BrowseMode.CACHE_ONLY)
+                }
+                arranged.emit(this@FolderModel to locationId)
+            }
+    }
+
+    /**
+     * Whether what is kept here is the whole location's, its switch for hidden files too: at its top, and
+     * anywhere in a vault. Left out there, the switch is reset; given anywhere else, it no longer counts here.
+     */
+    private suspend fun isForAll(): Boolean {
+        if (path.isEmpty()) return true
+        val all = core.locations().associateBy { it.id }
+        return generateSequence(all[locationId]) { all[it.parentLocationId] }.any { it.kind == LocationKind.VAULT }
+    }
 
     fun setShowHidden(show: Boolean) =
         attempt {
@@ -240,7 +299,7 @@ class FolderModel(
 
     fun failureSeen() = mutableState.update { it.copy(failed = null) }
 
-    private fun attempt(work: suspend () -> Unit) {
+    private fun attempt(work: suspend () -> Unit): Job =
         viewModelScope.launch {
             try {
                 work()
@@ -248,10 +307,12 @@ class FolderModel(
                 if (!error.isCancelled()) mutableState.update { it.copy(failed = error.problem()) }
             }
         }
-    }
 
     private companion object {
         const val PAGE = 1000u
+
+        /** Who changed the order of a folder, and in which location: in a vault it is one for all folders. */
+        val arranged = MutableSharedFlow<Pair<FolderModel, Long>>()
 
         /** Folders made since Ferry was opened. */
         val named = mutableSetOf<Pair<Long, String>>()

@@ -380,6 +380,20 @@ def files_in_browse() -> None:
     tap("Ferry")
     tap(f"{NAME}-own")
     see("one.txt")
+
+    def order():
+        rows = [(int(re.findall(r"\d+", n.get("bounds"))[1]), words(n)) for n in nodes()]
+        return [text for _, text in sorted(rows) if text in ("one.txt", "two.txt")]
+
+    press(top_button("More"))
+    tap("Name")  # by name already: it turns round, behind the menu
+    see("Folders First")
+    go_back()
+    wait("the names the other way round", lambda: order() == ["two.txt", "one.txt"])
+    press(top_button("More"))
+    tap("Name")
+    go_back()
+    wait("the names in order", lambda: order() == ["one.txt", "two.txt"])
     press(top_button("More"))
     tap("Select")
     tap("Select All")

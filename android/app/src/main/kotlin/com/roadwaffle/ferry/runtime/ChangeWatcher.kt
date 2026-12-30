@@ -166,6 +166,21 @@ class ChangeWatcher(
             wait
         }
 
+    /**
+     * Writes down how each sync's folder is that was never looked at, as soon as it is to be watched. Otherwise
+     * the first change with Ferry closed would be the first look, with nothing to tell that it is one.
+     */
+    suspend fun startWatching() =
+        looking.withLock {
+            if (!storage.isAllowed()) return@withLock
+            val places = core.locations().associateBy { it.id }
+            watched().filterNot { it.isRepository }.distinctBy { it.locationId }.forEach { one ->
+                val place = places[one.locationId] ?: return@forEach
+                if (seen.contains(place.path.trimEnd('/'))) return@forEach
+                hasChanged(place, isRepository = false)
+            }
+        }
+
     /** Looks, and returns how long to wait for the core to begin what it was told of: now, or shortly before. */
     suspend fun lookAndWait(): Long? {
         look()
@@ -211,10 +226,11 @@ class ChangeWatcher(
         if (before == now) return false
         if (remember) {
             told[key] = now
-            // The first look has nothing to compare with; a new sync runs by itself anyway.
-            if (before == null) seen.edit { putString(key, now) }
+            if (before == null && !isRepository) seen.edit { putString(key, now) }
         }
-        return before != null
+        // The first look has nothing to compare with. For a sync [startWatching] was that look. A repository may
+        // have had changes before it was set to sync by itself, and the core runs it only if there are any.
+        return before != null || isRepository
     }
 
     private fun trace(

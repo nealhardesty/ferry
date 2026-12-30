@@ -76,23 +76,15 @@ instead, so whoever opens a connection by its number (the notice "needs you to s
 sync's folder) need not know its kind. Removing any connection goes through `DriveSignIns.remove`, which takes a
 Drive's sign-in and client ID along.
 
-## What comes next
+## Sorting
 
-The order of all the work is in [android.md](android.md). Here is the design of its next two pieces.
+`ui/browse/FolderSort.kt` is the end of a folder's menu, and `FolderModel.setSort` keeps the choice, by the rules of
+SPEC §17.4. Each choice begins from the one before it, kept or not, and waits for it. The same folder in the other pane
+follows. `FolderSortTest` has these over the real core.
 
-**Sorting (rank 4).** The core sorts and keeps the order for each folder (SPEC §17.4), but nothing on Android asks.
-
-- *Rules, as on iOS* (`FolderModel.swift`, `setSort`): by Name, Date, Size or Kind. Choosing the order in force turns it
-  round. Date and Size begin with the most. Folders First is a switch.
-- *`FolderModel`* keeps the listed page's `view` in its state. A choice makes the new `BrowseSort` from the one in the
-  state and puts it there **at once**; then `core.setFolderView(location, path, FolderViewSettings(...))`, with the
-  other fields of `view` as they are, and the list is read again with `BrowseMode.CACHE_ONLY`. Each change waits for
-  the one before it (`join` on its job): two quick choices once acted on the old setting (SPEC §27, 2026-12-23).
-- *Screen:* the end of the folder's "More" menu, in a file of its own, `ui/browse/FolderSort.kt`: a line, "Sort By", the
-  four with an arrow at the chosen one, and Folders First with a check mark. The menu stays open, so that the list can
-  be seen to change behind it. To TalkBack the four are radio buttons, and the chosen one says Ascending or Descending.
-- *Tests* over the real core: the rule for the next order; two choices one right after the other both count; an order
-  is there when the folder is opened again, and another folder keeps its own.
+**The switch for hidden files is kept with the view of a location's top folder.** `setFolderView` writes every field, so
+sorting there, or anywhere in a vault, must send the switch along or it is reset; sent for any other folder, that folder
+no longer follows its location. `FolderModel.isForAll` decides.
 
 ## Two panes
 

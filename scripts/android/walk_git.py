@@ -448,7 +448,9 @@ def git_told():
     other().write("closed.txt", "the computer's\n")
     other().push("Computer once more")
     walk.leave()
-    walk.shell(f"echo 'the other one' >{folder()}/closed.txt")
+    # As many editors save: a new file put in the old one's place. Android tells nobody of a file that is written
+    # over by its path (SPEC §27, 2026-12-29); that waits for the regular wake.
+    walk.shell(f"cd {folder()} && echo 'the other one' >.closed.new && mv .closed.new closed.txt")
     walk.wait("the notification", lambda: walk.told("repo"))
     shown = walk.shell("dumpsys notification --noredact")
     ours = [block for block in shown.split("NotificationRecord(") if f"pkg={walk.PACKAGE}" in block]
@@ -483,13 +485,27 @@ def git_clone_killed():
         walk.fill("User name", USER)
         walk.fill("Token", PASSWORD)
         walk.reach("Clone")
+        walk.tap("Trust This Certificate")  # only now does the clone begin
         if after is None:
             break
         time.sleep(after)
         ended()
         left = walk.shell(f"ls -a /sdcard/Ferry/Repositories {folder()} 2>&1 | head -12").split()
         print(f"        clone ended after {after} s, with {left}", flush=True)
+        if ".git" in left:
+            # Whole, never half. When Ferry ended before it wrote the repository down, it is not listed, and the way
+            # to it is Add in its folder (docs/handoff/two-machines.md).
+            if sum(many_on_phone().values()) != MANY:
+                raise walk.Stopped("half a clone was put in the repository's place")
+            walk.tab("Browse")
+            time.sleep(2)
+            if any(walk.words(node) == name() for node in walk.nodes()):
+                print("        it is whole, and listed", flush=True)
+                break
+            print("        it is whole, and not listed", flush=True)
+            walk.shell(f"rm -rf {folder()}")
     walk.wait("the files", lambda: sum(many_on_phone().values()) == MANY)
+    at_repository()
     walk.see("No changes")
 
 
