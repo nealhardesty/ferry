@@ -377,6 +377,17 @@ fn a_slow_look_is_slow_once() {
     );
     assert!(index() == before);
     core.shared.git.looks_are_slow.store(true, Relaxed);
+    // While a change has its turn, the last step is left out.
+    let turn = core.shared.git.turn(id);
+    let held = run(async { Ok(turn.lock().await) }).unwrap();
+    assert_eq!(changed(), 0);
+    run(async {
+        core.shared.files_are_remembered(id).await;
+        Ok(())
+    })
+    .unwrap();
+    assert!(index() == before);
+    drop(held);
     assert_eq!(changed(), 0);
     // Waits for it.
     assert!(

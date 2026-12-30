@@ -1110,7 +1110,7 @@ CI is GitHub Actions. Standard runners are free for public repositories, the Mac
 | Real protocols | S3, SMB and WebDAV servers in containers on the build machine | `test-stores` |
 | Google Drive | A test account, run by hand because it needs a sign-in | `test-drive` |
 | Vault fixtures | Vaults made by the official apps read correctly; vaults Ferry writes are read by a second implementation | `core-test` |
-| Git | Local bare repositories stand in for remotes | `core-test` |
+| Git | Local bare repositories stand in for remotes. A test or a script that runs git gives it `-c gc.auto=0 -c maintenance.auto=false` and checks how every command ended, also in its setup (SPEC §27) | `core-test` |
 | Server | Requests against the server in-process: ranges, access rules, path escapes, uploads; the standard WebDAV conformance suite | `core-test` |
 | Bindings | Swift and Kotlin call the real core | `ios-test`, `android-test` |
 | Apps | View logic, and interface tests of the main flows. On iOS against the simulated store; on Android `android-walk` drives any APK from outside, the signed release too, from a fresh install to a sync over the real core with the Samba container, and through a restart | `ios-test`, `android-connected-test`, `android-walk` |

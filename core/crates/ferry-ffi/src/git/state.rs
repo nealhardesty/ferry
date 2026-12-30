@@ -370,10 +370,15 @@ impl Shared {
             return;
         };
         let known = locked(&self.git.unremembered).get(&id).copied();
+        // Taken for the last step only: a change waits for that moment and is
+        // not refused, and one that is under way is left alone.
+        let changes = self.git.turn(id);
         let shared = Arc::clone(self);
         runtime.handle().spawn_blocking(move || {
             // Refused while somebody is at work there: the next look tries.
-            if let Ok(left) = Repo::remember_files(&root, known.unwrap_or(0)) {
+            if let Ok(left) =
+                Repo::remember_files(&root, known.unwrap_or(0), || changes.try_lock_owned().ok())
+            {
                 locked(&shared.git.unremembered).insert(id, left);
             }
             drop(turn);

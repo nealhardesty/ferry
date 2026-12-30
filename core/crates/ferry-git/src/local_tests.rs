@@ -16,6 +16,8 @@ use crate::{ChangeKind, FileDiffState, Identity, LineKind, Repo, Scope, Situatio
 fn git(folder: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .current_dir(folder)
+        // Its own work in the background holds the index (SPEC §27).
+        .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -853,6 +855,10 @@ fn a_refresh_goes_by_the_clock_of_the_files() {
     assert!(behind.as_secs() >= 4, "{behind:?}");
 }
 
+fn remember(root: &Path, known: u64) -> crate::Result<u64> {
+    Repo::remember_files(root, known, || Some(()))
+}
+
 /// As a sync of the folder leaves it: the same contents, in new files.
 fn write_again(root: &Path) {
     for n in 0..200 {
@@ -876,13 +882,13 @@ fn the_index_remembers_files_that_were_written_again() {
     let staged = git(root, &["ls-files", "-s"]);
     let before = index();
     // A few are not worth it.
-    assert_eq!(Repo::remember_files(root, 0).unwrap(), 0);
+    assert_eq!(remember(root, 0).unwrap(), 0);
     write(root, "f1", "mine\n");
-    assert_eq!(Repo::remember_files(root, 0).unwrap(), 0);
+    assert_eq!(remember(root, 0).unwrap(), 0);
     assert!(index() == before);
 
     write_again(root);
-    assert!(ONE.contains(&Repo::remember_files(root, 0).unwrap()));
+    assert!(ONE.contains(&remember(root, 0).unwrap()));
     assert!(index() != before);
     assert_eq!(git(root, &["ls-files", "-s"]), staged);
     let changes = Repo::open(root).unwrap().changes().unwrap();
@@ -894,10 +900,10 @@ fn the_index_remembers_files_that_were_written_again() {
     for n in 0..150 {
         write(root, &format!("f{n}"), "edited\n");
     }
-    let much = Repo::remember_files(root, 0).unwrap();
+    let much = remember(root, 0).unwrap();
     assert!((150 * ONE.start..150 * ONE.end).contains(&much));
     let after = index();
-    assert_eq!(Repo::remember_files(root, much).unwrap(), much);
+    assert_eq!(remember(root, much).unwrap(), much);
     assert!(index() == after);
 
     // One large file is worth it, too.
@@ -906,7 +912,7 @@ fn the_index_remembers_files_that_were_written_again() {
     Repo::change(root).unwrap().refresh();
     let after = index();
     made_at(&root.join("f1"), std::time::Duration::from_secs(60));
-    assert_eq!(Repo::remember_files(root, 0).unwrap(), 0);
+    assert_eq!(remember(root, 0).unwrap(), 0);
     assert!(index() != after);
 }
 
@@ -961,7 +967,7 @@ fn remembering_files_gives_way_to_whoever_is_at_work() {
     let index = |root: &Path| fs::read(root.join(".git/index")).unwrap();
     let refused = |root: &Path| {
         let before = index(root);
-        let error = Repo::remember_files(root, 0).unwrap_err();
+        let error = remember(root, 0).unwrap_err();
         assert_eq!(error.code(), Some("git.busy"));
         assert!(index(root) == before);
     };
@@ -989,12 +995,12 @@ fn remembering_files_gives_way_to_whoever_is_at_work() {
             git(root, &["add", "f3"]);
         }));
     });
-    assert!(Repo::remember_files(root, 0).is_err());
+    assert!(remember(root, 0).is_err());
     assert_eq!(git(root, &["show", ":f3"]), "staged");
     // Cut off with the lock: the next change knows whose it is, and clears up.
     forget_stamps(root);
     CUT.with(|cut| cut.set(Some((Cut::Refreshing, 0))));
-    Repo::remember_files(root, 0).unwrap_err();
+    remember(root, 0).unwrap_err();
     assert!(root.join(".git/index.lock").exists());
     write(root, ".git/ferry/running", "");
     made_at(
@@ -1005,6 +1011,60 @@ fn remembering_files_gives_way_to_whoever_is_at_work() {
     Repo::change(root).unwrap();
     assert!(!root.join(".git/index.lock").exists());
     assert!(!root.join(".git/ferry/looked-index").exists());
+}
+
+/// A person's change comes first: what only helps the next look asks before it
+/// takes hold, and not at all where somebody was cut off.
+#[test]
+fn remembering_files_keeps_nobody_from_a_change() {
+    let dir = unrefreshed();
+    let root = dir.path();
+    let index = || fs::read(root.join(".git/index")).unwrap();
+    let before = index();
+    let refused = |done: crate::Result<u64>| {
+        assert_eq!(done.unwrap_err().code(), Some("git.busy"));
+        assert!(index() == before);
+    };
+    refused(Repo::remember_files(root, 0, || None::<()>));
+    // Cut off before it begins, and while it reads.
+    let running = root.join(".git/ferry/running");
+    write(root, ".git/ferry/running", "");
+    COPIED.with(|act| act.set(Some(|_| panic!("the files are read for nothing"))));
+    refused(remember(root, 0));
+    fs::remove_file(&running).unwrap();
+    COPIED.with(|act| {
+        act.set(Some(|copy| {
+            fs::write(copy.with_file_name("running"), "").unwrap();
+        }));
+    });
+    refused(remember(root, 0));
+    assert!(running.exists());
+    Repo::change(root).unwrap();
+    remember(root, 0).unwrap();
+    assert!(index() != before);
+}
+
+/// Another process of Ferry's may hold the repository for a moment only.
+#[test]
+fn a_change_waits_a_moment_for_another_process() {
+    let dir = two_branches(&[("a", "main\n")], &[]);
+    let root = dir.path();
+    drop(Repo::change(root).unwrap());
+    let lock = root.join(".git/ferry/lock");
+    let held = crate::Lock::take(&lock).unwrap().unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            told.recv().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            drop(held);
+        });
+        tell.send(()).unwrap();
+        Repo::change(root).unwrap();
+    });
+    // Not for ever.
+    let _held = crate::Lock::take(&lock).unwrap().unwrap();
+    assert_eq!(Repo::change(root).unwrap_err().code(), Some("git.busy"));
 }
 
 /// libgit2 writes what it saw of the files to the index after any look, unless

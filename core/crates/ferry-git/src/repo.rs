@@ -28,7 +28,7 @@ use std::io::{ErrorKind as Io, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use git2::{
     Branch, BranchType, Commit, Index, IndexEntry, Oid, Repository, RepositoryOpenFlags,
@@ -82,6 +82,9 @@ const OWN_LOCKS: [&str; 6] = [
 const LEFT: Duration = Duration::from_secs(60 * 60);
 /// How long the last call of a process that was ended may still take.
 const DYING: Duration = Duration::from_millis(50);
+/// How long a change waits for whoever holds the repository: another process
+/// of Ferry's may only be putting an index in place that knows the files.
+const PATIENCE: Duration = Duration::from_millis(200);
 /// No git holds the lock of a reference for so long.
 const STILL: Duration = Duration::from_secs(2);
 
@@ -289,7 +292,8 @@ impl Repo {
         let own = repo.own_folder()?;
         let busy = || Error::new(Kind::Conflict, "git.busy");
         let path = own.join(LOCK);
-        let lock = Lock::take(&path)
+        let patience = if only_looks { Duration::ZERO } else { PATIENCE };
+        let lock = Lock::take_within(&path, patience)
             .map_err(|error| Error::io(&path, &error))?
             .ok_or_else(busy)?;
         let running = own.join(RUNNING);
@@ -431,13 +435,18 @@ impl Repo {
     /// how many bytes that is. What has really changed is among them.
     ///
     /// Nobody waits for this: the files are read without holding the
-    /// repository, and only the last step holds it, for a moment.
+    /// repository, and only the last step holds it, for a moment. `turn` is
+    /// asked for the caller's own leave to do that; `None` ends it.
     ///
     /// # Errors
     ///
     /// `Conflict`, `git.busy`, and nothing is changed, while anybody else is
     /// at work in it, has begun something, or has changed the index.
-    pub fn remember_files(root: &Path, known: u64) -> Result<u64> {
+    pub fn remember_files<T>(
+        root: &Path,
+        known: u64,
+        turn: impl FnOnce() -> Option<T>,
+    ) -> Result<u64> {
         let repo = Self::open(root)?;
         let much = repo.unremembered()?;
         if much < known.saturating_add(MUCH) {
@@ -450,7 +459,11 @@ impl Repo {
                 && !repo.is_locked()
                 && (situation == Situation::Detached || situation.blocked().is_none())
         };
-        if !may(&repo) {
+        // Somebody holds it, or was cut off: the next change sees to that,
+        // which takes a while, and nobody is to wait for this.
+        let running = repo.own_folder()?.join(RUNNING);
+        let is_held = || fs::symlink_metadata(&running).is_ok();
+        if !may(&repo) || is_held() {
             return Err(busy());
         }
         let looking = repo.own_folder()?.join(LOOKING);
@@ -458,6 +471,12 @@ impl Repo {
             .map_err(|error| Error::io(&looking, &error))?
             .ok_or_else(busy)?;
         let done = repo.write_a_copy(LOOKED, crate::status::look_and_write, |read, new| {
+            let Some(_turn) = turn() else {
+                return Ok(false);
+            };
+            if is_held() {
+                return Ok(false);
+            }
             let held = Self::hold_as(root, true)?;
             Ok(may(&held) && held.replace_index(read, new)?)
         })?;
@@ -1020,6 +1039,18 @@ impl Lock {
     /// When there can be no such file.
     pub fn take(path: &Path) -> std::io::Result<Option<Self>> {
         Self::with(path, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+    }
+
+    /// The same, tried again for a while.
+    fn take_within(path: &Path, patience: Duration) -> std::io::Result<Option<Self>> {
+        let began = Instant::now();
+        loop {
+            let taken = Self::take(path)?;
+            if taken.is_some() || began.elapsed() >= patience {
+                return Ok(taken);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// As [`take`](Self::take), but waits until it is free.
