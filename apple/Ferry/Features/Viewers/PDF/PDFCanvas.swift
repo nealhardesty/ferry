@@ -11,6 +11,8 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     var resized: ((Place?) -> Void)?
     /// A tap that hit no link and ended no selection.
     var tapped: (() -> Void)?
+    /// The same near the left or the right edge: whether it was taken.
+    var tappedEdge: ((_ isLeft: Bool) -> Bool)?
     /// The person zoomed, and lifted their fingers.
     var zoomed: (() -> Void)?
     var touched: (() -> Void)?
@@ -73,7 +75,17 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
             pdf.clearSelection()
             return
         }
+        if let isLeft = Self.edge(at: recognizer.location(in: self).x, width: bounds.width),
+            tappedEdge?(isLeft) == true
+        { return }
         tapped?()
+    }
+
+    /// Which edge a tap is near: about a thumb's width, and never so much
+    /// that the middle is hard to meet.
+    static func edge(at x: CGFloat, width: CGFloat) -> Bool? {
+        let part = min(width * 0.2, 110)
+        return x < part ? true : x > width - part ? false : nil
     }
 
     @objc private func zoomEnded(_ recognizer: UIGestureRecognizer) {
@@ -86,16 +98,15 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
         }
     }
 
-    static func ground(dark: Bool) -> UIColor {
-        let ground = UIColor.secondarySystemBackground
-        return dark ? ground.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)) : ground
-    }
-
-    /// The room round the pages: with dark pages it is dark too. By the
-    /// style and not by a color, for the system's page turner keeps one of
-    /// its own.
-    var isDark = false {
-        didSet { overrideUserInterfaceStyle = isDark ? .dark : .unspecified }
+    /// The room round the pages is as light or dark as they are. By the
+    /// style and not only by a color, for the system's page turner keeps one
+    /// of its own.
+    var paper = ReadingPaper.white {
+        didSet {
+            overrideUserInterfaceStyle = paper.isDark ? .dark : .unspecified
+            backgroundColor = paper.ground
+            pdf.backgroundColor = paper.ground
+        }
     }
 
     // MARK: What a document may ask for (SPEC §22.10)

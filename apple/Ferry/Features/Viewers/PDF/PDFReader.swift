@@ -35,7 +35,12 @@ final class PDFReader {
     /// Pages go on to the left: a book of Arabic, or of Japanese.
     private(set) var isRightToLeft = false
     private(set) var trimsMargins = false
-    private(set) var isDark = false
+    /// What its pages are drawn on now: never "automatic".
+    private(set) var paper = ReadingPaper.white
+    /// Whether the system is dark, for the automatic paper.
+    var systemIsDark = false { didSet { if systemIsDark != oldValue { showPaper() } } }
+    /// Its own table of contents, once it is open.
+    private(set) var chapters: [PDFChapter] = []
     /// Bookmarked pages, counted from 0.
     private(set) var bookmarks: [Int] = []
     /// Where a link or a jump was followed from, to go back to.
@@ -43,9 +48,12 @@ final class PDFReader {
     /// Another version of the file has taken its place since.
     var isReplaced = false
     var isFinding = false
+    /// What the bar at the foot takes from the pages while it is there.
+    var footRoom: CGFloat = 0
     /// Grows with every turned page and every touch.
     private(set) var stirred = 0
     let search = PDFSearch()
+    let selfScroll = PDFSelfScroll()
     @ObservationIgnored private(set) var images: PDFImages?
     /// Whether anything may be written down for it: nothing in a vault, nor
     /// for an entry of a zip.
@@ -88,6 +96,8 @@ final class PDFReader {
         canvas.key = { [weak self] in self?.press($0) }
         canvas.zoomed = { [weak self] in self?.zoomedByHand() }
         canvas.touched = { [weak self] in self?.stayAwake() }
+        canvas.tappedEdge = { [weak self] in self?.turnAtEdge(isLeft: $0) ?? false }
+        selfScroll.canvas = canvas
         search.document = { [weak self] in self?.document }
         search.startPage = { [weak self] in self?.page ?? 0 }
         search.show = { [weak self] in self?.show(found: $0, current: $1) }
@@ -109,7 +119,8 @@ final class PDFReader {
             bookmarks = ((try? await core.readingBookmarks(locationId: item.locationId, path: item.path)) ?? [])
                 .map(Int.init)
         }
-        if let core { isDark = (try? await core.settingJSON(key: Self.darkKey)) == "true" }
+        if let core { await ReadingOptions.shared.load(from: core) }
+        paper = ReadingOptions.shared.paper.shown(systemIsDark: systemIsDark)
         await take(content)
     }
 
@@ -151,8 +162,9 @@ final class PDFReader {
         count = document.pageCount
         // It may have become shorter since.
         page = min(page, count - 1)
-        (document as? PDFShownDocument)?.isDark = isDark
-        canvas.isDark = isDark
+        (document as? PDFShownDocument)?.paper = paper.printed
+        canvas.paper = paper
+        chapters = PDFChapter.list(document)
         state = .ready
         arrange()
         if trimsMargins { trim() }
@@ -169,8 +181,10 @@ final class PDFReader {
 
     /// It has left the screen.
     func endReading() {
+        if isBeingRead { keepPicture() }
         isBeingRead = false
         sleeping?.cancel()
+        selfScroll.stop()
         ScreenAwake.hold(false, for: self)
         endFinding()
         canvas.takeKeys(false)
@@ -191,6 +205,23 @@ final class PDFReader {
         }
     }
 
+    /// For Continue Reading. Not of what is in a vault, which leaves
+    /// nothing on the device, nor of an entry of a zip.
+    private func keepPicture() {
+        guard canBookmark, state == .ready, page > 0, let images else { return }
+        let place = ItemPlace(locationId: item.locationId, path: item.path)
+        Task { [page, core, keeper] in
+            // Only of what is listed there: the core knows the rules.
+            await keeper?.settled()
+            guard
+                let listed = try? await core?.readingUnderWay(limit: ReadingPictures.listed),
+                listed.contains(where: { $0.locationId == place.locationId && $0.path == place.path })
+            else { return }
+            guard let picture = await images.picture(of: page, side: ReadingPictures.side) else { return }
+            await ReadingPictures.keep(picture, of: place)
+        }
+    }
+
     /// Whether everything said so far has been written down: for tests.
     func isRemembered() async { await keeper?.settled() }
 
@@ -198,7 +229,8 @@ final class PDFReader {
         guard isBeingRead || chosen, state == .ready else { return }
         keeper?.keep(
             ReadingPlace(
-                layout: layout, page: UInt32(page), rightToLeft: isRightToLeft, trimMargins: trimsMargins),
+                layout: layout, page: UInt32(page), rightToLeft: isRightToLeft, trimMargins: trimsMargins,
+                asText: false, pages: UInt32(count)),
             chosen: chosen)
     }
 
@@ -206,6 +238,7 @@ final class PDFReader {
 
     func choose(_ wanted: ReadingLayout) {
         guard wanted != layout else { return }
+        if wanted != .continuous { selfScroll.stop() }
         layout = wanted
         zoom = 1
         arrange()
@@ -224,20 +257,18 @@ final class PDFReader {
         if on { trim() } else { untrim() }
     }
 
-    static let darkKey = "reading.dark_pages"
-
-    /// For every document, now and later.
-    func setDark(_ on: Bool) {
-        for reader in Self.all.allObjects { reader.showDark(on) }
-        if let core { Task { try? await core.setSetting(key: Self.darkKey, json: on ? "true" : "false") } }
+    /// Another paper was chosen, for every document.
+    static func paperChanged() {
+        for reader in all.allObjects { reader.showPaper() }
     }
 
-    private func showDark(_ on: Bool) {
-        guard on != isDark else { return }
-        isDark = on
-        canvas.isDark = on
+    private func showPaper() {
+        let wanted = ReadingOptions.shared.paper.shown(systemIsDark: systemIsDark)
+        guard wanted != paper else { return }
+        paper = wanted
+        canvas.paper = wanted
         guard state == .ready, let shown = document as? PDFShownDocument else { return }
-        shown.isDark = on
+        shown.paper = wanted.printed
         // The view keeps pictures of the pages it has drawn: it forgets
         // them only with the document.
         let here = canvas.place
@@ -248,6 +279,11 @@ final class PDFReader {
         if !isPaged, let here { canvas.go(to: here) }
         show(found: search.found, current: nil)
     }
+
+    // MARK: Chapters
+
+    /// The last line of the table of contents at or before a page.
+    func chapter(at page: Int) -> PDFChapter? { chapters.last { ($0.page ?? .max) <= page } }
 
     // MARK: Margins (SPEC §22.10)
 
@@ -529,6 +565,17 @@ final class PDFReader {
     func turn(_ forward: Bool) {
         guard let next = PDFSpread.step(forward, from: page, of: count, in: layout, two: showsTwo) else { return }
         go(to: next)
+    }
+
+    /// A tap at the edge the next page comes from goes on, the other goes
+    /// back. A page that is zoomed in is being looked at, not turned; and
+    /// where there is no page to turn to, the tap is like any other.
+    private func turnAtEdge(isLeft: Bool) -> Bool {
+        guard ReadingOptions.shared.tapsEdges, isPaged, zoom <= 1.01 else { return false }
+        let forward = isLeft == isRightToLeft
+        guard PDFSpread.step(forward, from: page, of: count, in: layout, two: showsTwo) != nil else { return false }
+        turn(forward)
+        return true
     }
 
     private func press(_ key: PDFKey) {

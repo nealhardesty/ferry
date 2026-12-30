@@ -31,11 +31,27 @@ final class PDFFlowTests: FlowTestCase {
     private func choose(_ app: XCUIApplication, _ label: String) {
         tap(app, "viewer.more", "More")
         let row = button(app, label)
-        for _ in 0..<3 where !row.isHittable { button(app, "Two Pages").swipeUp() }
+        for _ in 0..<3 where !row.isHittable { button(app, "Get Info").swipeUp() }
         tapStill(row)
     }
 
-    private func layout(_ app: XCUIApplication, _ name: String) { choose(app, name) }
+    /// Chooses in Reading Options, by the end of an identifier.
+    private func look(_ app: XCUIApplication, _ name: String) {
+        tap(app, "viewer.pdf.looks", "Reading Options")
+        let choice = element(app, "pdf.\(name)")
+        for _ in 0..<4 where !choice.isHittable { element(app, "pdf.looks").swipeUp() }
+        tapStill(choice.switches.firstMatch.exists ? choice.switches.firstMatch : choice)
+        tap(app, "pdf.looks.done", "Done")
+        eventually("Reading Options go") { !element(app, "pdf.looks.done").exists }
+    }
+
+    private func layout(_ app: XCUIApplication, _ name: String) {
+        let names = [
+            "Continuous Scroll": "continuous", "One Page": "single", "Two Pages": "double",
+            "Two Pages, Title Page Alone": "double-title",
+        ]
+        look(app, "layout.\(names[name] ?? name)")
+    }
 
     private func says(
         _ app: XCUIApplication, _ words: String, _ what: String, file: StaticString = #filePath, line: UInt = #line
@@ -348,11 +364,11 @@ final class PDFFlowTests: FlowTestCase {
         swipe(app, left: true)
         says(app, "Page 2 of 12", "a page with margins")
         attach(app, "pdf-margins")
-        choose(app, "Trim Margins")
+        look(app, "trim")
         Patience.rest(3)
         says(app, "Page 2 of 12", "the same page, cut")
         attach(app, "pdf-trimmed")
-        choose(app, "Dark Pages")
+        look(app, "paper.black")
         Patience.rest(2)
         says(app, "Page 2 of 12", "the same page, dark")
         attach(app, "pdf-dark")
@@ -362,12 +378,12 @@ final class PDFFlowTests: FlowTestCase {
         XCUIDevice.shared.orientation = .portrait
         // A button still on its way has no place that can be asked for.
         Patience.rest(2)
-        choose(app, "Dark Pages")
-        choose(app, "Trim Margins")
+        look(app, "paper.white")
+        look(app, "trim")
         Patience.rest(2)
         attach(app, "pdf-margins-again")
         layout(app, "Continuous Scroll")
-        choose(app, "Trim Margins")
+        look(app, "trim")
         Patience.rest(3)
         attach(app, "pdf-trimmed-scroll")
     }
@@ -388,7 +404,7 @@ final class PDFFlowTests: FlowTestCase {
     func testPagesFromRightToLeft() {
         let app = open()
         layout(app, "One Page")
-        choose(app, "Right to Left")
+        look(app, "rtl")
         says(app, "Page 1 of 240", "the same page")
         swipe(app, left: false)
         says(app, "Page 2 of 240", "after a swipe to the right")
@@ -424,7 +440,7 @@ final class PDFFlowTests: FlowTestCase {
     func testThePageNumberGoesAndComesBack() {
         let app = open("1:Books/Long book.pdf", ["-FerryPageNumberStays", "NO"], turned: .landscapeLeft)
         defer { XCUIDevice.shared.orientation = .portrait }
-        choose(app, "One Page")
+        layout(app, "One Page")
         let number = element(app, "viewer.pdf.position")
         XCTAssertTrue(number.appears())
         Patience.rest(5)

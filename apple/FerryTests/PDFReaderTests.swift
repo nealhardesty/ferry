@@ -205,7 +205,7 @@ struct PDFReaderTests {
         await reader.open(.file(url))
         reader.choose(.doubleTitle)
         reader.setTrimsMargins(true)
-        reader.setDark(true)
+        ReadingOptions.shared.choose(.gray)
         reader.setBookmark(true, on: 12)
         for page in 0..<600 { _ = await reader.images?.picture(of: page, side: 300) }
         for page in stride(from: 0, to: 600, by: 25) {
@@ -216,7 +216,7 @@ struct PDFReaderTests {
         print("PDF of 600 pages: \(grown / 1_048_576) MB more")
         #expect(grown < 250 * 1_048_576)
         #expect(try Data(contentsOf: url) == made)
-        reader.setDark(false)
+        ReadingOptions.shared.choose(.white)
     }
 
     private static func footprint() -> Int {

@@ -1,0 +1,337 @@
+import SwiftUI
+
+/// What stands at the foot of a document (SPEC §22.10): with the bars, a
+/// line to go through the whole of it, the page, and the way back after a
+/// jump; without them, for a moment, the page only.
+struct PDFFoot: View {
+    let reader: PDFReader
+    /// The bars are away: the pages have all the room.
+    let isAlone: Bool
+    /// Little height: one row instead of two.
+    let isLow: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if reader.selfScroll.isOn { PDFSelfScrollBar(scroll: reader.selfScroll) }
+            foot
+        }
+    }
+
+    @ViewBuilder
+    private var foot: some View {
+        if isAlone || reader.isFinding {
+            PDFPosition(reader: reader)
+                .padding(.bottom, 6)
+                .onAppear { reader.footRoom = 0 }
+        } else {
+            bar
+                .frame(maxWidth: 700)
+                .padding(.horizontal, 16)
+                .padding(.vertical, isLow ? 2 : 6)
+                .frame(maxWidth: .infinity)
+                .background { Rectangle().fill(.bar).ignoresSafeArea() }
+                // Not only its own height: it lies on the edge of the
+                // screen, down to which the pages would go.
+                .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: {
+                    reader.footRoom = $0
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var bar: some View {
+        if isLow {
+            HStack(spacing: 14) {
+                PDFPageButton(reader: reader)
+                PDFScrubber(reader: reader)
+                PDFBackButton(reader: reader, isShort: true)
+            }
+            .font(.footnote.weight(.medium))
+        } else {
+            VStack(spacing: 2) {
+                PDFScrubber(reader: reader)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        PDFPageButton(reader: reader)
+                        Spacer(minLength: 8)
+                        PDFBackButton(reader: reader)
+                    }
+                    VStack(spacing: 6) {
+                        PDFPageButton(reader: reader)
+                        PDFBackButton(reader: reader)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .font(.footnote.weight(.medium))
+            }
+        }
+    }
+}
+
+/// The document as a line. A finger on it goes through the pages, seeing
+/// each as a small picture; the document itself follows when it is lifted.
+struct PDFScrubber: View {
+    let reader: PDFReader
+    /// The page under the finger.
+    @State private var wanted: Int?
+    @State private var width: CGFloat = 0
+
+    private var shown: Int { wanted ?? reader.page }
+    /// Pages that lie from right to left are gone through that way too.
+    private var isTurned: Bool { reader.isRightToLeft && reader.layout != .continuous }
+
+    /// Where a page lies on the line, from 0 to 1.
+    static func part(of page: Int, count: Int, isTurned: Bool) -> CGFloat {
+        guard count > 1 else { return 0 }
+        let part = CGFloat(min(max(page, 0), count - 1)) / CGFloat(count - 1)
+        return isTurned ? 1 - part : part
+    }
+
+    static func page(at part: CGFloat, count: Int, isTurned: Bool) -> Int {
+        let part = min(max(isTurned ? 1 - part : part, 0), 1)
+        return Int((part * CGFloat(max(count - 1, 0))).rounded())
+    }
+
+    /// Where the chapters begin; none when they would be a fence.
+    private var starts: [Int] {
+        let top = reader.chapters.filter { $0.depth == 0 }.compactMap(\.page).filter { $0 > 0 }
+        return top.count > 40 ? [] : top
+    }
+
+    var body: some View {
+        let knob: CGFloat = wanted == nil ? 14 : 22
+        let part = Self.part(of: shown, count: reader.count, isTurned: isTurned)
+        ZStack(alignment: .leading) {
+            Capsule().fill(.quaternary).frame(height: 4)
+            Capsule().fill(.tint)
+                .frame(width: max(width * (isTurned ? 1 - part : part), 4), height: 4)
+                .offset(x: isTurned ? width * part : 0)
+            ForEach(starts, id: \.self) { start in
+                Capsule().fill(.secondary)
+                    .frame(width: 2, height: 9)
+                    .offset(x: width * Self.part(of: start, count: reader.count, isTurned: isTurned) - 1)
+            }
+            Circle().fill(.tint)
+                .frame(width: knob, height: knob)
+                .offset(x: min(max(width * part - knob / 2, 0), max(width - knob, 0)))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .frame(height: 32)
+        .contentShape(.rect)
+        // From left to right in every language: it follows the pages.
+        .environment(\.layoutDirection, .leftToRight)
+        .overlay(alignment: .bottomLeading) { card(part) }
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { move in
+                    guard width > 0 else { return }
+                    let page = Self.page(at: move.location.x / width, count: reader.count, isTurned: isTurned)
+                    if page != wanted { wanted = page }
+                }
+                .onEnded { _ in
+                    if let wanted { reader.jump(to: wanted) }
+                    wanted = nil
+                }
+        )
+        .animation(.easeOut(duration: 0.12), value: wanted == nil)
+        .accessibilityElement()
+        .accessibilityLabel(Text("Through the document"))
+        .accessibilityValue(Text("Page \(reader.page + 1) of \(reader.count)"))
+        .accessibilityAdjustableAction { direction in
+            // A chapter, or a twentieth where there are none.
+            let step = max(reader.count / 20, 1)
+            switch direction {
+            case .increment:
+                reader.jump(to: starts.first { $0 > reader.page } ?? min(reader.page + step, reader.count - 1))
+            case .decrement:
+                reader.jump(to: starts.last { $0 < reader.page } ?? max(reader.page - step, 0))
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("viewer.pdf.scrubber")
+    }
+
+    @ViewBuilder
+    private func card(_ part: CGFloat) -> some View {
+        if let wanted {
+            let side: CGFloat = 200
+            PDFScrubCard(reader: reader, page: wanted)
+                .frame(width: side)
+                .offset(x: min(max(width * part - side / 2, 0), max(width - side, 0)), y: -44)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .transition(.opacity)
+        }
+    }
+}
+
+/// The page under the finger: its picture, its number and its chapter.
+private struct PDFScrubCard: View {
+    @Environment(\.displayScale) private var displayScale
+    let reader: PDFReader
+    let page: Int
+    @State private var picture: CGImage?
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Group {
+                if let picture {
+                    Image(decorative: picture, scale: displayScale).resizable().scaledToFit()
+                        .border(.separator, width: 1)
+                } else {
+                    Rectangle().fill(.quaternary).aspectRatio(0.72, contentMode: .fit)
+                }
+            }
+            .frame(height: 130)
+            Text("Page \(page + 1)").font(.footnote.weight(.semibold)).monospacedDigit()
+            if let title = reader.chapter(at: page)?.title, !title.isEmpty {
+                Text(verbatim: title).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        // It lies over the page: past this size it would hide all of it.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .background(.regularMaterial, in: .rect(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 3)
+        .task(id: page) {
+            // A finger that hurries past does not want every page.
+            try? await Task.sleep(for: .milliseconds(40))
+            guard !Task.isCancelled else { return }
+            let made = await reader.images?.picture(of: page, side: Int(130 * displayScale))
+            if !Task.isCancelled { picture = made }
+        }
+    }
+}
+
+/// After a jump: back to where it was made.
+struct PDFBackButton: View {
+    let reader: PDFReader
+    var isShort = false
+    /// Faded, it is still there for a screen reader: what is in the button
+    /// fades, and not the button.
+    var isSeen = true
+
+    var body: some View {
+        if let back = reader.cameFrom, !reader.isFinding {
+            Button {
+                reader.goBack()
+            } label: {
+                Group {
+                    if isShort {
+                        Label("\(back + 1)", systemImage: "arrow.uturn.backward")
+                    } else {
+                        Label("Back to Page \(back + 1)", systemImage: "arrow.uturn.backward")
+                    }
+                }
+                .opacity(isSeen ? 1 : 0)
+                .frame(minHeight: 32)
+                .contentShape(.rect)
+            }
+            .accessibilityLabel(Text("Back to Page \(back + 1)"))
+            .accessibilityIdentifier("viewer.pdf.back")
+        }
+    }
+}
+
+/// "Page 12 of 240": a tap asks for another.
+struct PDFPageButton: View {
+    let reader: PDFReader
+    var asks: Binding<Bool>?
+    var isSeen = true
+    @State private var isAsking = false
+    @State private var number = ""
+
+    var body: some View {
+        Button {
+            number = ""
+            isAsking = true
+        } label: {
+            HStack(spacing: 5) {
+                if reader.bookmarkHere != nil { Image(systemName: "bookmark.fill").foregroundStyle(.tint) }
+                words
+            }
+            .monospacedDigit()
+            .opacity(isSeen ? 1 : 0)
+            .frame(minHeight: 32)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(words)
+        .accessibilityValue(reader.bookmarkHere == nil ? Text(verbatim: "") : Text("Bookmarked"))
+        .accessibilityHint(Text("Goes to a page by its number"))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: reader.turn(true)
+            case .decrement: reader.turn(false)
+            @unknown default: break
+            }
+        }
+        .accessibilityIdentifier("viewer.pdf.position")
+        .onChange(of: isAsking) { _, now in asks?.wrappedValue = now }
+        .alert("Go to Page", isPresented: $isAsking) {
+            TextField("1–\(reader.count)", text: $number)
+                // The pad with nothing but numbers lies over an iPad's window by
+                // itself, and the first tap on Go only sends it away.
+                .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
+                .accessibilityIdentifier("viewer.pdf.goto")
+            Button("Cancel", role: .cancel) {}
+            Button("Go") {
+                if let wanted = Int(number) { reader.jump(to: min(max(wanted, 1), reader.count) - 1) }
+            }
+        }
+    }
+
+    private var words: Text {
+        let shown = reader.shownPages
+        if let last = shown.last, shown.count == 2 {
+            return Text("Pages \(shown[0] + 1) and \(last + 1) of \(reader.count)")
+        }
+        return Text("Page \(reader.page + 1) of \(reader.count)")
+    }
+}
+
+/// The page's number while the pages have all the room. It lies over them,
+/// so it goes when they have rested a moment. A screen reader finds it at
+/// any time.
+struct PDFPosition: View {
+    let reader: PDFReader
+    @State private var isAsking = false
+    @State private var isShown = true
+    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
+
+    private var isSeen: Bool { isShown || hasVoiceOver || isAsking || Self.stays }
+
+    /// For the interface tests, which cannot be quick enough.
+    private static let stays = LaunchArguments.bool("FerryPageNumberStays")
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { parts }.fixedSize()
+            VStack(spacing: 8) { parts }
+        }
+        .font(.footnote.weight(.medium))
+        .buttonStyle(.plain)
+        .allowsHitTesting(isSeen)
+        .task(id: reader.stirred) {
+            withAnimation(.easeIn(duration: 0.15)) { isShown = true }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.6)) { isShown = false }
+        }
+    }
+
+    @ViewBuilder
+    private var parts: some View {
+        if reader.cameFrom != nil, !reader.isFinding { capsule(PDFBackButton(reader: reader, isSeen: isSeen)) }
+        capsule(PDFPageButton(reader: reader, asks: $isAsking, isSeen: isSeen))
+    }
+
+    private func capsule(_ content: some View) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .background { Capsule().fill(.thinMaterial).opacity(isSeen ? 1 : 0) }
+    }
+}

@@ -9,6 +9,7 @@ struct PDFViewer: View {
     let context: ViewerContext
     @State private var reader: PDFReader?
     @State private var newer: OpenedFile?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -16,7 +17,8 @@ struct PDFViewer: View {
             case nil, .opening:
                 ProgressView()
             case .ready:
-                if let reader { PDFCanvasView(canvas: reader.canvas) }
+                // Over what stands at the foot of the viewer.
+                if let reader { PDFCanvasView(canvas: reader.canvas).padding(.bottom, reader.footRoom) }
             case .locked(let wrong):
                 if let reader { PDFPasswordView(reader: reader, wrong: wrong) }
             case .unreadable:
@@ -29,16 +31,18 @@ struct PDFViewer: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: PDFCanvas.ground(dark: reader?.isDark == true)), ignoresSafeAreaEdges: .all)
+        .background(Color(uiColor: (reader?.paper ?? .white).ground), ignoresSafeAreaEdges: .all)
         .task {
             guard let file = context.file, reader == nil else { return }
             let made = PDFReader(
                 item: context.item, core: context.isEntry ? nil : services.core,
                 keepsBookmarks: !services.isVault(context.item.locationId))
+            made.systemIsDark = colorScheme == .dark
             reader = made
             chrome.readers[context.item] = made
             await made.open(file.content)
         }
+        .onChange(of: colorScheme) { _, now in reader?.systemIsDark = now == .dark }
         .task { await watchFile() }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let reader, reader.isReplaced { replaced(reader) }
@@ -135,17 +139,6 @@ struct PDFMenuItems: View {
     let reader: PDFReader
 
     var body: some View {
-        // Standing in the menu itself, and first: a menu inside it closed by
-        // itself in the right one of two panes (iPadOS 27.3), and a phone on
-        // its side, where two pages have room, shows only the first rows.
-        Picker(selection: Binding(get: { reader.layout }, set: { reader.choose($0) })) {
-            ForEach(ReadingLayout.offered, id: \.self) { layout in
-                Label(layout.words, systemImage: layout.symbol).tag(layout)
-            }
-        } label: {
-            Text("Page Layout")
-        }
-        .pickerStyle(.inline)
         Section {
             Button {
                 reader.isFinding = true
@@ -165,116 +158,6 @@ struct PDFMenuItems: View {
                 }
             }
         }
-        Section {
-            Toggle(isOn: Binding(get: { reader.isDark }, set: { reader.setDark($0) })) {
-                Label("Dark Pages", systemImage: "moon")
-            }
-            Toggle(isOn: Binding(get: { reader.trimsMargins }, set: { reader.setTrimsMargins($0) })) {
-                Label("Trim Margins", systemImage: "crop")
-            }
-            if reader.layout != .continuous {
-                Toggle(isOn: Binding(get: { reader.isRightToLeft }, set: { reader.setRightToLeft($0) })) {
-                    Label("Right to Left", systemImage: "arrow.left")
-                }
-            }
-        }
-    }
-}
-
-/// "Page 12 of 240", at the foot of the page: a tap asks for another. After
-/// a jump the way back stands beside it.
-struct PDFPosition: View {
-    let reader: PDFReader
-    @State private var isAsking = false
-    @State private var number = ""
-    @State private var isShown = true
-    @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
-
-    /// It lies over the foot of the page, so it goes when the page has
-    /// rested a moment. A screen reader finds it at any time.
-    private var isSeen: Bool { isShown || hasVoiceOver || isAsking || Self.stays }
-
-    /// For the tests, which are slower than a person.
-    private static let stays = LaunchArguments.bool("FerryPageNumberStays")
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { parts }.fixedSize()
-            VStack(spacing: 8) { parts }
-        }
-        .font(.footnote.weight(.medium))
-        .monospacedDigit()
-        .buttonStyle(.plain)
-        .allowsHitTesting(isSeen)
-        .task(id: reader.stirred) {
-            withAnimation(.easeIn(duration: 0.15)) { isShown = true }
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.6)) { isShown = false }
-        }
-        .alert("Go to Page", isPresented: $isAsking) {
-            TextField("1–\(reader.count)", text: $number)
-                // The pad with nothing but numbers lies over an iPad's window by
-                // itself, and the first tap on Go only sends it away.
-                .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
-                .accessibilityIdentifier("viewer.pdf.goto")
-            Button("Cancel", role: .cancel) {}
-            Button("Go") {
-                if let wanted = Int(number) { reader.jump(to: min(max(wanted, 1), reader.count) - 1) }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var parts: some View {
-        if let back = reader.cameFrom, !reader.isFinding {
-            Button {
-                reader.goBack()
-            } label: {
-                capsule(Label("Back to Page \(back + 1)", systemImage: "arrow.uturn.backward"))
-            }
-            .accessibilityIdentifier("viewer.pdf.back")
-        }
-        Button {
-            number = ""
-            isAsking = true
-        } label: {
-            capsule(
-                HStack(spacing: 5) {
-                    if reader.bookmarkHere != nil { Image(systemName: "bookmark.fill").foregroundStyle(.tint) }
-                    words
-                })
-        }
-        .accessibilityLabel(words)
-        .accessibilityValue(reader.bookmarkHere == nil ? Text(verbatim: "") : Text("Bookmarked"))
-        .accessibilityHint(Text("Goes to a page by its number"))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: reader.turn(true)
-            case .decrement: reader.turn(false)
-            @unknown default: break
-            }
-        }
-        .accessibilityIdentifier("viewer.pdf.position")
-    }
-
-    private func capsule(_ content: some View) -> some View {
-        content
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.thinMaterial, in: .capsule)
-            .contentShape(.capsule)
-            // Not the button: what is not seen, a screen reader would not
-            // find either.
-            .opacity(isSeen ? 1 : 0)
-    }
-
-    private var words: Text {
-        let shown = reader.shownPages
-        if let last = shown.last, shown.count == 2 {
-            return Text("Pages \(shown[0] + 1) and \(last + 1) of \(reader.count)")
-        }
-        return Text("Page \(reader.page + 1) of \(reader.count)")
     }
 }
 
@@ -287,6 +170,16 @@ extension ReadingLayout {
         case .single: "One Page"
         case .double: "Two Pages"
         case .doubleTitle: "Two Pages, Title Page Alone"
+        }
+    }
+
+    /// For tests.
+    var name: String {
+        switch self {
+        case .continuous: "continuous"
+        case .single: "single"
+        case .double: "double"
+        case .doubleTitle: "double-title"
         }
     }
 

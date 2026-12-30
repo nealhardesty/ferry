@@ -24,7 +24,8 @@ actor PDFImages {
 
     /// A page, at most `side` pixels long.
     func picture(of index: Int, side: Int) -> CGImage? {
-        if let found = kept[index] { return found }
+        // Asked for small first, and larger now: drawn again.
+        if let found = kept[index], max(found.width, found.height) + 2 >= side { return found }
         guard let page = document.page(at: index + 1) else { return nil }
         let box = page.getBoxRect(.cropBox)
         let turned = page.rotationAngle % 180 != 0
@@ -40,8 +41,7 @@ actor PDFImages {
         context.clip(to: box)
         context.drawPDFPage(page)
         guard let made = context.makeImage() else { return nil }
-        kept[index] = made
-        order.append(index)
+        if kept.updateValue(made, forKey: index) == nil { order.append(index) }
         if order.count > Self.most { kept[order.removeFirst()] = nil }
         return made
     }

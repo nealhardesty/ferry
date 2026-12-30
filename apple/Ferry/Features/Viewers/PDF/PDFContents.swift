@@ -41,7 +41,7 @@ struct PDFContentsView: View {
     let reader: PDFReader
     let close: () -> Void
     @State private var part = Part.pages
-    @State private var chapters: [PDFChapter] = []
+    private var chapters: [PDFChapter] { reader.chapters }
     @State private var isReady = false
 
     var body: some View {
@@ -74,9 +74,8 @@ struct PDFContentsView: View {
             }
         }
         .onAppear {
-            guard !isReady, let document = reader.document else { return }
+            guard !isReady else { return }
             isReady = true
-            chapters = PDFChapter.list(document)
             if !chapters.isEmpty { part = .chapters }
         }
     }
@@ -86,7 +85,7 @@ struct PDFContentsView: View {
         reader.jump(to: page)
     }
 
-    private var here: Int? { chapters.last { ($0.page ?? .max) <= reader.page }?.id }
+    private var here: Int? { reader.chapter(at: reader.page)?.id }
 
     private var chapterList: some View {
         ScrollViewReader { scroll in

@@ -23,6 +23,9 @@ struct ViewerScreen: View {
     /// A PDF alone on the screen, after a tap on it.
     @State private var immersed = false
     @State private var showsContents = false
+    @State private var showsLooks = false
+    /// A pane, or a phone on its side, with little height for bars.
+    @State private var isLow = false
 
     init(request: ViewerRequest, foot: CGFloat = 0, close: @escaping () -> Void) {
         self.request = request
@@ -60,7 +63,7 @@ struct ViewerScreen: View {
             .background {
                 // Beside the pages of a PDF too, past the safe area.
                 if let reader, reader.state == .ready {
-                    Color(uiColor: PDFCanvas.ground(dark: reader.isDark)).ignoresSafeArea()
+                    Color(uiColor: reader.paper.ground).ignoresSafeArea()
                 }
             }
             .navigationSubtitle(subtitle)
@@ -101,6 +104,12 @@ struct ViewerScreen: View {
                             Label("Contents", systemImage: "list.bullet")
                         }
                         .accessibilityIdentifier("viewer.pdf.contents")
+                        Button {
+                            showsLooks = true
+                        } label: {
+                            Label("Reading Options", systemImage: "textformat.size")
+                        }
+                        .accessibilityIdentifier("viewer.pdf.looks")
                     }
                     // An entry of a zip has no place of its own to share or
                     // describe until it is extracted.
@@ -130,12 +139,13 @@ struct ViewerScreen: View {
             }
             .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
             // The bar lies on the ground of the pages.
-            .toolbarColorScheme(reader?.state == .ready && reader?.isDark == true ? .dark : nil, for: .navigationBar)
+            .toolbarColorScheme(reader?.state == .ready && reader?.paper.isDark == true ? .dark : nil, for: .navigationBar)
             .statusBarHidden(immersed)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let reader, reader.isFinding { PDFFindBar(reader: reader) }
             }
-            .safeAreaInset(edge: .bottom) { atTheFoot }
+            .safeAreaInset(edge: .bottom, spacing: 0) { atTheFoot }
+            .onGeometryChange(for: Bool.self) { $0.size.height < 480 } action: { isLow = $0 }
             .keepsClear(foot: foot, unseen: pane.sheet != nil)
         }
         .environment(chrome)
@@ -160,6 +170,9 @@ struct ViewerScreen: View {
         }
         .paneSheet("pdf-contents", isPresented: $showsContents) {
             if let reader { PDFContentsView(reader: reader) { showsContents = false } }
+        }
+        .paneSheet("pdf-looks", isPresented: $showsLooks) {
+            if let reader { PDFLooksView(reader: reader) { showsLooks = false } }
         }
         .onAppear {
             chrome.isSilent = false
@@ -238,7 +251,7 @@ struct ViewerScreen: View {
     private var atTheFoot: some View {
         let moving = chrome.animations[item]
         if let reader, reader.state == .ready {
-            PDFPosition(reader: reader).padding(.bottom, 6)
+            PDFFoot(reader: reader, isAlone: immersed, isLow: isLow)
         } else if moving != nil || (request.items.count > 1 && !hasSound && !isPDF) {
             VStack(spacing: 8) {
                 if let moving {
