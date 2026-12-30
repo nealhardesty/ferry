@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import Testing
 import UIKit
@@ -104,6 +105,54 @@ struct ViewerPagerTests {
         try await until("it is held") { found.dataSource == nil }
         log.isHeld = false
         try await until("it is free") { found.dataSource != nil }
+        window.isHidden = true
+    }
+
+    @Observable
+    final class Place {
+        var index = 0
+    }
+
+    /// A sound, then a page with nothing on it.
+    struct Sounds: View {
+        @Bindable var place: Place
+        let context: ViewerContext
+        let services: BrowseServices
+
+        var body: some View {
+            ViewerPager(count: 2, index: $place.index, animated: true, isHeld: false) { number in
+                Group {
+                    if number == 0 { MediaViewer(context: context) } else { Color.clear }
+                }
+                .environment(services)
+                .environment(ViewerChrome())
+            }
+        }
+    }
+
+    @Test("What plays stops when its page is left")
+    func playing() async throws {
+        let core = BrowseFixture.core()
+        let services = BrowseServices(core: core, lastPlace: nil)
+        let item = try await BrowseFixture.item(core, 1, "Music/Harbour bell.wav")
+        let place = Place()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: Sounds(
+                place: place, context: ViewerContext(item: item, file: nil, editing: false), services: services))
+        window.isHidden = false
+        func found(in controller: UIViewController?) -> AVPlayer? {
+            (controller as? AVPlayerViewController)?.player
+                ?? controller?.children.lazy.compactMap { found(in: $0) }.first
+        }
+        try await until("the player") { found(in: window.rootViewController)?.currentItem != nil }
+        let player = try #require(found(in: window.rootViewController))
+        player.isMuted = true
+        player.play()
+        #expect(player.rate > 0)
+        place.index = 1
+        try await until("it is still") { player.rate == 0 && player.currentItem == nil }
         window.isHidden = true
     }
 }
