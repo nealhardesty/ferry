@@ -529,8 +529,20 @@ final class PaneFlowTests: FlowTestCase {
     /// Both panes are back, each in its own place, after the app has gone.
     func testBothPanesAreBackAfterARelaunch() {
         let restore = ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryRestore", "YES"]
-        var app = start("1:", ["-FerryPanes", "YES", "-FerryRestore", "YES"])
+        let remembering = ["-FerryPanes", "YES", "-FerryRestore", "YES"]
+        // From nothing: a run that was cut off here left its two panes, and
+        // they come back before the folder this test asks for is opened.
+        // The first pane is in use at the start, so it is the one that stays.
+        var app = start("1:", remembering)
+        XCTAssertTrue(element(app, "pane.divider").appears(), "there are not two panes")
+        menu(app, "Show One Pane")
+        XCTAssertTrue(waitGoneQuietly(element(app, "pane.divider")), "the second pane was not closed")
+        Patience.rest(1.5)
+        app.terminate()
+
+        app = start("1:", remembering)
         XCTAssertTrue(item("Photos", in: second(app)).appears(), "the second pane shows no folder")
+        XCTAssertTrue(item("Photos", in: first(app)).appears(), "the first pane is not at the top folder")
         enter("Photos", app, in: first(app))
         XCTAssertTrue(item("Fog.png", in: first(app)).appears())
         enter("Notes", app, in: second(app))
