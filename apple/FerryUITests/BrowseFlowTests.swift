@@ -149,4 +149,35 @@ final class BrowseFlowTests: FlowTestCase {
         wait(app, "transfer.failure.0", "the first file that failed")
         wait(app, "transfer.failure.1", "the second file that failed")
     }
+
+    /// The folder's menu opens at the first tap and stays, also when the
+    /// listing arrives as it opens or when it is open: on a slow server the
+    /// tap was lost, and an open menu closed (SPEC §27).
+    func testTheFoldersMenuStaysWhenTheListingArrives() {
+        let folders: [(String, [String])] = [
+            ("list", ["-FerryBrowse", "1:"]), ("icons", ["-FerryBrowse", "1:", "-FerryIcons", "YES"]),
+            ("tree", ["-FerryBrowse", "1:", "-FerryShow", "tree"]),
+            ("empty", ["-FerryBrowse", "1:Notes/Empty"]),
+        ]
+        var lost: [String] = []
+        for (name, arguments) in folders {
+            for (when, after) in [("early", "0.02"), ("late", "0.8")] {
+                let app = launch(
+                    ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryListAfterTouch", after] + arguments)
+                let menu = wait(app, "folder.menu", "the folder's menu")
+                waitHittable(menu, "the folder's menu")
+                XCTAssertTrue(element(app, "list.loading").exists, "the listing came before the tap, \(name)")
+                menu.tap()
+                waitGone(element(app, "list.loading"), "Loading, \(name)")
+                Patience.rest(1)
+                attach(app, "menu-\(name)-\(when)")
+                if !app.buttons["Select"].firstMatch.exists { lost.append("\(name), \(when)") }
+                // The search field is where it was, on an iPhone.
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    XCTAssertTrue(app.searchFields.firstMatch.exists, "the search field went away, \(name)")
+                }
+            }
+        }
+        XCTAssertEqual(lost, [], "the menu closed, or never opened")
+    }
 }

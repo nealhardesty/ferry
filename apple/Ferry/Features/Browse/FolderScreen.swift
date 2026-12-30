@@ -60,6 +60,7 @@ private struct FolderBody: View {
     @Bindable var model: FolderModel
     @Bindable var search: FolderSearchModel
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.isShortPane) private var isShortPane
     @State private var prompts = FolderPrompts()
     @State private var photos: [PhotosPickerItem] = []
@@ -91,7 +92,9 @@ private struct FolderBody: View {
             // the tab bar floats over the bottom bar and would cover them.
             .onChange(of: hidesTabBar, initial: true) { _, hidden in withAnimation { pane.hidesBar = hidden } }
             .onDisappear { if hidesTabBar { pane.hidesBar = false } }
-            .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
+            .searchable(
+                text: $search.query, placement: searchPlacement, prompt: Text("Search in “\(ref.title)”")
+            )
             // In a short pane the field would take a row's height: a button in
             // the bar asks for it.
             .searchToolbarBehavior(isShortPane ? .minimize : .automatic)
@@ -179,6 +182,14 @@ private struct FolderBody: View {
             }
     }
 
+    /// A list hides its search field until it is pulled down, unless the
+    /// field was there first: so it is, until there are rows. Where the
+    /// system makes a button of it instead, it has its own place.
+    private var searchPlacement: SearchFieldPlacement {
+        guard sizeClass == .compact, !isShortPane else { return .automatic }
+        return .navigationBarDrawer(displayMode: hasNoRows ? .always : .automatic)
+    }
+
     // MARK: The states of SPEC §16.4
 
     @ViewBuilder private var content: some View {
@@ -186,25 +197,47 @@ private struct FolderBody: View {
             SearchResultsView(search: search, actions: actions)
         } else {
             switch model.phase {
-            case .loading:
+            case .loading where model.view.view == .slideshow:
                 LoadingState()
+            case .loaded where model.view.view == .slideshow && !model.items.isEmpty:
+                FolderSlideshow(model: model, immersed: $immersed)
+            case .loading, .loaded:
+                rows
             case .locked:
                 LockedVaultState(ref: ref)
             case .failed(let error):
                 ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
                     Task { await model.load(.refresh) }
                 }
-            case .loaded:
-                if model.items.isEmpty {
-                    EmptyFolderState(model: model, prompts: $prompts)
-                } else {
-                    switch model.view.view {
-                    case .icons: FolderGrid(model: model, actions: actions)
-                    case .tree: FolderTree(model: model, actions: actions)
-                    case .slideshow: FolderSlideshow(model: model, immersed: $immersed)
-                    case .list: FolderList(model: model, actions: actions)
-                    }
-                }
+            }
+        }
+    }
+
+    /// Nothing to list: not yet, or nothing at all.
+    private var hasNoRows: Bool { model.phase == .loading || (model.phase == .loaded && model.items.isEmpty) }
+
+    /// The folder's list is there from the start, unseen while there is
+    /// nothing in it. When a list takes the place of something else, the
+    /// system closes a menu that is open in the bar, or loses the tap that
+    /// opens it: "…" on a server that is slow to answer (SPEC §27).
+    private var rows: some View {
+        Group {
+            switch model.view.view {
+            case .icons: FolderGrid(model: model, actions: actions)
+            case .tree: FolderTree(model: model, actions: actions)
+            // The slideshow has its own place, above: it is no list, and a
+            // menu open while its first picture comes is still closed.
+            case .list, .slideshow: FolderList(model: model, actions: actions)
+            }
+        }
+        .opacity(hasNoRows ? 0 : 1)
+        .allowsHitTesting(!hasNoRows)
+        .accessibilityHidden(hasNoRows)
+        .overlay {
+            if model.phase == .loading {
+                LoadingState()
+            } else if hasNoRows {
+                EmptyFolderState(model: model, prompts: $prompts)
             }
         }
     }

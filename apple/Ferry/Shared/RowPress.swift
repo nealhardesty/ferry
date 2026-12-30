@@ -50,6 +50,11 @@ struct RowPress {
         return press
     }
 
+    #if DEBUG
+        /// When a finger last came down, for what the tests time by it.
+        @MainActor static var lastBegan: TimeInterval { last.began }
+    #endif
+
     /// Whether what a row does on a tap may be done now.
     @MainActor static var mayOpen: Bool {
         latest().opensRow()
