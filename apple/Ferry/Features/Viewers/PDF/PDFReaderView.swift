@@ -18,7 +18,9 @@ struct PDFViewer: View {
                 ProgressView()
             case .ready:
                 // Over what stands at the foot of the viewer.
-                if let reader { PDFCanvasView(canvas: reader.canvas).padding(.bottom, reader.footRoom) }
+                if let reader, reader.isAsText {
+                    PDFTextView(reader: reader)
+                } else if let reader { PDFCanvasView(canvas: reader.canvas).padding(.bottom, reader.footRoom) }
             case .locked(let wrong):
                 if let reader { PDFPasswordView(reader: reader, wrong: wrong) }
             case .unreadable:
@@ -65,6 +67,13 @@ struct PDFViewer: View {
         let folder = FileNames.parent(of: context.item.path)
         for await event in services.core.events() {
             switch event {
+            case .vaultLocked:
+                if services.isVault(context.item.locationId),
+                    services.vault(inside: context.item.locationId)?.unlocked != true
+                {
+                    reader?.forgetWords()
+                }
+                continue
             case .folderChanged(let id, let path) where id == context.item.locationId && path == folder: break
             case .missed: break
             default: continue
@@ -145,6 +154,12 @@ struct PDFMenuItems: View {
             } label: {
                 Label("Find in Document", systemImage: "magnifyingglass")
             }
+            Button {
+                reader.speech.start(at: reader.page)
+            } label: {
+                Label("Read Aloud", systemImage: "speaker.wave.2")
+            }
+            .disabled(reader.speech.state != .off)
             if reader.canBookmark {
                 Button {
                     let here = reader.bookmarkHere

@@ -54,6 +54,11 @@ final class PDFReader {
     private(set) var stirred = 0
     let search = PDFSearch()
     let selfScroll = PDFSelfScroll()
+    let speech = PDFSpeech()
+    /// Its words are shown instead of its pages.
+    private(set) var isAsText = false
+    @ObservationIgnored private var words: PDFWords?
+    @ObservationIgnored private var isPrivate = false
     @ObservationIgnored private(set) var images: PDFImages?
     /// Whether anything may be written down for it: nothing in a vault, nor
     /// for an entry of a zip.
@@ -91,6 +96,7 @@ final class PDFReader {
         self.item = item
         self.core = core
         canBookmark = keepsBookmarks && core != nil
+        isPrivate = !keepsBookmarks
         keeper = core.map { PDFKeeper(core: $0, locationId: item.locationId, path: item.path) }
         canvas.resized = { [weak self] here in self?.refit(to: here) }
         canvas.key = { [weak self] in self?.press($0) }
@@ -98,6 +104,11 @@ final class PDFReader {
         canvas.touched = { [weak self] in self?.stayAwake() }
         canvas.tappedEdge = { [weak self] in self?.turnAtEdge(isLeft: $0) ?? false }
         selfScroll.canvas = canvas
+        speech.text = { [weak self] in await self?.text(of: $0) }
+        speech.count = { [weak self] in self?.count ?? 0 }
+        speech.spoken = { [weak self] in self?.spoken($0) }
+        speech.chapterEnd = { [weak self] in self?.chapterEnd(from: $0) }
+        speech.title = { [weak self] in await self?.titleForLockScreen() }
         search.document = { [weak self] in self?.document }
         search.startPage = { [weak self] in self?.page ?? 0 }
         search.show = { [weak self] in self?.show(found: $0, current: $1) }
@@ -114,6 +125,7 @@ final class PDFReader {
             page = Int(kept.page)
             isRightToLeft = kept.rightToLeft
             trimsMargins = kept.trimMargins
+            isAsText = kept.asText
         }
         if let core, canBookmark {
             bookmarks = ((try? await core.readingBookmarks(locationId: item.locationId, path: item.path)) ?? [])
@@ -128,6 +140,8 @@ final class PDFReader {
     func replace(with content: OpenedFile.Content) async {
         trimming?.cancel()
         endFinding()
+        speech.stop()
+        words = nil
         cameFrom = nil
         isReplaced = false
         whole = [:]
@@ -158,6 +172,7 @@ final class PDFReader {
     private func showPages(password: String?) async {
         guard let document else { return }
         images = content.flatMap { PDFImages($0, password: password) }
+        words = content.flatMap { PDFWords($0, password: password) }
         content = nil
         count = document.pageCount
         // It may have become shorter since.
@@ -185,6 +200,7 @@ final class PDFReader {
         isBeingRead = false
         sleeping?.cancel()
         selfScroll.stop()
+        speech.stop()
         ScreenAwake.hold(false, for: self)
         endFinding()
         canvas.takeKeys(false)
@@ -230,7 +246,7 @@ final class PDFReader {
         keeper?.keep(
             ReadingPlace(
                 layout: layout, page: UInt32(page), rightToLeft: isRightToLeft, trimMargins: trimsMargins,
-                asText: false, pages: UInt32(count)),
+                asText: isAsText, pages: UInt32(count)),
             chosen: chosen)
     }
 
@@ -239,6 +255,7 @@ final class PDFReader {
     func choose(_ wanted: ReadingLayout) {
         guard wanted != layout else { return }
         if wanted != .continuous { selfScroll.stop() }
+        isAsText = false
         layout = wanted
         zoom = 1
         arrange()
@@ -280,7 +297,80 @@ final class PDFReader {
         show(found: search.found, current: nil)
     }
 
+    // MARK: Its words (SPEC §22.10, Show as Text)
+
+    func text(of page: Int) async -> PDFPageText? { await words?.text(of: page) }
+
+    func setAsText(_ on: Bool) {
+        guard on != isAsText else { return }
+        selfScroll.stop()
+        isAsText = on
+        if !on { arrange() }
+        remember()
+        stayAwake()
+    }
+
+    /// The text was scrolled to a page.
+    func readTo(_ page: Int) {
+        guard page != self.page else { return }
+        turnsSince += 1
+        self.page = page
+        moved()
+    }
+
+    /// The vault it is in was locked: no words of it stay, and none are
+    /// spoken any more.
+    func forgetWords() {
+        speech.stop()
+        words = nil
+        if isAsText { setAsText(false) }
+    }
+
+    /// What is spoken is marked where it stands, and its page is shown.
+    private func spoken(_ sentence: PDFPageText.Sentence?) {
+        guard let sentence else {
+            if !isFinding { canvas.pdf.highlightedSelections = nil }
+            return
+        }
+        stayAwake()
+        if !shownPages.contains(sentence.page) { go(to: sentence.page) }
+        guard !isAsText, !isFinding else { return }
+        Task {
+            guard let text = await text(of: sentence.page), speech.current == sentence, !isFinding,
+                let page = document?.page(at: sentence.page), text.blocks.indices.contains(sentence.block)
+            else { return }
+            let parts = PDFPageText.onPage(sentence.range, of: text.blocks[sentence.block])
+                .compactMap { page.selection(for: $0) }
+            for part in parts { part.color = PDFSpeech.color }
+            canvas.pdf.highlightedSelections = parts
+            if layout == .continuous, let first = parts.first { keepInSight(first, on: page) }
+        }
+    }
+
+    /// Scrolls on when what is spoken is no longer well in sight; not while
+    /// a finger moves the page.
+    private func keepInSight(_ part: PDFSelection, on page: PDFPage) {
+        guard !canvas.isBeingMoved else { return }
+        let box = canvas.pdf.convert(part.bounds(for: page), from: page)
+        guard box.minY < canvas.bounds.height * 0.08 || box.maxY > canvas.bounds.height * 0.75 else { return }
+        let left = canvas.pdf.convert(CGPoint.zero, to: page).x
+        canvas.go(to: .init(page: page, point: CGPoint(x: left, y: part.bounds(for: page).maxY + 60)))
+    }
+
+    /// Its name, unless a lock or a vault says that nobody is to see it.
+    private func titleForLockScreen() async -> String? {
+        guard !isPrivate, let core, (try? await core.settingJSON(key: "security.app_lock")) == "false" else {
+            return nil
+        }
+        return item.name
+    }
+
     // MARK: Chapters
+
+    /// The last page before the next chapter begins.
+    func chapterEnd(from page: Int) -> Int {
+        (chapters.compactMap(\.page).first { $0 > page } ?? count) - 1
+    }
 
     /// The last line of the table of contents at or before a page.
     func chapter(at page: Int) -> PDFChapter? { chapters.last { ($0.page ?? .max) <= page } }
@@ -358,7 +448,7 @@ final class PDFReader {
 
     /// The bookmarked pages among those on screen.
     var bookmarkHere: Int? { shownPages.first { bookmarks.contains($0) } }
-    var shownPages: [Int] { PDFSpread.pages(with: page, of: count, in: layout, two: showsTwo) }
+    var shownPages: [Int] { isAsText ? [page] : PDFSpread.pages(with: page, of: count, in: layout, two: showsTwo) }
 
     // MARK: Search
 
@@ -366,6 +456,10 @@ final class PDFReader {
         for one in found { one.color = one === current ? .systemOrange : .systemYellow }
         canvas.pdf.highlightedSelections = found.isEmpty ? nil : found
         guard let current, let target = current.pages.first else { return }
+        if isAsText {
+            if let index = document?.index(for: target), index != NSNotFound { go(to: index) }
+            return
+        }
         if let index = document?.index(for: target), index != NSNotFound, !shownPages.contains(index) {
             go(to: index)
         }
@@ -507,10 +601,10 @@ final class PDFReader {
     private func moved() {
         // Someone who reads on, or came back by themselves, has arrived.
         if turnsSince > 5 || page == cameFrom { cameFrom = nil }
-        lockForms()
+        if !isAsText { lockForms() }
         remember()
         stayAwake()
-        if isPaged, zoom > 1.01 { keepZoom() }
+        if !isAsText, isPaged, zoom > 1.01 { keepZoom() }
     }
 
     /// To a page from a list or by its number: the way back is offered.
@@ -554,6 +648,10 @@ final class PDFReader {
 
     func go(to index: Int) {
         let wanted = min(max(index, 0), count - 1)
+        if isAsText {
+            page = wanted
+            return moved()
+        }
         guard let target = document?.page(at: wanted) else { return }
         page = PDFSpread.first(of: wanted, in: layout, two: showsTwo)
         canvas.pdf.go(to: target)
@@ -563,6 +661,10 @@ final class PDFReader {
 
     /// One page on or back; two where two stand together.
     func turn(_ forward: Bool) {
+        if isAsText {
+            let next = page + (forward ? 1 : -1)
+            return (0..<count).contains(next) ? go(to: next) : ()
+        }
         guard let next = PDFSpread.step(forward, from: page, of: count, in: layout, two: showsTwo) else { return }
         go(to: next)
     }

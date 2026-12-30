@@ -35,9 +35,30 @@ final class PlaybackSession {
     /// How many times an address was registered. For tests.
     private(set) var registrations = 0
 
+    @ObservationIgnored private var watch: NSKeyValueObservation?
+    @ObservationIgnored private var gives: NSObjectProtocol?
+
+    private static let all = NSHashTable<PlaybackSession>.weakObjects()
+    /// Whether any film or sound of Ferry's plays now.
+    static var isAnyPlaying: Bool { all.allObjects.contains { $0.player.rate > 0 } }
+
     init(item: BrowseItem, core: any BrowseCore) {
         self.item = item
         self.core = core
+        Self.all.add(self)
+        // Read Aloud and the player do not talk at once: the one that
+        // began last goes on (SPEC §22.10).
+        watch = player.observe(\.rate, options: [.new, .old]) { _, change in
+            guard change.oldValue == 0, (change.newValue ?? 0) > 0 else { return }
+            NotificationCenter.default.post(name: .ferryPlayerStarted, object: nil)
+        }
+        gives = NotificationCenter.default.addObserver(
+            forName: .ferrySpeechStarted, object: nil, queue: .main
+        ) { [weak player] _ in MainActor.assumeIsolated { player?.pause() } }
+    }
+
+    isolated deinit {
+        if let gives { NotificationCenter.default.removeObserver(gives) }
     }
 
     /// Registers the file and hands its address to the player.

@@ -36,6 +36,22 @@ struct PDFLooksView: View {
                 } footer: {
                     Text("For every document. The file itself is not changed.")
                 }
+                Section {
+                    Toggle("Show as Text", isOn: Binding(get: { reader.isAsText }, set: { reader.setAsText($0) }))
+                        .accessibilityIdentifier("pdf.as-text")
+                    if reader.isAsText {
+                        Stepper {
+                            LabeledContent("Text Size") { Text(verbatim: "\(options.textSize) %").monospacedDigit() }
+                        } onIncrement: {
+                            options.setTextSize(options.textSize + 10)
+                        } onDecrement: {
+                            options.setTextSize(options.textSize - 10)
+                        }
+                        .accessibilityIdentifier("pdf.text-size")
+                    }
+                } footer: {
+                    if reader.isAsText { Text("Tables and formulas are easier to read on the page itself.") }
+                }
                 Section("This Document") {
                     Toggle(
                         "Trim Margins",
@@ -51,7 +67,7 @@ struct PDFLooksView: View {
                     }
                 }
                 Section {
-                    if reader.layout == .continuous {
+                    if reader.layout == .continuous, !reader.isAsText {
                         Button {
                             close()
                             reader.selfScroll.start()

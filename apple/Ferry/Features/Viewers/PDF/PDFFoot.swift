@@ -13,7 +13,19 @@ struct PDFFoot: View {
     var body: some View {
         VStack(spacing: 8) {
             if reader.selfScroll.isOn { PDFSelfScrollBar(scroll: reader.selfScroll) }
+            if reader.speech.state != .off {
+                PDFSpeechBar(speech: reader.speech, hasChapters: !reader.chapters.isEmpty)
+            }
             foot
+        }
+        .alert(
+            "Nothing to Read Aloud",
+            isPresented: Binding(
+                get: { reader.speech.foundNothing }, set: { if !$0 { reader.speech.foundNothing = false } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("There are no words from this page on that Ferry can read. The pages may be pictures.")
         }
     }
 
