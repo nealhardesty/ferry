@@ -24,7 +24,7 @@ use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 
 use super::{ClashChoice, JobControl, JobSink, Settled, Tree, next_done, uncarriable};
-use crate::error::{DbResultExt, rel, stops_the_job};
+use crate::error::{rel, stops_the_job};
 use crate::names::is_temporary;
 use crate::ops::Ops;
 use crate::transfer::{
@@ -239,10 +239,7 @@ impl Carrier<'_> {
         }
         match token.run(self.dst.rename(&root.path, &target)).await {
             Ok(_) => {
-                let db = &self.ops.inner.db;
-                db.move_favourites(self.src_location, root.path.as_str(), target.as_str())
-                    .store_err()?;
-                self.reading_follows(&root.path, &target);
+                self.settled(&root.path, &target);
                 Ok(true)
             }
             // Someone took the name in between: settle it the long way.
@@ -447,8 +444,10 @@ impl Carrier<'_> {
             let folders = tree.below.iter().filter(|entry| entry.is_folder()).rev();
             for folder in folders.chain(std::iter::once(root)) {
                 match token.run(self.src.delete(&folder.path)).await {
-                    Ok(()) => {}
-                    Err(error) if error.is_not_found() => {}
+                    Ok(()) => self.settled(&folder.path, &place(&moved, folder)?),
+                    Err(error) if error.is_not_found() => {
+                        self.settled(&folder.path, &place(&moved, folder)?);
+                    }
                     Err(error) if error.reason() == Some(Reason::FolderNotEmpty) => {}
                     Err(error) if stops_the_job(&error) => return Err(error),
                     Err(error) => ops.item_failed(control, &folder.path, error)?,
@@ -592,7 +591,7 @@ impl Carrier<'_> {
                     .await;
                     match moved {
                         Ok(_) => {
-                            self.reading_follows(&source.path, &target);
+                            self.settled(&source.path, &target);
                             return Ok(Outcome::Carried);
                         }
                         Err(error) => Err(error),
@@ -655,16 +654,16 @@ impl Carrier<'_> {
         match self.src.delete(&source.path).await {
             Err(error) if !error.is_not_found() => Err(error),
             _ => {
-                self.reading_follows(&source.path, target);
+                self.settled(&source.path, target);
                 Ok(())
             }
         }
     }
 
-    /// The page a document was left at and its bookmarks go with a file
-    /// that was moved (SPEC §22.10). The move stands without them.
-    fn reading_follows(&self, from: &RelPath, to: &RelPath) {
-        let _ = self.ops.inner.db.move_reading(
+    /// An item has moved for good: what is kept of it by its path goes
+    /// along (SPEC §17.6).
+    fn settled(&self, from: &RelPath, to: &RelPath) {
+        self.ops.item_moved(
             (self.src_location, from.as_str()),
             (self.dst_location, to.as_str()),
         );

@@ -40,6 +40,7 @@ stand for several there; keep the two in agreement.
 | The pane that waits while one has all the room is named in a row at the foot, with a cross that closes it, instead of a button in the bar. For the Windows machine to judge: a phone's bar is full | SPEC §16.1, "Two panes on iPhone and iPad: where they differ" | iPhone and iPad, 2026-12-30 | Open, small |
 | A pane with little height gives its rows more room: search is a button, the title is small, and the folders above are behind the title | The same place in the SPEC | iPhone and iPad, 2026-12-30 | Open, small |
 | Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Open; to be looked at |
+| Favorites, recents and the place in a PDF follow a rename and a move, and go with a deletion | SPEC §17.6. Mended in the core, so it comes with it. To look at: that the favorites on screen are read again at `DefinitionsChanged(FAVOURITES)` | Found while building the reader: a rename in either app left the favorite pointing at nothing | Open, small: only to be looked at |
 
 ## Wanted on both, built on neither
 

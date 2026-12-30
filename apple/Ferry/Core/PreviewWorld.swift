@@ -478,11 +478,18 @@
                     )
                     state.reading[new] = state.reading.removeValue(forKey: old)
                     state.bookmarks[new] = state.bookmarks.removeValue(forKey: old)
+                    state.favourites = state.favourites.map { pin in
+                        guard pin.locationId == locationId, pin.path == path else { return pin }
+                        return FavouritePlace(
+                            id: pin.id, locationId: locationId, path: new.path, isFolder: pin.isFolder,
+                            name: FileNames.name(of: new.path))
+                    }
                 }
                 state.files[locationId] = files
                 return Self.entry(to, node)
             }
             send(.folderChanged(locationId: locationId, path: FileNames.parent(of: from)))
+            send(.definitionsChanged(what: .favourites))
             return entry
         }
 

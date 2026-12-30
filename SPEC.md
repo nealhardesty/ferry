@@ -1999,6 +1999,18 @@ The top folder of a side of a sync may hold `.sync-trash`, where the sync's runs
 - **The names of a write in progress are never listed**, as §9.7 says: `.<name>.~tmp-<id>`, which holds a file while it is written, and `.<name>.~old-<id>`, which holds the file a replace is about to remove. They are left out of every folder's list and of search, whatever the hidden-files switch says, and neither is ever synced (§6.14): the queue, the listings, search and the engine go by one definition of the two names. A `.~old-` file left by a replace that was cut off between its two renames may be the only copy of what was being replaced, so a run never carries it to the other side as a new file, never deletes it, and, unlike an old `.~tmp-` file, never cleans it away. They exist only while the work that made them runs. One left behind when that work was cut off is still not listed, and nobody has to find it and delete it: a `.~old-` file is put back under its own name, or removed if that name is taken, the next time its folder is listed while no job is at work; a `.~tmp-` file is removed by the job when it is resumed, by a sync's next run once it is 24 hours old (§6.6), or when its folder is listed once it is a day old and no job is at work (§9.7).
 - **A probe's scratch folder is an ordinary hidden folder.** `.~probe-<id>`, at the top of a location while it is probed (ARCHITECTURE §6.3), is removed by the probe; so is `ferry-conformance-<id>`, which only the test suite makes. Neither is ever synced (§6.14). One left behind by a crash is listed like any other folder and can be deleted. The probe's test file holds the five bytes `probe`.
 
+### 17.6 What follows an item
+
+Some things are kept of a file or folder by its path: a favorite, a place in Recents, and where a PDF was left with its bookmarks (§22.10). They belong to the item, not to the path.
+
+- **A rename or a move made in Ferry takes them along**, into another folder or another location, of a folder with everything below it. By whole names: "Notes" does not take "Notes 2". A favorite that bears its item's name bears the new one, and keeps its place in the list.
+- **Of an item that was replaced** by the one moved, nothing is mixed in.
+- **Into a vault nothing follows**, since its names are not written down (§10.5): the favorite is gone. A place in Recents does not follow into a location left out of Recents.
+- **A deletion takes them with it**, once the item is seen to be gone. A delete that failed leaves them.
+- **A copy has none** of its own.
+- Every list of favorites on screen is told at once, by the event that a change made by hand sends.
+- What another app, another device or a sync renames is not followed: the path is then one that is not there.
+
 ---
 
 ## 18. Settings

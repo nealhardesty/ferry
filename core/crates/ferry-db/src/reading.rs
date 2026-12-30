@@ -45,7 +45,7 @@ pub struct ReadingPlace {
 
 /// Whether a location is one names may be written down for: it exists and
 /// is not the inside of a vault.
-fn may_keep(c: &Sqlite, location: LocationId) -> Result<bool> {
+pub(crate) fn may_keep(c: &Sqlite, location: LocationId) -> Result<bool> {
     let kind: Option<String> = c
         .prepare_cached("SELECT kind FROM location WHERE id = ?1")?
         .query_row([location], |r| r.get(0))
@@ -201,67 +201,24 @@ impl Db {
             .query_row(params![location, path, lo, hi], |r| r.get(0))?)
         })
     }
-
-    /// Follows a rename or move made in Ferry, of a document or of a folder
-    /// with documents in it, also into another location. Into a vault
-    /// nothing follows, and what was remembered is forgotten.
-    ///
-    /// # Errors
-    ///
-    /// If the database cannot be written.
-    pub fn move_reading(&self, from: (LocationId, &str), to: (LocationId, &str)) -> Result<()> {
-        if from == to || !self.has_reading(from.0, from.1)? {
-            return Ok(());
-        }
-        let (lo, hi) = subtree_range(from.1);
-        self.write(|tx| {
-            if !may_keep(tx, to.0)? {
-                return forget(tx, from.0, from.1);
-            }
-            // What was remembered of a file the move replaced is not mixed
-            // in: the bookmarks of two documents are not one list.
-            tx.execute(
-                "DELETE FROM reading_bookmark WHERE location_id = ?1 AND path IN \
-                 (SELECT ?2 || substr(path, length(?4) + 1) FROM \
-                  (SELECT location_id, path FROM reading_place \
-                   UNION SELECT location_id, path FROM reading_bookmark) \
-                  WHERE location_id = ?3 AND (path = ?4 OR (path >= ?5 AND path < ?6)))",
-                params![to.0, to.1, from.0, from.1, lo, hi],
-            )?;
-            for table in ["reading_place", "reading_bookmark"] {
-                tx.execute(
-                    &format!(
-                        "UPDATE OR REPLACE {table} \
-                         SET location_id = ?1, path = ?2 || substr(path, length(?4) + 1) \
-                         WHERE location_id = ?3 AND (path = ?4 OR (path >= ?5 AND path < ?6))"
-                    ),
-                    params![to.0, to.1, from.0, from.1, lo, hi],
-                )?;
-            }
-            Ok(())
-        })
-    }
-
-    /// Forgets a document that was deleted, or every one below a folder.
-    ///
-    /// # Errors
-    ///
-    /// If the database cannot be written.
-    pub fn forget_reading(&self, location: LocationId, path: &str) -> Result<()> {
-        self.write(|tx| forget(tx, location, path))
-    }
 }
 
-fn forget(c: &Sqlite, location: LocationId, path: &str) -> Result<()> {
-    let (lo, hi) = subtree_range(path);
+/// Puts what is remembered of an item under its new path, within a
+/// transaction (`Db::places_follow`).
+pub(crate) fn follow(tx: &Sqlite, from: (LocationId, &str), to: (LocationId, &str)) -> Result<()> {
+    let (lo, hi) = subtree_range(from.1);
+    // What was remembered of a file the move replaced is not mixed in: the
+    // bookmarks of two documents are not one list.
+    tx.execute(
+        "DELETE FROM reading_bookmark WHERE location_id = ?1 AND path IN \
+         (SELECT ?2 || substr(path, length(?4) + 1) FROM \
+          (SELECT location_id, path FROM reading_place \
+           UNION SELECT location_id, path FROM reading_bookmark) \
+          WHERE location_id = ?3 AND (path = ?4 OR (path >= ?5 AND path < ?6)))",
+        params![to.0, to.1, from.0, from.1, lo, hi],
+    )?;
     for table in ["reading_place", "reading_bookmark"] {
-        c.execute(
-            &format!(
-                "DELETE FROM {table} WHERE location_id = ?1 \
-                 AND (path = ?2 OR (path >= ?3 AND path < ?4))"
-            ),
-            params![location, path, lo, hi],
-        )?;
+        crate::places::rekey(tx, table, from, to)?;
     }
     Ok(())
 }
@@ -314,7 +271,7 @@ mod tests {
             db.set_reading_place(a, path, &at(page), 1).unwrap();
             db.set_reading_bookmark(a, path, page, true, 1).unwrap();
         }
-        db.move_reading((a, "docs"), (a, "old/docs")).unwrap();
+        db.places_follow((a, "docs"), (a, "old/docs")).unwrap();
         assert_eq!(
             db.reading_place(a, "old/docs/sub/y.pdf").unwrap(),
             Some(at(2))
@@ -326,14 +283,14 @@ mod tests {
         // two lists of bookmarks are not mixed.
         db.set_reading_place(b, "x.pdf", &at(40), 2).unwrap();
         db.set_reading_bookmark(b, "x.pdf", 40, true, 2).unwrap();
-        db.move_reading((a, "old/docs/x.pdf"), (b, "x.pdf"))
+        db.places_follow((a, "old/docs/x.pdf"), (b, "x.pdf"))
             .unwrap();
         assert_eq!(db.reading_place(b, "x.pdf").unwrap(), Some(at(1)));
         assert_eq!(db.reading_bookmarks(b, "x.pdf").unwrap(), [1]);
         assert!(!db.has_reading(a, "old/docs/x.pdf").unwrap());
 
         assert!(db.has_reading(a, "old").unwrap());
-        db.forget_reading(a, "old").unwrap();
+        db.forget_places(a, "old").unwrap();
         assert!(!db.has_reading(a, "old").unwrap());
         assert!(db.has_reading(a, "docs2/z.pdf").unwrap());
         // And with the location.
@@ -376,7 +333,7 @@ mod tests {
         let a = location(&db, "a");
         db.set_reading_place(a, "will.pdf", &at(1), 1).unwrap();
         db.set_reading_bookmark(a, "will.pdf", 1, true, 1).unwrap();
-        db.move_reading((a, "will.pdf"), (inside, "will.pdf"))
+        db.places_follow((a, "will.pdf"), (inside, "will.pdf"))
             .unwrap();
         assert!(!db.has_reading(a, "will.pdf").unwrap());
         assert!(!db.has_reading(inside, "will.pdf").unwrap());

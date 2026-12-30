@@ -283,6 +283,21 @@ impl Ops {
         });
     }
 
+    /// What is kept of an item by its path (favourites, recents, where a
+    /// document was left) follows it to its new one (SPEC §17.6). Every
+    /// rename and move made in Ferry ends here, also those of `ferry-ffi`.
+    /// The move stands even if the database cannot be written.
+    pub fn item_moved(&self, from: (LocationId, &str), to: (LocationId, &str)) {
+        let favourites = self.inner.db.places_follow(from, to).unwrap_or(false);
+        self.inner.stores.item_moved(from, to, favourites);
+    }
+
+    /// And goes with one that was deleted.
+    pub fn item_deleted(&self, location: LocationId, path: &str) {
+        let favourites = self.inner.db.forget_places(location, path).unwrap_or(false);
+        self.inner.stores.item_deleted(location, path, favourites);
+    }
+
     pub(crate) async fn store(&self, location: LocationId) -> Result<Arc<dyn Store>> {
         self.inner.stores.store(location).await
     }

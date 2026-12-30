@@ -319,6 +319,92 @@ fn a_change_of_favourites_is_announced() {
     assert_eq!(told, 4, "two added, one reorder, one removed");
 }
 
+async fn finished(recorder: &Recorder, job: i64) {
+    recorder
+        .wait_for(|event| {
+            matches!(event, Event::TransferChanged { transfer }
+                if transfer.id == job && transfer.state == crate::ops::TransferState::Done)
+        })
+        .await;
+}
+
+/// By every call the apps make: the rename, the queue's move and delete.
+#[test]
+fn favourites_follow_a_rename_and_a_move_and_the_lists_are_told_each_time() {
+    let (core, dir) = started();
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    std::fs::create_dir_all(a.join("Notes/deep")).unwrap();
+    std::fs::create_dir_all(a.join("Notes 2")).unwrap();
+    std::fs::write(a.join("Notes/deep/x.txt"), "x").unwrap();
+    let recorder = Arc::new(Recorder::default());
+    let _subscription = core.subscribe(recorder.clone()).unwrap();
+    let told = || {
+        let what = Definition::Favourites;
+        let one = Event::DefinitionsChanged { what };
+        recorder.events().into_iter().filter(|e| *e == one).count()
+    };
+    runtime::block_on(async {
+        let first = folder(&core, "A", &a).await;
+        let second = folder(&core, "B", &b).await;
+        for path in ["Notes", "Notes/deep/x.txt", "Notes 2"] {
+            core.add_favourite(first, path.into()).await?;
+        }
+        let shown = async || {
+            let all = core.favourites().await.unwrap();
+            all.into_iter()
+                .map(|f| (f.location_id, f.path, f.name))
+                .collect::<Vec<_>>()
+        };
+        let row = |at: i64, path: &str, name: &str| (at, path.to_owned(), name.to_owned());
+
+        core.rename(first, "Notes".into(), "Papers".into()).await?;
+        assert_eq!(
+            shown().await,
+            [
+                row(first, "Papers", "Papers"),
+                row(first, "Papers/deep/x.txt", "x.txt"),
+                row(first, "Notes 2", "Notes 2")
+            ]
+        );
+        // Events arrive on their own.
+        let tells = async |more_than: usize, what: &str| {
+            for _ in 0..200 {
+                if told() > more_than {
+                    return told();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("{what} was not announced");
+        };
+        let before = tells(3, "the rename").await;
+
+        let job = core.queue_move(
+            first,
+            vec!["Papers".into()],
+            second,
+            String::new(),
+            crate::ops::ClashPolicy::Ask,
+        )?;
+        finished(&recorder, job.id).await;
+        assert_eq!(
+            shown().await[..2],
+            [
+                row(second, "Papers", "Papers"),
+                row(second, "Papers/deep/x.txt", "x.txt")
+            ]
+        );
+        let before = tells(before, "the move").await;
+
+        let job = core.queue_delete(second, vec!["Papers".into()])?;
+        finished(&recorder, job.id).await;
+        assert_eq!(shown().await, [row(first, "Notes 2", "Notes 2")]);
+        tells(before, "the deletion").await;
+        core.stop().await;
+        Ok::<(), FerryError>(())
+    })
+    .unwrap();
+}
+
 #[test]
 fn a_folder_is_placed_in_the_sides_that_hold_it() {
     let (core, dir) = started();

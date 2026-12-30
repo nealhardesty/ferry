@@ -786,6 +786,66 @@ async fn the_page_and_the_bookmarks_of_a_document_go_where_ferry_moves_it() {
     assert!(!db.has_reading(w.a, "top.txt").unwrap());
 }
 
+#[tokio::test]
+async fn favourites_and_recents_go_where_ferry_moves_an_item_and_go_with_it() {
+    let w = World::new();
+    tree(&w.sa);
+    put(&w.sa, "docs 2/x.txt", "another");
+    put(&w.sb, "docs/old.txt", "a folder of the same name");
+    for path in ["docs", "docs/sub", "docs/sub/b.txt", "docs 2"] {
+        w.ops.add_favourite(w.a, path).await.unwrap();
+    }
+    w.db.record_recent(w.a, "docs/sub", ferry_db::EntryKind::Folder, 1)
+        .unwrap();
+    let pins = || -> Vec<(ferry_db::LocationId, String)> {
+        let all = w.db.favourites().unwrap();
+        all.into_iter().map(|f| (f.location_id, f.path)).collect()
+    };
+    let at = |place, path: &str| (place, path.to_owned());
+
+    // In its own folder, by its name.
+    w.ops.rename(w.a, "docs", "papers").await.unwrap();
+    assert_eq!(
+        pins(),
+        [
+            at(w.a, "papers"),
+            at(w.a, "papers/sub"),
+            at(w.a, "papers/sub/b.txt"),
+            at(w.a, "docs 2")
+        ]
+    );
+    assert_eq!(w.db.favourites().unwrap()[0].name, "papers");
+    assert_eq!(w.db.recents(None, 9).unwrap()[0].path, "papers/sub");
+    w.ops.rename(w.a, "papers", "docs").await.unwrap();
+
+    // To another store file by file, into a folder that is there.
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["docs"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(
+        pins(),
+        [
+            at(w.b, "docs"),
+            at(w.b, "docs/sub"),
+            at(w.b, "docs/sub/b.txt"),
+            at(w.a, "docs 2")
+        ]
+    );
+    let recent = &w.db.recents(None, 9).unwrap()[0];
+    assert_eq!(
+        (recent.location_id, recent.path.as_str()),
+        (w.b, "docs/sub")
+    );
+
+    // Deleted, with what is below it.
+    let job = w.ops.delete(w.b, strings(&["docs"])).unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(pins(), [at(w.a, "docs 2")]);
+    assert!(w.db.recents(None, 9).unwrap().is_empty());
+}
+
 // ------------------------------------------------------------------ delete
 
 #[tokio::test]

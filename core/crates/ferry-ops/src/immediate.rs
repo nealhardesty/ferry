@@ -8,7 +8,7 @@ use ferry_store::{
     WriteOptions,
 };
 
-use crate::error::{DbResultExt, OpsError, OpsResult, rel};
+use crate::error::{OpsError, OpsResult, rel};
 use crate::ops::{Ops, SMALL_READ_LIMIT};
 use crate::transfer::{sha256_of, write_safely};
 use crate::types::{Item, child};
@@ -17,7 +17,8 @@ use crate::types::{Item, child};
 impl Ops {
     /// Renames one item in place (ARCHITECTURE §9.2: Operations, rename).
     /// Changing only the letter case of a name works everywhere. A
-    /// favourite on the item, or on anything below it, follows it.
+    /// favourite on the item, or on anything below it, follows it, as do
+    /// recents and the places documents were left at.
     ///
     /// # Errors
     ///
@@ -47,11 +48,7 @@ impl Ops {
             return Ok(Item::from_entry(location, &store.stat(&from).await?));
         }
         let entry = store.rename(&from, &to).await?;
-        let db = &self.inner.db;
-        db.move_favourites(location, from.as_str(), to.as_str())
-            .store_err()?;
-        let _ = db.move_reading((location, from.as_str()), (location, to.as_str()));
-        let _ = db.remove_recent(location, from.as_str());
+        self.item_moved((location, from.as_str()), (location, to.as_str()));
         self.forget_thumbnails(location, from.as_str());
         self.forget_listing(location, from.as_str());
         self.folder_changed(location, parent.as_str());

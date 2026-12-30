@@ -72,18 +72,16 @@ impl Ops {
             if let Ok(path) = rel(path) {
                 self.forget_listing(location, path.as_str());
                 self.forget_thumbnails(location, path.as_str());
-                let _ = self.inner.db.remove_favourite(location, path.as_str());
-                let _ = self.inner.db.remove_recent(location, path.as_str());
-                // Bookmarks are a person's own work: they go only when the
-                // file is seen to be gone (SPEC §22.10).
-                if self
-                    .inner
-                    .db
-                    .has_reading(location, path.as_str())
-                    .unwrap_or(false)
-                    && matches!(store.try_stat(&path).await, Ok(None))
-                {
-                    let _ = self.inner.db.forget_reading(location, path.as_str());
+                // Pins and bookmarks are a person's own work: they go only
+                // when the item is seen to be gone (SPEC §17.6).
+                let kept = self.inner.stores.keeps_names_private(location)
+                    || self
+                        .inner
+                        .db
+                        .has_places(location, path.as_str())
+                        .unwrap_or(false);
+                if kept && matches!(store.try_stat(&path).await, Ok(None)) {
+                    self.item_deleted(location, path.as_str());
                 }
                 let parent = path.parent().unwrap_or_default();
                 self.folder_changed(location, parent.as_str());

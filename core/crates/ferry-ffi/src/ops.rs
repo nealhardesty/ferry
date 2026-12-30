@@ -972,6 +972,26 @@ impl Stores for CoreStores {
             shared.listings.forget_folder(location.0, path, below);
         }
     }
+
+    fn item_moved(&self, from: (LocationId, &str), to: (LocationId, &str), favourites: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared
+                .vault_reading
+                .follow((from.0.0, from.1), (to.0.0, to.1));
+            if favourites {
+                shared.favourites_changed();
+            }
+        }
+    }
+
+    fn item_deleted(&self, location: LocationId, path: &str, favourites: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.vault_reading.forget(location.0, path);
+            if favourites {
+                shared.favourites_changed();
+            }
+        }
+    }
 }
 
 /// One of the core's errors as a store's, for the crates that speak

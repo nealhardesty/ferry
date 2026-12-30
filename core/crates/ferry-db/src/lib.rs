@@ -133,6 +133,7 @@ mod exclusions;
 mod locations;
 mod migrate;
 mod notices;
+mod places;
 mod reading;
 mod repos;
 mod retention;

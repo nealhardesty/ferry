@@ -101,6 +101,8 @@ fn a_document_in_a_vault_is_remembered_until_the_lock_and_never_on_the_device() 
             .await
             .unwrap();
         assert_eq!(core.reading_place(inside, path()).await.unwrap(), read);
+        // It follows a rename in there, and is dropped with a deletion.
+        shared_follow(&core, inside);
         // The choice made in there is not seen outside either.
         let outside = core.reading_place(storage, "x.pdf".into()).await.unwrap();
         assert_eq!(outside.layout, ReadingLayout::Continuous);
@@ -145,4 +147,22 @@ fn walk(top: &std::path::Path) -> Vec<std::path::PathBuf> {
         }
     }
     found
+}
+
+fn shared_follow(core: &Core, inside: i64) {
+    let kept = &core.shared.vault_reading;
+    let read = at(4, ReadingLayout::Double);
+    for path in ["Notes/a.pdf", "Notes 2/a.pdf"] {
+        kept.put(inside, path, read, || true);
+    }
+    kept.follow((inside, "Notes"), (inside, "Old"));
+    assert_eq!(kept.get(inside, "Old/a.pdf"), Some(read));
+    assert_eq!(kept.get(inside, "Notes/a.pdf"), None);
+    assert_eq!(kept.get(inside, "Notes 2/a.pdf"), Some(read));
+    kept.forget(inside, "Old");
+    assert_eq!(kept.get(inside, "Old/a.pdf"), None);
+    // Out of the vault nothing is carried.
+    kept.follow((inside, "Notes 2/a.pdf"), (inside + 1, "a.pdf"));
+    assert_eq!(kept.get(inside + 1, "a.pdf"), None);
+    assert_eq!(kept.get(inside, "Notes 2/a.pdf"), None);
 }

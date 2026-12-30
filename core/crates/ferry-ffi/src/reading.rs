@@ -80,6 +80,39 @@ impl VaultReading {
             .clear();
     }
 
+    /// Follows a rename or move inside its vault. Out of it nothing is
+    /// carried: what is remembered there is remembered nowhere else.
+    pub(crate) fn follow(&self, from: (i64, &str), to: (i64, &str)) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for (key, place) in Self::take(&mut kept, from.0, from.1) {
+            if from.0 == to.0 {
+                let tail = key.get(from.1.len()..).unwrap_or_default();
+                kept.insert((to.0, format!("{}{tail}", to.1)), place);
+            }
+        }
+    }
+
+    pub(crate) fn forget(&self, location: i64, path: &str) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(Self::take(&mut kept, location, path));
+    }
+
+    /// Takes out an item and everything below it.
+    fn take(
+        kept: &mut HashMap<(i64, String), ReadingPlace>,
+        location: i64,
+        path: &str,
+    ) -> Vec<(String, ReadingPlace)> {
+        kept.extract_if(|(at, key), _| {
+            *at == location
+                && key
+                    .strip_prefix(path)
+                    .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
+        })
+        .map(|((_, key), place)| (key, place))
+        .collect()
+    }
+
     fn get(&self, location: i64, path: &str) -> Option<ReadingPlace> {
         self.0
             .lock()
