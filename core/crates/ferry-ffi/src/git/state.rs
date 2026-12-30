@@ -20,12 +20,16 @@ use crate::core::Shared;
 use crate::error::{ErrorKind, FerryError};
 use crate::events::{Definition, Event};
 use crate::registry::account_secret;
+use crate::runtime;
 
 /// How long a short call waits for a run on the same repository.
 const TURN: Duration = Duration::from_secs(10);
 
 /// Before a person is told that a repository is gone.
 const SECOND_LOOK: Duration = Duration::from_secs(2);
+
+/// A look that takes longer may be reading files for nothing.
+const SLOW_LOOK: Duration = Duration::from_millis(30);
 
 type Turn = Arc<tokio::sync::Mutex<()>>;
 
@@ -46,6 +50,14 @@ pub(crate) struct State {
     /// Repositories whose move that was cut off could not be finished by
     /// looking at them, and when a look may try again.
     pub(super) unfinished: Mutex<HashMap<i64, i64>>,
+    /// About how many bytes every look at a repository reads again, by the
+    /// last count.
+    unremembered: Mutex<HashMap<i64, u64>>,
+    /// Held while the index of a repository learns what a look has read.
+    remembering: Mutex<HashMap<i64, Turn>>,
+    /// Tests: every look counts as slow.
+    #[cfg(test)]
+    pub(super) looks_are_slow: std::sync::atomic::AtomicBool,
     endpoints: Mutex<Endpoints>,
     /// One at a time finishes the clones that an earlier process left
     /// (`clones.rs`).
@@ -65,6 +77,21 @@ pub(super) fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl State {
     pub(super) fn turn(&self, id: i64) -> Turn {
         Arc::clone(locked(&self.turns).entry(id).or_default())
+    }
+
+    fn remembering(&self, id: i64) -> Turn {
+        Arc::clone(locked(&self.remembering).entry(id).or_default())
+    }
+
+    fn is_slow(&self, look: Duration) -> bool {
+        #[cfg(test)]
+        if self
+            .looks_are_slow
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return true;
+        }
+        look > SLOW_LOOK
     }
 
     pub(super) fn is_running(&self, id: i64) -> bool {
@@ -325,6 +352,38 @@ impl Shared {
                 locked(&self.git.unfinished).insert(id, now_ms() + LOOK_AGAIN_MS);
             }
         }
+    }
+
+    /// After a look that took so long: files that a sync wrote again are read
+    /// at every look, until the index knows what they look like now. It
+    /// learns that in the background, and nobody is kept from the repository.
+    pub(super) fn remember_files(self: &Arc<Self>, id: i64, took: Duration) {
+        if !self.git.is_slow(took) || self.git.is_running(id) {
+            return;
+        }
+        let (Ok(turn), Ok(runtime)) =
+            (self.git.remembering(id).try_lock_owned(), runtime::handle())
+        else {
+            return;
+        };
+        let Ok(root) = self.repo_row(id).and_then(|repo| self.repo_root(&repo)) else {
+            return;
+        };
+        let known = locked(&self.git.unremembered).get(&id).copied();
+        let shared = Arc::clone(self);
+        runtime.handle().spawn_blocking(move || {
+            // Refused while somebody is at work there: the next look tries.
+            if let Ok(left) = Repo::remember_files(&root, known.unwrap_or(0)) {
+                locked(&shared.git.unremembered).insert(id, left);
+            }
+            drop(turn);
+        });
+    }
+
+    /// Waits until the index has learnt what the last look read, which takes
+    /// no longer than to read it once more.
+    pub(super) async fn files_are_remembered(&self, id: i64) {
+        drop(self.git.remembering(id).lock_owned().await);
     }
 
     /// Changes a working copy, once nobody else in Ferry is using it.

@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferry_store::own;
 use git2::{
-    AttrCheckFlags, Commit, Index, ObjectType, Oid, Status as Bits, StatusOptions, Tree,
-    TreeWalkMode, TreeWalkResult,
+    AttrCheckFlags, Commit, Index, ObjectType, Oid, Repository, Status as Bits, StatusOptions,
+    Tree, TreeWalkMode, TreeWalkResult,
 };
 
 use crate::error::{Error, Kind, Result};
@@ -133,6 +133,14 @@ fn options() -> StatusOptions {
         // its lock without Ferry's mark. Only `refresh` writes it.
         .update_index(false);
     options
+}
+
+/// A look after which libgit2 writes to the index what it saw.
+pub(crate) fn look_and_write(git: &Repository) -> Result<()> {
+    let mut options = options();
+    options.update_index(true);
+    git.statuses(Some(&mut options))?;
+    Ok(())
 }
 
 /// Whether a path, or a folder it is in, is one of `twins`.
@@ -488,7 +496,7 @@ impl Changing {
     /// `Unsupported`: `git.commit.lfs` and `git.commit.too-large`, and
     /// `Permission`, `git.commit.unreadable`, with the file.
     pub fn stage(&self, paths: &[String]) -> Result<()> {
-        self.change_index(|index| self.stage_in(index, paths))
+        self.knowing_the_files(|| self.change_index(|index| self.stage_in(index, paths)))
     }
 
     fn stage_in(&self, index: &mut Index, paths: &[String]) -> Result<()> {
@@ -607,7 +615,7 @@ impl Changing {
     ///
     /// When the index cannot be written.
     pub fn unstage(&self, paths: &[String]) -> Result<()> {
-        self.change_index(|index| self.unstage_in(index, paths, None))
+        self.knowing_the_files(|| self.change_index(|index| self.unstage_in(index, paths, None)))
     }
 
     /// The same, but for what was staged since the index was as it `was`.
@@ -664,6 +672,12 @@ impl Changing {
     /// `Unsupported`: `git.commit.nothing`, `git.commit.message`,
     /// `git.identity.missing`, `git.names.same`; `Conflict` with a `git.state.…` code.
     pub fn commit(&self, message: &str, identity: Option<&Identity>) -> Result<Oid> {
+        let done = self.commit_staged(message, identity)?;
+        self.refresh_what_is_much();
+        Ok(done)
+    }
+
+    fn commit_staged(&self, message: &str, identity: Option<&Identity>) -> Result<Oid> {
         self.must_be_ordinary()?;
         let message = message.trim();
         if message.is_empty() {
@@ -716,9 +730,7 @@ impl Changing {
         let _ = self.let_write_index(|git| {
             #[cfg(test)]
             crate::place::testing::meanwhile(&self.root);
-            let mut options = options();
-            options.update_index(true);
-            git.statuses(Some(&mut options))?;
+            look_and_write(git)?;
             #[cfg(test)]
             crate::place::testing::meanwhile(&self.root);
             Ok(())

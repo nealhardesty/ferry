@@ -335,6 +335,7 @@ impl Core {
     ) -> Result<RepoChangePage, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.files_are_remembered(id).await;
             let all = shared.look_at_repo(id, |repo| Ok(repo.changes()?)).await?;
             Ok(RepoChangePage {
                 total: count(all.len()),
@@ -362,11 +363,13 @@ impl Core {
                 return Ok(None);
             };
             let folder = place.path.clone();
+            let began = std::time::Instant::now();
             let (branch, marks) = shared
                 .look_at_repo(place.repo_id, move |repo| {
                     Ok((repo.branch_or_commit(), repo.marks(&folder)?))
                 })
                 .await?;
+            shared.remember_files(place.repo_id, began.elapsed());
             Ok(Some(RepoFolderMarks {
                 repo_id: place.repo_id,
                 path: place.path,

@@ -193,6 +193,10 @@ impl Changing {
     /// `Unsupported`, `git.discard.nothing`, for an empty list. When
     /// something cannot be kept, nothing is discarded.
     pub fn discard(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        self.knowing_the_files(|| self.discard_all(paths, now_ms))
+    }
+
+    fn discard_all(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
         // What is staged after this is not kept below, and so stays staged.
         let at_first = Index::open(&self.git.path().join("index"))?;
         let preview = self.discard_preview(paths)?;

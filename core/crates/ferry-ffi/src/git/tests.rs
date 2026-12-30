@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
 use serde_json::json;
@@ -344,6 +345,51 @@ fn looking_at_a_repository_finishes_a_switch_that_was_cut_off() {
         assert_eq!(look().changed, 0);
     }
     assert_eq!(read(&root, ".git/ferry/move.json"), "");
+}
+
+/// After a sync wrote every file again, one look reads them, and the index
+/// then knows them: the looks after it read none.
+#[test]
+fn a_slow_look_is_slow_once() {
+    let server = Server::start(true);
+    let names: Vec<String> = (0..150).map(|n| format!("f{n}.txt")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (&name[..], "one\n")).collect();
+    server.seed(&files);
+    let (core, _dir) = started();
+    named(&core);
+    let id = cloned(&core, &server).id;
+    let root = core
+        .shared
+        .repo_root(&core.shared.repo_row(id).unwrap())
+        .unwrap();
+    let index = || std::fs::read(root.join(".git/index")).unwrap();
+    git(&root, &["read-tree", "--empty"]);
+    git(&root, &["read-tree", "HEAD"]);
+    let before = index();
+    // A quick look writes nothing.
+    let changed = || run(core.repo_status(id)).unwrap().changed;
+    core.shared.git.looks_are_slow.store(false, Relaxed);
+    assert!(
+        run(core.repo_changes(id, 0, 10))
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+    assert!(index() == before);
+    core.shared.git.looks_are_slow.store(true, Relaxed);
+    assert_eq!(changed(), 0);
+    // Waits for it.
+    assert!(
+        run(core.repo_changes(id, 0, 10))
+            .unwrap()
+            .changes
+            .is_empty()
+    );
+    let after = index();
+    assert!(after != before);
+    assert_eq!(changed(), 0);
+    assert_eq!(changed(), 0);
+    assert!(index() == after);
 }
 
 /// Of a lock nobody can tell the owner of, the log says what is known, and no
@@ -719,10 +765,7 @@ fn an_unattended_run_looks_twice_before_it_says_a_repository_is_gone() {
         log.matches("(.git/: No such file or directory").count()
     };
     let pause = |ms| {
-        core.shared
-            .git
-            .second_look_ms
-            .store(ms, std::sync::atomic::Ordering::Relaxed);
+        core.shared.git.second_look_ms.store(ms, Relaxed);
     };
 
     // Not there once. It comes back while Ferry waits.
