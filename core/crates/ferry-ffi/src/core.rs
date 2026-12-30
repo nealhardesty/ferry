@@ -302,6 +302,12 @@ impl Core {
             crate::ops::start(&shared)?;
             // Sync folders that no sync came to use (SPEC §6.21).
             shared.sweep_sync_folders(true);
+            // A clone that was whole and not yet listed (SPEC §11.1). Not
+            // waited for: the secret store may not answer yet.
+            let core = Arc::clone(&shared);
+            shared
+                .tasks
+                .spawn(async move { core.finish_clones().await });
             Ok(Arc::new(Self { shared }))
         })
         .await

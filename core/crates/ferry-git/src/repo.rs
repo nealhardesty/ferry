@@ -172,20 +172,9 @@ impl Repo {
         let own = repo.own_folder()?;
         let busy = || Error::new(Kind::Conflict, "git.busy");
         let path = own.join(LOCK);
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(|error| Error::io(&path, &error))?;
-        match rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => {}
-            Err(rustix::io::Errno::WOULDBLOCK) => return Err(busy()),
-            // A file system without locks: Ferry's own turn-taking is
-            // what is left, and is enough for one app.
-            Err(_) => {}
-        }
-        let lock = Lock(lock);
+        let lock = Lock::take(&path)
+            .map_err(|error| Error::io(&path, &error))?
+            .ok_or_else(busy)?;
         let running = own.join(RUNNING);
         let cut_off = fs::metadata(&running)
             .and_then(|found| found.modified())
@@ -538,8 +527,50 @@ pub struct Changing {
 
 /// A lock that is taken. Closing the file is not enough to let go of it
 /// while a process that is being started at this moment still has a copy.
+///
+/// Not the standard library's own locks: those are not there on every
+/// system Ferry runs on.
 #[derive(Debug)]
-struct Lock(File);
+pub struct Lock(File);
+
+impl Lock {
+    /// Takes the lock on the file at `path`, which is made if it is
+    /// missing. `None`: somebody else has it, here or in another process.
+    ///
+    /// # Errors
+    ///
+    /// When there can be no such file.
+    pub fn take(path: &Path) -> std::io::Result<Option<Self>> {
+        Self::with(path, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+    }
+
+    /// As [`take`](Self::take), but waits until it is free.
+    ///
+    /// # Errors
+    ///
+    /// When there can be no such file.
+    pub fn wait(path: &Path) -> std::io::Result<Self> {
+        loop {
+            if let Some(lock) = Self::with(path, rustix::fs::FlockOperation::LockExclusive)? {
+                return Ok(lock);
+            }
+        }
+    }
+
+    fn with(path: &Path, how: rustix::fs::FlockOperation) -> std::io::Result<Option<Self>> {
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)?;
+        match rustix::io::retry_on_intr(|| rustix::fs::flock(&file, how)) {
+            Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
+            // A file system without locks: Ferry's own turn-taking is
+            // what is left, and is enough for one app.
+            Ok(()) | Err(_) => Ok(Some(Self(file))),
+        }
+    }
+}
 
 impl Drop for Lock {
     fn drop(&mut self) {

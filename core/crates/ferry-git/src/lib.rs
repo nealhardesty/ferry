@@ -53,7 +53,9 @@ pub use given_back::GivenBack;
 pub use history::{
     Commit, DiffFile, FileDiff, FileDiffState, History, Hunk, Line, LineKind, Scope,
 };
-pub use net::{CloneOptions, Credentials, Net, Phase, Progress, Watcher, clone, sweep_clones};
-pub use repo::{Changing, Found, Identity, Repo, find, inspect};
+pub use net::{
+    CloneOptions, Credentials, Net, Phase, Progress, Watcher, clone, mark_of, sweep_clones, unmark,
+};
+pub use repo::{Changing, Found, Identity, Lock, Repo, find, inspect};
 pub use status::{Change, ChangeKind, Mark, Situation, Status};
 pub use sync::{Conflict, Message, Outcome, PullMode, Report, SyncRequest};

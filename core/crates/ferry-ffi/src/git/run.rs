@@ -249,6 +249,8 @@ impl Shared {
             None => self.own_repositories(),
         };
         let folder = parent.join(&name);
+        // What an earlier process left there, first: it may be this very one.
+        self.finish_clones().await;
         let net = Net::new(
             address.clone(),
             self.credentials_for(&address, &sign_in).await?,
@@ -257,9 +259,23 @@ impl Shared {
             job.token().clone(),
             self.watcher(job.id(), None),
         )?;
+        let place = match request.location_id {
+            Some(location) => {
+                let path = [request.parent_path.trim_matches('/'), &name].join("/");
+                Place::In(location, path.trim_matches('/').to_owned())
+            }
+            None => Place::Own,
+        };
+        let pin = request.pinned_certificate.clone();
+        let note = self
+            .note_clone(&place, &name, &address, &sign_in, pin)
+            .await?;
+        #[cfg(test)]
+        self.cut_clone(super::clones::Cut::Noted)?;
         let options = CloneOptions {
             branch: request.branch.clone(),
             depth: request.depth,
+            mark: Some(note.mark().to_owned()),
         };
         let into = folder.clone();
         let cloned = joined(
@@ -271,6 +287,7 @@ impl Shared {
         let branch = match cloned {
             Ok(branch) => branch,
             Err(error) => {
+                self.forget_clone(note).await;
                 if let (ErrorKind::Auth, RepoSignIn::Account { account_id }) =
                     (error.kind(), &sign_in)
                 {
@@ -279,13 +296,8 @@ impl Shared {
                 return Err(error);
             }
         };
-        let place = match request.location_id {
-            Some(location) => {
-                let path = [request.parent_path.trim_matches('/'), &name].join("/");
-                Place::In(location, path.trim_matches('/').to_owned())
-            }
-            None => Place::Own,
-        };
+        #[cfg(test)]
+        self.cut_clone(super::clones::Cut::InPlace)?;
         let recorded = self
             .record_repo(
                 place,
@@ -299,10 +311,21 @@ impl Shared {
                 },
             )
             .await;
+        #[cfg(test)]
+        for here in [
+            super::clones::Cut::Located,
+            super::clones::Cut::Rowed,
+            super::clones::Cut::Recorded,
+        ] {
+            self.cut_clone(here)?;
+        }
+        // Before the folder goes: half of one must never be taken in.
+        ferry_git::unmark(&folder);
         if recorded.is_err() {
             // Nobody has seen it yet, and nothing in it is anybody's work.
             let _ = std::fs::remove_dir_all(&folder);
         }
+        self.forget_clone(note).await;
         recorded
     }
 
@@ -349,6 +372,8 @@ impl Shared {
                 .update_location(location, &spec, now_ms())
                 .map_err(|error| undo(error.into()))?;
         }
+        #[cfg(test)]
+        self.cut_clone(super::clones::Cut::Located)?;
         let mut spec =
             ferry_db::RepoSpec::new(location, address.map_or("", Address::as_str), branch);
         also(&mut spec);
@@ -360,6 +385,8 @@ impl Shared {
                 error
             })
         })?;
+        #[cfg(test)]
+        self.cut_clone(super::clones::Cut::Rowed)?;
         let stored = async {
             self.store_sign_in(row.id.0, &mut spec, sign_in).await?;
             Ok::<_, FerryError>(self.db.update_repo(row.id, &spec, now_ms())?)
