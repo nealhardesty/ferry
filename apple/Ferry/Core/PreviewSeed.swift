@@ -170,6 +170,13 @@
                 add(7, "Torn ticket.pdf", 9_000)
                 state.damaged.insert(ItemPlace(locationId: 7, path: "Torn ticket.pdf"))
                 add(1, "Old films")
+                // For the reader (PreviewPDF).
+                for name in ["Long book", "Locked", "Scripted", "Damaged", "Wide margins"] {
+                    add(1, "Books/\(name).pdf", 2_310_400)
+                }
+                add(1, "Books/Zebra.png", 1_930_442)
+                add(1, "Books/A picture.png", 1_930_442)
+                add(7, "Long book.pdf", 2_310_400)
                 state.placeholders[ItemPlace(locationId: 1, path: "Old films")] = PreviewWorld.Placeholder(
                     mark: .notOnThisDevice, source: ItemPlace(locationId: 2, path: "Films"))
             }

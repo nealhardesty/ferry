@@ -1,49 +1,6 @@
-import PDFKit
 import QuickLook
 import SwiftUI
 import UIKit
-
-/// PDF documents (SPEC §22.1), with the system's own renderer: continuous
-/// scrolling, pinch to zoom, text selection.
-struct PDFViewer: View {
-    let context: ViewerContext
-
-    var body: some View {
-        if let document = Self.document(context.file) {
-            PDFPages(document: document)
-                .ignoresSafeArea(edges: .bottom)
-                .accessibilityIdentifier("viewer.pdf.pages")
-        } else {
-            QuickLookViewer(context: context)
-        }
-    }
-
-    private static func document(_ file: OpenedFile?) -> PDFDocument? {
-        switch file?.content {
-        case .file(let url): PDFDocument(url: url)
-        case .memory(let data): PDFDocument(data: data)
-        case nil: nil
-        }
-    }
-}
-
-private struct PDFPages: UIViewRepresentable {
-    let document: PDFDocument
-
-    func makeUIView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.autoScales = true
-        view.displayMode = .singlePageContinuous
-        view.displayDirection = .vertical
-        view.backgroundColor = .secondarySystemBackground
-        view.document = document
-        return view
-    }
-
-    func updateUIView(_ view: PDFView, context: Context) {
-        if view.document !== document { view.document = document }
-    }
-}
 
 /// The system's preview (SPEC §22.1): office documents, animated GIFs, and
 /// the fall-through for any type with no viewer of its own. When the

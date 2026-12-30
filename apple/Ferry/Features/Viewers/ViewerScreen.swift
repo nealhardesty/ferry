@@ -26,7 +26,10 @@ struct ViewerScreen: View {
     }
 
     private var chrome: ViewerChrome { pane.chrome }
+    /// The PDF on screen, once its page has made its reader.
+    private var reader: PDFReader? { chrome.readers[item] }
     private var hasSound: Bool { [.video, .audio].contains(FileKind(item)) }
+    private var isPDF: Bool { FileKind(item) == .pdf }
     private var item: BrowseItem { request.items[min(index, request.items.count - 1)] }
 
     var body: some View {
@@ -46,7 +49,7 @@ struct ViewerScreen: View {
                 }
             }
             .navigationTitle(Text(verbatim: item.name))
-            .navigationSubtitle(hasSound && request.items.count > 1 ? position : Text(verbatim: ""))
+            .navigationSubtitle((hasSound || isPDF) && request.items.count > 1 ? position : Text(verbatim: ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -79,19 +82,23 @@ struct ViewerScreen: View {
                     }
                     // An entry of a zip has no place of its own to share or
                     // describe until it is extracted.
-                    if request.archive == nil {
+                    if request.archive == nil || isPDF {
                         Menu {
-                            Button {
-                                sharing = ShareRequest(items: [item])
-                            } label: {
-                                Label("Share…", systemImage: "square.and.arrow.up")
+                            if let reader { PDFMenuItems(reader: reader) }
+                            if isPDF, request.items.count > 1 { otherFiles }
+                            if request.archive == nil {
+                                Button {
+                                    sharing = ShareRequest(items: [item])
+                                } label: {
+                                    Label("Share…", systemImage: "square.and.arrow.up")
+                                }
+                                Button {
+                                    info = item
+                                } label: {
+                                    Label("Get Info", systemImage: "info.circle")
+                                }
+                                Section { PaneMenuItems(pane: pane) }
                             }
-                            Button {
-                                info = item
-                            } label: {
-                                Label("Get Info", systemImage: "info.circle")
-                            }
-                            Section { PaneMenuItems(pane: pane) }
                         } label: {
                             Label("More", systemImage: "ellipsis.circle")
                         }
@@ -106,6 +113,7 @@ struct ViewerScreen: View {
         .onAppear {
             chrome.isSilent = false
             chrome.animations = [:]
+            chrome.readers = [:]
             chrome.close = {
                 // Something else was asked for in its place.
                 if let next = chrome.afterClose {
@@ -123,11 +131,36 @@ struct ViewerScreen: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled else { return }
-                let next = (index + 1) % request.items.count
+                guard let next = nextPicture else { return slideshow = false }
                 if reduceMotion { index = next } else { withAnimation { index = next } }
             }
         }
         .accessibilityIdentifier("viewer.screen")
+    }
+
+    /// A swipe turns the pages of a PDF in some of its layouts: the files
+    /// beside it are always reached from here too (SPEC §22.10).
+    private var otherFiles: some View {
+        Section {
+            Button {
+                index += 1
+            } label: {
+                Label("Next File", systemImage: "chevron.right.2")
+            }
+            .disabled(index + 1 >= request.items.count)
+            Button {
+                index -= 1
+            } label: {
+                Label("Previous File", systemImage: "chevron.left.2")
+            }
+            .disabled(index == 0)
+        }
+    }
+
+    /// The slideshow goes from picture to picture, past what is none.
+    private var nextPicture: Int? {
+        let count = request.items.count
+        return (1...count).map { (index + $0) % count }.first { FileKind(request.items[$0]) == .image }
     }
 
     /// Which file of how many this is.
@@ -139,7 +172,9 @@ struct ViewerScreen: View {
     @ViewBuilder
     private var atTheFoot: some View {
         let moving = chrome.animations[item]
-        if moving != nil || (request.items.count > 1 && !hasSound) {
+        if let reader, reader.state == .ready {
+            PDFPosition(reader: reader).padding(.bottom, 6)
+        } else if moving != nil || (request.items.count > 1 && !hasSound && !isPDF) {
             VStack(spacing: 8) {
                 if let moving {
                     Button {

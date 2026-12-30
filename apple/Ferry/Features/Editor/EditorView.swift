@@ -16,6 +16,9 @@ final class ViewerChrome {
     /// button for the one on screen stands at the viewer's own foot: one
     /// inside a page would share that place with what the viewer has there.
     var animations: [BrowseItem: Bool] = [:]
+    /// The PDFs among the open files: their buttons are in the viewer's bar,
+    /// which a page of its own could not put them in just once.
+    var readers: [BrowseItem: PDFReader] = [:]
     /// What was on its way when unsaved text was asked about.
     @ObservationIgnored var afterClose: (() -> Void)?
     /// Closes the viewer.
