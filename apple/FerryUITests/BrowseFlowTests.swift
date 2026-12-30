@@ -87,6 +87,18 @@ final class BrowseFlowTests: FlowTestCase {
         attach(app, "delete-folder")
     }
 
+    /// The line about a folder's sync opens that sync, in the same pane.
+    func testTheLineAboutAFoldersSyncOpensIt() {
+        let app = preview(["-FerryBrowse", "1:Notes"])
+        let line = wait(app, "folder.syncmark", "the line about its sync")
+        waitHittable(line, "the line")
+        XCTAssertGreaterThanOrEqual(line.frame.height, 43.5, "too small for a finger")
+        attach(app, "folder-sync-line")
+        tapStill(line)
+        wait(app, "syncdetail", "the sync")
+        attach(app, "folder-sync-opened")
+    }
+
     func testSelectingAndCopyingToAnotherLocation() throws {
         let app = preview(["-FerryBrowse", "1:Photos"])
         wait(app, "item.Fog.png", "the photos")

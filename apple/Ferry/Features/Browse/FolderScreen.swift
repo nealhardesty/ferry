@@ -266,9 +266,12 @@ private struct FolderBody: View {
                     && model.items.contains { $0.name == ".git" && $0.kind == .folder })
             // Whether this folder is being synced, where the person is
             // looking (SPEC §16.1).
-            FolderSyncMark(locationId: ref.locationId, path: ref.path, onlyIfNeeded: isShortPane)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
+            FolderSyncMark(
+                locationId: ref.locationId, path: ref.path, onlyIfNeeded: isShortPane,
+                open: { pane.showSyncs([.detail($0)]) }
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
             // A folder no other app can see says so, where it is looked at.
             if let location = services.location(ref.locationId), PlaceWhere.of(location) == .hidden {
                 Label("Hidden from other apps · not in Files", systemImage: "eye.slash")
