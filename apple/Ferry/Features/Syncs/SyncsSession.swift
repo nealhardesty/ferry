@@ -269,9 +269,17 @@ final class SyncsSession {
     /// Something a row's button could not do.
     var problem: Problem?
     /// A sync to open at launch, for screenshots and the interface tests.
-    var launchRoute: SyncRoute?
-    /// What the Syncs place has pushed over its list, oldest first.
-    var path: [SyncRoute] = []
+    var launchRoute: SyncRoute? {
+        get { deck.inUse.syncRoute }
+        set { deck.inUse.syncRoute = newValue }
+    }
+    /// What the pane in use has pushed over the list of syncs, oldest first.
+    var path: [SyncRoute] {
+        get { deck.inUse.syncPath }
+        set { deck.inUse.syncPath = newValue }
+    }
+    /// The window's panes: where a sync is shown.
+    @ObservationIgnored let deck: PaneDeck
     var launched = false
     /// A link asked for this sync to be run: its screen asks first
     /// (SPEC §21.3, "a link only navigates").
@@ -320,7 +328,8 @@ final class SyncsSession {
     private var started = false
     private var wentBack = false
 
-    init(core: any CoreClient) {
+    init(core: any CoreClient, deck: PaneDeck? = nil) {
+        self.deck = deck ?? PaneDeck()
         self.core = core
     }
 
@@ -653,13 +662,13 @@ final class SyncsSession {
     /// it stops to ask is its plan shown, with why.
     func showAndRun(_ syncId: Int64, app: AppModel) {
         app.showsSettings = false
-        launchRoute = nil
-        path = [.detail(syncId)]
-        app.place = .syncs
+        // The pane it was begun in, whichever is in use by the end.
+        let pane = deck.inUse
+        pane.showSyncs([.detail(syncId)])
         Task {
             guard let outcome = await run(syncId), outcome.needsApproval else { return }
             // Still on that sync's screen: the question comes to the person.
-            if path == [.detail(syncId)], launchRoute == nil { path.append(.preview(syncId)) }
+            if pane.syncPath == [.detail(syncId)], pane.syncRoute == nil { pane.syncPath.append(.preview(syncId)) }
         }
     }
 

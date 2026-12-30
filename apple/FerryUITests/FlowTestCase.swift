@@ -21,6 +21,8 @@ class FlowTestCase: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        // A test that failed sideways never got to turn the device back.
+        MainActor.assumeIsolated { XCUIDevice.shared.orientation = .portrait }
     }
 
     /// Starts the app as the test wants it, and makes sure that it is that

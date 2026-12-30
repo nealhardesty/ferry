@@ -96,16 +96,19 @@ final class SidebarMatrixTests: FlowTestCase {
             "SKIPPED: the tab bar is the iPhone's. Run with the default device.")
         let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerrySyncs", "list"])
         tap(app, "syncs.row.Notes", "a sync, in the list")
-        waitHittable(wait(app, "syncdetail", "the sync's own screen"), "the sync's own screen")
+        // Asked of a row on each screen, not of the list: at a list's middle
+        // the system meets the row there, and says the list cannot be tapped.
+        waitHittable(wait(app, "syncdetail.lastrun", "the sync's own screen"), "the sync's own screen")
         app.tabBars.buttons["Browse"].firstMatch.tap()
-        waitHittable(wait(app, "browse.home", "Browse"), "Browse, from a sync's screen")
+        waitHittable(
+            wait(app, "home.location.\(Self.deviceFolder)", "Browse"), "Browse, from a sync's screen")
         XCTAssertFalse(element(app, "syncdetail").exists, "the sync's screen is still shown under Browse")
         app.tabBars.buttons["Recents"].firstMatch.tap()
-        waitHittable(wait(app, "recents.list", "Recents"), "Recents, from Browse")
+        waitHittable(wait(app, "recents.list", "Recents").buttons.firstMatch, "Recents, from Browse")
         // Syncs kept what it showed, and the tab pressed again goes to its top.
         let syncs = app.tabBars.buttons["Syncs"].firstMatch
         tapStill(syncs)
-        waitHittable(wait(app, "syncdetail", "the sync's screen, kept"), "the sync's screen, kept")
+        waitHittable(wait(app, "syncdetail.lastrun", "the sync's screen, kept"), "the sync's screen, kept")
         tapStill(syncs)
         waitHittable(wait(app, "syncs.row.Notes", "the list of syncs"), "the list, by the tab pressed again")
     }

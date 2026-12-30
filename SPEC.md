@@ -1733,7 +1733,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **At its top** the transfers button is there while something is copied and when a copy failed, with the number that failed.
 - Text and forms are at most 680 dp wide, in the middle of what is beside the sidebar.
 
-**Two panes (2026-12-29, the owner's; for iPhone, iPad and Android).** Each pane is a whole Ferry: "treat them as a full version of the window". Built on Android. The iPad has two folders side by side and the iPhone has one pane; what they lack is in `docs/handoff/android-parity.md`.
+**Two panes (2026-12-29, the owner's; for iPhone, iPad and Android).** Each pane is a whole Ferry: "treat them as a full version of the window". Built on Android and, the same day, on iPhone and iPad; where those differ is said below the list.
 
 - **Whatever is opened in a pane stays in it**: a folder, a picture, a film, a sync, a repository, a search, a form. Each has its own way back, and nothing done in one moves the other. With one pane a file being shown fills the window, as before; with two it fills its pane.
 - **The sidebar is there once**, and so is a phone's bottom bar. They work on the **pane in use**: the one last touched, or the one with the keyboard's focus. A line along its top marks it. Back, the keyboard's keys and a tapped notification go to it too.
@@ -1746,7 +1746,19 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **Dragging:** an item is held and then moved; held and let go it opens its menu. Within a location it moves, onto another it is copied. A folder's row, the rest of a list, and a location, favorite or recent folder in the sidebar take it. Onto the folder it is in, onto itself and into itself, nothing happens. Near its edge a list scrolls, and a folder that is held over opens. Files dragged in from another app are copied. Android does not drag out to other apps yet.
 - **Two can play at once.** Ferry asks the system for the sound once for all its players; a call pauses them all. With two panes each player has a button that silences it.
 - Where the width is only enough for the panes, the sidebar comes over them when it is asked for and goes again; the choice to keep it open is not touched.
-- Keys on Android: Ctrl Alt P one pane or two, Ctrl Alt O the other pane, Ctrl Alt Enter enlarge or show both, Ctrl Alt C and Ctrl Alt M copy and move the selection across.
+- Keys on Android: Ctrl Alt P one pane or two, Ctrl Alt O the other pane, Ctrl Alt Enter enlarge or show both, Ctrl Alt C and Ctrl Alt M copy and move the selection across. On iPhone and iPad they are the same letters with Control Command, and E for Enter (§22.8).
+
+**Two panes on iPhone and iPad: where they differ.** Everything above holds, except:
+
+- **Least sizes are 320 by 280 points**: 320 is the narrowest iPhone's screen, and 280 leaves some four rows under a pane's bar. An upright iPhone's two panes are one above the other; on its side they are side by side. They are counted without the status bar, the camera's edge, the tab bar and the keyboard.
+- **In a pane under 480 points high** what is not a row gives way: search is a button in the bar, titles are small, the folders above are behind the title instead of on a path's line, and a folder's sync has its line only when it waits for the person.
+- **The pane that waits is named in a row at the foot**, above the tab bar or the keyboard, and not by a button in the bar: tapped, it is back. The cross beside it closes it.
+- **The tab bar goes** while the pane at the window's foot shows a file, or both do side by side; closing the file brings it back.
+- **What stays in the pane** with two: a file, a repository, Transfers, New Sync, a sync's settings, and the connection and vault forms. A short question (a name, a folder to choose, Get Info, sharing) is the system's sheet over the window, as is Settings. With one pane they are all the system's sheets, as before. Going to another place with a form open asks first.
+- **Beside each other the keyboard takes the same from both**, so both stay. One above the other, both stay on an iPad while each keeps its least height.
+- **Dragging uses the system's own drag and drop**, which also offers a file to other apps. (Not yet tried from a pane.)
+- **The sidebar never lies over the panes**: with it open, what is left decides how they stand.
+- **Each window remembers its own panes**, and two windows of Ferry on an iPad each show their own place.
 
 **The status strip (after 0.4.0).** What is syncing is said in one line at the foot of the window. Nothing Ferry draws, and nothing it asks the system to draw while it is in front, comes down over the top of the screen.
 
@@ -1778,7 +1790,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 |---|---|
 | Browse home | For an install past Welcome, until it is closed, a card with the two Use All of … offers (§8.1). Favorites (in an order you set; they also appear first in every copy, move and sync-target picker), Locations with reachability and Tailscale marks, recent folders. Add Location |
 | Folder | The file list in the chosen view; a path bar that copies the full path on long press; view, sort and select controls; search; a New menu. Banners for offline, serving, and a sync in progress. A folder whose listing has the signs of a Cryptomator vault says so at its top and offers Unlock (§10.6); a folder a sync carries says how its sync stands (§16.1); the "…" menu and a long press on a folder offer one-tap sync (below) |
-| Viewer | One file, by type. Swipe to the next file. Slideshow for media |
+| Viewer | One file, by type. Swipe to the next file (not from or to an SVG, which the editor shows). Slideshow for media |
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
 | Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
@@ -1969,7 +1981,7 @@ Inside a sync's target folder, excluded items sit in their normal place in the l
 | Icons | Thumbnail grid, three sizes | Photos and scans |
 | Tree | Folders expand in place; columns on iPad | Projects and repositories |
 | Slideshow | Full-screen swipe through media | Photo folders |
-| Two panes | Two folders side by side, drag between them (iPad, tablets) | Moving files between locations |
+| Two panes | Two whole Ferrys in one window, a folder in each or anything else; drag between them (§16.1) | Moving files between locations |
 
 - The view is remembered for each folder, with a default in Settings.
 - **Sorting:** by name, date, size or kind, ascending or descending, folders first by default. Remembered with the view.
@@ -2502,7 +2514,7 @@ Ferry has its own manual, called **Help** in everything a person reads (the hand
 |---|---|
 | Connections and locations | Adding a server, a bucket, a Drive account or a folder; where files are on this device; certificates; testing, editing and removing; bringing files in |
 | Tailscale | A connection with two addresses, and what Ferry says when Tailscale is off |
-| Browsing and saving to Ferry | The four views of a folder, the sidebar, panes and keys on iPad, and Save to Ferry from other apps |
+| Browsing and saving to Ferry | The four views of a folder, two panes, the sidebar and keys on iPad, and Save to Ferry from other apps |
 | How a sync works | Its folders, the modes, what a run does, why nothing is deleted on a first run, the safety checks |
 | What the status icons mean | Every status icon on a file, every status of a sync, favorites |
 | Choosing what not to sync | Filters, Don't Sync This, and items shown as Not on this device |
@@ -2559,6 +2571,10 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Shift Command . | Show or hide hidden files |
 | Control Command S | Show or hide the sidebar |
 | Option Command 1, 2, 3 | Go to Browse, Syncs, Recents (Command 1 to 4 are the folder's views) |
+| Control Command P | One pane or two (§16.1) |
+| Control Command O | Go to the other pane |
+| Control Command E | Enlarge the pane in use, or show both |
+| Control Command C, Control Command M | Copy or move the selection to the other pane's folder |
 | Command Right, Command Left | Tree: open or close the folder in focus |
 | Option Command Left | Tree: close every folder |
 | Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
@@ -2965,6 +2981,11 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | On a busy device a long press shows a row's menu and also opens the row: when the app stops answering before the menu is due and until after the finger is up, SwiftUI acts on both. A refusal in the setter of a `NavigationStack`'s path does not stop a `NavigationLink`: the setter is asked, and the stack goes there anyway. What stops it is a recognizer on the window that recognizes as the finger lifts, so that the list below gets the touch as cancelled. `-FerryPressStall 0.2,1.2` (debug builds) shows the fault on purpose |
 | 2026-12-29 | On Android, which of two stacks of screens answers Back must be settled when a pane is touched, not when it is next drawn: while a screen was closing, a Back within 0.3 s of the touch went to the pane that was left | The walk of the panes: Back, touch, Back with no pause |
 | 2026-12-29 | Android gives the sound to one asker at a time, also within one app. Two players that each ask for it silence one another; the app has to ask once for both | Two sounds in two panes |
+| 2026-12-29 | Two navigation stacks one above the other each keep a bar of their own on iOS 27.3 as long as each is in a tab view or a hosting view of its own, and a custom `Layout` that only moves its parts keeps each part: a list stays where it was, a form keeps what was typed. A part that stands at two places in the code, in an `if` and its `else`, is made anew | Two panes: a small app of two stacks, and the interface tests |
+| 2026-12-29 | An invisible UIKit view as large as the window, put in a SwiftUI `background` with touches off, takes no touch and is still what an accessibility hit test finds: rows in plain view were "not hittable", and VoiceOver looks the same way. It needs to be in the window, not to cover it: give it no size (`takesNoRoom`) | Four such views lay over the first pane and under the second; only the first pane's rows failed |
+| 2026-12-29 | `.sheet` covers the window whatever part of it asks. UIKit covers one part: a view controller with `definesPresentationContext`, presenting with `.overCurrentContext`, and what is presented closes by SwiftUI's own `dismiss`. Three catches: UIKit does not resize it with its part, `.currentContext` takes the covered view out of the window so that it hears of no new size, and the container lands beside the presenter's view, where SwiftUI tells VoiceOver nothing of it unless a plain view controller is put around both | A form in one of two panes |
+| 2026-12-29 | A SwiftUI row that can be dragged and takes no drop itself refuses one: the `dropDestination` of the list around it is never asked, though the list lights up as if it would take the file. Each file's row takes the drop for its folder | Dragging a file from one pane onto a file's row in the other |
+| 2026-12-30 | SwiftUI's `safeAreaPadding` around a tab view or a navigation stack reaches the lists inside and nothing else: controls laid over a screen's foot stood under the tab bar. `additionalSafeAreaInsets` on the UIKit controller reaches all of it. A sideways scroll view that touches such an edge then moves its content up and down by it; a point of padding keeps it clear | The slideshow's controls in a pane |
 | 2026-12-29 | Samba lists its shares through a helper that ends when it is idle. The first list after that can fail with "not found" or with a status that has no meaning for Ferry, and the next one works. A test of a connection to one named share fails with it, though the share itself opens | Adding the test server from the Android app: refused for minutes, then taken |
 | 2026-12-29 | An Android folder that said "The sign-in was not accepted" went on saying so after a sign-in that was accepted: it listened for changes of the folder and not of its connection | The walk's step for signing in again |
 | 2026-12-29 | WorkManager can drop the very job that Android started Ferry for, when a file changed while it was closed. Ferry looks for itself then, by comparing the folder with the last look; a folder that was never looked at counted as unchanged, so the first change after "sync after changes" was switched on waited for the next regular wake. A sync's folder is now looked at as soon as it is to be watched, and a repository's first look counts as a change | A repository set to sync by itself, Ferry closed, a file added: nothing on the server after four minutes |
@@ -2973,5 +2994,7 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | A Compose list holds on to the first item it can see. An item above it that is empty at first and fills later grows out of sight, and the list looks as if it were not there | A repository's bar after a clone of 400 files on Android 17: hidden in one of three clones, there after scrolling up; with the list kept at its top, seen in eleven of eleven |
 | 2026-12-29 | An SMB client that drops a write and begins it again at once can be refused with a sharing violation by its own first handle. The close is on the wire before the new open, but the server may finish it later; only its answer says that the file is free | A conformance check that failed in 1 of 14 rounds on a busy Mac; then a relay that holds back the close: refused every time, and with the wait never |
 | 2026-12-29 | Samba's helper that lists shares can also go on failing for good: it is started and ends about once a second, `smbclient -L` says `NT_STATUS_CONNECTION_DISCONNECTED`, and the share itself opens. A test of a connection then says `store.internal` until the server is restarted | The test server after eight hours and many walks: two sign-ins in a row refused; none after `docker restart` |
-| 2026-12-30 | macOS lets go of the `flock` of a process that is killed a moment before that process's last call is done. Whoever takes the lock at once can see a file appear that the dead one made: git's `index.lock`, 1 ms after the kill, which nobody then took for Ferry's. Ferry waits 50 ms when it finds the mark of a run that was cut off | Two in about 6,600 rounds of switches, looks and kills; none in 8,100 rounds since |
+| 2026-12-29 | On iOS a menu in the navigation bar closes, or never opens, when a list takes the place of another view on the screen below: “…” tapped while a folder was loading was lost. The list has to be there from the start, unseen (`FolderScreen.rows`). A list that is there from the start hides its search field, unless the field is told to stay until the rows come | A tap lost once in an interface test, then on purpose on iOS 27.3: lost whether the listing came 0.02 or 0.8 s after the finger; with the list there from the start, kept in the list, icons, tree and an empty folder. A slideshow still loses it |
+| 2026-12-30 | SwiftUI's `accessibilityHidden` around a tab view or a navigation stack does not hide what is inside: with a GIF open over a folder, the system met the folder where the GIF's Pause button stood, and said the button could not be tapped, though a tap on it worked. `accessibilityElementsHidden` on the UIKit controller's own view hides it. XCUITest's tree lists hidden elements all the same, and their `exists` is true: ask `isHittable` | The whole test set on an iPad; then a tap by place, and the same tests on the app before and after |
+| 2026-12-30 | macOS seems to let go of the `flock` of a process that is killed a moment before that process's last call is done (a small program made for it did not show it in 1,700 kills). Whoever takes the lock at once can see a file appear that the dead one made: git's `index.lock`, 1 ms after the kill, which nobody then took for Ferry's. Ferry waits 50 ms when it finds the mark of a run that was cut off | Two in about 6,600 rounds of switches, looks and kills; none in 8,100 rounds since |
 | 2026-12-30 | On an exFAT drive macOS lists an accented name spelled apart (`e` and an accent), however it is stored. It finds, opens and renames the file by either spelling, and removes it only by the stored one; for the other it answers that there is no such file. `rm -r` fails there too, and Rust's `remove_dir_all` says it worked and leaves the folder. So a delete of a listed file changed nothing. Every removal by a listed name goes through `ferry_store::remove`, which tries the other spelling of the same file and never says `NotFound` of one that is still there | Adding a location left `.~probe-…/café` behind; a cut-off switch of branches with such names could not be finished. macOS 27.3, a disk image; not tried on an iPhone |

@@ -57,12 +57,11 @@ struct DeleteRequest: Identifiable {
 private struct FolderBody: View {
     @Environment(BrowseServices.self) private var services
     @Environment(BrowsePane.self) private var pane
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Bindable var model: FolderModel
     @Bindable var search: FolderSearchModel
 
-    @Environment(\.paneChrome) private var paneChrome
-    @State private var paneSearching = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.isShortPane) private var isShortPane
     @State private var prompts = FolderPrompts()
     @State private var photos: [PhotosPickerItem] = []
     @State private var dropTargeted = false
@@ -72,9 +71,8 @@ private struct FolderBody: View {
     @State private var settledLock = false
     /// The slideshow has the whole screen: the bars and the path are away.
     @State private var immersed = false
-    @Environment(AppModel.self) private var app
 
-    private var hidesTabBar: Bool { (model.isSelecting && !paneChrome.inline) || immersed }
+    private var hidesTabBar: Bool { model.isSelecting || immersed }
 
     private var ref: FolderRef { model.ref }
     private var actions: ItemActions {
@@ -89,38 +87,51 @@ private struct FolderBody: View {
             .navigationTitle(Text(verbatim: ref.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            // Two panes side by side would pour both their bars into one:
-            // each then carries its own, in its header.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if paneChrome.inline, model.isSelecting {
-                    HStack { SelectionBar(model: model, actions: actions) }
-                        .labelStyle(.iconOnly)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .background(.bar)
-                }
-            }
             .toolbar(model.isSelecting ? .visible : .automatic, for: .bottomBar)
             // The places give way to the selection's actions: on an iPhone
             // the tab bar floats over the bottom bar and would cover them.
-            .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
-            .onChange(of: hidesTabBar, initial: true) { _, hidden in app.tabBarHidden = hidden }
-            .onDisappear { if hidesTabBar { app.tabBarHidden = false } }
-            .searchable(text: $search.query, prompt: Text("Search in “\(ref.title)”"))
+            .onChange(of: hidesTabBar, initial: true) { _, hidden in withAnimation { pane.hidesBar = hidden } }
+            .onDisappear { if hidesTabBar { pane.hidesBar = false } }
+            .searchable(
+                text: $search.query, placement: searchPlacement, prompt: Text("Search in “\(ref.title)”")
+            )
+            // In a short pane the field would take a row's height: a button in
+            // the bar asks for it.
+            .searchToolbarBehavior(isShortPane ? .minimize : .automatic)
             .searchScopes($search.scope, activation: .onSearchPresentation) {
                 Text("This Folder").tag(FolderSearchModel.Scope.folder)
                 Text(verbatim: ref.locationName).tag(FolderSearchModel.Scope.location)
             }
             // Search finds hidden files exactly when the folder shows them.
             .onChange(of: model.view.showHidden, initial: true) { _, show in search.includeHidden = show }
+            .onChange(of: model.canWrite, initial: true) { _, can in
+                if can {
+                    services.deck.readOnly.remove(ref.locationId)
+                } else {
+                    services.deck.readOnly.insert(ref.locationId)
+                }
+            }
             .refreshable { await model.refresh() }
             .dropDestination(for: DroppedThing.self) { things, _ in
                 return actions.drop(things, onto: ref.place)
             } isTargeted: {
                 dropTargeted = $0 && !model.isShareLevel
             }
+            // A folder that opens under what is dragged hears of no end.
+            .onDisappear {
+                dropTargeted = false
+                model.rowTakesDrop = false
+            }
+            .onDropSessionUpdated { session in
+                switch session.phase {
+                case .ended, .dataTransferCompleted:
+                    dropTargeted = false
+                    model.rowTakesDrop = false
+                default: break
+                }
+            }
             .overlay {
-                if dropTargeted {
+                if dropTargeted || (model.rowTakesDrop && !model.isShareLevel) {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(.tint, lineWidth: 3)
                         .padding(6)
@@ -163,7 +174,20 @@ private struct FolderBody: View {
             }
             // Keyboard shortcuts only: the same actions are in the menus, where
             // VoiceOver and the interface tests find them.
-            .background { FolderShortcuts(model: model, prompts: $prompts, search: search).accessibilityHidden(true) }
+            // Only in the pane in use: a key pressed once acts once.
+            .background {
+                if services.deck.active == pane.id, pane.place == .browse, !pane.isCovered {
+                    FolderShortcuts(model: model, prompts: $prompts, search: search).accessibilityHidden(true)
+                }
+            }
+    }
+
+    /// A list hides its search field until it is pulled down, unless the
+    /// field was there first: so it is, until there are rows. Where the
+    /// system makes a button of it instead, it has its own place.
+    private var searchPlacement: SearchFieldPlacement {
+        guard sizeClass == .compact, !isShortPane else { return .automatic }
+        return .navigationBarDrawer(displayMode: hasNoRows ? .always : .automatic)
     }
 
     // MARK: The states of SPEC §16.4
@@ -173,97 +197,56 @@ private struct FolderBody: View {
             SearchResultsView(search: search, actions: actions)
         } else {
             switch model.phase {
-            case .loading:
+            case .loading where model.view.view == .slideshow:
                 LoadingState()
+            case .loaded where model.view.view == .slideshow && !model.items.isEmpty:
+                FolderSlideshow(model: model, immersed: $immersed)
+            case .loading, .loaded:
+                rows
             case .locked:
                 LockedVaultState(ref: ref)
             case .failed(let error):
                 ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
                     Task { await model.load(.refresh) }
                 }
-            case .loaded:
-                if model.items.isEmpty {
-                    EmptyFolderState(model: model, prompts: $prompts)
-                } else {
-                    switch model.view.view {
-                    case .icons: FolderGrid(model: model, actions: actions)
-                    case .tree: FolderTree(model: model, actions: actions)
-                    case .slideshow: FolderSlideshow(model: model, immersed: $immersed)
-                    case .list: FolderList(model: model, actions: actions)
-                    }
-                }
             }
         }
     }
 
-    /// The pane's own bar, when two are shown: back, the folder's name,
-    /// and the same controls the navigation bar has.
-    private var paneBar: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 16) {
-                SidebarButton()
-                if model.isSelecting {
-                    Button(model.selection.count == model.items.count ? "Select None" : "Select All") {
-                        if model.selection.count == model.items.count {
-                            model.selection = []
-                        } else {
-                            model.selectAll()
-                        }
-                    }
-                } else if !pane.path.isEmpty {
-                    Button {
-                        pane.path.removeLast()
-                    } label: {
-                        Label("Back", systemImage: "chevron.backward").tapArea()
-                    }
-                    .accessibilityIdentifier("pane.back")
-                }
-                Text(verbatim: ref.title)
-                    .font(.headline)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if model.isSelecting {
-                    Button("Done") { model.isSelecting = false }
-                        .fontWeight(.semibold)
-                } else {
-                    Button {
-                        paneSearching.toggle()
-                        if !paneSearching { search.query = "" }
-                    } label: {
-                        Label("Search", systemImage: "magnifyingglass")
-                    }
-                    .accessibilityIdentifier("pane.search")
-                    FolderMenu(model: model, prompts: $prompts)
-                    if let close = paneChrome.close {
-                        Button(action: close) {
-                            Label("Close Pane", systemImage: "xmark")
-                        }
-                        .accessibilityIdentifier("pane.close")
-                    }
-                }
-            }
-            .labelStyle(.iconOnly)
-            .imageScale(.large)
-            if paneSearching {
-                TextField(text: $search.query, prompt: Text("Search in “\(ref.title)”")) {
-                    Text("Search")
-                }
-                .textFieldStyle(.roundedBorder)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
+    /// Nothing to list: not yet, or nothing at all.
+    private var hasNoRows: Bool { model.phase == .loading || (model.phase == .loaded && model.items.isEmpty) }
+
+    /// The folder's list is there from the start, unseen while there is
+    /// nothing in it. When a list takes the place of something else, the
+    /// system closes a menu that is open in the bar, or loses the tap that
+    /// opens it: "…" on a server that is slow to answer (SPEC §27).
+    private var rows: some View {
+        Group {
+            switch model.view.view {
+            case .icons: FolderGrid(model: model, actions: actions)
+            case .tree: FolderTree(model: model, actions: actions)
+            // The slideshow has its own place, above: it is no list, and a
+            // menu open while its first picture comes is still closed.
+            case .list, .slideshow: FolderList(model: model, actions: actions)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 2)
+        .opacity(hasNoRows ? 0 : 1)
+        .allowsHitTesting(!hasNoRows)
+        .accessibilityHidden(hasNoRows)
+        .overlay {
+            if model.phase == .loading {
+                LoadingState()
+            } else if hasNoRows {
+                EmptyFolderState(model: model, prompts: $prompts)
+            }
+        }
     }
 
     private var header: some View {
         VStack(spacing: 6) {
-            if paneChrome.inline { paneBar }
-            PathBar(ref: ref) { pane.show($0) }
+            // In a short pane the title says it, and has the way up as its
+            // menu: the line would cost a row.
+            if !isShortPane { PathBar(ref: ref) { pane.show($0) } }
             // A folder in a repository: its branch, and Sync (SPEC §11.1).
             RepositoryBar(
                 place: ItemPlace(locationId: ref.locationId, path: ref.path),
@@ -271,7 +254,7 @@ private struct FolderBody: View {
                     && model.items.contains { $0.name == ".git" && $0.kind == .folder })
             // Whether this folder is being synced, where the person is
             // looking (SPEC §16.1).
-            FolderSyncMark(locationId: ref.locationId, path: ref.path)
+            FolderSyncMark(locationId: ref.locationId, path: ref.path, onlyIfNeeded: isShortPane)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
             // A folder no other app can see says so, where it is looked at.
@@ -297,7 +280,7 @@ private struct FolderBody: View {
                 .accessibilityIdentifier("folder.offline")
             }
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, isShortPane ? 0 : 4)
         .background(.bar)
         .overlay(alignment: .bottom) {
             if model.isRefreshing {
@@ -327,6 +310,13 @@ private struct FolderBody: View {
                 SelectionBar(model: model, actions: actions)
             }
         } else {
+            SidebarToolbarItem()
+            if isShortPane, !ref.path.isEmpty {
+                ToolbarTitleMenu { PathMenu(ref: ref) { pane.show($0) } }
+            }
+            if isShortPane {
+                DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 TransfersIndicator()
             }
@@ -422,7 +412,7 @@ private struct FolderPromptsPresenter: ViewModifier {
             return true
         case .newFile:
             guard let made = await model.newFile(named: name) else { return false }
-            services.open(made, among: [made], editing: true)
+            services.open(made, among: [made], editing: true, in: pane)
             return true
         }
     }
@@ -431,7 +421,6 @@ private struct FolderPromptsPresenter: ViewModifier {
 /// The folder's menu: New, add from elsewhere, how the folder is shown.
 private struct FolderMenu: View {
     @Environment(BrowseServices.self) private var services
-    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(BrowsePane.self) private var pane
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
@@ -505,6 +494,7 @@ private struct FolderMenu: View {
                     Label("Transfers", systemImage: "arrow.up.arrow.down.circle")
                 }
                 .accessibilityIdentifier("folder.menu.transfers")
+                PaneMenuItems(pane: pane)
             }
             Section {
                 Picker("View", selection: viewBinding) {
@@ -567,21 +557,6 @@ private struct FolderMenu: View {
                         Label("Remove Location…", systemImage: "minus.circle")
                     }
                     .accessibilityIdentifier("folder.menu.remove-location")
-                }
-                if sizeClass == .regular {
-                    Button {
-                        if services.secondPane == nil {
-                            let second = BrowsePane()
-                            second.show(model.ref)
-                            services.secondPane = second
-                        } else {
-                            services.secondPane = nil
-                        }
-                    } label: {
-                        Label(
-                            services.secondPane == nil ? "Show Two Panes" : "Show One Pane",
-                            systemImage: "rectangle.split.2x1")
-                    }
                 }
             }
         } label: {
@@ -646,21 +621,13 @@ private struct SelectionBar: View {
         let damaged = chosen.contains(where: \.isDamaged)
         // A share is copied out of, and is itself never changed (SPEC §8.11).
         let shares = chosen.contains(where: \.isShare)
-        Button {
-            actions.pick(chosen, move: false)
-        } label: {
-            Label("Copy", systemImage: "doc.on.doc")
-        }
-        .disabled(chosen.isEmpty || damaged)
-        .accessibilityIdentifier("folder.selection.copy")
+        PickButton(items: chosen, actions: actions, move: false)
+            .disabled(chosen.isEmpty || damaged)
+            .accessibilityIdentifier("folder.selection.copy")
         Spacer()
-        Button {
-            actions.pick(chosen, move: true)
-        } label: {
-            Label("Move", systemImage: "folder")
-        }
-        .disabled(chosen.isEmpty || !model.canWrite || damaged || shares)
-        .accessibilityIdentifier("folder.selection.move")
+        PickButton(items: chosen, actions: actions, move: true)
+            .disabled(chosen.isEmpty || !model.canWrite || damaged || shares)
+            .accessibilityIdentifier("folder.selection.move")
         Spacer()
         VStack(spacing: 0) {
             Text(chosen.isEmpty ? "Select Items" : "\(chosen.count) Selected")
@@ -742,9 +709,15 @@ private struct SelectionBar: View {
 private struct FolderShortcuts: View {
     @Environment(BrowseServices.self) private var services
     @Environment(SyncsSession.self) private var syncs: SyncsSession?
+    @Environment(BrowsePane.self) private var pane
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
     let search: FolderSearchModel
+
+    private func carry(move: Bool) {
+        PaneCarry(deck: services.deck, pane: pane, services: services)
+            .send(model.selectedItems, from: model, move: move)
+    }
 
     var body: some View {
         Group {
@@ -775,6 +748,12 @@ private struct FolderShortcuts: View {
                 .keyboardShortcut(".", modifiers: [.command, .shift])
             Button("Refresh") { Task { await model.refresh() } }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
+            // To the folder in the other pane (SPEC §16.1).
+            Button("Copy to the Other Pane") { carry(move: false) }
+                .keyboardShortcut("c", modifiers: [.control, .command])
+            Button("Move to the Other Pane") { carry(move: true) }
+                .keyboardShortcut("m", modifiers: [.control, .command])
+                .disabled(!model.canWrite)
             // Command R: run the sync this folder is part of (SPEC §22.8).
             Button("Sync Now") {
                 guard let syncs else { return }
@@ -789,7 +768,7 @@ private struct FolderShortcuts: View {
             Button("Transfers") { services.showsTransfers = true }
                 .keyboardShortcut("t", modifiers: [.command, .shift])
             Button("Preview") {
-                if let first = model.selectedItems.first { services.open(first, among: model.items) }
+                if let first = model.selectedItems.first { services.open(first, among: model.items, in: pane) }
             }
             .keyboardShortcut(.space, modifiers: [])
             // A damaged file is never read, by this way either.
@@ -857,22 +836,11 @@ enum PhotoImport {
     }
 #endif
 
-/// How a folder screen carries its controls: in the navigation bar, or,
-/// when it is one of two panes, in a bar of its own.
-struct PaneChrome {
-    var inline = false
-    /// Brings the sidebar back. Set for the first pane while the sidebar
-    /// is closed: the pane's own bar is then where its button lives, since
-    /// the column's bar is hidden (`PaneArea`).
-    var showSidebar: (@MainActor () -> Void)?
-    /// Closes the pane, for the second of two.
-    var close: (@MainActor () -> Void)?
-}
-
 extension EnvironmentValues {
-    @Entry var paneChrome = PaneChrome()
     /// How everything beside the iPad's sidebar brings it back (SPEC §16.1).
     @Entry var sidebarOpener = SidebarOpener()
+    /// One of two panes that has little height: what is not a row gives way.
+    @Entry var isShortPane = false
 }
 
 /// Brings the iPad's sidebar back. `show` is set for everything beside the
@@ -898,22 +866,6 @@ struct SidebarToolbarItem: ToolbarContent {
                 }
                 .accessibilityIdentifier("browse.sidebar.show")
             }
-        }
-    }
-}
-
-/// "Show Sidebar", in a pane's own bar, while the sidebar is closed
-/// (SPEC §16.1). Nothing when it is open: the sidebar then has the button
-/// that closes it.
-struct SidebarButton: View {
-    @Environment(\.paneChrome) private var paneChrome
-
-    var body: some View {
-        if let show = paneChrome.showSidebar {
-            Button(action: show) {
-                Label("Show Sidebar", systemImage: "sidebar.left")
-            }
-            .accessibilityIdentifier("browse.sidebar.show")
         }
     }
 }

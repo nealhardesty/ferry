@@ -1,25 +1,32 @@
 import FerryCore
 import SwiftUI
 
-/// The viewer (SPEC §16.2): one file, by type, over the whole screen.
+/// The viewer (SPEC §16.2): one file, by type, over the whole of its pane.
 /// Swipe to the next file; a slideshow for pictures.
 struct ViewerScreen: View {
     @Environment(BrowseServices.self) private var services
-    @Environment(\.dismiss) private var dismiss
+    @Environment(BrowsePane.self) private var pane
+    @Environment(PaneDeck.self) private var deck
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let request: ViewerRequest
+    /// What the window's bar lies over at the foot of the pane it is in.
+    let foot: CGFloat
+    let close: () -> Void
 
     @State private var index: Int
     @State private var info: BrowseItem?
     @State private var sharing: ShareRequest?
     @State private var slideshow = false
-    @State private var chrome = ViewerChrome()
 
-    init(request: ViewerRequest) {
+    init(request: ViewerRequest, foot: CGFloat = 0, close: @escaping () -> Void) {
         self.request = request
+        self.foot = foot
+        self.close = close
         _index = State(initialValue: request.index)
     }
 
+    private var chrome: ViewerChrome { pane.chrome }
+    private var hasSound: Bool { [.video, .audio].contains(FileKind(item)) }
     private var item: BrowseItem { request.items[min(index, request.items.count - 1)] }
 
     var body: some View {
@@ -39,12 +46,13 @@ struct ViewerScreen: View {
                 }
             }
             .navigationTitle(Text(verbatim: item.name))
+            .navigationSubtitle(hasSound && request.items.count > 1 ? position : Text(verbatim: ""))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") {
                         // An editor with unsaved changes asks first.
-                        if chrome.holdsClose { chrome.closeRequested = true } else { dismiss() }
+                        if chrome.holdsClose { chrome.closeRequested = true } else { close() }
                     }
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("viewer.done")
@@ -57,6 +65,17 @@ struct ViewerScreen: View {
                             Label(slideshow ? "Stop Slideshow" : "Slideshow", systemImage: slideshow ? "pause" : "play")
                         }
                         .accessibilityIdentifier("viewer.slideshow")
+                    }
+                    // Two can play at once: each has a way to be silent.
+                    if hasSound, deck.hasTwo || chrome.isSilent {
+                        Button {
+                            chrome.isSilent.toggle()
+                        } label: {
+                            Label(
+                                chrome.isSilent ? "Sound On" : "Sound Off",
+                                systemImage: chrome.isSilent ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                        }
+                        .accessibilityIdentifier("viewer.sound")
                     }
                     // An entry of a zip has no place of its own to share or
                     // describe until it is extracted.
@@ -72,6 +91,7 @@ struct ViewerScreen: View {
                             } label: {
                                 Label("Get Info", systemImage: "info.circle")
                             }
+                            Section { PaneMenuItems(pane: pane) }
                         } label: {
                             Label("More", systemImage: "ellipsis.circle")
                         }
@@ -79,21 +99,23 @@ struct ViewerScreen: View {
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if request.items.count > 1 {
-                    Text("\(index + 1) of \(request.items.count)")
-                        .font(.footnote.weight(.medium))
-                        .monospacedDigit()
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.thinMaterial, in: .capsule)
-                        .padding(.bottom, 6)
-                        .accessibilityIdentifier("viewer.position")
+            .safeAreaInset(edge: .bottom) { atTheFoot }
+            .keepsClear(foot: foot, unseen: pane.sheet != nil)
+        }
+        .environment(chrome)
+        .onAppear {
+            chrome.isSilent = false
+            chrome.animations = [:]
+            chrome.close = {
+                // Something else was asked for in its place.
+                if let next = chrome.afterClose {
+                    chrome.afterClose = nil
+                    next()
+                } else {
+                    close()
                 }
             }
         }
-        .environment(chrome)
-        .onAppear { chrome.close = { dismiss() } }
         .sheet(item: $info) { InfoSheet(item: $0) }
         .sheet(item: $sharing) { ShareSheet(request: $0) }
         .task(id: slideshow) {
@@ -106,6 +128,44 @@ struct ViewerScreen: View {
             }
         }
         .accessibilityIdentifier("viewer.screen")
+    }
+
+    /// Which file of how many this is.
+    private var position: Text { Text("\(index + 1) of \(request.items.count)") }
+
+    /// All that stands at the viewer's foot: the button of an animation,
+    /// and which file of how many this is. A player has the bar that moves
+    /// through it there, and the number stands under its name instead.
+    @ViewBuilder
+    private var atTheFoot: some View {
+        let moving = chrome.animations[item]
+        if moving != nil || (request.items.count > 1 && !hasSound) {
+            VStack(spacing: 8) {
+                if let moving {
+                    Button {
+                        chrome.animations[item] = !moving
+                    } label: {
+                        Label(moving ? "Pause" : "Play", systemImage: moving ? "pause.fill" : "play.fill")
+                            .labelStyle(.iconOnly)
+                            .font(.title3)
+                            .frame(width: 48, height: 48)
+                            .background(.thinMaterial, in: .circle)
+                            .contentShape(.circle)
+                    }
+                    .accessibilityIdentifier("viewer.gif.play")
+                }
+                if request.items.count > 1 {
+                    position
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(.thinMaterial, in: .capsule)
+                        .accessibilityIdentifier("viewer.position")
+                }
+            }
+            .padding(.bottom, 6)
+        }
     }
 }
 

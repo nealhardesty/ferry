@@ -95,7 +95,7 @@ struct BrowseHomeView: View {
     private var marksCurrent: Bool { sidebar != nil }
     private var holdsEverything: Bool { sidebar == .everything }
     /// Whether Browse is what the window shows: always, under a tab bar.
-    private var browsing: Bool { !holdsEverything || app?.place == .browse }
+    private var browsing: Bool { !holdsEverything || pane.place == .browse }
 
     @Environment(GitSession.self) private var git: GitSession?
     @State private var holder = Holder()
@@ -163,12 +163,14 @@ struct BrowseHomeView: View {
                     Button(action: add) {
                         Label("Add Location", systemImage: "plus")
                     }
+                    .sidebarSelection(false, in: sidebar)
                     .accessibilityIdentifier("home.add-connection")
                 }
                 if let newVault = setup.newVault {
                     Button(action: newVault) {
                         Label("New Vault", systemImage: "lock.shield")
                     }
+                    .sidebarSelection(false, in: sidebar)
                     .accessibilityIdentifier("home.new-vault")
                 }
             }
@@ -190,7 +192,11 @@ struct BrowseHomeView: View {
                                 symbol: "clock", tint: .secondary, chevron: !holdsEverything)
                         }
                         .buttonStyle(.plain)
+                        .sidebarSelection(false, in: sidebar)
                         .accessibilityIdentifier("home.recent.\(FileNames.name(of: recent.path))")
+                        .dropDestination(for: DroppedThing.self) { things, _ in
+                            return drop(things, onto: ItemPlace(locationId: recent.locationId, path: recent.path))
+                        }
                     }
                 }
             }
@@ -277,8 +283,11 @@ struct BrowseHomeView: View {
     /// Shows a folder in the pane, and in the iPad's sidebar makes Browse
     /// what the window shows.
     private func show(_ ref: FolderRef) {
-        pane.show(ref)
-        if holdsEverything { app?.place = .browse }
+        guard holdsEverything else { return pane.show(ref) }
+        pane.leave {
+            pane.show(ref)
+            pane.place = .browse
+        }
     }
 
     /// Whether a favourite is the very folder the pane began at.
@@ -296,7 +305,7 @@ struct BrowseHomeView: View {
                 do {
                     let entry = try await services.core.stat(locationId: place.locationId, path: place.path)
                     let item = LiveBrowse.item(entry, locationId: place.locationId)
-                    services.open(item, among: [item])
+                    services.open(item, among: [item], in: pane)
                 } catch {
                     services.problem = Problem(
                         FerryError.from(error), title: "Could not open “\(favourite.name)”", in: place.locationId)
@@ -378,6 +387,8 @@ struct PlaceRow: View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
                 .font(.title3)
+                // As large as its column takes: the words grow on beside it.
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(tint)
                 .frame(width: 32)
                 .accessibilityHidden(true)

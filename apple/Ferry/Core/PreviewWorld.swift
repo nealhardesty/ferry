@@ -217,6 +217,7 @@
         func browse(_ request: BrowseRequest) async throws -> BrowsePage {
             let delay = listDelay
             if delay > .zero { try await Task.sleep(for: delay) }
+            try await PreviewListWait.once()
             return try state.withLock { state in
                 let place = ItemPlace(locationId: request.locationId, path: request.path)
                 try Self.check(place, in: state)
@@ -655,6 +656,22 @@
 
         static func previewExists(_ path: String) -> FerryError {
             .Conflict(detail: ErrorDetail(code: "conflict.already_exists", retryable: false, path: path, message: nil))
+        }
+    }
+
+    /// `-FerryListAfterTouch 0.2`: folders stay at Loading until a finger
+    /// comes down, and are there 0.2 seconds later: the moment a tap meets
+    /// an arriving listing. Only the first time.
+    @MainActor enum PreviewListWait {
+        private static var over = false
+
+        static func once() async throws {
+            guard !over, let after = LaunchArguments.string("FerryListAfterTouch").flatMap(Double.init) else { return }
+            let asked = ProcessInfo.processInfo.systemUptime
+            while !over, RowPress.lastBegan < asked { try await Task.sleep(for: .milliseconds(5)) }
+            guard !over else { return }
+            try await Task.sleep(for: .seconds(after))
+            over = true
         }
     }
 #endif

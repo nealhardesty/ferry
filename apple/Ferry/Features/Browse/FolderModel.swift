@@ -54,6 +54,8 @@ final class FolderModel {
     /// False when the location takes no writes: what would change it is
     /// then not offered.
     private(set) var canWrite = true
+    /// Something is dragged over a file's row, and the folder would take it.
+    var rowTakesDrop = false
     /// This is where a server's shares are listed (SPEC §8.11): a share is
     /// opened, and nothing is made, put, renamed or deleted here.
     private(set) var isShareLevel = false
@@ -102,6 +104,7 @@ final class FolderModel {
     /// events for this folder.
     func appear() async {
         follow()
+        if phase == .loading { await learnView() }
         let location = try? await core.locations().first(where: { $0.id == ref.locationId })
         if NewFolders.holds(ref.place) { holdsEmptyFolders = false }
         await learnShareLevel()
@@ -117,6 +120,22 @@ final class FolderModel {
         // Space belongs to a share, so a list of shares has none to say.
         freeBytes =
             isShareLevel ? nil : (try? await core.locationUsage(id: ref.locationId, path: ref.path))?.available
+    }
+
+    /// List, icons, tree or slideshow, from the device's own record: known
+    /// before the rows are, so that the view need not change with them.
+    private func learnView() async {
+        var kind = (try? await core.folderView(locationId: ref.locationId, path: ref.path))?.view
+        if kind == nil {
+            switch try? await core.settingJSON(key: SettingKey.defaultView.name) {
+            case "\"icons\"": kind = .icons
+            case "\"tree\"": kind = .tree
+            default: break
+            }
+        }
+        guard let kind, phase == .loading else { return }
+        view = FolderViewResolved(
+            view: kind, sort: view.sort, iconSize: view.iconSize, showHidden: view.showHidden)
     }
 
     /// Whether this is the top of a connection to all of a server's

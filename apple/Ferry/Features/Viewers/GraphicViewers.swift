@@ -7,10 +7,14 @@ import UIKit
 /// can be paused; with Reduce Motion on it starts paused (SPEC §22.7).
 struct AnimatedImageViewer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Where the button that pauses it is. None in a folder's slideshow,
+    /// which has a foot of its own and offers to open the file here.
+    @Environment(ViewerChrome.self) private var chrome: ViewerChrome?
     let context: ViewerContext
     @State private var data: Data?
     @State private var unreadable = false
-    @State private var playing = true
+
+    private var playing: Bool { chrome?.animations[context.item] ?? !reduceMotion }
 
     var body: some View {
         Group {
@@ -18,20 +22,6 @@ struct AnimatedImageViewer: View {
                 AnimatedImage(data: data, playing: playing)
                     .accessibilityLabel(Text(verbatim: context.item.name))
                     .accessibilityAddTraits(.isImage)
-                    .safeAreaInset(edge: .bottom) {
-                        Button {
-                            playing.toggle()
-                        } label: {
-                            Label(playing ? "Pause" : "Play", systemImage: playing ? "pause.fill" : "play.fill")
-                                .labelStyle(.iconOnly)
-                                .font(.title3)
-                                .frame(minWidth: 44, minHeight: 44)
-                        }
-                        .buttonStyle(.bordered)
-                        .buttonBorderShape(.circle)
-                        .padding(.bottom, 12)
-                        .accessibilityIdentifier("viewer.gif.play")
-                    }
             } else if unreadable {
                 QuickLookViewer(context: context)
             } else {
@@ -40,11 +30,14 @@ struct AnimatedImageViewer: View {
         }
         .background(Color(.systemBackground))
         .task {
-            playing = !reduceMotion
             guard let file = context.file else { return }
             let loaded = await Self.load(file)
             data = loaded
             unreadable = loaded == nil
+            // As it was left, when it is swiped back to.
+            if loaded != nil, let chrome, chrome.animations[context.item] == nil {
+                chrome.animations[context.item] = !reduceMotion
+            }
         }
     }
 

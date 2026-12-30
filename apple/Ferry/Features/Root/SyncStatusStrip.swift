@@ -55,6 +55,8 @@ struct SyncStatusStrip: View {
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
+                // As high as the stop beside it, which sets the strip's height.
+                .frame(minHeight: 30)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -86,9 +88,7 @@ struct SyncStatusStrip: View {
         Button {
             syncs.stripEnding = nil
             guard ending.stays else { return }
-            syncs.launchRoute = nil
-            syncs.path = [.detail(ending.syncId)]
-            app.place = .syncs
+            syncs.show([.detail(ending.syncId)])
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: ending.symbol)
@@ -248,9 +248,7 @@ struct RunningSyncsSheet: View {
                 Section {
                     Button {
                         dismiss()
-                        syncs.launchRoute = nil
-                        syncs.path = []
-                        app.place = .syncs
+                        syncs.show([])
                     } label: {
                         Label("Show All Syncs", systemImage: "arrow.triangle.2.circlepath")
                     }
@@ -302,6 +300,8 @@ struct FolderSyncMark: View {
     let path: String
     /// On a row there is room for the mark alone.
     var compact = false
+    /// Where a line costs a row: only when the sync waits for the person.
+    var onlyIfNeeded = false
 
     var body: some View {
         if let syncs, let state = state(in: syncs) {
@@ -341,6 +341,7 @@ struct FolderSyncMark: View {
         }
         guard !carrying.isEmpty else { return nil }
         if carrying.contains(where: { syncs.live[$0.sync.id] != nil || $0.running }) {
+            guard !onlyIfNeeded else { return nil }
             return Mark(running: true, symbol: "arrow.triangle.2.circlepath", words: String(localized: "Syncing…"))
         }
         // On a row, only while it runs: a mark on every synced folder's
@@ -350,6 +351,7 @@ struct FolderSyncMark: View {
             return Mark(
                 running: false, symbol: "hand.raised", words: String(localized: "Sync needs approval"))
         }
+        guard !onlyIfNeeded else { return nil }
         guard let ended = carrying.compactMap({ $0.lastRun?.endedMs }).max() else {
             return Mark(
                 running: false, symbol: "arrow.triangle.2.circlepath", words: String(localized: "Not synced yet"))

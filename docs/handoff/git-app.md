@@ -61,6 +61,7 @@ Every wait goes through `apple/FerryUITests/Patience.swift`: `appears()`, `goes(
 - `git.remote.emptied` (a server that lost every branch) has its words and a unit test for them; no app test empties a real server.
 - Adding a repository that is already on the device is offered in its folder; the core's `find_repos`, `set_repo_remote` and `set_repo_certificate` have no screen. A server whose certificate changes later needs the repository removed and cloned again.
 - Conflicts inside files are not resolved in Ferry: the way out is a branch and a pull request, as SPEC §11.2 says.
+- “…” in a folder shown as a slideshow still closes, or misses the tap, when the first picture arrives (SPEC §27, 2026-12-29); the list, icons, tree and an empty folder keep it (`testTheFoldersMenuStaysWhenTheListingArrives`).
 
 ## Contrast, for later
 

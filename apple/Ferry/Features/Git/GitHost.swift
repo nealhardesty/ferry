@@ -45,7 +45,7 @@ struct GitPresenter: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var git = git
         content
-            .sheet(item: $git.sheet) { sheet in
+            .paneSheet(item: $git.sheet) { sheet in
                 RepositorySheet(repositoryId: sheet.repositoryId)
             }
             .modifier(IdentityQuestion(active: git.sheet == nil))
