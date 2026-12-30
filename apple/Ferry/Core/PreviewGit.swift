@@ -284,8 +284,21 @@
             for (repository, files) in zip(repositories, [work, notesHere, notes]) {
                 place(repository.record, files: files, setup: setup, world: world)
             }
+            // `-FerryGitInside YES`, with the extras: one more, kept
+            // inside the place “Work”.
+            var inside: [Repository] = []
+            if LaunchArguments.bool("FerryGitInside") {
+                let start = state.withLock { Self.commit(&$0, "The moorings", hoursAgo: 60, pushed: true, tree: notes) }
+                let record = GitRepository(
+                    id: 4, locationId: 24, name: "moorings", remote: "https://git.example.com/sam/moorings.git",
+                    branch: "main", defaultBranch: "main")
+                place(record, in: ItemPlace(locationId: 30, path: ""), files: notes, setup: setup, world: world)
+                inside = [
+                    Repository(record: record, branches: ["main": [start]], remoteBranches: ["main"], index: notes)
+                ]
+            }
             state.withLock { state in
-                state.repositories = repositories
+                state.repositories = repositories + inside
                 state.account = Self.account
                 state.requests[1] = Self.sampleRequests
             }

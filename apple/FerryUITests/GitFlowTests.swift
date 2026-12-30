@@ -268,6 +268,8 @@ final class GitFlowTests: FlowTestCase {
 
         reach(app, "git.given-back.ok", "OK").tap()
         waitGone(element(app, "git.given-back"), "the message")
+        // Above the message: at the largest text it is out of sight by now.
+        for _ in 0..<4 where !element(app, "git.standing").appears(within: 2) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(element(app, "git.standing").appears(), "the repository's own state is not shown")
     }
 

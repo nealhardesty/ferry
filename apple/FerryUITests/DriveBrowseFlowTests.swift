@@ -8,8 +8,7 @@ final class DriveBrowseFlowTests: FlowTestCase {
         let app = launch([
             "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "drive", "-FerryBrowse", "10:",
         ])
-        let row = wait(app, "item.Berths.pdf", "the file on Drive")
-        wait(app, "item.Harbour plan", "the Google document")
+        let row = reach(app, "item.Berths.pdf", "the file on Drive")
         row.swipeLeft()
         let swiped = app.collectionViews.buttons["Delete"].firstMatch
         waitHittable(swiped, "the swipe's Delete")
@@ -23,7 +22,8 @@ final class DriveBrowseFlowTests: FlowTestCase {
         waitHittable(confirm, "the confirmation's Delete")
         confirm.tap()
         waitGone(row, "the deleted file")
-        XCTAssertTrue(element(app, "item.Moorings.pdf").exists, "another file went too")
+        reach(app, "item.Moorings.pdf", "the file beside it, which stays")
+        reach(app, "item.Harbour plan", "the Google document")
     }
 
     /// A Google document is offered what works on it and nothing else, and
@@ -32,6 +32,7 @@ final class DriveBrowseFlowTests: FlowTestCase {
         let app = launch([
             "-FerryPreviewCore", "YES", "-FerryPreviewScenario", "drive", "-FerryBrowse", "10:",
         ])
+        reach(app, "item.Harbour plan", "the Google document")
         press(app, "item.Harbour plan", "the Google document", for: 1.2)
         XCTAssertTrue(app.buttons["Open in Browser"].firstMatch.appears(), "no Open in Browser")
         for offered in ["Rename", "Get Info", "Add to Favorites", "Delete"] {
@@ -48,7 +49,7 @@ final class DriveBrowseFlowTests: FlowTestCase {
         XCTAssertFalse(copy.isEnabled, "Copy is offered with only a document chosen")
         let note = app.staticTexts["1 can't be copied"].firstMatch
         XCTAssertTrue(note.appears(), "nothing says what is left out")
-        element(app, "item.Berths.pdf").tap()
+        reach(app, "item.Berths.pdf", "the file on Drive").tap()
         waitFor(copy, "isEnabled == true", "Copy is off although a file is chosen")
         XCTAssertTrue(note.exists)
         attach(app, "drive-selection")

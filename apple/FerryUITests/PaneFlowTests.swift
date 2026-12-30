@@ -62,9 +62,16 @@ final class PaneFlowTests: FlowTestCase {
         guard let low = rows.last, let high = rows.first else { return }
         let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
         let x = pane.frame.midX
-        window.withOffset(CGVector(dx: x, dy: low.frame.midY)).press(
+        // A drag from the screen's very edge is the system's: it leaves
+        // for the Home Screen.
+        let from = min(low.frame.midY, app.frame.maxY - 70)
+        var to = max(high.frame.midY, from - 160)
+        // With one row in the open, at the largest text, no way to go is a
+        // tap, and opens it.
+        if from - to < 60 { to = from - 100 }
+        window.withOffset(CGVector(dx: x, dy: from)).press(
             forDuration: 0.05,
-            thenDragTo: window.withOffset(CGVector(dx: x, dy: max(high.frame.midY, low.frame.midY - 160))),
+            thenDragTo: window.withOffset(CGVector(dx: x, dy: to)),
             withVelocity: .default, thenHoldForDuration: 0.2)
     }
 
@@ -532,15 +539,7 @@ final class PaneFlowTests: FlowTestCase {
         let remembering = ["-FerryPanes", "YES", "-FerryRestore", "YES"]
         // From nothing: a run that was cut off here left its two panes, and
         // they come back before the folder this test asks for is opened.
-        // The first pane is in use at the start, so it is the one that stays.
-        var app = start("1:", remembering)
-        XCTAssertTrue(element(app, "pane.divider").appears(), "there are not two panes")
-        menu(app, "Show One Pane")
-        XCTAssertTrue(waitGoneQuietly(element(app, "pane.divider")), "the second pane was not closed")
-        Patience.rest(1.5)
-        app.terminate()
-
-        app = start("1:", remembering)
+        var app = start("1:", ["-FerryFreshStart", "YES"] + remembering)
         XCTAssertTrue(item("Photos", in: second(app)).appears(), "the second pane shows no folder")
         XCTAssertTrue(item("Photos", in: first(app)).appears(), "the first pane is not at the top folder")
         enter("Photos", app, in: first(app))
@@ -557,6 +556,31 @@ final class PaneFlowTests: FlowTestCase {
         // Left tidy for the next test that remembers.
         menu(app, "Show One Pane")
         Patience.rest(1.5)
+        app.terminate()
+    }
+
+    /// Two panes that a test left behind are gone after a fresh start, from
+    /// the defaults and from the system's memory of the window.
+    func testAFreshStartForgetsThePanes() {
+        let restore = ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryRestore", "YES"]
+        var app = start("1:", ["-FerryPanes", "YES", "-FerryRestore", "YES"])
+        XCTAssertTrue(element(app, "pane.divider").appears(), "there are not two panes")
+        // Remembered also when the test ends here: as after a cut.
+        enter("Notes", app, in: second(app))
+        Patience.rest(1.5)
+        app.terminate()
+        app = launch(restore)
+        XCTAssertTrue(element(app, "pane.divider").appears(), "two panes are not remembered: this proves nothing")
+        app.terminate()
+
+        app = launch(restore + ["-FerryFreshStart", "YES"])
+        wait(app, "browse.home", "Browse, as at first")
+        XCTAssertFalse(element(app, "pane.divider").exists, "the second pane is back")
+        Patience.rest(1.5)
+        app.terminate()
+        app = launch(restore)
+        wait(app, "browse.home", "Browse, once more")
+        XCTAssertFalse(element(app, "pane.divider").exists, "the second pane is back a launch later")
         app.terminate()
     }
 
@@ -600,6 +624,176 @@ final class PaneFlowTests: FlowTestCase {
         attach(app, "panes-transfers")
         tapStill(done)
         XCTAssertTrue(item("Photos", in: first(app)).appears(), "Done did not bring back the folder")
+    }
+
+    // MARK: Folders, Git and Drive, in the second pane
+
+    private func isIn(_ pane: XCUIElement, _ element: XCUIElement) -> Bool {
+        guard let around = placed(pane), let frame = placed(element) else { return false }
+        // Its head: at the largest text it goes on below the edge.
+        return around.contains(CGPoint(x: frame.midX, y: frame.minY + min(frame.height / 2, 20)))
+    }
+
+    /// Swipes a row of the second pane and asks to delete it. The words of
+    /// the question.
+    private func askToDelete(_ name: String, _ app: XCUIApplication) -> XCUIElement {
+        let two = second(app)
+        XCTAssertTrue(
+            two.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'item.'"))
+                .firstMatch.appears(), "no files in the second pane")
+        bring(item(name, in: two), app)
+        XCTAssertTrue(item(name, in: two).exists, "no \(name) in the second pane")
+        item(name, in: two).swipeLeft()
+        let swiped = two.collectionViews.buttons["Delete"].firstMatch
+        waitHittable(swiped, "the swipe's Delete")
+        tapStill(swiped)
+        XCTAssertTrue(app.staticTexts["Delete “\(name)”?"].firstMatch.appears(), "nothing asked before deleting")
+        return app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This cannot' OR label CONTAINS 'trash'"))
+            .firstMatch
+    }
+
+    func testDeletingInTheSecondPaneSaysWhatTheFolderHolds() {
+        let app = start("1:", ["-FerryPanes", "YES"])
+        let words = askToDelete("Notes", app)
+        waitFor(
+            words, "label MATCHES '[0-9]+ files, .*(B|bytes)\\. This cannot be undone\\.'",
+            "it does not say how much is in it")
+        attach(app, "second-delete-folder")
+    }
+
+    /// The other pane keeps its folder. This sync waits for the person, so
+    /// its line is there in a low pane too.
+    func testTheLineOfASyncOpensItInItsOwnPane() {
+        let app = start("5:", ["-FerryPanes", "YES"])
+        let two = second(app)
+        let line = two.descendants(matching: .any)["folder.syncmark"].firstMatch
+        XCTAssertTrue(line.appears(), "no line about the sync in the second pane")
+        waitHittable(line, "the line")
+        attach(app, "second-sync-line")
+        tapStill(line)
+        XCTAssertTrue(
+            two.descendants(matching: .any)["syncdetail"].firstMatch.appears(), "the second pane does not show the sync"
+        )
+        attach(app, "second-sync-opened")
+        let one = first(app)
+        XCTAssertFalse(one.descendants(matching: .any)["syncdetail"].exists, "the first pane shows the sync")
+        XCTAssertTrue(one.descendants(matching: .any)["folder.syncmark"].exists, "the first pane left its folder")
+    }
+
+    /// The bar comes after the files, in sight and above them; it opens the
+    /// repository in its own pane, with what another app saved.
+    func testARepositoryStaysInTheSecondPane() {
+        let app = start(
+            "21:", ["-FerryPanes", "YES", "-FerryPreviewScenario", "git", "-FerryGitGivenBack", "several"])
+        let two = second(app)
+        let bar = two.descendants(matching: .any)["git.bar"].firstMatch
+        let top = item("Sources", in: two)
+        XCTAssertTrue(bar.appears(), "no bar in the second pane")
+        XCTAssertTrue(top.appears(), "no files in the second pane")
+        Patience.rest(1)
+        attach(app, "second-git-bar")
+        waitHittable(bar, "the bar")
+        XCTAssertGreaterThanOrEqual(top.frame.minY, bar.frame.maxY - 1, "the bar covers the first row")
+        XCTAssertGreaterThan(bar.frame.minY, two.frame.minY, "the bar is out of sight")
+
+        tapStill(bar)
+        let message = wait(app, "git.given-back", "the message")
+        XCTAssertTrue(isIn(two, message), "the repository is not in the second pane")
+        XCTAssertTrue(item("Sources", in: first(app)).exists, "the first pane left its folder")
+        attach(app, "second-git-message")
+        tapInPane("git.given-back.files", "Show Files", app)
+        let beside = element(app, "git.given-back.file.Notes/notes.md")
+        XCTAssertTrue(beside.appears(), "the files are not listed")
+        attach(app, "second-git-message-files")
+        tapInPane("git.given-back.ok", "OK", app)
+        waitGone(element(app, "git.given-back"), "the message")
+    }
+
+    /// Brings something into the open part of the second pane, steering by
+    /// where it is: at the largest text that part is hardly a row high.
+    private func bring(_ found: XCUIElement, _ app: XCUIApplication) {
+        let two = second(app)
+        let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        for _ in 0..<24 {
+            guard let pane = placed(two) else { return }
+            let (head, foot) = (pane.minY + 60, min(pane.maxY, floor(app), app.frame.maxY - 46) - 24)
+            let frame = placed(found)
+            if let frame, frame.midY > head, frame.midY < foot, found.isHittable { return }
+            // Not built yet is further down.
+            let way = frame.map { $0.midY - (head + foot) / 2 } ?? .greatestFiniteMagnitude
+            let step = min(max(abs(way), 30), foot - head - 10)
+            let (from, to) = way > 0 ? (foot, foot - step) : (head + 10, head + 10 + step)
+            window.withOffset(CGVector(dx: pane.minX + 24, dy: from)).press(
+                forDuration: 0.05, thenDragTo: window.withOffset(CGVector(dx: pane.minX + 24, dy: to)),
+                withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+    }
+
+    /// Taps what may be further down in a screen over the second pane.
+    private func tapInPane(_ identifier: String, _ what: String, _ app: XCUIApplication) {
+        let found = element(app, identifier)
+        bring(found, app)
+        waitHittable(found, what)
+        tapStill(found)
+    }
+
+    /// A repository inside another place, from Browse's list to its screen.
+    /// (`GitFlowTests` clones one there.)
+    func testAHiddenRepositoryOpensInTheSecondPane() {
+        let app = start(
+            "21:",
+            [
+                "-FerryPanes", "YES", "-FerryPreviewScenario", "git", "-FerryPreviewExtras", "YES", "-FerryGitInside",
+                "YES",
+            ])
+        // The second pane becomes the one in use, and its list the way in.
+        let two = second(app)
+        two.navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        let row: XCUIElement
+        if isPad {
+            row = sidebarRow(app, "home.location.moorings", "the repository in the sidebar")
+        } else {
+            go(app, to: "Browse")
+            if !two.descendants(matching: .any)["browse.home"].firstMatch.appears(within: 5) { go(app, to: "Browse") }
+            row = two.descendants(matching: .any)["home.location.moorings"].firstMatch
+            // The list builds the rows of a short pane as it scrolls.
+            bring(row, app)
+            XCTAssertTrue(row.exists, "the repository is not listed in the second pane")
+        }
+        attach(app, "second-hidden-repository")
+        row.press(forDuration: 1.2)
+        let open = app.buttons["Open Repository"].firstMatch
+        waitHittable(open, "Open Repository")
+        tapStill(open)
+        let standing = wait(app, "git.standing", "the repository's screen")
+        XCTAssertTrue(isIn(two, standing), "the repository is not in the second pane")
+        attach(app, "second-hidden-repository-opened")
+    }
+
+    func testDrivesWordsInTheSecondPane() {
+        let app = start("10:", ["-FerryPanes", "YES", "-FerryPreviewScenario", "drive"])
+        let two = second(app)
+        let words = askToDelete("Berths.pdf", app)
+        XCTAssertEqual(words.label, "It goes to Google Drive's trash, which Google empties after 30 days.")
+        attach(app, "second-drive-delete")
+        let deletes = app.buttons.matching(NSPredicate(format: "label == 'Delete'"))
+        tapStill(deletes.element(boundBy: deletes.count - 1))
+        waitGone(item("Berths.pdf", in: two), "the deleted file")
+
+        bring(item("Harbour plan", in: two), app)
+        item("Harbour plan", in: two).press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Open in Browser"].firstMatch.appears(), "no Open in Browser")
+        XCTAssertFalse(app.buttons["Duplicate"].firstMatch.exists, "Duplicate is offered")
+        XCTAssertFalse(app.buttons["Copy"].firstMatch.exists, "Copy is offered")
+        // Nor by the ways between two panes.
+        let across = app.buttons.matching(
+            NSPredicate(format: "label BEGINSWITH 'Copy to “' OR label BEGINSWITH 'Move to “'"))
+        XCTAssertEqual(across.count, 0, "it can be copied or moved to the other pane")
+        attach(app, "second-drive-menu")
+        button(app, "Select").tap()
+        let note = two.descendants(matching: .any)["folder.selection.leftout"].firstMatch
+        XCTAssertTrue(note.appears(), "nothing says what is left out")
+        attach(app, "second-drive-selection")
     }
 
     /// Show Two Panes, from a folder's menu; the new pane begins at the
