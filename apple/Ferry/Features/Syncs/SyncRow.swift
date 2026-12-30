@@ -249,6 +249,7 @@ struct Chip: View {
 /// The one button a row carries, by state.
 struct SyncRowButton: View {
     @Environment(SyncsSession.self) private var syncs
+    @Environment(BrowsePane.self) private var pane
     @Environment(SetupSession.self) private var setup: SetupSession?
     let sync: SyncOverview
     let status: SyncStatus
@@ -275,7 +276,7 @@ struct SyncRowButton: View {
                 // A button, not a link: a link inside a row that is itself a
                 // link opens the row's destination.
                 Button {
-                    syncs.launchRoute = .preview(id)
+                    pane.syncRoute = .preview(id)
                 } label: {
                     Label("Review", systemImage: "list.bullet.rectangle")
                 }

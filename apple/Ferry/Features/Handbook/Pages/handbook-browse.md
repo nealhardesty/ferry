@@ -1,6 +1,6 @@
 # Browsing and saving to Ferry
 
-*The four ways to look at a folder, the one sidebar and the panes on iPad, and Save to Ferry from other apps.*
+*The four ways to look at a folder, two panes, the one sidebar on iPad, and Save to Ferry from other apps.*
 
 ## Four views of a folder
 
@@ -27,6 +27,19 @@ Swipe to move between pictures. **Play** moves on by itself: a picture stays for
 
 Only pictures and films are shown. The line under the controls says how many other files the folder holds.
 
+## Two panes
+
+Two panes are two Ferrys in one window: a folder in one and a film, a sync or another folder in the other. Each has its own Back, and nothing you do in one moves the other. This works on iPhone and on iPad.
+
+- **Show Two Panes** is at the top of Browse or of the sidebar, in a folder's menu, and in the menu of an open file. The new pane begins at the same folder. **Close This Pane** is in the same menus.
+- The tabs, or the sidebar on iPad, work on the pane you touched last. A colored line along its top shows which one that is.
+- **Drag the divider** to give one pane more room. Tap it twice to make them even. Tap it once for its menu: Swap Panes, Enlarge This Pane, how the panes are arranged, and Show One Pane.
+- Ferry puts the panes side by side where there is width for it, and otherwise one above the other. You can choose, and Ferry remembers your choice for an upright screen and for one on its side.
+- When there is room for only one, as while you type on an iPhone, the other waits. Its name is in a row at the bottom: tap it to bring the pane back.
+- **Copy to** and **Move to** the other pane's folder are in an item's menu and, when you select, behind Copy and Move. **Open in Other Pane** is in the menu too.
+- Or drag. Within one location a dragged item moves; onto another location it is copied. Hold it over a folder and the folder opens. On iPad you can also drop it on a location, a favorite or a recent folder in the sidebar.
+- Two films or songs can play at once. The speaker button at the top of each turns its sound off.
+
 ## On iPad
 
 There is one sidebar, and everything is in it: **Syncs**, with each of your syncs beneath it, **Recents**, your favorites and your locations. There are no tabs along the top.
@@ -36,11 +49,14 @@ There is one sidebar, and everything is in it: **Syncs**, with each of your sync
 - The button at the top of the sidebar closes it, and what you were looking at takes the whole width. The same button, now at the top left, brings it back. So does a swipe in from the left edge.
 - Each window remembers whether its sidebar was open.
 - In a narrow window (Slide Over, or a third of the screen) Ferry looks as it does on iPhone, with tabs at the bottom.
-- **Show Two Panes**, in a folder's menu, puts a second folder beside the first. Drag files from one to the other to copy them.
 
 | Keys | Does |
 |---|---|
 | Control Command S | Show or hide the sidebar |
+| Control Command P | One pane or two |
+| Control Command O | Go to the other pane |
+| Control Command E | Enlarge this pane, or show both |
+| Control Command C, Control Command M | Copy or move what is selected to the other pane's folder |
 | Option Command 1, 2, 3 | Go to Browse, Syncs, Recents |
 | Command 1, 2, 3, 4 | List, Icons, Tree, Slideshow |
 | Command Right, Command Left | In a tree: open or close the folder in focus |

@@ -40,7 +40,7 @@ extension SyncsSession {
                     "Syncing \(name) to \(QuickSync.label(of: destination, place: place))\(SyncPlaces.separator)\(name)"
             )
             show(QuickSyncNotice(syncId: made.sync.id, text: text))
-            runFromAMenu(made.sync.id, app: app)
+            runFromAMenu(made.sync.id)
         } catch {
             problem = Problem(FerryError.from(error))
         }
@@ -48,13 +48,13 @@ extension SyncsSession {
 
     /// Runs a sync from where the person is, without leaving it. Only a
     /// run that stops to ask takes them to its question.
-    func runFromAMenu(_ syncId: Int64, app: AppModel) {
+    func runFromAMenu(_ syncId: Int64) {
+        // The pane it was asked for in, whichever is in use by the end.
+        let pane = deck.inUse
         Task {
             guard let outcome = await run(syncId), outcome.needsApproval else { return }
             if quickNotice?.syncId == syncId { quickNotice = nil }
-            launchRoute = nil
-            path = [.detail(syncId), .preview(syncId)]
-            app.place = .syncs
+            pane.showSyncs([.detail(syncId), .preview(syncId)])
         }
     }
 
@@ -111,7 +111,7 @@ struct QuickSyncMenuItems: View {
                 let start = syncs.sync(syncId).map { syncs.start(of: $0) } ?? .syncNow
                 Button {
                     if start == .syncNow {
-                        syncs.runFromAMenu(syncId, app: app)
+                        syncs.runFromAMenu(syncId)
                     } else {
                         syncs.perform(start, on: syncId, setup: setup, app: app)
                     }
@@ -171,7 +171,7 @@ struct QuickSyncMenuItems: View {
         setup.unlock(vault.vault.id) {
             await syncs.refresh()
             switch QuickSync.offer(locationId: locationId, path: path, in: syncs.quickScene) {
-            case .syncNow(let syncId, _, _): syncs.runFromAMenu(syncId, app: app)
+            case .syncNow(let syncId, _, _): syncs.runFromAMenu(syncId)
             case .syncTo(let destination, _, _):
                 await syncs.quickSync(locationId: locationId, path: path, to: destination, app: app)
             case .choose:

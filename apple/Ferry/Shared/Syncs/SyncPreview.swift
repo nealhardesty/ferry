@@ -18,6 +18,7 @@
             content
                 .environment(model)
                 .environment(session)
+                .environment(session.deck.inUse)
                 .task { await session.start() }
         }
     }

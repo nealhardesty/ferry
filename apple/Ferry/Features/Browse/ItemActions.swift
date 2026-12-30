@@ -8,7 +8,7 @@ import SwiftUI
 struct ItemActions {
     let model: FolderModel
     let services: BrowseServices
-    let pane: BrowsePane
+    var pane: BrowsePane
     @Binding var prompts: FolderPrompts
 
     /// Opens a row: a folder in this pane, a zip as a folder, a file in its
@@ -47,7 +47,7 @@ struct ItemActions {
                             archive: ItemPlace(locationId: item.locationId, path: item.path), inner: "",
                             title: item.name)))
             } else {
-                services.open(item, among: siblings)
+                services.open(item, among: siblings, in: pane)
             }
         }
     }
@@ -60,9 +60,10 @@ struct ItemActions {
         } else {
             let model = model
             let services = services
+            let pane = pane
             Task {
                 do {
-                    try await services.openSource(of: item)
+                    try await services.openSource(of: item, in: pane)
                 } catch {
                     model.problem = FolderModel.Problem(
                         title: "Could not open “\(item.name)”", error: FerryError.from(error))
@@ -238,13 +239,14 @@ struct ItemMenu: View {
                 // Offered only where Save can work; otherwise shown with why.
                 let why = Self.cannotEdit(canWrite: canWrite, size: item.size)
                 Button {
-                    actions.services.open(item, among: [item], editing: true)
+                    actions.services.open(item, among: [item], editing: true, in: actions.pane)
                 } label: {
                     Label("Edit", systemImage: "square.and.pencil")
                     if let why { Text(why) }
                 }
                 .disabled(why != nil)
             }
+            OpenBesideButton(item: item, siblings: inFolder ? actions.model.items : [item], actions: actions)
             if !inFolder {
                 Button {
                     actions.reveal(item)
@@ -261,6 +263,7 @@ struct ItemMenu: View {
             }
         }
         Section {
+            CarryButtons(items: [item], actions: actions, canMove: canWrite)
             Button {
                 actions.pick([item], move: false)
             } label: {

@@ -7,7 +7,6 @@ import SwiftUI
 struct ArchiveScreen: View {
     @Environment(BrowseServices.self) private var services
     @Environment(BrowsePane.self) private var pane
-    @Environment(\.paneChrome) private var paneChrome
     let ref: ArchiveRef
 
     @State private var entries: [ArchiveEntry]?
@@ -32,7 +31,7 @@ struct ArchiveScreen: View {
                                 .buttonStyle(.plain)
                             } else {
                                 Button {
-                                    services.open(entry: entry, among: entries, in: ref.archive)
+                                    services.open(entry: entry, among: entries, of: ref.archive, in: pane)
                                 } label: {
                                     row(entry)
                                 }
@@ -61,34 +60,10 @@ struct ArchiveScreen: View {
                 LoadingState()
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            // In an iPad pane there is no navigation bar (see `PaneChrome`).
-            if paneChrome.inline {
-                HStack(spacing: 16) {
-                    SidebarButton()
-                    Button {
-                        if !pane.path.isEmpty { pane.path.removeLast() }
-                    } label: {
-                        Label("Back", systemImage: "chevron.backward").tapArea()
-                    }
-                    .accessibilityIdentifier("pane.back")
-                    Text(verbatim: ref.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    extractButton
-                }
-                .labelStyle(.iconOnly)
-                .imageScale(.large)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.bar)
-            }
-        }
         .navigationTitle(Text(verbatim: ref.title))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            SidebarToolbarItem()
             ToolbarItem(placement: .topBarTrailing) { extractButton }
         }
         .task { await load() }

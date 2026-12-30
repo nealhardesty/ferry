@@ -10,6 +10,8 @@ struct MediaViewer: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Inside a slideshow that is playing, a film starts by itself.
     @Environment(\.slideshowPlaying) private var slideshowPlaying
+    /// What the pane's bar says of the file: whether it is to be silent.
+    @Environment(ViewerChrome.self) private var chrome: ViewerChrome?
     let context: ViewerContext
 
     @State private var session: PlaybackSession?
@@ -43,10 +45,12 @@ struct MediaViewer: View {
             // Sound plays whatever the ring switch says, as a player's should.
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             let made = PlaybackSession(item: context.item, core: services.core)
+            made.player.isMuted = chrome?.isSilent ?? false
             session = made
             await made.open()
             if slideshowPlaying { made.player.play() }
         }
+        .onChange(of: chrome?.isSilent) { _, silent in session?.player.isMuted = silent ?? false }
         .onChange(of: slideshowPlaying) { _, playing in
             if playing { session?.player.play() } else { session?.player.pause() }
         }

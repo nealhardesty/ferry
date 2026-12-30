@@ -53,7 +53,7 @@ struct SetupOpenRequests: ViewModifier {
             guard let location = setup.location(wanted) else { return }
             setup.sheet = nil
             model.showsSettings = false
-            model.place = .browse
+            browse.pane.place = .browse
             browse.pane.show(FolderRef(locationId: location.id, path: "", locationName: location.name))
         }
         // A folder of Ferry's own, picked in the system's picker: shown
@@ -67,7 +67,7 @@ struct SetupOpenRequests: ViewModifier {
             Button("Show It") {
                 setup.sheet = nil
                 model.showsSettings = false
-                model.place = .browse
+                browse.pane.place = .browse
                 browse.pane.show(
                     FolderRef(locationId: picked.locationId, path: picked.path, locationName: picked.locationName))
             }

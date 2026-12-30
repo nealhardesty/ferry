@@ -4,7 +4,7 @@ import SwiftUI
 /// Recents (SPEC §16.2): recently opened files and visited folders.
 /// Places inside a vault are never listed here (ARCHITECTURE §9.7).
 struct RecentsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(BrowsePane.self) private var pane
     @Environment(BrowseServices.self) private var services
 
     @State private var recents: [RecentPlace] = []
@@ -135,15 +135,15 @@ struct RecentsView: View {
 
     private func open(_ place: RecentPlace) {
         if place.isFolder {
-            services.pane.show(services.ref(ItemPlace(locationId: place.locationId, path: place.path)))
-            model.place = .browse
+            pane.show(services.ref(ItemPlace(locationId: place.locationId, path: place.path)))
+            pane.place = .browse
             return
         }
         Task {
             do {
                 let entry = try await services.core.stat(locationId: place.locationId, path: place.path)
                 let item = LiveBrowse.item(entry, locationId: place.locationId)
-                services.open(item, among: [item])
+                services.open(item, among: [item], in: pane)
             } catch {
                 // Only a file that is gone is offered for removal. A server
                 // that is not answering, or a locked vault, says so and

@@ -15,7 +15,7 @@ struct SetupSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: presented, onDismiss: nil) { sheet in
+            .paneSheet(item: presented, isForm: true) { sheet in
                 view(for: sheet)
                     .environment(setup)
             }

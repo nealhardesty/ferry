@@ -5,10 +5,11 @@ import SwiftUI
 /// conflicts at the top when there are any.
 struct SyncsView: View {
     @Environment(SyncsSession.self) private var syncs
+    @Environment(BrowsePane.self) private var pane
     @Environment(SetupSession.self) private var setup: SetupSession?
 
     var body: some View {
-        @Bindable var syncs = syncs
+        @Bindable var pane = pane
         Group {
             switch syncs.phase {
             case .loading:
@@ -36,7 +37,7 @@ struct SyncsView: View {
             }
         }
         .syncDestinations()
-        .navigationDestination(item: $syncs.launchRoute) { route in
+        .navigationDestination(item: $pane.syncRoute) { route in
             SyncRouteView(route: route)
         }
         // New Sync, Edit and the alert for what a row could not do are
