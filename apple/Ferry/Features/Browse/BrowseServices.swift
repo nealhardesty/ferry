@@ -224,6 +224,11 @@ final class BrowseServices {
     private(set) var tuckedAway: Set<Int64> = []
     /// Locations whose top is a server's list of shares (SPEC §8.11).
     private(set) var shareTops: Set<Int64> = []
+    /// Locations on Google Drive, which has a trash and pages of its own.
+    private(set) var drives: Set<Int64> = []
+    /// Shows a page in the browser, or in Google's own app where it is
+    /// installed. A test puts its own here.
+    @ObservationIgnored var openPage: (URL) -> Void = { UIApplication.shared.open($0) }
     /// The locations to list in Browse home and in the destination picker.
     var places: [LocationRecord] { locations.filter { !tuckedAway.contains($0.id) } }
     /// Whether small embellishments are wanted (SPEC §22.6).
@@ -287,6 +292,7 @@ final class BrowseServices {
         if let found = try? await core.vaults() { vaults = found }
         tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
         shareTops = await ShareLevel.tops(core: core, among: locations)
+        if let found = try? await core.connections() { drives = DrivePlaces.among(locations, connections: found) }
         embellishments = await core.browseSetting(key: "appearance.embellishments") != "false"
     }
 
@@ -365,13 +371,28 @@ final class BrowseServices {
     }
 
     func locationName(_ id: Int64) -> String {
-        location(id).map { PlaceVisibility.name(of: $0, among: locations) } ?? ""
+        guard let location = location(id) else { return "" }
+        // A place that is listed has its own name, a repository inside
+        // another place too.
+        return tuckedAway.contains(id) ? PlaceVisibility.name(of: location, among: locations) : location.name
     }
 
     /// Whether a place is where a server's shares are listed: nothing can
     /// be put there (SPEC §8.11).
     func isShareLevel(_ place: ItemPlace) -> Bool {
         place.path.isEmpty && shareTops.contains(place.locationId)
+    }
+
+    /// Google's page for an item that has no content to read, or `nil`
+    /// for everything Ferry opens itself.
+    func drivePage(of item: BrowseItem) -> URL? {
+        drives.contains(item.locationId) ? DrivePlaces.page(of: item) : nil
+    }
+
+    /// The chosen rows that Copy, Move, Share and Compress act on: not a
+    /// Google document or a Drive shortcut, which has nothing to carry.
+    func withContent(_ items: [BrowseItem]) -> [BrowseItem] {
+        items.filter { drivePage(of: $0) == nil }
     }
 
     func isVault(_ id: Int64) -> Bool {
@@ -397,8 +418,14 @@ final class BrowseServices {
     /// swipe through.
     /// - Parameter pane: where it is shown; the pane in use when not said.
     func open(_ item: BrowseItem, among siblings: [BrowseItem], editing: Bool = false, in pane: BrowsePane? = nil) {
+        // What Google shows on a page of its own opens there (SPEC §8.5).
+        if let page = drivePage(of: item) {
+            openPage(page)
+            Task { try? await core.noteRecent(locationId: item.locationId, path: item.path, isFolder: false) }
+            return
+        }
         let pane = pane ?? deck.inUse
-        let files = siblings.filter { $0.kind != .folder && ViewerRegistry.pages($0) }
+        let files = siblings.filter { $0.kind != .folder && drivePage(of: $0) == nil && ViewerRegistry.pages($0) }
         if let index = files.firstIndex(where: { $0.path == item.path && $0.locationId == item.locationId }) {
             pane.viewer = ViewerRequest(items: files, index: index, editing: editing)
         } else {
@@ -526,7 +553,9 @@ struct BrowseHost: ViewModifier {
 
         func services(for core: any CoreClient, deck: PaneDeck, kept: String) -> BrowseServices {
             if let services { return services }
-            let window = Restoration.isOn ? WindowMemory(text: kept) ?? Restoration.loadWindow() : nil
+            let window =
+                Restoration.isOn && !Restoration.startsFresh
+                ? WindowMemory(text: kept) ?? Restoration.loadWindow() : nil
             let made = BrowseServices(core: core, deck: deck, lastWindow: window)
             services = made
             return made
@@ -538,6 +567,7 @@ struct BrowseHost: ViewModifier {
         Presenter(services: services, running: model.coreState == .running) { content }
             .environment(services)
             .task {
+                if Restoration.startsFresh { kept = "" }
                 // The panes there were, each in its place.
                 if let window = services.lastWindow {
                     deck.restore(order: window.panes.map(\.id), active: window.active)

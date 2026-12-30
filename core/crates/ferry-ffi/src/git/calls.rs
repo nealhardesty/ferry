@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use ferry_git::{Address, Repo};
 
@@ -298,11 +299,14 @@ impl Shared {
         })
     }
 
-    pub(super) async fn repo_status(&self, id: i64) -> Result<RepoStatus, FerryError> {
+    pub(super) async fn repo_status(self: &Arc<Self>, id: i64) -> Result<RepoStatus, FerryError> {
         self.finish_cut_off(id).await;
+        self.files_are_remembered(id).await;
+        let began = Instant::now();
         let (status, given_back) = self
             .look_at_repo(id, |repo| Ok((repo.status()?, repo.given_back())))
             .await?;
+        self.remember_files(id, began.elapsed());
         let of = |test: &dyn Fn(&ferry_git::Change) -> bool| {
             count(status.changes.iter().filter(|change| test(change)).count())
         };

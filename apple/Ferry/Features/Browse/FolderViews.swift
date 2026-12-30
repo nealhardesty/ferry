@@ -21,8 +21,9 @@ struct FolderList: View {
                             } label: {
                                 Label("Delete", systemImage: "trash")
                             }
-                            // A damaged file cannot be read, so not moved.
-                            if !item.isDamaged {
+                            // A damaged file cannot be read, so not moved;
+                            // a Google document has nothing to move.
+                            if !item.isDamaged, actions.services.drivePage(of: item) == nil {
                                 Button {
                                     actions.pick([item], move: true)
                                 } label: {

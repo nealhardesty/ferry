@@ -19,8 +19,10 @@ struct PaneCarry {
     }
 
     /// What of these rows can go there, and `nil` where nothing would
-    /// happen: they are in that folder already, or it is one of them.
+    /// happen: they are in that folder already, or it is one of them. A
+    /// Google document is left out: it has no content (SPEC §8.5).
     func paths(_ items: [BrowseItem]) -> [String]? {
+        let items = services.withContent(items)
         guard let folder, let first = items.first, !items.contains(where: { $0.isDamaged || $0.isShare }) else {
             return nil
         }

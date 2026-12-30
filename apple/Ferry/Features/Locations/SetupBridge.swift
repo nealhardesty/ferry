@@ -46,15 +46,27 @@ struct SetupOpenRequests: ViewModifier {
     @Environment(SetupSession.self) private var setup
     @Environment(BrowseServices.self) private var browse
 
+    private func open(_ location: LocationRecord) {
+        setup.sheet = nil
+        model.showsSettings = false
+        browse.pane.place = .browse
+        browse.pane.show(FolderRef(locationId: location.id, path: "", locationName: location.name))
+    }
+
     func body(content: Content) -> some View {
         content.onChange(of: setup.openRequest) { _, wanted in
             guard let wanted else { return }
             setup.openRequest = nil
-            guard let location = setup.location(wanted) else { return }
-            setup.sheet = nil
-            model.showsSettings = false
-            browse.pane.place = .browse
-            browse.pane.show(FolderRef(locationId: location.id, path: "", locationName: location.name))
+            if let location = setup.location(wanted) {
+                open(location)
+            } else {
+                // A repository cloned into another place is a folder of it
+                // to the core, which this session's list leaves out.
+                Task {
+                    let all = (try? await model.core.locations()) ?? []
+                    if let location = all.first(where: { $0.id == wanted }) { open(location) }
+                }
+            }
         }
         // A folder of Ferry's own, picked in the system's picker: shown
         // where it already is, with one line saying why nothing was added.

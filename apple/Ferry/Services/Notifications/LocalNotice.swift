@@ -139,6 +139,17 @@ enum NoticeWords {
             repositoryId: record.repoId, fireAt: nil)
     }
 
+    static func problemsIdentifier(_ syncId: Int64) -> String { "run_problems.sync:\(syncId)" }
+
+    /// A background run that ended with files left undone.
+    static func problems(syncId: Int64, runId: Int64, name: String, files: UInt64) -> LocalNotice {
+        LocalNotice(
+            identifier: problemsIdentifier(syncId), title: String(localized: "“\(name)” finished with problems"),
+            body: SyncFormat.inflected("^[\(files) file](inflect: true) could not be synced. The rest is done."),
+            category: .runFailed, syncId: syncId, runId: runId, connectionId: nil, vaultId: nil, repositoryId: nil,
+            fireAt: nil)
+    }
+
     /// The overdue notice a sync's standing lets the app set in advance
     /// (SPEC §21.4): the same identifier and the same words as the one the
     /// core raises when it is running at that moment, so the system shows one.

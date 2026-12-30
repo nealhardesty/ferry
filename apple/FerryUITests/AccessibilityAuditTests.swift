@@ -62,6 +62,9 @@ final class AccessibilityAuditTests: FlowTestCase {
     private static let gitScreens: [Screen] = [
         Screen(name: "git-folder", arguments: ["-FerryBrowse", "21:"], landmark: "git.bar"),
         Screen(name: "git-repository", arguments: ["-FerryGit", "1"], landmark: "git.changes"),
+        Screen(
+            name: "git-given-back", arguments: ["-FerryGit", "1", "-FerryGitGivenBack", "several"],
+            landmark: "git.given-back"),
         Screen(name: "git-unfinished", arguments: ["-FerryGit", "3"], landmark: "git.unusual"),
         Screen(name: "git-changes", arguments: ["-FerryGit", "1:changes"], landmark: "git.commit.message"),
         Screen(name: "git-diff", arguments: ["-FerryGit", "1:diff"], landmark: "git.diff"),

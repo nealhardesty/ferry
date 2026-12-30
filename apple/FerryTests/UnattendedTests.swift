@@ -21,7 +21,7 @@ struct WakeRig {
         centre = RecordingNotificationCentre(permission: permission)
         parts = WakeSession.Parts(
             core: core, scheduler: BackgroundScheduler(system: tasks),
-            notifier: Notifier(centre: centre, core: core), log: log)
+            notifier: Notifier(centre: centre, core: core, problems: ToldProblems(kept: false)), log: log)
     }
 
     static func notice(
@@ -256,6 +256,60 @@ struct NotifierTests {
         #expect(await rig.parts.notifier.drain() == 0)
         #expect(await rig.core.noticesWaiting() == 0, "taken, so that it is not a stale burst later")
         #expect(rig.centre.delivered.isEmpty)
+    }
+
+    @Test("Files left undone by a run nobody watched are told once, and again only after a good run")
+    func problems() async throws {
+        let rig = WakeRig()
+        let notifier = rig.parts.notifier
+        let failing = PreviewSyncs.counts(failed: 2)
+        func run(_ id: Int64, _ trigger: RunTrigger, _ counts: RunCounts) {
+            rig.core.addRun(
+                RunRecord(
+                    id: id, syncId: 1, trigger: trigger, startedMs: 1, endedMs: 2, result: .doneWithIssues,
+                    detail: nil, errorCode: nil, counts: counts, itemsPruned: false))
+        }
+        run(9001, .manual, failing)
+        await notifier.finished(syncId: 1, runId: 9001, result: .doneWithIssues)
+        #expect(rig.centre.delivered.isEmpty, "somebody was looking at that one")
+        run(9002, .scheduled, PreviewSyncs.counts(conflicts: 1))
+        await notifier.finished(syncId: 1, runId: 9002, result: .doneWithIssues)
+        #expect(rig.centre.delivered.isEmpty, "no file was left undone; a conflict has a notice of its own")
+
+        run(9003, .scheduled, failing)
+        await notifier.finished(syncId: 1, runId: 9003, result: .doneWithIssues)
+        let notice = try #require(rig.centre.delivered.first)
+        #expect(notice.title == "“Notes” finished with problems")
+        #expect(notice.body == "2 files could not be synced. The rest is done.")
+        #expect(
+            NoticeResponse.response(action: nil, userInfo: notice.userInfo) == .go(.sync(1)), "a tap opens the sync")
+
+        await rig.centre.removeDelivered([notice.identifier])
+        await notifier.finished(syncId: 1, runId: 9003, result: .doneWithIssues)
+        await notifier.finished(syncId: 1, runId: 9003, result: .failed)
+        await notifier.finished(syncId: 1, runId: 9003, result: .doneWithIssues)
+        #expect(rig.centre.delivered.isEmpty, "said again before a run went well")
+
+        await notifier.finished(syncId: 1, runId: 9004, result: .done)
+        await notifier.finished(syncId: 1, runId: 9003, result: .doneWithIssues)
+        #expect(rig.centre.delivered.count == 1)
+        await notifier.finished(syncId: 1, runId: 9004, result: .done)
+        #expect(rig.centre.delivered.isEmpty, "a good run takes it away")
+    }
+
+    @Test("Problems are not told without permission, nor when failed syncs are switched off")
+    func problemsUnwanted() async throws {
+        let denied = WakeRig(permission: .denied)
+        let quiet = WakeRig()
+        try await quiet.core.setSetting(key: Notifier.failedSetting, json: "false")
+        for rig in [denied, quiet] {
+            rig.core.addRun(
+                RunRecord(
+                    id: 9003, syncId: 1, trigger: .scheduled, startedMs: 1, endedMs: 2, result: .doneWithIssues,
+                    detail: nil, errorCode: nil, counts: PreviewSyncs.counts(failed: 2), itemsPruned: false))
+            await rig.parts.notifier.finished(syncId: 1, runId: 9003, result: .doneWithIssues)
+            #expect(rig.centre.delivered.isEmpty)
+        }
     }
 
     @Test(

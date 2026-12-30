@@ -1,6 +1,7 @@
 import FerryCore
 import Foundation
 import Observation
+import Synchronization
 
 /// Posts what the core has to say and keeps the overdue notices that are
 /// set in advance (SPEC §21.4).
@@ -18,9 +19,11 @@ import Observation
 struct Notifier: Sendable {
     let centre: any NotificationCentre
     let core: any CoreClient
+    var problems = ToldProblems()
 
     static let overduePrefix = "overdue."
     static let overdueSetting = "sync.notify_overdue"
+    static let failedSetting = "notify.run_failed"
 
     /// Takes every notice that waits and posts it. Answers how many were posted.
     @discardableResult
@@ -93,9 +96,60 @@ struct Notifier: Sendable {
         await refresh(standings: standings, names: names)
     }
 
-    private func overdueWanted() async -> Bool {
-        guard let json = try? await core.settingJSON(key: Self.overdueSetting) else { return true }
+    /// A run nobody watched left files undone (SPEC §21.4). The core has no
+    /// notice for that, so it is said here: once, when it begins, and not
+    /// again until a run has gone well.
+    func finished(syncId: Int64, runId: Int64, result: RunResult) async {
+        if result == .done {
+            problems.settle(syncId)
+            await centre.removeDelivered([NoticeWords.problemsIdentifier(syncId)])
+            return
+        }
+        guard result == .doneWithIssues, await centre.permission() == .allowed, await wanted(Self.failedSetting),
+            let run = try? await core.syncRun(id: runId), run.counts.failed > 0,
+            [.scheduled, .onChange, .automation].contains(run.trigger),
+            problems.claim(syncId)
+        else { return }
+        let sync = (try? await core.syncs())?.first { $0.sync.id == syncId }
+        await centre.add(
+            NoticeWords.problems(
+                syncId: syncId, runId: runId, name: sync?.sync.settings.name ?? String(localized: "A sync"),
+                files: run.counts.failed))
+    }
+
+    private func overdueWanted() async -> Bool { await wanted(Self.overdueSetting) }
+
+    private func wanted(_ setting: String) async -> Bool {
+        guard let json = try? await core.settingJSON(key: setting) else { return true }
         return json != "false"
+    }
+}
+
+/// The syncs whose problems have been told and have not had a good run
+/// since. Kept over a relaunch: most scheduled runs have one of their own.
+final class ToldProblems: Sendable {
+    private static let key = "notices.problems"
+    private let kept: Bool
+    private let told: Mutex<Set<Int64>>
+
+    /// `kept: false` for a test, which leaves nothing behind.
+    init(kept: Bool = true) {
+        self.kept = kept
+        let ids = kept ? UserDefaults.standard.array(forKey: Self.key) as? [NSNumber] ?? [] : []
+        told = Mutex(Set(ids.map(\.int64Value)))
+    }
+
+    /// Whether they are to be told now. Asked twice, only the first is.
+    func claim(_ syncId: Int64) -> Bool { change { $0.insert(syncId).inserted } }
+
+    func settle(_ syncId: Int64) { _ = change { $0.remove(syncId) != nil } }
+
+    private func change(_ body: (inout Set<Int64>) -> Bool) -> Bool {
+        told.withLock { told in
+            guard body(&told) else { return false }
+            if kept { UserDefaults.standard.set(told.map { NSNumber(value: $0) }, forKey: Self.key) }
+            return true
+        }
     }
 }
 

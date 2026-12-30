@@ -277,6 +277,15 @@ async fn consent_without_drive_is_not_a_sign_in() {
         .await
         .unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::Auth);
+    // Both apps know this fault by these words (`DriveSignInFault`,
+    // `DriveFault`): change them in all three places or in none.
+    assert!(
+        refused
+            .to_string()
+            .to_lowercase()
+            .contains("access to google drive was not granted"),
+        "{refused}"
+    );
     assert!(
         tokens.peek().is_none(),
         "nothing is kept from a sign-in without Drive"

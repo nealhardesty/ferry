@@ -195,6 +195,10 @@
                 if redirectUrl.contains(PreviewSetup.declinedRedirect) {
                     throw PreviewSetup.error(.cancelled, "drive.sign-in.declined")
                 }
+                if redirectUrl.contains(PreviewSetup.untickedRedirect) {
+                    throw PreviewSetup.error(
+                        .auth, "store.auth", message: "access to Google Drive was not granted during sign-in")
+                }
                 guard redirectUrl.contains("code=") else {
                     throw PreviewSetup.error(.auth, "drive.sign-in.refused", message: "the redirect carries no code")
                 }

@@ -292,6 +292,9 @@ final class SyncsSession {
     var showsRunning = false
     /// How the last run to end ended, for the status strip (SPEC §16.1).
     var stripEnding: SyncStrip.Ending?
+    /// What the strip last said of a run that is over, until `stripEnding`
+    /// takes its place.
+    private var stripLeaving: [Int64: SyncStrip.Running] = [:]
     /// What one tap just did, said at the foot of the screen (SPEC §16.2).
     var quickNotice: QuickSyncNotice?
     var newSyncStart: NewSyncStart?
@@ -418,14 +421,17 @@ final class SyncsSession {
             live[syncId] = LiveRun(runId: runId, syncId: syncId)
             if stripEnding?.syncId == syncId { stripEnding = nil }
             outcomes[syncId] = nil
+            stripLeaving[syncId] = nil
             // A run this session did not start still gets its Cancel.
             if handles[syncId] == nil { await adoptRunning() }
         case .syncRunFinished(let runId, let syncId, let result, let counts):
             runsFinished += 1
             runs[runId] = nil
+            keepOnStrip(syncId)
             live[syncId] = nil
             handles[syncId] = nil
             await refresh()
+            stripLeaving[syncId] = nil
             noteEnded(syncId, result: result, counts: counts)
         default:
             guard let runId = event.syncRunId, let syncId = runs[runId] else { return }
@@ -441,11 +447,18 @@ final class SyncsSession {
             let run = live[sync.sync.id]
             // A run the core says is under way, of which nothing has been
             // heard yet, is running all the same.
-            guard run != nil || sync.running else { return nil }
+            guard run != nil || sync.running else { return stripLeaving[sync.sync.id] }
             return SyncStrip.Running(
                 syncId: sync.sync.id, name: sync.sync.settings.name, done: run?.itemsDone ?? 0,
                 total: run?.itemsTotal ?? 0, fraction: run?.fraction)
         }
+    }
+
+    /// The strip keeps a run's last line until it can say how the run
+    /// ended. Gone for a moment in between, it moved what is above it,
+    /// twice, from under a finger (SPEC §27, 2026-12-30).
+    private func keepOnStrip(_ syncId: Int64) {
+        if let line = stripRuns.first(where: { $0.syncId == syncId }) { stripLeaving[syncId] = line }
     }
 
     /// Says how a run ended: for three seconds, or until it is seen when
@@ -690,6 +703,7 @@ final class SyncsSession {
         let outcome = try? await handle.wait()
         if handles[syncId] === handle { handles[syncId] = nil }
         // The finishing event may be a moment behind the handle.
+        keepOnStrip(syncId)
         if let shown = live[syncId], handle.runId() == nil || shown.runId == handle.runId() { live[syncId] = nil }
         if let outcome { outcomes[syncId] = outcome }
         if let runId = handle.runId() {
@@ -697,6 +711,11 @@ final class SyncsSession {
             if ended.count > 32 { ended.removeFirst(ended.count - 32) }
         }
         await refresh()
+        Task { [weak self] in
+            // For a run whose finishing event is never heard.
+            try? await Task.sleep(for: .seconds(2))
+            if self?.live[syncId] == nil { self?.stripLeaving[syncId] = nil }
+        }
         return outcome
     }
 

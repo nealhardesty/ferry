@@ -303,6 +303,14 @@
             git.state.withLock { _ = $0.stopped.insert(id) }
         }
 
+        func gitGivenBackSeen(id: Int64, _ seen: [GitGivenBack]) async throws {
+            try git.change(id) { repository, state in
+                if state.busy.contains(id) { throw PreviewSetup.error(.conflict, GitCode.busy) }
+                repository.record.givenBack.removeAll { seen.contains($0) }
+            }
+            git.announce(id)
+        }
+
         func gitPushToNewBranch(id: Int64, name: String) async throws {
             await git.pause()
             try git.change(id) { repository, _ in
@@ -572,7 +580,7 @@
                         record: record, branches: ["main": [commit]], remoteBranches: ["main"], index: files))
                 return record
             }
-            core.git.place(record, files: files, setup: core.setup, world: core.world)
+            core.git.place(record, in: request.parent, files: files, setup: core.setup, world: core.world)
             core.git.announce(record.id)
             core.send(.definitionsChanged(what: .locations))
             return record
