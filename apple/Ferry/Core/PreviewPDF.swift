@@ -38,6 +38,8 @@
             let made = UIGraphicsPDFRenderer(bounds: page).pdfData { context in
                 for number in 1...pages {
                     context.beginPage()
+                    // Links and their places count from the foot of the page.
+                    context.addDestination(withName: "page \(number)", at: CGPoint(x: 0, y: page.maxY))
                     let area = page.insetBy(dx: margin, dy: margin)
                     if number == 1 {
                         UIColor(hue: 0.58, saturation: 0.5, brightness: 0.5, alpha: 1).setFill()
@@ -46,6 +48,13 @@
                             at: CGPoint(x: area.minX, y: area.minY + 150), withAttributes: heading(26))
                         ("Go to chapter 3" as NSString).draw(
                             at: CGPoint(x: area.minX, y: area.minY + 220), withAttributes: link)
+                        context.setDestinationWithName(
+                            "page \(min(22, pages))",
+                            for: CGRect(x: area.minX, y: page.maxY - area.minY - 244, width: 150, height: 24))
+                        if let site = URL(string: "https://example.com/") {
+                            context.setURL(
+                                site, for: CGRect(x: area.minX, y: page.maxY - area.minY - 284, width: 150, height: 24))
+                        }
                         ("Visit example.com" as NSString).draw(
                             at: CGPoint(x: area.minX, y: area.minY + 260), withAttributes: link)
                         continue
@@ -62,35 +71,46 @@
                         at: CGPoint(x: area.midX - 6, y: area.maxY - 14), withAttributes: body)
                 }
             }
-            guard let document = PDFDocument(data: made) else { return made }
-            let top = PDFOutline()
-            var chapter = 1
-            for index in stride(from: 1, to: pages, by: 10) {
-                guard let page = document.page(at: index) else { continue }
-                let entry = PDFOutline()
-                entry.label = "Chapter \(chapter)"
-                entry.destination = PDFDestination(page: page, at: CGPoint(x: 0, y: 595))
-                top.insertChild(entry, at: top.numberOfChildren)
-                chapter += 1
+            return contents(
+                stride(from: 2, through: pages, by: 10).enumerated().map { ("Chapter \($0 + 1)", $1) }, of: made)
+        }
+
+        /// The document with a table of contents, written after its end as
+        /// PDF allows (ISO 32000-1, 7.5.6): neither the system's PDF context
+        /// nor PDFKit writes one (tried on iOS 27.3).
+        private static func contents(_ chapters: [(title: String, page: Int)], of made: Data) -> Data {
+            guard let text = String(data: made, encoding: .isoLatin1),
+                let last = text.range(of: "startxref\n", options: .backwards),
+                let old = Int(text[last.upperBound...].prefix { $0.isNumber }),
+                let trailer = text.range(of: "trailer", options: .backwards).map({ text[$0.upperBound...] }),
+                let size = trailer.firstMatch(of: /\/Size (\d+)/).flatMap({ Int($0.1) }),
+                let root = trailer.firstMatch(of: /\/Root (\d+) 0 R/).flatMap({ Int($0.1) }),
+                let catalog = text.range(of: "\n\(root) 0 obj\n<< "),
+                let end = text.range(of: "endobj", range: catalog.upperBound..<text.endIndex)
+            else { return made }
+            let pages = text.matches(of: #/(\d+) 0 obj\n<< \/Type \/Page\b(?!s)/#).compactMap { Int($0.1) }
+            var objects = [
+                (root, "<< /Outlines \(size) 0 R \(text[catalog.upperBound..<end.lowerBound])"),
+                (size, "<< /First \(size + 1) 0 R /Last \(size + chapters.count) 0 R /Count \(chapters.count) >>\n"),
+            ]
+            for (index, chapter) in chapters.enumerated() {
+                let own = size + 1 + index
+                let before = index == 0 ? "" : " /Prev \(own - 1) 0 R"
+                let after = index == chapters.count - 1 ? "" : " /Next \(own + 1) 0 R"
+                objects.append(
+                    (own, "<< /Title (\(chapter.title)) /Parent \(size) 0 R\(before)\(after)"
+                        + " /Dest [\(pages[chapter.page - 1]) 0 R /XYZ null null null] >>\n"))
             }
-            document.outlineRoot = top
-            if let first = document.page(at: 0) {
-                let far = min(21, pages - 1)
-                let inside = PDFAnnotation(
-                    bounds: CGRect(x: margin, y: 595 - margin - 242, width: 150, height: 24), forType: .link,
-                    withProperties: nil)
-                if let target = document.page(at: far) {
-                    inside.action = PDFActionGoTo(
-                        destination: PDFDestination(page: target, at: CGPoint(x: 0, y: 595)))
-                }
-                let outside = PDFAnnotation(
-                    bounds: CGRect(x: margin, y: 595 - margin - 282, width: 150, height: 24), forType: .link,
-                    withProperties: nil)
-                outside.url = URL(string: "https://example.com/")
-                first.addAnnotation(inside)
-                first.addAnnotation(outside)
+            var more = "\n"
+            var table = "xref\n"
+            for (number, object) in objects {
+                table += "\(number) 1\n" + String(format: "%010d 00000 n \n", made.count + more.utf8.count)
+                more += "\(number) 0 obj\n\(object)endobj\n"
             }
-            return document.dataRepresentation() ?? made
+            let start = made.count + more.utf8.count
+            more += table + "trailer\n<< /Size \(size + 1 + chapters.count) /Root \(root) 0 R /Prev \(old) >>\n"
+            more += "startxref\n\(start)\n%%EOF\n"
+            return made + Data(more.utf8)
         }
 
         /// Its password is "harbour".

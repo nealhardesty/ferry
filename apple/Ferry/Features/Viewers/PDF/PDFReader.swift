@@ -17,6 +17,8 @@ final class PDFReader {
     enum State: Equatable {
         case opening
         case ready
+        /// It asks for a password; whether one was tried that is not it.
+        case locked(wrong: Bool)
         /// Nothing in it that can be shown as a PDF.
         case unreadable
     }
@@ -30,11 +32,42 @@ final class PDFReader {
     private(set) var page = 0
     private(set) var count = 0
 
+    /// Pages go on to the left: a book of Arabic, or of Japanese.
+    private(set) var isRightToLeft = false
+    private(set) var trimsMargins = false
+    private(set) var isDark = false
+    /// Bookmarked pages, counted from 0.
+    private(set) var bookmarks: [Int] = []
+    /// Where a link or a jump was followed from, to go back to.
+    private(set) var cameFrom: Int?
+    /// Another version of the file has taken its place since.
+    var isReplaced = false
+    var isFinding = false
+    /// Grows with every turned page and every touch.
+    private(set) var stirred = 0
+    let search = PDFSearch()
+    @ObservationIgnored private(set) var images: PDFImages?
+    /// Whether anything may be written down for it: nothing in a vault, nor
+    /// for an entry of a zip.
+    let canBookmark: Bool
+
+    /// Every reader there is: two may show the same file, and dark pages
+    /// are for all.
+    private static let all = NSHashTable<PDFReader>.weakObjects()
+    @ObservationIgnored private let core: (any BrowseCore & SetupCore)?
+    @ObservationIgnored private var turnsSince = 0
+    /// The pages as the document has them, of those that are cut.
+    @ObservationIgnored private var whole: [Int: CGRect] = [:]
+    @ObservationIgnored private var trimming: Task<Void, Never>?
+    @ObservationIgnored private var sleeping: Task<Void, Never>?
+
     /// What remembers the place; none for an entry of a zip.
     @ObservationIgnored private let keeper: PDFKeeper?
     @ObservationIgnored private var isBeingRead = false
     @ObservationIgnored let canvas = PDFCanvas()
     @ObservationIgnored private(set) var document: PDFDocument?
+    /// Until its pages are shown: a password may have to come first.
+    @ObservationIgnored private var content: OpenedFile.Content?
     /// How far a page is zoomed in, where 1 fits it to the room.
     @ObservationIgnored private var zoom: CGFloat = 1
     /// What the view says of itself while it is being set is not the person.
@@ -46,12 +79,19 @@ final class PDFReader {
     @ObservationIgnored private var arrived: Int?
     @ObservationIgnored private var watch: PDFWatch?
 
-    init(item: BrowseItem, core: (any BrowseCore)? = nil) {
+    init(item: BrowseItem, core: (any BrowseCore & SetupCore)? = nil, keepsBookmarks: Bool = true) {
         self.item = item
+        self.core = core
+        canBookmark = keepsBookmarks && core != nil
         keeper = core.map { PDFKeeper(core: $0, locationId: item.locationId, path: item.path) }
         canvas.resized = { [weak self] here in self?.refit(to: here) }
-        canvas.zoomed = { [weak self] in self?.zoomedByHand() }
         canvas.key = { [weak self] in self?.press($0) }
+        canvas.zoomed = { [weak self] in self?.zoomedByHand() }
+        canvas.touched = { [weak self] in self?.stayAwake() }
+        search.document = { [weak self] in self?.document }
+        search.startPage = { [weak self] in self?.page ?? 0 }
+        search.show = { [weak self] in self?.show(found: $0, current: $1) }
+        Self.all.add(self)
         watch = PDFWatch(canvas.pdf) { [weak self] in self?.pageChanged() }
     }
 
@@ -59,22 +99,63 @@ final class PDFReader {
 
     func open(_ content: OpenedFile.Content) async {
         guard document == nil else { return }
-        let kept = await keeper?.place()
-        guard let found = await PDFFile.document(content), found.pageCount > 0 else {
+        if let kept = await keeper?.place() {
+            layout = kept.layout
+            page = Int(kept.page)
+            isRightToLeft = kept.rightToLeft
+            trimsMargins = kept.trimMargins
+        }
+        if let core, canBookmark {
+            bookmarks = ((try? await core.readingBookmarks(locationId: item.locationId, path: item.path)) ?? [])
+                .map(Int.init)
+        }
+        if let core { isDark = (try? await core.settingJSON(key: Self.darkKey)) == "true" }
+        await take(content)
+    }
+
+    /// Another version of the same file, at the page the person is at.
+    func replace(with content: OpenedFile.Content) async {
+        trimming?.cancel()
+        endFinding()
+        cameFrom = nil
+        isReplaced = false
+        whole = [:]
+        await take(content)
+    }
+
+    private func take(_ content: OpenedFile.Content) async {
+        self.content = content
+        guard let found = await PDFFile.document(content), found.isLocked || found.pageCount > 0 else {
             state = .unreadable
             return
         }
         document = found
-        count = found.pageCount
-        if let kept {
-            layout = kept.layout
-            // It may have become shorter since.
-            page = min(Int(kept.page), count - 1)
+        if found.isLocked { state = .locked(wrong: false) } else { await showPages(password: nil) }
+    }
+
+    /// The password is used here, and kept nowhere: not for the next time,
+    /// and not by the reader.
+    func unlock(_ password: String) async {
+        guard let document, document.isLocked else { return }
+        guard document.unlock(withPassword: password), !document.isLocked, document.pageCount > 0 else {
+            state = .locked(wrong: true)
+            return
         }
-        isSetting = true
-        canvas.pdf.document = found
+        await showPages(password: password)
+    }
+
+    private func showPages(password: String?) async {
+        guard let document else { return }
+        images = content.flatMap { PDFImages($0, password: password) }
+        content = nil
+        count = document.pageCount
+        // It may have become shorter since.
+        page = min(page, count - 1)
+        (document as? PDFShownDocument)?.isDark = isDark
+        canvas.isDark = isDark
         state = .ready
         arrange()
+        if trimsMargins { trim() }
     }
 
     /// It is on screen, and not only made ready beside the file that is.
@@ -82,6 +163,32 @@ final class PDFReader {
         guard !isBeingRead else { return }
         isBeingRead = true
         remember()
+        stayAwake()
+        canvas.takeKeys()
+    }
+
+    /// It has left the screen.
+    func endReading() {
+        isBeingRead = false
+        sleeping?.cancel()
+        ScreenAwake.hold(false, for: self)
+        endFinding()
+        canvas.takeKeys(false)
+    }
+
+    /// The screen stays on while a document is read, and until ten minutes
+    /// after the last touch: someone who fell asleep over it does not find
+    /// the battery empty.
+    private func stayAwake() {
+        guard isBeingRead else { return }
+        stirred += 1
+        ScreenAwake.hold(true, for: self)
+        sleeping?.cancel()
+        sleeping = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(600))
+            guard !Task.isCancelled else { return }
+            if let self { ScreenAwake.hold(false, for: self) } else { ScreenAwake.refresh() }
+        }
     }
 
     /// Whether everything said so far has been written down: for tests.
@@ -90,7 +197,9 @@ final class PDFReader {
     private func remember(chosen: Bool = false) {
         guard isBeingRead || chosen, state == .ready else { return }
         keeper?.keep(
-            ReadingPlace(layout: layout, page: UInt32(page), rightToLeft: false, trimMargins: false), chosen: chosen)
+            ReadingPlace(
+                layout: layout, page: UInt32(page), rightToLeft: isRightToLeft, trimMargins: trimsMargins),
+            chosen: chosen)
     }
 
     // MARK: How the pages stand
@@ -103,6 +212,141 @@ final class PDFReader {
         remember(chosen: true)
     }
 
+    func setRightToLeft(_ on: Bool) {
+        isRightToLeft = on
+        arrange()
+        remember()
+    }
+
+    func setTrimsMargins(_ on: Bool) {
+        trimsMargins = on
+        remember()
+        if on { trim() } else { untrim() }
+    }
+
+    static let darkKey = "reading.dark_pages"
+
+    /// For every document, now and later.
+    func setDark(_ on: Bool) {
+        for reader in Self.all.allObjects { reader.showDark(on) }
+        if let core { Task { try? await core.setSetting(key: Self.darkKey, json: on ? "true" : "false") } }
+    }
+
+    private func showDark(_ on: Bool) {
+        guard on != isDark else { return }
+        isDark = on
+        canvas.isDark = on
+        guard state == .ready, let shown = document as? PDFShownDocument else { return }
+        shown.isDark = on
+        // The view keeps pictures of the pages it has drawn: it forgets
+        // them only with the document.
+        let here = canvas.place
+        isSetting = true
+        canvas.pdf.document = nil
+        canvas.pdf.document = shown
+        arrange()
+        if !isPaged, let here { canvas.go(to: here) }
+        show(found: search.found, current: nil)
+    }
+
+    // MARK: Margins (SPEC §22.10)
+
+    /// Measures the pages away from the main thread: first the ones near by
+    /// and a few from all over, which say how the document is usually
+    /// printed, then the rest, and shows them cut all at once each time.
+    private func trim() {
+        trimming?.cancel()
+        guard let images, let document else { return }
+        trimming = Task { [weak self, count, page] in
+            let near = Set(max(page - 6, 0)...min(page + 6, count - 1))
+            let few = Set(stride(from: 0, to: count, by: max(count / 24, 1)).flatMap { [$0, min($0 + 1, count - 1)] })
+            var boxes: [Int: CGRect] = [:]
+            func measure(_ pages: [Int]) async {
+                for index in pages where !Task.isCancelled && boxes[index] == nil {
+                    boxes[index] = await images.filled(of: index)
+                }
+            }
+            await measure(near.union(few).sorted())
+            let usual = [0, 1].map { side in
+                // The title page is unlike any other.
+                PDFTrim.usual(boxes.filter { $0.key % 2 == side && $0.key > 0 }.sorted { $0.key < $1.key }.map(\.value))
+            }
+            guard !Task.isCancelled else { return }
+            self?.cut(near.union(few), in: document, boxes, usual)
+            await measure(Array(0..<count))
+            guard !Task.isCancelled else { return }
+            self?.cut(Set(0..<count), in: document, boxes, usual)
+        }
+    }
+
+    private func cut(_ pages: Set<Int>, in document: PDFDocument, _ boxes: [Int: CGRect], _ usual: [CGRect?]) {
+        guard document === self.document, trimsMargins else { return }
+        for index in pages {
+            guard let page = document.page(at: index) else { continue }
+            let whole = whole[index] ?? page.bounds(for: .cropBox)
+            self.whole[index] = whole
+            page.setBounds(PDFTrim.box(page: whole, filled: boxes[index], usual: usual[index % 2]), for: .cropBox)
+        }
+        arrangeAgain()
+    }
+
+    private func untrim() {
+        trimming?.cancel()
+        for (index, box) in whole { document?.page(at: index)?.setBounds(box, for: .cropBox) }
+        whole = [:]
+        arrangeAgain()
+    }
+
+    /// The same place, after the pages changed their size.
+    private func arrangeAgain() {
+        let here = canvas.place
+        arrange()
+        if !isPaged, let here { canvas.go(to: here) }
+    }
+
+    // MARK: Bookmarks
+
+    func setBookmark(_ on: Bool, on page: Int) {
+        guard canBookmark, let core else { return }
+        Task {
+            guard
+                let now = try? await core.setReadingBookmark(
+                    locationId: item.locationId, path: item.path, page: UInt32(page), on: on)
+            else { return }
+            for reader in Self.all.allObjects
+            where reader.canBookmark && reader.item.locationId == item.locationId && reader.item.path == item.path {
+                reader.bookmarks = now.map(Int.init)
+            }
+        }
+    }
+
+    /// The bookmarked pages among those on screen.
+    var bookmarkHere: Int? { shownPages.first { bookmarks.contains($0) } }
+    var shownPages: [Int] { PDFSpread.pages(with: page, of: count, in: layout, two: showsTwo) }
+
+    // MARK: Search
+
+    private func show(found: [PDFSelection], current: PDFSelection?) {
+        for one in found { one.color = one === current ? .systemOrange : .systemYellow }
+        canvas.pdf.highlightedSelections = found.isEmpty ? nil : found
+        guard let current, let target = current.pages.first else { return }
+        if let index = document?.index(for: target), index != NSNotFound, !shownPages.contains(index) {
+            go(to: index)
+        }
+        canvas.pdf.go(to: current)
+        guard !isPaged else { return }
+        // Near the top: further down the screen's keyboard may lie over it.
+        let left = canvas.pdf.convert(CGPoint.zero, to: target).x
+        canvas.go(to: .init(page: target, point: CGPoint(x: left, y: current.bounds(for: target).maxY + 60)))
+    }
+
+    func endFinding() {
+        let wasFinding = isFinding
+        isFinding = false
+        if wasFinding, isBeingRead { canvas.takeKeys() }
+        search.end()
+    }
+
     private var isPaged: Bool { layout != .continuous }
 
     /// Sets the view up for the layout, at the page the person is at.
@@ -110,16 +354,27 @@ final class PDFReader {
         guard let document, canvas.bounds.width > 0, let target = document.page(at: page) else { return }
         let view = canvas.pdf
         isSetting = true
+        // Not before it has its size: without one the view offers every
+        // page of the document to the screen reader at once.
+        if view.document !== document { view.document = document }
         showsTwo = layout.isTwoPages && hasRoomForTwo
         if view.isUsingPageViewController { view.usePageViewController(false) }
         view.displayMode = isPaged ? (showsTwo ? .twoUp : .singlePage) : .singlePageContinuous
         view.displaysAsBook = layout == .doubleTitle && showsTwo
+        view.displaysRTL = isPaged && isRightToLeft
         view.displayDirection = isPaged ? .horizontal : .vertical
         if isPaged { view.usePageViewController(true) }
         view.layoutDocumentView()
+        if showsTwo, isRightToLeft {
+            // It puts the first pair the wrong way round unless it gets the
+            // document anew (iOS 27.3).
+            view.document = nil
+            view.document = document
+        }
         if isPaged { view.scrollViews.forEach { $0.showsHorizontalScrollIndicator = false } }
         fit()
         view.go(to: target)
+        lockForms()
         settle()
     }
 
@@ -177,14 +432,14 @@ final class PDFReader {
     }
 
     /// The device was turned, the divider dragged, the bars hidden.
-    private func refit(to here: PDFDestination?) {
+    private func refit(to here: PDFCanvas.Place?) {
         guard document != nil else { return }
         if isPaged {
             arrange()
         } else {
             isSetting = true
             fit()
-            if let here { canvas.pdf.go(to: here) }
+            if let here { canvas.go(to: here) }
             settle()
             if canvas.pdf.currentPage == nil { arrange() }
         }
@@ -207,13 +462,45 @@ final class PDFReader {
         guard first != PDFSpread.first(of: page, in: layout, two: showsTwo) else { return }
         if !isPaged, let arrived, arrived == page, sees(arrived), !canvas.isBeingMoved { return }
         arrived = nil
+        // No finger moved it there and Ferry did not: a link was followed.
+        if abs(first - page) > 2, !canvas.isBeingMoved { left(page) } else { turnsSince += 1 }
         page = first
         moved()
     }
 
     private func moved() {
+        // Someone who reads on, or came back by themselves, has arrived.
+        if turnsSince > 5 || page == cameFrom { cameFrom = nil }
+        lockForms()
         remember()
+        stayAwake()
         if isPaged, zoom > 1.01 { keepZoom() }
+    }
+
+    /// To a page from a list or by its number: the way back is offered.
+    func jump(to index: Int) {
+        guard index != page else { return }
+        left(page)
+        go(to: index)
+    }
+
+    func goBack() {
+        guard let back = cameFrom else { return }
+        cameFrom = nil
+        go(to: back)
+    }
+
+    private func left(_ page: Int) {
+        cameFrom = page
+        turnsSince = 0
+    }
+
+    /// The fields of a form are shown as they are, not filled in: what was
+    /// typed would be gone, since the file is never written.
+    private func lockForms() {
+        for page in canvas.pdf.visiblePages {
+            for field in page.annotations where field.type == "Widget" { field.isReadOnly = true }
+        }
     }
 
     /// The view shows each new page whole: zoomed as the last one was, from
@@ -226,7 +513,7 @@ final class PDFReader {
             let box = target.bounds(for: view.displayBox)
             view.go(to: PDFDestination(page: target, at: CGPoint(x: box.minX, y: box.maxY)))
         }
-        isSetting = false
+        settle()
     }
 
     func go(to index: Int) {
@@ -245,9 +532,11 @@ final class PDFReader {
     }
 
     private func press(_ key: PDFKey) {
+        stayAwake()
         switch key {
-        case .right: turn(true)
-        case .left: turn(false)
+        // The way the pages lie.
+        case .right: turn(!(isPaged && isRightToLeft))
+        case .left: turn(isPaged && isRightToLeft)
         case .on: isPaged ? turn(true) : scroll(by: 0.9)
         case .back: isPaged ? turn(false) : scroll(by: -0.9)
         case .down: isPaged ? turn(true) : scroll(by: 0.15)
@@ -257,7 +546,7 @@ final class PDFReader {
         case .larger: zoom(by: 1.25)
         case .smaller: zoom(by: 0.8)
         case .fit: zoom(by: 0)
-        case .find: break
+        case .find: isFinding = true
         }
     }
 
@@ -336,10 +625,13 @@ private final class PDFWatch: NSObject {
 enum PDFFile {
     @concurrent
     static func document(_ content: OpenedFile.Content) async -> sending PDFDocument? {
-        switch content {
-        case .file(let url): PDFDocument(url: url)
-        case .memory(let data): PDFDocument(data: data)
-        }
+        let found: PDFShownDocument? =
+            switch content {
+            case .file(let url): PDFShownDocument(url: url)
+            case .memory(let data): PDFShownDocument(data: data)
+            }
+        found?.takesItsPages()
+        return found
     }
 }
 
