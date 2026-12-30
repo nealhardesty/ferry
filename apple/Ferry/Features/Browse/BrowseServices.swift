@@ -553,7 +553,9 @@ struct BrowseHost: ViewModifier {
 
         func services(for core: any CoreClient, deck: PaneDeck, kept: String) -> BrowseServices {
             if let services { return services }
-            let window = Restoration.isOn ? WindowMemory(text: kept) ?? Restoration.loadWindow() : nil
+            let window =
+                Restoration.isOn && !Restoration.startsFresh
+                ? WindowMemory(text: kept) ?? Restoration.loadWindow() : nil
             let made = BrowseServices(core: core, deck: deck, lastWindow: window)
             services = made
             return made
@@ -565,6 +567,7 @@ struct BrowseHost: ViewModifier {
         Presenter(services: services, running: model.coreState == .running) { content }
             .environment(services)
             .task {
+                if Restoration.startsFresh { kept = "" }
                 // The panes there were, each in its place.
                 if let window = services.lastWindow {
                     deck.restore(order: window.panes.map(\.id), active: window.active)

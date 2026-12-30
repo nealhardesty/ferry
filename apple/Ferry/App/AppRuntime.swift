@@ -80,6 +80,7 @@ final class AppRuntime {
     /// made that test fail with "database is locked".
     private static func makeCore() -> any CoreClient {
         #if DEBUG
+            FreshStart.forgetPlacesIfAsked()
             let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             if hostsUnitTests || LaunchArguments.bool("FerryPreviewCore") { return PreviewCore() }
             FreshStart.applyIfAsked()
