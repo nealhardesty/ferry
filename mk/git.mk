@@ -23,6 +23,10 @@ test-git-scenarios: ## Two devices, random edits, syncs and kills, compared with
 	$(call say,Running $(or $(SCENARIOS),20) random scenarios)
 	@FERRY_GIT_SCENARIOS=$(or $(SCENARIOS),20) $(if $(SEED),FERRY_GIT_SEED=$(SEED)) $(CARGO) test $(CARGO_MANIFEST) --locked -p ferry-git --test scenario -- --nocapture
 
+.PHONY: test-git-names
+test-git-names: ## Names beyond ASCII on x86_64 Android, in a container (SO=<libferry_ffi.so>: only whether that file is right)
+	@$(SCRIPTS)/git/names.sh $(if $(SO),so $(SO))
+
 .PHONY: test-git-live
 test-git-live: ## One anonymous read of a small public GitHub repository
 	$(call say,Cloning a public repository from GitHub without signing in)
