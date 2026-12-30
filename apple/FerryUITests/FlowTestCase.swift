@@ -611,6 +611,9 @@ class FlowTestCase: XCTestCase {
     /// What the screen showed when a test failed, kept beside the other
     /// pictures as `FAILED-‹test›.png`: the first thing anyone asks for.
     override func record(_ issue: XCTIssue) {
+        // Not a failure yet: the wait that asked goes on (`Patience`).
+        let said = issue.compactDescription
+        if Thread.isMainThread, MainActor.assumeIsolated({ Patience.isUnansweredLook(said) }) { return }
         if let folder = ProcessInfo.processInfo.environment["FERRY_SHOTS"], !folder.isEmpty {
             let home = URL(fileURLWithPath: folder).appendingPathComponent("failed")
             try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
