@@ -479,7 +479,11 @@ final class PaneFlowTests: FlowTestCase {
     }
 
     /// Control Command P and E.
-    func testTheKeys() {
+    ///
+    /// Not on an iPhone: a simulator that was sent a key keeps its keyboard
+    /// below the screen from then on, and the tests that type find no keys.
+    func testTheKeys() throws {
+        try XCTSkipUnless(isPad, "SKIPPED: the keys are tried on an iPad.")
         let app = start("1:")
         XCTAssertTrue(item("Photos", in: first(app)).appears())
         func press(_ key: String, until done: () -> Bool) -> Bool {
