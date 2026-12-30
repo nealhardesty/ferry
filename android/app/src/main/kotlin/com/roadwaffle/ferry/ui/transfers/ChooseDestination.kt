@@ -26,6 +26,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.syncs.FolderPicker
 import com.roadwaffle.ferry.words.lastName
+import uniffi.ferry_ffi.LocationRecord
 
 /** Where a copy, a move or a shared file goes: a location, then a folder in it. Favorites come first. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -36,6 +37,8 @@ fun ChooseDestination(
     /** What the button at the end says: "Copy Here". */
     confirm: String,
     onCancel: () -> Unit,
+    /** Which locations can be chosen at all. */
+    offers: (LocationRecord) -> Boolean = { true },
     onChoose: (Long, String) -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
@@ -53,7 +56,10 @@ fun ChooseDestination(
             TopAppBar(title = { Text(title, maxLines = 1) }, navigationIcon = { BackButton(onCancel) })
         }) { padding ->
             LazyColumn(Modifier.padding(padding).testTag("destinations")) {
-                val folders = places.favourites.filter { it.isFolder }
+                val folders =
+                    places.favourites.filter { place ->
+                        place.isFolder && places.location(place.locationId)?.let(offers) == true
+                    }
                 if (folders.isNotEmpty()) item { SectionTitle(R.string.home_favorites) }
                 items(folders, key = { "favorite-${it.id}" }) { place ->
                     Row(
@@ -67,7 +73,7 @@ fun ChooseDestination(
                     )
                 }
                 item { SectionTitle(R.string.home_locations) }
-                items(places.listed, key = { it.id }) { location ->
+                items(places.listed.filter(offers), key = { it.id }) { location ->
                     Row(
                         title = location.name,
                         icon = location.icon(places),

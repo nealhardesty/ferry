@@ -42,6 +42,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.problem
@@ -93,7 +94,13 @@ fun OptionsScreen(
     }) { padding ->
         if (settings == null) return@Scaffold
         val conditions = settings.conditions ?: usualConditions
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).testTag("options")) {
+        Column(
+            Modifier
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(readable())
+                .testTag("options"),
+        ) {
             Row(
                 title = stringResource(R.string.form_name),
                 icon = R.drawable.ic_edit,

@@ -1398,6 +1398,30 @@ impl Shared {
             // back first, and the run does not start until it is.
             core.withdraw_transfers(SyncId(sync_id)).await?;
             let cancel = CancelToken::new();
+            // All that is noted of a run that ended, and its leaving the
+            // list, come before the engine says that it ended: a screen
+            // reads the syncs again on hearing that, and never later.
+            let options = options.with_before_finished({
+                let (core, seen, handle) = (Arc::clone(&core), Arc::clone(&seen), job.id());
+                move |report| {
+                    // Off the list last, and a panic in here included.
+                    let _unlist = Unlist(Arc::clone(&core), handle);
+                    core.forget_overlays();
+                    let outcome = RunOutcome::from(report);
+                    // Whatever the events said, this is the run it was.
+                    seen.store(outcome.run.id, Ordering::Relaxed);
+                    remember_outcome(&core, sync_id, &outcome);
+                    core.run_ended(
+                        sync_id,
+                        outcome.run.started_ms,
+                        matches!(
+                            outcome.run.result,
+                            Some(RunResult::Done | RunResult::DoneWithIssues)
+                        ),
+                    );
+                    core.after_run(sync_id, trigger, &outcome);
+                }
+            });
             let mut events = engine.subscribe();
             let run = engine.run(SyncId(sync_id), options.with_cancel(cancel.clone()));
             tokio::pin!(run);
@@ -1423,21 +1447,9 @@ impl Shared {
                     },
                 }
             };
-            core.forget_overlays();
-            let outcome = RunOutcome::from(&report?);
-            // Whatever the events said, this is the run it was.
-            seen.store(outcome.run.id, Ordering::Relaxed);
-            remember_outcome(&core, sync_id, &outcome);
-            core.run_ended(
-                sync_id,
-                outcome.run.started_ms,
-                matches!(
-                    outcome.run.result,
-                    Some(RunResult::Done | RunResult::DoneWithIssues)
-                ),
-            );
-            core.after_run(sync_id, trigger, &outcome);
-            Ok(outcome)
+            #[cfg(test)]
+            drop(core.syncs.hold_ended_runs.read().await);
+            Ok(RunOutcome::from(&report?))
         })?;
         let run = Arc::new(SyncRun {
             job,

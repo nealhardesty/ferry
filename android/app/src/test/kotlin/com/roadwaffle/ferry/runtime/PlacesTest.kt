@@ -49,17 +49,22 @@ class PlacesTest {
     @Test
     fun `progress never goes back, and there is none before the plan`() {
         fun progress(
-            planned: ULong,
+            waiting: ULong,
             done: ULong,
             bytes: ULong,
             total: ULong,
-        ) = RunProgress(planned, 0u, done, 0u, 0u, total, bytes)
+        ) = RunProgress(waiting, 0u, done, 0u, 0u, total, bytes)
         val start = LiveRun(1)
         assertNull(start.with(progress(0u, 0u, 0u, 0u)).fraction)
-        val half = start.with(progress(4u, 2u, 50u, 100u))
+        val half = start.with(progress(2u, 2u, 50u, 100u))
         assertEquals(0.5f, half.fraction)
+        // The core counts what has not been started, and the person is told of how many.
+        assertEquals(2uL to 4uL, half.done to half.total)
         // The second folder's plan arrives and there is more to do.
-        assertEquals(0.5f, half.with(progress(8u, 2u, 50u, 400u)).fraction)
-        assertEquals(1f, half.with(progress(4u, 4u, 500u, 100u)).fraction)
+        assertEquals(0.5f, half.with(progress(6u, 2u, 50u, 400u)).fraction)
+        assertEquals(1f, half.with(progress(0u, 4u, 500u, 100u)).fraction)
+        // Nothing but empty files, and the last one under way or done.
+        assertEquals(0.5f, start.with(RunProgress(0u, 1u, 1u, 0u, 0u, 0u, 0u)).fraction)
+        assertEquals(1f, start.with(progress(0u, 2u, 0u, 0u)).fraction)
     }
 }

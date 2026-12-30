@@ -86,6 +86,7 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.activity.compose)
+    implementation(libs.androidx.browser)
     implementation(libs.androidx.core)
     implementation(libs.coroutines.android)
     implementation(libs.lifecycle.runtime.compose)
@@ -95,6 +96,8 @@ dependencies {
     implementation(libs.work.runtime)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui)
+    // Where a fold parts the window. Compose brings it along already.
+    implementation(libs.window)
     debugImplementation(libs.compose.ui.tooling)
     debugImplementation(libs.compose.ui.test.manifest)
 

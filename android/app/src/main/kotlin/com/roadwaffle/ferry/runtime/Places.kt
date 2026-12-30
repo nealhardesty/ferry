@@ -1,7 +1,10 @@
 package com.roadwaffle.ferry.runtime
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Environment
+import android.telephony.TelephonyManager
 import com.roadwaffle.ferry.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -20,6 +23,7 @@ import uniffi.ferry_ffi.FavouritePlace
 import uniffi.ferry_ffi.LocationDraft
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.LocationRecord
+import uniffi.ferry_ffi.SyncOverview
 import uniffi.ferry_ffi.VaultRecord
 import uniffi.ferry_ffi.VaultStatus
 import java.io.File
@@ -45,7 +49,12 @@ class PhoneStorage(
 
     override val name: String
         get() {
-            val tablet = context.resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
+            val tablet =
+                isTablet(
+                    context.resources.configuration.smallestScreenWidthDp,
+                    folds = context.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE),
+                    makesCalls = makesCalls(),
+                )
             return context.getString(if (tablet) R.string.place_this_tablet else R.string.place_this_phone)
         }
 
@@ -53,10 +62,26 @@ class PhoneStorage(
 
     override fun isAllowed() = Environment.isExternalStorageManager()
 
-    private companion object {
-        const val TABLET_WIDTH_DP = 600
+    /** Whether it is made for calls. A tablet with a SIM card for data alone is not. */
+    private fun makesCalls(): Boolean {
+        val telephony = context.getSystemService(TelephonyManager::class.java) ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            telephony.isDeviceVoiceCapable
+        } else {
+            @Suppress("DEPRECATION")
+            telephony.isVoiceCapable
+        }
     }
 }
+
+private const val TABLET_WIDTH_DP = 600
+
+/** A phone that unfolds is as wide as a tablet while it is open, and stays a phone. */
+internal fun isTablet(
+    smallestWidthDp: Int,
+    folds: Boolean,
+    makesCalls: Boolean,
+): Boolean = smallestWidthDp >= TABLET_WIDTH_DP && !folds && !makesCalls
 
 /** What Browse and the syncs list, as the core last said it. */
 data class PlacesState(
@@ -67,10 +92,15 @@ data class PlacesState(
     val favourites: List<FavouritePlace> = emptyList(),
     /** Part of this state, so that a vault that locks changes it like anything else. */
     val vaults: List<VaultStatus> = emptyList(),
+    /** The locations that are repositories. */
+    val repositories: Set<Long> = emptySet(),
     val storageAllowed: Boolean = false,
 ) {
     /** The places a person added (SPEC §16.5). */
-    val listed: List<LocationRecord> = all.filter { !it.hidden }
+    val listed: List<LocationRecord> = all.filter(::isListed)
+
+    /** The core hides a folder inside another place, as a sync's is. A repository is a place, wherever it is kept. */
+    private fun isListed(location: LocationRecord) = !location.hidden || location.id in repositories
 
     fun location(id: Long): LocationRecord? = all.firstOrNull { it.id == id }
 
@@ -80,11 +110,15 @@ data class PlacesState(
         removed: String = "",
     ): String {
         val location = location(id) ?: return removed
-        if (!location.hidden) return location.name
+        if (isListed(location)) return location.name
         val parent = listed.firstOrNull { it.id == location.parentLocationId }?.name ?: removed
         val folder = location.folder
         return if (folder.isEmpty()) parent else "$parent › $folder"
     }
+
+    /** S3 has no folders of its own: one is there once something is in it (SPEC §8). */
+    fun keepsEmptyFolders(id: Long): Boolean =
+        connections[location(id)?.connectionId]?.settings !is ConnectionSettings.S3
 
     /** Whether only a server's shares are at the top of this place, so that all of it cannot be a side (SPEC §8.11). */
     fun isShareTop(location: LocationRecord): Boolean {
@@ -103,6 +137,18 @@ fun PlacesState.holds(
     val storage = location(vault.storageLocationId) ?: return false
     return storage.hidden && storage.parentLocationId == locationId && storage.folder == path.trim('/')
 }
+
+/** The locked vault a sync waits for: one of its folders is in it. */
+fun PlacesState.lockedVault(sync: SyncOverview): VaultStatus? =
+    (listOf(sync.sync.settings.hubLocationId) + sync.targets.map { it.locationId }).firstNotNullOfOrNull { id ->
+        val location = location(id)
+        val inside = if (location?.hidden == true) location.parentLocationId else id
+        vaults.firstOrNull { !it.unlocked && it.vault.locationId == inside }
+    }
+
+/** Whether these places are all this phone's own storage, which no network is needed for. */
+fun PlacesState.areOnPhone(locationIds: List<Long>): Boolean =
+    locationIds.all { location(it)?.kind == LocationKind.DEVICE }
 
 /** The path of a sync's folder inside its place; empty for a place itself. */
 val LocationRecord.folder: String get() = if (hidden) parentPath.orEmpty().trim('/') else ""
@@ -150,6 +196,7 @@ class Places(
                     connections = core.connections().associateBy { it.id },
                     favourites = core.favourites(),
                     vaults = core.vaults(),
+                    repositories = core.repos().map { it.locationId }.toSet(),
                     storageAllowed = storage.isAllowed(),
                 )
             }.getOrNull()

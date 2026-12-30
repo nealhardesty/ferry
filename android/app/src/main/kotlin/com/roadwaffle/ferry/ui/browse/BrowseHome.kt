@@ -25,6 +25,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.ui.ConnectionRoute
+import com.roadwaffle.ferry.ui.DriveAccountRoute
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
@@ -35,7 +37,16 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.connections.stateWords
+import com.roadwaffle.ferry.ui.drive.driveOf
+import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.vaults.settings
+import com.roadwaffle.ferry.ui.wide.BarButtons
+import com.roadwaffle.ferry.ui.wide.LocalNavigator
+import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.PanesButton
+import com.roadwaffle.ferry.ui.wide.Place
+import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
@@ -60,7 +71,11 @@ fun BrowseHome(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.nav_browse)) },
-                actions = { SymbolButton(R.drawable.ic_add, R.string.home_add_location, onClick = onAdd) },
+                navigationIcon = { BarButtons(onBack = null) },
+                actions = {
+                    PanesButton(LocalShell.current)
+                    SymbolButton(R.drawable.ic_add, R.string.home_add_location, onClick = onAdd)
+                },
             )
         },
     ) { padding ->
@@ -118,8 +133,44 @@ private fun LocationRow(
     vault: VaultStatus?,
     onOpen: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
+    val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
+    val repository = repositories.atLocation(location.id)
     var menu by remember { mutableStateOf(false) }
+    Row(
+        title = location.name,
+        icon = location.icon(places),
+        detail =
+            when {
+                vault != null -> stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
+                repository != null -> GitWords.place(LocalContext.current, repository, repositories)
+                else -> locationDetail(ferry, places, location)
+            },
+        onLongClick = { menu = true },
+        onClick = onOpen,
+        trailing = {
+            // The menu hangs from its button, not from the row.
+            Box {
+                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
+                LocationMenu(ferry, location, vault, menu) { menu = false }
+            }
+        },
+    )
+}
+
+/** What can be done to a location, and the questions that go with it. */
+@Composable
+fun LocationMenu(
+    ferry: Ferry,
+    location: LocationRecord,
+    vault: VaultStatus?,
+    shown: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val nav = LocalNavigator.current
+    val shell = LocalShell.current
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val connection = places.connections[location.connectionId]
     var renames by remember { mutableStateOf(false) }
     var removes by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
@@ -130,40 +181,55 @@ private fun LocationRow(
             ferry.places.reload()
         }
     }
-    Row(
-        title = location.name,
-        icon = location.icon(places),
-        detail =
-            if (vault == null) {
-                locationDetail(ferry, places, location)
-            } else {
-                stringResource(if (vault.unlocked) R.string.vault_unlocked else R.string.vault_locked)
-            },
-        onLongClick = { menu = true },
-        onClick = onOpen,
-        trailing = {
-            // The menu hangs from its button, not from the row.
-            Box {
-                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
-                    if (vault?.unlocked == true) {
-                        DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
-                            menu = false
-                            attempt { ferry.core.lockVault(vault.vault.id) }
-                        })
-                    }
-                    DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
-                        menu = false
-                        renames = true
-                    })
-                    DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
-                        menu = false
-                        removes = true
-                    })
-                }
-            }
-        },
-    )
+    val drive = places.driveOf(location.id)
+    val repositories by ferry.repositories.state.collectAsStateWithLifecycle()
+    val repository = repositories.atLocation(location.id)
+    DropdownMenu(shown, onDismiss) {
+        DropdownMenuItem({ Text(stringResource(R.string.pane_open_other)) }, {
+            onDismiss()
+            shell.openOther(nav.area, Place.Folder(location.id, ""))
+        })
+        if (vault?.unlocked == true) {
+            DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
+                onDismiss()
+                attempt { ferry.core.lockVault(vault.vault.id) }
+            })
+        }
+        if (repository != null) {
+            // Its name, and what removing it leaves, are among its own settings.
+            DropdownMenuItem({ Text(stringResource(R.string.git_open_repository)) }, {
+                onDismiss()
+                nav.show(Place.Folder(location.id, ""))
+                nav.navigate(RepositoryRoute(repository.id))
+            })
+            return@DropdownMenu
+        }
+        // A Drive signs in with its account, in a browser.
+        if (connection != null && connection.kind != ConnectionKind.GOOGLE_DRIVE) {
+            val refused = connection.state == ConnectionState.NEEDS_SIGN_IN
+            DropdownMenuItem(
+                { Text(stringResource(if (refused) R.string.connection_sign_in else R.string.connection_open)) },
+                {
+                    onDismiss()
+                    nav.navigate(ConnectionRoute(connection.id))
+                },
+            )
+        }
+        if (drive != null) {
+            DropdownMenuItem({ Text(stringResource(R.string.drive_account)) }, {
+                onDismiss()
+                nav.navigate(DriveAccountRoute(drive.id))
+            })
+        }
+        DropdownMenuItem({ Text(stringResource(R.string.rename)) }, {
+            onDismiss()
+            renames = true
+        })
+        DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
+            onDismiss()
+            removes = true
+        })
+    }
     if (renames) {
         NameDialog(
             stringResource(R.string.location_rename_title),
@@ -220,7 +286,11 @@ fun LocationRecord.icon(places: PlacesState): Int =
         }
 
         else -> {
-            if (hidden) R.drawable.ic_folder else R.drawable.ic_smartphone
+            when {
+                id in places.repositories -> R.drawable.ic_fork_right
+                hidden -> R.drawable.ic_folder
+                else -> R.drawable.ic_smartphone
+            }
         }
     }
 
@@ -239,26 +309,7 @@ fun locationDetail(
             ferry.places.isHiddenFromOthers(location) -> stringResource(R.string.place_hidden)
             else -> stringResource(R.string.place_on_device)
         }
-    val state =
-        when (connection?.state) {
-            ConnectionState.UNREACHABLE -> {
-                stringResource(
-                    if (connection.stateCode == "store.unreachable.tailscale_off") {
-                        R.string.state_tailscale
-                    } else {
-                        R.string.state_unreachable
-                    },
-                )
-            }
-
-            ConnectionState.NEEDS_SIGN_IN -> {
-                stringResource(R.string.state_sign_in)
-            }
-
-            else -> {
-                return where
-            }
-        }
+    val state = connection?.stateWords() ?: return where
     return stringResource(R.string.home_state, where, state)
 }
 

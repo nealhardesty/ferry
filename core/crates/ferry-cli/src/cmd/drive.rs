@@ -191,6 +191,7 @@ async fn login(app: Arc<App>, args: Args) -> Result<(), Failure> {
             redirect: DriveRedirect::Loopback { port },
             account_id: again.as_ref().map(|account| account.id),
             login_hint: args.value("hint").map(str::to_owned),
+            keep: false,
         })
         .await?;
     if args.has("no-browser") || !open_browser(&begun.url) {

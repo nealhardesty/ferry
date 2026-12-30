@@ -1,7 +1,6 @@
 //! Commits, and what differs between two versions of the files.
 
 use std::collections::HashSet;
-use std::fs;
 use std::path::Path;
 
 use git2::{Delta, Diff, DiffDelta, DiffFindOptions, DiffLineType, DiffOptions, Oid, Patch, Sort};
@@ -214,7 +213,7 @@ impl Repo {
         let mine: HashSet<Oid> = mine.flatten().take(50_000).collect();
 
         let mut walk = self.git.revwalk()?;
-        walk.set_sorting(Sort::TIME)?;
+        walk.set_sorting(Sort::TIME | Sort::TOPOLOGICAL)?;
         walk.push(from)?;
         let mut page = History::default();
         let mut at = skip;
@@ -379,8 +378,8 @@ impl Repo {
         let on_disk = (new.id().is_zero() || !odb.exists(new.id()))
             && delta.status() != Delta::Deleted
             && new.path().is_some_and(|path| {
-                fs::symlink_metadata(self.root.join(path))
-                    .is_ok_and(|found| found.len() > FILE_LIMIT)
+                self.stamp_at(&path.to_string_lossy())
+                    .is_ok_and(|there| there.is_some_and(|(long, _, _, _)| long > FILE_LIMIT))
             });
         stored(old.id()) || stored(new.id()) || on_disk
     }

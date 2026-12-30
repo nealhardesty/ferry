@@ -3,37 +3,46 @@ package com.roadwaffle.ferry.ui
 import androidx.annotation.DrawableRes
 import androidx.annotation.Keep
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavController
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
+import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.CoreState
@@ -50,7 +59,18 @@ import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.connections.AddLocationScreen
+import com.roadwaffle.ferry.ui.connections.ConnectionEditScreen
 import com.roadwaffle.ferry.ui.connections.ConnectionFormScreen
+import com.roadwaffle.ferry.ui.connections.ConnectionScreen
+import com.roadwaffle.ferry.ui.drive.DriveAccountScreen
+import com.roadwaffle.ferry.ui.drive.DriveArrivals
+import com.roadwaffle.ferry.ui.drive.driveScreens
+import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
+import com.roadwaffle.ferry.ui.git.GitSettingsRoute
+import com.roadwaffle.ferry.ui.git.RepositoryDialogs
+import com.roadwaffle.ferry.ui.git.RepositoryRoute
+import com.roadwaffle.ferry.ui.git.openRepository
+import com.roadwaffle.ferry.ui.git.repositories
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
@@ -61,7 +81,6 @@ import com.roadwaffle.ferry.ui.syncs.ProblemsScreen
 import com.roadwaffle.ferry.ui.syncs.ReviewScreen
 import com.roadwaffle.ferry.ui.syncs.SkippedScreen
 import com.roadwaffle.ferry.ui.syncs.SyncScreen
-import com.roadwaffle.ferry.ui.syncs.SyncStrip
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
 import com.roadwaffle.ferry.ui.transfers.ClashDialog
@@ -70,7 +89,18 @@ import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
 import com.roadwaffle.ferry.ui.viewers.ViewerScreen
+import com.roadwaffle.ferry.ui.wide.Layout
+import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.Navigator
+import com.roadwaffle.ferry.ui.wide.NothingChosen
+import com.roadwaffle.ferry.ui.wide.Place
+import com.roadwaffle.ferry.ui.wide.Shell
+import com.roadwaffle.ferry.ui.wide.StatusStrip
+import com.roadwaffle.ferry.ui.wide.StripStyle
+import com.roadwaffle.ferry.ui.wide.composable
+import com.roadwaffle.ferry.ui.wide.rememberShell
 import kotlinx.serialization.Serializable
+import uniffi.ferry_ffi.ConnectionKind
 
 @Serializable data object BrowseRoute
 
@@ -96,6 +126,20 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class ConnectionFormRoute(
     val kind: String,
+    /** The connection that is changed, instead of adding one. */
+    val editing: Long? = null,
+    val oneShare: Boolean = false,
+)
+
+@Serializable data class ConnectionRoute(
+    val id: Long,
+)
+
+/** Set Up Google Drive, and the account behind a Drive that is there. */
+@Serializable data object DriveSetupRoute
+
+@Serializable data class DriveAccountRoute(
+    val connectionId: Long,
 )
 
 @Serializable data class NewSyncRoute(
@@ -175,18 +219,26 @@ fun FerryRoot(runtime: FerryRuntime) =
                 }
 
                 is CoreState.Ready -> {
-                    Main(now.ferry)
+                    val shell = rememberShell()
+                    Main(now.ferry, shell)
                     ClashDialog(now.ferry)
-                    SharedToFerry(now.ferry)
+                    CompositionLocalProvider(LocalShell provides shell) {
+                        RepositoryDialogs(now.ferry)
+                        SharedToFerry(now.ferry)
+                    }
                 }
             }
         }
     }
 
-/** A bar at the bottom on a phone, a rail at the side where there is room. */
+/** A bar at the bottom on a phone, one sidebar with everything where there is room (SPEC §16.1). */
 @Composable
-private fun Main(ferry: Ferry) {
-    val nav = rememberNavController()
+private fun Main(
+    ferry: Ferry,
+    shell: Shell,
+) {
+    // The one bar works on the pane in use.
+    val nav = shell.place.controller
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val entry by nav.currentBackStackEntryAsState()
     val current =
@@ -195,6 +247,7 @@ private fun Main(ferry: Ferry) {
                 true
         }
     val open: (Tab) -> Unit = { tab ->
+        val nav = shell.place.controller
         nav.navigate(tab.route) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
@@ -205,12 +258,19 @@ private fun Main(ferry: Ferry) {
     LaunchedEffect(destination) {
         val to = destination ?: return@LaunchedEffect
         Destination.pending.value = null
+        shell.closeTasks()
+        if (to is Destination.Repository) return@LaunchedEffect shell.place.openRepository(to)
         open(Tab.SYNCS)
+        val nav = shell.place.controller
         when (to) {
-            Destination.Syncs -> {}
+            Destination.Syncs, is Destination.Repository -> {}
 
             Destination.Transfers -> {
-                nav.navigate(TransfersRoute) { launchSingleTop = true }
+                shell.task.navigate(TransfersRoute) { launchSingleTop = true }
+            }
+
+            is Destination.Connection -> {
+                shell.task.navigate(ConnectionRoute(to.id)) { launchSingleTop = true }
             }
 
             is Destination.Sync -> {
@@ -228,209 +288,262 @@ private fun Main(ferry: Ferry) {
             }
         }
     }
+    DriveArrivals(ferry, shell.task.controller) {
+        shell.task.navigate(DriveSetupRoute) { launchSingleTop = true }
+    }
     val icon: @Composable (Tab) -> Unit = { tab ->
         BadgedBox({
             if (tab == Tab.SYNCS && syncs.needingALook > 0) Badge { Text(syncs.needingALook.toString()) }
         }) { Symbol(tab.icon) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth >= RAIL_WIDTH) {
-            Row(Modifier.fillMaxSize()) {
-                NavigationRail {
-                    Tab.entries.forEach { tab ->
-                        NavigationRailItem(
-                            selected = tab == current,
-                            onClick = { open(tab) },
-                            icon = { icon(tab) },
-                            label = { Text(stringResource(tab.title)) },
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Screens(ferry, nav, Modifier.weight(1f))
-                    TransferStrip(ferry) { nav.navigate(TransfersRoute) }
-                    SyncStrip(ferry) { nav.navigate(SyncRoute(it)) }
-                }
-            }
+    // Only where a tab begins: a task on its own screen has the whole height.
+    // With two panes it stays, so that nothing moves when the other is used.
+    val shown = current ?: if (shell.two) shell.tabOf(entry) else null
+    val tabs: (@Composable () -> Unit)? =
+        if (shown == null) {
+            null
         } else {
-            Scaffold(
-                bottomBar = {
-                    // Only where a tab begins: a task on its own screen has the whole height.
-                    if (current != null) {
-                        Column {
-                            TransferStrip(ferry) { nav.navigate(TransfersRoute) }
-                            SyncStrip(ferry) { nav.navigate(SyncRoute(it)) }
-                            NavigationBar {
-                                Tab.entries.forEach { tab ->
-                                    NavigationBarItem(
-                                        selected = tab == current,
-                                        onClick = { open(tab) },
-                                        icon = { icon(tab) },
-                                        label = { Text(stringResource(tab.title)) },
-                                    )
-                                }
-                            }
+            {
+                Column {
+                    TransferStrip(ferry) { shell.task.navigate(TransfersRoute) }
+                    StatusStrip(ferry, StripStyle.FOOT)
+                    if (shell.two) {
+                        SmallBar(shown, icon) { tab ->
+                            // The one it is in: back to where it begins.
+                            if (tab == shown) shell.place.toTop() else open(tab)
+                        }
+                        return@Column
+                    }
+                    NavigationBar {
+                        Tab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = tab == current,
+                                onClick = { open(tab) },
+                                icon = { icon(tab) },
+                                label = { Text(stringResource(tab.title)) },
+                            )
                         }
                     }
-                },
-                contentWindowInsets =
-                    androidx.compose.foundation.layout
-                        .WindowInsets(0),
-            ) { padding ->
-                Screens(ferry, nav, Modifier.padding(padding).consumeWindowInsets(padding))
+                }
+            }
+        }
+    Layout(ferry, shell, tabs) { navigator -> screens(ferry, navigator) }
+}
+
+/** Which tab a screen that is deeper belongs to. */
+private fun Shell.tabOf(entry: NavBackStackEntry?): Tab =
+    when (fact(entry)?.place) {
+        Place.Syncs, is Place.Sync -> Tab.SYNCS
+        Place.Recents -> Tab.RECENTS
+        else -> Tab.BROWSE
+    }
+
+/** The bar at the foot with two panes above it: symbols alone, since both want the height. */
+@Composable
+private fun SmallBar(
+    shown: Tab,
+    icon: @Composable (Tab) -> Unit,
+    onOpen: (Tab) -> Unit,
+) = Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    Row(
+        Modifier
+            .navigationBarsPadding()
+            .fillMaxWidth()
+            .height(48.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Tab.entries.forEach { tab ->
+            val words = stringResource(tab.title)
+            val chosen = tab == shown
+            Box(
+                Modifier
+                    .size(64.dp, 48.dp)
+                    .selectable(chosen, role = Role.Tab) { onOpen(tab) }
+                    .semantics { contentDescription = words },
+                Alignment.Center,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = if (chosen) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                ) { Box(Modifier.size(56.dp, 32.dp), Alignment.Center) { icon(tab) } }
             }
         }
     }
 }
 
-private val RAIL_WIDTH = 600.dp
-
-@Composable
-private fun Screens(
+/** Every screen, in whichever stack it is opened: [nav] says where what it opens goes. */
+private fun NavGraphBuilder.screens(
     ferry: Ferry,
-    nav: NavController,
-    modifier: Modifier,
+    nav: Navigator,
 ) {
     val back: () -> Unit = { nav.popBackStack() }
-    NavHost(nav as androidx.navigation.NavHostController, startDestination = BrowseRoute, modifier = modifier) {
-        composable<BrowseRoute> {
-            BrowseHome(
-                ferry,
-                onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
-                onAdd = { nav.navigate(AddLocationRoute) },
-            )
-        }
-        composable<FolderRoute> { entry ->
-            val route = entry.toRoute<FolderRoute>()
-            FolderScreen(
-                ferry,
-                route.locationId,
-                route.path,
-                onBack = back,
-                onOpen = { path -> nav.navigate(FolderRoute(route.locationId, path)) },
-                onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
-                onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
-                onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
-                onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
-                onSyncScreen = { nav.navigate(SyncRoute(it)) },
-            )
-        }
-        composable<RecentsRoute> {
-            RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
-        }
-        composable<SettingsRoute> { SettingsScreen(ferry) { nav.navigate(AcknowledgementsRoute) } }
-        composable<AcknowledgementsRoute> {
-            AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
-        }
-        composable<LicenceRoute> { entry ->
-            val route = entry.toRoute<LicenceRoute>()
-            LicenceScreen(route.list, route.title, back)
-        }
-        composable<AddLocationRoute> {
-            AddLocationScreen(
-                ferry,
-                onBack = back,
-                onKind = { kind -> nav.navigate(ConnectionFormRoute(kind.name)) },
-                onVault = { nav.navigate(NewVaultRoute) },
-            )
-        }
-        composable<ConnectionFormRoute> { entry ->
-            ConnectionFormScreen(
-                ferry,
-                entry.toRoute<ConnectionFormRoute>().kind,
-                onBack = back,
-                onAdded = { location ->
-                    // Back to where adding began, then into what was added.
-                    nav.popBackStack(AddLocationRoute, inclusive = true)
-                    nav.navigate(FolderRoute(location))
-                },
-            )
-        }
-        composable<SyncsRoute> {
-            SyncsScreen(ferry, onNew = { nav.navigate(NewSyncRoute()) }, onOpen = { nav.navigate(SyncRoute(it)) })
-        }
-        composable<NewSyncRoute> { entry ->
-            val route = entry.toRoute<NewSyncRoute>()
-            NewSyncScreen(
-                ferry,
-                route.locationId,
-                route.path,
-                onBack = back,
-                onAdd = { nav.navigate(AddLocationRoute) },
-                onStarted = { id ->
-                    nav.popBackStack()
-                    nav.navigate(SyncRoute(id))
-                },
-            )
-        }
-        composable<SyncRoute> { entry ->
-            SyncScreen(
-                ferry,
-                entry.toRoute<SyncRoute>().id,
-                onBack = back,
-                onReview = { nav.navigate(ReviewRoute(it)) },
-                onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
-                onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
-            )
-        }
-        composable<ViewerRoute> { entry ->
-            val route = entry.toRoute<ViewerRoute>()
-            ViewerScreen(ferry, route.locationId, route.path, back)
-        }
-        composable<NewVaultRoute> {
-            NewVaultScreen(ferry, back) { inside ->
-                nav.popBackStack<BrowseRoute>(inclusive = false)
-                nav.navigate(FolderRoute(inside, ""))
-            }
-        }
-        composable<UnlockVaultRoute> { entry ->
-            val route = entry.toRoute<UnlockVaultRoute>()
-            val places by ferry.places.state.collectAsStateWithLifecycle()
-            val vault =
-                places.vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
-            UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
-                nav.popBackStack()
-                nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
-            }
-        }
-        composable<TransfersRoute> { TransfersScreen(ferry, back) }
-        composable<SearchRoute> { entry ->
-            val route = entry.toRoute<SearchRoute>()
-            SearchScreen(
-                ferry,
-                route.locationId,
-                route.path,
-                back,
-                onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
-                onView = { nav.navigate(ViewerRoute(route.locationId, it)) },
-            )
-        }
-        composable<SyncListRoute> { entry ->
-            val route = entry.toRoute<SyncListRoute>()
-            when (route.list) {
-                SyncList.OPTIONS -> {
-                    OptionsScreen(ferry, route.syncId, back)
-                }
-
-                SyncList.CONFLICTS -> {
-                    ConflictsScreen(ferry, route.syncId, back) { location, path ->
-                        nav.navigate(FolderRoute(location, path))
-                    }
-                }
-
-                SyncList.PROBLEMS -> {
-                    ProblemsScreen(ferry, route.syncId, back)
-                }
-
-                SyncList.TRASH -> {
-                    TrashScreen(ferry, route.syncId, back)
-                }
-
-                SyncList.SKIPPED -> {
-                    SkippedScreen(ferry, route.syncId, back)
-                }
-            }
-        }
-        composable<ReviewRoute> { entry -> ReviewScreen(ferry, entry.toRoute<ReviewRoute>().syncId, onBack = back) }
+    composable<BrowseRoute> {
+        if (LocalShell.current.plan.wide) return@composable NothingChosen()
+        BrowseHome(
+            ferry,
+            onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onAdd = { nav.navigate(AddLocationRoute) },
+        )
     }
+    composable<FolderRoute> { entry ->
+        val route = entry.toRoute<FolderRoute>()
+        FolderScreen(
+            ferry,
+            route.locationId,
+            route.path,
+            onBack = back,
+            onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
+            onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+            onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
+            onSyncScreen = { nav.navigate(SyncRoute(it)) },
+            onDriveAccount = { nav.navigate(DriveAccountRoute(it)) },
+            onRepository = { nav.navigate(RepositoryRoute(it)) },
+        )
+    }
+    composable<RecentsRoute> {
+        RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
+    }
+    composable<SettingsRoute> {
+        SettingsScreen(ferry, onGit = { nav.navigate(GitSettingsRoute) }) { nav.navigate(AcknowledgementsRoute) }
+    }
+    repositories(ferry, nav, back)
+    composable<AcknowledgementsRoute> {
+        AcknowledgementsScreen(back) { list, title -> nav.navigate(LicenceRoute(list, title)) }
+    }
+    composable<LicenceRoute> { entry ->
+        val route = entry.toRoute<LicenceRoute>()
+        LicenceScreen(route.list, route.title, back)
+    }
+    composable<AddLocationRoute> {
+        AddLocationScreen(
+            ferry,
+            onBack = back,
+            onKind = {
+                nav.navigate(if (it == ConnectionKind.GOOGLE_DRIVE) DriveSetupRoute else ConnectionFormRoute(it.name))
+            },
+            onVault = { nav.navigate(NewVaultRoute) },
+            onRepository = { nav.navigate(AddRepositoryRoute) },
+        )
+    }
+    composable<ConnectionRoute> { entry ->
+        val id = entry.toRoute<ConnectionRoute>().id
+        val places by ferry.places.state.collectAsStateWithLifecycle()
+        // A Drive signs in with its account, in a browser. What it was is remembered: it can be removed here.
+        val drive = remember(places.loaded) { places.connections[id]?.kind == ConnectionKind.GOOGLE_DRIVE }
+        if (drive) return@composable DriveAccountScreen(ferry, id, back)
+        ConnectionScreen(
+            ferry,
+            id,
+            onBack = back,
+            onEdit = { one, oneShare -> nav.navigate(ConnectionFormRoute(one.kind.name, one.id, oneShare)) },
+            onOpen = { nav.navigate(FolderRoute(it)) },
+        )
+    }
+    composable<ConnectionFormRoute> { entry ->
+        val route = entry.toRoute<ConnectionFormRoute>()
+        if (route.editing != null) {
+            return@composable ConnectionEditScreen(ferry, route.editing, route.oneShare, back)
+        }
+        ConnectionFormScreen(
+            ferry,
+            entry.toRoute<ConnectionFormRoute>().kind,
+            onBack = back,
+            onAdded = { location ->
+                // Back to where adding began, then into what was added.
+                nav.popBackStack(AddLocationRoute, inclusive = true)
+                nav.navigate(FolderRoute(location))
+            },
+        )
+    }
+    driveScreens(ferry, nav)
+    composable<SyncsRoute> {
+        SyncsScreen(ferry, onNew = { nav.navigate(NewSyncRoute()) }, onOpen = { nav.navigate(SyncRoute(it)) })
+    }
+    composable<NewSyncRoute> { entry ->
+        val route = entry.toRoute<NewSyncRoute>()
+        NewSyncScreen(
+            ferry,
+            route.locationId,
+            route.path,
+            onBack = back,
+            onAdd = { nav.navigate(AddLocationRoute) },
+            onStarted = { id ->
+                nav.popBackStack()
+                nav.navigate(SyncRoute(id))
+            },
+        )
+    }
+    composable<SyncRoute> { entry ->
+        SyncScreen(
+            ferry,
+            entry.toRoute<SyncRoute>().id,
+            onBack = back,
+            onReview = { nav.navigate(ReviewRoute(it)) },
+            onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
+            onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
+        )
+    }
+    composable<ViewerRoute> { entry ->
+        val route = entry.toRoute<ViewerRoute>()
+        ViewerScreen(ferry, route.locationId, route.path, back)
+    }
+    composable<NewVaultRoute> {
+        NewVaultScreen(ferry, back) { inside ->
+            nav.toTop()
+            nav.navigate(FolderRoute(inside, ""))
+        }
+    }
+    composable<UnlockVaultRoute> { entry ->
+        val route = entry.toRoute<UnlockVaultRoute>()
+        val places by ferry.places.state.collectAsStateWithLifecycle()
+        val vault =
+            places.vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
+        UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
+            nav.popBackStack()
+            nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
+        }
+    }
+    composable<TransfersRoute> { TransfersScreen(ferry, back) }
+    composable<SearchRoute> { entry ->
+        val route = entry.toRoute<SearchRoute>()
+        SearchScreen(
+            ferry,
+            route.locationId,
+            route.path,
+            back,
+            onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+        )
+    }
+    composable<SyncListRoute> { entry ->
+        val route = entry.toRoute<SyncListRoute>()
+        when (route.list) {
+            SyncList.OPTIONS -> {
+                OptionsScreen(ferry, route.syncId, back)
+            }
+
+            SyncList.CONFLICTS -> {
+                ConflictsScreen(ferry, route.syncId, back) { location, path ->
+                    nav.navigate(FolderRoute(location, path))
+                }
+            }
+
+            SyncList.PROBLEMS -> {
+                ProblemsScreen(ferry, route.syncId, back)
+            }
+
+            SyncList.TRASH -> {
+                TrashScreen(ferry, route.syncId, back)
+            }
+
+            SyncList.SKIPPED -> {
+                SkippedScreen(ferry, route.syncId, back)
+            }
+        }
+    }
+    composable<ReviewRoute> { entry -> ReviewScreen(ferry, entry.toRoute<ReviewRoute>().syncId, onBack = back) }
 }

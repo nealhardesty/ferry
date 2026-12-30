@@ -16,6 +16,11 @@
 //!    browser back to, checks it answers *that* request, exchanges its
 //!    code, keeps the refresh token and records the account.
 //!
+//! Android may end the app while the browser is in front. A sign-in begun
+//! with [`DriveSignInDraft::keep`] is therefore also in the secret store,
+//! one at a time and for ten minutes at most, and
+//! [`Core::resume_drive_sign_in`] picks it up in the next process.
+//!
 //! The backend sits behind the `drive` feature. Without it every call
 //! here answers `Unsupported`, code `store.backend.not-built`.
 
@@ -68,6 +73,12 @@ pub struct DriveSignInDraft {
     /// An address to fill in on Google's page.
     #[uniffi(default = None)]
     pub login_hint: Option<String>,
+    /// Keeps the sign-in in the secret store until it ends, so that it can
+    /// be finished after the app was ended behind the browser
+    /// ([`Core::resume_drive_sign_in`]). One is kept at a time, for ten
+    /// minutes at most; beginning another forgets the one before.
+    #[uniffi(default = false)]
+    pub keep: bool,
 }
 
 impl fmt::Debug for DriveSignInDraft {
@@ -165,8 +176,10 @@ impl Core {
     ///
     /// `Cancelled` when the user declined; `Auth` when Google refused,
     /// when the redirect does not answer this sign-in, or when Google
-    /// gave no refresh token; `NotFound`, code `drive.sign-in.unknown`,
-    /// for a sign-in that was never begun or is already finished.
+    /// gave no refresh token; `Auth`, code `drive.sign-in.expired`, for a
+    /// kept sign-in answered after its ten minutes; `NotFound`, code
+    /// `drive.sign-in.unknown`, for a sign-in that was never begun or is
+    /// already finished.
     pub async fn complete_drive_sign_in(
         &self,
         sign_in_id: u64,
@@ -176,6 +189,23 @@ impl Core {
         runtime::run(async move {
             shared.ensure_running()?;
             imp::complete(&shared, sign_in_id, &redirect_url).await
+        })
+        .await
+    }
+
+    /// The sign-in that was begun with [`DriveSignInDraft::keep`] and is
+    /// still waiting for its answer, also when the process that began it is
+    /// gone. `None` when there is none, or its ten minutes are over: it is
+    /// then forgotten.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the secret store returns.
+    pub async fn resume_drive_sign_in(&self) -> Result<Option<DriveSignIn>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.ensure_running()?;
+            imp::resume(&shared).await
         })
         .await
     }
@@ -269,11 +299,48 @@ mod imp {
     use crate::registry::account_secret;
     use crate::services::SecretStore;
 
+    /// The secret-store name of the one sign-in that is kept.
+    const KEPT: &str = "drive.sign-in";
+    /// How long a kept sign-in can be answered.
+    const KEPT_FOR_MS: i64 = 10 * 60 * 1000;
+
     /// A sign-in between its two halves.
     struct Pending {
         config: OAuthConfig,
         request: AuthorizationRequest,
         account: Option<i64>,
+        /// When a kept sign-in ends. `None`: it is only in memory.
+        kept_until: Option<i64>,
+    }
+
+    impl Pending {
+        fn started(&self, id: u64) -> Result<DriveSignIn, FerryError> {
+            let reversed = reversed_client_id(&self.config.client_id)?;
+            let own = self
+                .request
+                .redirect_uri
+                .split_once(':')
+                .is_some_and(|(scheme, _)| scheme == reversed);
+            Ok(DriveSignIn {
+                id,
+                url: self.request.url.clone(),
+                redirect_uri: self.request.redirect_uri.clone(),
+                callback_scheme: own.then_some(reversed),
+            })
+        }
+    }
+
+    /// A kept sign-in as the secret store holds it. No `Debug`: all of it
+    /// is secret.
+    #[derive(Serialize, Deserialize)]
+    struct Kept {
+        client: StoredClient,
+        url: String,
+        redirect_uri: String,
+        state: String,
+        code_verifier: String,
+        account: Option<i64>,
+        until_ms: i64,
     }
 
     /// The Drive side of the core: sign-ins in progress, and one
@@ -283,6 +350,9 @@ mod imp {
     pub(crate) struct Drive {
         next: AtomicU64,
         pending: Mutex<HashMap<u64, Pending>>,
+        /// Held while the kept sign-in is written or removed, so that
+        /// forgetting one never removes the next.
+        keeping: tokio::sync::Mutex<()>,
         connections: Mutex<HashMap<i64, DriveConnection>>,
         /// Where Google is. `None`: at Google. Tests point it at a fake.
         base: Mutex<Option<String>>,
@@ -317,6 +387,18 @@ mod imp {
         client_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         client_secret: Option<String>,
+    }
+
+    impl StoredClient {
+        fn of(config: &OAuthConfig) -> Self {
+            Self {
+                client_id: config.client_id.clone(),
+                client_secret: config
+                    .client_secret
+                    .as_ref()
+                    .map(|secret| secret.expose().to_owned()),
+            }
+        }
     }
 
     /// An account's refresh token, in the app's secret store.
@@ -366,13 +448,54 @@ mod imp {
             .with_message("this account has no Google client ID; sign in with one")
     }
 
+    /// A stand-in for Google that a debug build is told of by a file in the
+    /// app's own folder, for trying the whole app without Google. Only on
+    /// this device. A release build has none of this, not even the name:
+    /// `make android-verify` looks for it.
+    #[cfg(debug_assertions)]
+    fn stand_in(support_dir: &str) -> Option<String> {
+        let file = std::path::Path::new(support_dir).join("drive-stand-in");
+        let text = std::fs::read_to_string(file).ok()?;
+        let port: u16 = text
+            .trim()
+            .strip_prefix("http://127.0.0.1:")?
+            .parse()
+            .ok()?;
+        Some(format!("http://127.0.0.1:{port}"))
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn stand_in(_: &str) -> Option<String> {
+        None
+    }
+
     impl Shared {
+        /// Where Google is, when it is not at Google.
+        fn drive_base(&self) -> Option<String> {
+            locked(&self.drive.base)
+                .clone()
+                .or_else(|| stand_in(&self.config.support_dir))
+        }
+
+        /// Forgets the kept sign-in, if it is the one with this state.
+        async fn forget_kept(&self, state: &str) -> Result<(), FerryError> {
+            let _one = self.drive.keeping.lock().await;
+            let secrets = &self.services.secrets;
+            let Some(text) = secrets.get(KEPT.to_owned()).await? else {
+                return Ok(());
+            };
+            if serde_json::from_str::<Kept>(&text).is_ok_and(|kept| kept.state != state) {
+                return Ok(());
+            }
+            secrets.delete(KEPT.to_owned()).await
+        }
+
         fn oauth_config(&self, client_id: &str, client_secret: Option<&str>) -> OAuthConfig {
             let mut config = OAuthConfig::new(client_id);
             if let Some(secret) = client_secret {
                 config = config.with_client_secret(secret);
             }
-            if let Some(base) = locked(&self.drive.base).as_deref() {
+            if let Some(base) = self.drive_base().as_deref() {
                 config = config.with_endpoints(Endpoints::under(base));
             }
             config
@@ -400,7 +523,7 @@ mod imp {
                 name: account_secret(account_id),
             });
             let mut builder = DriveConnection::builder(config, tokens);
-            if let Some(base) = locked(&self.drive.base).as_deref() {
+            if let Some(base) = self.drive_base().as_deref() {
                 builder = builder.base_urls(
                     format!("{base}/drive/v3"),
                     format!("{base}/upload/drive/v3"),
@@ -476,41 +599,101 @@ mod imp {
             }
             shared.oauth_config(&draft.client_id, draft.client_secret.as_deref())
         };
-        let (redirect, own_scheme) = match &draft.redirect {
-            DriveRedirect::ReversedClientId => (Redirect::ReversedClientId, true),
-            DriveRedirect::Loopback { port } => (Redirect::Loopback { port: *port }, false),
-            DriveRedirect::Custom { uri } => (Redirect::Custom(uri.clone()), false),
+        let redirect = match &draft.redirect {
+            DriveRedirect::ReversedClientId => Redirect::ReversedClientId,
+            DriveRedirect::Loopback { port } => Redirect::Loopback { port: *port },
+            DriveRedirect::Custom { uri } => Redirect::Custom(uri.clone()),
         };
         let connection = shared.connect(0, config.clone())?;
         let request = connection
             .authorizer()
             .client()
             .begin(&redirect, draft.login_hint.as_deref())?;
-        let callback_scheme = if own_scheme {
-            Some(reversed_client_id(&config.client_id)?)
-        } else {
-            None
-        };
         let id = shared.drive.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let started = DriveSignIn {
-            id,
-            url: request.url.clone(),
-            redirect_uri: request.redirect_uri.clone(),
-            callback_scheme,
+        let pending = Pending {
+            config,
+            request,
+            account: draft.account_id,
+            kept_until: draft.keep.then(|| now_ms() + KEPT_FOR_MS),
         };
-        locked(&shared.drive.pending).insert(
-            id,
-            Pending {
-                config,
-                request,
-                account: draft.account_id,
-            },
-        );
+        let started = pending.started(id)?;
+        if let Some(until_ms) = pending.kept_until {
+            keep(shared, &pending, until_ms).await?;
+        }
+        locked(&shared.drive.pending).insert(id, pending);
         Ok(started)
     }
 
-    pub(super) fn cancel(shared: &Shared, sign_in_id: u64) {
-        locked(&shared.drive.pending).remove(&sign_in_id);
+    /// Puts a sign-in in the secret store in place of the one before,
+    /// which can then no longer be finished.
+    async fn keep(shared: &Shared, pending: &Pending, until_ms: i64) -> Result<(), FerryError> {
+        let kept = Kept {
+            client: StoredClient::of(&pending.config),
+            url: pending.request.url.clone(),
+            redirect_uri: pending.request.redirect_uri.clone(),
+            state: pending.request.state.clone(),
+            code_verifier: pending.request.code_verifier.expose().to_owned(),
+            account: pending.account,
+            until_ms,
+        };
+        let text = serde_json::to_string(&kept)
+            .map_err(|error| FerryError::internal("drive.sign-in.unwritable", error))?;
+        let _one = shared.drive.keeping.lock().await;
+        locked(&shared.drive.pending).retain(|_, pending| pending.kept_until.is_none());
+        shared.services.secrets.set(KEPT.to_owned(), text).await
+    }
+
+    pub(super) async fn resume(shared: &Arc<Shared>) -> Result<Option<DriveSignIn>, FerryError> {
+        let _one = shared.drive.keeping.lock().await;
+        let secrets = &shared.services.secrets;
+        let Some(text) = secrets.get(KEPT.to_owned()).await? else {
+            return Ok(None);
+        };
+        let now = now_ms();
+        // A clock that was set back must not lengthen its life either.
+        let Some(kept) = serde_json::from_str::<Kept>(&text)
+            .ok()
+            .filter(|kept| kept.until_ms > now && kept.until_ms <= now + KEPT_FOR_MS)
+        else {
+            locked(&shared.drive.pending).retain(|_, pending| pending.kept_until.is_none());
+            secrets.delete(KEPT.to_owned()).await?;
+            return Ok(None);
+        };
+        // Still in this process: the same one, under the same number.
+        if let Some((id, pending)) = locked(&shared.drive.pending)
+            .iter()
+            .find(|(_, pending)| pending.request.state == kept.state)
+        {
+            return pending.started(*id).map(Some);
+        }
+        let pending = Pending {
+            config: shared
+                .oauth_config(&kept.client.client_id, kept.client.client_secret.as_deref()),
+            request: AuthorizationRequest {
+                url: kept.url,
+                redirect_uri: kept.redirect_uri,
+                state: kept.state,
+                code_verifier: Secret::new(kept.code_verifier),
+            },
+            account: kept.account,
+            kept_until: Some(kept.until_ms),
+        };
+        let id = shared.drive.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let started = pending.started(id)?;
+        locked(&shared.drive.pending).insert(id, pending);
+        Ok(Some(started))
+    }
+
+    pub(super) fn cancel(shared: &Arc<Shared>, sign_in_id: u64) {
+        let cancelled = locked(&shared.drive.pending).remove(&sign_in_id);
+        let Some(pending) = cancelled.filter(|pending| pending.kept_until.is_some()) else {
+            return;
+        };
+        let shared = Arc::clone(shared);
+        if let Ok(runtime) = crate::runtime::handle() {
+            // What cannot be removed ends by itself in ten minutes.
+            runtime.spawn(async move { shared.forget_kept(&pending.request.state).await });
+        }
     }
 
     pub(super) async fn complete(
@@ -524,23 +707,32 @@ mod imp {
         };
         // Checked against the request before anything is recorded. A
         // redirect that answers some other request is refused and leaves
-        // this sign-in waiting for its own; a refusal by the user ends it.
+        // this sign-in waiting for its own; a refusal at Google ends it.
         let request = locked(&shared.drive.pending)
             .get(&sign_in_id)
             .map(|pending| pending.request.clone())
             .ok_or_else(unknown)?;
-        let code = match request.code_from_redirect(redirect_url) {
-            Ok(code) => code,
-            Err(error) => {
-                if error.kind() == ferry_store::ErrorKind::Cancelled {
-                    locked(&shared.drive.pending).remove(&sign_in_id);
-                }
-                return Err(error.into());
-            }
-        };
+        // The state is random and safe in an address, so it is never
+        // written another way there.
+        let answers = redirect_url
+            .split(['?', '&', '#'])
+            .any(|part| part.strip_prefix("state=") == Some(request.state.as_str()));
+        let code = request.code_from_redirect(redirect_url);
+        if !answers {
+            return Err(code.err().map_or_else(unknown, Into::into));
+        }
+        // Answered, whatever the answer: it cannot be answered again.
         let pending = locked(&shared.drive.pending)
             .remove(&sign_in_id)
             .ok_or_else(unknown)?;
+        if let Some(until_ms) = pending.kept_until {
+            shared.forget_kept(&pending.request.state).await?;
+            if until_ms <= now_ms() {
+                return Err(FerryError::new(ErrorKind::Auth, "drive.sign-in.expired")
+                    .with_message("the sign-in was answered too late; sign in again"));
+            }
+        }
+        let code = code?;
         let spec = |name: &str, login: Option<String>, secret_ref: Option<String>| AccountSpec {
             kind: ferry_db::AccountKind::Google,
             display_name: name.to_owned(),
@@ -597,14 +789,7 @@ mod imp {
                 ),
             );
         }
-        let stored = StoredClient {
-            client_id: pending.config.client_id.clone(),
-            client_secret: pending
-                .config
-                .client_secret
-                .as_ref()
-                .map(|secret| secret.expose().to_owned()),
-        };
+        let stored = StoredClient::of(&pending.config);
         let text = serde_json::to_string(&stored)
             .map_err(|error| FerryError::internal("drive.client.unwritable", error))?;
         if let Err(error) = secrets.set(client_secret_name(id), text).await {
@@ -757,7 +942,12 @@ mod imp {
         Err(not_built(WHAT))
     }
 
-    pub(super) fn cancel(_: &Shared, _: u64) {}
+    #[allow(clippy::unused_async)]
+    pub(super) async fn resume(_: &Arc<Shared>) -> Result<Option<DriveSignIn>, FerryError> {
+        Err(not_built(WHAT))
+    }
+
+    pub(super) fn cancel(_: &Arc<Shared>, _: u64) {}
 
     #[allow(clippy::unused_async)]
     pub(super) async fn complete(

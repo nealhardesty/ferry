@@ -25,7 +25,8 @@ class AcknowledgementsTest {
             for (library in all.crates) {
                 assertTrue(library.title, all.paragraphs(library.title).isNotEmpty())
                 assertTrue(library.title, library.source.startsWith("http"))
-                assertTrue(library.title, "GPL" !in library.licence)
+                // libgit2 alone, for its authors' permission to link it into any program.
+                assertTrue(library.title, "GPL" !in library.licence || library.name == "libgit2")
             }
         }
     }
@@ -34,6 +35,13 @@ class AcknowledgementsTest {
     fun whatAndroidLinksIsNamed() {
         val core = list(Acknowledgements.CORE).crates.map { it.name }
         assertTrue("tokio" in core)
+        val libgit2 =
+            list(Acknowledgements.CORE).let { all ->
+                all.paragraphs(all.crates.single { it.name == "libgit2" }.title)
+            }
+        for (part in listOf("LINKING EXCEPTION", "GNU GENERAL PUBLIC LICENSE", "PCRE", "llhttp")) {
+            assertTrue(part, libgit2.any { part in it })
+        }
         val app = list(Acknowledgements.LIBRARIES).crates.map { it.name }
         val wanted =
             listOf(

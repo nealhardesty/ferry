@@ -38,6 +38,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.connections.PasswordField
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.lastName
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
@@ -88,6 +89,7 @@ fun NewVaultScreen(
             Modifier
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .padding(readable())
                 .padding(bottom = 24.dp),
         ) {
             Note(stringResource(R.string.vault_new_note))
@@ -152,7 +154,7 @@ fun UnlockVaultScreen(
             navigationIcon = { BackButton(onBack) },
         )
     }) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(readable())) {
             Note(stringResource(if (kept) R.string.vault_kept_note else R.string.vault_unlock_note))
             PasswordField(R.string.form_password, state.password) { text -> model.edit { it.copy(password = text) } }
             if (!kept) KeepPassword(state.keep) { keep -> model.edit { it.copy(keep = keep) } }

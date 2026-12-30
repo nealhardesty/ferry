@@ -7,6 +7,8 @@
 #   app.sh test             unit tests on this machine, against the real core
 #   app.sh connected-test   tests on a device or emulator
 #   app.sh walk [APK]       the first minutes with Ferry, on a fresh install in an emulator
+#   app.sh panes-walk [APK] two panes, on a phone's screen and a tablet's; needs no server
+#   app.sh drive-walk [APK] Google Drive in an emulator, against a stand-in for Google
 #   app.sh lint             formatting, then Android lint
 #   app.sh fmt              formats the Kotlin sources
 #   app.sh release          the signed release APK, into dist/ with its checksum
@@ -15,6 +17,7 @@
 #
 #   DEVICE=<serial>   which device; needed only when several are connected
 #   ONLY=<class>      connected-test: one test class, or class#method
+#   FORM=unfolded     drive-walk: with the sidebar; without it, as wide as a phone
 #   UNSIGNED=1        verify: do not ask for the release signature
 #
 # release needs the release key: ~/.config/ferry (FERRY_KEY_DIR for another
@@ -103,6 +106,11 @@ verify() { # verify APK
     while IFS= read -r lib; do
         "$ROOT/scripts/android/alignment.sh" "$lib"
         note "16 KB aligned: ${lib#"$dir"/}"
+        # The stand-in for Google that tests sign in to is in debug builds of the core only (SPEC §8.5).
+        if [ "$(basename "$lib")" = libferry_ffi.so ] && grep -q 'drive-stand-in' "$lib"; then
+            [ "$CONFIG" != "release" ] || die "this core can be pointed away from Google: it is a debug build."
+            note "a debug core: it can be pointed at a stand-in for Google"
+        fi
     done <<<"$libs_found"
     if [ -n "${UNSIGNED:-}" ]; then
         note "UNSIGNED: the signature was not checked"
@@ -203,7 +211,7 @@ connected-test)
         gradle :app:connectedDebugAndroidTest
     fi
     ;;
-walk)
+walk | panes-walk)
     android_sdk
     choose_device
     # It removes Ferry's debug copy first, with everything it knows: never from a phone.
@@ -222,7 +230,34 @@ walk)
     package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
     say "Walking $(basename "$apk") ($package)"
     mkdir -p "$ANDROID/build"
-    python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
+    if [ "$mode" = panes-walk ]; then
+        PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_panes.py" "$serial" "$apk" "$package" \
+            "$ANDROID/build/walk-failed.png" "$ANDROID/build/panes"
+        exit
+    fi
+    PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk.py" "$serial" "$apk" "$package" "$ANDROID/build/walk-failed.png"
+    ;;
+drive-walk)
+    android_sdk
+    choose_device
+    [ "$(adb -s "$serial" shell getprop ro.boot.qemu | tr -d '\r')" = 1 ] ||
+        die "android-drive-walk starts from a fresh install, so it runs only in an emulator, and $serial is not one."
+    CONFIG=debug
+    apk="${2:-}"
+    if [ -z "$apk" ]; then
+        libs "$(device_abi)"
+        notices
+        gradle :app:assembleDebug
+        apk="$outputs/debug/app-debug.apk"
+    fi
+    [ -f "$apk" ] || die "there is no APK at $apk."
+    package="$("$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt2" dump packagename "$apk")"
+    [ "$package" = "$FERRY_BUNDLE_ID.debug" ] || die "$apk is not a debug build, and only those can be told of the stand-in."
+    cargo build --manifest-path "$ROOT/core/Cargo.toml" -p ferry-store --features drive --example drive_stand_in
+    form="${FORM:-phone}"
+    FORM="$form" python3 -B "$ROOT/scripts/android/drive_walk.py" "$serial" "$apk" "$package" \
+        "$ANDROID/build/drive-walk-failed.png" "${CARGO_TARGET_DIR:-$ROOT/core/target}/debug/examples/drive_stand_in" \
+        "$ANDROID/build/drive-walk/$form"
     ;;
 lint)
     # Android lint reads compiled sources, so the bindings must exist.
@@ -253,6 +288,7 @@ verify)
     apk="${2:-}"
     if [ -z "$apk" ] && [ -n "${UNSIGNED:-}" ]; then
         apk="$outputs/release/app-release-unsigned.apk"
+        CONFIG=release
         [ -f "$apk" ] || die "there is no $apk. Run make android-build CONFIG=release."
     elif [ -z "$apk" ]; then
         apk="$ROOT/dist/ferry-$(ferry_version).apk"
@@ -270,5 +306,5 @@ screenshot)
     adb -s "$serial" exec-out screencap -p >"$out"
     note "$out"
     ;;
-*) die "usage: app.sh build|run|test|connected-test|walk|lint|fmt|release|verify|screenshot" ;;
+*) die "usage: app.sh build|run|test|connected-test|walk|drive-walk|lint|fmt|release|verify|screenshot" ;;
 esac

@@ -1,5 +1,18 @@
-**Ferry 0.7.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.9.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
+
+### New in 0.9.0
+
+- **A sidebar on an unfolded phone and on a tablet:** locations, favorites, recent files and folders, every
+  sync with its Run or Stop button, New Sync and Settings. Folding or turning the phone keeps your place and
+  what you had typed.
+- **Fixed: a file could be lost.** In a sync that keeps no trash, choosing one version of a conflict deleted
+  the other for good, without asking. Ferry now asks first.
+- A sync's own `.sync-trash` folder is no longer listed among your files.
+- Text and links shared to Ferry are saved as files.
+- A file that is not on this device opens from where it is kept.
+- A damaged file in a vault offers only what can work, and says why it does not open.
+- A running sync counts all of its files, and a problem you settled leaves the screen.
 
 ### What works
 
@@ -16,14 +29,23 @@ somewhere else the same.
 - Files changed in both folders, problems, and folders you do not want synced each have a screen.
 - Encrypted vaults, in the format Cryptomator uses. Nobody outside has checked Ferry's encryption: keep a
   second copy.
+- **Git repositories.** Clone one from an address, or add one that is in a folder already. One Sync button
+  commits, brings what is new and sends what is yours; it never replaces anything on the server by force. See
+  changes line by line, commit, look at the history, make and switch branches, discard a change and put it back.
+  If you and somebody else changed the same lines, your work can go to a new branch. A repository can sync by
+  itself while Ferry is closed.
+- **GitHub:** sign in with a code or a token, clone from a list of your repositories, and read and open pull
+  requests. **Nobody has used these screens yet:** only the part beneath them was tested, against a stand-in.
 - Settings > Acknowledgments lists the work of others in Ferry, each with its license.
 - WebDAV, Nextcloud and S3 can be added, but nobody has tried them on Android yet.
 
 ### What does not exist yet
 
 - No editor: texts are only shown. Office documents and archives open in other apps.
-- No Google Drive.
-- No tablet layout: it runs on a tablet with the phone's screens.
+- Google Drive can be added, with a Google client ID of your own. Nobody has tried it with Google yet.
+- No two folders side by side.
+- Sometimes a very short sync goes on saying "Syncing" after it has ended. Nothing is wrong with the sync;
+  opening Ferry again shows its real state. The next version mends it.
 - Tried only in emulators with Android 12 and Android 17, never on a real phone.
 
 ### Before you start

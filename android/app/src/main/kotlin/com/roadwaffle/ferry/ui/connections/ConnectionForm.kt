@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import com.roadwaffle.ferry.R
 import uniffi.ferry_ffi.ConnectionDraft
 import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.ConnectionSettings
 import uniffi.ferry_ffi.S3Settings
 import uniffi.ferry_ffi.SmbSettings
@@ -30,7 +31,16 @@ data class ConnectionForm(
     val endpoint: String = "",
     val region: String = "",
     val bucket: String = "",
+    /** What a connection that is there has, which this form does not ask about. It stays as it is. */
+    val kept: Kept? = null,
 ) {
+    data class Kept(
+        val hasSecret: Boolean,
+        val prefix: String? = null,
+        val virtualHostStyle: Boolean = false,
+        val pinnedCertificate: String? = null,
+    )
+
     /** What still has to be typed, or `null` when it can be tried. */
     @StringRes
     fun missing(): Int? =
@@ -52,7 +62,7 @@ data class ConnectionForm(
             ConnectionKind.S3 -> {
                 when {
                     bucket.isBlank() -> R.string.form_missing_bucket
-                    user.isBlank() || password.isEmpty() -> R.string.form_missing_key
+                    user.isBlank() || (password.isEmpty() && kept?.hasSecret != true) -> R.string.form_missing_key
                     else -> null
                 }
             }
@@ -77,12 +87,14 @@ data class ConnectionForm(
     fun finalName(): String = name.trim().ifEmpty(::suggestedName)
 
     fun draft(): ConnectionDraft =
-        ConnectionDraft(
-            name = finalName(),
-            settings = settings(),
-            secret = password.takeIf { it.isNotEmpty() && (kind != ConnectionKind.SMB || signIn == SmbSignIn.ACCOUNT) },
-            accountId = null,
-        )
+        ConnectionDraft(name = finalName(), settings = settings(), secret = secret(), accountId = null)
+
+    /** None keeps the one that is stored, and an empty one removes it: a guest has no password. */
+    private fun secret(): String? =
+        when {
+            kind == ConnectionKind.SMB && signIn != SmbSignIn.ACCOUNT -> if (kept == null) null else ""
+            else -> password.ifEmpty { null }
+        }
 
     private fun settings(): ConnectionSettings =
         when (kind) {
@@ -101,7 +113,7 @@ data class ConnectionForm(
             }
 
             ConnectionKind.WEB_DAV -> {
-                ConnectionSettings.WebDav(WebDavSettings(url.trim(), user.optional(), pinnedCertificate = null))
+                ConnectionSettings.WebDav(WebDavSettings(url.trim(), user.optional(), kept?.pinnedCertificate))
             }
 
             else -> {
@@ -110,10 +122,10 @@ data class ConnectionForm(
                         endpoint = endpoint.optional(),
                         region = region.optional(),
                         bucket = bucket.trim(),
-                        prefix = null,
+                        prefix = kept?.prefix,
                         accessKeyId = user.trim(),
                         // Servers of one's own rarely have a name for each bucket.
-                        virtualHostStyle = endpoint.isBlank(),
+                        virtualHostStyle = kept?.virtualHostStyle ?: endpoint.isBlank(),
                     ),
                 )
             }
@@ -125,6 +137,53 @@ data class ConnectionForm(
         private val DEFAULT_PORT: UShort = 445u
 
         private fun String.optional() = trim().ifEmpty { null }
+
+        /** The form of a connection that is there. Its password is never given out, so that field is empty. */
+        fun of(
+            record: ConnectionRecord,
+            oneShare: Boolean = false,
+        ): ConnectionForm {
+            val form = ConnectionForm(record.kind, name = record.name, kept = Kept(record.hasSecret))
+            return when (val settings = record.settings) {
+                is ConnectionSettings.Smb -> {
+                    val smb = settings.smb
+                    form.copy(
+                        host = smb.host,
+                        awayHost = smb.awayHost.orEmpty(),
+                        port = smb.port.toString(),
+                        signIn = smb.signIn,
+                        allShares = smb.share.isEmpty() && !oneShare,
+                        share = smb.share,
+                        user = smb.user.orEmpty(),
+                        domain = smb.domain.orEmpty(),
+                    )
+                }
+
+                is ConnectionSettings.WebDav -> {
+                    val dav = settings.webdav
+                    form.copy(
+                        url = dav.url,
+                        user = dav.user.orEmpty(),
+                        kept = Kept(record.hasSecret, pinnedCertificate = dav.pinnedCertificate),
+                    )
+                }
+
+                is ConnectionSettings.S3 -> {
+                    val s3 = settings.s3
+                    form.copy(
+                        endpoint = s3.endpoint.orEmpty(),
+                        region = s3.region.orEmpty(),
+                        bucket = s3.bucket,
+                        user = s3.accessKeyId,
+                        kept = Kept(record.hasSecret, prefix = s3.prefix, virtualHostStyle = s3.virtualHostStyle),
+                    )
+                }
+
+                is ConnectionSettings.GoogleDrive -> {
+                    form
+                }
+            }
+        }
 
         /** The address as one, or `null` when it is not one a server can have. */
         fun webAddress(text: String): URI? =

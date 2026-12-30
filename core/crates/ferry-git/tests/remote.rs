@@ -500,7 +500,9 @@ fn a_repository_made_by_git_is_found_and_synced() {
     );
     let root = home.join("notes");
     // An address with a token in it, as people have them.
-    let hidden = server.url().replace("127", &format!("{USER}:{TOKEN}@127"));
+    let hidden = server
+        .url()
+        .replacen("127", &format!("{USER}:{TOKEN}@127"), 1);
     git(&root, &["remote", "set-url", "origin", &hidden]);
     let found = find(server.dir.path().join("home").as_path(), 4);
     assert_eq!(found.len(), 1);

@@ -18,6 +18,7 @@ pub use types::*;
 
 use calls::{count, page_of};
 use ferry_db::keys;
+use ferry_git::Repo;
 use run::Work;
 
 use crate::accounts::AccountRecord;
@@ -290,6 +291,33 @@ impl Core {
     pub async fn repo_status(&self, id: i64) -> Result<RepoStatus, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move { shared.repo_status(id).await }).await
+    }
+
+    /// The person has read about files that were given back: those that were
+    /// shown, as `RepoStatus.given_back` had them. One that came since is
+    /// still said, also one of the same path.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for an ID that is not there, `git.busy` while a run is
+    /// under way, and the codes of `docs/handoff/git-api.md`.
+    pub async fn repo_given_back_seen(
+        &self,
+        id: i64,
+        files: Vec<RepoGivenBack>,
+    ) -> Result<(), FerryError> {
+        let shared = Arc::clone(&self.shared);
+        let files: Vec<_> = files.into_iter().map(Into::into).collect();
+        runtime::run(async move {
+            shared
+                .hold_repo(
+                    id,
+                    Repo::hold,
+                    move |repo| Ok(repo.given_back_seen(&files)?),
+                )
+                .await
+        })
+        .await
     }
 
     /// The files that differ from the last commit, by path.

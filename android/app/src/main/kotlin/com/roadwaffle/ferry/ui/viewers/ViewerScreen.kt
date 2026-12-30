@@ -25,8 +25,11 @@ import com.roadwaffle.ferry.ui.browse.show
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.wide.LocalShell
+import com.roadwaffle.ferry.ui.wide.PanesButton
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.lastName
+import uniffi.ferry_ffi.ItemPlace
 
 /** One file, shown by Ferry. Whatever it cannot show can still go to another app. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -38,8 +41,9 @@ fun ViewerScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val open = rememberFetch(ferry, locationId) { files, paths -> context.show(files.single(), paths.single()) }
-    val share = rememberFetch(ferry, locationId) { files, paths -> context.share(files, paths) }
+    val open = rememberFetch(ferry) { files, paths -> context.show(files.single(), paths.single()) }
+    val share = rememberFetch(ferry) { files, paths -> context.share(files, paths) }
+    val here = listOf(ItemPlace(locationId, path))
     var problem by remember { mutableStateOf<Problem?>(null) }
     val viewer = Viewer.of(path)
     Scaffold(topBar = {
@@ -47,8 +51,11 @@ fun ViewerScreen(
             title = { Text(lastName(path), maxLines = 1) },
             navigationIcon = { BackButton(onBack) },
             actions = {
-                SymbolButton(R.drawable.ic_share, R.string.share) { share(listOf(path)) }
-                SymbolButton(R.drawable.ic_open_in_new, R.string.viewer_other_app) { open(listOf(path)) }
+                val shell = LocalShell.current
+                // The list stays at hand beside what is looked at.
+                if (!shell.two) PanesButton(shell)
+                SymbolButton(R.drawable.ic_share, R.string.share) { share(here) }
+                SymbolButton(R.drawable.ic_open_in_new, R.string.viewer_other_app) { open(here) }
             },
         )
     }) { padding ->
@@ -61,7 +68,7 @@ fun ViewerScreen(
                 failed?.let { stringResource(it.advice) },
                 space,
                 stringResource(R.string.viewer_other_app),
-            ) { open(listOf(path)) }
+            ) { open(here) }
         } else {
             viewer.content(Viewed(ferry, locationId, path) { problem = it }, space)
         }

@@ -11,7 +11,8 @@ hour, because that is the shortest schedule there is. The app is driven from out
 any APK can be walked: the very file that is going to be released too, which
 is shrunk and has no test code in it. What reached the server is read on the
 server, the Samba container of `make stores-up` (its made-up account is in
-scripts/stores/compose.yml); an emulator reaches it at 10.0.2.2.
+scripts/stores/compose.yml); an emulator reaches it at 10.0.2.2. The part
+about git, with a server of its own, is in walk_git.py.
 
 It uninstalls PACKAGE first. app.sh sees to it that SERIAL is an emulator.
 Standard library only.
@@ -25,10 +26,14 @@ import re
 import struct
 import subprocess
 import sys
+import threading
 import time
 import wave
 import xml.etree.ElementTree as ET
 import zlib
+
+import walk_connections
+import walk_git
 
 SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
 WAIT = 240  # seconds: a busy computer is slow, not broken
@@ -181,7 +186,23 @@ def allow_files() -> None:
     see("This Phone")
 
 
+def keep_listing() -> None:
+    """Samba lists its shares through a helper that ends when it is idle, and the first list after that fails.
+
+    Ferry asks for the list whenever it tests a connection, so the helper is kept awake while this runs.
+    """
+
+    def ask() -> None:
+        while True:
+            server("smbclient -L //127.0.0.1 -N >/dev/null 2>&1")
+            time.sleep(3)
+
+    server("true")  # says so when there is no server, which a thread would not
+    threading.Thread(target=ask, daemon=True).start()
+
+
 def add_server() -> None:
+    keep_listing()
     tap("Add Location")
     see("Servers and Accounts")
     tap("Windows or NAS Share (SMB)")
@@ -359,6 +380,20 @@ def files_in_browse() -> None:
     tap("Ferry")
     tap(f"{NAME}-own")
     see("one.txt")
+
+    def order():
+        rows = [(int(re.findall(r"\d+", n.get("bounds"))[1]), words(n)) for n in nodes()]
+        return [text for _, text in sorted(rows) if text in ("one.txt", "two.txt")]
+
+    press(top_button("More"))
+    tap("Name")  # by name already: it turns round, behind the menu
+    see("Folders First")
+    go_back()
+    wait("the names the other way round", lambda: order() == ["two.txt", "one.txt"])
+    press(top_button("More"))
+    tap("Name")
+    go_back()
+    wait("the names in order", lambda: order() == ["one.txt", "two.txt"])
     press(top_button("More"))
     tap("Select")
     tap("Select All")
@@ -452,10 +487,9 @@ def options() -> None:
     press(see(NAME, part=True))
     reach("How It Syncs")
     tap("Names Not Synced")
-    shell("input text .skip")  # the field has the focus only once it is tapped
-    if not any(words(n) == ".skip" for n in nodes()):
-        press(next(n for n in nodes() if n.get("class") == "android.widget.EditText"))
-        shell("input text .skip")
+    # The field has the focus only once it is tapped, and a busy emulator loses keys: read back, like the others.
+    press(wait("the field", lambda: [n for n in nodes() if n.get("class") == "android.widget.EditText"])[0])
+    typed(".skip")
     tap("Save")
     see(".skip")
     tap("When a file changed in both folders")
@@ -650,6 +684,11 @@ def main() -> int:
     steps += [schedule, change_while_closed, ask_while_closed, phone_restarts]
     if os.environ.get("LONG"):
         steps.append(asleep)
+    walk_git.walk = sys.modules[__name__]
+    walk_connections.walk = sys.modules[__name__]
+    globals().update({step.__name__: step for step in walk_connections.STEPS + walk_git.STEPS})
+    # Before the phone restarts, after the first schedule has asked for what Android must allow.
+    steps[steps.index(phone_restarts) : steps.index(phone_restarts)] = walk_connections.STEPS + walk_git.STEPS
     only = os.environ.get("ONLY")
     if only:  # the way to a first sync, then these: ONLY=schedule,change_while_closed
         way = steps[: steps.index(restart) + 1]
@@ -673,6 +712,10 @@ def main() -> int:
     if not (stopped and os.environ.get("KEEP")):
         server(f"rm -rf {SHARE}")
         shell(f"rm -rf {PHONE} /sdcard/walk.xml")
+        if any(step in walk_git.STEPS for step in steps):
+            walk_git.clean()
+        if any(step in walk_connections.STEPS for step in steps):
+            walk_connections.clean()
     if stopped:
         print(f"ferry: the walk stopped at {stopped}. The screen: {FAILED}", file=sys.stderr)
         return 1

@@ -10,7 +10,7 @@ and this script fails when one of them is found in:
    share extension and the widget can show;
 2. the Help pages (apple/Ferry/Features/Handbook/Pages/*.md);
 3. README.md and docs/guides/ (Markdown and HTML);
-4. the Android app's strings (android/app/src/main/res/values/strings.xml).
+4. the Android app's strings (android/app/src/main/res/values/strings*.xml).
 
 Code blocks and code spans are not read: a command or a flag is not prose
 (the command line keeps its names; SPEC §24.3). scripts/words/allowed.txt
@@ -38,7 +38,7 @@ CATALOGUES = [
 ]
 PAGES = "apple/Ferry/Features/Handbook/Pages"
 PROSE = ["README.md", "docs/guides"]
-ANDROID = "android/app/src/main/res/values/strings.xml"
+ANDROID = "android/app/src/main/res/values"
 # In README the section that defines the working words has to name them.
 WORKING_WORDS = re.compile(r"^The specification and the code have a few working words")
 
@@ -125,7 +125,7 @@ def read(path: Path) -> list[tuple[str, str]]:
 
 
 def everything(root: Path) -> list[Path]:
-    files = [root / name for name in [*CATALOGUES, ANDROID]]
+    files = [root / name for name in CATALOGUES] + sorted((root / ANDROID).glob("strings*.xml"))
     files += sorted((root / PAGES).glob("*.md"))
     for name in PROSE:
         path = root / name

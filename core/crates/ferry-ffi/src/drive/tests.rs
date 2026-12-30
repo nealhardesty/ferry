@@ -11,10 +11,12 @@ use std::sync::{Arc, Mutex};
 use crate::accounts::AccountState;
 use crate::connections::{ConnectionDraft, ConnectionSettings, DriveSettings};
 use crate::core::testing::started;
+use crate::core::{Core, CoreConfig};
 use crate::drive::{DriveRedirect, DriveSignInDraft, client_secret_name};
 use crate::error::ErrorKind;
 use crate::locations::LocationDraft;
 use crate::registry::account_secret;
+use crate::services::{SecretStore, Services};
 
 const CLIENT: &str = "123456-synthetic.apps.googleusercontent.com";
 const REFRESH: &str = "1//synthetic-refresh-token";
@@ -112,7 +114,28 @@ fn draft(account_id: Option<i64>, client_id: &str) -> DriveSignInDraft {
         redirect: DriveRedirect::ReversedClientId,
         account_id,
         login_hint: None,
+        keep: false,
     }
+}
+
+/// What the Android app asks for: its own package name as the scheme, and
+/// a sign-in that outlives the process.
+fn kept_draft() -> DriveSignInDraft {
+    DriveSignInDraft {
+        redirect: DriveRedirect::Custom {
+            uri: "com.example.app:/oauth2redirect".into(),
+        },
+        keep: true,
+        ..draft(None, CLIENT)
+    }
+}
+
+fn answer(begun: &super::DriveSignIn) -> String {
+    format!(
+        "{}?state={}&code=synthetic-code&scope=x",
+        begun.redirect_uri,
+        state_of(&begun.url)
+    )
 }
 
 fn state_of(url: &str) -> String {
@@ -336,4 +359,193 @@ fn a_sign_in_the_user_declines_records_nothing() {
         Ok::<_, crate::error::FerryError>(())
     })
     .unwrap();
+}
+
+const KEPT: &str = "drive.sign-in";
+
+/// A core over folders and secrets that outlive it, pointed at the fake:
+/// starting a second one is the app being ended and opened again.
+async fn core_over(config: &CoreConfig, secrets: &Arc<dyn SecretStore>, fake: &Fake) -> Arc<Core> {
+    let services = Services {
+        secrets: Arc::clone(secrets),
+        platform_stores: Vec::new(),
+    };
+    let core = Core::start(config.clone(), services).await.unwrap();
+    core.shared.drive.point_at(&fake.base);
+    core
+}
+
+#[test]
+fn a_kept_sign_in_is_finished_by_the_next_process_and_then_gone() {
+    let fake = Fake::start();
+    let (config, _dir) = crate::core::testing::config();
+    let secrets = Services::in_memory().secrets;
+    crate::runtime::block_on(async {
+        let first = core_over(&config, &secrets, &fake).await;
+        assert!(first.resume_drive_sign_in().await?.is_none());
+        let begun = first.begin_drive_sign_in(kept_draft()).await?;
+        assert_eq!(begun.redirect_uri, "com.example.app:/oauth2redirect");
+        assert_eq!(begun.callback_scheme, None);
+        assert!(begun.url.contains("com.example.app"));
+        // Asked again in the same process, it is the same one.
+        let same = first.resume_drive_sign_in().await?.unwrap();
+        assert!(same == begun);
+        first.stop().await;
+        drop(first);
+
+        let next = core_over(&config, &secrets, &fake).await;
+        let resumed = next.resume_drive_sign_in().await?.unwrap();
+        assert!(resumed.url == begun.url && resumed.redirect_uri == begun.redirect_uri);
+        // Bound to its own state, in this process too.
+        let forged = next
+            .complete_drive_sign_in(resumed.id, "x:/y?state=someone-elses&code=x".into())
+            .await
+            .unwrap_err();
+        assert_eq!(forged.kind(), ErrorKind::Auth);
+        assert!(!fake.saw("POST /token"));
+        assert!(secrets.get(KEPT.into()).await?.is_some());
+        let account = next
+            .complete_drive_sign_in(resumed.id, answer(&begun))
+            .await?;
+        assert_eq!(account.login.as_deref(), Some("someone@example.com"));
+        assert!(secrets.get(KEPT.into()).await?.is_none());
+        assert!(next.resume_drive_sign_in().await?.is_none());
+        Ok::<_, crate::error::FerryError>(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn only_the_last_kept_sign_in_counts_and_every_end_removes_it() {
+    let fake = Fake::start();
+    let (core, _dir) = started();
+    core.shared.drive.point_at(&fake.base);
+    let secrets = Arc::clone(&core.shared.services.secrets);
+    crate::runtime::block_on(async {
+        // Beginning another forgets the one before.
+        let old = core.begin_drive_sign_in(kept_draft()).await?;
+        let new = core.begin_drive_sign_in(kept_draft()).await?;
+        let late = core
+            .complete_drive_sign_in(old.id, answer(&old))
+            .await
+            .unwrap_err();
+        assert_eq!(late.detail().code, "drive.sign-in.unknown");
+        assert!(core.resume_drive_sign_in().await?.unwrap() == new);
+
+        // Google refused: over, and not to be answered again.
+        let refused = format!("?error=admin_policy_enforced&state={}", state_of(&new.url));
+        let error = core
+            .complete_drive_sign_in(new.id, refused.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Auth);
+        assert!(secrets.get(KEPT.into()).await?.is_none());
+        let again = core
+            .complete_drive_sign_in(new.id, refused)
+            .await
+            .unwrap_err();
+        assert_eq!(again.detail().code, "drive.sign-in.unknown");
+
+        // Cancelled.
+        let begun = core.begin_drive_sign_in(kept_draft()).await?;
+        core.cancel_drive_sign_in(begun.id);
+        for _ in 0..200 {
+            if secrets.get(KEPT.into()).await?.is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(secrets.get(KEPT.into()).await?.is_none());
+
+        // Out of time, for whoever asks and for whoever answers.
+        let begun = core.begin_drive_sign_in(kept_draft()).await?;
+        let text = secrets.get(KEPT.into()).await?.unwrap();
+        let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+        kept["until_ms"] = 1.into();
+        secrets.set(KEPT.into(), kept.to_string()).await?;
+        assert!(core.resume_drive_sign_in().await?.is_none());
+        assert!(secrets.get(KEPT.into()).await?.is_none());
+        let late = core
+            .complete_drive_sign_in(begun.id, answer(&begun))
+            .await
+            .unwrap_err();
+        assert_eq!(late.detail().code, "drive.sign-in.unknown");
+        assert!(core.accounts().await?.is_empty());
+        assert!(!fake.saw("POST /token"));
+        Ok::<_, crate::error::FerryError>(())
+    })
+    .unwrap();
+}
+
+/// Any app on a phone can call the address the browser comes back to.
+#[test]
+fn an_answer_with_a_wrong_or_missing_state_changes_nothing() {
+    let fake = Fake::start();
+    let (core, _dir) = started();
+    core.shared.drive.point_at(&fake.base);
+    let secrets = Arc::clone(&core.shared.services.secrets);
+    crate::runtime::block_on(async {
+        for keep in [false, true] {
+            let begun = core
+                .begin_drive_sign_in(DriveSignInDraft {
+                    keep,
+                    ..kept_draft()
+                })
+                .await?;
+            let kept = secrets.get(KEPT.into()).await?;
+            assert_eq!(kept.is_some(), keep);
+            let right = state_of(&begun.url);
+            for forged in [
+                String::new(),
+                "com.example.app:/oauth2redirect".to_owned(),
+                "?code=4/x".to_owned(),
+                "?code=4/x&state=".to_owned(),
+                "?code=4/x&state=wrong".to_owned(),
+                format!("?code=4/x&state={right}x"),
+                format!("?code=4/x&other={right}"),
+                // Refusals too: nobody else may end it either.
+                "?error=access_denied".to_owned(),
+                "?error=access_denied&state=wrong".to_owned(),
+                "?error=admin_policy_enforced&state=wrong".to_owned(),
+            ] {
+                let error = core
+                    .complete_drive_sign_in(begun.id, forged.clone())
+                    .await
+                    .unwrap_err();
+                assert_eq!(error.kind(), ErrorKind::Auth, "{forged}");
+            }
+            assert!(!fake.saw("POST /token"));
+            assert!(core.accounts().await?.is_empty());
+            assert!(secrets.get(KEPT.into()).await? == kept);
+        }
+        // The one under way is as good as before.
+        let begun = core.resume_drive_sign_in().await?.unwrap();
+        core.complete_drive_sign_in(begun.id, answer(&begun))
+            .await?;
+        assert_eq!(core.accounts().await?.len(), 1);
+        Ok::<_, crate::error::FerryError>(())
+    })
+    .unwrap();
+}
+
+/// How `make android-drive-walk` points a debug build at a stand-in. Only this
+/// device's own address is taken, so that the file can never send a
+/// sign-in anywhere else.
+#[cfg(debug_assertions)]
+#[test]
+fn a_debug_build_takes_a_stand_in_on_this_device_only() {
+    let (core, _dir) = started();
+    let file = std::path::Path::new(&core.shared.config.support_dir).join("drive-stand-in");
+    let begin = || {
+        crate::runtime::block_on(core.begin_drive_sign_in(draft(None, CLIENT)))
+            .unwrap()
+            .url
+    };
+    assert!(begin().starts_with("https://accounts.google.com/"));
+    std::fs::write(&file, "http://127.0.0.1:4321\n").unwrap();
+    assert!(begin().starts_with("http://127.0.0.1:4321/o/oauth2/v2/auth?"));
+    for elsewhere in ["https://example.com", "http://127.0.0.1:80@example.com", ""] {
+        std::fs::write(&file, elsewhere).unwrap();
+        assert!(begin().starts_with("https://accounts.google.com/"));
+    }
 }

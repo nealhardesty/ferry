@@ -56,8 +56,10 @@ import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.needsAsking
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.SmbSignIn
 
@@ -69,6 +71,7 @@ fun AddLocationScreen(
     onBack: () -> Unit,
     onKind: (ConnectionKind) -> Unit,
     onVault: () -> Unit,
+    onRepository: () -> Unit,
 ) {
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -86,7 +89,7 @@ fun AddLocationScreen(
             TopAppBar(title = { Text(stringResource(R.string.add_title)) }, navigationIcon = { BackButton(onBack) })
         },
     ) { padding ->
-        Column(Modifier.padding(padding).verticalScroll(rememberScrollState())) {
+        Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(readable())) {
             SectionTitle(R.string.add_on_phone)
             Row(
                 title = stringResource(if (places.storageAllowed) R.string.add_on_phone else R.string.home_allow_title),
@@ -107,7 +110,11 @@ fun AddLocationScreen(
                 onKind(ConnectionKind.WEB_DAV)
             }
             KindRow(R.string.kind_s3, R.string.kind_s3_body, R.drawable.ic_cloud) { onKind(ConnectionKind.S3) }
-            KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud, null)
+            KindRow(R.string.kind_drive, R.string.kind_drive_body, R.drawable.ic_cloud) {
+                onKind(ConnectionKind.GOOGLE_DRIVE)
+            }
+            SectionTitle(R.string.git_repositories)
+            KindRow(R.string.git_repository, R.string.git_repository_note, R.drawable.ic_fork_right, onRepository)
             SectionTitle(R.string.vaults)
             KindRow(R.string.vault_new, R.string.vault_new_note, R.drawable.ic_lock, onVault)
             Note(stringResource(R.string.vault_existing))
@@ -130,10 +137,13 @@ fun ConnectionFormScreen(
     ferry: Ferry,
     kindName: String,
     onBack: () -> Unit,
+    /** The connection that is changed, instead of adding one. */
+    editing: ConnectionRecord? = null,
+    oneShare: Boolean = false,
     onAdded: (Long) -> Unit,
 ) {
     val kind = ConnectionKind.valueOf(kindName)
-    val model = viewModel { ConnectionFormModel(ferry.core, kind) }
+    val model = viewModel { ConnectionFormModel(ferry.core, kind, editing, oneShare) }
     val state by model.state.collectAsStateWithLifecycle()
     val form = state.form
     val context = LocalContext.current
@@ -143,7 +153,7 @@ fun ConnectionFormScreen(
             TopAppBar(
                 title = {
                     Text(
-                        stringResource(
+                        editing?.name ?: stringResource(
                             when (kind) {
                                 ConnectionKind.SMB -> R.string.form_smb
                                 ConnectionKind.WEB_DAV -> R.string.form_webdav
@@ -161,12 +171,13 @@ fun ConnectionFormScreen(
                 .padding(padding)
                 .imePadding()
                 .verticalScroll(rememberScrollState())
+                .padding(readable())
                 .testTag("form"),
         ) {
             when (kind) {
                 ConnectionKind.SMB -> {
                     SmbFields(
-                        form,
+                        state,
                         state.report
                             ?.shares
                             .orEmpty()
@@ -189,8 +200,10 @@ fun ConnectionFormScreen(
                     f.copy(name = it)
                 }
             }
-            Field(R.string.form_folder, form.folder) { model.change { f -> f.copy(folder = it) } }
-            Note(stringResource(R.string.form_folder_body))
+            if (editing == null) {
+                Field(R.string.form_folder, form.folder) { model.change { f -> f.copy(folder = it) } }
+                Note(stringResource(R.string.form_folder_body))
+            }
 
             state.problem?.let { ProblemRow(it) }
             if (state.problem != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN &&
@@ -216,14 +229,16 @@ fun ConnectionFormScreen(
             ) {
                 val ready = form.missing() == null && !state.busy
                 Button(
-                    onClick = { withLocalNetwork { model.add(onAdded) } },
+                    onClick = {
+                        if (editing == null) withLocalNetwork { model.add(onAdded) } else model.save(onBack)
+                    },
                     modifier = Modifier.fillMaxWidth().testTag("add"),
                     enabled = ready,
                 ) {
                     if (state.busy) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     } else {
-                        Text(stringResource(R.string.add))
+                        Text(stringResource(if (editing == null) R.string.add else R.string.save))
                     }
                 }
                 OutlinedButton(
@@ -231,7 +246,11 @@ fun ConnectionFormScreen(
                     modifier = Modifier.fillMaxWidth(),
                     enabled = ready,
                 ) { Text(stringResource(R.string.form_test)) }
-                Note(stringResource(form.missing() ?: R.string.form_untested))
+                Note(
+                    stringResource(
+                        form.missing() ?: if (editing == null) R.string.form_untested else R.string.form_keeps_secret,
+                    ),
+                )
             }
         }
     }
@@ -239,10 +258,12 @@ fun ConnectionFormScreen(
 
 @Composable
 private fun SmbFields(
-    form: ConnectionForm,
+    state: ConnectionFormState,
     offered: List<String>,
     change: ((ConnectionForm) -> ConnectionForm) -> Unit,
 ) {
+    val form = state.form
+    val free = state.canChangeShares
     SectionTitle(R.string.form_server)
     Field(R.string.form_address, form.host, KeyboardType.Uri) { change { f -> f.copy(host = it) } }
     Field(R.string.form_away, form.awayHost, KeyboardType.Uri) { change { f -> f.copy(awayHost = it) } }
@@ -259,17 +280,24 @@ private fun SmbFields(
         Field(R.string.form_domain, form.domain) { change { f -> f.copy(domain = it) } }
     }
     SectionTitle(R.string.form_shares)
-    Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares) {
+    Choice(listOf(true to R.string.form_all_shares, false to R.string.form_one_share), form.allShares, free) {
         change { f -> f.copy(allShares = it) }
     }
     if (!form.allShares) {
-        Field(R.string.form_share, form.share) { change { f -> f.copy(share = it) } }
+        Field(R.string.form_share, form.share, enabled = free) { change { f -> f.copy(share = it) } }
         // What the server listed when it was last tried.
-        offered.forEach { name ->
-            Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+        if (free) {
+            offered.forEach { name ->
+                Row(name, R.drawable.ic_folder_shared, onClick = { change { f -> f.copy(share = name) } })
+            }
         }
     }
-    Note(stringResource(if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body))
+    Note(
+        stringResource(
+            state.sharesUse?.words
+                ?: if (form.allShares) R.string.form_all_shares_body else R.string.form_one_share_body,
+        ),
+    )
 }
 
 @Composable
@@ -307,9 +335,11 @@ private fun Field(
     value: String,
     type: KeyboardType = KeyboardType.Text,
     placeholder: String = "",
+    enabled: Boolean = true,
     onChange: (String) -> Unit,
 ) = OutlinedTextField(
     value = value,
+    enabled = enabled,
     onValueChange = onChange,
     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     label = { Text(stringResource(label)) },
@@ -357,6 +387,7 @@ internal fun PasswordField(
 private fun <T> Choice(
     options: List<Pair<T, Int>>,
     chosen: T,
+    enabled: Boolean = true,
     onChoose: (T) -> Unit,
 ) = SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
     options.forEachIndexed { index, (value, words) ->
@@ -364,6 +395,7 @@ private fun <T> Choice(
             selected = value == chosen,
             onClick = { onChoose(value) },
             shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            enabled = enabled,
         ) { Text(stringResource(words)) }
     }
 }

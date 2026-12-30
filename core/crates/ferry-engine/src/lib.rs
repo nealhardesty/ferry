@@ -30,10 +30,10 @@ pub mod schedule;
 pub mod trigger;
 
 pub use engine::{
-    Approval, Clock, ConflictChoice, CopiesReport, CreatedSync, Engine, EngineConfig,
-    ExcludeReport, Handoff, HandoffClaim, MergedEntry, Overlap, PairOutcome, PairPreview,
-    PairReport, Presence, Resumed, RunHandle, RunOptions, RunReport, SKIPPING_UNREADABLE, Settled,
-    SkipRow, Stores, SyncWithSkips, SystemClock,
+    Approval, BeforeFinished, Clock, ConflictChoice, CopiesReport, CreatedSync, Engine,
+    EngineConfig, ExcludeReport, Handoff, HandoffClaim, MergedEntry, Overlap, PairOutcome,
+    PairPreview, PairReport, Presence, Resumed, RunHandle, RunOptions, RunReport,
+    SKIPPING_UNREADABLE, Settled, SkipRow, Stores, SyncWithSkips, SystemClock,
 };
 pub use error::{Error, Result};
 pub use event::{Event, FOLDERS_PER_EVENT};

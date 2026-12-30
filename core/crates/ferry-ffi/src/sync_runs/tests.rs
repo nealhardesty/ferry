@@ -1217,3 +1217,131 @@ fn a_guard_kept_by_an_older_build_still_loads() {
         assert!(!record.message.is_empty());
     }
 }
+
+/// Screens read the list of syncs again when they hear that a run ended,
+/// and nothing tells them to read it later. So by then the run must be out
+/// of the list, or a sync that ended in milliseconds is shown as syncing
+/// for good (seen on Android, 2026-12-29).
+#[test]
+fn a_run_is_said_to_have_ended_only_once_the_list_says_so_too() {
+    let (core, dir) = started();
+    let recorder = Arc::new(Recorder::default());
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    write(&a, "one.txt", b"one");
+    let (sync, subscription) = crate::runtime::block_on(async {
+        let subscription = core.subscribe(recorder.clone())?;
+        let hub = folder(&core, "A", &a).await;
+        let target = folder(&core, "B", &b).await;
+        let draft = new_sync_draft("Pair".into(), hub, vec![target], SyncMode::TwoWay);
+        let sync = core.add_sync(draft).await?.sync.sync.id;
+        run(&core, sync).await;
+        Ok((sync, subscription))
+    })
+    .unwrap();
+    let ends = || {
+        recorder
+            .events()
+            .iter()
+            .filter(|event| matches!(event, Event::SyncRunFinished { .. }))
+            .count()
+    };
+    let until = |met: &dyn Fn() -> bool, limit: Duration| {
+        let began = std::time::Instant::now();
+        while !met() && began.elapsed() < limit {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        met()
+    };
+    let listed_as_running =
+        || crate::runtime::block_on(async { Ok(core.sync(sync).await?.running) }).unwrap();
+    assert!(until(&|| ends() > 0, Duration::from_secs(10)));
+    let before = ends();
+
+    // The run is stopped between its end in the engine and the end of its
+    // task: the moment a reader used to be able to fall into.
+    let pause = core.shared.syncs.hold_ended_runs.try_write().unwrap();
+    let handle = core.start_sync(sync, RunTrigger::Manual).unwrap();
+    assert!(
+        until(&|| ends() > before, Duration::from_secs(10)),
+        "the end is announced"
+    );
+    let running_when_told = listed_as_running();
+    drop(pause);
+    assert!(
+        !running_when_told,
+        "the end was announced while the list still said the sync was running"
+    );
+    crate::runtime::block_on(async {
+        handle.wait().await?;
+        core.stop().await;
+        Ok(())
+    })
+    .unwrap();
+    drop(subscription);
+}
+
+/// The database fails under a scheduled run that nobody waits for. A
+/// screen must hear of its end all the same, or it says "Syncing" for good.
+#[test]
+fn a_run_the_database_fails_is_announced_noted_and_off_the_list() {
+    /// Takes the sync's target away as soon as its run has started.
+    #[derive(Debug)]
+    struct Saboteur(Arc<crate::core::Shared>, i64);
+    impl crate::events::EventListener for Saboteur {
+        fn on_event(&self, event: Event) {
+            if matches!(event, Event::SyncRunStarted { .. }) {
+                self.0.db.remove_pair(ferry_db::PairId(self.1), 1).unwrap();
+            }
+        }
+    }
+    let (core, dir) = started();
+    let recorder = Arc::new(Recorder::default());
+    let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+    for n in 0..400 {
+        write(&a, &format!("many/{n:03}.txt"), &[7_u8; 2000]);
+    }
+    crate::runtime::block_on(async {
+        let hub = folder(&core, "A", &a).await;
+        let target = folder(&core, "B", &b).await;
+        let draft = new_sync_draft("Pair".into(), hub, vec![target], SyncMode::TwoWay);
+        let made = core.add_sync(draft).await?.sync;
+        let sync = made.sync.id;
+        let _heard = core.subscribe(recorder.clone())?;
+        let saboteur = Saboteur(Arc::clone(&core.shared), made.targets[0].pair_id);
+        let _sabotaged = core.subscribe(Arc::new(saboteur))?;
+
+        let handle = core.start_sync(sync, RunTrigger::Scheduled)?;
+        let end = tokio::time::timeout(
+            Duration::from_secs(20),
+            recorder.wait_for(|event| matches!(event, Event::SyncRunFinished { .. })),
+        )
+        .await
+        .expect("the end is announced");
+        let Event::SyncRunFinished { run_id, result, .. } = end else {
+            unreachable!()
+        };
+        assert_eq!(result, RunResult::Failed);
+        let overview = core.sync(sync).await?;
+        assert!(!overview.running);
+        let last = overview.last_run.expect("the run is in the history");
+        assert_eq!((last.id, last.result), (run_id, Some(RunResult::Failed)));
+        assert_eq!(last.error_code.as_deref(), Some("database"));
+        assert_eq!(handle.run_id(), Some(run_id));
+        assert!(handle.wait().await.is_err());
+        let notices = core.shared.db.waiting_notices()?;
+        assert!(
+            notices
+                .iter()
+                .any(|notice| notice.kind == ferry_db::NoticeKind::RunFailed),
+            "{notices:?}"
+        );
+        core.stop().await;
+        Ok(())
+    })
+    .unwrap();
+    let ends = recorder.events();
+    let ends = ends
+        .iter()
+        .filter(|event| matches!(event, Event::SyncRunFinished { .. }));
+    assert_eq!(ends.count(), 1);
+}

@@ -11,7 +11,7 @@ and the iPhone app stay on the Mac. The rules for two machines are in `AGENTS.md
 ## 1. Before you start
 
 - Windows 11, version 22H2 or later, on an Intel or AMD (x86_64) processor. Windows 10 can run WSL 2,
-  but without two settings used below. **An ARM Windows computer will not do:** Google's NDK and build
+  but without two settings named below. **An ARM Windows computer will not do:** Google's NDK and build
   tools for Linux exist only for x86_64, and `make android-setup` says so.
 - Virtualization on in the computer's BIOS.
 - About 40 GB free, and 16 GB of memory; 32 GB is comfortable with an emulator.
@@ -28,8 +28,9 @@ wsl --install
 That installs Ubuntu, the default. `wsl --list --verbose` must say `VERSION 2`.
 
 WSL may use half of the computer's memory unless told otherwise. A build of the core and Gradle
-together wants 8 GB or more. Put this in `%UserProfile%\.wslconfig`, with numbers that fit the
-computer ([Microsoft: settings](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)):
+together wants 8 GB or more. With 31 GB for WSL no settings were needed (2026-12-29). On a smaller
+computer, put this in `%UserProfile%\.wslconfig`, with numbers that fit it
+([Microsoft: settings](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)):
 
 ```ini
 [wsl2]
@@ -38,8 +39,9 @@ processors=8
 networkingMode=mirrored
 ```
 
-`mirrored` (Windows 11 22H2 or later) lets WSL and Windows reach each other at `127.0.0.1`, which the
-emulator below relies on. Then `wsl --shutdown`, and open Ubuntu again.
+`mirrored` (Windows 11 22H2 or later) lets WSL and Windows reach each other at `127.0.0.1`, which an
+emulator on the Windows side relies on (§5); one inside WSL does not need it. Then `wsl --shutdown`,
+and open Ubuntu again.
 
 ## 3. The repository
 
@@ -58,13 +60,13 @@ then the address of rustup; do what it says and run it again until it finishes. 
 that `apt` line. The SDK goes to `~/Android/Sdk`. Running it again changes nothing.
 
 Where only builds are wanted, `make android-setup-build` does the same without the emulator and its 5 GB
-image. That form was run on Ubuntu 24.04, in a container and not under WSL. ⚠ `make android-setup`, with
-the emulator, has not been run on Linux.
+image. CI runs that form on Ubuntu; nobody has under WSL. `make android-setup` and these were run under
+WSL 2 with Ubuntu 24.04 on 2026-12-29:
 
 ```bash
-make android-lint    # passed on Ubuntu 24.04
-make android-test    # ⚠ the unit tests, over the real core
-make android-build   # ⚠ the debug APK
+make android-lint    # formatting and Android lint
+make android-test    # the unit tests, over the real core
+make android-build   # the debug APK
 make doctor          # says what is missing
 ```
 
@@ -73,7 +75,7 @@ The Android commands above do not need them.
 
 To open the files from Windows, use `\\wsl$\Ubuntu\home\<you>\dev\ferry`.
 
-## 4. A phone (the simplest way to run the app) ⚠
+## 4. A phone ⚠
 
 Android 12 or later, on the same Wi-Fi as the computer
 ([Android: wireless debugging](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi)).
@@ -93,7 +95,24 @@ This needs nothing on the Windows side. USB into WSL needs extra software (usbip
 
 Google's documentation says that an accelerated emulator **cannot run inside another virtual machine**
 ([emulator acceleration](https://developer.android.com/studio/run/emulator-acceleration)), and WSL 2 is
-one. So there are two ways, and the first is the one to count on.
+one. In practice it can. Try it inside WSL first; the Windows side is the way out.
+
+### Inside WSL
+
+WSL 2 offers nested virtualization, on by default on Windows 11 (`nestedVirtualization`). Google does
+not support it, but it worked on the first computer tried (2026-12-29): the emulator was ready in 20 to
+60 seconds, and every `make android-` command that needs a device works as it does on the Mac. It needs
+neither Android Studio nor mirrored networking.
+
+```bash
+ls -l /dev/kvm                                   # must exist
+sudo gpasswd -a "$USER" kvm                      # then wsl --shutdown, and open Ubuntu again
+~/Android/Sdk/emulator/emulator -accel-check     # must say KVM is usable
+make android-emulator
+make android-run
+```
+
+If the check fails, use the Windows side. An emulator without acceleration is too slow to use.
 
 ### On the Windows side ⚠
 
@@ -112,24 +131,16 @@ one. So there are two ways, and the first is the one to count on.
    Run only one `adb` server. If the Windows one holds the emulator, stop it first, in PowerShell:
    `& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" kill-server`.
 
-### Inside WSL ⚠
+## 6. The test servers (Samba, WebDAV, S3)
 
-WSL 2 offers nested virtualization, on by default on Windows 11 (`nestedVirtualization`). Google does
-not support it. It is worth one try, because then `make android-emulator` and
-`make android-walk` work as they do on the Mac:
+Docker Desktop for Windows with its WSL integration on for Ubuntu (Settings › Resources › WSL
+integration), then `make stores-up` in Ubuntu, and `make git-stores-up` for the Git server.
 
-```bash
-ls -l /dev/kvm                                   # must exist
-sudo gpasswd -a "$USER" kvm                      # then wsl --shutdown, and open Ubuntu again
-~/Android/Sdk/emulator/emulator -accel-check     # must say KVM is usable
-make android-emulator
-```
+**If `docker` crashes with `SIGBUS: bus error`** and `/var/run/docker.sock` is missing, the disk image
+Docker Desktop mounts into WSL cannot be read (`dmesg` shows `I/O error, dev loop0`). It happened when
+Docker Desktop was installed while Ubuntu was running, and turning the integration off and on did not
+help. Quit Docker Desktop, run `wsl --shutdown` in PowerShell, start Docker Desktop, open Ubuntu again.
 
-If the check fails, use the Windows side. An emulator without acceleration is too slow to use.
-
-## 6. The test servers (Samba, WebDAV, S3) ⚠
-
-Docker Desktop for Windows with its WSL integration on for Ubuntu, then `make stores-up` in Ubuntu.
 The servers listen on `127.0.0.1` only (`scripts/stores/compose.yml` has the ports and the made-up
 account).
 
@@ -137,7 +148,7 @@ account).
 |---|---|
 | Ubuntu | `127.0.0.1`, port 11445 |
 | An emulator | `10.0.2.2`, port 11445: the emulator's name for the computer it runs on |
-| A phone | `127.0.0.1`, port 11445, after `adb reverse tcp:11445 tcp:11445` |
+| A phone ⚠ | `127.0.0.1`, port 11445, after `adb reverse tcp:11445 tcp:11445` |
 
 With the servers up and an emulator running, this goes through the first minutes with Ferry by itself
 and says at which step it stopped. It removes Ferry's debug copy from the emulator first, and refuses

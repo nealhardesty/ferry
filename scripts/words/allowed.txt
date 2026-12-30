@@ -15,5 +15,6 @@ Forgot the PIN
 Advanced, then continue
 choose Advanced and continue
 Choose Advanced, then continue
+Advanced settings
 # A product of Cryptomator, named as they name it.
 Cryptomator Hub

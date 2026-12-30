@@ -27,7 +27,7 @@ No dates are attached. This is a personal project and the order matters more tha
 | CI: lint, test, licence and vulnerability checks; release, nightly and TestFlight-refresh workflows | The core jobs run. Platform jobs switch on when their project appears |
 | Local test stores (`make stores-up`) | Running: rclone S3, rclone WebDAV and two Samba servers. `make test-stores` passes against them |
 | `apple/` | An XcodeGen project, the app shell, `ios-*` targets. The app, with 457 unit and interface tests passing in the simulator. `make ios-release` archives, exports and uploads with the App Store Connect key; `make ios-status` shows what Apple holds |
-| `android/` | An app over the real core, since 2026-12-28: browsing and file operations, SMB, WebDAV and S3 connections, New Sync, syncing while Ferry is closed, review, conflicts, trash, skipped folders, vaults, and viewers for images, PDF, text, sound and video. Proven in emulators with Android 12 and 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist |
+| `android/` | An app over the real core, since 2026-12-28: browsing and file operations, SMB, WebDAV and S3 connections, New Sync, syncing while Ferry is closed, review, conflicts, trash, skipped folders, vaults, viewers for images, PDF, text, sound and video, and a sidebar on wide windows (0.9.0). Google Drive, Git and GitHub are written and in no release yet. Proven in emulators with Android 12 and 17 only (`make android-walk`). `docs/handoff/android.md` says what does not exist |
 
 ```mermaid
 flowchart LR
@@ -178,7 +178,7 @@ Open questions to settle: V-11, V-12.
 - [x] GitHub: device sign-in, list and clone repositories, list, read and create pull requests
 - [x] Git marks in Browse, in the same slots as sync marks
 
-Built on 2026-12-29 in the core and the iPhone and iPad app, for 0.8.0; Android has no Git screens yet. Tested against local Git servers and a stand-in for GitHub: **the gate is not met until it has been used with GitHub itself on a phone.** `docs/handoff/git-core.md` has the known limits. The OAuth app exists; its client ID is compiled in.
+Built on 2026-12-29 in the core and the iPhone and iPad app, for 0.8.0; Android has its Git and GitHub screens since the same day, in no release yet (`docs/handoff/android.md`). Tested against local Git servers and a stand-in for GitHub: **the gate is not met until it has been used with GitHub itself on a phone.** `docs/handoff/git-core.md` has the known limits. The OAuth app exists; its client ID is compiled in.
 
 Open question left from V-13: the same build on Linux, which GitHub's checks will show.
 
@@ -279,6 +279,9 @@ The design was checked against documentation. These points can only be settled b
 | **V-44** | Can the top of On My iPhone (or iPad) be chosen in the system's picker on a device, and what does it hold? On the simulator it can, and it does not hold the apps' folders shown there | Use All of On My iPhone (SPEC §19.6) | 3 | |
 | **V-45** | Can the top of iCloud Drive be chosen in the system's picker on a device, and does the picker open where Ferry points it? | Use All of iCloud Drive (SPEC §19.6) | 3 | |
 | **V-46** | Does Ferry work on a real Android phone, on a tablet, and on Android 12 to 16? It has run only in an emulator with Android 17 | The Android app | 4 | |
+| **V-47** | Does the Android sign-in work against Google: an Android-type client with "Enable custom URI scheme" on, coming back to `com.roadwaffle.ferry:/oauth2redirect`? Can a project in Personal mode hold a second client beside the iPhone's? Do the wizard's Android steps match the console? Everything so far met only a stand-in for Google | Google Drive on Android (SPEC §8.5) | 4 | |
+| **V-48** | How do *other people's* Android phones get Google Drive, when Google registers Ferry's package name and certificate in one project only? The ways, with sources: `docs/handoff/android-drive.md` | Google Drive on Android for anyone but the first to register (SPEC §8.5) | 4 | |
+| **V-49** | Why did shared storage on Android once say that a repository was not there? Seen once, in a unit test on `/sdcard`. Not seen again in three runs of that test, nor by probes of `HEAD`, `refs/`, `objects/` and `config` while each was replaced and while real git worked beside them. The probes used `stat` and `read`; libgit2 may ask in another way. The log now says which part was missing | Unattended syncs of repositories (SPEC §11.2) | 4 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -295,6 +298,7 @@ Asked for by the owner, after 1.0.
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
+| A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | Nothing. High priority, the owner's word of 2026-12-29, not after 1.0. On iPhone and iPad it comes after two panes; where it comes on Android is for the Windows machine to say |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -353,6 +357,31 @@ Decided by the owner on 2026-12-28: Ferry writes no file of its own at the top o
 The cost, accepted: an ID belongs to the disk, so after a server is moved to new disks or a share is restored from a backup, Ferry asks once whether this is the same folder. This changes the engine's guard against data loss: the scenario suite is extended before it ships.
 
 ---
+
+### 4.6 PDF reader: outline
+
+Asked for on 2026-12-29: "I intend to use this to read PDFs on the fly." Today iOS shows a PDF in Quick Look, and
+Android draws its pages in one long list, without zoom, search or links. Both act the same afterwards (SPEC §16.1).
+
+1. **Layouts**, asked for by the owner: continuous scroll as now; one page at a time, turned by a swipe; two pages side
+   by side; two pages with the title page alone, so that a book's left and right pages stand as printed. Chosen from
+   the viewer's menu. An upright phone may show one page where two would be too small to read, and two again on its side.
+2. **Remembered for each file**: the layout and the page, so that a book opens where it was left. In the app's own
+   database, never in a file beside the PDF (SPEC §17.5).
+   The owner welcomed the additions 2 to 6 on 2026-12-29.
+3. **Getting about**: search in the text, the table of contents, a strip of page pictures, go to a page, links inside
+   the document, "Page 12 of 240".
+4. **Reading comfort**: zoom kept from page to page, a tap that hides the bars, dark pages, margins cut off, the screen
+   kept awake, right-to-left page order.
+5. **A PDF with a password** asks for it. Android cannot open one today.
+6. **Bookmarks**, kept by Ferry. The file is never changed: editing and annotating PDFs stays out (§7).
+
+| Platform | How |
+|---|---|
+| iOS and iPadOS | The system's PDFKit in place of Quick Look. `PDFView` has all four layouts (`displayMode`, `displaysAsBook`, `usePageViewController`), search, outline, thumbnails and passwords. Not tried: turning pages by swipe in two-page layout |
+| Android | The system's renderer draws pages only. Layouts and page pictures can be built on it. Text search, links and passwords need newer system interfaces or Google's `androidx.pdf`, which was in alpha in July 2026. First a trial: what works on Android 12 |
+
+Order: layouts and the remembered page first, on both; then search and contents; then the rest.
 
 ## 5. Ideas
 

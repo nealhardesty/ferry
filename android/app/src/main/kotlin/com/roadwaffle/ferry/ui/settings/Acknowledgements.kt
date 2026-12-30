@@ -23,6 +23,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -95,7 +96,7 @@ fun AcknowledgementsScreen(
         )
     }) { padding ->
         val shown = lists ?: return@Scaffold Waiting(Modifier.padding(padding))
-        LazyColumn(Modifier.padding(padding)) {
+        LazyColumn(Modifier.padding(padding), contentPadding = readable()) {
             item { Note(stringResource(R.string.licences_note)) }
             shown.forEach { (list, all) ->
                 item {

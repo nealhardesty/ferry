@@ -5,6 +5,7 @@
                                         name, version, file, then its POM and
                                         the POM's parents) and the standard
                                         texts in LICENCES
+    notices.py libgit2 COPYING LOCK CORE  adds libgit2, a C library cargo-about cannot see, to the core's list
     notices.py check APK                what make android-verify asks of an APK
 
 The file has the form of the core's (scripts/ios/notices.py). A library whose
@@ -34,6 +35,15 @@ LIBFFI = {
     "version": "",
     "licence": "MIT",
     "source": "https://github.com/libffi/libffi",
+}
+
+
+# The GPL alone is never linked (ARCHITECTURE §14). libgit2's authors add a permission to link it into any program.
+EXCEPTION = "GPL-2.0 with a linking exception"
+LIBGIT2 = {
+    "name": "libgit2",
+    "licence": EXCEPTION,
+    "source": "https://github.com/libgit2/libgit2",
 }
 
 
@@ -122,6 +132,27 @@ def write(tsv, licences, out):
     print("%d libraries, %d licence texts" % (len(listed), len(texts)))
 
 
+def libgit2(copying, lock, core):
+    """Its own licence, whole and unchanged, beside the Rust binding that carries it."""
+    with open(lock, encoding="utf-8") as handle:
+        found = re.search(r'name = "libgit2-sys"\nversion = "[^+"]+\+([^"]+)"', handle.read())
+    if not found:
+        die("the core no longer has libgit2-sys: remove libgit2 from the notices")
+    with open(copying, encoding="utf-8") as handle:
+        text = handle.read()
+    with open(core, encoding="utf-8") as handle:
+        notices = json.load(handle)
+    notices["texts"].append({"licence": EXCEPTION, "name": "COPYING", "text": text})
+    notices["crates"].append(dict(LIBGIT2, version=found.group(1), texts=[len(notices["texts"]) - 1]))
+    notices["crates"].sort(key=lambda one: one["name"].lower())
+    problem = wrong("core.json", notices)
+    if problem:
+        die(problem)
+    with open(core, "w", encoding="utf-8") as handle:
+        json.dump(notices, handle, ensure_ascii=False, sort_keys=True)
+        handle.write("\n")
+
+
 def wrong(name, notices):
     entries, texts = notices.get("crates") or [], notices.get("texts") or []
     if notices.get("format") != FORMAT:
@@ -133,7 +164,14 @@ def wrong(name, notices):
             return "%s: %s has no licence text" % (name, one.get("name"))
         if not one.get("source", "").startswith("http"):
             return "%s: %s does not say where its source is" % (name, one.get("name"))
+    if name == "core.json":
+        found = [one for one in entries if one.get("name") == "libgit2"]
+        shown = "".join(texts[i]["text"] for one in found for i in one["texts"])
+        if "LINKING EXCEPTION" not in shown or "GNU GENERAL PUBLIC LICENSE" not in shown:
+            return "core.json does not have libgit2's whole licence"
     for text in texts:
+        if text.get("licence") == EXCEPTION and "LINKING EXCEPTION" in text["text"]:
+            continue
         if re.search(r"GPL|SSPL", text.get("licence", "")):
             return "%s holds a %s notice" % (name, text["licence"])
     return None
@@ -157,7 +195,9 @@ def check(apk):
 if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == "write":
         write(*sys.argv[2:])
+    elif len(sys.argv) == 5 and sys.argv[1] == "libgit2":
+        libgit2(*sys.argv[2:])
     elif len(sys.argv) == 3 and sys.argv[1] == "check":
         check(sys.argv[2])
     else:
-        die("usage: notices.py write TSV LICENCES OUT | check APK")
+        die("usage: notices.py write TSV LICENCES OUT | libgit2 COPYING LOCK CORE | check APK")

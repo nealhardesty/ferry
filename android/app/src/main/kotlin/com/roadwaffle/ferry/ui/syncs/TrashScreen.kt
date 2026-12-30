@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
@@ -93,7 +94,7 @@ fun TrashScreen(
                 Modifier.padding(padding),
             )
         } else {
-            LazyColumn(Modifier.padding(padding).testTag("trash")) {
+            LazyColumn(Modifier.padding(padding).testTag("trash"), contentPadding = readable()) {
                 item { Note(stringResource(R.string.trash_note)) }
                 items(items, key = { "${it.entry.pairId}-${it.entry.id}" }) { item ->
                     val entry = item.entry

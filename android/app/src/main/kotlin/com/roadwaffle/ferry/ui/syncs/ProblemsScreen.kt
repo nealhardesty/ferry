@@ -24,6 +24,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.failure
 import uniffi.ferry_ffi.Event
 
@@ -56,7 +57,7 @@ fun ProblemsScreen(
                 Modifier.padding(padding),
             )
         } else {
-            LazyColumn(Modifier.padding(padding).testTag("problems")) {
+            LazyColumn(Modifier.padding(padding).testTag("problems"), contentPadding = readable()) {
                 item { Note(stringResource(R.string.problems_note)) }
                 items(issues, key = { it.id }) { issue ->
                     val (what, next) = issueWords(issue.code)

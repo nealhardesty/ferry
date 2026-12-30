@@ -39,6 +39,61 @@
     <string name="nav_recents">Recents</string>
     <string name="nav_settings">Settings</string>
 
+    <!-- The sidebar of a wide window -->
+    <string name="sidebar_show">Show Sidebar</string>
+    <string name="sidebar_hide">Hide Sidebar</string>
+    <string name="sidebar_syncs_hide">Hide the List of Syncs</string>
+    <string name="sidebar_syncs_list">List Each Sync</string>
+    <string name="sidebar_syncing">Syncing now</string>
+    <string name="sidebar_run">Sync %1$s now</string>
+    <string name="sidebar_stop">Stop %1$s</string>
+    <string name="sidebar_review">Review %1$s</string>
+    <string name="sidebar_unlock">Unlock and sync %1$s</string>
+    <string name="sidebar_turn_off">Turn Off</string>
+    <string name="sidebar_turn_on">Turn On</string>
+    <string name="sidebar_recent_folders">Recent Folders</string>
+    <string name="sidebar_choose">Choose a location</string>
+    <string name="sidebar_choose_advice">Choose a location or a favorite from the sidebar.</string>
+    <string name="close">Close</string>
+    <string name="pane_close">Close Pane</string>
+    <string name="pane_two">Show Two Panes</string>
+    <string name="pane_one">Show One Pane</string>
+    <string name="pane_first">First pane</string>
+    <string name="pane_second">Second pane</string>
+    <string name="pane_divider">Divider between the panes</string>
+    <string name="pane_swap">Swap Panes</string>
+    <string name="pane_enlarge">Enlarge This Pane</string>
+    <string name="pane_both">Show the Other Pane</string>
+    <string name="pane_auto">Arrange Automatically</string>
+    <string name="pane_side">Side by Side</string>
+    <string name="pane_stacked">One Above the Other</string>
+    <string name="pane_open_other">Open in Other Pane</string>
+    <string name="pane_copy_to">Copy to “%1$s”</string>
+    <string name="pane_move_to">Move to “%1$s”</string>
+    <string name="viewer_sound_on">Turn Sound On</string>
+    <string name="viewer_sound_off">Turn Sound Off</string>
+    <string name="chosen">Chosen</string>
+    <string name="percent">%1$d%%</string>
+    <string name="key_sidebar">Show or Hide the Sidebar</string>
+    <string name="key_two_panes">Show One or Two Panes</string>
+    <string name="key_other_pane">Use the Other Pane</string>
+    <string name="key_enlarge">Enlarge This Pane, or Show Both</string>
+    <string name="key_copy_over">Copy to the Other Pane</string>
+    <string name="key_move_over">Move to the Other Pane</string>
+    <string name="key_hidden">Show or Hide Hidden Files</string>
+    <plurals name="need_attention">
+        <item quantity="one">%1$d needs attention</item>
+        <item quantity="other">%1$d need attention</item>
+    </plurals>
+    <plurals name="conflicts_to_resolve">
+        <item quantity="one">%1$d conflict to resolve</item>
+        <item quantity="other">%1$d conflicts to resolve</item>
+    </plurals>
+    <plurals name="syncs_count">
+        <item quantity="one">%1$d sync</item>
+        <item quantity="other">%1$d syncs</item>
+    </plurals>
+
     <!-- Browse home -->
     <string name="home_favorites">Favorites</string>
     <string name="home_favorites_none">Long-press a folder or file, then choose Add to Favorites.</string>
@@ -59,12 +114,21 @@
 
     <!-- Folder -->
     <string name="folder_empty">This folder is empty</string>
+    <string name="folder_empty_kind">On this kind of storage a folder exists once something is in it.</string>
     <string name="folder_shares_only">Open a share to see its files.</string>
     <string name="folder_new">New Folder</string>
     <string name="folder_new_title">New folder</string>
     <string name="folder_name">Name</string>
     <string name="folder_show_hidden">Show Hidden Files</string>
     <string name="folder_hide_hidden">Hide Hidden Files</string>
+    <string name="sort_by">Sort By</string>
+    <string name="sort_name">Name</string>
+    <string name="sort_date">Date</string>
+    <string name="sort_size">Size</string>
+    <string name="sort_kind">Kind</string>
+    <string name="sort_folders_first">Folders First</string>
+    <string name="sort_ascending">Ascending</string>
+    <string name="sort_descending">Descending</string>
     <string name="folder_sync">Sync This Folder…</string>
     <string name="folder_favorite">Add to Favorites</string>
     <string name="folder_unfavorite">Remove from Favorites</string>
@@ -73,6 +137,7 @@
     <string name="folder_opening">Opening %1$s</string>
     <string name="folder_share">A share</string>
     <string name="folder_kind">Folder</string>
+    <string name="folder_open_from">Open from %1$s</string>
     <string name="folder_damaged">Damaged</string>
     <string name="mark_waiting_up">Waiting to be sent</string>
     <string name="mark_waiting_down">Waiting to be fetched</string>
@@ -99,7 +164,7 @@
     <string name="kind_s3">S3 Bucket</string>
     <string name="kind_s3_body">Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO.</string>
     <string name="kind_drive">Google Drive</string>
-    <string name="kind_drive_body">Not available yet on Android.</string>
+    <string name="kind_drive_body">Your Google Drive, signed in with your own client ID.</string>
     <string name="form_smb">SMB</string>
     <string name="form_webdav">WebDAV</string>
     <string name="form_s3">S3</string>
@@ -119,6 +184,8 @@
     <string name="form_one_share">One Share</string>
     <string name="form_share">Share</string>
     <string name="form_all_shares_body">Every share you can open on this server appears as a folder.</string>
+    <string name="form_shares_syncs">Syncs use this connection. To use other shares, add another connection.</string>
+    <string name="form_shares_vault">A vault uses this connection. To use other shares, add another connection.</string>
     <string name="form_one_share_body">Use this for a single share, or when the server does not list its shares.</string>
     <string name="form_dav_body">The address of the folder that becomes this location. For Nextcloud it ends in /remote.php/dav/files/ and your user name.</string>
     <string name="form_http">This address is not encrypted: the password would be readable on the network.</string>
@@ -134,6 +201,21 @@
     <string name="form_test">Test Connection</string>
     <string name="form_connected">Connected</string>
     <string name="form_untested">Add tests the connection first.</string>
+    <string name="form_keeps_secret">Leave the password empty to keep the one Ferry has.</string>
+    <string name="connection_open">Connection</string>
+    <string name="connection_sign_in">Sign In…</string>
+    <string name="connection_edit">Edit…</string>
+    <string name="connection_unknown">Not checked yet</string>
+    <string name="connection_connected">Connected, %1$s</string>
+    <string name="connection_settings">Settings</string>
+    <string name="connection_as">Signs in as</string>
+    <string name="connection_password">Password</string>
+    <string name="connection_kept">Encrypted on this device</string>
+    <string name="connection_no_password">None</string>
+    <string name="connection_gone">This connection is no longer in Ferry</string>
+    <string name="connection_one_share">Choose One Share</string>
+    <string name="connection_locations">Locations on it</string>
+    <string name="connection_no_locations">No location is on this connection.</string>
     <string name="form_missing_address">Enter the server’s address.</string>
     <string name="form_missing_user">Enter a user name.</string>
     <string name="form_missing_share">Name the share.</string>
@@ -171,6 +253,16 @@
     <string name="sync_problems">Problems</string>
     <string name="strip_syncing">Syncing %1$s</string>
     <string name="strip_many">Syncing %1$d folders</string>
+    <string name="strip_counted">Syncing %1$s · %2$d of %3$d</string>
+    <string name="strip_progress">Syncing · %1$d of %2$d</string>
+    <string name="strip_nothing">%1$s: nothing to sync</string>
+    <string name="strip_ended">%1$s: %2$s</string>
+    <string name="strip_stopped">%1$s: stopped</string>
+    <string name="strip_problems">%1$s has problems</string>
+    <plurals name="strip_synced">
+        <item quantity="one">%1$s: synced %2$d file</item>
+        <item quantity="other">%1$s: synced %2$d files</item>
+    </plurals>
     <string name="strip_needs">%1$s needs your approval. Nothing was changed.</string>
 
     <!-- New Sync -->
@@ -453,6 +545,9 @@
     <string name="conflict_emptied">An empty file would replace this. That usually means a write failed somewhere, so Ferry replaced nothing.</string>
     <string name="conflict_type">A file in one folder, a folder in the other. Keep Both renames one beside the other, and nothing is removed.</string>
     <string name="conflict_one_way">This sync never changes its first folder. Keeping the other folder’s version stops syncing that file, as it is.</string>
+    <string name="conflict_delete_title">Delete the other version of “%1$s”?</string>
+    <string name="conflict_delete_body">This sync keeps no trash, so the version you do not keep is deleted permanently. Keep Both deletes nothing.</string>
+    <string name="conflict_delete">Keep This One and Delete the Other</string>
     <string name="conflict_no_trash">This sync keeps no trash: the version you do not keep is deleted permanently. Keep Both deletes nothing.</string>
     <plurals name="conflict_trash">
         <item quantity="one">The version you do not keep goes to trash, where it stays for %1$d day. Keep Both renames one beside the other.</item>
