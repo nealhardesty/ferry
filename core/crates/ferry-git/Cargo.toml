@@ -45,6 +45,10 @@ tokio-util = { workspace = true, features = ["rt"] }
 unicode-normalization.workspace = true
 zeroize.workspace = true
 
+# For `build.rs`. libgit2-sys builds with it already.
+[build-dependencies]
+cc = "1.2"
+
 [dev-dependencies]
 http-body-util.workspace = true
 hyper = { workspace = true, features = ["http1", "server"] }

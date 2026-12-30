@@ -957,6 +957,30 @@ fn a_repository_copied_to_a_disk_that_minds_case_loses_no_file() {
     }
 }
 
+/// A folder whose names all begin with a letter beyond ASCII, on a disk that
+/// does not mind case. Android's own comparison on x86_64 took such a file for
+/// deleted and new, and no branch could be switched (ARCHITECTURE §7.9).
+#[test]
+fn a_name_beyond_ascii_is_no_change() {
+    let main = [("a", "main\n"), ("Folder/deep/Ünïcode.txt", "main\n")];
+    let side = [("a", "side\n"), ("Folder/deep/Ünïcode.txt", "side\n")];
+    let dir = two_branches(&main, &side);
+    let root = dir.path();
+    git(root, &["config", "core.ignorecase", "true"]);
+    let shown = || Repo::open(root).unwrap().status().unwrap().changes;
+    assert_eq!(shown(), []);
+    Repo::change(root).unwrap().switch("side", NO_WORD).unwrap();
+    assert_eq!(read(root, "Folder/deep/Ünïcode.txt"), "side\n");
+    write(root, "Folder/deep/Ünïcode.txt", "my edit\n");
+    let changes = shown();
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].unstaged, Some(crate::ChangeKind::Modified));
+    let repo = Repo::change(root).unwrap();
+    repo.discard(&all(&[""]), 1).unwrap();
+    assert_eq!(read(root, "Folder/deep/Ünïcode.txt"), "side\n");
+    assert_eq!(shown(), []);
+}
+
 /// Between the look and the reading the folder is moved away and linked.
 #[test]
 fn nothing_behind_a_link_is_staged() {

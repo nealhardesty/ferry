@@ -343,6 +343,51 @@ pub struct CloneOptions {
     pub branch: Option<String>,
     /// Only this many of the latest commits.
     pub depth: Option<u32>,
+    /// Kept inside `.git` from before the folder takes its place, so that
+    /// it can be told from any other folder of that name: [`mark_of`].
+    pub mark: Option<String>,
+}
+
+fn mark_file(folder: &Path) -> PathBuf {
+    folder.join(".git").join("ferry").join("cloned")
+}
+
+/// The mark a clone was given, if the folder has one.
+///
+/// # Errors
+///
+/// When it cannot be told.
+pub fn mark_of(folder: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(mark_file(folder)) {
+        Ok(mark) => Ok(Some(mark)),
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Takes the mark off again. Best effort: it is in nobody's way.
+pub fn unmark(folder: &Path) {
+    let _ = std::fs::remove_file(mark_file(folder));
+}
+
+/// On the disk before the folder is moved: without it nobody would know the
+/// folder again.
+fn mark(folder: &Path, mark: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let at = mark_file(folder);
+    if let Some(above) = at.parent() {
+        std::fs::create_dir_all(above)?;
+    }
+    let mut file = std::fs::File::create(at)?;
+    file.write_all(mark.as_bytes())?;
+    file.sync_all()
 }
 
 /// A clone is made under a name of this form beside the place it is for,
@@ -471,6 +516,9 @@ pub fn clone(net: &Net, folder: &Path, options: &CloneOptions) -> Result<Repo> {
         }
     }
     Repo::adopt(&partial)?;
+    if let Some(name) = &options.mark {
+        mark(&partial, name).map_err(|error| Error::io(folder, &error))?;
+    }
     // A rename onto an empty folder would succeed; onto anything else not.
     if std::fs::symlink_metadata(folder).is_ok() {
         return Err(exists());

@@ -89,6 +89,52 @@ fn said(error: &FerryError) -> String {
     )
 }
 
+/// Samba lists its shares through a helper that can fail on its own (SPEC
+/// §27). A share that is named is judged by itself, and only by itself.
+#[cfg(feature = "smb")]
+#[test]
+fn a_share_that_opens_is_taken_though_the_list_of_shares_fails() {
+    const NAME: &str = "a_share_that_opens_is_taken_though_the_list_of_shares_fails";
+    let Some((mut settings, password)) = samba(NAME) else {
+        return;
+    };
+    let Some(port) = std::env::var("FERRY_TEST_SMB_NOLIST_PORT")
+        .ok()
+        .and_then(|port| port.parse().ok())
+    else {
+        eprintln!("SKIPPED {NAME}: FERRY_TEST_SMB_NOLIST_PORT is not set (scripts/stores/env.sh).");
+        return;
+    };
+    settings.port = port;
+    let (core, _dir) = started();
+    let test = |share: &str, password: &str| {
+        let mut smb = settings.clone();
+        share.clone_into(&mut smb.share);
+        let run = core
+            .test_connection_draft(draft(ConnectionSettings::Smb { smb }, password))
+            .unwrap();
+        runtime::block_on(run.wait()).unwrap()
+    };
+    let named = test(&settings.share, &password);
+    assert!(named.ok, "{named:?}");
+    assert!(
+        named
+            .lines
+            .iter()
+            .any(|line| line.value == "the server could not list them"),
+        "the server listed its shares, so this shows nothing: {named:?}"
+    );
+    // The share's own failures, and the sign-in's, are said as before.
+    let absent = test("no-such-share", &password);
+    assert!(!absent.ok, "{absent:?}");
+    assert_ne!(absent.state, ConnectionState::NeedsSignIn, "{absent:?}");
+    let refused = test(&settings.share, "wrong-Synthetic-pw-7732");
+    assert_eq!(refused.state, ConnectionState::NeedsSignIn, "{refused:?}");
+    // With no share named there is only the list.
+    let all = test("", &password);
+    assert!(!all.ok, "{all:?}");
+}
+
 #[cfg(feature = "smb")]
 #[test]
 fn samba_takes_the_account_and_a_wrong_password_is_refused_without_being_repeated() {

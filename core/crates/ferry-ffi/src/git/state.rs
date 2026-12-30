@@ -41,6 +41,12 @@ pub(crate) struct State {
     /// Not before this, after an unattended run could not reach a server.
     pub(super) not_before: Mutex<HashMap<i64, i64>>,
     endpoints: Mutex<Endpoints>,
+    /// One at a time finishes the clones that an earlier process left
+    /// (`clones.rs`).
+    pub(super) finishing: tokio::sync::Mutex<()>,
+    /// Where a test ends a clone.
+    #[cfg(test)]
+    pub(super) cut: Mutex<Option<super::clones::Cut>>,
     /// Tests set how long [`State::second_look`] is, in milliseconds.
     #[cfg(test)]
     pub(super) second_look_ms: std::sync::atomic::AtomicU64,

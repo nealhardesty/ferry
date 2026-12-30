@@ -43,6 +43,25 @@ fn unsafe_code_is_one_block_in_one_file() {
     assert_eq!(found, ["setup.rs"]);
 }
 
+/// C is unsafe code as well, and no lint sees it.
+#[test]
+fn the_only_c_is_one_file_for_one_target() {
+    fn c_in(folder: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let ending = path.extension().and_then(|ending| ending.to_str());
+            if path.is_dir() {
+                c_in(&path, found);
+            } else if matches!(ending, Some("c" | "h" | "cc" | "cpp" | "m" | "s" | "S")) {
+                found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let mut found = Vec::new();
+    c_in(Path::new(env!("CARGO_MANIFEST_DIR")), &mut found);
+    assert_eq!(found, ["strcasecmp.c"]);
+}
+
 #[test]
 fn the_lints_are_the_workspaces_except_for_unsafe_code() {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));

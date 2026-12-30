@@ -17,6 +17,8 @@ use crate::error::ErrorKind;
 use crate::events::Event;
 use crate::events::testing::Recorder;
 
+#[path = "clone_tests.rs"]
+mod clone_tests;
 #[path = "../../../ferry-git/tests/support/mod.rs"]
 mod server;
 

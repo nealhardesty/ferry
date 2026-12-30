@@ -142,6 +142,7 @@ fn a_wrong_token_and_other_refusals_have_codes_and_leave_nothing() {
     let missing = CloneOptions {
         branch: Some("nowhere".to_owned()),
         depth: None,
+        mark: None,
     };
     assert_eq!(
         code(clone(&server.net(), &into, &missing)),
@@ -225,6 +226,7 @@ fn a_shallow_clone_syncs_and_can_be_deepened() {
     let options = CloneOptions {
         branch: None,
         depth: Some(2),
+        mark: None,
     };
     let repo = clone(&server.net(), &into, &options).unwrap();
     assert!(repo.status().unwrap().shallow);
