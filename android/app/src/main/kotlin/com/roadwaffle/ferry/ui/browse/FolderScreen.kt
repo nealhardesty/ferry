@@ -131,14 +131,11 @@ fun FolderScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
-    // One that was added a moment ago may not be in the list yet; one that was there and is not was removed.
-    var wasThere by rememberSaveable { mutableStateOf(false) }
+    // One that was added a moment ago may not be in the list yet, so the list is read again before leaving.
     LaunchedEffect(places.loaded, location == null) {
-        if (location != null) {
-            wasThere = true
-        } else if (places.loaded && wasThere) {
-            onGone()
-        }
+        if (location != null || !places.loaded) return@LaunchedEffect
+        ferry.places.reload()
+        if (ferry.places.state.value.location(locationId) == null) onGone()
     }
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
     // A damaged file is never read (SPEC §10.4): tapping it says what it is.
