@@ -210,7 +210,11 @@ def browser(button: str) -> None:
                 return None
         return None
 
-    press(wait(f"“{button}” in the browser", there)[0])
+    for _ in range(3):  # a slow browser loses a tap
+        press(wait(f"“{button}” in the browser", there)[0])
+        time.sleep(3)
+        if not found(button):
+            break
 
 
 def install() -> None:
@@ -235,6 +239,9 @@ def wizard() -> None:
     """The steps, and the values to paste into Google's form: those of the copy that is installed."""
     at_home("Add Location")
     reach("Google Drive")
+    see("Set Up Google Drive")
+    press(see("Whose Drive"))  # plain text: a tap on it does nothing, and does not close the card either
+    time.sleep(2)
     see("Set Up Google Drive")
     picture("1-wizard")
     reach("I have set up Drive on an iPhone or iPad")
@@ -266,7 +273,11 @@ def refused() -> None:
     view(f"{PACKAGE}:/oauth2redirect?code=forged\\&state=forged")
     time.sleep(2)
     see("Stand-in for Google")  # nothing happened, the page is still there
-    go_back()
+    for _ in range(3):  # Chrome may have a tip of its own open, which takes the first Back
+        go_back()
+        time.sleep(2)
+        if not found("Stand-in for Google"):
+            break
     scroll_to("Did Google show an error instead?")
     picture("7-closed")
 
