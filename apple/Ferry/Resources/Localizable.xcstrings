@@ -1,6 +1,8 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "^[%llu file](inflect: true) could not be synced. The rest is done." : {},
+    "“%@” finished with problems" : {},
     "^[%llu file](inflect: true), %@." : {
       "localizations" : {
         "en" : {

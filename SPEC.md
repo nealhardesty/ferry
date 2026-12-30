@@ -2368,6 +2368,7 @@ On Android `ferry://google-client` works the same way (2026-12-29); the client f
 | A run failed, or a connection needs sign-in | On | Open |
 | A sync is waiting for a locked vault | On, at most once a day | Unlock |
 | A repository needs attention | On | Open |
+| A background run left files undone | With *A Sync Failed* | Open |
 | A run finished normally | Off | |
 
 Notifications never include file names from a vault.
@@ -2387,6 +2388,7 @@ Notifications never include file names from a vault.
 - **Unattended** means the run's trigger was scheduled, on change or automation. A run somebody started by hand, or that ran because they opened the app, raises no notice: its result is on the screen in front of them.
 - **At most once, across restarts.** Notices are rows in the database. `take_notices` hands over the ones not yet taken and marks them taken in the same transaction, so a notice is given to the app once, whether the app was running when it was raised or was started a day later. The core says when there is one to take (the `NoticesWaiting` event, and the count in every wake's report). A taken notice is kept for 30 days so that it cannot be raised again, and then removed.
 - **Each has a stable identifier,** `<kind>.<subject>`, which the app uses as the system notification's identifier, so the system replaces rather than repeats.
+- **Files left undone** is no notice of the core's: the app raises it, on both platforms, when a run nobody watched ends *done with issues* and at least one file failed: “Notes” finished with problems. It is said once, and not again until a run of that sync has gone well, which also takes it away. A conflict or a skipped file alone does not raise it.
 - **Overdue is the one notice the app can post without being woken.** It is exactly the case in which Ferry was given no time, so the core may not be running to raise it. The standing of a scheduled sync says in advance when it will be overdue and under which identifier; the app schedules a local notification for that moment and replaces it whenever the standing changes. If the core is running when the moment comes it raises the notice under the same identifier, and the system shows one. An overdue notice nobody has taken is withdrawn when the sync runs.
 - **Each has its setting** (§18). Switching one off stops the notice being raised; it does not change what the sync's row shows.
 
