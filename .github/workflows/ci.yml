@@ -19,7 +19,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On `master` a run is finished before the next one starts, or two machines
+  # that push all evening never see the iPhone tests end. Of the pushes that
+  # wait, only the newest is run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_TERM_COLOR: always
