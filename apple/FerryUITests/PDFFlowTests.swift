@@ -356,6 +356,10 @@ final class PDFFlowTests: FlowTestCase {
         Patience.rest(2)
         says(app, "Page 2 of 12", "the same page, dark")
         attach(app, "pdf-dark")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Patience.rest(2)
+        attach(app, "pdf-dark-turned")
+        XCUIDevice.shared.orientation = .portrait
         choose(app, "Dark Pages")
         choose(app, "Trim Margins")
         Patience.rest(2)

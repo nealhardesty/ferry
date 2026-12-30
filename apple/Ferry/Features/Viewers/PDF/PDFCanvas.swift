@@ -86,15 +86,16 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
         }
     }
 
-    static func ground(dark: Bool) -> UIColor { dark ? UIColor(white: 0.13, alpha: 1) : .secondarySystemBackground }
+    static func ground(dark: Bool) -> UIColor {
+        let ground = UIColor.secondarySystemBackground
+        return dark ? ground.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark)) : ground
+    }
 
-    /// The room round the pages: with dark pages it is dark too.
+    /// The room round the pages: with dark pages it is dark too. By the
+    /// style and not by a color, for the system's page turner keeps one of
+    /// its own.
     var isDark = false {
-        didSet {
-            let colour = Self.ground(dark: isDark)
-            backgroundColor = colour
-            pdf.backgroundColor = colour
-        }
+        didSet { overrideUserInterfaceStyle = isDark ? .dark : .unspecified }
     }
 
     // MARK: What a document may ask for (SPEC §22.10)

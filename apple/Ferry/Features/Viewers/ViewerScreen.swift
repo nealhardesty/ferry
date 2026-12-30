@@ -129,6 +129,8 @@ struct ViewerScreen: View {
                 }
             }
             .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
+            // The bar lies on the ground of the pages.
+            .toolbarColorScheme(reader?.state == .ready && reader?.isDark == true ? .dark : nil, for: .navigationBar)
             .statusBarHidden(immersed)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let reader, reader.isFinding { PDFFindBar(reader: reader) }

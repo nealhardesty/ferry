@@ -29,7 +29,7 @@ struct PDFViewer: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(uiColor: .secondarySystemBackground), ignoresSafeAreaEdges: .all)
+        .background(Color(uiColor: PDFCanvas.ground(dark: reader?.isDark == true)), ignoresSafeAreaEdges: .all)
         .task {
             guard let file = context.file, reader == nil else { return }
             let made = PDFReader(
