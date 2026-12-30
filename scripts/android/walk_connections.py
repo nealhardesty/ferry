@@ -45,7 +45,8 @@ def connected():
 def set_server_password(password):
     walk.server(f"printf '{password}\\n{password}\\n' | smbpasswd -s ferry")
     # The server itself is asked, so that a step never passes because the change did not take.
-    if "Disk|ferry|" not in walk.server(f"smbclient -g -L 127.0.0.1 -U 'ferry%{password}' 2>&1"):
+    # By opening the share: its list of shares fails now and then (SPEC §27, 2026-12-29).
+    if "blocks of size" not in walk.server(f"smbclient //127.0.0.1/ferry -U 'ferry%{password}' -c ls 2>&1"):
         raise walk.Stopped("the password was not changed on the server")
 
 

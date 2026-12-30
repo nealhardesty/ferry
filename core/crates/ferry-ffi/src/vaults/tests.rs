@@ -328,15 +328,23 @@ fn a_locked_vault_answers_locked_and_carries_on_when_unlocked() {
             .await?;
         assert!(unlocked.unlocked);
         assert_eq!(core.read_range(inside, "a.txt".into(), 0, 3).await?, b"one");
+        // Events come by a task of their own, so they are waited for.
+        let (locked, opened) = (
+            Event::VaultLocked {
+                vault_id: vault,
+                reason: LockReason::User,
+            },
+            Event::VaultUnlocked { vault_id: vault },
+        );
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            recorder.wait_for(|event| *event == locked).await;
+            recorder.wait_for(|event| *event == opened).await;
+        })
+        .await
+        .expect("both events arrive");
         Ok(())
     })
     .unwrap();
-    let events = recorder.events();
-    assert!(events.contains(&Event::VaultLocked {
-        vault_id: vault,
-        reason: LockReason::User
-    }));
-    assert!(events.contains(&Event::VaultUnlocked { vault_id: vault }));
 }
 
 #[test]

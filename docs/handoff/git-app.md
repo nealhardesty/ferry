@@ -44,7 +44,7 @@ Success is said in the bar for a few seconds. The only confirmations are Discard
 
 ## Rows with a long-press menu (after 0.8.0)
 
-A press as long as a menu takes never opens the row, however busy the device (SPEC §17.1). `apple/Ferry/Shared/RowPress.swift` has two parts, and a new row with a `contextMenu` needs one of them: `.buttonStyle(.row)` for a `Button`, `.linkRow()` for a `NavigationLink`. `RowPressFlowTests` shows the fault's circumstances on purpose with `-FerryPressStall`.
+A press as long as a menu takes never opens the row, however busy the device (SPEC §17.1). `apple/Ferry/Shared/RowPress.swift` has two parts, and a new row with a `contextMenu` needs one of them: `.buttonStyle(.row)` for a `Button`, `.linkRow()` for a `NavigationLink`. `RowPressFlowTests` shows the fault's circumstances on purpose with `-FerryPressStall`: when the app stops, for how long, and how long it takes over the menu. The row's own action comes after the menu's work, so nothing there may be measured by the clock (2026-12-30). Only a finger is refused; `-FerryPressHeld`, `-FerryPressKey` and `-FerryPressActivates` (debug builds) let the tests press a key and activate a row while a refusal lasts.
 
 ## Waiting in the interface tests
 

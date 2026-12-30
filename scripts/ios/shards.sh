@@ -146,6 +146,10 @@ build() {
     rm -f "${PRODUCTS:?}"/*.xctestrun
     xcb -configuration Debug -destination "platform=iOS Simulator,id=$MODEL_UDID" build-for-testing ||
         die "the build failed."
+    # A build on GitHub once came without it and without a word (2026-12-30),
+    # and hours of tests ran on an app that Shortcuts would not know.
+    [ -d "$PRODUCTS/Debug-iphonesimulator/Ferry.app/Metadata.appintents" ] ||
+        die "the build has no Metadata.appintents, so Ferry's actions would be missing in Shortcuts. Build again from nothing."
 }
 
 # list_tests UDID: xcodebuild's own list, narrowed by ONLY.

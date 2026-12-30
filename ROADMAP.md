@@ -384,6 +384,56 @@ Android draws its pages in one long list, without zoom, search or links. Both ac
 
 Order: layouts and the remembered page first, on both; then search and contents; then the rest.
 
+### 4.7 A computer over SSH (SFTP): outline
+
+Asked for on 2026-12-30: "if we can ssh to something, we should be able to view its files as a local location. And sync
+from SSH basically (like rsync)."
+
+One more store behind the interface every other server uses (ARCHITECTURE §5). Browse, viewers, copying, syncs, vaults and
+both apps then have it without work of their own; what is new is the store, the sign-in and one form in Add Location.
+
+1. **Signing in:** a password; a private key, imported or made by Ferry, whose public half the person copies to the
+   server; a key with a passphrase. Keys are kept as passwords are (SPEC §25).
+2. **Whose computer it is:** the server's fingerprint is shown and confirmed once, and a changed one stops everything
+   until the person has decided, as with a certificate of one's own (SPEC §8.7).
+3. **Files:** listing, reading from any place in a file, writing beside the file and renaming into place, times, free
+   room. What the server offers beyond the common part (a rename that replaces, copying on the server) is asked for,
+   never assumed.
+4. **Syncs** like those with any other server, with the same guards. SFTP gives a file no lasting number, so a rename
+   made on the server is recognized by content or is a deletion and a new file; and it tells of no changes, so Ferry looks.
+5. **Later, by itself: only the changed parts of a large file,** which is what rsync is known for. The first version sends
+   a changed file whole. rsync's own program is GPL and is not linked; a way of our own needs a program on the server.
+6. **Perhaps with it:** Git over SSH (below) on the same connection and keys, without more C libraries.
+
+Not tried: `russh` and `russh-sftp` (both Apache-2.0, current in December 2026) on iOS and Android; speed on a slow
+line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys.
+Tests: an OpenSSH server in a container, with a changed host key, a cut line and a full disk.
+
+**A terminal on that computer,** asked for on the same day: "the ability to truly ssh (terminal) into a remote ssh host if
+we already have it set up as a location. Can be simple for now." After files work, since it uses the same connection,
+key and fingerprint: Open Terminal in the location's menu, and Open Terminal Here in a folder's.
+
+- **Not written by us.** iPhone and iPad: SwiftTerm (MIT), which SSH apps for iOS use. Android: ConnectBot's `termlib`
+  (Apache-2.0, a Compose view over libvterm). Termux's app is GPL and is not used. Neither has been tried in Ferry;
+  each new dependency passes the licence rule first. The core carries the bytes; each app draws them.
+- **Simple at first:** one session in a pane, with a row of keys a phone's keyboard lacks (Esc, Tab, Control, arrows),
+  copy and paste, text size, light and dark.
+- **iOS ends the connection** soon after Ferry is left; the screen says so and offers to connect again. What must go on
+  belongs in `tmux` on the server. Android can keep it with a notification.
+- **What is typed or shown is never logged or kept.** A server that allows files only says no to a terminal, in words.
+- Later: several sessions, saved commands.
+- **Then mosh,** asked for with it: the session lives on while the phone sleeps or changes from Wi-Fi to mobile data, which
+  is just what iOS breaks in plain SSH. The server needs `mosh-server` and an open UDP port; without them Ferry uses SSH.
+  **Written by us, in the core, for both platforms:** the owner's word of 2026-12-30. mosh and the Rust clients looked at
+  are GPL-3, which Ferry does not link.
+  - *Nobody who writes it reads the source of mosh or of a client made from it,* agents included. Allowed: the published
+    paper, the RFCs (AES-OCB is RFC 7253), and what a real `mosh-server` in a container sends to a session of our own,
+    whose key we have. What was learned, and from where, is written down as it is learned.
+  - *First a study, before any screen:* connect to an unchanged `mosh-server`, type a line, read the answer. The paper
+    gives the ideas and may not give the exact bytes; if watching a server does not give them either, we stop there.
+  - *Then* sleep and a change of network, lost and doubled packets, a resized window. Showing what is typed before the
+    server answers comes last: it is the subtle part, and mosh is useful without it.
+
 ## 5. Ideas
 
 Proposed and not committed.
@@ -392,7 +442,7 @@ Proposed and not committed.
 |---|---|---|
 | Files app location on iOS; document provider on Android | Ferry's locations and unlocked vaults inside other apps' pickers. Apple engineers cite a 20 MB memory limit for the extension, so the core must be proven to fit (V-02) | Large |
 | Automatic trusted certificates through Let's Encrypt | No browser warning on any device, for users with their own domain. DNS challenge, so the phone need not be reachable from the internet | Medium |
-| SFTP, OneDrive and Dropbox | More stores. Each needs its own sign-in work | Medium each |
+| OneDrive and Dropbox | More stores. Each needs its own sign-in work. SFTP: §4.7 | Medium each |
 | Google Drive: shared drives, Shared with Me, exporting Google Docs | Completes Drive | Medium |
 | Google Drive: moving Google documents and shortcuts within one Drive | They can be renamed and deleted, not moved (SPEC §8.5). The queue must try a rename before it asks whether an item has content, and settle a name that is already taken | Small |
 | Google Drive without a client ID | A no-setup mode on the `drive.file` scope that sees only files Ferry created. Suits backup and nothing else | Small |

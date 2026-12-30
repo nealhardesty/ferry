@@ -56,30 +56,52 @@ final class PaneFlowTests: FlowTestCase {
             .sorted { $0.frame.midY < $1.frame.midY }
     }
 
-    /// Scrolls one pane a little, from a place that nothing floats over.
-    private func scroll(_ pane: XCUIElement, _ app: XCUIApplication) {
+    /// Scrolls one pane a little, from a place that nothing floats over:
+    /// towards its end, or back.
+    private func scroll(_ pane: XCUIElement, _ app: XCUIApplication, back: Bool = false, by step: CGFloat = 160) {
         let rows = openRows(app, in: pane)
         guard let low = rows.last, let high = rows.first else { return }
         let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
         let x = pane.frame.midX
         // A drag from the screen's very edge is the system's: it leaves
         // for the Home Screen.
-        let from = min(low.frame.midY, app.frame.maxY - 70)
-        var to = max(high.frame.midY, from - 160)
+        let foot = min(low.frame.midY, app.frame.maxY - 70)
+        var head = max(high.frame.midY, foot - 160)
         // With one row in the open, at the largest text, no way to go is a
         // tap, and opens it.
-        if from - to < 60 { to = from - 100 }
-        window.withOffset(CGVector(dx: x, dy: from)).press(
+        if foot - head < 60 { head = foot - 100 }
+        head = max(head, foot - step)
+        window.withOffset(CGVector(dx: x, dy: back ? head : foot)).press(
             forDuration: 0.05,
-            thenDragTo: window.withOffset(CGVector(dx: x, dy: to)),
+            thenDragTo: window.withOffset(CGVector(dx: x, dy: back ? foot : head)),
             withVelocity: .default, thenHoldForDuration: 0.2)
+    }
+
+    /// Scrolls a pane until a row is in the open. On a slow Mac a drag goes
+    /// further than it was sent, and past the row: then back again, by half.
+    private func bringUp(_ name: String, _ app: XCUIApplication, in pane: XCUIElement) {
+        var back = false
+        var step: CGFloat = 160
+        var before: [String] = []
+        for _ in 0..<16 {
+            let rows = openRows(app, in: pane)
+            let names = rows.map(\.identifier)
+            if names.contains("item.\(name)") { return }
+            let was = back
+            if let row = placed(item(name, in: pane)), let first = rows.first {
+                back = row.midY < first.frame.midY
+            } else if names == before {
+                back.toggle()
+            }
+            if back != was { step = max(step / 2, 40) }
+            before = names
+            scroll(pane, app, back: back, by: step)
+        }
     }
 
     /// Goes into a folder in one pane, scrolled to first where it must be.
     private func enter(_ name: String, _ app: XCUIApplication, in pane: XCUIElement) {
-        for _ in 0..<5 where !openRows(app, in: pane).contains(where: { $0.identifier == "item.\(name)" }) {
-            scroll(pane, app)
-        }
+        bringUp(name, app, in: pane)
         tapStill(item(name, in: pane))
     }
 
@@ -271,9 +293,11 @@ final class PaneFlowTests: FlowTestCase {
         XCTAssertTrue(item("Notes", in: two).appears(), "the second pane shows no folder")
         enter("Notes", app, in: two)
         XCTAssertTrue(item("Ideas.txt", in: two).appears(), "the second did not go into Notes")
-        bringUp("Crossing log.md", app, in: one)
-        // Onto a file's row: a folder's would take it in.
-        drag(item("Crossing log.md", in: one), onto: item("Ideas.txt", in: two), app, holding: 0.6)
+        // Onto a file's row: a folder's would take it in. Held until the
+        // list has said that it takes it: let go before, it flies back.
+        drag("Crossing log.md", from: one, onto: item("Ideas.txt", in: two), app, holding: 2) {
+            item("Crossing log.md", in: two).exists
+        }
         attach(app, "panes-after-dragging")
         XCTAssertTrue(
             item("Crossing log.md", in: two).appears(), "what was dragged is not in the other pane")
@@ -286,8 +310,9 @@ final class PaneFlowTests: FlowTestCase {
         let one = first(app)
         let two = second(app)
         XCTAssertTrue(item("Notes", in: two).appears(), "the second pane shows no folder")
-        bringUp("Crossing log.md", app, in: one)
-        drag(item("Crossing log.md", in: one), onto: item("Notes", in: two), app, holding: 2)
+        drag("Crossing log.md", from: one, onto: item("Notes", in: two), app, holding: 2) {
+            two.navigationBars["Notes"].firstMatch.exists
+        }
         XCTAssertTrue(two.navigationBars["Notes"].firstMatch.appears(), "the folder did not open")
         XCTAssertTrue(item("Crossing log.md", in: two).appears(), "what was dropped is not in it")
     }
@@ -298,16 +323,17 @@ final class PaneFlowTests: FlowTestCase {
         let app = start("1:", ["-FerryPanes", "YES"])
         let one = first(app)
         XCTAssertTrue(item("Notes", in: one).appears(), "the first pane shows no folder")
-        bringUp("Crossing log.md", app, in: one)
         let photos = element(app, "home.favourite.Photos")
         XCTAssertTrue(photos.appears(), "no favorite in the sidebar")
-        drag(item("Crossing log.md", in: one), onto: photos, app, holding: 0.6)
+        drag("Crossing log.md", from: one, onto: photos, app, holding: 0.6) { !item("Crossing log.md", in: one).exists }
         XCTAssertTrue(waitGoneQuietly(item("Crossing log.md", in: one)), "the favorite did not take it")
         enter("Photos", app, in: one)
         bringUp("Crossing log.md", app, in: one)
         XCTAssertTrue(item("Crossing log.md", in: one).appears(), "it did not arrive in the favorite")
         attach(app, "panes-dropped-on-favorite")
-        drag(item("Crossing log.md", in: one), onto: element(app, "home.location.Ferry on My iPad"), app, holding: 0.6)
+        drag(
+            "Crossing log.md", from: one, onto: element(app, "home.location.Ferry on My iPad"), app, holding: 0.6
+        ) { !item("Crossing log.md", in: one).exists }
         XCTAssertTrue(waitGoneQuietly(item("Crossing log.md", in: one)), "the location did not take it")
         bringUp("Crossing log.md", app, in: second(app))
         XCTAssertTrue(item("Crossing log.md", in: second(app)).appears(), "it did not arrive at the location's top")
@@ -462,16 +488,25 @@ final class PaneFlowTests: FlowTestCase {
         check(mine + beside, areMet: true, "when both are back")
     }
 
-    /// Drags a row. It lifts after half a second and its menu opens a little
-    /// later; where the simulator was slow the menu won, and it goes again.
-    private func drag(_ row: XCUIElement, onto: XCUIElement, _ app: XCUIApplication, holding: TimeInterval) {
-        for _ in 0..<3 {
-            row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
-                forDuration: 0.55, thenDragTo: onto.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+    /// Drags a row until it is where it should be. It lifts after half a
+    /// second and its menu opens a little later. On a slow Mac either can
+    /// go wrong: the finger moves before the row has lifted, and scrolls the
+    /// list, or the menu wins. Then it goes again, and rests longer first.
+    private func drag(
+        _ name: String, from pane: XCUIElement, onto: XCUIElement, _ app: XCUIApplication, holding: TimeInterval,
+        until landed: () -> Bool
+    ) {
+        for rest in [0.55, 0.55, 0.9, 1.4] {
+            bringUp(name, app, in: pane)
+            item(name, in: pane).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+                forDuration: rest, thenDragTo: onto.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
                 withVelocity: .default, thenHoldForDuration: holding)
-            guard app.buttons["Open in Other Pane"].exists else { return }
-            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)).tap()
-            _ = Patience.until { !app.buttons["Open in Other Pane"].exists }
+            if app.buttons["Open in Other Pane"].exists {
+                app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)).tap()
+                _ = Patience.until { !app.buttons["Open in Other Pane"].exists }
+            } else if Patience.until(6, landed) {
+                return
+            }
         }
     }
 
@@ -604,13 +639,6 @@ final class PaneFlowTests: FlowTestCase {
         XCTAssertTrue(press("e") { element(app, "pane.waiting").exists }, "Control Command E enlarged nothing")
         XCTAssertTrue(press("e") { !element(app, "pane.waiting").exists }, "it did not bring both back")
         XCTAssertTrue(press("p") { !element(app, "pane.divider").exists }, "Control Command P left two")
-    }
-
-    /// Scrolls a pane until a row is in the open.
-    private func bringUp(_ name: String, _ app: XCUIApplication, in pane: XCUIElement) {
-        for _ in 0..<6 where !openRows(app, in: pane).contains(where: { $0.identifier == "item.\(name)" }) {
-            scroll(pane, app)
-        }
     }
 
     /// A larger screen stays in the pane it was opened from, and closes by
