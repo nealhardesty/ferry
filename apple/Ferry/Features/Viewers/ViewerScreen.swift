@@ -110,6 +110,11 @@ struct ViewerScreen: View {
             .keepsClear(foot: foot, unseen: pane.sheet != nil)
         }
         .environment(chrome)
+        // Only the file on screen is being read, not the ones beside it that
+        // a swipe would bring.
+        .onChange(of: reader?.state == .ready, initial: true) { _, ready in
+            if ready { reader?.beginReading() }
+        }
         .onAppear {
             chrome.isSilent = false
             chrome.animations = [:]
@@ -224,7 +229,7 @@ struct ViewerPage: View {
             if viewer.streams {
                 viewer.make(ViewerContext(item: item, file: nil, editing: editing))
             } else if let file {
-                viewer.make(ViewerContext(item: item, file: file, editing: editing))
+                viewer.make(ViewerContext(item: item, file: file, editing: editing, isEntry: archive != nil))
             } else if let failure {
                 ErrorState(title: "Could not open “\(item.name)”", error: failure) {
                     self.failure = nil

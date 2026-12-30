@@ -5,22 +5,17 @@ import SwiftUI
 /// are in the viewer's bar, which finds the reader through `ViewerChrome`.
 struct PDFViewer: View {
     @Environment(ViewerChrome.self) private var chrome
+    @Environment(BrowseServices.self) private var services
     let context: ViewerContext
-    @State private var reader: PDFReader
-
-    init(context: ViewerContext) {
-        self.context = context
-        _reader = State(initialValue: PDFReader(item: context.item))
-    }
+    @State private var reader: PDFReader?
 
     var body: some View {
         Group {
-            switch reader.state {
-            case .opening:
+            switch reader?.state {
+            case nil, .opening:
                 ProgressView()
             case .ready:
-                PDFCanvasView(canvas: reader.canvas)
-                    .accessibilityIdentifier("viewer.pdf.pages")
+                if let reader { PDFCanvasView(canvas: reader.canvas) }
             case .unreadable:
                 ContentUnavailableView {
                     Label("This PDF cannot be opened", systemImage: "doc.richtext")
@@ -33,10 +28,13 @@ struct PDFViewer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .secondarySystemBackground), ignoresSafeAreaEdges: .all)
         .task {
-            guard let file = context.file else { return }
-            await reader.open(file.content)
+            guard let file = context.file, reader == nil else { return }
+            let made = PDFReader(item: context.item, core: context.isEntry ? nil : services.core)
+            reader = made
+            chrome.readers[context.item] = made
+            await made.open(file.content)
         }
-        .onAppear { chrome.readers[context.item] = reader }
+        .onAppear { if let reader { chrome.readers[context.item] = reader } }
         .onDisappear {
             if chrome.readers[context.item] === reader { chrome.readers[context.item] = nil }
         }

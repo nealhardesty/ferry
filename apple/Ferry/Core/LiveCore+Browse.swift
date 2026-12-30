@@ -56,6 +56,24 @@ extension LiveCore {
         try await running().reorderFavourites(order: order)
     }
 
+    // MARK: Reading
+
+    func readingPlace(locationId: Int64, path: String) async throws -> ReadingPlace {
+        try await running().readingPlace(locationId: locationId, path: path)
+    }
+
+    func setReadingPlace(locationId: Int64, path: String, place: ReadingPlace, chosen: Bool) async throws {
+        try await running().setReadingPlace(locationId: locationId, path: path, place: place, chosen: chosen)
+    }
+
+    func readingBookmarks(locationId: Int64, path: String) async throws -> [UInt32] {
+        try await running().readingBookmarks(locationId: locationId, path: path)
+    }
+
+    func setReadingBookmark(locationId: Int64, path: String, page: UInt32, on: Bool) async throws -> [UInt32] {
+        try await running().setReadingBookmark(locationId: locationId, path: path, page: page, on: on)
+    }
+
     // MARK: One item
 
     func stat(locationId: Int64, path: String) async throws -> FileEntry {

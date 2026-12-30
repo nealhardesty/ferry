@@ -126,4 +126,76 @@ final class PDFFlowTests: FlowTestCase {
         XCTAssertFalse(element(app, "viewer.pdf.position").exists)
         tap(app, "viewer.done", "Done")
     }
+
+    // MARK: Remembered
+
+    /// Over the real core: the layout and the page of a file are there
+    /// after the app has gone, and a file opened for the first time takes
+    /// the layout chosen last. The seed makes sure nothing is remembered
+    /// when the test begins.
+    func testAFileOpensWhereItWasLeft() {
+        XCUIDevice.shared.orientation = .portrait
+        let plain = ["-FerryWelcome", "skip", "-FerrySidebar", "open", "-FerryPlace", "browse"]
+        var app = launch(plain + ["-FerrySyncSeed", "books"])
+        openBook(app, "One.pdf")
+        says(app, "Page 1 of 40", "a file never read")
+        layout(app, "One Page")
+        for page in 2...4 {
+            swipe(app, left: true)
+            says(app, "Page \(page) of 40", "after a swipe")
+        }
+        app.terminate()
+
+        app = launch(plain)
+        openBook(app, "One.pdf")
+        says(app, "Page 4 of 40", "after a relaunch")
+        swipe(app, left: true)
+        says(app, "Page 5 of 40", "a swipe after a relaunch: the layout is not kept")
+        tap(app, "viewer.done", "Done")
+        waitGone(element(app, "viewer.screen"), "the viewer")
+        openRow(app, "Other.pdf")
+        says(app, "Page 1 of 40", "the other file")
+        swipe(app, left: true)
+        says(app, "Page 2 of 40", "a new file does not take the layout chosen last")
+        attach(app, "pdf-new-file")
+    }
+
+    private func openBook(_ app: XCUIApplication, _ name: String) {
+        reach(app, "home.location.UI Test Books", "the location of the books")
+        tap(app, "home.location.UI Test Books", "the location of the books")
+        openRow(app, name)
+    }
+
+    private func openRow(_ app: XCUIApplication, _ name: String) {
+        tap(app, "item.\(name)", name)
+        wait(app, "viewer.screen", "the viewer")
+    }
+
+    /// The same file in both panes: two readers, each at its own page.
+    func testTheSameFileInTwoPanes() {
+        let app = open("1:Books/Long book.pdf", ["-FerryBrowse", "1:Books", "-FerryPanes", "YES"])
+        let (first, second) = (element(app, "pane.main"), element(app, "pane.second"))
+        let other = second.descendants(matching: .any)["item.Long book.pdf"].firstMatch
+        // Not under the window's bar, where a tap would be the bar's.
+        for _ in 0..<6 where !other.isHittable || other.frame.midY > app.frame.height * 0.82 {
+            second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)))
+        }
+        tapStill(other)
+        let positions = app.descendants(matching: .any).matching(identifier: "viewer.pdf.position")
+        eventually("there are not two readers") { positions.count == 2 }
+        attach(app, "pdf-two-panes")
+        // A layout and a page of its own in the one last opened.
+        layout(app, "One Page")
+        let pages = second.descendants(matching: .any)["viewer.pdf.pages"].firstMatch
+        XCTAssertTrue(pages.appears(), "the second pane shows no pages")
+        pages.swipeLeft()
+        let (here, there) = (
+            second.descendants(matching: .any)["viewer.pdf.position"].firstMatch,
+            first.descendants(matching: .any)["viewer.pdf.position"].firstMatch
+        )
+        waitFor(here, "label == 'Page 2 of 240'", "the second pane did not turn")
+        XCTAssertEqual(there.label, "Page 1 of 240", "the first pane went along")
+        attach(app, "pdf-two-panes-turned")
+    }
 }

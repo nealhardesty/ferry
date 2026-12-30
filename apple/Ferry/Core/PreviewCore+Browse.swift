@@ -46,6 +46,22 @@
             files.clearRecents()
         }
 
+        func readingPlace(locationId: Int64, path: String) async throws -> ReadingPlace {
+            files.readingPlace(ItemPlace(locationId: locationId, path: path))
+        }
+
+        func setReadingPlace(locationId: Int64, path: String, place: ReadingPlace, chosen: Bool) async throws {
+            files.setReadingPlace(ItemPlace(locationId: locationId, path: path), place, chosen: chosen)
+        }
+
+        func readingBookmarks(locationId: Int64, path: String) async throws -> [UInt32] {
+            files.readingBookmarks(ItemPlace(locationId: locationId, path: path))
+        }
+
+        func setReadingBookmark(locationId: Int64, path: String, page: UInt32, on: Bool) async throws -> [UInt32] {
+            try files.setReadingBookmark(ItemPlace(locationId: locationId, path: path), page: page, on: on)
+        }
+
         func favourites() async throws -> [FavouritePlace] {
             files.favourites()
         }

@@ -30,16 +30,25 @@ final class PDFReader {
     private(set) var page = 0
     private(set) var count = 0
 
+    /// What remembers the place; none for an entry of a zip.
+    @ObservationIgnored private let keeper: PDFKeeper?
+    @ObservationIgnored private var isBeingRead = false
     @ObservationIgnored let canvas = PDFCanvas()
     @ObservationIgnored private(set) var document: PDFDocument?
     /// How far a page is zoomed in, where 1 fits it to the room.
     @ObservationIgnored private var zoom: CGFloat = 1
     /// What the view says of itself while it is being set is not the person.
     @ObservationIgnored private var isSetting = false
+    /// Where the view has been sent and may still show another page.
+    @ObservationIgnored private var settling: Task<Void, Never>?
+    /// The page gone to in a continuous document, while it is still seen:
+    /// the last one never comes to the top, and is the page all the same.
+    @ObservationIgnored private var arrived: Int?
     @ObservationIgnored private var watch: PDFWatch?
 
-    init(item: BrowseItem) {
+    init(item: BrowseItem, core: (any BrowseCore)? = nil) {
         self.item = item
+        keeper = core.map { PDFKeeper(core: $0, locationId: item.locationId, path: item.path) }
         canvas.resized = { [weak self] here in self?.refit(to: here) }
         canvas.zoomed = { [weak self] in self?.zoomedByHand() }
         canvas.key = { [weak self] in self?.press($0) }
@@ -50,16 +59,38 @@ final class PDFReader {
 
     func open(_ content: OpenedFile.Content) async {
         guard document == nil else { return }
+        let kept = await keeper?.place()
         guard let found = await PDFFile.document(content), found.pageCount > 0 else {
             state = .unreadable
             return
         }
         document = found
         count = found.pageCount
-        page = min(page, count - 1)
+        if let kept {
+            layout = kept.layout
+            // It may have become shorter since.
+            page = min(Int(kept.page), count - 1)
+        }
+        isSetting = true
         canvas.pdf.document = found
         state = .ready
         arrange()
+    }
+
+    /// It is on screen, and not only made ready beside the file that is.
+    func beginReading() {
+        guard !isBeingRead else { return }
+        isBeingRead = true
+        remember()
+    }
+
+    /// Whether everything said so far has been written down: for tests.
+    func isRemembered() async { await keeper?.settled() }
+
+    private func remember(chosen: Bool = false) {
+        guard isBeingRead || chosen, state == .ready else { return }
+        keeper?.keep(
+            ReadingPlace(layout: layout, page: UInt32(page), rightToLeft: false, trimMargins: false), chosen: chosen)
     }
 
     // MARK: How the pages stand
@@ -69,6 +100,7 @@ final class PDFReader {
         layout = wanted
         zoom = 1
         arrange()
+        remember(chosen: true)
     }
 
     private var isPaged: Bool { layout != .continuous }
@@ -88,7 +120,40 @@ final class PDFReader {
         if isPaged { view.scrollViews.forEach { $0.showsHorizontalScrollIndicator = false } }
         fit()
         view.go(to: target)
-        isSetting = false
+        settle()
+    }
+
+    /// The view takes a new layout and a jump in its own time, and says it
+    /// is at the first page until then: it is believed only once it has got
+    /// where it was sent.
+    private func settle() {
+        isSetting = true
+        arrived = page
+        settling?.cancel()
+        settling = Task { [weak self] in
+            for _ in 0..<8 {
+                try? await Task.sleep(for: .milliseconds(40))
+                guard !Task.isCancelled, let self, let document = self.document else { return }
+                if let shown = self.canvas.pdf.currentPage, self.isHere(document.index(for: shown)) { break }
+                if let target = document.page(at: self.page) { self.canvas.pdf.go(to: target) }
+            }
+            guard !Task.isCancelled else { return }
+            self?.isSetting = false
+        }
+    }
+
+    /// Whether a page is the one the person is at, or stands beside it.
+    private func isHere(_ index: Int) -> Bool {
+        if isPaged {
+            return PDFSpread.first(of: index, in: layout, two: showsTwo)
+                == PDFSpread.first(of: page, in: layout, two: showsTwo)
+        }
+        return index == page || sees(page)
+    }
+
+    private func sees(_ index: Int) -> Bool {
+        guard let page = document?.page(at: index) else { return false }
+        return canvas.pdf.visiblePages.contains(page)
     }
 
     private var hasRoomForTwo: Bool {
@@ -120,7 +185,7 @@ final class PDFReader {
             isSetting = true
             fit()
             if let here { canvas.pdf.go(to: here) }
-            isSetting = false
+            settle()
             if canvas.pdf.currentPage == nil { arrange() }
         }
     }
@@ -140,7 +205,14 @@ final class PDFReader {
         let first = PDFSpread.first(of: index, in: layout, two: showsTwo)
         // The second page of a pair is still where the person is.
         guard first != PDFSpread.first(of: page, in: layout, two: showsTwo) else { return }
+        if !isPaged, let arrived, arrived == page, sees(arrived), !canvas.isBeingMoved { return }
+        arrived = nil
         page = first
+        moved()
+    }
+
+    private func moved() {
+        remember()
         if isPaged, zoom > 1.01 { keepZoom() }
     }
 
@@ -158,8 +230,12 @@ final class PDFReader {
     }
 
     func go(to index: Int) {
-        guard let target = document?.page(at: min(max(index, 0), count - 1)) else { return }
+        let wanted = min(max(index, 0), count - 1)
+        guard let target = document?.page(at: wanted) else { return }
+        page = PDFSpread.first(of: wanted, in: layout, two: showsTwo)
         canvas.pdf.go(to: target)
+        settle()
+        moved()
     }
 
     /// One page on or back; two where two stand together.
@@ -198,10 +274,47 @@ final class PDFReader {
         let high = max(
             low, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
         let wanted = scroll.contentOffset.y + scroll.bounds.height * part
+        arrived = nil
         scroll.setContentOffset(
             CGPoint(x: scroll.contentOffset.x, y: min(max(wanted, low), high)),
             animated: !UIAccessibility.isReduceMotionEnabled)
     }
+}
+
+/// Tells the core where a document is being read, one call after the other:
+/// the last thing said is the one that stays.
+@MainActor
+final class PDFKeeper {
+    private let core: any BrowseCore
+    private let locationId: Int64
+    private let path: String
+    private var waiting: (place: ReadingPlace, chosen: Bool)?
+    private var writing: Task<Void, Never>?
+
+    init(core: any BrowseCore, locationId: Int64, path: String) {
+        self.core = core
+        self.locationId = locationId
+        self.path = path
+    }
+
+    func place() async -> ReadingPlace? {
+        try? await core.readingPlace(locationId: locationId, path: path)
+    }
+
+    func keep(_ place: ReadingPlace, chosen: Bool) {
+        waiting = (place, chosen || waiting?.chosen == true)
+        guard writing == nil else { return }
+        writing = Task {
+            while let next = waiting {
+                waiting = nil
+                try? await core.setReadingPlace(
+                    locationId: locationId, path: path, place: next.place, chosen: next.chosen)
+            }
+            writing = nil
+        }
+    }
+
+    func settled() async { await writing?.value }
 }
 
 /// Hears the view's notifications for as long as its reader lives.
@@ -240,7 +353,7 @@ extension PDFPage {
 
 extension UIView {
     /// The scroll views that a system view is made of, the outermost first.
-    fileprivate var scrollViews: [UIScrollView] {
+    var scrollViews: [UIScrollView] {
         subviews.flatMap { view in ((view as? UIScrollView).map { [$0] } ?? []) + view.scrollViews }
     }
 }

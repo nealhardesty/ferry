@@ -23,6 +23,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate {
         backgroundColor = .secondarySystemBackground
         pdf.backgroundColor = .secondarySystemBackground
         pdf.pageShadowsEnabled = true
+        pdf.accessibilityIdentifier = "viewer.pdf.pages"
         addSubview(pdf)
 
         let single = UITapGestureRecognizer(target: self, action: #selector(singleTap))
@@ -82,6 +83,9 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate {
             self?.zoomed?()
         }
     }
+
+    /// Whether a finger moves the pages, or they still move from one.
+    var isBeingMoved: Bool { pdf.scrollViews.contains { $0.isTracking || $0.isDragging || $0.isDecelerating } }
 
     // MARK: Keys (SPEC §22.8)
 
