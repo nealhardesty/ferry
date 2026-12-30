@@ -11,12 +11,13 @@ final class RowPressFlowTests: FlowTestCase {
     }
 
     /// The app stops answering before the menu is due and until after the
-    /// finger is up: the menu may come, and the row must not open.
+    /// finger is up, and again before the row acts, as a slow device does
+    /// that brings up the menu: the menu may come, and the row must not open.
     /// (Whether it comes varies: a finger that is up before the app answers
     /// again is sometimes no long press to the system.)
     func testALongPressOnABusyDeviceDoesNotOpenTheRow() {
         for (view, arguments) in Self.views {
-            let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0.2,1.2")
+            let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0.2,1.2,0.6")
             row(app, "Projects").press(forDuration: 1.0)
             XCTAssertFalse(
                 element(app, "item.ferry").appears(within: 5),
@@ -27,7 +28,7 @@ final class RowPressFlowTests: FlowTestCase {
     /// The same at the top of the app: a location on an iPhone, a sync in
     /// an iPad's sidebar.
     func testALongPressOnABusyDeviceDoesNotOpenAPlace() {
-        let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryPressStall", "0.2,1.2"])
+        let app = launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryPressStall", "0.2,1.2,0.6"])
         if Self.deviceFolder.contains("iPad") {
             sidebarRow(app, "sidebar.sync.Notes", "a sync, in the sidebar").press(forDuration: 1.0)
             XCTAssertFalse(element(app, "syncdetail").appears(within: 5), "a long press opened the sync")
@@ -49,7 +50,7 @@ final class RowPressFlowTests: FlowTestCase {
         ]
         for (title, arguments, identifier) in lists {
             let app = launch(
-                ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryPressStall", "0.2,1.2"] + arguments)
+                ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryPressStall", "0.2,1.2,0.6"] + arguments)
             let row = app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier BEGINSWITH %@", identifier)
             ).firstMatch
@@ -68,7 +69,7 @@ final class RowPressFlowTests: FlowTestCase {
     /// A tap the app hears of a second late is still a tap.
     func testATapOnABusyDeviceStillOpensTheRow() {
         for (view, arguments) in Self.views {
-            let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0,1.2")
+            let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0,1.2,0.6")
             row(app, "Projects").tap()
             wait(app, "item.ferry", "what is in the folder, from the \(view)")
         }

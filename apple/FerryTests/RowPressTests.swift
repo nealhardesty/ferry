@@ -6,42 +6,58 @@ import Testing
 /// Which presses open a row that also has a menu (`RowPress`).
 @Suite("A press on a row with a menu")
 struct RowPressTests {
-    private func press(_ seconds: TimeInterval, taken: Bool = false, heardLate: TimeInterval = 0) -> RowPress {
+    private func press(_ seconds: TimeInterval, taken: Bool = false) -> RowPress {
         var press = RowPress()
         press.begin(at: 100)
-        press.end(at: 100 + seconds, taken: taken, heard: 100 + seconds + heardLate)
+        press.end(at: 100 + seconds, taken: taken)
         return press
     }
 
     @Test("A tap opens the row, a slow one too")
     func taps() {
-        #expect(press(0.05).opensRow(now: 100.05))
-        #expect(press(0.45).opensRow(now: 100.46))
+        #expect(press(0.05).opensRow())
+        #expect(press(0.45).opensRow())
     }
 
     @Test("A press as long as a menu takes does not")
     func longPress() {
-        #expect(!press(0.5).opensRow(now: 100.5))
-        #expect(!press(1).opensRow(now: 101.01))
-    }
-
-    @Test("What counts is how long the finger was down, not when a busy app heard of it")
-    func busy() {
-        #expect(press(0.05, heardLate: 3).opensRow(now: 103.06))
-        #expect(!press(1, heardLate: 3).opensRow(now: 104.01))
+        #expect(!press(0.5).opensRow())
+        #expect(!press(1).opensRow())
     }
 
     @Test("A touch the menu took opens nothing, however short")
     func taken() {
-        #expect(!press(0.3, taken: true).opensRow(now: 100.3))
+        #expect(!press(0.3, taken: true).opensRow())
     }
 
-    @Test("A key, a pointer or VoiceOver after a long press opens the row")
+    @Test("A key, a pointer or VoiceOver opens the row, once a long press is over")
     func otherCauses() {
-        #expect(RowPress().opensRow(now: 5))
-        #expect(press(1).opensRow(now: 102))
+        #expect(RowPress().opensRow())
+        var long = press(1)
+        long.pass()
+        #expect(long.opensRow())
         var down = RowPress()
         down.begin(at: 100)
-        #expect(down.opensRow(now: 103), "a finger resting elsewhere stops the keyboard")
+        #expect(down.opensRow(), "a finger resting elsewhere stops the keyboard")
+    }
+
+    @Test("The next touch does not let a long press's action through, and is judged by itself")
+    func next() {
+        var press = press(1)
+        press.begin(at: 101.2)
+        #expect(!press.opensRow(), "the first press opened its row late")
+        press.end(at: 101.25, taken: false)
+        #expect(press.opensRow(), "the tap after it opened nothing")
+    }
+
+    @Test("A finger that rests after a long press stops the keyboard only until that press is over")
+    func rests() {
+        var press = press(1)
+        press.begin(at: 101.2)
+        press.passed(100)
+        #expect(press.opensRow())
+        press.end(at: 102.2, taken: false)
+        press.passed(100)
+        #expect(!press.opensRow(), "the first press's end let the second one through")
     }
 }

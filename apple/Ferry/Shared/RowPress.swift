@@ -8,7 +8,9 @@ import UIKit
 /// menu came up and the row opened behind it. How long the finger really
 /// was down is in the touch's own times, which are the system's and not
 /// those of a busy app. So a press as long as a menu takes never opens a
-/// row, however late the app hears of it.
+/// row, however late the app hears of it, and however late the row's own
+/// action comes after that: iOS brings up the menu first, which on a slow
+/// device takes longer than any limit by the clock (SPEC §27, 2026-12-30).
 ///
 /// Everything that is not a finger is left alone: a pointer's click, the
 /// keyboard, VoiceOver and Switch Control open the row as they always did.
@@ -32,9 +34,12 @@ extension PrimitiveButtonStyle where Self == RowButtonStyle {
 struct RowPress {
     /// How long a finger rests before the system shows a row's menu.
     static let menuTakes: TimeInterval = 0.5
-    /// A button acts as its touch ends. What comes later than this has
-    /// another cause, such as a key.
-    static let belongs: TimeInterval = 0.35
+    /// How often the app must have come round to its next piece of work,
+    /// `stepTakes` apart at least, before an action after a long press has
+    /// another cause, such as a key. A busy app comes round late, and its
+    /// row's action comes no later than that.
+    static let steps = 20
+    static let stepTakes: TimeInterval = 0.05
 
     @MainActor fileprivate static var last = RowPress()
     /// The finger that is down, while one is.
@@ -45,8 +50,7 @@ struct RowPress {
     @MainActor static func latest() -> RowPress {
         guard let touch, touch.phase == .ended || touch.phase == .cancelled else { return last }
         var press = last
-        press.end(
-            at: touch.timestamp, taken: touch.phase == .cancelled, heard: ProcessInfo.processInfo.systemUptime)
+        press.end(at: touch.timestamp, taken: touch.phase == .cancelled)
         return press
     }
 
@@ -63,26 +67,47 @@ struct RowPress {
     /// The touch's own times, in seconds since the device started.
     private(set) var began: TimeInterval = 0
     private(set) var ended: TimeInterval?
-    /// When the app heard that it ended.
-    private(set) var heard: TimeInterval = 0
     /// The system took the touch for something else: a menu, a drag.
     private(set) var taken = false
+    /// The press before this one opened nothing, and its row's action may
+    /// still be on its way while this finger is down.
+    private(set) var followsRefused = false
+    /// Nothing of this press can still be on its way.
+    private(set) var isOver = false
 
     mutating func begin(at time: TimeInterval) {
+        let refused = !opensRow()
         self = RowPress()
         began = time
+        followsRefused = refused
     }
 
-    mutating func end(at time: TimeInterval, taken: Bool, heard: TimeInterval) {
+    mutating func end(at time: TimeInterval, taken: Bool) {
         ended = time
         self.taken = taken
-        self.heard = heard
+    }
+
+    mutating func pass() { isOver = true }
+
+    /// The press that began then has nothing on its way any more. A finger
+    /// that came down since is still judged by itself.
+    mutating func passed(_ press: TimeInterval) {
+        if began == press { isOver = ended != nil } else { followsRefused = false }
     }
 
     /// Whether an action that comes now may open its row.
-    func opensRow(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        guard let ended, now - heard < Self.belongs else { return true }
+    func opensRow() -> Bool {
+        if isOver { return true }
+        guard let ended else { return !followsRefused }
         return !taken && ended - began < Self.menuTakes
+    }
+
+    /// Lets a refused press pass once the app has had the time to act on
+    /// all of it. Each step waits for the one before to have run.
+    @MainActor fileprivate static func letPass(_ press: TimeInterval, steps: Int = Self.steps) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + stepTakes) {
+            if steps > 1 { letPass(press, steps: steps - 1) } else { last.passed(press) }
+        }
     }
 }
 
@@ -101,7 +126,11 @@ private final class PressWatcher: UIGestureRecognizer {
     override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        guard let touch = touches.first(where: { $0.type == .direct || $0.type == .pencil }) else { return }
+        guard let touch = touches.first(where: { $0.type == .direct || $0.type == .pencil }) else {
+            // A pointer's click is a cause of its own.
+            RowPress.last.pass()
+            return
+        }
         RowPress.touch = touch
         RowPress.last.begin(at: touch.timestamp)
         #if DEBUG
@@ -120,8 +149,12 @@ private final class PressWatcher: UIGestureRecognizer {
     private func finish(_ touches: Set<UITouch>, _ event: UIEvent, taken: Bool) {
         var cancels = false
         if let watched = RowPress.touch, touches.contains(watched) {
-            RowPress.last.end(at: watched.timestamp, taken: taken, heard: ProcessInfo.processInfo.systemUptime)
+            RowPress.last.end(at: watched.timestamp, taken: taken)
             RowPress.touch = nil
+            if !RowPress.mayOpen { RowPress.letPass(RowPress.last.began) }
+            #if DEBUG
+                PressStall.afterEnd()
+            #endif
             cancels = !taken && !RowPress.mayOpen && isLinkRow(watched.view)
         }
         // Done with this round of touches; UIKit makes it ready for the next.
@@ -201,11 +234,20 @@ extension View {
 
 #if DEBUG
     /// `-FerryPressStall 0.3,1.5`: the app stops answering 0.3 seconds after
-    /// a finger comes down, for 1.5 seconds, as on a very busy device. For
+    /// a finger comes down, for 1.5 seconds, as on a very busy device. A
+    /// third number is a second stop, between the finger's end and what the
+    /// row does then: as long as a slow device takes to bring up a menu. For
     /// the test that a long press then does not also open the row.
     private enum PressStall {
+        @MainActor static func afterEnd() {
+            guard let words = LaunchArguments.string("FerryPressStall")?.split(separator: ","), words.count == 3,
+                let length = Double(words[2])
+            else { return }
+            Thread.sleep(forTimeInterval: length)
+        }
+
         @MainActor static func after(_ touch: UITouch) {
-            guard let words = LaunchArguments.string("FerryPressStall")?.split(separator: ","), words.count == 2,
+            guard let words = LaunchArguments.string("FerryPressStall")?.split(separator: ","), words.count >= 2,
                 let wait = Double(words[0]), let length = Double(words[1])
             else { return }
             let late = ProcessInfo.processInfo.systemUptime - touch.timestamp
