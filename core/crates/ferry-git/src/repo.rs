@@ -28,7 +28,7 @@ use crate::setup;
 use crate::status::Situation;
 
 /// Ferry's own folder inside `.git`.
-const OWN: &str = "ferry";
+pub(crate) const OWN: &str = "ferry";
 const LOCK: &str = "lock";
 const RUNNING: &str = "running";
 
