@@ -46,7 +46,8 @@ final class PaneFlowTests: FlowTestCase {
         }
         // Under the pane's bar and path, where a list goes on unseen.
         let path = pane.descendants(matching: .any)["folder.path"].firstMatch
-        let head = path.exists ? path.frame.maxY : pane.frame.minY
+        let bar = pane.navigationBars.firstMatch
+        let head = path.exists ? path.frame.maxY : bar.exists ? bar.frame.maxY : pane.frame.minY
         return pane.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'item.'"))
             .allElementsBoundByIndex.filter { $0.exists && $0.frame.midY < foot - 6 && $0.frame.midY > head + 14 }
             .sorted { $0.frame.midY < $1.frame.midY }
@@ -123,7 +124,7 @@ final class PaneFlowTests: FlowTestCase {
 
             // Notes: in the open also in the little height of a phone on its side.
             enter("Notes", app, in: two)
-            XCTAssertTrue(two.staticTexts["Notes"].firstMatch.appears(), "the second did not go in, \(name)")
+            XCTAssertTrue(two.navigationBars["Notes"].firstMatch.appears(), "the second did not go in, \(name)")
             XCTAssertTrue(item("Photos", in: one).appears(), "the first went along, \(name)")
 
             // Turned, both are where they were.
@@ -234,7 +235,7 @@ final class PaneFlowTests: FlowTestCase {
         let two = second(app)
         XCTAssertTrue(item("Notes", in: two).appears(), "the second pane shows no folder")
         enter("Notes", app, in: two)
-        XCTAssertTrue(two.staticTexts["Notes"].firstMatch.appears(), "the second did not go into Notes")
+        XCTAssertTrue(two.navigationBars["Notes"].firstMatch.appears(), "the second did not go into Notes")
         _ = Patience.until { !self.item("Notes", in: two).exists }
 
         bringUp("Charts.zip", app, in: one)
@@ -249,17 +250,146 @@ final class PaneFlowTests: FlowTestCase {
                 return self.item("Charts.zip", in: two).exists
             }, "what was copied is not in the other pane")
 
+    }
+
+    /// Dragged from one pane into the other's list, a file moves there.
+    func testAFileIsDraggedAcross() {
+        let app = start("1:", ["-FerryPanes", "YES"])
+        let one = first(app)
+        let two = second(app)
+        XCTAssertTrue(item("Notes", in: two).appears(), "the second pane shows no folder")
+        enter("Notes", app, in: two)
+        XCTAssertTrue(item("Ideas.txt", in: two).appears(), "the second did not go into Notes")
         bringUp("Crossing log.md", app, in: one)
-        let from = item("Crossing log.md", in: one).coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-        let onto = two.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
-        // Held until it lifts and no longer: a little later its menu opens.
-        from.press(forDuration: 0.6, thenDragTo: onto, withVelocity: .default, thenHoldForDuration: 0.6)
-        XCTAssertTrue(
-            Patience.until {
-                self.scroll(two, app)
-                return self.item("Crossing log.md", in: two).exists
-            }, "what was dragged is not in the other pane")
+        // Onto a file's row: a folder's would take it in.
+        drag(item("Crossing log.md", in: one), onto: item("Ideas.txt", in: two), app, holding: 0.6)
         attach(app, "panes-after-dragging")
+        XCTAssertTrue(
+            item("Crossing log.md", in: two).appears(), "what was dragged is not in the other pane")
+        XCTAssertFalse(item("Crossing log.md", in: one).exists, "within a location it moves, and it is still there")
+    }
+
+    /// Held over a folder in the other pane, what is dragged goes in.
+    func testAFolderOpensUnderWhatIsDragged() {
+        let app = start("1:", ["-FerryPanes", "YES"])
+        let one = first(app)
+        let two = second(app)
+        XCTAssertTrue(item("Notes", in: two).appears(), "the second pane shows no folder")
+        bringUp("Crossing log.md", app, in: one)
+        drag(item("Crossing log.md", in: one), onto: item("Notes", in: two), app, holding: 2)
+        XCTAssertTrue(two.navigationBars["Notes"].firstMatch.appears(), "the folder did not open")
+        XCTAssertTrue(item("Crossing log.md", in: two).appears(), "what was dropped is not in it")
+    }
+
+    /// Drags a row. It lifts after half a second and its menu opens a little
+    /// later; where the simulator was slow the menu won, and it goes again.
+    private func drag(_ row: XCUIElement, onto: XCUIElement, _ app: XCUIApplication, holding: TimeInterval) {
+        for _ in 0..<3 {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).press(
+                forDuration: 0.55, thenDragTo: onto.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                withVelocity: .default, thenHoldForDuration: holding)
+            guard app.buttons["Open in Other Pane"].exists else { return }
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)).tap()
+            _ = Patience.until { !app.buttons["Open in Other Pane"].exists }
+        }
+    }
+
+    /// Two sounds at once: each pane has its player and a way to silence it,
+    /// and both stay through swapping, turning and enlarging.
+    func testTwoPlayersAndTheirSound() {
+        let app = start("1:Music", ["-FerryPanes", "YES"])
+        for (pane, name) in [(first(app), "Engine room.wav"), (second(app), "Harbour bell.wav")] {
+            XCTAssertTrue(item(name, in: pane).appears(), "no \(name)")
+            tapStill(item(name, in: pane))
+            XCTAssertTrue(app.navigationBars[name].firstMatch.appears(), "\(name) did not open")
+        }
+        let sounds = app.buttons.matching(identifier: "viewer.sound")
+        XCTAssertEqual(sounds.count, 2, "each player has its own button")
+        tapStill(app.navigationBars["Harbour bell.wav"].buttons["viewer.sound"].firstMatch)
+        func asLeft(_ when: String) {
+            XCTAssertTrue(
+                app.navigationBars["Harbour bell.wav"].buttons["Sound On"].firstMatch.appears(),
+                "the silenced one is not silent \(when)")
+            XCTAssertTrue(
+                app.navigationBars["Engine room.wav"].buttons["Sound Off"].firstMatch.exists,
+                "the other changed too \(when)")
+        }
+        asLeft("at first")
+        attach(app, "panes-two-players")
+        menu(app, "Swap Panes")
+        asLeft("after swapping")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        asLeft("turned")
+        attach(app, "panes-two-players-turned")
+        XCUIDevice.shared.orientation = .portrait
+        asLeft("turned back")
+    }
+
+    /// A form is not thrown away because the bar was touched.
+    func testAFormIsLeftOnlyWhenThePersonSaysSo() {
+        let app = start("1:", ["-FerryPanes", "YES", "-FerrySyncs", "new"])
+        let form = app.navigationBars["New Sync"].firstMatch
+        XCTAssertTrue(form.appears(), "the form did not open")
+        XCTAssertTrue(element(app, "pane.divider").exists, "the form covers both panes")
+        attach(app, "panes-form")
+        let recents = isPad ? element(app, "sidebar.recents") : app.tabBars.buttons["Recents"].firstMatch
+        tapStill(recents)
+        let keep = app.buttons["Keep It Open"].firstMatch
+        XCTAssertTrue(app.buttons["Close It"].firstMatch.appears(), "nobody asked")
+        attach(app, "panes-form-asked")
+        // A dialog beside what asked has no cancel button: a tap elsewhere.
+        if keep.exists {
+            tapStill(keep)
+        } else {
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(waitGoneQuietly(app.buttons["Close It"].firstMatch), "the question stayed")
+        XCTAssertTrue(form.appears(), "the form is gone though it was to stay")
+        tapStill(recents)
+        XCTAssertTrue(app.buttons["Close It"].firstMatch.appears(), "nobody asked the second time")
+        tapStill(app.buttons["Close It"].firstMatch)
+        XCTAssertTrue(waitGoneQuietly(form), "the form stayed")
+        XCTAssertTrue(app.navigationBars["Recents"].firstMatch.appears(), "the pane did not go to Recents")
+    }
+
+    /// Both panes are back, each in its own place, after the app has gone.
+    func testBothPanesAreBackAfterARelaunch() {
+        let restore = ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryRestore", "YES"]
+        var app = start("1:", ["-FerryPanes", "YES", "-FerryRestore", "YES"])
+        XCTAssertTrue(item("Photos", in: second(app)).appears(), "the second pane shows no folder")
+        enter("Photos", app, in: first(app))
+        XCTAssertTrue(item("Fog.png", in: first(app)).appears())
+        enter("Notes", app, in: second(app))
+        XCTAssertTrue(item("Ideas.txt", in: second(app)).appears())
+        // Remembering is a write to the defaults; the system takes a moment.
+        Patience.rest(1.5)
+        app.terminate()
+        app = launch(restore)
+        XCTAssertTrue(item("Fog.png", in: first(app)).appears(), "the first pane is not where it was")
+        XCTAssertTrue(item("Ideas.txt", in: second(app)).appears(), "the second pane is not where it was")
+        attach(app, "panes-relaunched")
+        // Left tidy for the next test that remembers.
+        menu(app, "Show One Pane")
+        Patience.rest(1.5)
+        app.terminate()
+    }
+
+    /// Control Command P and E.
+    func testTheKeys() {
+        let app = start("1:")
+        XCTAssertTrue(item("Photos", in: first(app)).appears())
+        func press(_ key: String, until done: () -> Bool) -> Bool {
+            for _ in 0..<3 {
+                app.typeKey(key, modifierFlags: [.control, .command])
+                if Patience.until(Patience.usual, done) { return true }
+            }
+            return false
+        }
+        XCTAssertTrue(press("p") { second(app).exists }, "Control Command P brought no second pane")
+        XCTAssertTrue(item("Photos", in: second(app)).appears())
+        XCTAssertTrue(press("e") { element(app, "pane.waiting").exists }, "Control Command E enlarged nothing")
+        XCTAssertTrue(press("e") { !element(app, "pane.waiting").exists }, "it did not bring both back")
+        XCTAssertTrue(press("p") { !element(app, "pane.divider").exists }, "Control Command P left two")
     }
 
     /// Scrolls a pane until a row is in the open.

@@ -65,6 +65,7 @@ struct BrowsePlace: View {
                         ChooseAPlace()
                     } else {
                         BrowseHomeView(pane: pane)
+                            .modifier(ShortList())
                             .navigationTitle("Browse")
                             .navigationBarTitleDisplayMode(isShortPane ? .inline : .automatic)
                             .toolbar { HomeToolbar(settings: false) }

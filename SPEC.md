@@ -1739,13 +1739,14 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **Dragging:** an item is held and then moved; held and let go it opens its menu. Within a location it moves, onto another it is copied. A folder's row, the rest of a list, and a location, favorite or recent folder in the sidebar take it. Onto the folder it is in, onto itself and into itself, nothing happens. Near its edge a list scrolls, and a folder that is held over opens. Files dragged in from another app are copied. Android does not drag out to other apps yet.
 - **Two can play at once.** Ferry asks the system for the sound once for all its players; a call pauses them all. With two panes each player has a button that silences it.
 - Where the width is only enough for the panes, the sidebar comes over them when it is asked for and goes again; the choice to keep it open is not touched.
-- Keys on Android: Ctrl Alt P one pane or two, Ctrl Alt O the other pane, Ctrl Alt Enter enlarge or show both, Ctrl Alt C and Ctrl Alt M copy and move the selection across. On iPhone and iPad they are the same letters with Control Command (§22.8).
+- Keys on Android: Ctrl Alt P one pane or two, Ctrl Alt O the other pane, Ctrl Alt Enter enlarge or show both, Ctrl Alt C and Ctrl Alt M copy and move the selection across. On iPhone and iPad they are the same letters with Control Command, and E for Enter (§22.8).
 
 **Two panes on iPhone and iPad: where they differ.** Everything above holds, except:
 
-- **Least sizes are 320 by 280 points**: 320 is the narrowest iPhone's screen, and 280 leaves some three rows under a pane's bar and path. An upright iPhone's two panes are one above the other; on its side they are side by side. They are counted without the status bar, the camera's edge, the tab bar and the keyboard.
-- **In a pane under 480 points high** what is not a row gives way: search is a button in the bar, titles are small, and how the folder's sync stands is on the path's line.
+- **Least sizes are 320 by 280 points**: 320 is the narrowest iPhone's screen, and 280 leaves some four rows under a pane's bar. An upright iPhone's two panes are one above the other; on its side they are side by side. They are counted without the status bar, the camera's edge, the tab bar and the keyboard.
+- **In a pane under 480 points high** what is not a row gives way: search is a button in the bar, titles are small, the folders above are behind the title instead of on a path's line, and a folder's sync has its line only when it waits for the person.
 - **The pane that waits is named in a row at the foot**, above the tab bar or the keyboard, and not by a button in the bar: tapped, it is back. The cross beside it closes it.
+- **The tab bar goes** while the pane at the window's foot shows a file, or both do side by side; closing the file brings it back.
 - **What stays in the pane** with two: a file, a repository, Transfers, New Sync, a sync's settings, and the connection and vault forms. A short question (a name, a folder to choose, Get Info, sharing) is the system's sheet over the window, as is Settings. With one pane they are all the system's sheets, as before. Going to another place with a form open asks first.
 - **Beside each other the keyboard takes the same from both**, so both stay. One above the other, both stay on an iPad while each keeps its least height.
 - **Dragging uses the system's own drag and drop**, so files go out to other apps too, and several fingers can gather several items.
@@ -2565,7 +2566,7 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Option Command 1, 2, 3 | Go to Browse, Syncs, Recents (Command 1 to 4 are the folder's views) |
 | Control Command P | One pane or two (§16.1) |
 | Control Command O | Go to the other pane |
-| Control Command Return | Enlarge the pane in use, or show both |
+| Control Command E | Enlarge the pane in use, or show both |
 | Control Command C, Control Command M | Copy or move the selection to the other pane's folder |
 | Command Right, Command Left | Tree: open or close the folder in focus |
 | Option Command Left | Tree: close every folder |
@@ -2974,5 +2975,6 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | Two navigation stacks one above the other each keep a bar of their own on iOS 27.3 as long as each is in a tab view or a hosting view of its own, and a custom `Layout` that only moves its parts keeps each part: a list stays where it was, a form keeps what was typed. A part that stands at two places in the code, in an `if` and its `else`, is made anew | Two panes: a small app of two stacks, and the interface tests |
 | 2026-12-29 | An invisible UIKit view as large as the window, put in a SwiftUI `background` with touches off, takes no touch and is still what an accessibility hit test finds: rows in plain view were "not hittable", and VoiceOver looks the same way. It needs to be in the window, not to cover it: give it no size (`takesNoRoom`) | Four such views lay over the first pane and under the second; only the first pane's rows failed |
 | 2026-12-29 | `.sheet` covers the window whatever part of it asks. UIKit covers one part: a view controller with `definesPresentationContext`, presenting with `.overCurrentContext`, and what is presented closes by SwiftUI's own `dismiss`. Three catches: UIKit does not resize it with its part, `.currentContext` takes the covered view out of the window so that it hears of no new size, and the container lands beside the presenter's view, where SwiftUI tells VoiceOver nothing of it unless a plain view controller is put around both | A form in one of two panes |
+| 2026-12-29 | A SwiftUI row that can be dragged and takes no drop itself refuses one: the `dropDestination` of the list around it is never asked, though the list lights up as if it would take the file. Each file's row takes the drop for its folder | Dragging a file from one pane onto a file's row in the other |
 | 2026-12-29 | Samba lists its shares through a helper that ends when it is idle. The first list after that can fail with "not found" or with a status that has no meaning for Ferry, and the next one works. A test of a connection to one named share fails with it, though the share itself opens | Adding the test server from the Android app: refused for minutes, then taken |
 | 2026-12-29 | An Android folder that said "The sign-in was not accepted" went on saying so after a sign-in that was accepted: it listened for changes of the folder and not of its connection | The walk's step for signing in again |

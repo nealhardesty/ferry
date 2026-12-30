@@ -55,7 +55,7 @@ There is one sidebar, and everything is in it: **Syncs**, with each of your sync
 | Control Command S | Show or hide the sidebar |
 | Control Command P | One pane or two |
 | Control Command O | Go to the other pane |
-| Control Command Return | Enlarge this pane, or show both |
+| Control Command E | Enlarge this pane, or show both |
 | Control Command C, Control Command M | Copy or move what is selected to the other pane's folder |
 | Option Command 1, 2, 3 | Go to Browse, Syncs, Recents |
 | Command 1, 2, 3, 4 | List, Icons, Tree, Slideshow |

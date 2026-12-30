@@ -158,7 +158,15 @@ private struct FolderDropTarget: ViewModifier {
                 actions.open(item, among: [item])
             }
         } else {
-            content
+            // A file's row takes it for the folder it is in. A row that can
+            // be dragged and takes nothing turns a drop away, instead of
+            // leaving it to the list around it (SPEC §27).
+            content.dropDestination(for: DroppedThing.self) { things, _ in
+                return actions.drop(
+                    things, onto: ItemPlace(locationId: item.locationId, path: FileNames.parent(of: item.path)))
+            } isTargeted: { over in
+                actions.model.rowTakesDrop = over
+            }
         }
     }
 }
@@ -387,6 +395,28 @@ struct FolderFooter: View {
         .listRowSeparator(.hidden)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("folder.count")
+    }
+}
+
+/// The folders above this one, nearest first: behind the title in a pane
+/// that has no room for the path's line.
+struct PathMenu: View {
+    let ref: FolderRef
+    let go: (FolderRef) -> Void
+
+    var body: some View {
+        let above = [ref.at("")] + FileNames.crumbs(of: ref.path).dropLast().map { ref.at($0.path) }
+        ForEach(Array(above.reversed()), id: \.id) { folder in
+            Button {
+                go(folder)
+            } label: {
+                Label {
+                    Text(verbatim: folder.title)
+                } icon: {
+                    Image(systemName: folder.path.isEmpty ? "externaldrive" : "folder")
+                }
+            }
+        }
     }
 }
 

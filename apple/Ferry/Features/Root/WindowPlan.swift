@@ -134,10 +134,11 @@ struct WindowPlan: Equatable, Sendable {
     }
 
     /// The line that marks a pane as the one in use: along its top, and
-    /// under the status bar where that lies over the pane.
+    /// under the status bar where that lies over the pane, a little above
+    /// where the bar's round buttons begin.
     func mark(first isFirst: Bool) -> CGRect {
         let pane = isFirst ? first : second
-        return CGRect(x: pane.minX, y: pane.minY == 0 ? top : pane.minY, width: pane.width, height: 3)
+        return CGRect(x: pane.minX, y: pane.minY == 0 ? max(0, top - 5) : pane.minY, width: pane.width, height: 3)
     }
 
     /// The share the first pane has once the divider's middle is dragged here.

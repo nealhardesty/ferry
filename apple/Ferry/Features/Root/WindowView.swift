@@ -61,11 +61,15 @@ struct WindowView: View {
     // MARK: Where things stand
 
     /// A pane that reaches the foot of the window and wants it for itself:
-    /// its selection's actions, or a picture alone on the screen.
+    /// its selection's actions, or a picture alone on the screen. With two,
+    /// also a file, once no pane at the foot shows anything else: the bar
+    /// serves both, so half of it is never behind a film.
     private var barIsAway: Bool {
         if !deck.showsBoth { return deck.inUse.hidesBar }
-        if deck.plan.arrangement == .stacked, let last = deck.order.last { return deck[last].hidesBar }
-        return deck.order.contains { deck[$0].hidesBar }
+        if deck.plan.arrangement == .stacked, let last = deck.order.last {
+            return deck[last].hidesBar || deck[last].viewer != nil
+        }
+        return deck.order.contains { deck[$0].hidesBar } || deck.order.allSatisfy { deck[$0].viewer != nil }
     }
 
     private var showsBar: Bool { !hasSidebar && !barIsAway }
@@ -141,6 +145,7 @@ struct WindowView: View {
                     .slot(barSlot(plan))
                     .accessibilityHidden(isCovered(plan))
                     .transition(.move(edge: .bottom))
+                    .zIndex(1)
             }
             // A file covers its pane, or, with one pane, the window.
             ForEach(PaneID.allCases, id: \.self) { id in
@@ -163,7 +168,7 @@ struct WindowView: View {
                 Rectangle()
                     .fill(.tint)
                     .slot(plan.mark(first: deck.order.first == deck.active))
-                    .zIndex(1)
+                    .zIndex(1.5)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
@@ -403,7 +408,7 @@ private struct WindowShortcuts: View {
             Button("Go to the Other Pane") { PaneMoves(deck: deck).other() }
                 .keyboardShortcut("o", modifiers: [.control, .command])
             Button("Enlarge This Pane or Show Both") { PaneMoves(deck: deck).enlarge(!deck.enlarged) }
-                .keyboardShortcut(.return, modifiers: [.control, .command])
+                .keyboardShortcut("e", modifiers: [.control, .command])
         }
         .opacity(0)
         .allowsHitTesting(false)

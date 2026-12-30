@@ -114,8 +114,21 @@ private struct FolderBody: View {
             } isTargeted: {
                 dropTargeted = $0 && !model.isShareLevel
             }
+            // A folder that opens under what is dragged hears of no end.
+            .onDisappear {
+                dropTargeted = false
+                model.rowTakesDrop = false
+            }
+            .onDropSessionUpdated { session in
+                switch session.phase {
+                case .ended, .dataTransferCompleted:
+                    dropTargeted = false
+                    model.rowTakesDrop = false
+                default: break
+                }
+            }
             .overlay {
-                if dropTargeted {
+                if dropTargeted || (model.rowTakesDrop && !model.isShareLevel) {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(.tint, lineWidth: 3)
                         .padding(6)
@@ -198,15 +211,9 @@ private struct FolderBody: View {
 
     private var header: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 0) {
-                PathBar(ref: ref) { pane.show($0) }
-                    .clipped()
-                // On the path's line where a line of its own costs a row.
-                if isShortPane {
-                    FolderSyncMark(locationId: ref.locationId, path: ref.path)
-                        .padding(.trailing, 16)
-                }
-            }
+            // In a short pane the title says it, and has the way up as its
+            // menu: the line would cost a row.
+            if !isShortPane { PathBar(ref: ref) { pane.show($0) } }
             // A folder in a repository: its branch, and Sync (SPEC §11.1).
             RepositoryBar(
                 place: ItemPlace(locationId: ref.locationId, path: ref.path),
@@ -214,11 +221,9 @@ private struct FolderBody: View {
                     && model.items.contains { $0.name == ".git" && $0.kind == .folder })
             // Whether this folder is being synced, where the person is
             // looking (SPEC §16.1).
-            if !isShortPane {
-                FolderSyncMark(locationId: ref.locationId, path: ref.path)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-            }
+            FolderSyncMark(locationId: ref.locationId, path: ref.path, onlyIfNeeded: isShortPane)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
             // A folder no other app can see says so, where it is looked at.
             if let location = services.location(ref.locationId), PlaceWhere.of(location) == .hidden {
                 Label("Hidden from other apps · not in Files", systemImage: "eye.slash")
@@ -242,7 +247,7 @@ private struct FolderBody: View {
                 .accessibilityIdentifier("folder.offline")
             }
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, isShortPane ? 0 : 4)
         .background(.bar)
         .overlay(alignment: .bottom) {
             if model.isRefreshing {
@@ -273,6 +278,9 @@ private struct FolderBody: View {
             }
         } else {
             SidebarToolbarItem()
+            if isShortPane, !ref.path.isEmpty {
+                ToolbarTitleMenu { PathMenu(ref: ref) { pane.show($0) } }
+            }
             if isShortPane {
                 DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
             }

@@ -53,6 +53,7 @@ struct SyncsPlace: View {
     var body: some View {
         NavigationStack(path: $pane.syncPath) {
             SyncsView()
+                .modifier(ShortList())
                 .navigationTitle(Text(Place.syncs.title))
                 .navigationBarTitleDisplayMode(isShortPane ? .inline : .automatic)
                 .toolbar { SidebarToolbarItem() }
@@ -65,6 +66,7 @@ struct RecentsPlace: View {
     var body: some View {
         NavigationStack {
             RecentsView()
+                .modifier(ShortList())
                 .navigationTitle(Text(Place.recents.title))
                 .navigationBarTitleDisplayMode(isShortPane ? .inline : .automatic)
                 .toolbar { SidebarToolbarItem() }

@@ -54,6 +54,8 @@ final class FolderModel {
     /// False when the location takes no writes: what would change it is
     /// then not offered.
     private(set) var canWrite = true
+    /// Something is dragged over a file's row, and the folder would take it.
+    var rowTakesDrop = false
     /// This is where a server's shares are listed (SPEC §8.11): a share is
     /// opened, and nothing is made, put, renamed or deleted here.
     private(set) var isShareLevel = false

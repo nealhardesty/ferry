@@ -162,3 +162,14 @@ struct PanesButton: View {
         .accessibilityIdentifier("panes.toggle")
     }
 }
+
+/// Less room between the groups of a list, in a pane that has little height.
+struct ShortList: ViewModifier {
+    @Environment(\.isShortPane) private var isShortPane
+
+    func body(content: Content) -> some View {
+        content
+            .listSectionSpacing(isShortPane ? .compact : .default)
+            .contentMargins(.top, isShortPane ? 4 : nil, for: .scrollContent)
+    }
+}
