@@ -531,6 +531,7 @@ impl Shared {
             self.repo_wrote(id);
         }
         let (report, on_github, given_back) = ran.inspect_err(|error| {
+            self.say_whose_lock(id, error);
             if error.kind() == ErrorKind::Auth
                 && let Some(account) = repo.account_id
             {
