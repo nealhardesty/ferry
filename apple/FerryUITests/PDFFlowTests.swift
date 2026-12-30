@@ -360,6 +360,8 @@ final class PDFFlowTests: FlowTestCase {
         Patience.rest(2)
         attach(app, "pdf-dark-turned")
         XCUIDevice.shared.orientation = .portrait
+        // A button still on its way has no place that can be asked for.
+        Patience.rest(2)
         choose(app, "Dark Pages")
         choose(app, "Trim Margins")
         Patience.rest(2)
