@@ -303,26 +303,60 @@ struct FolderSyncMark: View {
     /// Where a line costs a row: only when the sync waits for the person.
     var onlyIfNeeded = false
 
+    /// Goes to the sync the line is about. Only where there is a line.
+    var open: ((Int64) -> Void)?
+
     var body: some View {
         if let syncs, let state = state(in: syncs) {
-            HStack(spacing: 5) {
-                Image(systemName: state.symbol)
-                    .symbolEffect(.rotate, options: .repeat(.continuous), isActive: state.running && !reduceMotion)
-                    .foregroundStyle(state.running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                if !compact { Text(verbatim: state.words) }
+            if let open, !compact {
+                Button {
+                    open(state.syncId)
+                } label: {
+                    HStack(spacing: 5) {
+                        content(state)
+                        Image(systemName: "chevron.forward")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .tapArea()
+                }
+                .buttonStyle(.plain)
+                // The finger's area reaches into the space around the line,
+                // which stays as low as it was.
+                .padding(.vertical, -6)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: state.words))
+                .accessibilityHint(Text("Opens the sync"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { open(state.syncId) }
+                .accessibilityIdentifier("folder.syncmark")
+            } else {
+                content(state)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: state.words))
+                    // Words to read, not something to tap: without the
+                    // trait the accessibility audit measures it as a
+                    // control too small to hit.
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityIdentifier(compact ? "folder.syncmark.row" : "folder.syncmark")
             }
-            .font(compact ? .caption : .footnote)
-            .foregroundStyle(.secondary)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: state.words))
-            // Words to read, not something to tap: without the trait the
-            // accessibility audit measures it as a control too small to hit.
-            .accessibilityAddTraits(.isStaticText)
-            .accessibilityIdentifier(compact ? "folder.syncmark.row" : "folder.syncmark")
         }
     }
 
+    private func content(_ state: Mark) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: state.symbol)
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: state.running && !reduceMotion)
+                .foregroundStyle(state.running ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+            if !compact { Text(verbatim: state.words) }
+        }
+        .font(compact ? .caption : .footnote)
+        .foregroundStyle(.secondary)
+    }
+
     private struct Mark {
+        /// The sync the words are about, of those that carry the folder.
+        var syncId: Int64
         var running: Bool
         var symbol: String
         var words: String
@@ -340,23 +374,29 @@ struct FolderSyncMark: View {
             }
         }
         guard !carrying.isEmpty else { return nil }
-        if carrying.contains(where: { syncs.live[$0.sync.id] != nil || $0.running }) {
+        if let sync = carrying.first(where: { syncs.live[$0.sync.id] != nil || $0.running }) {
             guard !onlyIfNeeded else { return nil }
-            return Mark(running: true, symbol: "arrow.triangle.2.circlepath", words: String(localized: "Syncing…"))
+            return Mark(
+                syncId: sync.sync.id, running: true, symbol: "arrow.triangle.2.circlepath",
+                words: String(localized: "Syncing…"))
         }
         // On a row, only while it runs: a mark on every synced folder's
         // row for ever would be noise.
         guard !compact else { return nil }
-        if carrying.contains(where: { syncs.status(of: $0) == .needsApproval }) {
+        if let sync = carrying.first(where: { syncs.status(of: $0) == .needsApproval }) {
             return Mark(
-                running: false, symbol: "hand.raised", words: String(localized: "Sync needs approval"))
+                syncId: sync.sync.id, running: false, symbol: "hand.raised",
+                words: String(localized: "Sync needs approval"))
         }
         guard !onlyIfNeeded else { return nil }
-        guard let ended = carrying.compactMap({ $0.lastRun?.endedMs }).max() else {
+        let latest = carrying.max { ($0.lastRun?.endedMs ?? 0) < ($1.lastRun?.endedMs ?? 0) } ?? carrying[0]
+        guard let ended = latest.lastRun?.endedMs else {
             return Mark(
-                running: false, symbol: "arrow.triangle.2.circlepath", words: String(localized: "Not synced yet"))
+                syncId: latest.sync.id, running: false, symbol: "arrow.triangle.2.circlepath",
+                words: String(localized: "Not synced yet"))
         }
         return Mark(
-            running: false, symbol: "checkmark.circle", words: String(localized: "Synced \(SyncFormat.ago(ended))"))
+            syncId: latest.sync.id, running: false, symbol: "checkmark.circle",
+            words: String(localized: "Synced \(SyncFormat.ago(ended))"))
     }
 }

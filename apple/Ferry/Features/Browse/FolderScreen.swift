@@ -52,6 +52,19 @@ struct FolderPrompts {
 struct DeleteRequest: Identifiable {
     let id = UUID()
     var items: [BrowseItem]
+    /// What the items hold, once the core has counted it.
+    var size: SelectionSize?
+
+    /// "12 files, 34 MB." in front of the warning; the warning alone for
+    /// one file, an empty folder, and until the count is there.
+    /// On Google Drive the warning is what becomes of it there.
+    func warning(onDrive: Bool = false) -> String {
+        let final = String(localized: DrivePlaces.deleteWords(count: items.count, onDrive: onDrive))
+        guard let size, size.files + size.folders > 1 else { return final }
+        let holds = SyncFormat.inflected(
+            "^[\(size.files) file](inflect: true), \(SyncFormat.bytes(size.bytes)).")
+        return "\(holds) \(final)"
+    }
 }
 
 private struct FolderBody: View {
@@ -177,7 +190,8 @@ private struct FolderBody: View {
             // Only in the pane in use: a key pressed once acts once.
             .background {
                 if services.deck.active == pane.id, pane.place == .browse, !pane.isCovered {
-                    FolderShortcuts(model: model, prompts: $prompts, search: search).accessibilityHidden(true)
+                    FolderShortcuts(model: model, prompts: $prompts, search: search, actions: actions)
+                        .accessibilityHidden(true)
                 }
             }
     }
@@ -254,9 +268,12 @@ private struct FolderBody: View {
                     && model.items.contains { $0.name == ".git" && $0.kind == .folder })
             // Whether this folder is being synced, where the person is
             // looking (SPEC §16.1).
-            FolderSyncMark(locationId: ref.locationId, path: ref.path, onlyIfNeeded: isShortPane)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
+            FolderSyncMark(
+                locationId: ref.locationId, path: ref.path, onlyIfNeeded: isShortPane,
+                open: { pane.showSyncs([.detail($0)]) }
+            )
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
             // A folder no other app can see says so, where it is looked at.
             if let location = services.location(ref.locationId), PlaceWhere.of(location) == .hidden {
                 Label("Hidden from other apps · not in Files", systemImage: "eye.slash")
@@ -365,8 +382,10 @@ private struct FolderPromptsPresenter: ViewModifier {
                 }
                 .accessibilityIdentifier("folder.delete.confirm")
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("This cannot be undone.")
+            } message: { request in
+                Text(
+                    verbatim: request.warning(
+                        onDrive: request.items.allSatisfy { services.drives.contains($0.locationId) }))
             }
             .problemAlert(
                 Binding(
@@ -621,12 +640,16 @@ private struct SelectionBar: View {
         let damaged = chosen.contains(where: \.isDamaged)
         // A share is copied out of, and is itself never changed (SPEC §8.11).
         let shares = chosen.contains(where: \.isShare)
-        PickButton(items: chosen, actions: actions, move: false)
-            .disabled(chosen.isEmpty || damaged)
+        // A Google document has no content: Copy, Move, Share and Compress
+        // take the others and say how many they leave out (SPEC §8.5).
+        let carried = actions.services.withContent(chosen)
+        let leftOut = chosen.count - carried.count
+        PickButton(items: carried, actions: actions, move: false)
+            .disabled(carried.isEmpty || damaged)
             .accessibilityIdentifier("folder.selection.copy")
         Spacer()
-        PickButton(items: chosen, actions: actions, move: true)
-            .disabled(chosen.isEmpty || !model.canWrite || damaged || shares)
+        PickButton(items: carried, actions: actions, move: true)
+            .disabled(carried.isEmpty || !model.canWrite || damaged || shares)
             .accessibilityIdentifier("folder.selection.move")
         Spacer()
         VStack(spacing: 0) {
@@ -648,6 +671,13 @@ private struct SelectionBar: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .accessibilityIdentifier("folder.selection.shares")
+            } else if leftOut > 0 {
+                Text("\(leftOut) can't be copied")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityIdentifier("folder.selection.leftout")
             }
         }
         Spacer()
@@ -663,18 +693,23 @@ private struct SelectionBar: View {
             if damaged {
                 Section("A damaged file cannot be opened, copied, shared or compressed.") {}
             }
+            if leftOut > 0 {
+                Section(
+                    "Copy, Move, Share and Compress skip \(leftOut): Google documents and shortcuts have no content of their own."
+                ) {}
+            }
             Button {
-                Task { await model.compress(chosen) }
+                Task { await model.compress(carried) }
             } label: {
                 Label("Compress", systemImage: "doc.zipper")
             }
-            .disabled(!model.canWrite || damaged || shares)
+            .disabled(carried.isEmpty || !model.canWrite || damaged || shares)
             Button {
-                actions.share(chosen)
+                actions.share(carried)
             } label: {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
-            .disabled(damaged || chosen.contains { $0.kind == .folder })
+            .disabled(carried.isEmpty || damaged || chosen.contains { $0.kind == .folder })
             if chosen.count == 1, let only = chosen.first {
                 Button {
                     actions.rename(only)
@@ -687,7 +722,7 @@ private struct SelectionBar: View {
                 } label: {
                     Label("Duplicate", systemImage: "plus.square.on.square")
                 }
-                .disabled(damaged || shares)
+                .disabled(damaged || shares || leftOut > 0)
                 Button {
                     actions.info(only)
                 } label: {
@@ -713,6 +748,7 @@ private struct FolderShortcuts: View {
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
     let search: FolderSearchModel
+    let actions: ItemActions
 
     private func carry(move: Bool) {
         PaneCarry(deck: services.deck, pane: pane, services: services)
@@ -729,11 +765,9 @@ private struct FolderShortcuts: View {
                 .disabled(model.isShareLevel)
             Button("Get Info") { prompts.info = model.selectedItems.first }
                 .keyboardShortcut("i", modifiers: .command)
-            Button("Delete") {
-                if !model.selectedItems.isEmpty { prompts.deleting = DeleteRequest(items: model.selectedItems) }
-            }
-            .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(model.isShareLevel)
+            Button("Delete") { actions.confirmDelete(model.selectedItems) }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.isShareLevel)
             Button("Select All") { model.selectAll() }
                 .keyboardShortcut("a", modifiers: .command)
             Button("List") { Task { await model.setView(.list) } }

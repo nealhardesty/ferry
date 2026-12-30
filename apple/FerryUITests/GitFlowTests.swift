@@ -51,6 +51,43 @@ final class GitFlowTests: FlowTestCase {
         appears(app, "git.bar")
     }
 
+    /// Cloned into a folder that is itself a place: it is listed in Browse,
+    /// and its menu opens the repository and does not offer what the core
+    /// refuses.
+    func testARepositoryInsideAnotherPlaceIsListed() {
+        let app = start(["-FerrySheet", "add-connection", "-FerryPreviewExtras", "YES"])
+        reach(app, "connection.kind.git", "Git Repository").tap()
+        reach(app, "git.add.location", "Keep It In").tap()
+        let other = app.buttons["Work"].firstMatch
+        waitHittable(other, "the other place")
+        other.tap()
+        reach(app, "git.add.repository.sam-example/timetable", "a repository on GitHub").tap()
+        appears(app, "git.bar")
+        if UIDevice.current.userInterfaceIdiom == .phone { goBack(app) }
+        let row = reach(app, "home.location.timetable", "the repository in Browse")
+        attach(app, "git-inside-another-place")
+        row.press(forDuration: 1)
+        let open = app.buttons["Open Repository"].firstMatch
+        waitHittable(open, "Open Repository")
+        XCTAssertFalse(app.buttons["Remove Location…"].exists, "it offers what the core refuses")
+        attach(app, "git-inside-another-place-menu")
+        tapStill(open)
+        appears(app, "git.changes")
+    }
+
+    /// The repository's bar is read after the files are listed. It comes in
+    /// above them, in sight, and covers none (a fault Android had).
+    func testABarThatComesLateIsInSightAndCoversNoFile() {
+        let app = start(["-FerryBrowse", "21:"])
+        let bar = wait(app, "git.bar", "the repository's bar")
+        let first = wait(app, "item.Sources", "the first folder")
+        Patience.rest(1)
+        attach(app, "git-bar-late")
+        waitHittable(bar, "the bar")
+        XCTAssertGreaterThanOrEqual(first.frame.minY, bar.frame.maxY - 1, "the bar covers the first row")
+        XCTAssertGreaterThan(bar.frame.minY, 0, "the bar is out of sight")
+    }
+
     func testCancelingAClone() {
         let app = start(["-FerrySheet", "add-connection"])
         reach(app, "connection.kind.git", "Git Repository").tap()
@@ -208,6 +245,59 @@ final class GitFlowTests: FlowTestCase {
         attach(app, "git-live-synced")
         let pushed = try await server.files(name)
         XCTAssertTrue(pushed.contains("Tides.txt"), "the server has \(pushed)")
+    }
+
+    /// Files another app saved while Ferry changed the folder: said on the
+    /// repository's screen until OK, with where each is now.
+    func testWhatAnotherAppSavedIsSaidUntilItIsDismissed() {
+        let app = start(["-FerryGit", "1", "-FerryGitGivenBack", "several"])
+        let message = wait(app, "git.given-back", "the message")
+        waitFor(message, "label CONTAINS 'saved 3 files'", "it does not say how many")
+        reach(app, "git.given-back.files", "Show Files").tap()
+        let beside = reach(app, "git.given-back.file.Notes/notes.md", "the file beside a newer one")
+        waitFor(beside, "label CONTAINS 'Now “notes (kept by Ferry).md”'", "it does not say where the file is")
+        attach(app, "git-given-back-files")
+        reach(app, "git.given-back.files", "Hide Files").tap()
+        waitGone(beside, "the list of files")
+
+        // Looked at, and still there on the way back.
+        reach(app, "git.given-back.changes", "See Changes").tap()
+        appears(app, "git.commit.message")
+        goBack(app)
+        appears(app, "git.given-back")
+
+        reach(app, "git.given-back.ok", "OK").tap()
+        waitGone(element(app, "git.given-back"), "the message")
+        // Above the message: at the largest text it is out of sight by now.
+        for _ in 0..<4 where !element(app, "git.standing").appears(within: 2) { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(element(app, "git.standing").appears(), "the repository's own state is not shown")
+    }
+
+    func testAFileWhoseNameWasNotKeptIsShownByItsNewOne() {
+        let app = start(["-FerryGit", "1", "-FerryGitGivenBack", "mixed"])
+        waitFor(
+            wait(app, "git.given-back", "the message"), "label CONTAINS 'saved 3 files'", "it does not say how many")
+        reach(app, "git.given-back.files", "Show Files").tap()
+        let nameless = reach(app, "git.given-back.file.File kept by Ferry", "the file with no name of its own")
+        waitFor(nameless, "label == 'File kept by Ferry'", "it shows more than the new name")
+        attach(app, "git-given-back-mixed")
+
+        let alone = start(["-FerryGit", "1", "-FerryGitGivenBack", "nameless"])
+        let message = wait(alone, "git.given-back", "the message")
+        waitFor(message, "label CONTAINS 'it is now “File kept by Ferry”'", "it does not say the new name")
+        XCTAssertFalse(element(alone, "git.given-back.files").exists, "one file has a list")
+        attach(alone, "git-given-back-nameless")
+        reach(alone, "git.given-back.ok", "OK").tap()
+        waitGone(element(alone, "git.given-back"), "the message")
+    }
+
+    func testOneFileBesideANewerOneSaysItsNewName() {
+        let app = start(["-FerryGit", "1", "-FerryGitGivenBack", "beside"])
+        let message = wait(app, "git.given-back", "the message")
+        waitFor(message, "label CONTAINS 'saved “notes.md”'", "it does not name the file")
+        waitFor(message, "label CONTAINS 'is now “notes (kept by Ferry).md”'", "it does not say the new name")
+        XCTAssertFalse(element(app, "git.given-back.files").exists, "one file has a list")
+        attach(app, "git-given-back-one")
     }
 }
 

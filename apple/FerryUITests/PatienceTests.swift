@@ -42,6 +42,36 @@ final class PatienceTests: FlowTestCase {
         XCTAssertGreaterThanOrEqual(looks, 3, "it gave up without having looked")
     }
 
+    /// The system gives up on a question by itself: that is one look with
+    /// no answer, whichever way the answer would have gone. The third in a
+    /// row is a fault, and so is one that nobody waited for.
+    func testALookTheSystemGaveUpOnIsNoAnswer() {
+        let words = "Failed to get matching snapshots: Timed out while evaluating UI query."
+        let giveUp = { self.record(XCTIssue(type: .system, compactDescription: words)) }
+        var looks = 0
+        XCTAssertTrue(
+            Patience.until(5) {
+                looks += 1
+                if looks <= 2 { giveUp() }
+                return true
+            })
+        XCTAssertEqual(looks, 3, "a look without an answer was taken for one")
+
+        XCTExpectFailure("three in a row are a fault") {
+            _ = Patience.until(5) {
+                giveUp()
+                return false
+            }
+        }
+        XCTExpectFailure("nobody was waiting") { giveUp() }
+        XCTExpectFailure("another fault inside a wait") {
+            _ = Patience.until(1) {
+                self.record(XCTIssue(type: .system, compactDescription: "Failed to tap: no such element"))
+                return true
+            }
+        }
+    }
+
     func testWhatIsMissingCoveredOrSwitchedOffStillFails() {
         let app = preview(["-FerryBrowse", "1:"])
         let row = wait(app, "item.Projects", "a folder")

@@ -43,7 +43,7 @@ final class AppRuntime {
         let stoodIn = !(core is LiveCore)
         notifications = Self.makeNotifications(stoodIn: stoodIn)
         scheduler = BackgroundScheduler(system: Self.makeScheduler(stoodIn: stoodIn))
-        notifier = Notifier(centre: notifications, core: core)
+        notifier = Notifier(centre: notifications, core: core, problems: ToldProblems(kept: !stoodIn))
         wakeLog = stoodIn ? BackgroundRunLog(file: nil) : .shared
         wakeParts = WakeSession.Parts(
             core: core, scheduler: scheduler, notifier: notifier, log: wakeLog,
@@ -80,6 +80,7 @@ final class AppRuntime {
     /// made that test fail with "database is locked".
     private static func makeCore() -> any CoreClient {
         #if DEBUG
+            FreshStart.forgetPlacesIfAsked()
             let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             if hostsUnitTests || LaunchArguments.bool("FerryPreviewCore") { return PreviewCore() }
             FreshStart.applyIfAsked()
@@ -137,6 +138,14 @@ final class AppRuntime {
         // does, and ends as cancelled, with what it copied kept.
         SyncActivityHooks.onStop { syncId in
             for run in await core.runningSyncs() where run.syncId() == syncId { run.cancel() }
+        }
+        let notifier = notifier
+        let events = core.events()
+        Task {
+            for await event in events {
+                guard case .syncRunFinished(let runId, let syncId, let result, _) = event else { continue }
+                await notifier.finished(syncId: syncId, runId: runId, result: result)
+            }
         }
         let activities = activities
         Task {

@@ -72,7 +72,10 @@
         }
 
         func measure(locationId: Int64, paths: [String]) async throws -> SelectionSize {
-            files.measure(locationId: locationId, paths: paths)
+            // As slow as a listing is told to be.
+            let delay = files.listDelay
+            if delay > .zero { try await Task.sleep(for: delay) }
+            return files.measure(locationId: locationId, paths: paths)
         }
 
         func checksum(locationId: Int64, path: String) async throws -> String {

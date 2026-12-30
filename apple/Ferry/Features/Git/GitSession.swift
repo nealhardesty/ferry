@@ -231,6 +231,21 @@ final class GitSession {
         }
     }
 
+    /// "OK" to what another app saved meanwhile. Only what was on screen is
+    /// told: a file that came since is still to be read. During a long run
+    /// the core cannot note it, and the message stays.
+    func dismissGivenBack(_ shown: [GitGivenBack], of id: Int64) async {
+        do {
+            try await core.gitGivenBackSeen(id: id, shown)
+        } catch {
+            let error = FerryError.from(error)
+            if error.code != GitCode.busy {
+                tell(Problem(error, title: "That did not work", in: nil))
+            }
+        }
+        await refresh(id)
+    }
+
     func stop(_ id: Int64) {
         Task { await core.gitCancelSync(id: id) }
     }

@@ -33,7 +33,10 @@ struct DraggedItems: Codable, Sendable, Transferable, Identifiable {
         let wanted = Set(ids)
         // A damaged file cannot be read, so it is not given to anyone. A
         // share is not dragged: a drop inside its server would be a move.
-        return items.filter { wanted.contains($0.path) && !$0.isDamaged && !$0.isShare }.map {
+        // A link or a Google document has no content to give.
+        return items.filter {
+            wanted.contains($0.path) && !$0.isDamaged && !$0.isShare && ($0.kind == .file || $0.kind == .folder)
+        }.map {
             DraggedItems(locationId: $0.locationId, paths: [$0.path], name: $0.name)
         }
     }

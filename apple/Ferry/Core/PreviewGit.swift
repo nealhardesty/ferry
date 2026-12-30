@@ -54,6 +54,8 @@
             var offersCode = true
             var requests: [Int64: [GitPullRequestDetail]] = [:]
             var stopped: Set<Int64> = []
+            /// Repositories in the middle of a long run.
+            var busy: Set<Int64> = []
         }
 
         let state: Mutex<State>
@@ -65,6 +67,25 @@
             state = Mutex(State())
             // `-FerryGitHubCode NO`: a build with no client ID.
             if LaunchArguments.string("FerryGitHubCode") == "NO" { state.withLock { $0.offersCode = false } }
+        }
+
+        /// Files another app saved while Ferry changed the folder
+        /// (SPEC §11.2): `-FerryGitGivenBack one`, `beside`,
+        /// `nameless`, `several` or `mixed`.
+        static func givenBack(_ which: String?) -> [GitGivenBack] {
+            let one = GitGivenBack(path: "README.md", nowAt: "README.md", atMs: PreviewData.now)
+            let beside = GitGivenBack(
+                path: "Notes/notes.md", nowAt: "Notes/notes (kept by Ferry).md", atMs: PreviewData.now)
+            let nameless = GitGivenBack(path: "", nowAt: "File kept by Ferry", atMs: PreviewData.now)
+            switch which {
+            case "one": return [one]
+            case "nameless": return [nameless]
+            case "mixed": return [one, beside, nameless]
+            case "beside": return [beside]
+            case "several":
+                return [one, beside, GitGivenBack(path: "config.json", nowAt: "config.json", atMs: PreviewData.now)]
+            default: return []
+            }
         }
 
         func read<T: Sendable>(_ body: (State) throws -> T) rethrows -> T { try state.withLock { try body($0) } }
@@ -238,7 +259,8 @@
                             remote: "https://github.com/sam-example/tidewatch.git",
                             webAddress: URL(string: "https://github.com/sam-example/tidewatch"),
                             gitHubName: "sam-example/tidewatch", branch: "main", defaultBranch: "main",
-                            lastSyncMs: PreviewData.now - 3_600_000),
+                            lastSyncMs: PreviewData.now - 3_600_000,
+                            givenBack: Self.givenBack(LaunchArguments.string("FerryGitGivenBack"))),
                         branches: ["main": first, "week-view": Array(first.dropFirst())],
                         remoteBranches: ["main", "week-view", "release"], index: staged),
                     Repository(
@@ -262,8 +284,21 @@
             for (repository, files) in zip(repositories, [work, notesHere, notes]) {
                 place(repository.record, files: files, setup: setup, world: world)
             }
+            // `-FerryGitInside YES`, with the extras: one more, kept
+            // inside the place “Work”.
+            var inside: [Repository] = []
+            if LaunchArguments.bool("FerryGitInside") {
+                let start = state.withLock { Self.commit(&$0, "The moorings", hoursAgo: 60, pushed: true, tree: notes) }
+                let record = GitRepository(
+                    id: 4, locationId: 24, name: "moorings", remote: "https://git.example.com/sam/moorings.git",
+                    branch: "main", defaultBranch: "main")
+                place(record, in: ItemPlace(locationId: 30, path: ""), files: notes, setup: setup, world: world)
+                inside = [
+                    Repository(record: record, branches: ["main": [start]], remoteBranches: ["main"], index: notes)
+                ]
+            }
             state.withLock { state in
-                state.repositories = repositories
+                state.repositories = repositories + inside
                 state.account = Self.account
                 state.requests[1] = Self.sampleRequests
             }
@@ -273,12 +308,27 @@
             id: 41, login: login, name: "Sam Example", commitEmail: "1234+sam-example@users.noreply.github.com")
 
         /// Makes a repository's location and puts its files there.
-        func place(_ record: GitRepository, files: [String: String], setup: PreviewSetup, world: PreviewWorld) {
+        /// In a location of its own; inside another one it is hidden, as
+        /// the core records it.
+        func place(
+            _ record: GitRepository, in parent: ItemPlace? = nil, files: [String: String], setup: PreviewSetup,
+            world: PreviewWorld
+        ) {
             setup.change { state in
+                guard let parent, let above = state.locations.first(where: { $0.id == parent.locationId }) else {
+                    state.locations.append(
+                        PreviewData.location(
+                            id: record.locationId, name: record.name, kind: .device,
+                            path: setup.documents + "/Repositories/" + record.name))
+                    return
+                }
+                let inside = parent.path.isEmpty ? record.name : parent.path + "/" + record.name
                 state.locations.append(
-                    PreviewData.location(
-                        id: record.locationId, name: record.name, kind: .device,
-                        path: setup.documents + "/Repositories/" + record.name))
+                    LocationRecord(
+                        id: record.locationId, name: record.name, kind: .device, connectionId: nil,
+                        path: above.path + "/" + inside, vaultId: nil, hasBookmark: false, abilities: nil,
+                        probedMs: nil, createdMs: 0, updatedMs: 0, hidden: true, parentLocationId: above.id,
+                        parentPath: inside))
             }
             world.state.withLock { state in
                 state.files[record.locationId] = [:]

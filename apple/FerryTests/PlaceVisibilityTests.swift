@@ -52,6 +52,28 @@ struct PlaceVisibilityTests {
         #expect(await PlaceVisibility.tuckedAway(core: core, locations: all, vaults: []).isEmpty)
     }
 
+    @Test("A repository kept inside another place is a place of its own, under its own name")
+    func repository() async throws {
+        let core = core()
+        let request = GitCloneRequest(
+            address: "https://github.com/sam-example/timetable.git", name: "timetable",
+            parent: ItemPlace(locationId: 1, path: ""), shallow: false, credentials: .gitHub, certificate: nil)
+        let cloned = try await core.gitClone(request).wait()
+        let all = try await core.locations()
+        let location = try #require(all.first { $0.id == cloned.locationId })
+        #expect(location.hidden && location.parentLocationId == 1, "as the core records it")
+
+        // Ferry opened again: everything is read anew.
+        let services = BrowseServices(core: core, drafts: MemoryDrafts(), lastPlace: nil)
+        await services.reloadDefinitions()
+        #expect(services.places.contains { $0.id == cloned.locationId })
+        #expect(services.locationName(cloned.locationId) == "timetable")
+
+        try await core.removeGitRepository(id: cloned.id)
+        await services.reloadDefinitions()
+        #expect(!services.places.contains { $0.id == cloned.locationId })
+    }
+
     @Test("A sync's folder is named as the place and path it stands for")
     func names() async throws {
         let all = try await core().locations()

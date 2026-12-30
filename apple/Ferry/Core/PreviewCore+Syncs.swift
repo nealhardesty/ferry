@@ -6,6 +6,9 @@
     extension PreviewCore {
         private var context: PreviewSyncs.Context { PreviewSyncs.Context(setup: setup, world: world) }
 
+        /// A run in the history that a test makes up.
+        func addRun(_ run: RunRecord) { syncWorld.change(context) { $0.runs.append(run) } }
+
         func setUtcOffset(minutes: Int32) async throws {
             syncWorld.change(context) { $0.utcOffset = minutes }
         }

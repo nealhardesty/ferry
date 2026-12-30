@@ -88,7 +88,13 @@ enum LaunchArguments {
     /// container with every test before it. This empties the container
     /// before the core starts: the database, the caches, Ferry's own folder
     /// in Documents, and the note that Welcome was seen. Debug builds only.
+    /// Over either core, the panes and folders the app was left in are
+    /// forgotten: a test that was cut off leaves two panes behind.
     enum FreshStart {
+        static func forgetPlacesIfAsked() {
+            if Restoration.startsFresh { Restoration.forget() }
+        }
+
         static func applyIfAsked(fileManager: FileManager = .default) {
             guard UserDefaults.standard.bool(forKey: "FerryFreshStart") else { return }
             let folders: [FileManager.SearchPathDirectory] = [
