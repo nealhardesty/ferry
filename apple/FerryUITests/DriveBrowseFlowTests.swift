@@ -46,7 +46,7 @@ final class DriveBrowseFlowTests: FlowTestCase {
         // The document alone: nothing to copy or move. With a file: the file.
         let copy = wait(app, "folder.selection.copy", "Copy")
         XCTAssertFalse(copy.isEnabled, "Copy is offered with only a document chosen")
-        let note = app.staticTexts["1 can't be copied or moved"].firstMatch
+        let note = app.staticTexts["1 can't be copied"].firstMatch
         XCTAssertTrue(note.appears(), "nothing says what is left out")
         element(app, "item.Berths.pdf").tap()
         waitFor(copy, "isEnabled == true", "Copy is off although a file is chosen")

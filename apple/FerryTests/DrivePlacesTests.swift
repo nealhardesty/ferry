@@ -42,7 +42,7 @@ struct DrivePlacesTests {
         browsing.services.openPage = { opened.append($0.absoluteString) }
         browsing.actions.open(try browsing.row(name), among: browsing.folder.items)
         #expect(opened == [address])
-        #expect(browsing.services.viewer == nil && browsing.pane.path.isEmpty)
+        #expect(browsing.pane.viewer == nil && browsing.pane.path.isEmpty)
     }
 
     @Test("A file and a folder on Drive open in Ferry")
@@ -51,7 +51,7 @@ struct DrivePlacesTests {
         var opened = 0
         browsing.services.openPage = { _ in opened += 1 }
         browsing.actions.open(try browsing.row("Berths.pdf"), among: browsing.folder.items)
-        let names = try #require(browsing.services.viewer).items.map(\.name)
+        let names = try #require(browsing.pane.viewer).items.map(\.name)
         #expect(names.contains("Berths.pdf") && !names.contains("Harbour plan"))
         browsing.actions.open(try browsing.row("Plans"), among: browsing.folder.items)
         #expect(browsing.pane.path.count == 1)
@@ -81,6 +81,20 @@ struct DrivePlacesTests {
             storeId: "s", hidden: false, readOnly: false, extension: "jpg", mark: nil, source: nil)
         #expect(SlideshowItems.of([shortcut]).isEmpty)
         #expect(browsing.services.withContent([shortcut]).isEmpty)
+    }
+
+    @Test("Nor does a Google document go to the other pane, by a key or a menu")
+    func leftOutBetweenPanes() async throws {
+        let browsing = await browsing()
+        let deck = browsing.services.deck
+        let other = deck.openOther()
+        other.push(.folder(FolderRef(locationId: 1, path: "Notes", locationName: "Here")))
+        let carry = PaneCarry(deck: deck, pane: deck[.main], services: browsing.services)
+        #expect(carry.folder?.path == "Notes")
+        #expect(carry.paths([try browsing.row("Harbour plan")]) == nil)
+        #expect(carry.paths([try browsing.row("Budget shortcut")]) == nil)
+        let all = try #require(carry.paths(browsing.folder.items))
+        #expect(Set(all) == ["Plans", "Berths.pdf", "Moorings.pdf"])
     }
 
     @Test("The question before deleting says where it goes")

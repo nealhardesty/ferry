@@ -174,7 +174,7 @@
       }
     },
     "%lld Selected" : {},
-    "%lld can't be copied or moved" : {},
+    "%lld can't be copied" : {},
     "%lld files, %lld folders" : {
       "localizations" : {
         "en" : {

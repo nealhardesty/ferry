@@ -190,7 +190,8 @@ private struct FolderBody: View {
             // Only in the pane in use: a key pressed once acts once.
             .background {
                 if services.deck.active == pane.id, pane.place == .browse, !pane.isCovered {
-                    FolderShortcuts(model: model, prompts: $prompts, search: search).accessibilityHidden(true)
+                    FolderShortcuts(model: model, prompts: $prompts, search: search, actions: actions)
+                        .accessibilityHidden(true)
                 }
             }
     }
@@ -671,7 +672,7 @@ private struct SelectionBar: View {
                     .minimumScaleFactor(0.7)
                     .accessibilityIdentifier("folder.selection.shares")
             } else if leftOut > 0 {
-                Text("\(leftOut) can't be copied or moved")
+                Text("\(leftOut) can't be copied")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -747,6 +748,7 @@ private struct FolderShortcuts: View {
     @Bindable var model: FolderModel
     @Binding var prompts: FolderPrompts
     let search: FolderSearchModel
+    let actions: ItemActions
 
     private func carry(move: Bool) {
         PaneCarry(deck: services.deck, pane: pane, services: services)
@@ -763,11 +765,9 @@ private struct FolderShortcuts: View {
                 .disabled(model.isShareLevel)
             Button("Get Info") { prompts.info = model.selectedItems.first }
                 .keyboardShortcut("i", modifiers: .command)
-            Button("Delete") {
-                if !model.selectedItems.isEmpty { prompts.deleting = DeleteRequest(items: model.selectedItems) }
-            }
-            .keyboardShortcut(.delete, modifiers: .command)
-            .disabled(model.isShareLevel)
+            Button("Delete") { actions.confirmDelete(model.selectedItems) }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.isShareLevel)
             Button("Select All") { model.selectAll() }
                 .keyboardShortcut("a", modifiers: .command)
             Button("List") { Task { await model.setView(.list) } }
