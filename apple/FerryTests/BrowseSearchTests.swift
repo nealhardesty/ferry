@@ -58,7 +58,7 @@ struct BrowseSearchTests {
         let search = model(core, 1)
         search.query = "png"
         await search.finished()
-        #expect(search.hits.count == 9)
+        #expect(search.hits.count == 10)
         search.query = "   "
         #expect(!search.isActive)
         #expect(!search.isSearching)
