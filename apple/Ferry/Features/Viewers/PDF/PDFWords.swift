@@ -149,6 +149,35 @@ enum PDFLayout {
         return isFull && !isSetIn
     }
 
+    /// The column a point is in: the lines that stand over each other there,
+    /// each about as far from the next as in any text.
+    static func column(at point: CGPoint, of lines: [PDFLine]) -> CGRect? {
+        guard
+            let first = lines.firstIndex(where: {
+                $0.box.insetBy(dx: -4, dy: -$0.box.height * 0.5).contains(point) && $0.text.count > 8
+            })
+        else { return nil }
+        var box = lines[first].box
+        var rest = lines
+        rest.remove(at: first)
+        var isGrowing = true
+        while isGrowing {
+            isGrowing = false
+            rest.removeAll { line in
+                let near = max(line.box.minY - box.maxY, box.minY - line.box.maxY) < line.box.height * 1.2
+                let common = min(line.box.maxX, box.maxX) - max(line.box.minX, box.minX)
+                // One that goes over two columns, a heading, is not of them.
+                guard near, common > 0, line.box.width < box.width * 1.35 || box.width < line.box.height * 12 else {
+                    return false
+                }
+                box = box.union(line.box)
+                isGrowing = true
+                return true
+            }
+        }
+        return box
+    }
+
     /// Chinese and Japanese have no space between the lines either.
     private static func isWrittenTogether(_ one: Character?, _ two: Character?) -> Bool {
         func isSuch(_ character: Character?) -> Bool {
@@ -200,6 +229,17 @@ actor PDFWords {
         order.append(index)
         if order.count > Self.most { kept[order.removeFirst()] = nil }
         return made
+    }
+
+    /// A document of its own with some of the pages: written by the system,
+    /// from this copy, which the reader does not cut or color.
+    func document(of pages: [Int]) -> Data? {
+        let made = PDFDocument()
+        for index in pages {
+            guard let page = document.page(at: index)?.copy() as? PDFPage else { return nil }
+            made.insert(page, at: made.pageCount)
+        }
+        return made.pageCount == 0 ? nil : made.dataRepresentation()
     }
 
     static func lines(of page: PDFPage) -> [PDFLine] {

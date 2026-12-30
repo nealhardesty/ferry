@@ -50,6 +50,16 @@ struct PDFFoot: View {
         }
     }
 
+    /// How long the chapter still takes, once that can be told.
+    @ViewBuilder
+    private var left: some View {
+        if let minutes = reader.minutesInChapter {
+            Text("\(minutes) min left in chapter")
+                .foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                .accessibilityIdentifier("viewer.pdf.left")
+        }
+    }
+
     @ViewBuilder
     private var bar: some View {
         if isLow {
@@ -66,7 +76,7 @@ struct PDFFoot: View {
                     HStack(spacing: 12) {
                         PDFPageButton(reader: reader)
                         Spacer(minLength: 8)
-                        PDFBackButton(reader: reader)
+                        if reader.cameFrom != nil { PDFBackButton(reader: reader) } else { left }
                     }
                     VStack(spacing: 6) {
                         PDFPageButton(reader: reader)

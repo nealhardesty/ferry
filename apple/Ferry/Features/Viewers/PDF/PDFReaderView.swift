@@ -145,7 +145,11 @@ private struct PDFPasswordView: View {
 
 /// What the viewer's menu has for a PDF.
 struct PDFMenuItems: View {
+    @Environment(BrowseServices.self) private var services
+    @Environment(PaneDeck.self) private var deck
     let reader: PDFReader
+    let pane: BrowsePane
+    private var canNote: Bool { reader.canRemember && !deck.readOnly.contains(reader.item.locationId) }
 
     var body: some View {
         Section {
@@ -160,6 +164,23 @@ struct PDFMenuItems: View {
                 Label("Read Aloud", systemImage: "speaker.wave.2")
             }
             .disabled(reader.speech.state != .off)
+            Button {
+                reader.isTaking = true
+            } label: {
+                Label("Save or Print Pages…", systemImage: "doc.on.doc")
+            }
+            .disabled(!reader.may(.save) && !reader.may(.print) && !reader.may(.copy))
+            if canNote {
+                Button {
+                    Task {
+                        do { try await PDFOtherPane(services: services, pane: pane).notes(on: reader) } catch {
+                            reader.notesFailed = (error as? FerryError) ?? .unexpected(error)
+                        }
+                    }
+                } label: {
+                    Label("Notes Beside It", systemImage: "square.and.pencil")
+                }
+            }
             if reader.canBookmark {
                 Button {
                     let here = reader.bookmarkHere

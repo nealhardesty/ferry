@@ -62,14 +62,15 @@ final class PDFSpeech: NSObject {
 
     // MARK: What a person does
 
-    func start(at page: Int) {
+    /// `offset`: the character of the page to begin at.
+    func start(at page: Int, from offset: Int? = nil) {
         if let other = Self.speaking, other !== self { other.stop() }
         Self.speaking = self
         language = nil
         state = .speaking
         NotificationCenter.default.post(name: .ferrySpeechStarted, object: nil)
         PDFRemote.shared.take(self)
-        go(to: page, sentence: .first)
+        go(to: page, sentence: offset.map(Which.from) ?? .first)
     }
 
     func toggle() { state == .speaking ? pause() : resume() }
@@ -138,7 +139,11 @@ final class PDFSpeech: NSObject {
 
     // MARK: Going on
 
-    private enum Which { case first, last }
+    private enum Which: Equatable {
+        case first, last
+        /// The one that ends after this character of the page.
+        case from(Int)
+    }
 
     /// To the next page that has something to say.
     private func go(to page: Int, sentence: Which) {
@@ -152,11 +157,23 @@ final class PDFSpeech: NSObject {
                 let sentences = found.map { $0.isDoubtful ? [] : $0.sentences } ?? []
                 if !sentences.isEmpty {
                     self.sentences = sentences
-                    at = sentence == .first ? 0 : sentences.count - 1
+                    at =
+                        switch sentence {
+                        case .first: 0
+                        case .last: sentences.count - 1
+                        case .from(let offset):
+                            sentences.firstIndex { one in
+                                found.map { text in
+                                    PDFPageText.onPage(one.range, of: text.blocks[one.block]).contains {
+                                        NSMaxRange($0) > offset
+                                    }
+                                } ?? false
+                            } ?? 0
+                        }
                     if state == .speaking { say() } else { show() }
                     return
                 }
-                page += sentence == .first ? 1 : -1
+                page += sentence == .last ? -1 : 1
             }
             guard !Task.isCancelled else { return }
             if current == nil { foundNothing = true }

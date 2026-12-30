@@ -17,6 +17,14 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     var zoomed: (() -> Void)?
     var touched: (() -> Void)?
 
+    /// A finger was held on a link inside the document.
+    var heldLink: ((PDFDestination) -> Void)?
+    /// Two taps: whether they are on a column to fill the width with.
+    var wantsColumn: ((CGPoint) -> Bool)?
+    var fitColumn: ((CGPoint) -> Void)?
+    /// What to add to the menu over selected words.
+    var selectedWords: ((PDFSelection) -> [UIAction])?
+
     private var size = CGSize.zero
 
     override init(frame: CGRect) {
@@ -32,6 +40,15 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
         let double = UITapGestureRecognizer(target: self, action: #selector(zoomEnded))
         double.numberOfTapsRequired = 2
         single.require(toFail: double)
+        let column = UITapGestureRecognizer(target: self, action: #selector(columnTapped))
+        column.numberOfTapsRequired = 2
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(linkHeld))
+        hold.minimumPressDuration = 0.4
+        for recognizer in [column, hold] {
+            recognizer.delegate = self
+            addGestureRecognizer(recognizer)
+        }
+        (self.column, self.hold) = (column, hold)
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(zoomEnded))
         for recognizer in [single, double, pinch] {
             recognizer.delegate = self
@@ -58,7 +75,55 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     /// a finger held down selects a word, and is no tap when it is lifted.
     func gestureRecognizer(
         _ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-    ) -> Bool { !(recognizer is UITapGestureRecognizer && other is UILongPressGestureRecognizer) }
+    ) -> Bool {
+        if recognizer === column || recognizer === hold { return false }
+        return !(recognizer is UITapGestureRecognizer && other is UILongPressGestureRecognizer)
+    }
+
+    private var column: UIGestureRecognizer?
+    private var hold: UIGestureRecognizer?
+
+    /// These two act only where they have something to do; elsewhere two
+    /// taps and a held finger are the system's own.
+    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        if recognizer === column { return wantsColumn?(recognizer.location(in: pdf)) ?? false }
+        if recognizer === hold { return innerLink(at: recognizer.location(in: pdf)) != nil }
+        return super.gestureRecognizerShouldBegin(recognizer)
+    }
+
+    func gestureRecognizer(
+        _ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        if other.delegate === self { return false }
+        if recognizer === column { return (other as? UITapGestureRecognizer)?.numberOfTapsRequired == 2 }
+        if recognizer === hold { return other is UILongPressGestureRecognizer }
+        return false
+    }
+
+    private func innerLink(at point: CGPoint) -> PDFDestination? {
+        guard let page = pdf.page(for: point, nearest: false),
+            let link = page.annotation(at: pdf.convert(point, to: page))
+        else { return nil }
+        return link.destination ?? (link.action as? PDFActionGoTo)?.destination
+    }
+
+    @objc private func linkHeld(_ recognizer: UIGestureRecognizer) {
+        guard recognizer.state == .began, let target = innerLink(at: recognizer.location(in: pdf)) else { return }
+        heldLink?(target)
+    }
+
+    @objc private func columnTapped(_ recognizer: UIGestureRecognizer) {
+        touched?()
+        fitColumn?(recognizer.location(in: pdf))
+    }
+
+    override func buildMenu(with builder: any UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        guard builder.system == .context, let selection = pdf.currentSelection else { return }
+        let more = selectedWords?(selection) ?? []
+        guard !more.isEmpty else { return }
+        builder.insertSibling(UIMenu(title: "", options: .displayInline, children: more), afterMenu: .standardEdit)
+    }
 
     @objc private func singleTap(_ recognizer: UITapGestureRecognizer) {
         touched?()

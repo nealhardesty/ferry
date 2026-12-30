@@ -48,6 +48,9 @@ final class PDFReader {
     /// Another version of the file has taken its place since.
     var isReplaced = false
     var isFinding = false
+    /// The sheet that saves or prints some of its pages.
+    var isTaking = false
+    var notesFailed: FerryError?
     /// What the bar at the foot takes from the pages while it is there.
     var footRoom: CGFloat = 0
     /// Grows with every turned page and every touch.
@@ -58,11 +61,25 @@ final class PDFReader {
     /// Its words are shown instead of its pages.
     private(set) var isAsText = false
     @ObservationIgnored private var words: PDFWords?
-    @ObservationIgnored private var isPrivate = false
+    /// It is in a vault: no trace of it stays on the device.
+    let isPrivate: Bool
+    /// A look at where a link leads, while it is there.
+    var peek: PDFPeek?
+    /// Its author asked for a password, and got it.
+    private(set) var askedForPassword = false
+    /// How long a page takes this person, once enough were read (SPEC
+    /// §22.10).
+    private(set) var pageMs: UInt64?
+    @ObservationIgnored private var pageSince: ContinuousClock.Instant?
+
+    /// The page another pane asked for, instead of the remembered one.
+    static var opensAt: [ItemPlace: Int] = [:]
     @ObservationIgnored private(set) var images: PDFImages?
     /// Whether anything may be written down for it: nothing in a vault, nor
     /// for an entry of a zip.
     let canBookmark: Bool
+    /// It has a place of its own: not an entry of a zip.
+    var canRemember: Bool { core != nil }
 
     /// Every reader there is: two may show the same file, and dark pages
     /// are for all.
@@ -101,6 +118,10 @@ final class PDFReader {
         canvas.resized = { [weak self] here in self?.refit(to: here) }
         canvas.key = { [weak self] in self?.press($0) }
         canvas.zoomed = { [weak self] in self?.zoomedByHand() }
+        canvas.heldLink = { [weak self] in self?.look(at: $0) }
+        canvas.wantsColumn = { [weak self] in self?.column(at: $0) != nil }
+        canvas.fitColumn = { [weak self] in self?.fitColumn(at: $0) }
+        canvas.selectedWords = { [weak self] in self?.offers($0) ?? [] }
         canvas.touched = { [weak self] in self?.stayAwake() }
         canvas.tappedEdge = { [weak self] in self?.turnAtEdge(isLeft: $0) ?? false }
         selfScroll.canvas = canvas
@@ -126,6 +147,9 @@ final class PDFReader {
             isRightToLeft = kept.rightToLeft
             trimsMargins = kept.trimMargins
             isAsText = kept.asText
+        }
+        if let asked = Self.opensAt.removeValue(forKey: ItemPlace(locationId: item.locationId, path: item.path)) {
+            page = asked
         }
         if let core, canBookmark {
             bookmarks = ((try? await core.readingBookmarks(locationId: item.locationId, path: item.path)) ?? [])
@@ -174,6 +198,7 @@ final class PDFReader {
         images = content.flatMap { PDFImages($0, password: password) }
         words = content.flatMap { PDFWords($0, password: password) }
         content = nil
+        askedForPassword = password != nil
         count = document.pageCount
         // It may have become shorter since.
         page = min(page, count - 1)
@@ -189,7 +214,13 @@ final class PDFReader {
     func beginReading() {
         guard !isBeingRead else { return }
         isBeingRead = true
+        pageSince = .now
         remember()
+        if let core {
+            Task {
+                pageMs = try? await core.readingPace(locationId: item.locationId, path: item.path, ms: 0, pages: 0)
+            }
+        }
         stayAwake()
         canvas.takeKeys()
     }
@@ -198,6 +229,8 @@ final class PDFReader {
     func endReading() {
         if isBeingRead { keepPicture() }
         isBeingRead = false
+        peek = nil
+        pageSince = nil
         sleeping?.cancel()
         selfScroll.stop()
         speech.stop()
@@ -212,6 +245,8 @@ final class PDFReader {
     private func stayAwake() {
         guard isBeingRead else { return }
         stirred += 1
+        // Read aloud, the screen may go off: the voice goes on.
+        guard speech.state != .speaking else { return ScreenAwake.hold(false, for: self) }
         ScreenAwake.hold(true, for: self)
         sleeping?.cancel()
         sleeping = Task { [weak self] in
@@ -313,6 +348,7 @@ final class PDFReader {
     /// The text was scrolled to a page.
     func readTo(_ page: Int) {
         guard page != self.page else { return }
+        read(on: page)
         turnsSince += 1
         self.page = page
         moved()
@@ -332,7 +368,6 @@ final class PDFReader {
             if !isFinding { canvas.pdf.highlightedSelections = nil }
             return
         }
-        stayAwake()
         if !shownPages.contains(sentence.page) { go(to: sentence.page) }
         guard !isAsText, !isFinding else { return }
         Task {
@@ -428,6 +463,116 @@ final class PDFReader {
         let here = canvas.place
         arrange()
         if !isPaged, let here { canvas.go(to: here) }
+    }
+
+    // MARK: How much is left (SPEC §22.10)
+
+    /// The person went on to the next page: what the last one took them
+    /// counts. Not a jump, not what was read aloud, and not time that Ferry
+    /// was away.
+    private func read(on next: Int) {
+        defer { pageSince = .now }
+        let pages = next - page
+        guard let core, let pageSince, isBeingRead, (1...2).contains(pages), speech.state == .off, !isFinding else {
+            return
+        }
+        let ms = UInt64((ContinuousClock.now - pageSince) / .milliseconds(1))
+        Task {
+            pageMs = try? await core.readingPace(
+                locationId: item.locationId, path: item.path, ms: ms, pages: UInt32(pages))
+        }
+    }
+
+    /// Minutes to the end of the chapter; `nil` without chapters, or before
+    /// there is enough to go by.
+    var minutesInChapter: Int? {
+        guard let pageMs, chapter(at: page) != nil else { return nil }
+        return Self.minutes(pages: chapterEnd(from: page) - page + 1, each: pageMs)
+    }
+
+    var minutesInBook: Int? { pageMs.map { Self.minutes(pages: count - page, each: $0) } }
+
+    static func minutes(pages: Int, each ms: UInt64) -> Int {
+        max(Int((Double(max(pages, 0)) * Double(ms) / 60_000).rounded()), 1)
+    }
+
+    // MARK: Some of its pages
+
+    enum Act { case save, print, copy }
+
+    /// What its author allows with it.
+    func may(_ act: Act) -> Bool {
+        switch act {
+        case .save: document?.allowsDocumentAssembly != false && document?.allowsCopying != false
+        case .print: document?.allowsPrinting != false
+        case .copy: document?.allowsCopying != false
+        }
+    }
+
+    /// A document of its own with these pages.
+    func document(of pages: [Int]) async -> Data? { await words?.document(of: pages) }
+
+    // MARK: A finger held on a link, and two taps on a column
+
+    private func look(at target: PDFDestination) {
+        guard let page = target.page, let index = document?.index(for: page), index != NSNotFound else { return }
+        let box = page.bounds(for: .cropBox)
+        let isPlace = target.point.y < CGFloat(kPDFDestinationUnspecifiedValue) && box.height > 0
+        let part = isPlace ? (box.maxY - target.point.y) / box.height : 0
+        peek = PDFPeek(page: index, part: min(max(part, 0), 1))
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    /// The column of text under a point of the canvas; `nil` where there is
+    /// none, and where a page is zoomed in: two taps show it whole again.
+    private func column(at point: CGPoint) -> (page: PDFPage, box: CGRect)? {
+        guard zoom <= 1.01, !showsTwo, let page = canvas.pdf.page(for: point, nearest: false) else { return nil }
+        let there = canvas.pdf.convert(point, to: page)
+        guard page.rotation % 180 == 0,
+            let box = PDFLayout.column(at: there, of: PDFWords.lines(of: page)),
+            // As wide as the page nearly: nothing would be gained.
+            box.width < page.bounds(for: .cropBox).width * 0.86
+        else { return nil }
+        return (page, box)
+    }
+
+    private func fitColumn(at point: CGPoint) {
+        guard let (page, box) = column(at: point), let document else { return }
+        let view = canvas.pdf
+        let whole = view.scaleFactorForSizeToFit
+        guard whole > 0 else { return }
+        let rim: CGFloat = 8
+        zoom = min(max(canvas.bounds.width / (box.width + 2 * rim) / whole, 1), 8)
+        isSetting = true
+        self.page = isPaged ? self.page : document.index(for: page)
+        fit()
+        let height = canvas.bounds.height / view.scaleFactor
+        let tapped = view.convert(point, to: page).y
+        view.go(
+            to: PDFDestination(
+                page: page, at: CGPoint(x: box.minX - rim, y: min(tapped + height / 2, box.maxY + rim))))
+        settle()
+    }
+
+    /// What Ferry adds to the system's menu over selected words.
+    private func offers(_ selection: PDFSelection) -> [UIAction] {
+        guard let words = selection.string?.split(whereSeparator: \.isWhitespace).joined(separator: " "),
+            !words.isEmpty, let page = selection.pages.first, let index = document?.index(for: page)
+        else { return [] }
+        let start = selection.range(at: 0, on: page).location
+        return [
+            UIAction(title: String(localized: "Find in Document"), image: UIImage(systemName: "magnifyingglass")) {
+                [weak self] _ in
+                self?.canvas.pdf.clearSelection()
+                self?.isFinding = true
+                self?.search.text = String(words.prefix(80))
+            },
+            UIAction(title: String(localized: "Read Aloud from Here"), image: UIImage(systemName: "speaker.wave.2")) {
+                [weak self] _ in
+                self?.canvas.pdf.clearSelection()
+                self?.speech.start(at: index, from: start)
+            },
+        ]
     }
 
     // MARK: Bookmarks
@@ -592,6 +737,7 @@ final class PDFReader {
         guard first != PDFSpread.first(of: page, in: layout, two: showsTwo) else { return }
         if !isPaged, let arrived, arrived == page, sees(arrived), !canvas.isBeingMoved { return }
         arrived = nil
+        read(on: first)
         // No finger moved it there and Ferry did not: a link was followed.
         if abs(first - page) > 2, !canvas.isBeingMoved { left(page) } else { turnsSince += 1 }
         page = first
@@ -666,6 +812,7 @@ final class PDFReader {
             return (0..<count).contains(next) ? go(to: next) : ()
         }
         guard let next = PDFSpread.step(forward, from: page, of: count, in: layout, two: showsTwo) else { return }
+        read(on: next)
         go(to: next)
     }
 

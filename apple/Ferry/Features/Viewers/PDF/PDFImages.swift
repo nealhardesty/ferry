@@ -46,6 +46,16 @@ actor PDFImages {
         return made
     }
 
+    /// A page for once, larger, and not kept.
+    func large(of index: Int, side: Int = 2400) -> CGImage? {
+        let before = kept.removeValue(forKey: index)
+        defer {
+            kept[index] = before
+            if before == nil { order.removeAll { $0 == index } }
+        }
+        return picture(of: index, side: side)
+    }
+
     /// The part of a page that has something on it, in the page's own
     /// measure, or `nil` for an empty one.
     func filled(of index: Int) -> CGRect? {

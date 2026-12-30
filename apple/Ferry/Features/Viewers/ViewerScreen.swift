@@ -115,7 +115,7 @@ struct ViewerScreen: View {
                     // describe until it is extracted.
                     if request.archive == nil || isPDF {
                         Menu {
-                            if let reader, reader.state == .ready { PDFMenuItems(reader: reader) }
+                            if let reader, reader.state == .ready { PDFMenuItems(reader: reader, pane: pane) }
                             if isPDF, request.items.count > 1 { otherFiles }
                             if request.archive == nil {
                                 Button {
@@ -137,6 +137,14 @@ struct ViewerScreen: View {
                     }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let reader, let peek = reader.peek {
+                    PDFPeekCard(reader: reader, peek: peek, pane: pane)
+                        .padding(.bottom, reader.footRoom)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: reader?.peek)
             .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
             // The bar lies on the ground of the pages.
             .toolbarColorScheme(reader?.state == .ready && reader?.paper.isDark == true ? .dark : nil, for: .navigationBar)
@@ -157,6 +165,7 @@ struct ViewerScreen: View {
             guard new != nil, let reader else { return }
             reader.beginReading()
             reader.canvas.tapped = {
+                if reader.peek != nil { return reader.peek = nil }
                 // With VoiceOver a bar that is away cannot be found again.
                 guard !UIAccessibility.isVoiceOverRunning, !reader.isFinding else { return }
                 immerse(!immersed)
@@ -169,8 +178,18 @@ struct ViewerScreen: View {
             immerse(false)
         }
         .paneSheet("pdf-contents", isPresented: $showsContents) {
-            if let reader { PDFContentsView(reader: reader) { showsContents = false } }
+            if let reader { PDFContentsView(pane: pane, reader: reader) { showsContents = false } }
         }
+        .paneSheet(
+            "pdf-take",
+            isPresented: Binding(get: { reader?.isTaking ?? false }, set: { reader?.isTaking = $0 })
+        ) {
+            if let reader { PDFTakePagesView(reader: reader, pane: pane) { reader.isTaking = false } }
+        }
+        .errorAlert(
+            "Could Not Open the Notes",
+            error: Binding(get: { reader?.notesFailed }, set: { reader?.notesFailed = $0 })
+        )
         .paneSheet("pdf-looks", isPresented: $showsLooks) {
             if let reader { PDFLooksView(reader: reader) { showsLooks = false } }
         }

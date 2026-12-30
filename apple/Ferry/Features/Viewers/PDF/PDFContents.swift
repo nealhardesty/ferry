@@ -38,6 +38,8 @@ struct PDFContentsView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(BrowseServices.self) private var services
+    let pane: BrowsePane
     let reader: PDFReader
     let close: () -> Void
     @State private var part = Part.pages
@@ -89,7 +91,15 @@ struct PDFContentsView: View {
 
     private var chapterList: some View {
         ScrollViewReader { scroll in
-            List(chapters) { chapter in
+            List {
+                if let minutes = reader.minutesInBook, !chapters.isEmpty {
+                    Text(
+                        "About \(Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))) left in this document"
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("pdf.contents.left")
+                }
+                ForEach(chapters) { chapter in
                 Button {
                     if let page = chapter.page { go(page) }
                 } label: {
@@ -106,7 +116,18 @@ struct PDFContentsView: View {
                 }
                 .tint(.primary)
                 .disabled(chapter.page == nil)
+                .contextMenu {
+                    if let page = chapter.page, reader.canRemember {
+                        Button {
+                            close()
+                            PDFOtherPane(services: services, pane: pane).show(reader, page: page)
+                        } label: {
+                            Label("Open in the Other Pane", systemImage: "rectangle.split.2x1")
+                        }
+                    }
+                }
                 .accessibilityIdentifier("pdf.chapter.\(chapter.id)")
+                }
             }
             .listStyle(.plain)
             .onAppear { if let here { scroll.scrollTo(here, anchor: .center) } }
