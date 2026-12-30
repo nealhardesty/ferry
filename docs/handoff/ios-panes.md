@@ -53,6 +53,24 @@ simulator that was left on its side: each test sets which way up it is.
 - An iPad window that is hidden can no longer be closed by the app: the test of two windows closes it with Command W.
 - Control Command Return never reached the app on the simulator. Enlarging is Control Command E.
 
+## What was run
+
+The whole set on 861c6f3, 2026-12-30, on simulators, iOS 27.3: 579 unit tests passed on an iPhone and on an iPad.
+
+| Interface tests, 136 | Passed | Failed | Skipped |
+|---|---|---|---|
+| iPhone | 123 | 4 | 9 |
+| iPad | 130 | 0 | 6 |
+
+None of the four was the app's, and each passed alone afterwards. One asked whether a list can be tapped, where the
+system answers for the row at its middle (mended, 05630c9). Three met two panes that a cut-off run of the relaunch test
+had left: that test now begins from one remembered pane (e5605e6), the other two passed as they are. A test that
+relaunches without an argument, or with `-FerryRestore YES`, goes back to whatever the simulator remembers, and
+`-FerryFreshStart` does not clear that yet.
+
+One skip on the iPhone was not for the other device: `testAFolderNothingNamesIsAskedAboutOnce` could not reach the top of
+On My iPhone in the system's picker. It passed on the iPad.
+
 ## Not tried
 
 - A film (the tests play two sounds), and a call while two play.
