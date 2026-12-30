@@ -22,16 +22,17 @@
 //! Whoever only looks ([`Repo::finish_cut_off`]) removes no lock at all, and
 //! does nothing while one is there.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::ErrorKind as Io;
+use std::io::{ErrorKind as Io, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
-use std::time::{Duration, SystemTime};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant, SystemTime};
 
 use git2::{
-    Branch, BranchType, Commit, Index, Oid, Repository, RepositoryOpenFlags, RepositoryState,
-    Signature,
+    Branch, BranchType, Commit, Index, IndexEntry, Oid, Repository, RepositoryOpenFlags,
+    RepositoryState, Signature,
 };
 
 use crate::address::{Address, ParsedAddress};
@@ -48,6 +49,24 @@ const RUNNING: &str = "running";
 /// Is there while Ferry writes the index, and so while `index.lock` is its.
 const WRITING: &str = "writing-index";
 const INDEX_LOCK: &str = "index.lock";
+/// The index while Ferry works on it, in Ferry's own folder.
+const COPY: &str = "refreshed-index";
+/// How the text of `git.busy` begins when Ferry was cut off, and cannot tell
+/// whether the `index.lock` that is there is its own. No name is in that text.
+pub const UNMARKED: &str = "a lock without a mark";
+/// The same while the index learns what a look has read, and the lock of
+/// whoever does that: nobody holds the repository meanwhile.
+const LOOKED: &str = "looked-index";
+const LOOKING: &str = "looking";
+/// What every look reads again, in bytes, before that is worth writing the
+/// index: a hundred small files, or a few large ones.
+const MUCH: u64 = 6 * 1024 * 1024;
+/// What opening one more file costs, in bytes that are read meanwhile.
+const ONE_FILE: u64 = 64 * 1024;
+/// How often the index is changed anew when another git was in the way, and
+/// how much longer is waited each time.
+const TRIES: u32 = 5;
+const BETWEEN: Duration = Duration::from_millis(20);
 const SHALLOW_LOCK: &str = "shallow.lock";
 /// What libgit2 locks for Ferry at the top of `.git`: by a change, and for
 /// the last two by a fetch.
@@ -63,6 +82,9 @@ const OWN_LOCKS: [&str; 6] = [
 const LEFT: Duration = Duration::from_secs(60 * 60);
 /// How long the last call of a process that was ended may still take.
 const DYING: Duration = Duration::from_millis(50);
+/// How long a change waits for whoever holds the repository: another process
+/// of Ferry's may only be putting an index in place that knows the files.
+const PATIENCE: Duration = Duration::from_millis(200);
 /// No git holds the lock of a reference for so long.
 const STILL: Duration = Duration::from_secs(2);
 
@@ -90,6 +112,10 @@ pub struct Repo {
     pub(crate) taken: Mutex<Vec<Taken>>,
     /// How many files were given back since this was opened.
     pub(crate) gave_back: AtomicUsize,
+    /// Whoever held this before was cut off.
+    pub(crate) after_a_cut: AtomicBool,
+    /// Why the index does not say yet what a discard did.
+    pub(crate) index_left: Mutex<Option<Error>>,
     /// A move is finished or undone that changes how lines end.
     pub(crate) line_ends_change: AtomicBool,
     /// The file system cannot make two files change places.
@@ -174,6 +200,8 @@ impl Repo {
             root: root.to_owned(),
             taken: Mutex::default(),
             gave_back: AtomicUsize::new(0),
+            after_a_cut: AtomicBool::new(false),
+            index_left: Mutex::new(None),
             line_ends_change: AtomicBool::new(false),
             no_exchange: AtomicBool::new(false),
         })
@@ -187,8 +215,9 @@ impl Repo {
     /// As [`open`](Self::open); `Conflict`, code `git.busy`, while another
     /// program holds it.
     pub fn change(root: &Path) -> Result<Changing> {
-        let changing = Self::hold(root)?;
+        let mut changing = Self::hold(root)?;
         changing.finish_move()?;
+        changing.keeps_mark = false;
         Ok(changing)
     }
 
@@ -201,7 +230,11 @@ impl Repo {
     ///
     /// As [`change`](Self::change), but for those of finishing a move.
     pub fn hold(root: &Path) -> Result<Changing> {
-        Self::hold_as(root, false)
+        let mut held = Self::hold_as(root, false)?;
+        // What was cut off is not finished, and the next one is to know. A
+        // move has its note for that.
+        held.keeps_mark = held.left.is_some() && !held.is_moving();
+        Ok(held)
     }
 
     /// Finishes a move that was cut off, for somebody who only looks at the
@@ -237,6 +270,8 @@ impl Repo {
             }
             done => done?,
         }
+        // The files that were put in place are new to the index.
+        held.refresh();
         if let Some(since) = held.left {
             // The mark tells the next change whose the locks are.
             held.keeps_mark = !held.locks_since(since).is_empty();
@@ -257,7 +292,8 @@ impl Repo {
         let own = repo.own_folder()?;
         let busy = || Error::new(Kind::Conflict, "git.busy");
         let path = own.join(LOCK);
-        let lock = Lock::take(&path)
+        let patience = if only_looks { Duration::ZERO } else { PATIENCE };
+        let lock = Lock::take_within(&path, patience)
             .map_err(|error| Error::io(&path, &error))?
             .ok_or_else(busy)?;
         let running = own.join(RUNNING);
@@ -275,15 +311,31 @@ impl Repo {
         } else if let Some(since) = left {
             repo.remove_stale_locks(since);
         }
-        if fs::symlink_metadata(repo.git.path().join(INDEX_LOCK)).is_ok() {
-            return Err(busy().at(INDEX_LOCK));
+        let locked = repo.git.path().join(INDEX_LOCK);
+        if fs::symlink_metadata(&locked).is_ok() {
+            let error = busy().at(INDEX_LOCK);
+            return Err(match left {
+                Some(left) => error.saying(about_a_lock(&locked, &running, left)),
+                None => error,
+            });
         }
         // No lock is there, so none is Ferry's.
         let _ = fs::remove_file(own.join(WRITING));
+        repo.clear_index_copy(COPY);
+        if !only_looks && fs::symlink_metadata(own.join(LOOKED)).is_ok() {
+            // Unless somebody is at work on it.
+            if let Ok(Some(_looking)) = Lock::take(&own.join(LOOKING)) {
+                repo.clear_index_copy(LOOKED);
+            }
+        }
+        repo.after_a_cut.store(left.is_some(), Ordering::Relaxed);
         let keeps_mark = only_looks && left.is_some();
         if !keeps_mark {
             let _ = fs::remove_file(&running);
-            File::create_new(&running).map_err(|error| Error::io(&running, &error))?;
+            // Whose it is, for the log of the next one.
+            File::create_new(&running)
+                .and_then(|mut file| write!(file, "{}", std::process::id()))
+                .map_err(|error| Error::io(&running, &error))?;
         }
         Ok(Changing {
             repo,
@@ -305,20 +357,220 @@ impl Repo {
         Ok(own)
     }
 
-    /// Writes the index, and marks that its lock is Ferry's meanwhile.
-    pub(crate) fn write_index(&self, index: &mut Index) -> Result<()> {
-        let mark = self.own_folder()?.join(WRITING);
-        let _ = fs::remove_file(&mark);
-        File::create_new(&mark).map_err(|error| Error::io(&mark, &error))?;
-        let written = index.write();
-        let _ = fs::remove_file(&mark);
-        Ok(written?)
+    /// Changes the index. Another git may change it too while Ferry reads
+    /// files for that, and none of its work may be lost. So the new index is
+    /// written beside the old one, and takes its place only if that is still
+    /// what it was made from. Otherwise all is done again, a few times. What
+    /// `change` does besides must bear that.
+    ///
+    /// # Errors
+    ///
+    /// Those of `change`; `Conflict`, `git.busy`, when another git holds the
+    /// index or goes on changing it.
+    pub(crate) fn change_index<T>(
+        &self,
+        mut change: impl FnMut(&mut Index) -> Result<T>,
+    ) -> Result<T> {
+        let mut index = self.git.index()?;
+        let mut done = Ok(None);
+        for tried in 0..TRIES {
+            std::thread::sleep(BETWEEN * tried);
+            done = self.on_a_copy(
+                COPY,
+                |copy, before, _| {
+                    index.read(true)?;
+                    if content(&self.git.path().join("index")).ok().as_ref() != Some(before) {
+                        return Ok(None);
+                    }
+                    let done = change(&mut index)?;
+                    write_changes(&index, copy)?;
+                    Ok(Some((done, None)))
+                },
+                |read, new| self.replace_index(read, new),
+            );
+            if !matches!(done, Ok(None)) {
+                break;
+            }
+        }
+        // As it is on the disk now.
+        index.read(true)?;
+        done?.ok_or_else(|| Error::new(Kind::Conflict, "git.busy").at(INDEX_LOCK))
+    }
+
+    /// Lets libgit2 write to the index by itself, on a copy of which it then
+    /// holds the lock: once, and for nothing if another git is in the way.
+    pub(crate) fn let_write_index(&self, write: impl Fn(&Repository) -> Result<()>) -> Result<()> {
+        self.write_a_copy(COPY, write, |read, new| self.replace_index(read, new))
+            .map(drop)
+    }
+
+    /// The same, on a copy of any name, which `replace` puts in place.
+    fn write_a_copy(
+        &self,
+        name: &str,
+        write: impl Fn(&Repository) -> Result<()>,
+        replace: impl FnOnce(Option<&[u8]>, &Path) -> Result<bool>,
+    ) -> Result<bool> {
+        let done = self.on_a_copy(
+            name,
+            |copy, before, began| {
+                if before.is_none() {
+                    return Ok(None);
+                }
+                let git = Repository::open(self.git.path())?;
+                git.set_index(&mut Index::open(copy)?)?;
+                write(&git)?;
+                // A file saved since is read again by whoever looks.
+                Ok(Some(((), Some(began))))
+            },
+            replace,
+        )?;
+        Ok(done.is_some())
+    }
+
+    /// Lets the index remember what the files look like, after somebody has
+    /// looked at the repository: files that were written again, by a sync
+    /// say, are read at every look until it does. It is done only for much
+    /// more than `known`, which is what this returned the last time: about
+    /// how many bytes that is. What has really changed is among them.
+    ///
+    /// Nobody waits for this: the files are read without holding the
+    /// repository, and only the last step holds it, for a moment. `turn` is
+    /// asked for the caller's own leave to do that; `None` ends it.
+    ///
+    /// # Errors
+    ///
+    /// `Conflict`, `git.busy`, and nothing is changed, while anybody else is
+    /// at work in it, has begun something, or has changed the index.
+    pub fn remember_files<T>(
+        root: &Path,
+        known: u64,
+        turn: impl FnOnce() -> Option<T>,
+    ) -> Result<u64> {
+        let repo = Self::open(root)?;
+        let much = repo.unremembered()?;
+        if much < known.saturating_add(MUCH) {
+            return Ok(much.min(known));
+        }
+        let busy = || Error::new(Kind::Conflict, "git.busy");
+        let may = |repo: &Self| {
+            let situation = repo.situation();
+            !repo.is_moving()
+                && !repo.is_locked()
+                && (situation == Situation::Detached || situation.blocked().is_none())
+        };
+        // Somebody holds it, or was cut off: the next change sees to that,
+        // which takes a while, and nobody is to wait for this.
+        let running = repo.own_folder()?.join(RUNNING);
+        let is_held = || fs::symlink_metadata(&running).is_ok();
+        if !may(&repo) || is_held() {
+            return Err(busy());
+        }
+        let looking = repo.own_folder()?.join(LOOKING);
+        let _looking = Lock::take(&looking)
+            .map_err(|error| Error::io(&looking, &error))?
+            .ok_or_else(busy)?;
+        let done = repo.write_a_copy(LOOKED, crate::status::look_and_write, |read, new| {
+            let Some(_turn) = turn() else {
+                return Ok(false);
+            };
+            if is_held() {
+                return Ok(false);
+            }
+            let held = Self::hold_as(root, true)?;
+            Ok(may(&held) && held.replace_index(read, new)?)
+        })?;
+        if done {
+            repo.unremembered()
+        } else {
+            Err(busy())
+        }
+    }
+
+    /// What a look reads of files that are not as the index remembers them.
+    pub(crate) fn unremembered(&self) -> Result<u64> {
+        let mut index = self.git.index()?;
+        index.read(false)?;
+        let cost = |entry: IndexEntry| {
+            let path = self.root.join(&*String::from_utf8_lossy(&entry.path));
+            let found = fs::symlink_metadata(path).ok()?;
+            (!found.is_dir() && !is_as(&entry, &found)).then_some(found.len() + ONE_FILE)
+        };
+        Ok(index.iter().filter_map(cost).sum())
+    }
+
+    /// Makes a copy of the index, which `change` may write to and which then
+    /// takes the index's place. `change` is told what the index held and
+    /// when it was copied, by the clock that files get their times from, and
+    /// says how old the new one is to be: as old as the one there was, if
+    /// nothing. `None`: another git was in the way.
+    ///
+    /// Git reads a file again that is as new as the index or newer, since it
+    /// may have changed without showing it. An index that is newer than what
+    /// was looked at would hide that.
+    fn on_a_copy<T>(
+        &self,
+        name: &str,
+        change: impl FnOnce(
+            &Path,
+            &Option<Vec<u8>>,
+            SystemTime,
+        ) -> Result<Option<(T, Option<SystemTime>)>>,
+        replace: impl FnOnce(Option<&[u8]>, &Path) -> Result<bool>,
+    ) -> Result<Option<T>> {
+        let copy = self.own_folder()?.join(name);
+        let index = self.git.path().join("index");
+        let failed = |error: std::io::Error| Error::io(&index, &error);
+        self.clear_index_copy(name);
+        let written = made(&index);
+        let before = content(&index).map_err(failed)?;
+        let as_old_as = |then: Option<SystemTime>| {
+            let file = File::options().write(true).open(&copy)?;
+            if let Some(then) = then {
+                file.set_modified(then)?;
+            }
+            file.sync_all()
+        };
+        let done = (|| {
+            // Android gives files the time of a coarser clock than the
+            // system's, which may be some milliseconds behind it.
+            fs::write(&copy, before.as_deref().unwrap_or_default()).map_err(failed)?;
+            #[cfg(test)]
+            crate::place::testing::copied(&copy);
+            let began = fs::metadata(&copy)
+                .and_then(|copy| copy.modified())
+                .map_err(failed)?;
+            match before {
+                Some(_) => as_old_as(written),
+                None => fs::remove_file(&copy),
+            }
+            .map_err(failed)?;
+            let Some((done, as_of)) = change(&copy, &before, began)? else {
+                return Ok(None);
+            };
+            if content(&copy).map_err(failed)? == before {
+                return Ok(Some(done));
+            }
+            as_old_as(as_of.or(written).or(Some(began))).map_err(failed)?;
+            #[cfg(test)]
+            crate::place::testing::before_the_index(&self.root);
+            let replaced = replace(before.as_deref(), &copy)?;
+            Ok(replaced.then_some(done))
+        })();
+        self.clear_index_copy(name);
+        done
+    }
+
+    /// Also what a run that was cut off has left.
+    fn clear_index_copy(&self, name: &str) {
+        let copy = self.git.path().join(OWN).join(name);
+        let _ = fs::remove_file(copy.with_extension("lock"));
+        let _ = fs::remove_file(copy);
     }
 
     /// Puts a new index, whole and on the disk, in the place of the one that
-    /// was `read`, if that is still the one that is there: another git may
-    /// have changed it.
-    pub(crate) fn replace_index(&self, read: &[u8], new: &Path) -> Result<()> {
+    /// was `read`. `false`: another git has the index, or has changed it.
+    fn replace_index(&self, read: Option<&[u8]>, new: &Path) -> Result<bool> {
         let index = self.git.path().join("index");
         let lock = self.git.path().join(INDEX_LOCK);
         let mark = self.own_folder()?.join(WRITING);
@@ -330,16 +582,21 @@ impl Repo {
         let locked = File::create_new(&lock);
         #[cfg(test)]
         crate::place::testing::cut(crate::place::testing::Cut::Refreshing)?;
-        let done = locked.and_then(|_| {
-            let done = fs::read(&index).and_then(|now| {
-                if now == read {
+        let done = match locked {
+            Err(error) if error.kind() == Io::AlreadyExists => Ok(false),
+            Err(error) => Err(error),
+            Ok(_) => {
+                let done = content(&index).and_then(|now| {
+                    if now.as_deref() != read {
+                        return Ok(false);
+                    }
                     fs::rename(new, &index)?;
-                }
-                Ok(())
-            });
-            let _ = fs::remove_file(&lock);
-            done
-        });
+                    Ok(true)
+                });
+                let _ = fs::remove_file(&lock);
+                done
+            }
+        };
         let _ = fs::remove_file(&mark);
         done.map_err(|error| Error::io(&index, &error))
     }
@@ -698,6 +955,50 @@ fn seen_name(branch: &str) -> String {
     format!("refs/ferry/seen/{branch}")
 }
 
+/// Writes what is in `index` to the one in a file, of which it was made.
+fn write_changes(index: &Index, file: &Path) -> Result<()> {
+    type All = BTreeMap<(Vec<u8>, i32), IndexEntry>;
+    let all = |index: &Index| -> All {
+        let stage = |entry: &IndexEntry| i32::from((entry.flags >> 12) & 3);
+        index
+            .iter()
+            .map(|entry| ((entry.path.clone(), stage(&entry)), entry))
+            .collect()
+    };
+    let parts = |entry: &IndexEntry| {
+        let times = [entry.ctime, entry.mtime].map(|at| (at.seconds(), at.nanoseconds()));
+        let numbers = [entry.dev, entry.ino, entry.mode, entry.uid, entry.gid];
+        let flags = (entry.flags, entry.flags_extended);
+        (times, numbers, entry.file_size, entry.id, flags)
+    };
+    let mut there = Index::open(file)?;
+    let (old, new) = (all(&there), all(index));
+    let gone: Vec<_> = old.keys().filter(|key| !new.contains_key(*key)).collect();
+    let come: Vec<_> = new
+        .iter()
+        .filter(|(key, entry)| old.get(*key).map(parts) != Some(parts(entry)))
+        .map(|(_, entry)| entry)
+        .collect();
+    if gone.is_empty() && come.is_empty() {
+        return Ok(());
+    }
+    for (path, stage) in gone {
+        there.remove(Path::new(&*String::from_utf8_lossy(path)), *stage)?;
+    }
+    for entry in come {
+        there.add(entry)?;
+    }
+    Ok(there.write()?)
+}
+
+/// What a file holds. `None`: it is not there.
+fn content(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Err(error) if error.kind() == Io::NotFound => Ok(None),
+        read => read.map(Some),
+    }
+}
+
 /// When a file was written last. `None`: it is not there.
 fn made(path: &Path) -> Option<SystemTime> {
     fs::symlink_metadata(path).ok()?.modified().ok()
@@ -740,6 +1041,18 @@ impl Lock {
         Self::with(path, rustix::fs::FlockOperation::NonBlockingLockExclusive)
     }
 
+    /// The same, tried again for a while.
+    fn take_within(path: &Path, patience: Duration) -> std::io::Result<Option<Self>> {
+        let began = Instant::now();
+        loop {
+            let taken = Self::take(path)?;
+            if taken.is_some() || began.elapsed() >= patience {
+                return Ok(taken);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     /// As [`take`](Self::take), but waits until it is free.
     ///
     /// # Errors
@@ -771,6 +1084,26 @@ impl Lock {
 impl Drop for Lock {
     fn drop(&mut self) {
         let _ = rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock);
+    }
+}
+
+impl Changing {
+    /// Makes a change that looks at the files. The index learns before it
+    /// what they look like, so that they are read once, and after it what the
+    /// change did: the next look is to read only what has changed.
+    pub(crate) fn knowing_the_files<T>(&self, change: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.refresh_what_is_much();
+        let done = change()?;
+        self.refresh_what_is_much();
+        Ok(done)
+    }
+
+    /// By whoever holds the repository. Nothing is read or written unless the
+    /// next look would read much.
+    pub(crate) fn refresh_what_is_much(&self) {
+        if self.unremembered().is_ok_and(|much| much >= MUCH) {
+            self.refresh();
+        }
     }
 }
 
@@ -830,6 +1163,63 @@ pub fn inspect(root: &Path) -> Option<Found> {
         }
     }
     Some(found)
+}
+
+/// Whether a file looks as the index remembers it, by what git goes by.
+fn is_as(entry: &IndexEntry, found: &fs::Metadata) -> bool {
+    // Git keeps the last 32 bits of the size.
+    let size = u32::try_from(found.len() & u64::from(u32::MAX)).ok();
+    #[cfg(unix)]
+    let times = {
+        use std::os::unix::fs::MetadataExt;
+        let same = |then: git2::IndexTime, seconds: i64, nanoseconds: i64| {
+            i64::from(then.seconds()) == seconds
+                && (then.nanoseconds() == 0
+                    || nanoseconds == 0
+                    || i64::from(then.nanoseconds()) == nanoseconds)
+        };
+        same(entry.mtime, found.mtime(), found.mtime_nsec())
+            && same(entry.ctime, found.ctime(), found.ctime_nsec())
+    };
+    #[cfg(not(unix))]
+    let times = true;
+    times && size == Some(entry.file_size)
+}
+
+/// What tells whose an `index.lock` without a mark is, for the log: it was
+/// there after Ferry had been cut off, and may be Ferry's all the same. No
+/// name is in it. `left`: when the one that was cut off began.
+fn about_a_lock(lock: &Path, running: &Path, left: SystemTime) -> String {
+    let Ok(found) = fs::symlink_metadata(lock) else {
+        return "the lock is gone by now".to_owned();
+    };
+    let locked = found.modified().unwrap_or(left);
+    let (order, apart) = match locked.duration_since(left) {
+        Ok(apart) => ("after", apart),
+        Err(before) => ("before", before.duration()),
+    };
+    let process = fs::read_to_string(running)
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .filter(|process| *process > 0)
+        .and_then(rustix::process::Pid::from_raw);
+    let process = match process {
+        None => "is not known",
+        Some(process) if process == rustix::process::getpid() => "is this one",
+        // Another may have its number by now.
+        Some(process) => match rustix::process::test_kill_process(process) {
+            Err(rustix::io::Errno::SRCH) => "has ended",
+            _ => "may still be there",
+        },
+    };
+    format!(
+        "{UNMARKED}: {} ms old, {} bytes, made {} ms {order} the change \
+         that was cut off began, {} ms ago; the process of that change {process}",
+        age(locked).as_millis(),
+        found.len(),
+        apart.as_millis(),
+        age(left).as_millis(),
+    )
 }
 
 /// Which part of a repository git did not find, for the log: no path in it.

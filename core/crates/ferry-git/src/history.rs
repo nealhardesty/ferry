@@ -266,6 +266,8 @@ impl Repo {
             .recurse_untracked_dirs(true)
             .show_untracked_content(true)
             .include_typechange(true)
+            // A look writes nothing, see `options` in `status.rs`.
+            .update_index(false)
             .max_size(i64::try_from(FILE_LIMIT).unwrap_or(i64::MAX));
         let head = || -> Result<Option<git2::Tree<'_>>> {
             Ok(self.head_commit()?.map(|head| head.tree()).transpose()?)

@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::PoisonError;
 
 use ferry_store::remove::{remove_dir_all, remove_file};
 use git2::{
@@ -21,7 +22,7 @@ use crate::repo::{Changing, Repo};
 use crate::spot::{self, Content};
 use crate::status::within;
 
-const KEPT: &str = "refs/ferry/discarded/";
+pub(crate) const KEPT: &str = "refs/ferry/discarded/";
 
 /// What discarding would do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -193,6 +194,12 @@ impl Changing {
     /// `Unsupported`, `git.discard.nothing`, for an empty list. When
     /// something cannot be kept, nothing is discarded.
     pub fn discard(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        self.knowing_the_files(|| self.discard_all(paths, now_ms))
+    }
+
+    fn discard_all(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        // What is staged after this is not kept below, and so stays staged.
+        let at_first = Index::open(&self.git.path().join("index"))?;
         let preview = self.discard_preview(paths)?;
         let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
         let index = self.git.index()?;
@@ -260,8 +267,25 @@ impl Changing {
             let _ = remove_dir_all(&ready);
         }
         self.last_look()?;
-        self.unstage(paths)?;
+        // The files are done, and what was in them is kept: that is what the
+        // person is told, whatever becomes of the index.
+        let left = self.unstage_what_was(paths, &at_first).err();
+        *self
+            .index_left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = left;
         Ok(kept)
+    }
+
+    /// Why something that [`discard`](Self::discard) discarded is still
+    /// staged: another git kept the index busy, say. Discarding it again
+    /// unstages it. `None`: nothing is.
+    #[must_use]
+    pub fn still_staged(&self) -> Option<Error> {
+        self.index_left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Puts discarded versions back, keeping what is there now first.

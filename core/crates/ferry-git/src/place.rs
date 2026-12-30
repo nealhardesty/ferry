@@ -52,6 +52,7 @@ use git2::{
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::discard::KEPT;
 use crate::error::{Error, Kind, Result};
 use crate::given_back::NAMELESS;
 use crate::repo::{OWN, Repo};
@@ -130,6 +131,9 @@ struct Standing {
     moved: bool,
     /// What was checked out when it began still is.
     started_here: bool,
+    /// The same, and somebody has committed there since, or has moved the
+    /// branch this was going to.
+    went_on: bool,
     /// What another tool has begun since and not ended, as a code.
     blocked: Option<&'static str>,
 }
@@ -222,7 +226,7 @@ fn steps(diff: &Diff<'_>) -> Result<Steps> {
 
 /// What the index has at a path. It may answer with another spelling's
 /// entry, which is not that.
-fn staged_at(index: &Index, path: &str) -> Option<IndexEntry> {
+pub(crate) fn staged_at(index: &Index, path: &str) -> Option<IndexEntry> {
     index
         .get_path(Path::new(path), 0)
         .filter(|entry| entry.path == path.as_bytes())
@@ -360,12 +364,24 @@ impl Repo {
         let now = now.map(|at| at.to_string()).unwrap_or_default();
         let on = self.branch_name().unwrap_or_default();
         let is_there = format!("refs/heads/{on}") == note.branch;
+        let moved = (now != note.at && now != note.to) || head != note.from;
+        // Without the name, only a branch that itself moves on is known
+        // to be the one it began on.
+        let started_here = note.on.as_ref().map_or(is_there, |was| *was == on);
+        let holds = |old: &str| {
+            Oid::from_str(&head)
+                .and_then(|head| Ok(self.contains(head, Oid::from_str(old)?)))
+                .unwrap_or(false)
+        };
         Ok(Standing {
             arrived: now == note.to && is_there,
-            moved: (now != note.at && now != note.to) || head != note.from,
-            // Without the name, only a branch that itself moves on is known
-            // to be the one it began on.
-            started_here: note.on.as_ref().map_or(is_there, |was| *was == on),
+            moved,
+            started_here,
+            went_on: moved
+                && started_here
+                && (note.from.is_empty() || holds(&note.from))
+                // It had arrived, and the commit came after that.
+                && !(is_there && holds(&note.to)),
             blocked: self.begun_by_another()?,
         })
     }
@@ -453,7 +469,7 @@ impl Repo {
         if let Some(stands) = &stands
             && let Some(code) = stands.blocked
             && !stands.arrived
-            && !stands.moved
+            && (!stands.moved || stands.went_on)
         {
             // A merge, say. Its files and Ferry's cannot be told apart, so
             // nothing is touched until it has ended or was given up.
@@ -476,9 +492,8 @@ impl Repo {
         if note.is_none() && fs::symlink_metadata(own.join(OUT)).is_ok() {
             // An older Ferry ended that move and left this folder. What is
             // in it may be of a branch that is not checked out any more.
-            let tips = self.every_tip()?;
-            self.forget_other_branches(&known, &tips)?;
-            known.extend(tips);
+            self.forget_other_branches(&known)?;
+            known.extend(self.every_tip()?);
         }
         self.bring_back(&own.join(OUT), "", &known)?;
         if fs::symlink_metadata(own.join(NEW)).is_ok() {
@@ -494,6 +509,25 @@ impl Repo {
             let _ = remove_dir_all(&own.join(MAKING));
             return Ok(());
         };
+        if stands.as_ref().is_some_and(|s| s.went_on)
+            && let Some(head) = &head
+        {
+            // Somebody committed where it began. What the folder has of the
+            // other commit is Ferry's doing, and would look like changes.
+            let now = head.tree()?;
+            let to = tree(&note.to)?.ok_or_else(|| Error::new(Kind::Corrupt, "git.corrupt"))?;
+            let moved = self.differences(tree(&note.from)?.as_ref(), &to)?;
+            let mut steps = self.differences(Some(&now), &to)?;
+            steps.retain(|path, _| moved.contains_key(path));
+            for (path, step) in moved {
+                // `git commit -a` took this one from the other commit.
+                steps.entry(path).or_insert(Step {
+                    old: step.new,
+                    new: step.old,
+                });
+            }
+            return self.go_back(&steps, &note, Some(&now), by_name);
+        }
         if stands.as_ref().is_none_or(|s| s.arrived || s.moved) {
             // It had arrived: what differs by now is an edit. Or another
             // tool has moved the branch or HEAD since: where this move was
@@ -552,23 +586,34 @@ impl Repo {
     }
 
     /// Wipes the files in `moved-out` that belong to another branch only, and
-    /// are nowhere in the folder: back in it they would be new files.
-    fn forget_other_branches(&self, here: &[Tree<'_>], tips: &[Tree<'_>]) -> Result<()> {
+    /// are nowhere in the folder: back in it they would be new files, or
+    /// changes nobody made to one that somebody deleted.
+    fn forget_other_branches(&self, here: &[Tree<'_>]) -> Result<()> {
         let out = self.own_folder()?.join(OUT);
-        let index = self.git.index()?;
+        // A discard keeps a file before it takes it out, and has no note.
+        // If it was cut off, nobody deleted that file. Only the last one can
+        // have been, and only if what was done last was cut off.
+        let last = if self.after_a_cut.load(Ordering::Relaxed) {
+            self.discarded()?
+        } else {
+            Vec::new()
+        };
+        let last: HashSet<String> = last
+            .iter()
+            .filter(|one| one.at_ms == last[0].at_ms)
+            .map(|one| format!("{KEPT}{}", one.id))
+            .collect();
+        let discarded = self.tips(|name| last.contains(name))?;
+        let others = self.tips(|name| !name.starts_with(KEPT))?;
         let mut waiting = Vec::new();
         files_below(&out, "", &mut waiting)?;
         for path in waiting {
             let from = out.join(&path);
             let read = stamp(&from);
-            let is_expected = spellings(&path).iter().any(|path| {
-                let path = Path::new(path);
-                index.get_path(path, 0).is_some()
-                    || here.iter().any(|tree| tree.get_path(path).is_ok())
-            });
-            if !is_expected
-                && self.stamp_at(&path)?.is_none()
-                && self.is_known(plain(&from), &path, tips)
+            if self.stamp_at(&path)?.is_none()
+                && self.is_known(plain(&from), &path, &others)
+                && !self.is_known(plain(&from), &path, here)
+                && !self.is_known(plain(&from), &path, &discarded)
                 && stamp(&from) == read
             {
                 self.let_go(&from)?;
@@ -1159,30 +1204,7 @@ impl Repo {
     /// version that only the index has stays: its path is returned, and
     /// nothing is written if `stop`.
     fn record(&self, steps: &Steps, stop: bool) -> Result<Option<String>> {
-        let mut index = self.git.index()?;
-        index.read(false)?;
-        let staged: HashSet<&String> = steps
-            .iter()
-            .filter(|(path, step)| is_only_staged(&index, path, **step))
-            .map(|(path, _)| path)
-            .collect();
-        let first = staged.iter().min().map(|&path| path.clone());
-        if stop && first.is_some() {
-            return Ok(first);
-        }
-        let steps = || steps.iter().filter(|(path, _)| !staged.contains(path));
-        for (path, step) in steps() {
-            if step.new.is_none() {
-                let _ = index.remove(Path::new(path), 0);
-            }
-        }
-        for (path, step) in steps() {
-            if let Some((id, mode)) = step.new {
-                index.add(&entry(path, id, mode))?;
-            }
-        }
-        self.write_index(&mut index)?;
-        Ok(first)
+        self.change_index(|index| record_in(index, steps, stop))
     }
 
     /// Removes a file, and the folders that are empty without it. `seen` is
@@ -1546,8 +1568,18 @@ impl Repo {
     /// The files of every branch, here and as last fetched, and of what
     /// else has a name, such as what was discarded.
     fn every_tip(&self) -> Result<Vec<Tree<'_>>> {
+        self.tips(|_| true)
+    }
+
+    /// The files of what has a name that `wanted` agrees to.
+    fn tips(&self, wanted: impl Fn(&str) -> bool) -> Result<Vec<Tree<'_>>> {
         let mut trees = Vec::new();
         for found in self.git.references()? {
+            if let Ok(found) = &found
+                && !wanted(found.name().unwrap_or_default())
+            {
+                continue;
+            }
             // One that cannot be read makes something less known, which
             // keeps a file too many and never one too few.
             trees.extend(found.and_then(|found| found.peel_to_tree()));
@@ -1763,6 +1795,30 @@ fn beside(root: &Path, path: &str, n: u32) -> String {
     format!("{folder}{into}{stem} (kept by Ferry){nth}{end}")
 }
 
+fn record_in(index: &mut Index, steps: &Steps, stop: bool) -> Result<Option<String>> {
+    let staged: HashSet<&String> = steps
+        .iter()
+        .filter(|(path, step)| is_only_staged(index, path, **step))
+        .map(|(path, _)| path)
+        .collect();
+    let first = staged.iter().min().map(|&path| path.clone());
+    if stop && first.is_some() {
+        return Ok(first);
+    }
+    let steps = || steps.iter().filter(|(path, _)| !staged.contains(path));
+    for (path, step) in steps() {
+        if step.new.is_none() {
+            let _ = index.remove(Path::new(path), 0);
+        }
+    }
+    for (path, step) in steps() {
+        if let Some((id, mode)) = step.new {
+            index.add(&entry(path, id, mode))?;
+        }
+    }
+    Ok(first)
+}
+
 fn remove_folder(folder: &Path) -> Result<()> {
     match remove_dir_all(folder) {
         Err(error) if error.kind() != Io::NotFound => Err(Error::io(folder, &error)),
@@ -1955,6 +2011,12 @@ pub(crate) mod testing {
         /// Done once, after a look has asked what changed: somebody saves
         /// a file.
         pub(crate) static MEANWHILE: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
+        /// Done once, before an index that was made from the one there is
+        /// written: another git changes it.
+        pub(crate) static INDEX: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
+        /// Done once, when the index was copied and before the copy's time
+        /// is read.
+        pub(crate) static COPIED: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
         /// Where to stop, and how many times to pass it first.
         pub(crate) static CUT: Cell<Option<(Cut, u32)>> = const { Cell::new(None) };
         /// Done at the cut, before the process ends.
@@ -1993,6 +2055,18 @@ pub(crate) mod testing {
 
     pub(crate) fn meanwhile(root: &Path) {
         if let Some(act) = MEANWHILE.with(Cell::take) {
+            act(root);
+        }
+    }
+
+    pub(crate) fn copied(copy: &Path) {
+        if let Some(act) = COPIED.with(Cell::take) {
+            act(copy);
+        }
+    }
+
+    pub(crate) fn before_the_index(root: &Path) {
+        if let Some(act) = INDEX.with(Cell::take) {
             act(root);
         }
     }
