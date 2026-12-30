@@ -52,6 +52,18 @@ struct FolderPrompts {
 struct DeleteRequest: Identifiable {
     let id = UUID()
     var items: [BrowseItem]
+    /// What the items hold, once the core has counted it.
+    var size: SelectionSize?
+
+    /// "12 files, 34 MB." in front of the warning; the warning alone for
+    /// one file, an empty folder, and until the count is there.
+    var warning: String {
+        let final = String(localized: "This cannot be undone.")
+        guard let size, size.files + size.folders > 1 else { return final }
+        let holds = SyncFormat.inflected(
+            "^[\(size.files) file](inflect: true), \(SyncFormat.bytes(size.bytes)).")
+        return "\(holds) \(final)"
+    }
 }
 
 private struct FolderBody: View {
@@ -365,8 +377,8 @@ private struct FolderPromptsPresenter: ViewModifier {
                 }
                 .accessibilityIdentifier("folder.delete.confirm")
                 Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("This cannot be undone.")
+            } message: { request in
+                Text(verbatim: request.warning)
             }
             .problemAlert(
                 Binding(

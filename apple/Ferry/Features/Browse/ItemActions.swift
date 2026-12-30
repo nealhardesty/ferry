@@ -82,8 +82,48 @@ struct ItemActions {
     }
 
     func confirmDelete(_ items: [BrowseItem]) {
-        guard !items.isEmpty else { return }
-        prompts.deleting = DeleteRequest(items: items)
+        guard let first = items.first else { return }
+        var request = DeleteRequest(items: items)
+        // One file: its size is on its row.
+        guard items.count > 1 || first.kind == .folder else {
+            prompts.deleting = request
+            return
+        }
+        // The question says how much is in it (SPEC §9.1). A slow server
+        // does not hold it back: it comes without, and is filled in.
+        let sizes = Self.sizes(of: items, core: services.core, patience: .milliseconds(300))
+        Task {
+            var asked = false
+            for await size in sizes {
+                if !asked {
+                    asked = true
+                    request.size = size
+                    prompts.deleting = request
+                } else if let size, prompts.deleting?.id == request.id {
+                    prompts.deleting?.size = size
+                }
+            }
+        }
+    }
+
+    /// What the items hold: once, if the core answers within `patience`;
+    /// otherwise `nil` at that moment, and the answer when it comes. A
+    /// folder that cannot be counted is `nil`.
+    static func sizes(
+        of items: [BrowseItem], core: any CoreClient, patience: Duration
+    ) -> AsyncStream<SelectionSize?> {
+        let (sizes, given) = AsyncStream.makeStream(of: SelectionSize?.self)
+        let waiting = Task {
+            try await Task.sleep(for: patience)
+            given.yield(nil)
+        }
+        Task {
+            let size = try? await core.measure(locationId: items[0].locationId, paths: items.map(\.path))
+            waiting.cancel()
+            given.yield(size)
+            given.finish()
+        }
+        return sizes
     }
 
     func pick(_ items: [BrowseItem], move: Bool) {

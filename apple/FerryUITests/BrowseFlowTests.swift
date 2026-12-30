@@ -72,6 +72,21 @@ final class BrowseFlowTests: FlowTestCase {
         XCTAssertTrue(element(app, "item.Packing list.md").exists, "another file went too")
     }
 
+    /// The question about a folder says how much is in it; Cancel keeps it.
+    func testDeletingAFolderSaysWhatItHolds() {
+        let app = preview(["-FerryBrowse", "1:"])
+        let row = wait(app, "item.Notes", "the folder")
+        row.swipeLeft()
+        let swiped = app.collectionViews.buttons["Delete"].firstMatch
+        waitHittable(swiped, "the swipe's Delete")
+        tapStill(swiped)
+        XCTAssertTrue(app.staticTexts["Delete “Notes”?"].firstMatch.appears(), "nothing asked before deleting")
+        let holds = NSPredicate(format: "label MATCHES %@", "[0-9]+ files, .*B\\. This cannot be undone\\.")
+        XCTAssertTrue(
+            app.staticTexts.matching(holds).firstMatch.appears(), "it does not say how much is in it")
+        attach(app, "delete-folder")
+    }
+
     func testSelectingAndCopyingToAnotherLocation() throws {
         let app = preview(["-FerryBrowse", "1:Photos"])
         wait(app, "item.Fog.png", "the photos")
