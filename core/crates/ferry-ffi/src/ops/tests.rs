@@ -227,7 +227,19 @@ fn a_folder_is_browsed_with_its_remembered_view_recents_and_favourites() {
         };
         core.set_folder_view(location, String::new(), settings)
             .await?;
-        assert_eq!(core.folder_view(location, String::new()).await?, settings);
+        // Sorting at the top says nothing of hidden files, and leaves
+        // their switch as it was.
+        let switched = FolderViewSettings {
+            show_hidden: Some(false),
+            ..settings
+        };
+        assert_eq!(core.folder_view(location, String::new()).await?, switched);
+        assert_eq!(core.browse(request(location, "")).await?.total, 4);
+        // In a folder further in it is not written down at all, or the
+        // location's switch would no longer reach that folder.
+        core.set_folder_view(location, "sub".into(), settings)
+            .await?;
+        assert_eq!(core.folder_view(location, "sub".into()).await?, settings);
         core.set_show_hidden(location, true).await?;
         let page = core.browse(request(location, "")).await?;
         assert_eq!(page.view.view, ViewKind::Icons);
@@ -369,6 +381,20 @@ fn the_queue_works_into_a_vault_and_waits_when_it_is_locked() {
         assert_eq!(
             core.browse(request(inside, "")).await?.view.sort.key,
             BrowseSortKey::Size
+        );
+        // One view for the whole vault, so a sort in any folder of it meets
+        // the switch for hidden files: never set, it stays so.
+        let sorted = FolderViewSettings {
+            sort_key: Some(BrowseSortKey::Date),
+            ..FolderViewSettings::default()
+        };
+        core.set_folder_view(inside, "in".into(), sorted).await?;
+        assert_eq!(core.folder_view(inside, "in".into()).await?, sorted);
+        core.set_show_hidden(inside, false).await?;
+        core.set_folder_view(inside, "in".into(), sorted).await?;
+        assert_eq!(
+            core.folder_view(inside, "in".into()).await?.show_hidden,
+            Some(false)
         );
         let refused = core
             .add_favourite(inside, "in/secret.txt".into())

@@ -1495,7 +1495,9 @@ impl Core {
         .await
     }
 
-    /// Changes what one folder remembers about how it is shown.
+    /// Changes what one folder remembers about how it is shown. All of it
+    /// is replaced, except that `show_hidden: None` leaves the switch for
+    /// hidden files as it is ([`set_show_hidden`](Self::set_show_hidden)).
     ///
     /// # Errors
     ///
@@ -1520,7 +1522,9 @@ impl Core {
             view.sort_descending = settings.sort_descending;
             view.folders_first = settings.folders_first;
             view.icon_size = settings.icon_size.map(Into::into);
-            view.show_hidden = settings.show_hidden;
+            // The location's one switch is kept in the top folder's record:
+            // settings that do not speak of it leave it as it is.
+            view.show_hidden = settings.show_hidden.or(view.show_hidden);
             Ok(ops.set_folder_view(LocationId(location_id), &path, &view)?)
         })
         .await
