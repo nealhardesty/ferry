@@ -290,8 +290,9 @@ final class PaneFlowTests: FlowTestCase {
         enter("Notes", app, in: two)
         XCTAssertTrue(item("Ideas.txt", in: two).appears(), "the second did not go into Notes")
         bringUp("Crossing log.md", app, in: one)
-        // Onto a file's row: a folder's would take it in.
-        drag(item("Crossing log.md", in: one), onto: item("Ideas.txt", in: two), app, holding: 0.6)
+        // Onto a file's row: a folder's would take it in. Held until the
+        // list has said that it takes it: let go before, it flies back.
+        drag(item("Crossing log.md", in: one), onto: item("Ideas.txt", in: two), app, holding: 2)
         attach(app, "panes-after-dragging")
         XCTAssertTrue(
             item("Crossing log.md", in: two).appears(), "what was dragged is not in the other pane")
