@@ -80,6 +80,8 @@ fun Card(
                                 .widthIn(max = CARD_WIDTH)
                                 .heightIn(max = CARD_HEIGHT)
                                 .consumeWindowInsets(WindowInsets.safeDrawing)
+                                // A tap on its own ground is not one beside it.
+                                .pointerInput(Unit) { detectTapGestures {} }
                         } else {
                             Modifier
                         },

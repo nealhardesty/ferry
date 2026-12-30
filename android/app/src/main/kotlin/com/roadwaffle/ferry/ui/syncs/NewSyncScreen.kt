@@ -28,7 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
-import com.roadwaffle.ferry.runtime.areOnPhone
+import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.browse.locationDetail
 import com.roadwaffle.ferry.ui.common.BackButton
@@ -68,7 +68,7 @@ fun NewSyncScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val sides = listOfNotNull(state.first, state.other).filterIsInstance<SyncFolder.Existing>()
-    val withLocalNetwork = rememberLocalNetwork(needed = !places.areOnPhone(sides.map { it.locationId }))
+    val withLocalNetwork = rememberLocalNetwork(needed = !places.areOffLocalNetwork(sides.map { it.locationId }))
 
     /** The location being looked into, and whether for the first folder. */
     var inside by remember { mutableStateOf<Pair<Long, Boolean>?>(null) }

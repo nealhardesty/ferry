@@ -57,34 +57,29 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 | `make android-walk LONG=1` | A quarter of an hour more | Before 0.9.0, not on it |
 | `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 with two panes, under WSL2, every step in one go. Pictures in `android/build/wide/` |
 | `make android-walk-panes` | `make android-emulator`, no server | 2026-12-29 under WSL2, every step. Pictures in `android/build/panes/` |
-| `make android-drive-walk` | A debug APK, an emulator with Chrome, no release copy of Ferry beside it | **Never run yet.** `FORM=unfolded` does it beside the sidebar |
+| `make android-drive-walk` | A debug APK, an emulator with Chrome, no release copy of Ferry beside it | 2026-12-30 under WSL2, at phone size and with `FORM=unfolded`, beside the sidebar |
 | `make android-git-storage` | An emulator. All of it takes hours; `ONLY="unit kills"` is a beginning | Never run whole. Four tests are known to fail; its script names them |
 | `make android-connected-test` | A device or an emulator | 2026-12-28 |
 
 `ONLY=vault,options` does what is needed first and then those steps. `KEEP=1` leaves everything as it was at a stop, and
 `RESUME=<name>:<step>` goes on there; `<name>` is the `walk1234…` in the names of its folders.
 
-**Git's steps under WSL2, 2026-12-29.** `git_clone` stops on an x86_64 emulator at a fault of the core: a file with an
-accented name is shown as changed right after the clone (`two-machines.md`). With a plain name in its place, in a changed
-copy of the walk, these passed: clone, commit, sync, discard, put back, branch, `git_conflict` and `git_saved_meanwhile`,
-then `git_while_closed`, `git_told`, `git_removed` and `git_clone_killed`: all of them in one go, on the merged build, and
-`git_killed` left out (its second half is the known fault under 1, below). A repository did not sync while Ferry was
-closed until then; that is mended, and a change now wakes Ferry at most once in half a minute. A file that another app
-writes over in place is not reported by Android and waits for the regular wake (SPEC §27).
+**On 0.10.0 with `android-drive-fixes` merged, 2026-12-30, under WSL2** (a debug build, Android 17, x86_64): every step
+of `make android-walk` but `LONG`, Git's among them with `git_killed` whole and the accented name, in two parts on one
+emulator; `android-walk-wide`; `android-walk-panes`; and `android-drive-walk` in both forms. All passed. A file that
+another app writes over in place is not reported by Android and waits for the regular wake (SPEC §27).
 
 ## What is next, in this order
 
 **First, prove what is written.** Mend what is found, and say here what passed, on which commit.
 
-1. **The walk with Git, in one go**, then `make android-walk-wide`, on the newest commit. The second half of `git_killed`
-   stops today at a known fault: after a branch switch that was cut off, the repository's screen shows the unfinished
-   state ("63 changes") until the next Sync finishes it. No file is lost. Opening the screen should finish the switch.
+1. **The walk with Git, in one go**, and `make android-walk-wide`: done 2026-12-30.
 2. **Git beside the sidebar.** Nobody has seen a Git screen on a wide window, in the dark, or folded in the middle of a
    commit message. What to look at is in `android-wide.md`, "Git beside the sidebar"; then add it to `walk_wide.py`.
 3. **Changing a connection and signing in again**, against Samba, and WebDAV and S3: done 2026-12-29 under WSL2, as steps of `make android-walk`
    (`change_connection`, `sign_in_again`, `told_to_sign_in`, `web_dav`, `s3`). Two faults were found and mended: a folder went
    on saying that the sign-in was refused after it was accepted, and a new folder on S3 was nowhere to be seen.
-4. **Google Drive:** `make android-drive-walk`, then the same with `FORM=unfolded`. It talks to a stand-in, not to Google.
+4. **Google Drive:** `make android-drive-walk`, in both forms: done 2026-12-30. It talks to a stand-in, not to Google.
 5. **The GitHub screens against a stand-in:** signing in with a code and with a token, the list of repositories, pull
    requests, signing out. Never with somebody's real account. Two things have to be made first:
    - *A stand-in that keeps running.* The one in `core/crates/ferry-git/tests/support/github.rs` ends with its test and
@@ -99,8 +94,7 @@ writes over in place is not reported by Android and waits for the regular wake (
    **Tried 2026-12-29** under WSL2 on 8c04eef (build 567, signed, `DRY=1`, nothing published): the walk in parts on two
    emulators with Android 17, Git with a plain file name and without `git_killed`; the two panes; and 0.9.0 updated to it
    with a server, a sync and a schedule, which all stayed. All passed. Not walked on it: the sidebar and folding, Google
-   Drive, GitHub, Android 12, a real phone. Before a real one: `android/RELEASE-NOTES.md` still says that there are no
-   two panes and that nobody has tried WebDAV and S3.
+   Drive, GitHub, Android 12, a real phone. The notes for 0.10.0 are written.
 
 **Then build**, by the ranks of `android-parity.md`:
 
@@ -112,7 +106,7 @@ writes over in place is not reported by Android and waits for the regular wake (
 10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
 11. The rest of the list in its order: sync options (11), Markdown (12), and 15 to 23.
 
-**Open faults:** a clone that Ferry was ended at the very end of is whole and not listed (`two-machines.md`); accented names shown as changed on an x86_64 phone or emulator (above, under the walks); a branch switch that was cut off (1, above); paths in lower case in Review Changes
+**Open faults:** paths in lower case in Review Changes
 (`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log
 that holds `not-a-repository` now says which part was missing).
 

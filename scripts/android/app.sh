@@ -112,6 +112,11 @@ verify() { # verify APK
             note "a debug core: it can be pointed at a stand-in for Google"
         fi
     done <<<"$libs_found"
+    # A linker that takes Android's own strcasecmp says nothing, and git then misreads names (ARCHITECTURE §7.9).
+    if [ -f "$dir/lib/x86_64/libferry_ffi.so" ]; then
+        "$ROOT/scripts/git/names.sh" so "$dir/lib/x86_64/libferry_ffi.so" >/dev/null || exit 1
+        note "x86_64 compares names beyond ASCII itself"
+    fi
     if [ -n "${UNSIGNED:-}" ]; then
         note "UNSIGNED: the signature was not checked"
         return 0
