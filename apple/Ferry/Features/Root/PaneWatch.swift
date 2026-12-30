@@ -140,13 +140,18 @@ extension View {
     /// at a screen's foot stood under the bar (SPEC §27).
     ///
     /// Set inside the tab view or the stack that is to keep clear.
-    func keepsClear(foot: CGFloat) -> some View {
-        background { FootKeeper(foot: foot).takesNoRoom() }
+    ///
+    /// - Parameter unseen: something lies over all of it. It is then hidden
+    ///   from VoiceOver on that controller's own view: SwiftUI's
+    ///   `accessibilityHidden` stops short of what UIKit holds inside.
+    func keepsClear(foot: CGFloat, unseen: Bool = false) -> some View {
+        background { FootKeeper(foot: foot, unseen: unseen).takesNoRoom() }
     }
 }
 
 private struct FootKeeper: UIViewRepresentable {
     let foot: CGFloat
+    let unseen: Bool
 
     func makeUIView(context: Context) -> Finder {
         let view = Finder()
@@ -157,11 +162,13 @@ private struct FootKeeper: UIViewRepresentable {
 
     func updateUIView(_ view: Finder, context: Context) {
         view.foot = foot
+        view.unseen = unseen
         view.set()
     }
 
     final class Finder: UIView {
         var foot: CGFloat = 0
+        var unseen = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -173,8 +180,9 @@ private struct FootKeeper: UIViewRepresentable {
             while let responder = here, !(responder is UITabBarController || responder is UINavigationController) {
                 here = responder.next
             }
-            guard let around = here as? UIViewController, around.additionalSafeAreaInsets.bottom != foot else { return }
-            around.additionalSafeAreaInsets.bottom = foot
+            guard let around = here as? UIViewController else { return }
+            if around.additionalSafeAreaInsets.bottom != foot { around.additionalSafeAreaInsets.bottom = foot }
+            if around.view.accessibilityElementsHidden != unseen { around.view.accessibilityElementsHidden = unseen }
         }
     }
 }

@@ -133,7 +133,7 @@ struct WindowView: View {
                         pane: pane, foot: isFirst ? plan.firstFoot : plan.secondFoot,
                         room: plan.room(first: isFirst),
                         isShort: deck.hasTwo && still.room(first: isFirst).height < shortBelow,
-                        opener: opener(isFirst: isFirst || plan.arrangement != .side, plan)
+                        isShown: shown, opener: opener(isFirst: isFirst || plan.arrangement != .side, plan)
                     )
                     .modifier(PaneShown(shown: shown))
                     .slot(isFirst ? plan.first : plan.second)
@@ -248,6 +248,7 @@ struct WindowView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     SyncStatusStrip(style: .footer)
                 }
+                .keepsClear(foot: 0, unseen: !deck.hasTwo && deck.inUse.isCovered)
         }
         // In a stack, or it lies across the middle instead of standing here.
         .overlay(alignment: .trailing) { HStack(spacing: 0) { Divider() }.ignoresSafeArea() }

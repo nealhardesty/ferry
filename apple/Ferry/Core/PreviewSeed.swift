@@ -119,6 +119,7 @@
 
                     """)
             add(1, "Projects/site/wake.gif", 48_210)
+            add(1, "Projects/site/pier.png", 31_870)
             add(1, "Music/Harbour bell.wav", 264_644)
             add(1, "Music/Engine room.wav", 264_644)
             add(1, "Timetable 2026.pdf", 310_400)

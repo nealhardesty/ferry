@@ -17,23 +17,25 @@ struct PaneView: View {
     /// It has little height, the keyboard left out of it: a bar that is
     /// laid out anew when the keyboard comes takes the search's focus away.
     let isShort: Bool
+    /// The other pane does not have all the room.
+    let isShown: Bool
     let opener: SidebarOpener
 
     var body: some View {
         TabView(selection: $pane.place) {
             Tab(value: Place.browse) {
                 BrowsePlace(pane: pane, isWide: room.width >= 640 && !opener.shared)
-                    .keepsClear(foot: foot)
+                    .keepsClear(foot: foot, unseen: unseen)
                     .toolbar(.hidden, for: .tabBar)
             }
             Tab(value: Place.syncs) {
                 SyncsPlace(pane: pane)
-                    .keepsClear(foot: foot)
+                    .keepsClear(foot: foot, unseen: unseen)
                     .toolbar(.hidden, for: .tabBar)
             }
             Tab(value: Place.recents) {
                 RecentsPlace()
-                    .keepsClear(foot: foot)
+                    .keepsClear(foot: foot, unseen: unseen)
                     .toolbar(.hidden, for: .tabBar)
             }
         }
@@ -49,6 +51,8 @@ struct PaneView: View {
         // Under a file there is nothing to find.
         .accessibilityHidden(pane.isCovered)
     }
+
+    private var unseen: Bool { pane.isCovered || !isShown }
 
     private var name: String {
         guard deck.hasTwo else { return "" }

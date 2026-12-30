@@ -29,9 +29,12 @@ final class PaneFlowTests: FlowTestCase {
     private func floor(_ app: XCUIApplication) -> CGFloat {
         var floor = app.frame.maxY
         let strip = element(app, "strip")
-        for floating in [strip, app.tabBars.firstMatch] where floating.exists {
+        for floating in [strip, app.tabBars.firstMatch] {
+            // Where it is, in one look: the strip goes when its sync ends,
+            // and that may be between two questions.
+            guard floating.exists, let frame = placed(floating) else { continue }
             // A strip at the foot of a sidebar is over no pane.
-            if floating.frame.width > app.frame.width * 0.6 { floor = min(floor, floating.frame.minY) }
+            if frame.width > app.frame.width * 0.6 { floor = min(floor, frame.minY) }
         }
         return floor
     }
@@ -383,6 +386,73 @@ final class PaneFlowTests: FlowTestCase {
         XCTAssertTrue(
             Patience.until { begin.frame.maxY <= self.floor(app) }, "the form's button is under the bar")
         attach(app, "panes-form-below")
+    }
+
+    /// What is covered is met by nobody who asks the system what is there,
+    /// VoiceOver among them, and all of it is met again afterwards.
+    ///
+    /// Asked by `isHittable`: a look at the tree lists what is hidden too.
+    private func check(_ covered: [(String, XCUIElement)], areMet met: Bool, _ when: String) {
+        for (what, element) in covered {
+            XCTAssertTrue(
+                Patience.until { element.exists && element.isHittable == met },
+                "\(what) can \(met ? "not be met" : "be met") \(when)")
+        }
+    }
+
+    /// A file over the window covers the folder and the sidebar.
+    func testWhatAFileCoversIsNotMet() {
+        let app = start("1:Projects/site", ["-FerryPanes", "NO"])
+        var under = [
+            ("a row", element(app, "item.index.html")), ("the row that was tapped", element(app, "item.wake.gif")),
+            ("the folder's menu", element(app, "folder.menu")),
+        ]
+        if isPad {
+            under.append(("the sidebar's button", element(app, "browse.sidebar.hide")))
+            under.append(("a place in the sidebar", element(app, "home.location.Archive")))
+        }
+        check(under, areMet: true, "before the file is opened")
+        for _ in 0..<2 {
+            tap(app, "item.wake.gif", "the animation")
+            waitHittable(element(app, "viewer.gif.play"), "Pause, over the folder")
+            check(under, areMet: false, "under the file")
+            tap(app, "viewer.done", "Done")
+            waitGone(element(app, "viewer.screen"), "the viewer")
+            check(under, areMet: true, "after Done")
+        }
+    }
+
+    /// With two panes a file covers its own pane alone, and a pane that
+    /// waits while the other has all the room is covered whole.
+    func testWhatWaitsIsNotMetAndTheOtherPaneIs() {
+        let app = start("1:Projects/site", ["-FerryPanes", "YES"])
+        let one = first(app)
+        let two = second(app)
+        XCTAssertTrue(item("Photos", in: two).appears() || item("index.html", in: two).appears(), "no second folder")
+        let theirs = openRows(app, in: two)[0]
+        let beside = [("a row of the other pane", two.descendants(matching: .any)[theirs.identifier].firstMatch)]
+        let mine = [("a row of the pane", item("index.html", in: one))]
+        check(mine + beside, areMet: true, "before anything is opened")
+        tapStill(item("wake.gif", in: one))
+        waitHittable(element(app, "viewer.gif.play"), "Pause, over its pane")
+        check(mine, areMet: false, "under the file")
+        check(beside, areMet: true, "beside the file")
+        if isPad {
+            check([("a place in the sidebar", element(app, "home.location.Archive"))], areMet: true, "beside it")
+        }
+        tap(app, "viewer.done", "Done")
+        waitGone(element(app, "viewer.screen"), "the viewer")
+        check(mine + beside, areMet: true, "after Done")
+
+        menu(app, "Enlarge This Pane")
+        let waiting = element(app, "pane.waiting")
+        XCTAssertTrue(waiting.appears(), "nothing names the pane that waits")
+        // Which has the room is the pane in use: the first, last tapped.
+        check(beside, areMet: false, "while it waits")
+        check(mine, areMet: true, "with all the room")
+        tapStill(waiting)
+        XCTAssertTrue(element(app, "pane.divider").appears(), "both panes did not come back")
+        check(mine + beside, areMet: true, "when both are back")
     }
 
     /// Drags a row. It lifts after half a second and its menu opens a little

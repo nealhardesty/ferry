@@ -91,14 +91,19 @@ final class GapFlowTests: FlowTestCase {
 
         tap(app, "item.logo.svg", "the drawing")
         wait(app, "viewer.svg.preview", "the drawn SVG")
+        XCTAssertEqual(
+            app.buttons.matching(identifier: "editor.edit").count, 1, "the editor's buttons are there more than once")
         attach(app, "svg")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
 
         tap(app, "item.wake.gif", "the animation")
         wait(app, "viewer.gif.play", "the pause button")
+        wait(app, "viewer.position", "which file of how many this is")
         attach(app, "gif")
         tap(app, "viewer.gif.play", "Pause")
+        // The tap arrived: the button now offers the opposite.
+        waitFor(element(app, "viewer.gif.play"), "label == 'Play'", "Pause did not pause the animation")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
     }

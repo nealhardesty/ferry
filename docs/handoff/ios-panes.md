@@ -31,6 +31,10 @@ A pane is a `BrowsePane`: its place, folders, syncs, open file and larger screen
 - **A viewer with a menu and bars of its own** (the PDF reader that comes next) lives in `ViewerScreen` and has the
   pane's room, whatever that is. `pane.hidesBar` takes the tab bar away for it.
 - A view that only has to be in the window takes no room (`takesNoRoom`; SPEC §27).
+- **What is covered is hidden twice**: by `accessibilityHidden`, and by `keepsClear(foot:unseen:)` on the UIKit
+  controller's view, which the first does not reach. A new stack or tab view that a file can cover needs both.
+- **A viewer's own control at the foot goes through `ViewerChrome`** and stands in `ViewerScreen.atTheFoot`, with the
+  number of the file. A player has its bar there, so its number stands under the name.
 
 ## Trying it
 
