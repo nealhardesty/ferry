@@ -580,7 +580,7 @@
                         record: record, branches: ["main": [commit]], remoteBranches: ["main"], index: files))
                 return record
             }
-            core.git.place(record, files: files, setup: core.setup, world: core.world)
+            core.git.place(record, in: request.parent, files: files, setup: core.setup, world: core.world)
             core.git.announce(record.id)
             core.send(.definitionsChanged(what: .locations))
             return record

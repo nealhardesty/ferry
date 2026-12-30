@@ -113,6 +113,11 @@
                 state.settings["general.device_name"] = "\"My iPhone\""
             case .populated, .git:
                 Self.populate(&state, documents: documents)
+                // Another place on this device, to keep a repository in.
+                if scenario == .git, LaunchArguments.bool("FerryPreviewExtras") {
+                    state.locations.append(
+                        PreviewData.location(id: 30, name: "Work", kind: .device, path: "/preview/Work"))
+                }
             case .allShares:
                 Self.populate(&state, documents: documents)
                 Self.addServersWithAllShares(&state)

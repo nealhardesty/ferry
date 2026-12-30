@@ -51,6 +51,30 @@ final class GitFlowTests: FlowTestCase {
         appears(app, "git.bar")
     }
 
+    /// Cloned into a folder that is itself a place: it is listed in Browse,
+    /// and its menu opens the repository and does not offer what the core
+    /// refuses.
+    func testARepositoryInsideAnotherPlaceIsListed() {
+        let app = start(["-FerrySheet", "add-connection", "-FerryPreviewExtras", "YES"])
+        reach(app, "connection.kind.git", "Git Repository").tap()
+        reach(app, "git.add.location", "Keep It In").tap()
+        let other = app.buttons["Work"].firstMatch
+        waitHittable(other, "the other place")
+        other.tap()
+        reach(app, "git.add.repository.sam-example/timetable", "a repository on GitHub").tap()
+        appears(app, "git.bar")
+        if UIDevice.current.userInterfaceIdiom == .phone { goBack(app) }
+        let row = reach(app, "home.location.timetable", "the repository in Browse")
+        attach(app, "git-inside-another-place")
+        row.press(forDuration: 1)
+        let open = app.buttons["Open Repository"].firstMatch
+        waitHittable(open, "Open Repository")
+        XCTAssertFalse(app.buttons["Remove Location…"].exists, "it offers what the core refuses")
+        attach(app, "git-inside-another-place-menu")
+        tapStill(open)
+        appears(app, "git.changes")
+    }
+
     func testCancelingAClone() {
         let app = start(["-FerrySheet", "add-connection"])
         reach(app, "connection.kind.git", "Git Repository").tap()

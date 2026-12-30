@@ -295,12 +295,27 @@
             id: 41, login: login, name: "Sam Example", commitEmail: "1234+sam-example@users.noreply.github.com")
 
         /// Makes a repository's location and puts its files there.
-        func place(_ record: GitRepository, files: [String: String], setup: PreviewSetup, world: PreviewWorld) {
+        /// In a location of its own; inside another one it is hidden, as
+        /// the core records it.
+        func place(
+            _ record: GitRepository, in parent: ItemPlace? = nil, files: [String: String], setup: PreviewSetup,
+            world: PreviewWorld
+        ) {
             setup.change { state in
+                guard let parent, let above = state.locations.first(where: { $0.id == parent.locationId }) else {
+                    state.locations.append(
+                        PreviewData.location(
+                            id: record.locationId, name: record.name, kind: .device,
+                            path: setup.documents + "/Repositories/" + record.name))
+                    return
+                }
+                let inside = parent.path.isEmpty ? record.name : parent.path + "/" + record.name
                 state.locations.append(
-                    PreviewData.location(
-                        id: record.locationId, name: record.name, kind: .device,
-                        path: setup.documents + "/Repositories/" + record.name))
+                    LocationRecord(
+                        id: record.locationId, name: record.name, kind: .device, connectionId: nil,
+                        path: above.path + "/" + inside, vaultId: nil, hasBookmark: false, abilities: nil,
+                        probedMs: nil, createdMs: 0, updatedMs: 0, hidden: true, parentLocationId: above.id,
+                        parentPath: inside))
             }
             world.state.withLock { state in
                 state.files[record.locationId] = [:]

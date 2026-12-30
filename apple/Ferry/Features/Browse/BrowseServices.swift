@@ -365,7 +365,10 @@ final class BrowseServices {
     }
 
     func locationName(_ id: Int64) -> String {
-        location(id).map { PlaceVisibility.name(of: $0, among: locations) } ?? ""
+        guard let location = location(id) else { return "" }
+        // A place that is listed has its own name, a repository inside
+        // another place too.
+        return tuckedAway.contains(id) ? PlaceVisibility.name(of: location, among: locations) : location.name
     }
 
     /// Whether a place is where a server's shares are listed: nothing can

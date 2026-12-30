@@ -1,7 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "^[%llu file](inflect: true) could not be synced. The rest is done." : {},
     "“%@” finished with problems" : {},
     "^[%llu file](inflect: true), %@." : {
       "localizations" : {
@@ -13,6 +12,7 @@
         }
       }
     },
+    "^[%llu file](inflect: true) could not be synced. The rest is done." : {},
     "" : {},
     "%@" : {},
     "%@ %@ %@" : {
@@ -1708,6 +1708,7 @@
     "Open Folder" : {},
     "Open Google's Page" : {},
     "Open It" : {},
+    "Open Repository" : {},
     "Open Settings" : {},
     "Open Tailscale" : {},
     "Open Vault" : {},

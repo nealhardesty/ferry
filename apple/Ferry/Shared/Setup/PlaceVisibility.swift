@@ -19,14 +19,22 @@ import Foundation
 ///   copied into it by hand could damage the vault (`VaultStorage`). The
 ///   app remembers which locations it made for this. Settings › Files ›
 ///   "Show storage locations" lists them (`app.show_storage_locations`).
+///
+/// **A repository is a place, wherever it is kept** (SPEC §11.1). One inside
+/// another location is a folder of it to the core, `hidden` like a sync's
+/// side, but it has a name of its own and is listed under it.
 enum PlaceVisibility {
     /// Whether a vault's storage locations are listed after all.
     static let showAllKey = "app.show_storage_locations"
 
     /// The locations to leave out of Browse and of the pickers.
-    static func tuckedAway(core: any SetupCore, locations: [LocationRecord], vaults: [VaultStatus]) async -> Set<Int64>
-    {
-        let hidden = Set(locations.filter(\.hidden).map(\.id))
+    static func tuckedAway(
+        core: any SetupCore & GitCore, locations: [LocationRecord], vaults: [VaultStatus]
+    ) async -> Set<Int64> {
+        var hidden = Set(locations.filter(\.hidden).map(\.id))
+        if !hidden.isEmpty {
+            hidden.subtract(((try? await core.gitRepositories()) ?? []).map(\.locationId))
+        }
         if await showsAll(core: core) { return hidden }
         return hidden.union(await VaultStorage.hidden(core: core, vaults: vaults))
     }

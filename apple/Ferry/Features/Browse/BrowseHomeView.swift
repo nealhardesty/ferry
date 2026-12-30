@@ -141,23 +141,7 @@ struct BrowseHomeView: View {
                     }
                     .locationActions(
                         location, vaultId: vault?.vault.id,
-                        extra: vault.flatMap { vault in
-                            vault.unlocked
-                                ? AnyView(
-                                    Button {
-                                        Task {
-                                            do {
-                                                _ = try await services.core.lockVault(id: vault.vault.id)
-                                            } catch {
-                                                services.problem = Problem(
-                                                    FerryError.from(error), title: "Could not lock the vault",
-                                                    in: nil)
-                                            }
-                                        }
-                                    } label: {
-                                        Label("Lock", systemImage: "lock")
-                                    }) : nil
-                        })
+                        extra: extraActions(location, vault))
                 }
                 if let add = setup.addConnection {
                     Button(action: add) {
@@ -309,6 +293,36 @@ struct BrowseHomeView: View {
                 }
             }
         }
+    }
+
+    /// What a row's menu has besides a location's own actions: Lock for a
+    /// vault that is open, and the repository's screen for a repository.
+    private func extraActions(_ location: LocationRecord, _ vault: VaultStatus?) -> AnyView? {
+        if let vault, vault.unlocked {
+            return AnyView(
+                Button {
+                    Task {
+                        do {
+                            _ = try await services.core.lockVault(id: vault.vault.id)
+                        } catch {
+                            services.problem = Problem(
+                                FerryError.from(error), title: "Could not lock the vault", in: nil)
+                        }
+                    }
+                } label: {
+                    Label("Lock", systemImage: "lock")
+                })
+        }
+        if let git, let repository = git.repository(inLocation: location.id) {
+            return AnyView(
+                Button {
+                    git.open(repository.id)
+                } label: {
+                    Label("Open Repository", systemImage: "arrow.triangle.branch")
+                }
+                .accessibilityIdentifier("home.menu.repository"))
+        }
+        return nil
     }
 
     private func subtitle(_ location: LocationRecord, _ vault: VaultStatus?, _ model: BrowseHomeModel) -> String {
