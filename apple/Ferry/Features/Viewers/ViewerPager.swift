@@ -27,6 +27,7 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
         pager.delegate = context.coordinator
         pager.view.backgroundColor = .clear
         pager.setViewControllers([context.coordinator.controller(index)], direction: .forward, animated: false)
+        context.coordinator.listen(to: pager)
         return pager
     }
 
@@ -39,7 +40,13 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
         private var pager: ViewerPager
         /// The page on screen and its neighbours: the rest is made again.
         private var controllers: [Int: PageController] = [:]
+        /// Whether the system is turning pages: from the first movement of a
+        /// finger, or from Ferry's own turn, until all is at rest. It takes no
+        /// other page until then, or it ends the app (SPEC §27, 2026-12-30).
         private var isTurning = false
+        private let rest = PagerRest()
+        /// The file asked for by other means than a swipe, while one goes on.
+        private var wanted: Int?
 
         init(_ pager: ViewerPager) { self.pager = pager }
 
@@ -61,39 +68,62 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
         }
 
         func update(_ new: ViewerPager, in view: UIPageViewController) {
+            // Only what is new in it was asked for: a swipe moves the pages
+            // first and the index when it has ended.
+            if new.index != pager.index { wanted = new.index }
             pager = new
             for (index, controller) in controllers { controller.rootView = content(index) }
-            // Given again, it also forgets the neighbors it had asked for.
-            if (view.dataSource == nil) != new.isHeld { view.dataSource = new.isHeld ? nil : self }
-            guard !isTurning, !isSwiped(view), let shown = view.viewControllers?.first as? PageController,
-                shown.index != new.index
-            else { return }
+            guard !isTurning else { return }
+            guard scroll(of: view)?.isMoving != true else { return begin(view) }
+            let shown = (view.viewControllers?.first as? PageController)?.index
+            if wanted == shown { wanted = nil }
+            guard wanted != nil || (view.dataSource == nil) != new.isHeld else { return }
+            begin(view)
+        }
+
+        /// The finger has touched the pages.
+        @objc func dragged(_ recognizer: UIPanGestureRecognizer) {
+            guard recognizer.state == .began, let view = system else { return }
+            begin(view)
+        }
+
+        weak var system: UIPageViewController?
+
+        private func scroll(of view: UIPageViewController?) -> UIScrollView? {
+            view?.view.subviews.lazy.compactMap { $0 as? UIScrollView }.first
+        }
+
+        func listen(to view: UIPageViewController) {
+            system = view
+            scroll(of: view)?.panGestureRecognizer.addTarget(self, action: #selector(dragged))
+        }
+
+        /// What was asked for is done once the pages rest. The rest is seen
+        /// and not told of: a swipe let go at once ends without a word.
+        private func begin(_ view: UIPageViewController) {
             isTurning = true
-            // After the update that asked for it, for the reason above.
-            Task { [weak self, weak view] in
+            rest.wait(for: { [weak self, weak view] in self?.scroll(of: view) }) { [weak self, weak view] in
                 guard let self, let view else { return }
-                self.turn(view, from: shown.index)
+                self.end(view)
             }
         }
 
-        private func turn(_ view: UIPageViewController, from old: Int) {
+        private func end(_ view: UIPageViewController) {
+            guard let shown = view.viewControllers?.first as? PageController else { return isTurning = false }
+            // Given again, it also forgets the neighbors it had asked for.
+            if (view.dataSource == nil) != pager.isHeld { view.dataSource = pager.isHeld ? nil : self }
+            forget(but: shown.index)
+            let next = wanted
+            wanted = nil
+            guard let next, next != shown.index, (0..<pager.count).contains(next) else {
+                isTurning = false
+                if pager.index != shown.index { pager.index = shown.index }
+                return
+            }
             view.setViewControllers(
-                [controller(pager.index)], direction: pager.index > old ? .forward : .reverse,
-                animated: pager.animated && view.viewIfLoaded?.window != nil
-            ) { [weak self, weak view] _ in
-                // The system goes on with its own turning after this call.
-                Task { @MainActor in
-                    guard let self, let view else { return }
-                    self.isTurning = false
-                    self.forget(but: self.pager.index)
-                    self.update(self.pager, in: view)
-                }
-            }
-        }
-
-        private func isSwiped(_ view: UIPageViewController) -> Bool {
-            view.view.subviews.compactMap { $0 as? UIScrollView }
-                .contains { $0.isTracking || $0.isDragging || $0.isDecelerating }
+                [controller(next)], direction: next > shown.index ? .forward : .reverse,
+                animated: pager.animated && view.viewIfLoaded?.window != nil)
+            begin(view)
         }
 
         private func forget(but index: Int) {
@@ -118,12 +148,14 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
         }
 
         func pageViewController(
+            _ view: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]
+        ) { begin(view) }
+
+        /// Not yet the time for another page: the system goes on with its
+        /// own turning after this call.
+        func pageViewController(
             _ view: UIPageViewController, didFinishAnimating finished: Bool,
             previousViewControllers: [UIViewController], transitionCompleted completed: Bool
-        ) {
-            guard !isTurning, let shown = view.viewControllers?.first as? PageController else { return }
-            forget(but: shown.index)
-            if pager.index != shown.index { pager.index = shown.index }
-        }
+        ) { begin(view) }
     }
 }

@@ -174,6 +174,55 @@ struct PDFReaderTests {
         #expect(after.page === place.page && abs(after.point.y - place.point.y) < 6)
     }
 
+    enum Act: String, CaseIterable, Sendable { case size, layout, jump, dark, direction }
+
+    /// What a restless hand does: while a page still turns, the device is
+    /// turned, another layout is chosen, a page is jumped to. The system's
+    /// page turner ended the app there (SPEC §27, 2026-12-30).
+    @Test(
+        "What happens while a page turns is done when it has landed", arguments: Act.allCases,
+        [ReadingLayout.single, .double, .doubleTitle])
+    func restless(act: Act, layout: ReadingLayout) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 800, height: 700)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let reader = PDFReader(item: item("a.pdf"), core: PreviewCore())
+        reader.canvas.frame = window.bounds
+        window.addSubview(reader.canvas)
+        await reader.open(.memory(PreviewPDF.book(pages: 60)))
+        reader.beginReading()
+        reader.choose(layout)
+        reader.go(to: 6)
+        try await Task.sleep(for: .milliseconds(600))
+        for wait in [30, 60, 90, 120, 150] {
+            reader.choose(layout)
+            try await Task.sleep(for: .milliseconds(400))
+            let turner = try #require(PageTurn.turner(in: reader.canvas))
+            let turn = try #require(PageTurn(turner))
+            try await Task.sleep(for: .milliseconds(wait))
+            switch act {
+            case .size:
+                let isWide = reader.canvas.bounds.width > 500
+                reader.canvas.frame.size = isWide ? CGSize(width: 400, height: 760) : CGSize(width: 800, height: 700)
+            case .layout: reader.choose(layout == .single ? .double : .single)
+            case .jump: reader.go(to: 20 + wait / 5)
+            case .dark: reader.setDark(!reader.isDark)
+            case .direction: reader.setRightToLeft(!reader.isRightToLeft)
+            }
+            reader.canvas.layoutIfNeeded()
+            // Of a new size the turner makes something itself: only Ferry's
+            // own part has to wait.
+            if act != .size { #expect(try await turn.landsUndisturbed() == true, "\(wait)") }
+            try await Task.sleep(for: .milliseconds(900))
+            let shown = try #require(reader.canvas.pdf.currentPage.flatMap { reader.document?.index(for: $0) })
+            #expect(reader.shownPages.contains(shown), "\(wait): \(reader.shownPages) is said, \(shown) is shown")
+            if act == .jump { #expect(reader.shownPages.contains(20 + wait / 5), "\(wait): at \(reader.shownPages)") }
+        }
+        reader.endReading()
+    }
+
     @Test("Another version of the file is shown at the same page")
     func replaced() async {
         let reader = await open(item("a.pdf"), PreviewCore())

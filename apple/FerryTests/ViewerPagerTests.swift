@@ -13,6 +13,8 @@ struct ViewerPagerTests {
     final class Log {
         var index = 0
         var isHeld = false
+        /// Something else in the viewer, as its bars.
+        var changes = 0
         @ObservationIgnored var here: [Int] = []
         @ObservationIgnored let tokens = NSHashTable<Token>.weakObjects()
     }
@@ -21,6 +23,7 @@ struct ViewerPagerTests {
 
     struct Page: View {
         let number: Int
+        let changes: Int
         let log: Log
         @State private var token = Token()
         @State private var text = ""
@@ -42,17 +45,18 @@ struct ViewerPagerTests {
         @Bindable var log: Log
         var animated = false
         var body: some View {
+            let changes = log.changes
             ViewerPager(count: 100, index: $log.index, animated: animated, isHeld: log.isHeld) { number in
-                Page(number: number, log: log)
+                Page(number: number, changes: changes, log: log)
             }
         }
     }
 
-    private func show(_ log: Log) throws -> UIWindow {
+    private func show(_ log: Log, animated: Bool = false) throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
-        window.rootViewController = UIHostingController(rootView: Pages(log: log))
+        window.rootViewController = UIHostingController(rootView: Pages(log: log, animated: animated))
         window.isHidden = false
         window.layoutIfNeeded()
         return window
@@ -95,16 +99,75 @@ struct ViewerPagerTests {
         let log = Log()
         let window = try show(log)
         try await until("the first page") { log.here == [0] }
-        func pager(in controller: UIViewController?) -> UIPageViewController? {
-            (controller as? UIPageViewController)
-                ?? controller?.children.lazy.compactMap { pager(in: $0) }.first
-        }
         let found = try #require(pager(in: window.rootViewController))
         #expect(found.dataSource != nil)
         log.isHeld = true
         try await until("it is held") { found.dataSource == nil }
         log.isHeld = false
         try await until("it is free") { found.dataSource != nil }
+        window.isHidden = true
+    }
+
+    // MARK: Something is asked for while a page turns
+
+    private func pager(in controller: UIViewController?) -> UIPageViewController? {
+        (controller as? UIPageViewController)
+            ?? controller?.children.lazy.compactMap { pager(in: $0) }.first
+    }
+
+    /// The system ends the app when its turner is given a page while it
+    /// brings another (SPEC §27, 2026-12-30).
+    @Test(
+        "A file asked for while a page turns comes when that has landed",
+        arguments: [30, 60, 90, 120, 150])
+    func asked(after wait: Int) async throws {
+        let log = Log()
+        log.index = 5
+        let window = try show(log, animated: true)
+        try await until("the first page") { log.here.contains(5) }
+        try await Task.sleep(for: .milliseconds(200))
+        let system = try #require(pager(in: window.rootViewController))
+        for round in 1...3 {
+            let turn = try #require(PageTurn(system))
+            try await Task.sleep(for: .milliseconds(wait))
+            let to = log.index + 10
+            log.index = to
+            #expect(try await turn.landsUndisturbed() == true)
+            try await until("round \(round): \(log.here), \(log.index)") { log.here == [to] && log.index == to }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        window.isHidden = true
+    }
+
+    /// The pages move first and the index follows: what the viewer changes
+    /// in between, as its bars, does not bring the old file back.
+    @Test("A file that a swipe has brought stays, whatever changes in the viewer")
+    func stays() async throws {
+        let log = Log()
+        let window = try show(log, animated: true)
+        try await until("the first page") { log.here.contains(0) }
+        try await Task.sleep(for: .milliseconds(200))
+        let system = try #require(pager(in: window.rootViewController))
+        _ = try #require(PageTurn(system))
+        for _ in 0..<40 {
+            log.changes += 1
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        system.delegate?.pageViewController?(
+            system, didFinishAnimating: true, previousViewControllers: [], transitionCompleted: true)
+        try await until("the next file: \(log.here), \(log.index)") { log.here == [1] && log.index == 1 }
+        window.isHidden = true
+    }
+
+    @Test("A swipe that ends without a word does not hold the pages")
+    func dropped() async throws {
+        let log = Log()
+        let window = try show(log, animated: true)
+        try await until("the first page") { log.here.contains(0) }
+        let system = try #require(pager(in: window.rootViewController))
+        system.delegate?.pageViewController?(system, willTransitionTo: [])
+        log.index = 7
+        try await until("it goes on: \(log.here)") { log.here == [7] }
         window.isHidden = true
     }
 

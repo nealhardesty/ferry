@@ -116,7 +116,12 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     nonisolated func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {}
 
     /// Whether a finger moves the pages, or they still move from one.
-    var isBeingMoved: Bool { pdf.scrollViews.contains { $0.isTracking || $0.isDragging || $0.isDecelerating } }
+    var isBeingMoved: Bool { pdf.scrollViews.contains { $0.isMoving } }
+
+    /// What the system turns pages with, in a paged layout.
+    var pager: UIScrollView? {
+        pdf.isUsingPageViewController ? pdf.scrollViews.first { $0.isPagingEnabled } : nil
+    }
 
     // MARK: Where the scroll is
 
