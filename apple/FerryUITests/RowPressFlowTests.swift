@@ -17,7 +17,7 @@ final class RowPressFlowTests: FlowTestCase {
             let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0.2,1.2")
             row(app, "Projects").press(forDuration: 1.0)
             XCTAssertFalse(
-                app.navigationBars["Projects"].appears(within: 5),
+                element(app, "item.ferry").appears(within: 5),
                 "a long press opened the row in the \(view)")
             XCTAssertTrue(app.buttons["Get Info"].firstMatch.exists, "the menu did not come up in the \(view)")
         }

@@ -8,17 +8,18 @@ final class PatienceTests: FlowTestCase {
         launch(["-FerryPreviewCore", "YES", "-FerryWelcome", "skip"] + arguments)
     }
 
-    /// The app stops answering for 25 seconds, right after a tap, and a
-    /// patience of 10 is enough: the standstill is one look.
+    /// The app stops answering for 25 seconds as the finger comes down, and
+    /// a patience of 10 is enough: the standstill is one look.
     func testAStandstillIsNotAFault() {
-        let app = preview(["-FerryBrowse", "1:", "-FerryPressStall", "0.3,25"])
+        let app = preview(["-FerryBrowse", "1:", "-FerryPressStall", "0,25"])
         let row = wait(app, "item.Projects", "a folder")
         waitHittable(row, "a folder")
         let clock = ContinuousClock()
         let began = clock.now
         // Not `tap()`, which would itself wait until the app answers.
         row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.navigationBars["Projects"].appears(within: 10), "a standstill was taken for a fault")
+        // By what is in it: an iPad gives a folder no bar of its name.
+        XCTAssertTrue(element(app, "item.ferry").appears(within: 10), "a standstill was taken for a fault")
         XCTAssertGreaterThan(clock.now - began, .seconds(15), "the app never stood still, so nothing was proven")
     }
 
