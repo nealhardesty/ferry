@@ -213,7 +213,9 @@ fn a_clone_that_fails_leaves_no_trace() {
     // An address with the token in it signs in, and is kept without it.
     let mut hidden = request(&server);
     hidden.sign_in = RepoSignIn::None;
-    hidden.url = server.url().replace("127", &format!("{USER}:{TOKEN}@127"));
+    hidden.url = server
+        .url()
+        .replacen("127", &format!("{USER}:{TOKEN}@127"), 1);
     let repo = run(async { core.clone_repo(hidden)?.wait().await }).unwrap();
     assert!(repo.has_token);
     assert!(!format!("{repo:?}").contains(TOKEN));
@@ -290,7 +292,9 @@ fn a_repository_inside_a_location_is_found_added_and_kept() {
         &["clone", "-q", server.bare().to_str().unwrap(), "notes"],
     );
     let root = home.path().join("work/notes");
-    let hidden = server.url().replace("127", &format!("{USER}:{TOKEN}@127"));
+    let hidden = server
+        .url()
+        .replacen("127", &format!("{USER}:{TOKEN}@127"), 1);
     git(&root, &["remote", "set-url", "origin", &hidden]);
     let found = run(core.find_repos(place.id, "work".into())).unwrap();
     assert_eq!(found.len(), 1);
