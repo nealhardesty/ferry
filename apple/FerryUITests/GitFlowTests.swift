@@ -75,6 +75,19 @@ final class GitFlowTests: FlowTestCase {
         appears(app, "git.changes")
     }
 
+    /// The repository's bar is read after the files are listed. It comes in
+    /// above them, in sight, and covers none (a fault Android had).
+    func testABarThatComesLateIsInSightAndCoversNoFile() {
+        let app = start(["-FerryBrowse", "21:"])
+        let bar = wait(app, "git.bar", "the repository's bar")
+        let first = wait(app, "item.Sources", "the first folder")
+        Patience.rest(1)
+        attach(app, "git-bar-late")
+        waitHittable(bar, "the bar")
+        XCTAssertGreaterThanOrEqual(first.frame.minY, bar.frame.maxY - 1, "the bar covers the first row")
+        XCTAssertGreaterThan(bar.frame.minY, 0, "the bar is out of sight")
+    }
+
     func testCancelingAClone() {
         let app = start(["-FerrySheet", "add-connection"])
         reach(app, "connection.kind.git", "Git Repository").tap()
