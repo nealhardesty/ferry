@@ -357,7 +357,7 @@ impl Shared {
             .await,
         );
         self.repo_changed(id);
-        let (done, given_back) = done?;
+        let (done, given_back) = done.inspect_err(|error| self.say_whose_lock(id, error))?;
         self.say_given_back(id, given_back);
         done
     }
@@ -371,6 +371,17 @@ impl Shared {
                 "git",
                 &format!("repository {id}: {files} edits made during a move were given back"),
             );
+        }
+    }
+
+    /// A change was cut off, and a lock is there that Ferry cannot tell to
+    /// be its own. Ferry 0.9.0 and older ones could leave such a lock.
+    pub(super) fn say_whose_lock(&self, id: i64, error: &FerryError) {
+        // Any other text may have a path in it.
+        if let Some(message) = error.detail().message
+            && message.starts_with(ferry_git::UNMARKED)
+        {
+            crate::log::warn(self, "git", &format!("repository {id}: {message}"));
         }
     }
 

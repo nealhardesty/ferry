@@ -52,6 +52,7 @@ use git2::{
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
+use crate::discard::KEPT;
 use crate::error::{Error, Kind, Result};
 use crate::given_back::NAMELESS;
 use crate::repo::{OWN, Repo};
@@ -476,9 +477,8 @@ impl Repo {
         if note.is_none() && fs::symlink_metadata(own.join(OUT)).is_ok() {
             // An older Ferry ended that move and left this folder. What is
             // in it may be of a branch that is not checked out any more.
-            let tips = self.every_tip()?;
-            self.forget_other_branches(&known, &tips)?;
-            known.extend(tips);
+            self.forget_other_branches(&known)?;
+            known.extend(self.every_tip()?);
         }
         self.bring_back(&own.join(OUT), "", &known)?;
         if fs::symlink_metadata(own.join(NEW)).is_ok() {
@@ -552,23 +552,23 @@ impl Repo {
     }
 
     /// Wipes the files in `moved-out` that belong to another branch only, and
-    /// are nowhere in the folder: back in it they would be new files.
-    fn forget_other_branches(&self, here: &[Tree<'_>], tips: &[Tree<'_>]) -> Result<()> {
+    /// are nowhere in the folder: back in it they would be new files, or
+    /// changes nobody made to one that somebody deleted.
+    fn forget_other_branches(&self, here: &[Tree<'_>]) -> Result<()> {
         let out = self.own_folder()?.join(OUT);
-        let index = self.git.index()?;
+        // A discard keeps a file before it takes it out, and has no note.
+        // If it was cut off, nobody deleted that file.
+        let discarded = self.tips(|name| name.starts_with(KEPT))?;
+        let others = self.tips(|name| !name.starts_with(KEPT))?;
         let mut waiting = Vec::new();
         files_below(&out, "", &mut waiting)?;
         for path in waiting {
             let from = out.join(&path);
             let read = stamp(&from);
-            let is_expected = spellings(&path).iter().any(|path| {
-                let path = Path::new(path);
-                index.get_path(path, 0).is_some()
-                    || here.iter().any(|tree| tree.get_path(path).is_ok())
-            });
-            if !is_expected
-                && self.stamp_at(&path)?.is_none()
-                && self.is_known(plain(&from), &path, tips)
+            if self.stamp_at(&path)?.is_none()
+                && self.is_known(plain(&from), &path, &others)
+                && !self.is_known(plain(&from), &path, here)
+                && !self.is_known(plain(&from), &path, &discarded)
                 && stamp(&from) == read
             {
                 self.let_go(&from)?;
@@ -1523,8 +1523,18 @@ impl Repo {
     /// The files of every branch, here and as last fetched, and of what
     /// else has a name, such as what was discarded.
     fn every_tip(&self) -> Result<Vec<Tree<'_>>> {
+        self.tips(|_| true)
+    }
+
+    /// The files of what has a name that `wanted` agrees to.
+    fn tips(&self, wanted: impl Fn(&str) -> bool) -> Result<Vec<Tree<'_>>> {
         let mut trees = Vec::new();
         for found in self.git.references()? {
+            if let Ok(found) = &found
+                && !wanted(found.name().unwrap_or_default())
+            {
+                continue;
+            }
             // One that cannot be read makes something less known, which
             // keeps a file too many and never one too few.
             trees.extend(found.and_then(|found| found.peel_to_tree()));
@@ -1959,6 +1969,9 @@ pub(crate) mod testing {
         /// Done once, before an index that was made from the one there is
         /// written: another git changes it.
         pub(crate) static INDEX: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
+        /// Done once, when the index was copied and before the copy's time
+        /// is read.
+        pub(crate) static COPIED: Cell<Option<fn(&Path)>> = const { Cell::new(None) };
         /// Where to stop, and how many times to pass it first.
         pub(crate) static CUT: Cell<Option<(Cut, u32)>> = const { Cell::new(None) };
         /// Done at the cut, before the process ends.
@@ -1998,6 +2011,12 @@ pub(crate) mod testing {
     pub(crate) fn meanwhile(root: &Path) {
         if let Some(act) = MEANWHILE.with(Cell::take) {
             act(root);
+        }
+    }
+
+    pub(crate) fn copied(copy: &Path) {
+        if let Some(act) = COPIED.with(Cell::take) {
+            act(copy);
         }
     }
 

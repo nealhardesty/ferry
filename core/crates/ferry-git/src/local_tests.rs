@@ -9,7 +9,7 @@ use std::process::Command;
 
 use proptest::prelude::*;
 
-use crate::place::testing::{AT_CUT, CUT, Cut, INDEX, MEANWHILE, NO_EXCHANGE, OPEN};
+use crate::place::testing::{AT_CUT, COPIED, CUT, Cut, INDEX, MEANWHILE, NO_EXCHANGE, OPEN};
 use crate::{ChangeKind, FileDiffState, Identity, LineKind, Repo, Scope, Situation};
 
 fn git(folder: &Path, args: &[&str]) -> String {
@@ -441,6 +441,7 @@ fn a_lock_of_another_git_is_not_taken_away() {
             if lock.ends_with("index.lock") && age < 60 {
                 let error = Repo::change(root).unwrap_err();
                 assert_eq!(error.code(), Some("git.busy"));
+                assert!(error.to_string().contains(crate::UNMARKED), "{error}");
                 assert_eq!(fs::read_to_string(&lock).unwrap(), "its new index");
                 fs::remove_file(&lock).unwrap();
             }
@@ -830,6 +831,96 @@ fn a_file_saved_during_a_refresh_shows() {
     assert_eq!(changed[0].path, "f7");
 }
 
+/// Android's files get the time of a coarser clock than the system's. By that
+/// one a file saved after the refresh began would seem saved before it.
+#[test]
+fn a_refresh_goes_by_the_clock_of_the_files() {
+    let dir = unrefreshed();
+    let root = dir.path();
+    let repo = Repo::change(root).unwrap();
+    // The clock of this disk is behind.
+    COPIED.with(|act| {
+        act.set(Some(|copy| {
+            made_at(copy, std::time::Duration::from_secs(5));
+        }));
+    });
+    let began = std::time::SystemTime::now();
+    repo.refresh();
+    assert_eq!(size_in_index(root, "f8"), 5);
+    let index = fs::metadata(root.join(".git/index")).unwrap();
+    let behind = began.duration_since(index.modified().unwrap()).unwrap();
+    assert!(behind.as_secs() >= 4, "{behind:?}");
+}
+
+/// libgit2 writes what it saw of the files to the index after any look, unless
+/// told not to. A look changes nothing, and whoever is ended while libgit2
+/// writes leaves a lock that nobody can tell is Ferry's.
+#[test]
+fn a_look_never_writes_the_index() {
+    let dir = unrefreshed();
+    let root = dir.path();
+    let index = || fs::read(root.join(".git/index")).unwrap();
+    let before = index();
+    let look = |repo: &Repo| {
+        assert!(repo.status().unwrap().changes.is_empty());
+        assert!(repo.changes().unwrap().is_empty());
+        assert!(repo.marks("").unwrap().is_empty());
+        for scope in [Scope::WorkingCopy, Scope::Unstaged, Scope::Staged] {
+            assert!(repo.diff_files(&scope).unwrap().0.is_empty());
+        }
+        assert!(
+            repo.discard_preview(&["f1".into()])
+                .unwrap()
+                .changed
+                .is_empty()
+        );
+        assert!(index() == before);
+    };
+    look(&Repo::open(root).unwrap());
+    let repo = Repo::change(root).unwrap();
+    look(&repo);
+    repo.refresh();
+    assert!(index() != before);
+}
+
+/// What the log is told when the lock of a cut-off Ferry has no mark.
+#[test]
+fn a_lock_without_a_mark_is_described() {
+    let dir = cut_switch((Cut::Between, 1));
+    let root = dir.path();
+    let second = std::time::Duration::from_secs(1);
+    let mut ended = Command::new("true").spawn().unwrap();
+    ended.wait().unwrap();
+    let ended = ended.id().to_string();
+    let own = std::process::id().to_string();
+    fs::write(root.join(".git/index.lock"), "").unwrap();
+    for (process, words) in [
+        (ended.as_str(), "has ended"),
+        (own.as_str(), "is this one"),
+        ("", "is not known"),
+        ("-1", "is not known"),
+    ] {
+        write(root, ".git/ferry/running", process);
+        made_at(&root.join(".git/ferry/running"), 60 * second);
+        made_at(&root.join(".git/index.lock"), 20 * second);
+        let error = Repo::change(root).unwrap_err().to_string();
+        assert!(error.starts_with("git.busy"), "{error}");
+        assert!(error.contains("0 bytes"), "{error}");
+        assert!(error.contains(" after the change"), "{error}");
+        assert!(error.ends_with(words), "{error}");
+        assert!(!error.contains(root.to_str().unwrap()), "{error}");
+    }
+    // Who holds it says so for the next one.
+    fs::remove_file(root.join(".git/index.lock")).unwrap();
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(read(root, ".git/ferry/running"), own);
+    drop(repo);
+    // Nobody was cut off: another git is at work, and that is all.
+    fs::write(root.join(".git/index.lock"), "").unwrap();
+    let error = Repo::change(root).unwrap_err().to_string();
+    assert!(!error.contains(crate::UNMARKED), "{error}");
+}
+
 /// 0.9.0 ended a move that a later Ferry had begun: it knows the note, and
 /// not `moved-out`. What is in there is the other branch's, not an edit.
 #[test]
@@ -851,6 +942,61 @@ fn files_an_older_ferry_left_out_are_no_edits() {
     assert_eq!(git(root, &["status", "--porcelain"]), " M c");
     assert_eq!(repo.given_back().len(), 1);
     assert!(!root.join(".git/ferry/moved-out").exists());
+}
+
+/// The other branch's version of a file that somebody deleted is no edit of
+/// this one: put back, the next Sync would commit it.
+#[test]
+fn a_file_of_another_branch_does_not_come_back_for_a_deleted_one() {
+    for (deleted, unstaged) in [(true, false), (false, false), (false, true)] {
+        let dir = cut_switch((Cut::BeforeLast, 0));
+        let root = dir.path();
+        fs::remove_file(root.join(".git/ferry/move.json")).unwrap();
+        git(root, &["reset", "-q"]);
+        git(root, &["checkout", "-qf", "side"]);
+        assert_eq!(read(root, ".git/ferry/moved-out/a"), "main\n");
+        if !deleted {
+            // This branch's own version: Ferry may have taken it out.
+            write(root, ".git/ferry/moved-out/a", "side\n");
+        }
+        fs::remove_file(root.join("a")).unwrap();
+        if unstaged {
+            // Only the commit has it.
+            git(root, &["rm", "-q", "--cached", "a"]);
+        }
+        let repo = Repo::change(root).unwrap();
+        assert_eq!(root.join("a").exists(), !deleted);
+        let changed = match (deleted, unstaged) {
+            (true, _) => " D a",
+            (_, true) => "D  a\n?? a",
+            _ => "",
+        };
+        assert_eq!(git(root, &["status", "--porcelain"]), changed);
+        assert!(repo.given_back().is_empty());
+        assert!(!root.join(".git/ferry/moved-out").exists());
+    }
+}
+
+/// A discard has no note. On a drive where two files cannot change places it
+/// takes the edit out first, and that may be just what another branch has.
+#[test]
+fn a_discard_that_was_cut_off_deletes_no_file() {
+    for cut in [Cut::Out, Cut::Looked] {
+        for edit in ["side\n", "my edit\n"] {
+            let dir = two_branches(&[("a", "main\n")], &[("a", "side\n")]);
+            let root = dir.path();
+            write(root, "a", edit);
+            let repo = Repo::change(root).unwrap();
+            NO_EXCHANGE.with(|on| on.set(true));
+            CUT.with(|at| at.set(Some((cut, 0))));
+            repo.discard(&["a".to_owned()], 1).unwrap_err();
+            NO_EXCHANGE.with(|on| on.set(false));
+            drop(repo);
+            assert!(!root.join("a").exists());
+            Repo::change(root).unwrap();
+            assert_eq!(read(root, "a"), edit, "{cut:?}");
+        }
+    }
 }
 
 /// `git add`, and then the file as it was: only the index has that version.

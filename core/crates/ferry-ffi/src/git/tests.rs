@@ -346,6 +346,27 @@ fn looking_at_a_repository_finishes_a_switch_that_was_cut_off() {
     assert_eq!(read(&root, ".git/ferry/move.json"), "");
 }
 
+/// Of a lock nobody can tell the owner of, the log says what is known, and no
+/// name.
+#[test]
+fn a_lock_without_a_mark_goes_to_the_log() {
+    let server = Server::start(true);
+    let (core, _dir) = started();
+    let (id, root) = half_switched(&core, &server);
+    write(&root, ".git/ferry/running", "");
+    write(&root, ".git/index.lock", "");
+    let error = run(core.repo_stage(id, vec!["a.txt".into()])).unwrap_err();
+    assert_eq!(error.detail().code, "git.busy");
+    let log = PathBuf::from(core.log_info().folder).join("ferry.log");
+    let log = std::fs::read_to_string(log).unwrap();
+    let line = log
+        .lines()
+        .find(|line| line.contains(ferry_git::UNMARKED))
+        .unwrap();
+    assert!(line.contains(&format!("repository {id}: ")), "{line}");
+    assert!(!line.contains("a.txt") && !line.contains(root.to_str().unwrap()));
+}
+
 /// A person, or a sync of the folder, wrote a file after the cut: it stays,
 /// and the switch is undone around it, as the next change would do.
 #[test]

@@ -21,7 +21,7 @@ use crate::repo::{Changing, Repo};
 use crate::spot::{self, Content};
 use crate::status::within;
 
-const KEPT: &str = "refs/ferry/discarded/";
+pub(crate) const KEPT: &str = "refs/ferry/discarded/";
 
 /// What discarding would do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

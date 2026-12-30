@@ -24,7 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io::ErrorKind as Io;
+use std::io::{ErrorKind as Io, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
@@ -51,6 +51,9 @@ const WRITING: &str = "writing-index";
 const INDEX_LOCK: &str = "index.lock";
 /// The index while Ferry works on it, in Ferry's own folder.
 const COPY: &str = "refreshed-index";
+/// How the text of `git.busy` begins when Ferry was cut off, and cannot tell
+/// whether the `index.lock` that is there is its own. No name is in that text.
+pub const UNMARKED: &str = "a lock without a mark";
 /// How often the index is changed anew when another git was in the way, and
 /// how much longer is waited each time.
 const TRIES: u32 = 5;
@@ -282,8 +285,13 @@ impl Repo {
         } else if let Some(since) = left {
             repo.remove_stale_locks(since);
         }
-        if fs::symlink_metadata(repo.git.path().join(INDEX_LOCK)).is_ok() {
-            return Err(busy().at(INDEX_LOCK));
+        let locked = repo.git.path().join(INDEX_LOCK);
+        if fs::symlink_metadata(&locked).is_ok() {
+            let error = busy().at(INDEX_LOCK);
+            return Err(match left {
+                Some(left) => error.saying(about_a_lock(&locked, &running, left)),
+                None => error,
+            });
         }
         // No lock is there, so none is Ferry's.
         let _ = fs::remove_file(own.join(WRITING));
@@ -291,7 +299,10 @@ impl Repo {
         let keeps_mark = only_looks && left.is_some();
         if !keeps_mark {
             let _ = fs::remove_file(&running);
-            File::create_new(&running).map_err(|error| Error::io(&running, &error))?;
+            // Whose it is, for the log of the next one.
+            File::create_new(&running)
+                .and_then(|mut file| write!(file, "{}", std::process::id()))
+                .map_err(|error| Error::io(&running, &error))?;
         }
         Ok(Changing {
             repo,
@@ -331,7 +342,7 @@ impl Repo {
         let mut done = Ok(None);
         for tried in 0..TRIES {
             std::thread::sleep(BETWEEN * tried);
-            done = self.on_a_copy(|copy, before| {
+            done = self.on_a_copy(|copy, before, _| {
                 index.read(true)?;
                 if content(&self.git.path().join("index")).ok().as_ref() != Some(before) {
                     return Ok(None);
@@ -352,22 +363,22 @@ impl Repo {
     /// Lets libgit2 write to the index by itself, on a copy of which it then
     /// holds the lock: once, and for nothing if another git is in the way.
     pub(crate) fn let_write_index(&self, write: impl Fn(&Repository) -> Result<()>) -> Result<()> {
-        // A file saved since this moment is read again by whoever looks.
-        let began = SystemTime::now();
-        self.on_a_copy(|copy, before| {
+        self.on_a_copy(|copy, before, began| {
             if before.is_none() {
                 return Ok(None);
             }
             let git = Repository::open(self.git.path())?;
             git.set_index(&mut Index::open(copy)?)?;
             write(&git)?;
+            // A file saved since is read again by whoever looks.
             Ok(Some(((), Some(began))))
         })
         .map(drop)
     }
 
     /// Makes a copy of the index, which `change` may write to and which then
-    /// takes the index's place. `change` is told what the index held, and
+    /// takes the index's place. `change` is told what the index held and
+    /// when it was copied, by the clock that files get their times from, and
     /// says how old the new one is to be: as old as the one there was, if
     /// nothing. `None`: another git was in the way.
     ///
@@ -376,7 +387,11 @@ impl Repo {
     /// was looked at would hide that.
     fn on_a_copy<T>(
         &self,
-        change: impl FnOnce(&Path, &Option<Vec<u8>>) -> Result<Option<(T, Option<SystemTime>)>>,
+        change: impl FnOnce(
+            &Path,
+            &Option<Vec<u8>>,
+            SystemTime,
+        ) -> Result<Option<(T, Option<SystemTime>)>>,
     ) -> Result<Option<T>> {
         let copy = self.own_folder()?.join(COPY);
         let index = self.git.path().join("index");
@@ -392,18 +407,26 @@ impl Repo {
             file.sync_all()
         };
         let done = (|| {
-            if let Some(before) = &before {
-                fs::write(&copy, before)
-                    .and_then(|()| as_old_as(written))
-                    .map_err(failed)?;
+            // Android gives files the time of a coarser clock than the
+            // system's, which may be some milliseconds behind it.
+            fs::write(&copy, before.as_deref().unwrap_or_default()).map_err(failed)?;
+            #[cfg(test)]
+            crate::place::testing::copied(&copy);
+            let began = fs::metadata(&copy)
+                .and_then(|copy| copy.modified())
+                .map_err(failed)?;
+            match before {
+                Some(_) => as_old_as(written),
+                None => fs::remove_file(&copy),
             }
-            let Some((done, as_of)) = change(&copy, &before)? else {
+            .map_err(failed)?;
+            let Some((done, as_of)) = change(&copy, &before, began)? else {
                 return Ok(None);
             };
             if content(&copy).map_err(failed)? == before {
                 return Ok(Some(done));
             }
-            as_old_as(as_of.or(written)).map_err(failed)?;
+            as_old_as(as_of.or(written).or(Some(began))).map_err(failed)?;
             #[cfg(test)]
             crate::place::testing::before_the_index(&self.root);
             let replaced = self.replace_index(before.as_deref(), &copy)?;
@@ -983,6 +1006,42 @@ pub fn inspect(root: &Path) -> Option<Found> {
         }
     }
     Some(found)
+}
+
+/// What tells whose an `index.lock` without a mark is, for the log: it was
+/// there after Ferry had been cut off, and may be Ferry's all the same. No
+/// name is in it. `left`: when the one that was cut off began.
+fn about_a_lock(lock: &Path, running: &Path, left: SystemTime) -> String {
+    let Ok(found) = fs::symlink_metadata(lock) else {
+        return "the lock is gone by now".to_owned();
+    };
+    let locked = found.modified().unwrap_or(left);
+    let (order, apart) = match locked.duration_since(left) {
+        Ok(apart) => ("after", apart),
+        Err(before) => ("before", before.duration()),
+    };
+    let process = fs::read_to_string(running)
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .filter(|process| *process > 0)
+        .and_then(rustix::process::Pid::from_raw);
+    let process = match process {
+        None => "is not known",
+        Some(process) if process == rustix::process::getpid() => "is this one",
+        // Another may have its number by now.
+        Some(process) => match rustix::process::test_kill_process(process) {
+            Err(rustix::io::Errno::SRCH) => "has ended",
+            _ => "may still be there",
+        },
+    };
+    format!(
+        "{UNMARKED}: {} ms old, {} bytes, made {} ms {order} the change \
+         that was cut off began, {} ms ago; the process of that change {process}",
+        age(locked).as_millis(),
+        found.len(),
+        apart.as_millis(),
+        age(left).as_millis(),
+    )
 }
 
 /// Which part of a repository git did not find, for the log: no path in it.
