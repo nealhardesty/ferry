@@ -18,6 +18,12 @@ Built on 2026-12-30 on branch `ios-pdf`. What it does is SPEC §22.10; what surp
 still as soon as a PDF's viewer goes to another file or opens its menu: then the reader has to go with it, or the focus
 has to be kept out of its pages in another way.
 
+**A page that turns is left alone** (0.11.0, after a crash found in the tests' own reports). Whatever hands pages to a
+`UIPageViewController`, PDFKit's or the viewer's, goes through `PagerRest`: `PDFReader.ask(_:)` for the reader,
+`ViewerPager.Coordinator.begin(_:)` for the files. Something new that changes the layout, the document or the page has to go
+the same way. No unit test can make the crash itself, which needs a finger's own swipe; `PageTurn` in the unit tests sees
+each time whether the turner was given anything before its page had landed.
+
 ## How to test
 
 `make ios-test ONLY=FerryUITests/PDFFlowTests`, `ONLY=FerryUITests/ViewerPagerFlowTests`, `ONLY=FerryTests/PDFReaderTests`,
