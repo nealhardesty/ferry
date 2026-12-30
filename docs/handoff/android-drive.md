@@ -2,7 +2,7 @@
 
 Merged into `android-wide` as one commit. Rules: SPEC §8.5 (On Android). Open: V-03, V-47, V-48 in ROADMAP §3.
 
-**Nothing here has met Google, and nobody has seen these screens running.** What is proven: unit tests over the real core, and the core's own tests, against an imitation of Google.
+**Nothing here has met Google.** What is proven, all against an imitation of Google: unit tests over the real core, the core's own tests, and the walk below.
 
 ## What exists
 
@@ -16,9 +16,29 @@ Merged into `android-wide` as one commit. Rules: SPEC §8.5 (On Android). Open: 
 
 ## Trying it without Google
 
-`make android-drive-walk DEVICE=<emulator>` installs the debug build afresh and goes through all of it: the wizard, a refusal, a forged answer, Ferry ended behind the browser, a sync, Drive's trash, access taken away. Pictures land in `android/build/drive-walk/`. With `FORM=unfolded` it does so beside the sidebar. **It has never run yet, in either form.**
+`make android-drive-walk DEVICE=<emulator>` installs the debug build afresh and goes through all of it: the wizard, a refusal, a forged answer, Ferry ended behind the browser, a sync, Drive's trash, access taken away. Pictures land in `android/build/drive-walk/`. With `FORM=unfolded` it does so beside the sidebar.
 
 It needs a debug APK (`APK=<file>` saves building one), an emulator with Chrome, and no release copy of Ferry beside it: both would answer `ferry://google-client`. It sets the size of the screen itself and resets it at the end; on the folding emulator that is the unfolded screen. It does not tap the notification of a refused sign-in, but the row in Settings, which opens the same screen.
+
+### What passed
+
+Both forms, phone and unfolded, all 13 steps each, on 2026-12-29: the folding emulator with Android 17, a debug build of the branch `android-drive-fixes` with `master` 0e72177 merged, against the stand-in and not Google.
+
+In both forms: the client ID by link, and an iPhone's refused with the reason; a refusal at Google, Drive's box left unticked, the page closed, and a forged answer, which does nothing; Ferry ended behind the browser, and the sign-in finished all the same; a Google document opened outside Ferry; a two-way sync with a new and a deleted file; Drive's trash; access taken away at Google, said so, and renewed; removing refused while a sync uses the Drive, then done from the account and from Settings, with nothing of it left in the secret store. No client ID or token is in Ferry's own log, its files or a notification.
+
+Android's own window log holds the address the browser shows, and with it the client ID. No token is in it.
+
+What the walk found in the app, mended on the branch `android-drive-fixes`:
+
+- A sync with Drive asked for access to the local network.
+- The wizard asked for a client ID beside "Drive connected" when Ferry had been ended behind the browser.
+- **A tap on plain text inside any card closed it**, on a wide window.
+- Closing the account's card during a removal cancelled it halfway, by the code; it could have left the sign-in behind. A unit test covers it.
+- The folder of a removed place stayed on screen.
+
+Still open, in `ui/wide/Shell.kt`: a folder opened after Syncs was once seen alone on its pane's stack, without Browse under it. `forget()` is the likely reason; that was not proven. `Navigator.toTop` puts Browse back now, but Back may still miss it.
+
+Not tried by the walk: the notification of a refused sign-in, a vault on Drive, a background run with Drive, two panes, folding with the wizard open, a client ID by paste, file or share, a release build, and a real phone. The iPhone app was not built against the changed core here.
 
 By hand: run the stand-in (`cargo run --manifest-path core/Cargo.toml -p ferry-store --features drive --example drive_stand_in`), then
 
@@ -56,7 +76,7 @@ Sealed by the Keystore in `no_backup/secrets`. Each file's name is the base64url
 - `DriveArrivals` gets the card's own stack, `shell.task.controller`. With the place's stack it would not notice an account card that is open. `ConnectionRoute` shows the account screen for a Drive, so it counts as one.
 - In `MainActivity.kt`, `DriveClientInbox.take` comes before `Inbox.of`, or a shared client ID would also be saved as a text file.
 
-Look at on a wide window: the browser coming back while the card is open; a tap beside the card during a sign-in, which ends it, as leaving does; folding with the wizard open; finishing from a card that New Sync opened, which should go back to New Sync.
+Look at on a wide window: a tap beside the card during a sign-in, which ends it, as leaving does; folding with the wizard open; finishing from a card that New Sync opened, which should go back to New Sync.
 
 ## For the owner to decide: other people's phones (V-48)
 
