@@ -223,8 +223,34 @@ pub mod keys {
         READING_LAYOUT: String = "reading.layout", "continuous".into()
     );
     setting!(
-        /// Reading: dark pages, for every document.
-        READING_DARK_PAGES: bool = "reading.dark_pages", false
+        /// Reading: the paper, for every document: `white` (as printed),
+        /// `sepia`, `gray`, `black`, or `auto` (white, and black where the
+        /// system is dark).
+        READING_PAPER: String = "reading.paper", "white".into()
+    );
+    setting!(
+        /// Reading: a tap at the left or right edge turns the page.
+        READING_TAP_EDGES: bool = "reading.tap_edges", true
+    );
+    setting!(
+        /// Reading: the size of the words when a document is shown as text,
+        /// in percent of the system's text size.
+        READING_TEXT_SIZE: u32 = "reading.text_size", 100
+    );
+    setting!(
+        /// Reading: how fast a document scrolls by itself, in thousandths of
+        /// the pane's height a second.
+        READING_SCROLL_SPEED: u32 = "reading.scroll_speed", 30
+    );
+    setting!(
+        /// Reading: how fast it is read aloud, in percent of the voice's own
+        /// speed.
+        READING_SPEECH_RATE: u32 = "reading.speech_rate", 100
+    );
+    setting!(
+        /// Reading: Continue Reading at the top of Recents. Off with Recents
+        /// too.
+        READING_CONTINUE: bool = "reading.continue", true
     );
 
     setting!(
@@ -650,7 +676,12 @@ mod tests {
             RECENTS_FOLDERS,
             RECENTS_EXCLUDED_LOCATIONS,
             READING_LAYOUT,
-            READING_DARK_PAGES,
+            READING_PAPER,
+            READING_TAP_EDGES,
+            READING_TEXT_SIZE,
+            READING_SCROLL_SPEED,
+            READING_SPEECH_RATE,
+            READING_CONTINUE,
             THUMBS_REMOTE,
             THUMBS_CACHE_BYTES,
             SHARING_PORT,
@@ -667,7 +698,7 @@ mod tests {
             UPDATES_CHECK,
             LOG_DETAIL,
         );
-        assert_eq!(seen.len(), 50);
+        assert_eq!(seen.len(), 55);
     }
 
     #[test]

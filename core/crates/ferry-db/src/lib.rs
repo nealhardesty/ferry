@@ -170,7 +170,7 @@ pub use locations::{
 };
 pub use migrate::{OpenReport, SCHEMA_VERSION};
 pub use notices::{NewNotice, Notice, NoticeKind};
-pub use reading::{READING_PLACES_KEPT, ReadingLayout, ReadingPlace};
+pub use reading::{READING_PLACES_KEPT, ReadingLayout, ReadingPace, ReadingPlace, ReadingUnderWay};
 pub use repos::{AutoSync, Repo, RepoSpec, RepoState};
 pub use retention::{PruneReport, RetentionPolicy};
 pub use runs::{

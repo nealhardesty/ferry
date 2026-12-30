@@ -797,7 +797,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 7),
             migrate::backup_path(&path, 8),
             migrate::backup_path(&path, 9),
-            migrate::backup_path(&path, 10)
+            migrate::backup_path(&path, 10),
+            migrate::backup_path(&path, 11)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -973,7 +974,8 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
             migrate::backup_path(&path, 7),
             migrate::backup_path(&path, 8),
             migrate::backup_path(&path, 9),
-            migrate::backup_path(&path, 10)
+            migrate::backup_path(&path, 10),
+            migrate::backup_path(&path, 11)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -1056,7 +1058,8 @@ fn a_schema_8_file_opens_as_schema_9_with_everything_it_held() {
         db.open_report().backups,
         [
             migrate::backup_path(&path, 9),
-            migrate::backup_path(&path, 10)
+            migrate::backup_path(&path, 10),
+            migrate::backup_path(&path, 11)
         ]
     );
     // Migration 10 (SPEC §22.10): a document in a location of before.

@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use ferry_db::{LocationId, keys};
+use ferry_db::{LocationId, ReadingPace, keys};
 use serde::Serialize;
 
 use crate::convert::now_ms;
@@ -47,6 +47,26 @@ pub struct ReadingPlace {
     pub right_to_left: bool,
     /// The empty margins are cut off on the screen.
     pub trim_margins: bool,
+    /// Its words are shown instead of its pages.
+    pub as_text: bool,
+    /// How many pages it has: said by the app with every place, for
+    /// Continue Reading. 0 leaves what was known.
+    pub pages: u32,
+}
+
+/// A document that was begun and not finished.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ReadingUnderWay {
+    /// The location it is in.
+    pub location_id: i64,
+    /// Its path there.
+    pub path: String,
+    /// The page it was left at, counted from 0.
+    pub page: u32,
+    /// How many it has.
+    pub pages: u32,
+    /// When it was last read, in milliseconds since 1970.
+    pub read_ms: i64,
 }
 
 impl From<ferry_db::ReadingPlace> for ReadingPlace {
@@ -56,14 +76,23 @@ impl From<ferry_db::ReadingPlace> for ReadingPlace {
             page: place.page,
             right_to_left: place.right_to_left,
             trim_margins: place.trim_margins,
+            as_text: place.as_text,
+            pages: place.pages,
         }
     }
+}
+
+/// What is held of one document in a vault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Held {
+    place: ReadingPlace,
+    pace: ReadingPace,
 }
 
 /// The places of documents inside vaults: in memory, and only while the
 /// vault is unlocked.
 #[derive(Default)]
-pub(crate) struct VaultReading(Mutex<HashMap<(i64, String), ReadingPlace>>);
+pub(crate) struct VaultReading(Mutex<HashMap<(i64, String), Held>>);
 
 // By hand: the paths in it are names from inside a vault.
 impl std::fmt::Debug for VaultReading {
@@ -84,10 +113,10 @@ impl VaultReading {
     /// carried: what is remembered there is remembered nowhere else.
     pub(crate) fn follow(&self, from: (i64, &str), to: (i64, &str)) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        for (key, place) in Self::take(&mut kept, from.0, from.1) {
+        for (key, held) in Self::take(&mut kept, from.0, from.1) {
             if from.0 == to.0 {
                 let tail = key.get(from.1.len()..).unwrap_or_default();
-                kept.insert((to.0, format!("{}{tail}", to.1)), place);
+                kept.insert((to.0, format!("{}{tail}", to.1)), held);
             }
         }
     }
@@ -99,21 +128,21 @@ impl VaultReading {
 
     /// Takes out an item and everything below it.
     fn take(
-        kept: &mut HashMap<(i64, String), ReadingPlace>,
+        kept: &mut HashMap<(i64, String), Held>,
         location: i64,
         path: &str,
-    ) -> Vec<(String, ReadingPlace)> {
+    ) -> Vec<(String, Held)> {
         kept.extract_if(|(at, key), _| {
             *at == location
                 && key
                     .strip_prefix(path)
                     .is_some_and(|tail| tail.is_empty() || tail.starts_with('/'))
         })
-        .map(|((_, key), place)| (key, place))
+        .map(|((_, key), held)| (key, held))
         .collect()
     }
 
-    fn get(&self, location: i64, path: &str) -> Option<ReadingPlace> {
+    fn get(&self, location: i64, path: &str) -> Option<Held> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -127,8 +156,25 @@ impl VaultReading {
     fn put(&self, location: i64, path: &str, place: ReadingPlace, unlocked: impl Fn() -> bool) {
         let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if unlocked() {
-            kept.insert((location, path.to_owned()), place);
+            kept.entry((location, path.to_owned()))
+                .and_modify(|held| held.place = place)
+                .or_insert(Held {
+                    place,
+                    pace: ReadingPace::default(),
+                });
         }
+    }
+
+    /// Only for a document whose place is held, so never after the lock.
+    fn add_pace(&self, location: i64, path: &str, ms: u64, pages: u32) -> ReadingPace {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_mut(&(location, path.to_owned()))
+            .map_or_else(ReadingPace::default, |held| {
+                held.pace = held.pace.with(ms, pages);
+                held.pace
+            })
     }
 }
 
@@ -159,7 +205,10 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let kept = if shared.is_inside_vault(location_id)? {
-                shared.vault_reading.get(location_id, &path)
+                shared
+                    .vault_reading
+                    .get(location_id, &path)
+                    .map(|held| held.place)
             } else {
                 shared
                     .db
@@ -173,6 +222,8 @@ impl Core {
                     page: 0,
                     right_to_left: false,
                     trim_margins: false,
+                    as_text: false,
+                    pages: 0,
                 },
             })
         })
@@ -210,6 +261,8 @@ impl Core {
                     page: place.page,
                     right_to_left: place.right_to_left,
                     trim_margins: place.trim_margins,
+                    as_text: place.as_text,
+                    pages: place.pages,
                 },
                 now_ms(),
             )?;
@@ -221,6 +274,82 @@ impl Core {
                 )?;
             }
             Ok(())
+        })
+        .await
+    }
+
+    /// The documents that were begun and not finished, the last read
+    /// first, for Continue Reading. Never one in a vault, nor in a location
+    /// left out of Recents; none when it or Recents is switched off.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn reading_under_way(&self, limit: u32) -> Result<Vec<ReadingUnderWay>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            Ok(shared
+                .db
+                .reading_under_way(limit)?
+                .into_iter()
+                .map(|one| ReadingUnderWay {
+                    location_id: one.location_id.0,
+                    path: one.path,
+                    page: one.page,
+                    pages: one.pages,
+                    read_ms: one.read_at,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// Takes a document out of Continue Reading until it is read again. Its
+    /// place is kept. `clear_recents` takes all of them out.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub async fn remove_reading_under_way(
+        &self,
+        location_id: i64,
+        path: String,
+    ) -> Result<(), FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            Ok(shared
+                .db
+                .unlist_reading(Some((LocationId(location_id), &path)))?)
+        })
+        .await
+    }
+
+    /// Notes that `pages` pages took `ms` milliseconds, and returns how long
+    /// one takes this person in this document: `None` until there is enough
+    /// to go by. With `pages` 0 it only answers. What is too short to be
+    /// reading, or too long, is not counted.
+    ///
+    /// # Errors
+    ///
+    /// `NotFound` for a location that is not there.
+    pub async fn reading_pace(
+        &self,
+        location_id: i64,
+        path: String,
+        ms: u64,
+        pages: u32,
+    ) -> Result<Option<u64>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            let location = LocationId(location_id);
+            let pace = if shared.is_inside_vault(location_id)? {
+                shared.vault_reading.add_pace(location_id, &path, ms, pages)
+            } else if pages == 0 {
+                shared.db.reading_pace(location, &path)?
+            } else {
+                shared.db.add_reading_pace(location, &path, ms, pages)?
+            };
+            Ok(pace.page_ms())
         })
         .await
     }

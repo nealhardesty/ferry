@@ -246,7 +246,7 @@ impl Db {
         })
     }
 
-    /// Forgets every recent.
+    /// Forgets every recent, and empties Continue Reading with it.
     ///
     /// # Errors
     ///
@@ -254,6 +254,7 @@ impl Db {
     pub fn clear_recents(&self) -> Result<()> {
         self.write(|tx| {
             tx.execute("DELETE FROM recent", [])?;
+            tx.execute("UPDATE reading_place SET listed = 0 WHERE listed = 1", [])?;
             Ok(())
         })
     }

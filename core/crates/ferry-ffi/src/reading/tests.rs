@@ -12,6 +12,8 @@ fn at(page: u32, layout: ReadingLayout) -> ReadingPlace {
         page,
         right_to_left: false,
         trim_margins: true,
+        as_text: false,
+        pages: 50,
     }
 }
 
@@ -54,6 +56,14 @@ fn a_new_document_takes_the_layout_last_chosen_and_an_old_one_keeps_its_own() {
                 .unwrap(),
             [7]
         );
+        let under_way = core.reading_under_way(10).await.unwrap();
+        let paths: Vec<_> = under_way.iter().map(|one| one.path.as_str()).collect();
+        assert_eq!(paths, ["b.pdf", "a.pdf"]);
+        assert_eq!((under_way[1].page, under_way[1].pages), (12, 50));
+        core.remove_reading_under_way(books, "b.pdf".into())
+            .await
+            .unwrap();
+        assert_eq!(core.reading_under_way(10).await.unwrap().len(), 1);
         core.rename(books, "a.pdf".into(), "z.pdf".into())
             .await
             .unwrap();
@@ -101,6 +111,14 @@ fn a_document_in_a_vault_is_remembered_until_the_lock_and_never_on_the_device() 
             .await
             .unwrap();
         assert_eq!(core.reading_place(inside, path()).await.unwrap(), read);
+        for _ in 0..5 {
+            core.reading_pace(inside, path(), 60_000, 1).await.unwrap();
+        }
+        assert_eq!(
+            core.reading_pace(inside, path(), 0, 0).await.unwrap(),
+            Some(60_000)
+        );
+        assert!(core.reading_under_way(10).await.unwrap().is_empty());
         // It follows a rename in there, and is dropped with a deletion.
         shared_follow(&core, inside);
         // The choice made in there is not seen outside either.
@@ -118,6 +136,8 @@ fn a_document_in_a_vault_is_remembered_until_the_lock_and_never_on_the_device() 
             .await
             .unwrap();
         assert_eq!(core.reading_place(inside, path()).await.unwrap().page, 0);
+        let pace = core.reading_pace(inside, path(), 60_000, 1).await.unwrap();
+        assert_eq!(pace, None);
 
         // Not in the database's files, by its bytes.
         for entry in walk(dir.path()) {
@@ -152,13 +172,21 @@ fn walk(top: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn shared_follow(core: &Core, inside: i64) {
     let kept = &core.shared.vault_reading;
     let read = at(4, ReadingLayout::Double);
+    let held = Held {
+        place: read,
+        pace: ReadingPace {
+            ms: 60_000,
+            pages: 1,
+        },
+    };
     for path in ["Notes/a.pdf", "Notes 2/a.pdf"] {
         kept.put(inside, path, read, || true);
+        kept.add_pace(inside, path, 60_000, 1);
     }
     kept.follow((inside, "Notes"), (inside, "Old"));
-    assert_eq!(kept.get(inside, "Old/a.pdf"), Some(read));
+    assert_eq!(kept.get(inside, "Old/a.pdf"), Some(held));
     assert_eq!(kept.get(inside, "Notes/a.pdf"), None);
-    assert_eq!(kept.get(inside, "Notes 2/a.pdf"), Some(read));
+    assert_eq!(kept.get(inside, "Notes 2/a.pdf"), Some(held));
     kept.forget(inside, "Old");
     assert_eq!(kept.get(inside, "Old/a.pdf"), None);
     // Out of the vault nothing is carried.
