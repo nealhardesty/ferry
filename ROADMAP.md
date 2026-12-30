@@ -405,8 +405,22 @@ both apps then have it without work of their own; what is new is the store, the 
 6. **Perhaps with it:** Git over SSH (below) on the same connection and keys, without more C libraries.
 
 Not tried: `russh` and `russh-sftp` (both Apache-2.0, current in December 2026) on iOS and Android; speed on a slow
-line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys, a terminal.
+line. OpenDAL, which ARCHITECTURE §7 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys.
 Tests: an OpenSSH server in a container, with a changed host key, a cut line and a full disk.
+
+**A terminal on that computer,** asked for on the same day: "the ability to truly ssh (terminal) into a remote ssh host if
+we already have it set up as a location. Can be simple for now." After files work, since it uses the same connection,
+key and fingerprint: Open Terminal in the location's menu, and Open Terminal Here in a folder's.
+
+- **Not written by us.** iPhone and iPad: SwiftTerm (MIT), which SSH apps for iOS use. Android: ConnectBot's `termlib`
+  (Apache-2.0, a Compose view over libvterm). Termux's app is GPL and is not used. Neither has been tried in Ferry;
+  each new dependency passes the licence rule first. The core carries the bytes; each app draws them.
+- **Simple at first:** one session in a pane, with a row of keys a phone's keyboard lacks (Esc, Tab, Control, arrows),
+  copy and paste, text size, light and dark.
+- **iOS ends the connection** soon after Ferry is left; the screen says so and offers to connect again. What must go on
+  belongs in `tmux` on the server. Android can keep it with a notification.
+- **What is typed or shown is never logged or kept.** A server that allows files only says no to a terminal, in words.
+- Later: several sessions, saved commands.
 
 ## 5. Ideas
 
