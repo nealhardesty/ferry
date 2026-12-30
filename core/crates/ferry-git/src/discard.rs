@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::PoisonError;
 
 use ferry_store::remove::{remove_dir_all, remove_file};
 use git2::{
@@ -266,8 +267,25 @@ impl Changing {
             let _ = remove_dir_all(&ready);
         }
         self.last_look()?;
-        self.unstage_what_was(paths, &at_first)?;
+        // The files are done, and what was in them is kept: that is what the
+        // person is told, whatever becomes of the index.
+        let left = self.unstage_what_was(paths, &at_first).err();
+        *self
+            .index_left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = left;
         Ok(kept)
+    }
+
+    /// Why something that [`discard`](Self::discard) discarded is still
+    /// staged: another git kept the index busy, say. Discarding it again
+    /// unstages it. `None`: nothing is.
+    #[must_use]
+    pub fn still_staged(&self) -> Option<Error> {
+        self.index_left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Puts discarded versions back, keeping what is there now first.

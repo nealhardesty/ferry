@@ -464,10 +464,18 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let done = shared
-                .change_repo(id, move |repo| Ok(repo.discard(&paths, now_ms())?))
+                .change_repo(id, move |repo| {
+                    Ok((repo.discard(&paths, now_ms())?, repo.still_staged()))
+                })
                 .await;
             shared.repo_wrote(id);
-            Ok(done?.map(Into::into))
+            let (kept, still_staged) = done?;
+            if let Some(error) = still_staged {
+                let code = error.code().unwrap_or_default();
+                let line = format!("repository {id}: discarded, and still staged: {code}");
+                crate::log::warn(&shared, "git", &line);
+            }
+            Ok(kept.map(Into::into))
         })
         .await
     }

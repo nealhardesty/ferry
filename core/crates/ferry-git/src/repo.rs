@@ -111,6 +111,8 @@ pub struct Repo {
     pub(crate) gave_back: AtomicUsize,
     /// Whoever held this before was cut off.
     pub(crate) after_a_cut: AtomicBool,
+    /// Why the index does not say yet what a discard did.
+    pub(crate) index_left: Mutex<Option<Error>>,
     /// A move is finished or undone that changes how lines end.
     pub(crate) line_ends_change: AtomicBool,
     /// The file system cannot make two files change places.
@@ -196,6 +198,7 @@ impl Repo {
             taken: Mutex::default(),
             gave_back: AtomicUsize::new(0),
             after_a_cut: AtomicBool::new(false),
+            index_left: Mutex::new(None),
             line_ends_change: AtomicBool::new(false),
             no_exchange: AtomicBool::new(false),
         })

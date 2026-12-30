@@ -2,6 +2,7 @@
 //! discarding, branches, history and differences. `git` itself makes the
 //! repositories.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -1277,6 +1278,34 @@ fn a_commit_after_a_move_had_arrived_undoes_nothing() {
     Repo::change(root).unwrap();
     assert_eq!(read(root, "a"), "side\n");
     assert_eq!(git(root, &["status", "--porcelain"]), " M a");
+}
+
+/// The files are discarded and kept before the index is written: that is told
+/// also when another git never lets go of the index.
+#[test]
+fn a_discard_says_what_it_kept_though_the_index_is_busy() {
+    fn again(root: &Path) {
+        let n = fs::read_to_string(root.join("theirs")).map_or(0, |text| text.len());
+        write(root, "theirs", &"x".repeat(n + 1));
+        git(root, &["add", "theirs"]);
+        INDEX.with(|act| act.set(Some(again)));
+    }
+    let dir = two_branches(&[("a", "main\n")], &[]);
+    let root = dir.path();
+    write(root, "a", "mine\n");
+    git(root, &["add", "a"]);
+    let repo = Repo::change(root).unwrap();
+    INDEX.with(|act| act.set(Some(again)));
+    let kept = repo.discard(&["a".to_owned()], 7).unwrap().unwrap();
+    INDEX.with(Cell::take);
+    assert_eq!(kept.files, ["a"]);
+    assert_eq!(read(root, "a"), "main\n");
+    assert_eq!(repo.still_staged().unwrap().code(), Some("git.busy"));
+    assert_eq!(git(root, &["show", ":a"]), "mine");
+    // Once more, now that nobody is in the way.
+    repo.discard(&["a".to_owned()], 8).unwrap();
+    assert!(repo.still_staged().is_none());
+    assert_eq!(git(root, &["show", ":a"]), "main");
 }
 
 /// `git add`, and then the file as it was: only the index has that version.
