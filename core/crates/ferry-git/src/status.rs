@@ -1,20 +1,24 @@
 //! What differs from the last commit; staging; committing.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use ferry_store::own;
 use git2::{
-    AttrCheckFlags, Commit, Index, ObjectType, Oid, Status as Bits, StatusOptions, Tree,
-    TreeWalkMode, TreeWalkResult,
+    AttrCheckFlags, Commit, Index, ObjectType, Oid, Repository, Status as Bits, StatusOptions,
+    Tree, TreeWalkMode, TreeWalkResult,
 };
 
 use crate::error::{Error, Kind, Result};
 use crate::place::folded;
 use crate::repo::{Changing, Identity, Repo};
 use crate::spot::{Candidate, Content};
+
+/// The index while [`Repo::refresh`] works on it, in Ferry's own folder.
+const COPY: &str = "refreshed-index";
 
 /// What a working copy is in the middle of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -689,10 +693,68 @@ impl Changing {
 
     /// Lets the index remember what the files looked like, so that the
     /// next look does not read them all again. Best effort.
+    ///
+    /// libgit2 would hold `index.lock`, with nothing to say whose it is, and
+    /// reading every file takes long. So it works on a copy in Ferry's own
+    /// folder, which then takes the index's place in one short step.
     pub(crate) fn refresh(&self) {
+        let _ = self.refresh_a_copy();
+    }
+
+    fn refresh_a_copy(&self) -> Result<()> {
+        let own = self.own_folder()?;
+        let copy = own.join(COPY);
+        let clear = || {
+            let _ = fs::remove_file(&copy);
+            let _ = fs::remove_file(copy.with_extension("lock"));
+        };
+        clear();
+        let done = self.refresh_at(&copy);
+        clear();
+        done
+    }
+
+    fn refresh_at(&self, copy: &Path) -> Result<()> {
+        let index = self.git.path().join("index");
+        let failed = |error: std::io::Error| Error::io(&index, &error);
+        let written = fs::metadata(&index)
+            .and_then(|found| found.modified())
+            .map_err(failed)?;
+        let before = fs::read(&index).map_err(failed)?;
+        // A file written as late as the index may have changed since without
+        // showing it, and git reads those again. So the copy is as old as
+        // what it was made of, and what comes of it as old as this look.
+        let began = SystemTime::now();
+        #[cfg(test)]
+        crate::place::testing::meanwhile(&self.root);
+        fs::write(copy, &before)
+            .and_then(|()| {
+                File::options()
+                    .write(true)
+                    .open(copy)?
+                    .set_modified(written)
+            })
+            .map_err(failed)?;
+        let git = Repository::open(self.git.path())?;
+        git.set_index(&mut Index::open(copy)?)?;
         let mut options = options();
         options.update_index(true);
-        let _ = self.git.statuses(Some(&mut options));
+        git.statuses(Some(&mut options))?;
+        let after = fs::read(copy).map_err(failed)?;
+        if after == before {
+            return Ok(());
+        }
+        #[cfg(test)]
+        crate::place::testing::meanwhile(&self.root);
+        File::options()
+            .write(true)
+            .open(copy)
+            .and_then(|file| {
+                file.set_modified(began)?;
+                file.sync_all()
+            })
+            .map_err(failed)?;
+        self.replace_index(&before, copy)
     }
 }
 

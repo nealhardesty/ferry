@@ -13,7 +13,7 @@
 //! # Whose lock file
 //!
 //! A lock file of git's does not say who made it, and another git may be at
-//! work by now: `git commit` holds `index.lock` for as long as its editor is
+//! work by now: `git commit -a` holds `index.lock` for as long as its editor is
 //! open. So Ferry marks the moments in which it writes the index itself. An
 //! `index.lock` from such a moment is Ferry's; any other is only taken for
 //! a dead one after an hour. The locks of references are held for
@@ -48,6 +48,17 @@ const RUNNING: &str = "running";
 /// Is there while Ferry writes the index, and so while `index.lock` is its.
 const WRITING: &str = "writing-index";
 const INDEX_LOCK: &str = "index.lock";
+const SHALLOW_LOCK: &str = "shallow.lock";
+/// What libgit2 locks for Ferry at the top of `.git`: by a change, and for
+/// the last two by a fetch.
+const OWN_LOCKS: [&str; 6] = [
+    INDEX_LOCK,
+    "HEAD.lock",
+    "packed-refs.lock",
+    "config.lock",
+    "FETCH_HEAD.lock",
+    SHALLOW_LOCK,
+];
 /// After so long nobody is still writing a commit message.
 const LEFT: Duration = Duration::from_secs(60 * 60);
 /// How long the last call of a process that was ended may still take.
@@ -304,6 +315,35 @@ impl Repo {
         Ok(written?)
     }
 
+    /// Puts a new index, whole and on the disk, in the place of the one that
+    /// was `read`, if that is still the one that is there: another git may
+    /// have changed it.
+    pub(crate) fn replace_index(&self, read: &[u8], new: &Path) -> Result<()> {
+        let index = self.git.path().join("index");
+        let lock = self.git.path().join(INDEX_LOCK);
+        let mark = self.own_folder()?.join(WRITING);
+        let _ = fs::remove_file(&mark);
+        File::create_new(&mark).map_err(|error| Error::io(&mark, &error))?;
+        // As git does: who makes this file has the index. It stays empty.
+        // The new index is as old as the look it is of, and a lock of that
+        // age would not pass for Ferry's.
+        let locked = File::create_new(&lock);
+        #[cfg(test)]
+        crate::place::testing::cut(crate::place::testing::Cut::Refreshing)?;
+        let done = locked.and_then(|_| {
+            let done = fs::read(&index).and_then(|now| {
+                if now == read {
+                    fs::rename(new, &index)?;
+                }
+                Ok(())
+            });
+            let _ = fs::remove_file(&lock);
+            done
+        });
+        let _ = fs::remove_file(&mark);
+        done.map_err(|error| Error::io(&index, &error))
+    }
+
     /// Removes the lock files of git's that Ferry left when it was cut off.
     /// See the top of this file.
     fn remove_stale_locks(&self, since: SystemTime) {
@@ -315,7 +355,13 @@ impl Repo {
             let _ = fs::remove_file(&index);
         }
         let others = self.locks_since(since);
-        let others = || others.iter().filter(|(path, _)| *path != index);
+        // Git may hold this one through a whole fetch.
+        let shallow = self.git.path().join(SHALLOW_LOCK);
+        let others = || {
+            others.iter().filter(|(path, locked)| {
+                *path != index && (*path != shallow || age(*locked) > LEFT)
+            })
+        };
         if others().any(|(_, locked)| age(*locked) < STILL) {
             std::thread::sleep(STILL);
         }
@@ -326,8 +372,9 @@ impl Repo {
         }
     }
 
-    /// Git's lock files made since a time, and when. An older one is
-    /// somebody else's for certain.
+    /// The lock files Ferry can have left, made since a time, and when. An
+    /// older one is somebody else's for certain, and so is one of another
+    /// name.
     fn locks_since(&self, since: SystemTime) -> Vec<(PathBuf, SystemTime)> {
         fn walk(
             folder: &Path,
@@ -351,10 +398,14 @@ impl Repo {
                 }
             }
         }
-        // The top holds index.lock, HEAD.lock, config.lock and
-        // packed-refs.lock; the rest are beside the reference they lock.
         let mut found = Vec::new();
-        walk(self.git.path(), since, 0, &mut found);
+        for name in OWN_LOCKS {
+            let path = self.git.path().join(name);
+            if let Some(locked) = made(&path).filter(|locked| *locked >= since) {
+                found.push((path, locked));
+            }
+        }
+        // The rest are beside the reference they lock.
         walk(&self.git.path().join("refs"), since, 16, &mut found);
         found
     }

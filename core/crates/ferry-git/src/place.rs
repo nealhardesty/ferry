@@ -473,6 +473,13 @@ impl Repo {
         {
             self.forget_deleted(note, &known)?;
         }
+        if note.is_none() && fs::symlink_metadata(own.join(OUT)).is_ok() {
+            // An older Ferry ended that move and left this folder. What is
+            // in it may be of a branch that is not checked out any more.
+            let tips = self.every_tip()?;
+            self.forget_other_branches(&known, &tips)?;
+            known.extend(tips);
+        }
         self.bring_back(&own.join(OUT), "", &known)?;
         if fs::symlink_metadata(own.join(NEW)).is_ok() {
             let mut known = known.clone();
@@ -539,6 +546,32 @@ impl Repo {
                 && stamp(&out) == read
             {
                 self.let_go(&out)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Wipes the files in `moved-out` that belong to another branch only, and
+    /// are nowhere in the folder: back in it they would be new files.
+    fn forget_other_branches(&self, here: &[Tree<'_>], tips: &[Tree<'_>]) -> Result<()> {
+        let out = self.own_folder()?.join(OUT);
+        let index = self.git.index()?;
+        let mut waiting = Vec::new();
+        files_below(&out, "", &mut waiting)?;
+        for path in waiting {
+            let from = out.join(&path);
+            let read = stamp(&from);
+            let is_expected = spellings(&path).iter().any(|path| {
+                let path = Path::new(path);
+                index.get_path(path, 0).is_some()
+                    || here.iter().any(|tree| tree.get_path(path).is_ok())
+            });
+            if !is_expected
+                && self.stamp_at(&path)?.is_none()
+                && self.is_known(plain(&from), &path, tips)
+                && stamp(&from) == read
+            {
+                self.let_go(&from)?;
             }
         }
         Ok(())
@@ -1564,8 +1597,7 @@ impl Repo {
             // As git would keep it, whose line endings may differ.
             found.extend(self.blob_of(&mut &content[..], Some(path)));
         }
-        // A disk may list a name in another spelling than the commit has.
-        let paths = [path.to_owned(), path.nfc().collect(), path.nfd().collect()];
+        let paths = spellings(path);
         let in_trees = trees
             .iter()
             .flat_map(|tree| paths.iter().map(move |path| tree.get_path(Path::new(path))))
@@ -1755,6 +1787,11 @@ fn check_out_into(git: &Repository, into: &Path, tree: &Tree<'_>, paths: &[&str]
 }
 
 /// The files below a folder, by their paths in it. A link is a file.
+/// A disk may list a name in another spelling than the commit has.
+fn spellings(path: &str) -> [String; 3] {
+    [path.to_owned(), path.nfc().collect(), path.nfd().collect()]
+}
+
 fn files_below(top: &Path, path: &str, found: &mut Vec<String>) -> Result<()> {
     let here = if path.is_empty() {
         top.to_owned()
@@ -1910,6 +1947,8 @@ pub(crate) mod testing {
         Beside,
         AfterIndex,
         AfterBranch,
+        /// The refreshed index is about to take its place.
+        Refreshing,
     }
 
     thread_local! {

@@ -472,6 +472,220 @@ fn a_look_leaves_the_locks_of_a_dead_ferry_to_the_next_change() {
     assert_eq!(repo.branch_name().as_deref(), Some("side"));
 }
 
+/// Git holds `shallow.lock` through a whole fetch, and Ferry makes none of
+/// the others.
+#[test]
+fn a_change_removes_only_locks_ferry_can_have_made() {
+    let minute = std::time::Duration::from_secs(60);
+    let dir = cut_switch((Cut::Between, 1));
+    let root = dir.path();
+    let git_folder = root.join(".git");
+    let theirs = ["shallow.lock", "gc.pid.lock", "ORIG_HEAD.lock"];
+    let ours = [
+        "HEAD.lock",
+        "packed-refs.lock",
+        "config.lock",
+        "FETCH_HEAD.lock",
+        "refs/heads/side.lock",
+    ];
+    for name in theirs.iter().chain(&ours) {
+        fs::write(git_folder.join(name), "").unwrap();
+        made_at(&git_folder.join(name), minute);
+    }
+    made_at(&git_folder.join("ferry/running"), 2 * minute);
+    Repo::change(root).unwrap();
+    for name in theirs {
+        assert!(git_folder.join(name).exists(), "{name}");
+    }
+    for name in ours {
+        assert!(!git_folder.join(name).exists(), "{name}");
+    }
+    // Its own fetch may have been cut off: not for ever.
+    write(root, ".git/ferry/running", "");
+    made_at(&git_folder.join("ferry/running"), 90 * minute);
+    made_at(&git_folder.join("shallow.lock"), 80 * minute);
+    Repo::change(root).unwrap();
+    assert!(!git_folder.join("shallow.lock").exists());
+}
+
+/// The files of a repository whose index does not know what they look like.
+fn unrefreshed() -> tempfile::TempDir {
+    let names: Vec<String> = (0..200).map(|n| format!("f{n}")).collect();
+    let files: Vec<(&str, &str)> = names.iter().map(|name| (&name[..], "text\n")).collect();
+    let dir = two_branches(&files, &[("a", "side\n")]);
+    forget_stamps(dir.path());
+    dir
+}
+
+/// As after a move, which writes only what each file holds.
+fn forget_stamps(root: &Path) {
+    git(root, &["read-tree", "--empty"]);
+    git(root, &["read-tree", "HEAD"]);
+}
+
+fn size_in_index(root: &Path, path: &str) -> u32 {
+    let index = git2::Index::open(&root.join(".git/index")).unwrap();
+    index.get_path(Path::new(path), 0).unwrap().file_size
+}
+
+/// Ended at any moment, it leaves no lock that nobody can tell is Ferry's.
+#[cfg(unix)]
+#[test]
+fn a_refresh_never_holds_the_index_without_a_mark() {
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = unrefreshed();
+    let root = dir.path();
+    let repo = Repo::change(root).unwrap();
+    let done = AtomicBool::new(false);
+    // Not while git itself writes the index, below.
+    let is_ferrys = AtomicBool::new(false);
+    let unmarked = std::thread::scope(|scope| {
+        let watch = scope.spawn(|| {
+            let lock = root.join(".git/index.lock");
+            let mark = root.join(".git/ferry/writing-index");
+            let held = || {
+                let ino = fs::symlink_metadata(&lock).ok()?.ino();
+                is_ferrys.load(Ordering::SeqCst).then_some(ino)
+            };
+            let mut unmarked = 0;
+            while !done.load(Ordering::Relaxed) {
+                let first = held();
+                if first.is_some() && !mark.exists() && held() == first {
+                    unmarked += 1;
+                }
+            }
+            unmarked
+        });
+        for _ in 0..40 {
+            is_ferrys.store(true, Ordering::SeqCst);
+            repo.refresh();
+            is_ferrys.store(false, Ordering::SeqCst);
+            assert_eq!(size_in_index(root, "f7"), 5);
+            forget_stamps(root);
+        }
+        done.store(true, Ordering::Relaxed);
+        watch.join().unwrap()
+    });
+    assert_eq!(unmarked, 0);
+    let left: Vec<_> = fs::read_dir(root.join(".git/ferry"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.contains("index"))
+        .collect();
+    assert_eq!(left, Vec::<String>::new());
+}
+
+/// Ended while it has the lock: the next change knows whose that is.
+#[test]
+fn the_lock_of_a_refresh_that_was_cut_off_is_removed() {
+    let dir = unrefreshed();
+    let root = dir.path();
+    let repo = Repo::change(root).unwrap();
+    CUT.with(|at| at.set(Some((Cut::Refreshing, 0))));
+    // Reading the files takes a while.
+    MEANWHILE.with(|act| {
+        act.set(Some(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }));
+    });
+    repo.refresh();
+    drop(repo);
+    write(root, ".git/ferry/running", "");
+    let minute = std::time::Duration::from_secs(60);
+    made_at(&root.join(".git/ferry/running"), minute);
+    assert!(root.join(".git/index.lock").exists());
+    Repo::change(root).unwrap().refresh();
+    assert!(!root.join(".git/index.lock").exists());
+    assert_eq!(size_in_index(root, "f7"), 5);
+}
+
+/// It never puts an older index over a newer one.
+#[test]
+fn a_refresh_gives_way_to_another_git() {
+    let dir = unrefreshed();
+    let root = dir.path();
+    let repo = Repo::change(root).unwrap();
+    MEANWHILE.with(|act| {
+        act.set(Some(|root| {
+            write(root, "theirs", "staged meanwhile\n");
+            git(root, &["add", "theirs"]);
+        }));
+    });
+    repo.refresh();
+    assert_eq!(git(root, &["show", ":theirs"]), "staged meanwhile");
+    assert_eq!(size_in_index(root, "f7"), 0);
+    // It has the lock: nothing is waited for, and nothing changes.
+    let lock = root.join(".git/index.lock");
+    let before = fs::read(root.join(".git/index")).unwrap();
+    fs::write(&lock, "its").unwrap();
+    repo.refresh();
+    assert_eq!(fs::read_to_string(&lock).unwrap(), "its");
+    assert_eq!(fs::read(root.join(".git/index")).unwrap(), before);
+    fs::remove_file(&lock).unwrap();
+    repo.refresh();
+    assert_eq!(size_in_index(root, "f7"), 5);
+    assert_eq!(git(root, &["status", "--porcelain"]), "A  theirs");
+}
+
+/// Saved with the same length and the same time while the refresh runs: git
+/// reads a file again when it is as new as the index, so the index must not
+/// be newer than the look.
+#[test]
+fn a_file_saved_during_a_refresh_shows() {
+    fn save(root: &Path, text: &str, at: std::time::SystemTime) {
+        write(root, "f7", text);
+        let file = fs::File::options().write(true).open(root.join("f7"));
+        file.unwrap().set_modified(at).unwrap();
+    }
+    let dir = unrefreshed();
+    let root = dir.path();
+    git(root, &["config", "core.trustctime", "false"]);
+    let repo = Repo::change(root).unwrap();
+    // As on a disk with a coarse clock, and with many files to read: saved
+    // after the look began, read, and saved again before the index is there.
+    MEANWHILE.with(|act| {
+        act.set(Some(|root| {
+            save(root, "text\n", std::time::SystemTime::now());
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            MEANWHILE.with(|act| {
+                act.set(Some(|root| {
+                    let file = fs::metadata(root.join("f7")).unwrap();
+                    save(root, "TEXT\n", file.modified().unwrap());
+                }));
+            });
+        }));
+    });
+    repo.refresh();
+    assert_eq!(size_in_index(root, "f8"), 5);
+    let changed = repo.changes().unwrap();
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].path, "f7");
+}
+
+/// 0.9.0 ended a move that a later Ferry had begun: it knows the note, and
+/// not `moved-out`. What is in there is the other branch's, not an edit.
+#[test]
+fn files_an_older_ferry_left_out_are_no_edits() {
+    let dir = cut_switch((Cut::BeforeLast, 0));
+    let root = dir.path();
+    fs::remove_file(root.join(".git/ferry/move.json")).unwrap();
+    git(root, &["reset", "-q"]);
+    git(root, &["checkout", "-qf", "side"]);
+    write(root, ".git/ferry/moved-out/c", "an edit\n");
+    assert!(root.join(".git/ferry/moved-out/a").exists());
+    assert!(root.join(".git/ferry/moved-out/gone").exists());
+    let repo = Repo::change(root).unwrap();
+    assert_eq!(read(root, "a"), "side\n");
+    assert_eq!(read(root, "b"), "side\n");
+    assert!(!root.join("gone").exists());
+    // What no commit has is somebody's.
+    assert_eq!(read(root, "c"), "an edit\n");
+    assert_eq!(git(root, &["status", "--porcelain"]), " M c");
+    assert_eq!(repo.given_back().len(), 1);
+    assert!(!root.join(".git/ferry/moved-out").exists());
+}
+
 /// `git add`, and then the file as it was: only the index has that version.
 #[test]
 fn what_was_staged_after_the_cut_is_kept() {
