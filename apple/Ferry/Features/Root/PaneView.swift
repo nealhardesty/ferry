@@ -17,25 +17,29 @@ struct PaneView: View {
     /// It has little height, the keyboard left out of it: a bar that is
     /// laid out anew when the keyboard comes takes the search's focus away.
     let isShort: Bool
+    /// The other pane does not have all the room.
+    let isShown: Bool
     let opener: SidebarOpener
 
     var body: some View {
         TabView(selection: $pane.place) {
             Tab(value: Place.browse) {
                 BrowsePlace(pane: pane, isWide: room.width >= 640 && !opener.shared)
+                    .keepsClear(foot: foot, unseen: unseen)
                     .toolbar(.hidden, for: .tabBar)
             }
             Tab(value: Place.syncs) {
                 SyncsPlace(pane: pane)
+                    .keepsClear(foot: foot, unseen: unseen)
                     .toolbar(.hidden, for: .tabBar)
             }
             Tab(value: Place.recents) {
                 RecentsPlace()
+                    .keepsClear(foot: foot, unseen: unseen)
                     .toolbar(.hidden, for: .tabBar)
             }
         }
         .tabViewStyle(.tabBarOnly)
-        .safeAreaPadding(.bottom, foot)
         // Half an iPad is as wide as a phone, and is laid out as one.
         .environment(\.horizontalSizeClass, room.width < 640 ? .compact : sizeClass)
         .environment(\.isShortPane, isShort)
@@ -47,6 +51,8 @@ struct PaneView: View {
         // Under a file there is nothing to find.
         .accessibilityHidden(pane.isCovered)
     }
+
+    private var unseen: Bool { pane.isCovered || !isShown }
 
     private var name: String {
         guard deck.hasTwo else { return "" }
@@ -71,14 +77,13 @@ struct PaneCover: View {
     var body: some View {
         ZStack {
             if let request = pane.viewer {
-                ViewerScreen(request: request) { withAnimation { pane.viewer = nil } }
+                ViewerScreen(request: request, foot: foot) { withAnimation { pane.viewer = nil } }
                     .id(request.id)
                     .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: .all)
-                    .safeAreaPadding(.bottom, foot)
                     .accessibilityHidden(pane.sheet != nil)
                     .transition(.move(edge: .bottom))
             }
-            PanePresenter(id: pane.sheet?.id, content: sheet) {
+            PanePresenter(id: pane.sheet?.id, foot: foot, content: sheet) {
                 let open = pane.sheet
                 pane.sheet = nil
                 open?.closed()
@@ -111,7 +116,6 @@ struct PaneCover: View {
         guard let request = pane.sheet else { return AnyView(EmptyView()) }
         return AnyView(
             request.content
-                .safeAreaPadding(.bottom, foot)
                 .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .all)
                 .environment(\.horizontalSizeClass, room.width < 640 ? .compact : sizeClass)
                 .setupBridge(setup)

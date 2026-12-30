@@ -132,6 +132,10 @@ struct FolderSlideshow: View {
         .accessibilityAction(named: Text("Next")) { step(1, in: media) }
         .accessibilityAction(named: Text("Previous")) { step(-1, in: media) }
         .scrollIndicators(.hidden)
+        // A hair clear of the bars: a scroll view that touches them reaches
+        // under them, and a picture then lay below its place, under the tab
+        // bar, once the sync strip had come or gone.
+        .padding(.vertical, immersed ? 0 : 1)
         .background(.black.opacity(immersed ? 1 : 0))
         .ignoresSafeArea(edges: immersed ? .all : [])
         // With only the picture showing, a tap brings the controls back.

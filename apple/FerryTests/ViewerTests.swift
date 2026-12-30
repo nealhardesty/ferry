@@ -32,6 +32,8 @@ struct ViewerTests {
         #expect(!ViewerRegistry.viewer(for: text).streams)
         #expect(ViewerRegistry.pages(film))
         #expect(!ViewerRegistry.pages(text), "text does not join the swipe: it scrolls sideways itself")
+        let drawing = try await BrowseFixture.item(core, 1, "Projects/site/logo.svg")
+        #expect(!ViewerRegistry.pages(drawing), "an SVG is shown by the editor, whose buttons a paged view doubles")
     }
 
     @Test("Every viewer has an identifier of its own")

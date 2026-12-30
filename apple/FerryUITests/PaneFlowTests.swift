@@ -29,9 +29,12 @@ final class PaneFlowTests: FlowTestCase {
     private func floor(_ app: XCUIApplication) -> CGFloat {
         var floor = app.frame.maxY
         let strip = element(app, "strip")
-        for floating in [strip, app.tabBars.firstMatch] where floating.exists {
+        for floating in [strip, app.tabBars.firstMatch] {
+            // Where it is, in one look: the strip goes when its sync ends,
+            // and that may be between two questions.
+            guard floating.exists, let frame = placed(floating) else { continue }
             // A strip at the foot of a sidebar is over no pane.
-            if floating.frame.width > app.frame.width * 0.6 { floor = min(floor, floating.frame.minY) }
+            if frame.width > app.frame.width * 0.6 { floor = min(floor, frame.minY) }
         }
         return floor
     }
@@ -344,8 +347,112 @@ final class PaneFlowTests: FlowTestCase {
         attach(app, "two-windows-one-moved")
         // Closed again while both are there: once hidden, a window can no
         // longer be closed, and the system names it over the next tests.
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(Patience.until { shown.count == 1 }, "the second window did not close")
+        // Pressed again if it was not delivered, as the simulator's keys can be.
+        for _ in 0..<3 where shown.count > 1 {
+            app.typeKey("w", modifierFlags: .command)
+            _ = Patience.until { shown.count == 1 }
+        }
+        XCTAssertEqual(shown.count, 1, "the second window did not close")
+    }
+
+    /// What stands at a screen's foot stands above the bar and the strip, in
+    /// either pane: the slideshow's controls, and the button of a form.
+    func testControlsAtTheFootAreAboveTheBar() {
+        var app = start("1:Photos", ["-FerryPanes", "YES", "-FerryShow", "slideshow"])
+        for pane in [first(app), second(app)] {
+            let next = pane.descendants(matching: .any)["slideshow.next"].firstMatch
+            let position = pane.descendants(matching: .any)["slideshow.position"].firstMatch
+            XCTAssertTrue(next.appears(), "no slideshow in \(pane.label)")
+            XCTAssertLessThanOrEqual(next.frame.maxY, floor(app), "Next is under the bar in \(pane.label)")
+            tapStill(next)
+            XCTAssertTrue(
+                Patience.until { position.label.hasPrefix("2 of") }, "Next does nothing in \(pane.label)")
+        }
+        attach(app, "panes-slideshows")
+        app.terminate()
+
+        app = start("1:", ["-FerryPanes", "YES"])
+        let two = second(app)
+        XCTAssertTrue(item("Notes", in: two).appears())
+        enter("Notes", app, in: two)
+        XCTAssertTrue(item("Ideas.txt", in: two).appears())
+        go(app, to: "Syncs")
+        let new = two.descendants(matching: .any)["syncs.new"].firstMatch
+        XCTAssertTrue(new.appears(), "Syncs is not in the second pane")
+        tapStill(new)
+        let begin = app.buttons["Start Syncing"].firstMatch
+        XCTAssertTrue(begin.appears(), "the form did not open")
+        XCTAssertGreaterThan(begin.frame.minY, two.frame.minY, "the form is not in the second pane")
+        XCTAssertTrue(
+            Patience.until { begin.frame.maxY <= self.floor(app) }, "the form's button is under the bar")
+        attach(app, "panes-form-below")
+    }
+
+    /// What is covered is met by nobody who asks the system what is there,
+    /// VoiceOver among them, and all of it is met again afterwards.
+    ///
+    /// Asked by `isHittable`: a look at the tree lists what is hidden too.
+    private func check(_ covered: [(String, XCUIElement)], areMet met: Bool, _ when: String) {
+        for (what, element) in covered {
+            XCTAssertTrue(
+                Patience.until { element.exists && element.isHittable == met },
+                "\(what) can \(met ? "not be met" : "be met") \(when)")
+        }
+    }
+
+    /// A file over the window covers the folder and the sidebar.
+    func testWhatAFileCoversIsNotMet() {
+        let app = start("1:Projects/site", ["-FerryPanes", "NO"])
+        var under = [
+            ("a row", element(app, "item.index.html")), ("the row that was tapped", element(app, "item.wake.gif")),
+            ("the folder's menu", element(app, "folder.menu")),
+        ]
+        if isPad {
+            under.append(("the sidebar's button", element(app, "browse.sidebar.hide")))
+            under.append(("a place in the sidebar", element(app, "home.location.Archive")))
+        }
+        check(under, areMet: true, "before the file is opened")
+        for _ in 0..<2 {
+            tap(app, "item.wake.gif", "the animation")
+            waitHittable(element(app, "viewer.gif.play"), "Pause, over the folder")
+            check(under, areMet: false, "under the file")
+            tap(app, "viewer.done", "Done")
+            waitGone(element(app, "viewer.screen"), "the viewer")
+            check(under, areMet: true, "after Done")
+        }
+    }
+
+    /// With two panes a file covers its own pane alone, and a pane that
+    /// waits while the other has all the room is covered whole.
+    func testWhatWaitsIsNotMetAndTheOtherPaneIs() {
+        let app = start("1:Projects/site", ["-FerryPanes", "YES"])
+        let one = first(app)
+        let two = second(app)
+        XCTAssertTrue(item("Photos", in: two).appears() || item("index.html", in: two).appears(), "no second folder")
+        let theirs = openRows(app, in: two)[0]
+        let beside = [("a row of the other pane", two.descendants(matching: .any)[theirs.identifier].firstMatch)]
+        let mine = [("a row of the pane", item("index.html", in: one))]
+        check(mine + beside, areMet: true, "before anything is opened")
+        tapStill(item("wake.gif", in: one))
+        waitHittable(element(app, "viewer.gif.play"), "Pause, over its pane")
+        check(mine, areMet: false, "under the file")
+        check(beside, areMet: true, "beside the file")
+        if isPad {
+            check([("a place in the sidebar", element(app, "home.location.Archive"))], areMet: true, "beside it")
+        }
+        tap(app, "viewer.done", "Done")
+        waitGone(element(app, "viewer.screen"), "the viewer")
+        check(mine + beside, areMet: true, "after Done")
+
+        menu(app, "Enlarge This Pane")
+        let waiting = element(app, "pane.waiting")
+        XCTAssertTrue(waiting.appears(), "nothing names the pane that waits")
+        // Which has the room is the pane in use: the first, last tapped.
+        check(beside, areMet: false, "while it waits")
+        check(mine, areMet: true, "with all the room")
+        tapStill(waiting)
+        XCTAssertTrue(element(app, "pane.divider").appears(), "both panes did not come back")
+        check(mine + beside, areMet: true, "when both are back")
     }
 
     /// Drags a row. It lifts after half a second and its menu opens a little
@@ -422,8 +529,20 @@ final class PaneFlowTests: FlowTestCase {
     /// Both panes are back, each in its own place, after the app has gone.
     func testBothPanesAreBackAfterARelaunch() {
         let restore = ["-FerryPreviewCore", "YES", "-FerryWelcome", "skip", "-FerryRestore", "YES"]
-        var app = start("1:", ["-FerryPanes", "YES", "-FerryRestore", "YES"])
+        let remembering = ["-FerryPanes", "YES", "-FerryRestore", "YES"]
+        // From nothing: a run that was cut off here left its two panes, and
+        // they come back before the folder this test asks for is opened.
+        // The first pane is in use at the start, so it is the one that stays.
+        var app = start("1:", remembering)
+        XCTAssertTrue(element(app, "pane.divider").appears(), "there are not two panes")
+        menu(app, "Show One Pane")
+        XCTAssertTrue(waitGoneQuietly(element(app, "pane.divider")), "the second pane was not closed")
+        Patience.rest(1.5)
+        app.terminate()
+
+        app = start("1:", remembering)
         XCTAssertTrue(item("Photos", in: second(app)).appears(), "the second pane shows no folder")
+        XCTAssertTrue(item("Photos", in: first(app)).appears(), "the first pane is not at the top folder")
         enter("Photos", app, in: first(app))
         XCTAssertTrue(item("Fog.png", in: first(app)).appears())
         enter("Notes", app, in: second(app))
@@ -442,7 +561,11 @@ final class PaneFlowTests: FlowTestCase {
     }
 
     /// Control Command P and E.
-    func testTheKeys() {
+    ///
+    /// Not on an iPhone: a simulator that was sent a key keeps its keyboard
+    /// below the screen from then on, and the tests that type find no keys.
+    func testTheKeys() throws {
+        try XCTSkipUnless(isPad, "SKIPPED: the keys are tried on an iPad.")
         let app = start("1:")
         XCTAssertTrue(item("Photos", in: first(app)).appears())
         func press(_ key: String, until done: () -> Bool) -> Bool {

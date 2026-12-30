@@ -10,6 +10,8 @@ import UIKit
 struct PanePresenter: UIViewControllerRepresentable {
     /// What to show, and `nil` for nothing. A new `id` is a new screen.
     let id: AnyHashable?
+    /// What the window's bar lies over at the pane's foot.
+    let foot: CGFloat
     let content: AnyView
     let closed: () -> Void
 
@@ -17,6 +19,7 @@ struct PanePresenter: UIViewControllerRepresentable {
 
     func updateUIViewController(_ frame: Frame, context: Context) {
         frame.stage.closed = closed
+        frame.stage.foot = foot
         frame.stage.show(id, content)
     }
 
@@ -41,6 +44,7 @@ struct PanePresenter: UIViewControllerRepresentable {
 
     final class Stage: UIViewController {
         var closed: () -> Void = {}
+        var foot: CGFloat = 0 { didSet { host?.additionalSafeAreaInsets.bottom = foot } }
         private var wanted: AnyHashable?
         private var content = AnyView(EmptyView())
         private var host: Host?
@@ -83,6 +87,7 @@ struct PanePresenter: UIViewControllerRepresentable {
                 host.dismiss(animated: UIView.areAnimationsEnabled)
             } else if let id = wanted {
                 let host = Host(id: id, rootView: content)
+                host.additionalSafeAreaInsets.bottom = foot
                 host.modalPresentationStyle = .overCurrentContext
                 host.modalTransitionStyle = .coverVertical
                 host.appeared = { [weak self] in

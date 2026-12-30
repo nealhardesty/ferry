@@ -132,6 +132,61 @@ extension View {
     }
 }
 
+extension View {
+    /// Keeps a pane's content clear of the window's bar and strip the way a
+    /// tab bar of its own would: as the safe area of the UIKit controller
+    /// around it. SwiftUI's `safeAreaPadding` around a tab view or a
+    /// navigation stack reaches the lists inside and nothing else: controls
+    /// at a screen's foot stood under the bar (SPEC §27).
+    ///
+    /// Set inside the tab view or the stack that is to keep clear.
+    ///
+    /// - Parameter unseen: something lies over all of it. It is then hidden
+    ///   from VoiceOver on that controller's own view: SwiftUI's
+    ///   `accessibilityHidden` stops short of what UIKit holds inside.
+    func keepsClear(foot: CGFloat, unseen: Bool = false) -> some View {
+        background { FootKeeper(foot: foot, unseen: unseen).takesNoRoom() }
+    }
+}
+
+private struct FootKeeper: UIViewRepresentable {
+    let foot: CGFloat
+    let unseen: Bool
+
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        return view
+    }
+
+    func updateUIView(_ view: Finder, context: Context) {
+        view.foot = foot
+        view.unseen = unseen
+        view.set()
+    }
+
+    final class Finder: UIView {
+        var foot: CGFloat = 0
+        var unseen = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            set()
+        }
+
+        func set() {
+            var here = next
+            while let responder = here, !(responder is UITabBarController || responder is UINavigationController) {
+                here = responder.next
+            }
+            guard let around = here as? UIViewController else { return }
+            if around.additionalSafeAreaInsets.bottom != foot { around.additionalSafeAreaInsets.bottom = foot }
+            if around.view.accessibilityElementsHidden != unseen { around.view.accessibilityElementsHidden = unseen }
+        }
+    }
+}
+
 private struct KeyboardWatch: UIViewRepresentable {
     let change: (CGFloat) -> Void
 
