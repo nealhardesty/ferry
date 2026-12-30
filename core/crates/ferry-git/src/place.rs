@@ -131,6 +131,9 @@ struct Standing {
     moved: bool,
     /// What was checked out when it began still is.
     started_here: bool,
+    /// The same, and somebody has committed there since, or has moved the
+    /// branch this was going to.
+    went_on: bool,
     /// What another tool has begun since and not ended, as a code.
     blocked: Option<&'static str>,
 }
@@ -361,12 +364,24 @@ impl Repo {
         let now = now.map(|at| at.to_string()).unwrap_or_default();
         let on = self.branch_name().unwrap_or_default();
         let is_there = format!("refs/heads/{on}") == note.branch;
+        let moved = (now != note.at && now != note.to) || head != note.from;
+        // Without the name, only a branch that itself moves on is known
+        // to be the one it began on.
+        let started_here = note.on.as_ref().map_or(is_there, |was| *was == on);
+        let holds = |old: &str| {
+            Oid::from_str(&head)
+                .and_then(|head| Ok(self.contains(head, Oid::from_str(old)?)))
+                .unwrap_or(false)
+        };
         Ok(Standing {
             arrived: now == note.to && is_there,
-            moved: (now != note.at && now != note.to) || head != note.from,
-            // Without the name, only a branch that itself moves on is known
-            // to be the one it began on.
-            started_here: note.on.as_ref().map_or(is_there, |was| *was == on),
+            moved,
+            started_here,
+            went_on: moved
+                && started_here
+                && (note.from.is_empty() || holds(&note.from))
+                // It had arrived, and the commit came after that.
+                && !(is_there && holds(&note.to)),
             blocked: self.begun_by_another()?,
         })
     }
@@ -454,7 +469,7 @@ impl Repo {
         if let Some(stands) = &stands
             && let Some(code) = stands.blocked
             && !stands.arrived
-            && !stands.moved
+            && (!stands.moved || stands.went_on)
         {
             // A merge, say. Its files and Ferry's cannot be told apart, so
             // nothing is touched until it has ended or was given up.
@@ -494,6 +509,25 @@ impl Repo {
             let _ = remove_dir_all(&own.join(MAKING));
             return Ok(());
         };
+        if stands.as_ref().is_some_and(|s| s.went_on)
+            && let Some(head) = &head
+        {
+            // Somebody committed where it began. What the folder has of the
+            // other commit is Ferry's doing, and would look like changes.
+            let now = head.tree()?;
+            let to = tree(&note.to)?.ok_or_else(|| Error::new(Kind::Corrupt, "git.corrupt"))?;
+            let moved = self.differences(tree(&note.from)?.as_ref(), &to)?;
+            let mut steps = self.differences(Some(&now), &to)?;
+            steps.retain(|path, _| moved.contains_key(path));
+            for (path, step) in moved {
+                // `git commit -a` took this one from the other commit.
+                steps.entry(path).or_insert(Step {
+                    old: step.new,
+                    new: step.old,
+                });
+            }
+            return self.go_back(&steps, &note, Some(&now), by_name);
+        }
         if stands.as_ref().is_none_or(|s| s.arrived || s.moved) {
             // It had arrived: what differs by now is an edit. Or another
             // tool has moved the branch or HEAD since: where this move was

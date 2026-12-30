@@ -1153,6 +1153,101 @@ fn a_discard_that_was_cut_off_deletes_no_file() {
     }
 }
 
+/// `git commit` in a terminal while Ferry switches. Ferry cannot go on, and
+/// the other branch's files are no changes for the next Sync to commit.
+#[test]
+fn a_commit_during_a_switch_leaves_nothing_of_the_other_branch() {
+    for cut in CUTS {
+        if cut.0 == Cut::AfterBranch {
+            continue;
+        }
+        for looks in [true, false] {
+            for commits in ["one file", "nothing", "all", "the other branch"] {
+                let what = format!("{cut:?} looks {looks}, commits {commits}");
+                let dir = cut_switch(cut);
+                let root = dir.path();
+                match commits {
+                    "one file" => {
+                        write(root, "same", "mine\n");
+                        git(root, &["commit", "-qm", "mine", "--only", "same"]);
+                    }
+                    "nothing" => drop(git(root, &["commit", "-qm", "m", "--allow-empty", "-o"])),
+                    "all" => drop(git(root, &["commit", "-qam", "m", "--allow-empty"])),
+                    // Somebody else moves the branch that Ferry goes to.
+                    _ => {
+                        let tree = git(root, &["rev-parse", "side^{tree}"]);
+                        let next = git(root, &["commit-tree", &tree, "-p", "side", "-m", "n"]);
+                        git(root, &["update-ref", "refs/heads/side", &next]);
+                    }
+                }
+                let head = git(root, &["rev-parse", "HEAD"]);
+                if looks {
+                    assert_eq!(Repo::finish_cut_off(root).unwrap(), Some(0), "{what}");
+                } else {
+                    Repo::change(root).unwrap();
+                }
+                assert_eq!(git(root, &["rev-parse", "HEAD"]), head, "{what}");
+                assert_eq!(git(root, &["branch", "--show-current"]), "main", "{what}");
+                assert_eq!(git(root, &["status", "--porcelain"]), "", "{what}");
+                if commits == "all" {
+                    continue;
+                }
+                assert_eq!(read(root, "a"), "main\n", "{what}");
+                assert_eq!(read(root, "gone"), "main\n", "{what}");
+                assert!(!root.join("new").exists(), "{what}");
+                assert!(!root.join(".git/ferry/move.json").exists(), "{what}");
+            }
+        }
+    }
+}
+
+/// A file that such a commit changed is as it was committed, and an edit since
+/// then stays.
+#[test]
+fn what_was_committed_or_edited_during_a_switch_is_kept() {
+    for looks in [true, false] {
+        let dir = cut_switch((Cut::Between, 2));
+        let root = dir.path();
+        // `c` comes last and is not switched yet.
+        assert_eq!(read(root, "c"), "main\n");
+        write(root, "c", "committed\n");
+        git(root, &["commit", "-qm", "mine", "--only", "c"]);
+        write(root, "a", "edited\n");
+        if looks {
+            Repo::finish_cut_off(root).unwrap().unwrap();
+        } else {
+            Repo::change(root).unwrap();
+        }
+        assert_eq!(read(root, "c"), "committed\n");
+        assert_eq!(read(root, "a"), "edited\n");
+        assert_eq!(git(root, &["status", "--porcelain"]), " M a");
+    }
+}
+
+/// A pull arrives, Ferry ends, and somebody commits on top of it: that is no
+/// reason to undo anything.
+#[test]
+fn a_commit_after_a_move_had_arrived_undoes_nothing() {
+    let dir = cut_switch((Cut::AfterBranch, 0));
+    let root = dir.path();
+    let main = git(root, &["rev-parse", "main"]);
+    let side = git(root, &["rev-parse", "side"]);
+    // As a pull that brings `main` to where `side` is, which is after it.
+    let note = serde_json::json!({
+        "from": main, "to": side, "branch": "refs/heads/main", "at": main, "on": "main",
+    });
+    write(root, ".git/ferry/move.json", &note.to_string());
+    git(root, &["update-ref", "refs/heads/main", &side]);
+    git(root, &["checkout", "-qf", "main"]);
+    write(root, "a", "mine\n");
+    git(root, &["commit", "-qam", "mine"]);
+    // Back as the pull brought it, and that is an edit.
+    write(root, "a", "side\n");
+    Repo::change(root).unwrap();
+    assert_eq!(read(root, "a"), "side\n");
+    assert_eq!(git(root, &["status", "--porcelain"]), " M a");
+}
+
 /// `git add`, and then the file as it was: only the index has that version.
 #[test]
 fn what_was_staged_after_the_cut_is_kept() {
@@ -1239,16 +1334,15 @@ fn what_another_git_began_after_the_cut_is_left_to_it() {
                 assert_eq!(changed.unwrap_err().code(), Some(code), "{what}");
                 assert_eq!(everything(root), before, "{what}");
                 assert!(root.join(".git/ferry/move.json").exists(), "{what}");
-                // It was ended: so is Ferry's move, and no file changes.
+                // It was ended with a commit: that stays, and what the folder
+                // has of the other branch besides is no change of anybody's.
                 if begun == "merge" {
                     git(root, &["commit", "-qm", "merged"]);
+                    let merged = git(root, &["rev-parse", "HEAD"]);
                     Repo::change(root).unwrap();
-                    // One that was out when Ferry ended is there again.
-                    let after = everything(root);
-                    for (name, text) in &before.0 {
-                        assert_eq!(after.0.get(name), Some(text), "{what} {name}");
-                    }
-                    assert_eq!((after.1, after.2), (before.1, before.2), "{what}");
+                    assert_eq!(git(root, &["rev-parse", "main"]), merged, "{what}");
+                    assert_eq!(read(root, ".git/HEAD"), before.2, "{what}");
+                    assert_eq!(git(root, &["status", "--porcelain"]), "", "{what}");
                     assert!(!root.join(".git/ferry/move.json").exists(), "{what}");
                 }
             } else {
