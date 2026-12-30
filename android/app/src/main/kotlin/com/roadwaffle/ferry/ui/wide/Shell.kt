@@ -483,8 +483,7 @@ class Navigator(
     fun popBackStack(): Boolean = controller.previousBackStackEntry != null && controller.popBackStack()
 
     /** Closes a screen that has done its work, unless the person has closed it already. */
-    fun close(screen: NavBackStackEntry): Boolean =
-        controller.currentBackStackEntry?.id == screen.id && popBackStack()
+    fun close(screen: NavBackStackEntry): Boolean = controller.currentBackStackEntry?.id == screen.id && popBackStack()
 
     /** Shows a place at its top: in this pane, or from a task in the pane in use. */
     fun show(to: Place) = if (area == Area.TASK) shell.show(to) else shell.show(to, area)
