@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// The files side by side, a swipe apart: the one on screen, and the one a
-/// finger is bringing.
+/// The files side by side, a swipe apart: the one on screen, and its
+/// neighbours, which a finger brings.
 ///
-/// Not SwiftUI's paged `TabView`: that one changes its pages in the midst
-/// of an update of SwiftUI's, and when that moves the keyboard's focus, as
-/// from a PDF or a text, the update never ends (SPEC §27, 2026-12-30).
+/// A scroll view of Ferry's own. SwiftUI's paged `TabView` never ends an
+/// update in which a page moves the keyboard's focus, and
+/// `UIPageViewController` ends the app when the device is turned within a
+/// swipe (SPEC §27, 2026-12-30).
 ///
 /// A page is given its environment by whoever makes it: a controller stands
 /// between, and handing the whole environment on would tell the page that no
@@ -19,143 +20,346 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
     let isHeld: Bool
     @ViewBuilder let page: (Int) -> Page
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> PagesController<Page> { PagesController(self) }
 
-    func makeUIViewController(context: Context) -> UIPageViewController {
-        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
-        pager.dataSource = isHeld ? nil : context.coordinator
-        pager.delegate = context.coordinator
-        pager.view.backgroundColor = .clear
-        pager.setViewControllers([context.coordinator.controller(index)], direction: .forward, animated: false)
-        context.coordinator.listen(to: pager)
-        return pager
+    func updateUIViewController(_ pages: PagesController<Page>, context: Context) { pages.update(self) }
+}
+
+/// Holds the page on screen and the ones beside it, each at its place in a
+/// row. Which there are changes only while nothing moves, or as a finger
+/// begins another swipe; and the index is told when the pages have come to
+/// rest. A neighbour is in the row only while some of it is in sight: a page
+/// of SwiftUI's takes itself for shown as soon as it has a window.
+final class PagesController<Page: View>: UIViewController, UIScrollViewDelegate {
+    private var pager: ViewerPager<Page>
+    private let scroll = PagesScroll()
+    private var pages: [Int: UIHostingController<Page>] = [:]
+    private var isOnScreen = false
+
+    /// The page that was at rest last.
+    private var shown: Int
+    /// The index as it was last agreed on. The binding does not do for this:
+    /// an old one reads the new value too.
+    private var known: Int
+    /// The file asked for by other means than a swipe, while something moves.
+    private var wanted: Int?
+    /// A file from further away slides in from the place beside this one.
+    private var guest: (index: Int, place: Int)?
+    /// The file that slides in without a finger, until one stops it.
+    private var coming: Int?
+    private var isTurning = false
+    private let rest = PagerRest()
+    private var size = CGSize.zero
+
+    /// How many places there are to either side: a row of ten thousand would
+    /// be too wide for exact places.
+    private let reach = 50
+
+    init(_ pager: ViewerPager<Page>) {
+        self.pager = pager
+        shown = pager.index
+        known = pager.index
+        super.init(nibName: nil, bundle: nil)
     }
 
-    func updateUIViewController(_ pager: UIPageViewController, context: Context) {
-        context.coordinator.update(self, in: pager)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    // MARK: What SwiftUI says
+
+    func update(_ new: ViewerPager<Page>) {
+        // Only what is new in it was asked for: a swipe moves the pages
+        // first and the index when it has ended.
+        if new.index != known {
+            known = new.index
+            wanted = known
+        }
+        pager = new
+        for (index, page) in pages { page.rootView = new.page(index) }
+        if scroll.isScrollEnabled == new.isHeld { hold(new.isHeld) }
+        guard !isTurning, wanted != nil else { return }
+        // After the update that asked for it: a page that comes may move the
+        // keyboard's focus, and in the midst of an update that never ends.
+        begin()
     }
 
-    @MainActor
-    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
-        private var pager: ViewerPager
-        /// The page on screen and its neighbours: the rest is made again.
-        private var controllers: [Int: PageController] = [:]
-        /// Whether the system is turning pages: from the first movement of a
-        /// finger, or from Ferry's own turn, until all is at rest. It takes no
-        /// other page until then, or it ends the app (SPEC §27, 2026-12-30).
-        private var isTurning = false
-        private let rest = PagerRest()
-        /// The file asked for by other means than a swipe, while one goes on.
-        private var wanted: Int?
+    private func hold(_ on: Bool) {
+        scroll.isScrollEnabled = !on
+        guard on, isTurning, guest == nil else { return }
+        // The text is on the page the swipe was leaving.
+        put(shown)
+    }
 
-        init(_ pager: ViewerPager) { self.pager = pager }
+    // MARK: Where the pages are
 
-        final class PageController: UIHostingController<Page> {
-            var index = 0
+    private var isMirrored: Bool { view.effectiveUserInterfaceLayoutDirection == .rightToLeft }
+    private var first: Int { max(shown - reach, 0) }
+    private var places: Int { max(min(shown + reach + 1, pager.count) - first, 1) }
+
+    private func left(of place: Int) -> CGFloat {
+        let column = place - first
+        return CGFloat(isMirrored ? places - 1 - column : column) * size.width
+    }
+
+    /// The page nearest to the middle of the screen.
+    private var nearest: Int {
+        guard size.width > 0 else { return shown }
+        let column = Int((scroll.contentOffset.x / size.width).rounded())
+        let place = min(max(first + (isMirrored ? places - 1 - column : column), first), first + places - 1)
+        return guest?.place == place ? guest?.index ?? place : place
+    }
+
+    private func frame(of index: Int) -> CGRect {
+        CGRect(origin: CGPoint(x: left(of: guest?.index == index ? guest?.place ?? index : index), y: 0), size: size)
+    }
+
+    /// Puts every page at its place, and this one on the screen.
+    private func put(_ index: Int) {
+        if guest?.index != index { guest = nil }
+        if guest == nil { shown = min(max(index, 0), max(pager.count - 1, 0)) }
+        scroll.contentSize = CGSize(width: CGFloat(places) * size.width, height: size.height)
+        for (index, page) in pages { page.view.frame = frame(of: index) }
+        scroll.setContentOffset(CGPoint(x: frame(of: index).minX, y: 0), animated: false)
+        look()
+    }
+
+    // MARK: Turning
+
+    /// What is to be done once the pages rest is done then.
+    private func begin() {
+        isTurning = true
+        rest.wait(for: { [weak self] in self?.scroll }) { [weak self] in self?.end() }
+    }
+
+    private func end() {
+        guard size.width > 0 else {
+            // Not laid out yet: that begins again.
+            isTurning = false
+            return
         }
+        let here = coming ?? nearest
+        coming = nil
+        guest = nil
+        fill(around: here)
+        put(here)
+        let next = wanted
+        wanted = nil
+        if let next, next != here, (0..<pager.count).contains(next) { return go(to: next) }
+        isTurning = false
+        guard known != here else { return }
+        known = here
+        pager.index = here
+    }
 
-        private func content(_ index: Int) -> Page {
-            pager.page(index)
+    /// To a file that was asked for, from the pages at rest.
+    private func go(to index: Int) {
+        guard pager.animated, isOnScreen else {
+            fill(around: index)
+            put(index)
+            return begin()
         }
-
-        func controller(_ index: Int) -> PageController {
-            if let made = controllers[index] { return made }
-            let made = PageController(rootView: content(index))
-            made.index = index
-            made.view.backgroundColor = .clear
-            controllers[index] = made
-            return made
+        let place = index > shown ? shown + 1 : shown - 1
+        if place != index {
+            // Its neighbour makes room: it comes from beside this one.
+            drop(place)
+            guest = (index, place)
         }
+        coming = index
+        add(index)
+        begin()
+        scroll.slide(to: frame(of: index).minX)
+    }
 
-        func update(_ new: ViewerPager, in view: UIPageViewController) {
-            // Only what is new in it was asked for: a swipe moves the pages
-            // first and the index when it has ended.
-            if new.index != pager.index { wanted = new.index }
-            pager = new
-            for (index, controller) in controllers { controller.rootView = content(index) }
-            guard !isTurning else { return }
-            guard scroll(of: view)?.isMoving != true else { return begin(view) }
-            let shown = (view.viewControllers?.first as? PageController)?.index
-            if wanted == shown { wanted = nil }
-            guard wanted != nil || (view.dataSource == nil) != new.isHeld else { return }
-            begin(view)
-        }
+    // MARK: Which pages there are
 
-        /// The finger has touched the pages.
-        @objc func dragged(_ recognizer: UIPanGestureRecognizer) {
-            guard recognizer.state == .began, let view = system else { return }
-            begin(view)
-        }
+    private func fill(around index: Int) {
+        for other in pages.keys where abs(other - index) > 1 { drop(other) }
+        for other in index - 1...index + 1 where (0..<pager.count).contains(other) { add(other) }
+        for (other, page) in pages { page.view.accessibilityElementsHidden = other != index }
+    }
 
-        weak var system: UIPageViewController?
+    private func add(_ index: Int) {
+        guard pages[index] == nil else { return }
+        let page = UIHostingController(rootView: pager.page(index))
+        pages[index] = page
+        addChild(page)
+        page.view.backgroundColor = .clear
+        page.didMove(toParent: self)
+    }
 
-        private func scroll(of view: UIPageViewController?) -> UIScrollView? {
-            view?.view.subviews.lazy.compactMap { $0 as? UIScrollView }.first
-        }
+    private func drop(_ index: Int) {
+        guard let page = pages.removeValue(forKey: index) else { return }
+        take(page, in: false)
+        page.willMove(toParent: nil)
+        page.removeFromParent()
+    }
 
-        func listen(to view: UIPageViewController) {
-            system = view
-            scroll(of: view)?.panGestureRecognizer.addTarget(self, action: #selector(dragged))
-        }
+    // MARK: Which of them are in sight
 
-        /// What was asked for is done once the pages rest. The rest is seen
-        /// and not told of: a swipe let go at once ends without a word.
-        private func begin(_ view: UIPageViewController) {
-            isTurning = true
-            rest.wait(for: { [weak self, weak view] in self?.scroll(of: view) }) { [weak self, weak view] in
-                guard let self, let view else { return }
-                self.end(view)
+    /// A page comes into the row with its first edge, and leaves it once it
+    /// is at rest out of sight.
+    private func look() {
+        guard size.width > 0 else { return }
+        let isMoving = scroll.isMoving || coming != nil
+        for (index, page) in pages {
+            let place = frame(of: index)
+            if place.insetBy(dx: 1, dy: 0).intersects(scroll.bounds) {
+                page.view.frame = place
+                take(page, in: true)
+            } else if !isMoving {
+                take(page, in: false)
             }
         }
+    }
 
-        private func end(_ view: UIPageViewController) {
-            guard let shown = view.viewControllers?.first as? PageController else { return isTurning = false }
-            // Given again, it also forgets the neighbors it had asked for.
-            if (view.dataSource == nil) != pager.isHeld { view.dataSource = pager.isHeld ? nil : self }
-            forget(but: shown.index)
-            let next = wanted
-            wanted = nil
-            guard let next, next != shown.index, (0..<pager.count).contains(next) else {
-                isTurning = false
-                if pager.index != shown.index { pager.index = shown.index }
-                return
+    private func take(_ page: UIViewController, in isIn: Bool) {
+        guard isIn != (page.view.superview === scroll) else { return }
+        let tells = isOnScreen
+        if tells { page.beginAppearanceTransition(isIn, animated: false) }
+        if isIn { scroll.addSubview(page.view) } else { page.view.removeFromSuperview() }
+        if tells { page.endAppearanceTransition() }
+    }
+
+    /// The pages in the row hear of what happens to the whole.
+    override var shouldAutomaticallyForwardAppearanceMethods: Bool { false }
+
+    private func tell(_ isSeen: Bool, _ animated: Bool) {
+        isOnScreen = isSeen
+        for page in pages.values where page.view.superview === scroll {
+            page.beginAppearanceTransition(isSeen, animated: animated)
+        }
+    }
+
+    private func told() {
+        for page in pages.values where page.view.superview === scroll { page.endAppearanceTransition() }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        tell(true, animated)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        told()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        tell(false, animated)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        told()
+    }
+
+    // MARK: The scroll view
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        scroll.backgroundColor = .clear
+        scroll.isPagingEnabled = true
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.showsVerticalScrollIndicator = false
+        scroll.scrollsToTop = false
+        scroll.bounces = true
+        scroll.alwaysBounceHorizontal = true
+        scroll.contentInsetAdjustmentBehavior = .never
+        scroll.isScrollEnabled = !pager.isHeld
+        scroll.delegate = self
+        scroll.turned = { [weak self] forward in self?.turned(forward) ?? false }
+        view.addSubview(scroll)
+        add(shown)
+    }
+
+    /// Another size, as when the device is turned or the divider dragged: the
+    /// same page, in the same pass. A swipe under way ends here, at the page
+    /// it was nearest to.
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        guard view.bounds.size != size, view.bounds.width > 0 else { return }
+        let isFirst = size == .zero
+        // One that was asked for comes, however far it has got.
+        let here = isFirst ? shown : coming ?? nearest
+        scroll.stop()
+        size = view.bounds.size
+        scroll.frame = view.bounds
+        put(here)
+        guard isFirst || here != known || isTurning else { return }
+        begin()
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        coming = nil
+        // A swipe right after another goes on from a page that has not come
+        // to rest: the next one has to be there.
+        if guest == nil {
+            let here = nearest
+            for other in pages.keys where abs(other - here) > 2 { drop(other) }
+            for other in here - 1...here + 1 where (first..<first + places).contains(other) {
+                add(other)
+                pages[other]?.view.accessibilityElementsHidden = other != shown
             }
-            view.setViewControllers(
-                [controller(next)], direction: next > shown.index ? .forward : .reverse,
-                animated: pager.animated && view.viewIfLoaded?.window != nil)
-            begin(view)
         }
+        begin()
+    }
 
-        private func forget(but index: Int) {
-            controllers = controllers.filter { abs($0.key - index) <= 1 }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { look() }
+
+    /// The three-finger swipe of VoiceOver.
+    private func turned(_ forward: Bool) -> Bool {
+        let next = nearest + (forward ? 1 : -1)
+        guard !pager.isHeld, (0..<pager.count).contains(next) else { return false }
+        wanted = next
+        if !isTurning { begin() }
+        UIAccessibility.post(
+            notification: .pageScrolled, argument: String(localized: "\(next + 1) of \(pager.count)"))
+        return true
+    }
+}
+
+/// The scroll view of the pages.
+final class PagesScroll: UIScrollView {
+    /// Asked to turn on, or back; whether there was a page.
+    var turned: ((Bool) -> Bool)?
+
+    private var isSliding = false
+
+    func slide(to place: CGFloat) {
+        isSliding = true
+        super.setContentOffset(CGPoint(x: place, y: 0), animated: true)
+        isSliding = false
+    }
+
+    /// The system scrolls a field that takes the keyboard's focus into view,
+    /// also out of the page beside this one (SPEC §27, 2026-12-30). These
+    /// pages move for a finger and for Ferry only.
+    override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {}
+
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        guard !animated || isSliding else { return }
+        super.setContentOffset(contentOffset, animated: animated)
+    }
+
+    /// Ends what a finger does, and what still moves from one.
+    func stop() {
+        let isAllowed = panGestureRecognizer.isEnabled
+        panGestureRecognizer.isEnabled = false
+        panGestureRecognizer.isEnabled = isAllowed
+        setContentOffset(contentOffset, animated: false)
+    }
+
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        let isMirrored = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        switch direction {
+        case .next: return turned?(true) ?? false
+        case .previous: return turned?(false) ?? false
+        // A swipe to the left brings what is on the right.
+        case .left: return turned?(!isMirrored) ?? false
+        case .right: return turned?(isMirrored) ?? false
+        default: return false
         }
-
-        func pageViewController(
-            _ view: UIPageViewController, viewControllerBefore controller: UIViewController
-        ) -> UIViewController? { neighbour(of: controller, by: -1) }
-
-        func pageViewController(
-            _ view: UIPageViewController, viewControllerAfter controller: UIViewController
-        ) -> UIViewController? { neighbour(of: controller, by: 1) }
-
-        private func neighbour(of controller: UIViewController, by step: Int) -> UIViewController? {
-            guard let index = (controller as? PageController)?.index, (0..<pager.count).contains(index + step) else {
-                return nil
-            }
-            // Many swipes in a row end only once.
-            controllers = controllers.filter { abs($0.key - index) <= 2 }
-            return self.controller(index + step)
-        }
-
-        func pageViewController(
-            _ view: UIPageViewController, willTransitionTo pendingViewControllers: [UIViewController]
-        ) { begin(view) }
-
-        /// Not yet the time for another page: the system goes on with its
-        /// own turning after this call.
-        func pageViewController(
-            _ view: UIPageViewController, didFinishAnimating finished: Bool,
-            previousViewControllers: [UIViewController], transitionCompleted completed: Bool
-        ) { begin(view) }
     }
 }

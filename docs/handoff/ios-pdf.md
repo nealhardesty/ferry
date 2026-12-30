@@ -18,11 +18,14 @@ Built on 2026-12-30 on branch `ios-pdf`. What it does is SPEC §22.10; what surp
 still as soon as a PDF's viewer goes to another file or opens its menu: then the reader has to go with it, or the focus
 has to be kept out of its pages in another way.
 
-**A page that turns is left alone** (0.11.0, after a crash found in the tests' own reports). Whatever hands pages to a
-`UIPageViewController`, PDFKit's or the viewer's, goes through `PagerRest`: `PDFReader.ask(_:)` for the reader,
-`ViewerPager.Coordinator.begin(_:)` for the files. Something new that changes the layout, the document or the page has to go
-the same way. No unit test can make the crash itself, which needs a finger's own swipe; `PageTurn` in the unit tests sees
-each time whether the turner was given anything before its page had landed.
+**A page that turns is left alone** (0.11.0, after crashes found in the tests' own reports; SPEC §27, 2026-12-30). In the
+reader whatever hands pages to PDFKit goes through `PDFReader.ask(_:)`, which waits for `PagerRest`. Something new that
+changes the layout, the document or the page has to go the same way. No unit test can make the crash itself; `PageTurn` in
+the unit tests sees each time whether the turner was given anything before its page had landed.
+
+**The swipe from file to file is a scroll view of Ferry's own** (`PagesController` in `ViewerPager.swift`), with no page
+controller of the system's: the page on screen, and a neighbour while some of it is in sight. Pages come and go at rest or
+as a finger begins the next swipe, and the index is told at rest.
 
 ## How to test
 
@@ -33,8 +36,8 @@ keeps the page number on screen; `-FerryPreviewRoll YES` adds a folder of a hund
 ## Not done, or not proven
 
 - **Devices.** Everything ran on simulators with iOS 27.3. No iPhone or iPad was held in a hand.
-- **VoiceOver itself was not run**: labels, values and the adjustable page number are there by the code, and the pager is
-  the system's `UIPageViewController`, whose swipe of three fingers is the system's. Nobody has tried it.
+- **VoiceOver itself was not run**: labels, values and the adjustable page number are there by the code, and the pager
+  answers the swipe of three fingers (`accessibilityScroll`), which only a unit test has tried.
 - **Home and End** are wired; the simulator did not deliver them. Command Up and Down, which iPad keyboards have, are tested.
 - **A file in a vault or on a server** is read from a working copy, as before. How long a very large one takes was not measured.
 - **A rename by a sync** is not followed on its other side: the file begins anew there.
