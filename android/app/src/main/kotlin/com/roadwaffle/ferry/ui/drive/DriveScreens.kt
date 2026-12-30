@@ -205,7 +205,7 @@ private fun Wizard(
             if (!app.isRelease) Note(stringResource(R.string.drive_other_key), color = MaterialTheme.colorScheme.error)
             state.steps.forEach { step -> StepRows(step, state, model) }
         }
-        GiveTheId(state, model)
+        GiveTheId(state, signIn, model)
         SignInAndTest(ferry, state, signIn, model, onAdded)
         if (signIn.closed) Refusals(state, model)
     }
@@ -325,6 +325,7 @@ private fun Context.clipboard() = getSystemService(ClipboardManager::class.java)
 @Composable
 private fun GiveTheId(
     state: DriveWizardState,
+    signIn: DriveState,
     model: DriveWizardModel,
 ) {
     val context = LocalContext.current
@@ -348,6 +349,15 @@ private fun GiveTheId(
             modifier = Modifier.testTag("drive-id"),
         )
         TextButton(model::forget, Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.drive_other_id)) }
+        return
+    }
+    if (signIn.stage == DriveStage.CONNECTED) {
+        // Ferry was ended behind the browser. The ID is with the account now, and nothing is asked for.
+        Row(
+            title = stringResource(R.string.drive_has_id),
+            icon = R.drawable.ic_check,
+            tint = MaterialTheme.colorScheme.primary,
+        )
         return
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), Arrangement.spacedBy(8.dp)) {

@@ -23,14 +23,13 @@ stand for several there; keep the two in agreement.
 |---|---|---|---|
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
-| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did in one of three clones; a list at its top now stays there (`StaysAtTop.kt`) | A fault seen on Android | Open; to be looked at |
+| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
 
 ## Android owes (the Windows machine)
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| **A fault, first:** on a wide window, a tap on plain text or an empty place inside a card closes the card, with what was typed or a sign-in going on in it | A card closes by its buttons, Back, or a tap beside it | Found by the Google Drive walk on an unfolded emulator, 2026-12-29 (`ui/wide/Card.kt`; 0.9.0 has the same line) | Mended on the Mac in the last work it does for Android, with four faults of Google Drive. On GitHub as the branch `android-drive-fixes`, for the Windows machine to review and merge; what is open is in [android-drive.md](android-drive.md) |
 | A large transfer on mobile data asks first | The core does the work: `askBeforeLargeTransfers()`, then `TransferRecord.mobileData` says that one waits; Continue is `useMobileData(id)`, Cancel is `cancelTransfer(id)`. How many files are copied at once, and thumbnails that follow Wi-Fi, are done in the core and need only their settings | iPhone and iPad, 3c7281b, 3a4864f, eca7ea2 | Open |
 | Dragging from a pane out to another app | SPEC §16.1, "Two panes" (Android "does not drag out to other apps yet") | iPhone and iPad offer it with the system's own drag and drop; not tried there yet from a pane | Open |
 | The pane that waits while one has all the room is named in a row at the foot, with a cross that closes it, instead of a button in the bar. For the Windows machine to judge: a phone's bar is full | SPEC §16.1, "Two panes on iPhone and iPad: where they differ" | iPhone and iPad, 2026-12-30 | Open, small |
@@ -54,4 +53,5 @@ stand for several there; keep the two in agreement.
 | iPhone and iPad: One notification when a background sync left files undone, and no more until a run goes well | SPEC §21.4 | 2026-12-30, with this row |
 | iPhone and iPad: The line about a folder’s sync opens that sync | SPEC §16.1 | 2026-12-30, with this row |
 | A branch switch that was cut off no longer shows changes nobody made. The iPhone app had the fault too; mended in the core, for all | SPEC §11.2 | 2026-12-30, with this row |
+| On a wide window of Android, a tap on an empty place in a card no longer closes the card | `ui/wide/Card.kt` | 2026-12-30, 48a6f1d, merged with four faults of Google Drive |
 | Two panes, each a whole Ferry, on iPhone and iPad as on Android | SPEC §16.1, "Two panes", and where iPhone and iPad differ | 2026-12-30, branch `ios-panes`, a2cad2f and what follows it |

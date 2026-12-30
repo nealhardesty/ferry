@@ -30,7 +30,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
-import com.roadwaffle.ferry.runtime.areOnPhone
+import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.runtime.folder
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.browse.icon
@@ -78,7 +78,7 @@ fun SyncScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sides = sync?.let { listOf(it.sync.settings.hubLocationId) + it.targets.map { side -> side.locationId } }
-    val withLocalNetwork = rememberLocalNetwork(needed = sides != null && !places.areOnPhone(sides))
+    val withLocalNetwork = rememberLocalNetwork(needed = sides != null && !places.areOffLocalNetwork(sides))
     val names = sync?.let { ferry.syncs.names(it, stringResource(R.string.place_removed)) }
     var runs by remember { mutableStateOf<List<RunRecord>>(emptyList()) }
     var removes by remember { mutableStateOf(false) }

@@ -39,8 +39,8 @@ fun Context.openFilesAccess() {
  * Android 17 lets nothing reach the local network without a permission. The
  * returned function says why in one sentence, asks, and then does the work;
  * where nothing need be asked it does the work at once. Refused, the work is
- * still tried: an address on the internet needs no permission, and nor does
- * what is only on this phone, for which it is not even asked ([needed]).
+ * still tried: an address on the internet needs no permission. Nor does what
+ * is only on this phone or in Google Drive, and there it is not asked ([needed]).
  */
 @Composable
 fun rememberLocalNetwork(needed: Boolean = true): ((() -> Unit) -> Unit) {

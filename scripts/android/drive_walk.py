@@ -31,9 +31,11 @@ from walk import PACKAGE, Stopped, adb, go_back, press, shell, tab, wait, words
 
 STAND_IN, PICTURES = sys.argv[5:7]
 PORT = 18765
+walk.WAIT = 90  # seconds: no server and no long run is waited for here
 AT = f"http://127.0.0.1:{PORT}"
 MADE_UP = "123456789012-made_up_for_the_walk.apps.googleusercontent.com"
-SECRET = "made_up_for_the_walk|fake-refresh|fake-access|fake-authorization"  # the client ID, and what the stand-in gives out
+TOKENS = "fake-refresh|fake-access|fake-authorization"  # what the stand-in gives out
+SECRET = f"made_up_for_the_walk|{TOKENS}"  # and the client ID
 # Pixels and dots per inch, as in walk_wide.py. Set in full: "reset" is the unfolded screen on a folding device.
 FORMS = {"phone": ("1080x2520", 420), "unfolded": ("1968x2184", 420)}
 FORM = os.environ.get("FORM") or "phone"
@@ -208,7 +210,11 @@ def browser(button: str) -> None:
                 return None
         return None
 
-    press(wait(f"“{button}” in the browser", there)[0])
+    for _ in range(3):  # a slow browser loses a tap
+        press(wait(f"“{button}” in the browser", there)[0])
+        time.sleep(3)
+        if not found(button):
+            break
 
 
 def install() -> None:
@@ -217,6 +223,9 @@ def install() -> None:
     walk.fresh_install()  # it looks for a phone's tabs
     walk.allow_files()
     size(FORM)
+    # A Chrome that was never opened shows its own welcome first, and its pages cannot always be read.
+    shell("echo 'chrome --disable-fre --no-first-run --no-default-browser-check --force-renderer-accessibility' >/data/local/tmp/chrome-command-line")
+    shell("am set-debug-app --persistent com.android.chrome; am force-stop com.android.chrome")
     adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
     folder = "files/support"
     out = shell(f"run-as {PACKAGE} sh -c 'mkdir -p {folder}; printf {AT} >{folder}/drive-stand-in; cat {folder}/drive-stand-in'")
@@ -231,12 +240,15 @@ def wizard() -> None:
     at_home("Add Location")
     reach("Google Drive")
     see("Set Up Google Drive")
+    press(see("Whose Drive"))  # plain text: a tap on it does nothing, and does not close the card either
+    time.sleep(2)
+    see("Set Up Google Drive")
     picture("1-wizard")
     reach("I have set up Drive on an iPhone or iPad")
     reach("Does Google say they are already in use?")
-    see("somebody else", part=True)
     see(PACKAGE)
     picture("2-client-step")
+    scroll_to("somebody else", part=True)
     # An iPhone's ID is not taken; the link changes nothing but what is shown.
     view("ferry://google-client?id=com.googleusercontent.apps.123456789012-made_up_for_the_walk")
     scroll_to("That is the client ID for Ferry on an iPhone", part=True)
@@ -261,7 +273,11 @@ def refused() -> None:
     view(f"{PACKAGE}:/oauth2redirect?code=forged\\&state=forged")
     time.sleep(2)
     see("Stand-in for Google")  # nothing happened, the page is still there
-    go_back()
+    for _ in range(3):  # Chrome may have a tip of its own open, which takes the first Back
+        go_back()
+        time.sleep(2)
+        if not found("Stand-in for Google"):
+            break
     scroll_to("Did Google show an error instead?")
     picture("7-closed")
 
@@ -295,7 +311,9 @@ def ended_behind_the_browser() -> None:
     see("Stand-in for Google")
     browser("Allow")
     scroll_to("Drive connected")
-    see("after 7 days", part=True)  # the project of an iPhone may still be in Testing
+    if any(words(node) == "Paste the Client ID" for node in walk.nodes()):
+        raise Stopped("the client ID is asked for although Drive is connected")
+    scroll_to("after 7 days", part=True)  # the project of an iPhone may still be in Testing
     looks("9-connected")
     reach("Done")
 
@@ -304,11 +322,15 @@ def browse() -> None:
     see("Photos")
     see("Trip plan")
     looks("10-drive")
+    # What Android was asked to open: with the Drive app installed and no account in it, that app
+    # takes the link and closes again at once, so the screen may never be seen.
+    asked = lambda: shell("logcat -d -s ActivityTaskManager | grep -c 'START.*dat=https://drive.google.com/' || true").strip()
+    before = asked()
     tap("Trip plan")
-    wait("the browser", lambda: PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"))
-    if "drive.google.com" not in shell("dumpsys activity activities"):
-        raise Stopped("the Google document did not open at Google")
-    go_back()
+    wait("the Google document to be opened at Google", lambda: asked() != before)
+    time.sleep(5)
+    if PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"):
+        go_back()
     see("Trip plan")
     button_of("Trip plan", "More")
     see("Open in Browser")
@@ -317,6 +339,17 @@ def browse() -> None:
         raise Stopped(f"the menu of a Google document offers {sorted(said)}")
     picture("10-document-menu")
     go_back()
+
+
+FOLDERS: list[str] = []  # what Ferry made on the phone for this walk
+
+
+def the_folder() -> str:
+    """The folder Ferry made: "Photos 2" where somebody's "Photos" was there already."""
+    row = words(see("This Phone › Ferry/", part=True))
+    name = re.search(r"Ferry/(Photos( \d+)?)", row).group(1)
+    FOLDERS.append(f"/sdcard/Ferry/{name}")
+    return FOLDERS[0]
 
 
 def sync() -> None:
@@ -328,10 +361,10 @@ def sync() -> None:
     tap("Start Syncing")
     see("2 to This Phone", part=True)
     see("Up to date")
-    here = "/sdcard/Ferry/Photos"
-    if shell(f"cat {here}/one.txt").strip() != "from-drive":
+    here = the_folder()
+    if shell(f"cat '{here}/one.txt'").strip() != "from-drive":
         raise Stopped("the file is not on the phone as it is in Drive")
-    shell(f"echo from-the-phone >{here}/phone.txt; rm {here}/two.txt")
+    shell(f"echo from-the-phone >'{here}/phone.txt'; rm '{here}/two.txt'")
     sync_now()
     wait("the phone's file in Drive", lambda: "there Photos/phone.txt from-the-phone" in google("files"))
     wait("the deleted file to leave the folder", lambda: "there Photos/two.txt" not in google("files"))
@@ -384,7 +417,7 @@ def signed_out_by_google() -> None:
     go_back()
     see("Trip plan")
     # And a sync goes on by itself with the new sign-in.
-    shell("echo after >/sdcard/Ferry/Photos/after.txt")
+    shell(f"echo after >'{FOLDERS[0]}/after.txt'")
     open_sync()
     sync_now()
     wait("the next file in Drive", lambda: "there Photos/after.txt after" in google("files"))
@@ -429,8 +462,9 @@ def remove_in_settings() -> None:
 
 def is_gone() -> None:
     home()
-    # Something is on the screen, and none of it is the Drive.
-    wait("the Drive to go", lambda: (lambda all_: all_ and not any(words(n) == "Google Drive" for n in all_))(walk.nodes()))
+    # Something is on the screen, and none of it is the Drive or, beside the sidebar, its folder.
+    ghosts = ("Google Drive", "Trip plan")
+    wait("the Drive to go", lambda: (lambda all_: all_ and not any(words(n) in ghosts for n in all_))(walk.nodes()))
     kept_for_drive(False)
     nothing_secret_is_said()
 
@@ -455,8 +489,17 @@ def kept_for_drive(is_there: bool) -> None:
 
 def nothing_secret_is_said() -> None:
     """Neither the client ID nor a token is in the log, the database or a notification."""
+    uid = re.search(r"uid:(\d+)", shell(f"pm list packages -U {PACKAGE}")).group(1)
+    own = adb("logcat", "-d", f"--uid={uid}")
+    if not own.strip():
+        raise Stopped("Ferry's own log could not be read")
+    # Android's own window log has the address the browser shows, and in it the client ID. That is
+    # Android's line and only it can read it; a token or an authorization code is in nobody's.
+    whole = "\n".join(line for line in adb("logcat", "-d").splitlines() if " adbd " not in line)
+    if re.search(TOKENS, whole):
+        raise Stopped("a token is in the device's log")
     for what, text in (
-        ("the log", adb("logcat", "-d")),
+        ("Ferry's log", own),
         ("a notification", shell("dumpsys notification --noredact")),
         ("Ferry's files", shell(f"run-as {PACKAGE} sh -c 'grep -rlaE \"{SECRET}\" .'")),
     ):
@@ -487,7 +530,9 @@ def main() -> int:
                     file.write(shot.stdout)
                 break
     finally:
-        shell("wm size reset; wm density reset; cmd uimode night no")
+        shell("wm size reset; wm density reset; cmd uimode night no; am clear-debug-app; rm -f /data/local/tmp/chrome-command-line")
+        for folder in FOLDERS:
+            shell(f"rm -r '{folder}'")
         stand_in.terminate()
         adb("reverse", "--remove", f"tcp:{PORT}")
     if stopped:

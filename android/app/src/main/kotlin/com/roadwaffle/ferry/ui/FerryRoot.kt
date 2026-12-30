@@ -402,6 +402,7 @@ private fun NavGraphBuilder.screens(
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
             onDriveAccount = { nav.navigate(DriveAccountRoute(it)) },
             onRepository = { nav.navigate(RepositoryRoute(it)) },
+            onGone = nav::toTop,
         )
     }
     composable<RecentsRoute> {
