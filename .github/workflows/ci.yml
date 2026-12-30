@@ -19,7 +19,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On `master` a run is finished before the next one starts, or two machines
+  # that push all evening never see the iPhone tests end. Of the pushes that
+  # wait, only the newest is run.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -144,7 +147,9 @@ jobs:
     needs: [plan, ios-build]
     runs-on: xcode-27
     # A test that hangs is stopped after thirty minutes and fails by name.
-    timeout-minutes: 150
+    # Measured on 2026-12-29: one part took 104 minutes, the other was cut off
+    # at 150 with nothing to say what it had passed.
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:

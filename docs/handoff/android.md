@@ -96,6 +96,11 @@ writes over in place is not reported by Android and waits for the regular wake (
      This is a change to the core: see `two-machines.md`.
 6. **The release build with all of it:** `make android-publish DRY=1 WALK=1`. A release is shrunk, which has broken things
    that no debug build shows.
+   **Tried 2026-12-29** under WSL2 on 8c04eef (build 567, signed, `DRY=1`, nothing published): the walk in parts on two
+   emulators with Android 17, Git with a plain file name and without `git_killed`; the two panes; and 0.9.0 updated to it
+   with a server, a sync and a schedule, which all stayed. All passed. Not walked on it: the sidebar and folding, Google
+   Drive, GitHub, Android 12, a real phone. Before a real one: `android/RELEASE-NOTES.md` still says that there are no
+   two panes and that nobody has tried WebDAV and S3.
 
 **Then build**, by the ranks of `android-parity.md`:
 

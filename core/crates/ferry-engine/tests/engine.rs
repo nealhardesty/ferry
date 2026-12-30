@@ -13,7 +13,7 @@ use ferry_db::{
 };
 use ferry_engine::plan::Guard;
 use ferry_engine::{Approval, ConflictChoice, Engine, Event, Presence, RunOptions, RunReport};
-use ferry_store::backend::sim::{Fault, Op};
+use ferry_store::backend::sim::{Fault, Op, OpSet};
 use ferry_store::{Abilities, Ability, CancelToken, Error as StoreError, RelPath};
 
 fn done(report: &ferry_engine::RunReport) -> bool {
@@ -1166,6 +1166,45 @@ async fn spec_6_13_a_transient_error_is_retried() {
     let report = w.run().await;
     assert!(done(&report), "{report:?}");
     assert_eq!(text(w.target(), "b.txt").as_deref(), Some("beta"));
+}
+
+/// A server says "conflict" also of a file that somebody has open (SMB's
+/// sharing violation). That is a file to come back to, and never two
+/// versions of one: no conflict, no copy beside it, nothing trashed.
+#[tokio::test]
+async fn spec_6_13_a_file_that_is_open_elsewhere_makes_no_conflict_copy() {
+    let plain = Abilities::all().without(Ability::AtomicWrites);
+    for target in [Abilities::all(), plain] {
+        for fresh in [false, true] {
+            let w = Setup::new(SyncMode::TwoWay).target(target).build();
+            put(&w.hub, "kept.txt", "kept");
+            if !fresh {
+                put(&w.hub, "doc.txt", "original");
+            }
+            w.first_run().await;
+            put(&w.hub, "doc.txt", "edited on the hub");
+            let open = StoreError::conflict("the file is open elsewhere").with_retryable(true);
+            w.target()
+                .inject(Fault::fail(open).on(OpSet::MUTATING).at(&p("doc.txt")));
+            let before = user_files(w.target());
+            let report = w.run().await;
+            let what = format!("fresh {fresh}, {target:?}: {report:?}");
+            assert_eq!(report.pairs[0].conflicts, 0, "{what}");
+            assert_eq!(user_files(w.target()), before, "{what}");
+            assert_eq!(user_files(&w.hub).len(), 2, "{what}");
+            assert!(trash_files(&w.hub).is_empty(), "{what}");
+            assert!(trash_files(w.target()).is_empty(), "{what}");
+            // Once it is closed, the edit arrives.
+            w.target().clear_faults();
+            let report = w.run().await;
+            assert!(done(&report), "{report:?}");
+            assert_eq!(
+                text(w.target(), "doc.txt").as_deref(),
+                Some("edited on the hub")
+            );
+            assert_eq!(user_files(&w.hub), user_files(w.target()));
+        }
+    }
 }
 
 #[tokio::test]

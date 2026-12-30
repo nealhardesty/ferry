@@ -19,6 +19,7 @@ struct WindowView: View {
     @Environment(PaneDeck.self) private var deck
     @Environment(SyncsSession.self) private var syncs
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var typeSize
     @SceneStorage("browse.sidebar.open") private var sidebarOpen = true
     @State private var keyboard: CGFloat = 0
 
@@ -31,7 +32,7 @@ struct WindowView: View {
     var body: some View {
         GeometryReader { window in
             let plan = WindowPlan(given(window))
-            parts(plan)
+            parts(plan, still: still(window))
                 .ignoresSafeArea()
                 .onChange(of: plan, initial: true) { _, plan in deck.plan = plan }
                 .onChange(of: window.size, initial: true) { _, size in deck.isTall = size.height > size.width }
@@ -42,7 +43,14 @@ struct WindowView: View {
         .onKeyboardHeight { height in withAnimation(.easeOut(duration: 0.25)) { keyboard = height } }
         .watchesPanes(deck)
         .background { WindowShortcuts(setSidebar: hasSidebar ? { setSidebar(!sidebarOpen) } : nil) }
-        .onAppear { DragBridge.set(services.core) }
+        .onAppear {
+            DragBridge.set(services.core)
+            // `-FerryWindows 2`: a second window beside this one, for the test of two.
+            let app = UIApplication.shared
+            if LaunchArguments.string("FerryWindows") == "2", app.connectedScenes.count == 1 {
+                app.activateSceneSession(for: UISceneSessionActivationRequest())
+            }
+        }
         .task {
             // `-FerrySidebar open|closed`: a known state for the interface
             // tests, whatever the last window left. A person never sets it.
@@ -75,6 +83,20 @@ struct WindowView: View {
     private var showsBar: Bool { !hasSidebar && !barIsAway }
     private var stripIsUp: Bool { SyncStatusStrip.isShown(syncs) }
 
+    /// Under this height a pane's bar gives way to its rows. Large letters
+    /// need half as much again.
+    private var shortBelow: CGFloat { typeSize.isAccessibilitySize ? 720 : 480 }
+
+    /// The plan without what comes and goes by itself: how a pane's bar is
+    /// laid out must not change under the hand of someone who types.
+    private func still(_ window: GeometryProxy) -> WindowPlan {
+        var given = given(window)
+        given.keyboard = 0
+        given.strip = 0
+        given.bar = hasSidebar ? 0 : Self.barHeight
+        return WindowPlan(given)
+    }
+
     private func given(_ window: GeometryProxy) -> WindowPlan.Given {
         let edges = window.safeAreaInsets
         var given = WindowPlan.Given(
@@ -94,7 +116,7 @@ struct WindowView: View {
         return given
     }
 
-    private func parts(_ plan: WindowPlan) -> some View {
+    private func parts(_ plan: WindowPlan, still: WindowPlan) -> some View {
         WindowParts {
             if hasSidebar, sidebarOpen {
                 sidebar
@@ -110,6 +132,7 @@ struct WindowView: View {
                     PaneView(
                         pane: pane, foot: isFirst ? plan.firstFoot : plan.secondFoot,
                         room: plan.room(first: isFirst),
+                        isShort: deck.hasTwo && still.room(first: isFirst).height < shortBelow,
                         opener: opener(isFirst: isFirst || plan.arrangement != .side, plan)
                     )
                     .modifier(PaneShown(shown: shown))
@@ -226,7 +249,8 @@ struct WindowView: View {
                     SyncStatusStrip(style: .footer)
                 }
         }
-        .overlay(alignment: .trailing) { Divider().ignoresSafeArea() }
+        // In a stack, or it lies across the middle instead of standing here.
+        .overlay(alignment: .trailing) { HStack(spacing: 0) { Divider() }.ignoresSafeArea() }
     }
 }
 

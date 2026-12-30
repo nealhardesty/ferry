@@ -36,3 +36,23 @@ A pane is a `BrowsePane`: its place, folders, syncs, open file and larger screen
 
 `-FerryPreviewCore YES -FerryBrowse 1:Photos -FerryPanes YES` starts with two panes. The interface tests are
 `PaneFlowTests`, for an iPhone and an iPad.
+`-FerryWindows 2` opens a second window on an iPad. The iPad's tests need the software keyboard and are also right for a
+simulator that was left on its side: each test sets which way up it is.
+
+## What surprised
+
+- A row that can be dragged refuses what is dropped on it, and the list around it is not asked. Each file's row takes
+  the drop for its folder.
+- Whether a pane is short must not follow from its height with the keyboard up: the bar was laid out anew under the
+  search's cursor, and the search ended as it began. `WindowView.still` leaves out what comes and goes.
+- A SwiftUI `Divider` outside a stack lies across the middle instead of standing at the edge.
+- An iPad window that is hidden can no longer be closed by the app: the test of two windows closes it with Command W.
+- Control Command Return never reached the app on the simulator. Enlarging is Control Command E.
+
+## Not tried
+
+- A film (the tests play two sounds), and a call while two play.
+- Dragging a file out to another app from a pane, and dragging several at once.
+- Any of it on a device, with VoiceOver switched on, or with a right-to-left language.
+- Stage Manager's own sizes. `WindowPlanTests` covers the arithmetic of narrow and low windows, not the system's part.
+- Control Command O, C and M.

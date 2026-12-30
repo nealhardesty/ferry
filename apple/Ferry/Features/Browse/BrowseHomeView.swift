@@ -280,8 +280,11 @@ struct BrowseHomeView: View {
     /// Shows a folder in the pane, and in the iPad's sidebar makes Browse
     /// what the window shows.
     private func show(_ ref: FolderRef) {
-        pane.show(ref)
-        if holdsEverything { pane.place = .browse }
+        guard holdsEverything else { return pane.show(ref) }
+        pane.leave {
+            pane.show(ref)
+            pane.place = .browse
+        }
     }
 
     /// Whether a favourite is the very folder the pane began at.

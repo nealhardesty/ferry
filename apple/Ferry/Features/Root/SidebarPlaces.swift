@@ -52,7 +52,8 @@ struct SidebarPlaces: View {
         return HStack(spacing: 4) {
             Button {
                 // Like a tab pressed again: back to the list.
-                deck.inUse.showSyncs()
+                let pane = deck.inUse
+                pane.leave { pane.showSyncs() }
             } label: {
                 PlaceRow(
                     title: String(localized: Place.syncs.title), subtitle: summary.words,
@@ -101,7 +102,10 @@ struct SidebarPlaces: View {
     private var recentsRow: some View {
         let current = deck.inUse.place == .recents
         return Button {
-            deck.inUse.place = .recents
+            // Beside two panes the sidebar is there while a form or a file
+            // covers one: that is left the way the tab bar leaves it.
+            let pane = deck.inUse
+            pane.leave { pane.place = .recents }
         } label: {
             PlaceRow(
                 title: String(localized: Place.recents.title), symbol: Place.recents.symbol, current: current,
@@ -131,7 +135,8 @@ struct SidebarSyncRow: View {
         let name = sync.sync.settings.name
         HStack(spacing: 4) {
             Button {
-                deck.inUse.showSyncs([.detail(sync.sync.id)])
+                let pane = deck.inUse
+                pane.leave { pane.showSyncs([.detail(sync.sync.id)]) }
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: status.symbol)

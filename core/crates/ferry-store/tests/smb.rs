@@ -239,6 +239,31 @@ const PASS: u8 = 0;
 /// network left behind with no reset, or a relay that has gone quiet.
 const STALL: u8 = 1;
 
+/// Requests by their number in the protocol, for [`Wire::hold`].
+const CREATE: u16 = 5;
+const CLOSE: u16 = 6;
+const IOCTL: u16 = 11;
+
+/// The next message of a client, with the length before it. `None` at the
+/// end.
+async fn message(from: &mut (impl AsyncReadExt + Unpin)) -> Option<Vec<u8>> {
+    let mut whole = vec![0u8; 4];
+    from.read_exact(&mut whole).await.ok()?;
+    let length = u32::from_be_bytes([0, whole[1], whole[2], whole[3]]) as usize;
+    whole.resize(4 + length, 0);
+    from.read_exact(&mut whole[4..]).await.ok()?;
+    Some(whole)
+}
+
+/// Whether a message that is not encrypted asks for one of `held`, a set
+/// of bits.
+fn asks_for(message: &[u8], held: u64) -> bool {
+    message.get(4..8) == Some(b"\xfeSMB")
+        && message
+            .get(16..18)
+            .is_some_and(|command| held & (1 << u16::from_le_bytes([command[0], command[1]])) != 0)
+}
+
 /// A TCP proxy in front of the server. Unlike a proxy that fails *new*
 /// connections, this one can cut or freeze a connection that is in use,
 /// which is the failure an SMB client meets: it holds one connection for a
@@ -246,6 +271,7 @@ const STALL: u8 = 1;
 struct Wire {
     addr: SocketAddr,
     mode: Arc<AtomicU8>,
+    held: Arc<AtomicU64>,
     cut: watch::Sender<u64>,
     accepted: Arc<AtomicU64>,
     task: tokio::task::JoinHandle<()>,
@@ -256,10 +282,12 @@ impl Wire {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mode = Arc::new(AtomicU8::new(PASS));
+        let held = Arc::new(AtomicU64::new(0));
         let (cut, cuts) = watch::channel(0u64);
         let accepted = Arc::new(AtomicU64::new(0));
         let task = tokio::spawn({
             let (mode, accepted) = (Arc::clone(&mode), Arc::clone(&accepted));
+            let held = Arc::clone(&held);
             async move {
                 while let Ok((client, _)) = listener.accept().await {
                     accepted.fetch_add(1, Ordering::SeqCst);
@@ -268,14 +296,56 @@ impl Wire {
                     };
                     let (client_read, client_write) = client.into_split();
                     let (server_read, server_write) = server.into_split();
-                    for (mut from, mut to) in
-                        [(client_read, server_write), (server_read, client_write)]
-                    {
+                    for (mut from, mut to, asks) in [
+                        (client_read, server_write, true),
+                        (server_read, client_write, false),
+                    ] {
                         let mode = Arc::clone(&mode);
+                        let held = Arc::clone(&held);
                         let mut cuts = cuts.clone();
                         cuts.borrow_and_update();
                         tokio::spawn(async move {
                             let mut buffer = vec![0u8; 64 * 1024];
+                            // Whole messages from the client, so that one
+                            // kind can be held back and the rest let by.
+                            let (tell, mut messages) = tokio::sync::mpsc::channel(1);
+                            if asks {
+                                let mut from = from;
+                                let mut waiting: Vec<Vec<u8>> = Vec::new();
+                                tokio::spawn(async move {
+                                    while let Some(next) = message(&mut from).await {
+                                        if tell.send(next).await.is_err() {
+                                            break;
+                                        }
+                                    }
+                                });
+                                loop {
+                                    let next = tokio::select! {
+                                        _ = cuts.changed() => return,
+                                        next = messages.recv() => match next {
+                                            Some(next) => Some(next),
+                                            None => return,
+                                        },
+                                        () = tokio::time::sleep(Duration::from_millis(10)) => None,
+                                    };
+                                    while mode.load(Ordering::SeqCst) == STALL {
+                                        tokio::select! {
+                                            _ = cuts.changed() => return,
+                                            () = tokio::time::sleep(Duration::from_millis(10)) => {}
+                                        }
+                                    }
+                                    waiting.extend(next);
+                                    let held = held.load(Ordering::SeqCst);
+                                    let (stay, go): (Vec<_>, Vec<_>) =
+                                        waiting.drain(..).partition(|one| asks_for(one, held));
+                                    waiting = stay;
+                                    for one in go {
+                                        if to.write_all(&one).await.is_err() {
+                                            return;
+                                        }
+                                    }
+                                }
+                            }
                             loop {
                                 let read = tokio::select! {
                                     _ = cuts.changed() => break,
@@ -300,6 +370,7 @@ impl Wire {
         Self {
             addr,
             mode,
+            held,
             cut,
             accepted,
             task,
@@ -333,6 +404,17 @@ impl Wire {
     fn stall(&self, stalled: bool) {
         self.mode
             .store(if stalled { STALL } else { PASS }, Ordering::SeqCst);
+    }
+
+    /// Holds back every request of the kind `command` until `after` is
+    /// over, and lets the others by. The connection must not be encrypted.
+    fn hold(&self, command: u16, after: Duration) {
+        self.held.fetch_or(1 << command, Ordering::SeqCst);
+        let held = Arc::clone(&self.held);
+        tokio::spawn(async move {
+            tokio::time::sleep(after).await;
+            held.fetch_and(!(1 << command), Ordering::SeqCst);
+        });
     }
 
     fn accepted(&self) -> u64 {
@@ -1616,6 +1698,135 @@ async fn a_finished_or_abandoned_read_does_not_hold_the_file() {
         "a full folder is not waited for: {:?}",
         started.elapsed()
     );
+    scratch.finish().await;
+}
+
+/// A write whose content never ends.
+fn unfinished() -> Body {
+    let first = stream::iter([Ok(Bytes::from_static(b"never "))]);
+    Body::from_stream(first.chain(stream::pending()))
+}
+
+/// Runs `call` for a moment, which must not be enough for it, and drops it.
+async fn begun_and_dropped<T>(call: impl Future<Output = T>) {
+    let moment = Duration::from_millis(300);
+    assert!(tokio::time::timeout(moment, call).await.is_err());
+}
+
+/// A store whose requests can be held back one kind at a time.
+async fn held_store(scratch: &Scratch, wire: &Wire) -> SmbStore {
+    let config = wire
+        .route(scratch.config())
+        .with_encryption(SmbEncryption::WhenDemanded);
+    let store = SmbStore::connect(config).await.unwrap();
+    store.probed().await.unwrap()
+}
+
+/// A write that is dropped leaves its handle open on the server until the
+/// close has got there. Whoever begins the same write again at once (a copy
+/// that was cancelled and started again) must not be told that somebody has
+/// the file open. The close is held back for longer than a call waits for
+/// handles in general.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_write_waits_for_the_handle_of_one_that_was_dropped() {
+    let (scratch, wire) = (Scratch::new().await, Wire::new().await);
+    let store = held_store(&scratch, &wire).await;
+    let path = p("again.txt");
+    begun_and_dropped(store.write(&path, unfinished(), WriteOptions::new())).await;
+    let long = Duration::from_secs(3);
+    wire.hold(CLOSE, long);
+    let started = Instant::now();
+    let again = store.write_bytes(&path, Bytes::from_static(b"again"));
+    again.await.unwrap();
+    assert!(started.elapsed() >= long, "{:?}", started.elapsed());
+    assert_eq!(store.read_all(&path).await.unwrap(), "again");
+    scratch.finish().await;
+}
+
+/// The same, dropped before the server had opened the file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_write_waits_for_one_that_was_dropped_while_it_opened() {
+    let (scratch, wire) = (Scratch::new().await, Wire::new().await);
+    let store = held_store(&scratch, &wire).await;
+    let path = p("again.txt");
+    wire.hold(CREATE, Duration::from_millis(1000));
+    wire.hold(CLOSE, Duration::from_millis(1500));
+    begun_and_dropped(store.write(&path, unfinished(), WriteOptions::new())).await;
+    let again = store.write_bytes(&path, Bytes::from_static(b"again"));
+    again.await.unwrap();
+    assert_eq!(store.read_all(&path).await.unwrap(), "again");
+    scratch.finish().await;
+}
+
+/// The same, dropped while the finished file was being closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_write_waits_for_one_that_was_dropped_while_it_closed() {
+    let (scratch, wire) = (Scratch::new().await, Wire::new().await);
+    let store = held_store(&scratch, &wire).await;
+    let path = p("again.txt");
+    wire.hold(CLOSE, Duration::from_millis(1500));
+    begun_and_dropped(store.write_bytes(&path, Bytes::from_static(b"first"))).await;
+    let again = store.write_bytes(&path, Bytes::from_static(b"again"));
+    again.await.unwrap();
+    assert_eq!(store.read_all(&path).await.unwrap(), "again");
+    scratch.finish().await;
+}
+
+/// A copy inside the share, dropped half-way: it leaves nothing behind, and
+/// can be begun again at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_copy_on_the_server_that_was_dropped_can_be_begun_again() {
+    let (scratch, wire) = (Scratch::new().await, Wire::new().await);
+    let store = held_store(&scratch, &wire).await;
+    if !store.abilities().has(Ability::Copy) {
+        eprintln!("\n*** SKIPPED: this server does not copy inside a share. ***\n");
+        scratch.finish().await;
+        return;
+    }
+    let (from, to) = (p("from.txt"), p("to.txt"));
+    let content = Bytes::from_static(b"content");
+    store.write_bytes(&from, content).await.unwrap();
+    wire.hold(IOCTL, Duration::from_millis(1000));
+    begun_and_dropped(store.copy(&from, &to)).await;
+    wire.hold(CLOSE, Duration::from_millis(1500));
+    store.copy(&from, &to).await.unwrap();
+    assert_eq!(store.read_all(&to).await.unwrap(), "content");
+    // Not begun again: nothing is left of it.
+    let other = p("other.txt");
+    wire.hold(IOCTL, Duration::from_millis(1000));
+    begun_and_dropped(store.copy(&from, &other)).await;
+    let until = Instant::now() + Duration::from_secs(10);
+    while store.exists(&other).await.unwrap() {
+        assert!(Instant::now() < until, "the unfinished copy stays");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(store.read_all(&from).await.unwrap(), "content");
+    scratch.finish().await;
+}
+
+/// Another program that has the file open is not waited for, and its lock
+/// not hidden: the caller hears of it at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs an SMB server: make stores-up, then make test-stores (or make test-smb against a NAS)"]
+async fn a_file_that_another_program_has_open_is_said_at_once() {
+    let scratch = Scratch::new().await;
+    let (store, other) = (scratch.store().await, scratch.store().await);
+    let path = p("theirs.txt");
+    let mut theirs = Box::pin(other.write(&path, unfinished(), WriteOptions::new()));
+    let moment = Duration::from_millis(300);
+    assert!(tokio::time::timeout(moment, &mut theirs).await.is_err());
+    let started = Instant::now();
+    let ours = store.write_bytes(&path, Bytes::from_static(b"no"));
+    let refused = ours.await.unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::Conflict, "{refused}");
+    assert!(refused.is_retryable(), "{refused}");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    drop(theirs);
+    other.delete(&path).await.unwrap();
     scratch.finish().await;
 }
 
