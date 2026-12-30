@@ -122,7 +122,10 @@ def two() -> None:
 
 
 def begin() -> None:
-    shell(f"rm -rf {HOME} /sdcard/.~probe*; settings put system accelerometer_rotation 0")
+    # Just after a start the storage may refuse to delete, and says so to nobody here.
+    gone = lambda: shell(f"rm -rf {HOME} /sdcard/.~probe*; ls -d {HOME} 2>/dev/null").strip() == ""
+    wait("the files of the last walk to go", gone)
+    shell("settings put system accelerometer_rotation 0")
     size(PHONE)
     turn(0)
     walk.fresh_install()
