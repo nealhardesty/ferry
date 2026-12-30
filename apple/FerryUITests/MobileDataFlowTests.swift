@@ -8,7 +8,7 @@ final class MobileDataFlowTests: FlowTestCase {
         tap(app, "folder.menu", "the folder's menu")
         button(app, "Select").tap()
         wait(app, "folder.selection.count", "the selection bar")
-        tap(app, "item.Fog.png", "a picture")
+        reach(app, "item.Fog.png", "a picture").tap()
         waitFor(element(app, "folder.selection.count"), "label CONTAINS '1'", "the picture is not chosen")
         tap(app, "folder.selection.copy", "Copy in the selection bar")
         wait(app, "destination.picker", "the destination picker")
