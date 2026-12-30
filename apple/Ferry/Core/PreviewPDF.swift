@@ -98,8 +98,11 @@
                 let before = index == 0 ? "" : " /Prev \(own - 1) 0 R"
                 let after = index == chapters.count - 1 ? "" : " /Next \(own + 1) 0 R"
                 objects.append(
-                    (own, "<< /Title (\(chapter.title)) /Parent \(size) 0 R\(before)\(after)"
-                        + " /Dest [\(pages[chapter.page - 1]) 0 R /XYZ null null null] >>\n"))
+                    (
+                        own,
+                        "<< /Title (\(chapter.title)) /Parent \(size) 0 R\(before)\(after)"
+                            + " /Dest [\(pages[chapter.page - 1]) 0 R /XYZ null null null] >>\n"
+                    ))
             }
             var more = "\n"
             var table = "xref\n"

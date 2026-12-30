@@ -62,7 +62,9 @@ actor PDFImages {
         guard let bytes = context.data else { return nil }
         let (width, height, row) = (context.width, context.height, context.bytesPerRow)
         let pixels = bytes.bindMemory(to: UInt8.self, capacity: row * height)
-        guard let found = PDFTrim.filled(width: width, height: height, at: { pixels[$1 * row + $0] }) else { return nil }
+        guard let found = PDFTrim.filled(width: width, height: height, at: { pixels[$1 * row + $0] }) else {
+            return nil
+        }
         // The first row of the pixels is the top of the page.
         return CGRect(
             x: box.minX + found.minX / scale, y: box.maxY - found.maxY / scale, width: found.width / scale,

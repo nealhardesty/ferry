@@ -65,7 +65,8 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
             for (index, controller) in controllers { controller.rootView = content(index) }
             // Given again, it also forgets the neighbors it had asked for.
             if (view.dataSource == nil) != new.isHeld { view.dataSource = new.isHeld ? nil : self }
-            guard !isTurning, !isSwiped(view), let shown = view.viewControllers?.first as? PageController, shown.index != new.index
+            guard !isTurning, !isSwiped(view), let shown = view.viewControllers?.first as? PageController,
+                shown.index != new.index
             else { return }
             isTurning = true
             // After the update that asked for it, for the reason above.

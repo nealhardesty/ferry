@@ -30,15 +30,15 @@ struct PDFFindBar: View {
                     isTyping = false
                     search.previous()
                 }
-                    .disabled(search.found.isEmpty)
-                    .accessibilityIdentifier("viewer.pdf.find.previous")
+                .disabled(search.found.isEmpty)
+                .accessibilityIdentifier("viewer.pdf.find.previous")
                 // The keyboard goes: it may lie over the place.
                 Button("Next", systemImage: "chevron.down") {
                     isTyping = false
                     search.next()
                 }
-                    .disabled(search.found.isEmpty)
-                    .accessibilityIdentifier("viewer.pdf.find.next")
+                .disabled(search.found.isEmpty)
+                .accessibilityIdentifier("viewer.pdf.find.next")
                 Button("Close", systemImage: "xmark") { reader.endFinding() }
                     .accessibilityIdentifier("viewer.pdf.find.close")
             }

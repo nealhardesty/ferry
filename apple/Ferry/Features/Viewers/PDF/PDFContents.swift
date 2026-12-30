@@ -183,8 +183,9 @@ private struct PDFPagePicture: View {
                     Image(decorative: picture, scale: displayScale)
                         .resizable()
                         .scaledToFit()
-                        .border(page == reader.page ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
-                                width: page == reader.page ? 3 : 1)
+                        .border(
+                            page == reader.page ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
+                            width: page == reader.page ? 3 : 1)
                 } else {
                     Rectangle().fill(.quaternary)
                 }

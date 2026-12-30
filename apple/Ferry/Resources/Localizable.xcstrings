@@ -1,18 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "“%@” finished with problems" : {},
-    "^[%llu file](inflect: true), %@." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "^[%1$llu file](inflect: true), %2$@."
-          }
-        }
-      }
-    },
-    "^[%llu file](inflect: true) could not be synced. The rest is done." : {},
     "" : {},
     "%@" : {},
     "%@ %@ %@" : {
@@ -222,6 +210,16 @@
         }
       }
     },
+    "%lld of more than %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of more than %2$lld"
+          }
+        }
+      }
+    },
     "%lld results" : {},
     "%lld s" : {},
     "%lld syncs use it: %@. They will be removed too." : {
@@ -289,6 +287,7 @@
     "1 needs attention" : {},
     "1 result" : {},
     "1 to %lld" : {},
+    "1–%lld" : {},
     "A Background Sync Finished" : {},
     "A Cryptomator vault is here." : {},
     "A Cryptomator vault is in this folder." : {},
@@ -405,6 +404,8 @@
     "Acknowledgments" : {},
     "Add" : {},
     "Add Another Folder…" : {},
+    "Add Bookmark" : {},
+    "Add Bookmark in the document's menu marks the page you are at. The file itself is not changed." : {},
     "Add Existing Vault" : {},
     "Add Existing Vault…" : {},
     "Add Files" : {},
@@ -535,6 +536,7 @@
     "Available" : {},
     "Away address" : {},
     "Back" : {},
+    "Back to Page %lld" : {},
     "Background Activity" : {},
     "Background App Refresh" : {},
     "Background processing" : {},
@@ -543,6 +545,8 @@
     "Badge" : {},
     "Before you rely on it" : {},
     "Blue" : {},
+    "Bookmarked" : {},
+    "Bookmarks" : {},
     "Both %@ and %@ changed this file since they last agreed." : {
       "localizations" : {
         "en" : {
@@ -720,7 +724,9 @@
     "Connections" : {},
     "Contact information: your address again." : {},
     "Contains" : {},
+    "Contents" : {},
     "Continue" : {},
+    "Continuous Scroll" : {},
     "Copied" : {},
     "Copied %lld items" : {},
     "Copied files" : {},
@@ -820,6 +826,7 @@
     "Damaged" : {},
     "Damaged: delete or rename only" : {},
     "Dark" : {},
+    "Dark Pages" : {},
     "Database" : {},
     "Date" : {},
     "Decorative Animations" : {},
@@ -938,6 +945,7 @@
     "Enlarge This Pane" : {},
     "Enlarge This Pane or Show Both" : {},
     "Enter PIN" : {},
+    "Enter Password" : {},
     "Enter a new PIN" : {},
     "Enter it once more" : {},
     "Enter the access key ID." : {},
@@ -1010,6 +1018,7 @@
     "Ferry could not read its own records." : {},
     "Ferry could not set up its folder on this device." : {},
     "Ferry could not start" : {},
+    "Ferry does not keep the password, and asks each time." : {},
     "Ferry does not read that format yet." : {},
     "Ferry found a file that another app saved while Ferry was changing this folder." : {},
     "Ferry gave this sync's new files to iOS, which uploads them while Ferry is closed. The sync runs again when they are uploaded. Sync Now takes them back and runs at once." : {},
@@ -1053,6 +1062,16 @@
     "Ferry's vault code is unaudited. Keep a second copy of what you put in a vault." : {},
     "Ferry’s Access on GitHub" : {},
     "File" : {},
+    "File %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "File %1$lld of %2$lld"
+          }
+        }
+      }
+    },
     "File by file" : {},
     "Files" : {},
     "Files Copied" : {},
@@ -1076,6 +1095,7 @@
     "Filters, one per line" : {},
     "Find" : {},
     "Find and Replace" : {},
+    "Find in Document" : {},
     "Finish Without Testing" : {},
     "Finish it there. Until then Ferry only opens the folder." : {},
     "Finished" : {},
@@ -1137,9 +1157,11 @@
     "Go to Browse" : {},
     "Go to Line" : {},
     "Go to Line…" : {},
+    "Go to Page" : {},
     "Go to Recents" : {},
     "Go to Syncs" : {},
     "Go to the Other Pane" : {},
+    "Goes to a page by its number" : {},
     "Gone from %@, where it was skipped. Kept in the other folder." : {},
     "Gone from both folders" : {},
     "Good" : {},
@@ -1254,6 +1276,7 @@
     "It is not available yet." : {},
     "It is not where the conflict says it is, or its folder cannot be read now. Refresh the list and try again." : {},
     "It is unlocked now. It locks by itself after %@ without use, and whenever you lock it." : {},
+    "It may be damaged, or only a part of it arrived." : {},
     "It runs on the Wi-Fi networks named in its conditions. A network whose name Ferry cannot read is not one of them." : {},
     "It runs when that changes, or when you start it by hand. Nothing is wrong." : {},
     "It runs when the other folder can be reached. Nothing is wrong." : {},
@@ -1379,6 +1402,7 @@
     "Look for Servers on This Network" : {},
     "Looking for a vault…" : {},
     "Looking for servers…" : {},
+    "Looking…" : {},
     "Low Power Mode" : {},
     "Make a Token on GitHub" : {},
     "Make a project" : {},
@@ -1467,6 +1491,7 @@
     "New, not committed yet" : {},
     "Newer" : {},
     "Next" : {},
+    "Next File" : {},
     "Next Page" : {},
     "Next Run" : {},
     "Next run %@ at %@" : {
@@ -1483,6 +1508,7 @@
     "Next run at %@" : {},
     "Next run is due" : {},
     "Nextcloud, ownCloud, or any WebDAV server." : {},
+    "No Bookmarks" : {},
     "No Changes" : {},
     "No Commits Yet" : {},
     "No Google client ID was found there." : {},
@@ -1551,6 +1577,7 @@
     "Not done: %@" : {},
     "Not enough room" : {},
     "Not everything was removed" : {},
+    "Not found" : {},
     "Not in Low Power Mode" : {},
     "Not on a branch" : {},
     "Not on this device" : {},
@@ -1666,6 +1693,7 @@
     "On this network" : {},
     "One Above the Other" : {},
     "One Background Sync" : {},
+    "One Page" : {},
     "One Pane or Two" : {},
     "One Share" : {},
     "One folder now holds an empty file where the other has content. That usually means a write failed somewhere, so Ferry replaced nothing." : {},
@@ -1757,6 +1785,29 @@
     "Overdue: iOS has not given Ferry time" : {},
     "PDF document" : {},
     "PIN" : {},
+    "Page %lld" : {},
+    "Page %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Page %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Page Layout" : {},
+    "Pages" : {},
+    "Pages %lld and %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pages %1$lld and %2$lld of %3$lld"
+          }
+        }
+      }
+    },
     "Part of this could not be searched." : {},
     "Part of “%@” · %@" : {
       "localizations" : {
@@ -1803,6 +1854,7 @@
     "Preview" : {},
     "Preview Changes" : {},
     "Previous" : {},
+    "Previous File" : {},
     "Previous Page" : {},
     "Private" : {},
     "Problems" : {},
@@ -1852,6 +1904,7 @@
     "Remove" : {},
     "Remove %@" : {},
     "Remove %@?" : {},
+    "Remove Bookmark" : {},
     "Remove Connection" : {},
     "Remove Connection…" : {},
     "Remove Copies" : {},
@@ -1917,6 +1970,7 @@
     "Review and merge it on GitHub." : {},
     "Review the First Run Before It Applies" : {},
     "Review the changes of %@" : {},
+    "Right to Left" : {},
     "Run" : {},
     "Run Self-Test" : {},
     "Run a sync when you join a network, with Shortcuts" : {},
@@ -2296,6 +2350,7 @@
     "That is no longer there." : {},
     "That is not a Google client ID." : {},
     "That is not a folder." : {},
+    "That is not its password." : {},
     "That is not the PIN." : {},
     "That is not the PIN. ^[%lld more try](inflect: true) before Ferry makes you wait." : {},
     "That is the whole of a sync's folder." : {},
@@ -2459,6 +2514,7 @@
     "Then asked iOS for" : {},
     "Then bring the two together where the repository is kept." : {},
     "Then open a pull request, and bring the two together on GitHub." : {},
+    "There is a newer version of this file." : {},
     "There is already a branch with that name." : {},
     "There is already a vault in that folder." : {},
     "There is more to read on GitHub." : {},
@@ -2486,6 +2542,8 @@
     "They stay where they are and stop updating." : {},
     "This Folder" : {},
     "This Folder Is Empty" : {},
+    "This PDF asks for a password" : {},
+    "This PDF cannot be opened" : {},
     "This Sync Has Its Own Conditions" : {},
     "This Sync Is On" : {},
     "This address is not encrypted: the password would be readable on the network." : {},
@@ -2615,6 +2673,7 @@
     "Transfers" : {},
     "Trash" : {},
     "Tree" : {},
+    "Trim Margins" : {},
     "Trust This Certificate" : {},
     "Trusted certificate" : {},
     "Try Again" : {},
@@ -2634,6 +2693,8 @@
     "Turn Tailscale on, then try again." : {},
     "Turn it on, then sync." : {},
     "Turn the sync off, or remove it, to stop syncing all of it." : {},
+    "Two Pages" : {},
+    "Two Pages, Title Page Alone" : {},
     "Two names in this repository differ only in upper and lower case." : {},
     "Two transfers run at a time; the rest wait their turn." : {},
     "Two-way" : {},
@@ -2910,6 +2971,7 @@
         }
       }
     },
+    "^[%llu file](inflect: true) could not be synced. The rest is done." : {},
     "^[%llu file](inflect: true) failed" : {},
     "^[%llu file](inflect: true) in %@ and %@: each is different in the two, or is in %@ alone where a mirror would not keep it. Ferry cannot know which is right, so it asks before it starts. Nothing is deleted either way, and each is listed below." : {
       "localizations" : {
@@ -2953,6 +3015,16 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "^[%1$llu file](inflect: true), %2$@"
+          }
+        }
+      }
+    },
+    "^[%llu file](inflect: true), %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu file](inflect: true), %2$@."
           }
         }
       }
@@ -3055,6 +3127,7 @@
       }
     },
     "“%@” finished" : {},
+    "“%@” finished with problems" : {},
     "“%@” has ^[%llu conflict](inflect: true)" : {
       "localizations" : {
         "en" : {

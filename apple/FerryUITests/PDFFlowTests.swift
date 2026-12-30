@@ -49,7 +49,8 @@ final class PDFFlowTests: FlowTestCase {
     private func swipe(_ app: XCUIApplication, left: Bool) {
         let page = element(app, "viewer.pdf.pages")
         page.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.8 : 0.2, dy: 0.5)).press(
-            forDuration: 0.02, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.5)),
+            forDuration: 0.02,
+            thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.5)),
             withVelocity: .fast, thenHoldForDuration: 0)
     }
 
@@ -200,7 +201,8 @@ final class PDFFlowTests: FlowTestCase {
         // Not under the window's bar, where a tap would be the bar's.
         for _ in 0..<6 where !other.isHittable || other.frame.midY > app.frame.height * 0.82 {
             second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
-                .press(forDuration: 0.05, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)))
+                .press(
+                    forDuration: 0.05, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)))
         }
         tapStill(other)
         let positions = app.descendants(matching: .any).matching(identifier: "viewer.pdf.position")

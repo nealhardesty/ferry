@@ -73,7 +73,8 @@ final class ViewerPagerFlowTests: FlowTestCase {
     }
 
     func testFromRightToLeft() {
-        let app = open("1:Roll/Photo 001.png", ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
+        let app = open(
+            "1:Roll/Photo 001.png", ["-AppleTextDirection", "YES", "-NSForceRightToLeftWritingDirection", "YES"])
         XCTAssertTrue(title(app, "Photo 001.png").appears())
         drag(app, from: 0.15, to: 0.85)
         XCTAssertTrue(title(app, "Photo 002.png").appears(), "the next file is not on the left")
