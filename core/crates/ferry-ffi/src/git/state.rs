@@ -29,6 +29,9 @@ const SECOND_LOOK: Duration = Duration::from_secs(2);
 
 type Turn = Arc<tokio::sync::Mutex<()>>;
 
+/// How long a look leaves alone a move that it could not finish.
+const LOOK_AGAIN_MS: i64 = 30_000;
+
 /// What is kept for repositories while the core runs.
 #[derive(Debug, Default)]
 pub(crate) struct State {
@@ -40,6 +43,9 @@ pub(crate) struct State {
     pub(super) changed: Mutex<HashMap<i64, i64>>,
     /// Not before this, after an unattended run could not reach a server.
     pub(super) not_before: Mutex<HashMap<i64, i64>>,
+    /// Repositories whose move that was cut off could not be finished by
+    /// looking at them, and when a look may try again.
+    pub(super) unfinished: Mutex<HashMap<i64, i64>>,
     endpoints: Mutex<Endpoints>,
     /// One at a time finishes the clones that an earlier process left
     /// (`clones.rs`).
@@ -275,6 +281,50 @@ impl Shared {
     ) -> Result<T, FerryError> {
         let root = self.repo_root(&self.repo_row(id)?)?;
         joined(tokio::task::spawn_blocking(move || look(&Repo::open(&root)?)).await)
+    }
+
+    /// Finishes a switch that Ferry was ended in the middle of, before the
+    /// repository is looked at: until then the folder is half of one branch
+    /// and half of another, and shows changes nobody made. Whoever holds the
+    /// repository is left alone, and what cannot be finished is only shown.
+    pub(super) async fn finish_cut_off(&self, id: i64) {
+        let waits = locked(&self.git.unfinished)
+            .get(&id)
+            .is_some_and(|until| now_ms() < *until);
+        if waits || self.git.is_running(id) {
+            return;
+        }
+        if !matches!(
+            self.look_at_repo(id, |repo| Ok(repo.is_moving())).await,
+            Ok(true)
+        ) {
+            return;
+        }
+        let turn = self.git.turn(id);
+        let Ok(held) = turn.try_lock() else { return };
+        let Ok(root) = self.repo_row(id).and_then(|repo| self.repo_root(&repo)) else {
+            return;
+        };
+        let done =
+            joined(tokio::task::spawn_blocking(move || Ok(Repo::change(&root)?.gave_back())).await);
+        drop(held);
+        match done {
+            Ok(given_back) => {
+                locked(&self.git.unfinished).remove(&id);
+                self.say_given_back(id, given_back);
+                self.repo_moved(id).await;
+                // Who looked meanwhile saw it half done.
+                self.repo_changed(id);
+            }
+            // Another program is at work in it: next time.
+            Err(error) if error.detail().code == "git.busy" => {}
+            // The folder cannot be written now, or the note is damaged. What
+            // is there is shown, and nobody is told of a change: a screen
+            // that hears of one looks again at once.
+            Err(_) => {
+                locked(&self.git.unfinished).insert(id, now_ms() + LOOK_AGAIN_MS);
+            }
+        }
     }
 
     /// Changes a working copy, once nobody else in Ferry is using it.

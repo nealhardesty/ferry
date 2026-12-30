@@ -53,7 +53,7 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::error::{Error, Kind, Result};
 use crate::given_back::NAMELESS;
-use crate::repo::Repo;
+use crate::repo::{OWN, Repo};
 use crate::spot::{
     self, At, Content, Renamed, Spot, Stamp, exchange, folder_at, holds_files, join, plain,
     remove_empty_folders, rename_new, rename_over, stamp,
@@ -268,6 +268,13 @@ impl Repo {
             return Err(Error::new(Kind::Conflict, in_the_way).at(path));
         }
         Ok(())
+    }
+
+    /// Whether a move is under way, or was cut off and waits for the next
+    /// [`change`](Self::change) to finish it.
+    #[must_use]
+    pub fn is_moving(&self) -> bool {
+        self.git.path().join(OWN).join(NOTE).exists()
     }
 
     /// Finishes a move that was cut off.

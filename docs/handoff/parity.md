@@ -25,7 +25,6 @@ stand for several there; keep the two in agreement.
 | Delete says how many files a folder holds, and how much | android-parity.md, "File actions" | Android | Open, small |
 | One notification when a background sync finished with problems, and no more until a run goes well | android-parity.md | Android | Open, small |
 | The line about a folder's sync opens that sync | android-parity.md | Android | Open, small |
-| Look whether a branch switch that was cut off shows "63 changes" until the next action | [android.md](android.md), "Open faults" | A fault seen on Android | Open; to be looked at |
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
 | Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did in one of three clones; a list at its top now stays there (`StaysAtTop.kt`) | A fault seen on Android | Open; to be looked at |
@@ -50,3 +49,4 @@ stand for several there; keep the two in agreement.
 |---|---|---|
 | Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, 6fa2143 |
 | Sorting, or another view, leaves the switch for hidden files as it is, at the top of a location and in a vault. Mended in the core (`set_folder_view`), so Android no longer has to send the switch along | SPEC §17.4 | 2026-12-29, with this row |
+| A branch switch that was cut off no longer shows changes nobody made. The iPhone app had the fault too; mended in the core, for all | SPEC §11.2 | 2026-12-30, with this row |
