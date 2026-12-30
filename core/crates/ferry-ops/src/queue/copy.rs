@@ -242,6 +242,7 @@ impl Carrier<'_> {
                 let db = &self.ops.inner.db;
                 db.move_favourites(self.src_location, root.path.as_str(), target.as_str())
                     .store_err()?;
+                self.reading_follows(&root.path, &target);
                 Ok(true)
             }
             // Someone took the name in between: settle it the long way.
@@ -590,7 +591,10 @@ impl Carrier<'_> {
                     )
                     .await;
                     match moved {
-                        Ok(_) => return Ok(Outcome::Carried),
+                        Ok(_) => {
+                            self.reading_follows(&source.path, &target);
+                            return Ok(Outcome::Carried);
+                        }
                         Err(error) => Err(error),
                     }
                 } else {
@@ -650,8 +654,20 @@ impl Carrier<'_> {
         }
         match self.src.delete(&source.path).await {
             Err(error) if !error.is_not_found() => Err(error),
-            _ => Ok(()),
+            _ => {
+                self.reading_follows(&source.path, target);
+                Ok(())
+            }
         }
+    }
+
+    /// The page a document was left at and its bookmarks go with a file
+    /// that was moved (SPEC §22.10). The move stands without them.
+    fn reading_follows(&self, from: &RelPath, to: &RelPath) {
+        let _ = self.ops.inner.db.move_reading(
+            (self.src_location, from.as_str()),
+            (self.dst_location, to.as_str()),
+        );
     }
 
     /// Writes the file at `target` and checks it (steps 2 and 3).

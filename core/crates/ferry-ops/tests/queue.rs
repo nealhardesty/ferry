@@ -737,6 +737,55 @@ async fn progress_is_reported_and_ends_at_the_total() {
     assert_eq!((row.bytes_done, row.files_done), (64 * 1024 + 5, 2));
 }
 
+#[tokio::test]
+async fn the_page_and_the_bookmarks_of_a_document_go_where_ferry_moves_it() {
+    let w = World::new();
+    tree(&w.sa);
+    let place = ferry_db::ReadingPlace {
+        layout: ferry_db::ReadingLayout::Double,
+        page: 7,
+        right_to_left: false,
+        trim_margins: false,
+    };
+    let db = &w.db;
+    for path in ["docs/sub/b.txt", "top.txt"] {
+        db.set_reading_place(w.a, path, &place, 1).unwrap();
+        db.set_reading_bookmark(w.a, path, 7, true, 1).unwrap();
+    }
+    // Inside one store it is a rename, across two a copy and a deletion.
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["docs"]), w.a, "archive", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(
+        db.reading_place(w.a, "archive/docs/sub/b.txt").unwrap(),
+        Some(place)
+    );
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["archive/docs"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(
+        db.reading_place(w.b, "docs/sub/b.txt").unwrap(),
+        Some(place)
+    );
+    assert_eq!(db.reading_bookmarks(w.b, "docs/sub/b.txt").unwrap(), [7]);
+    assert!(!db.has_reading(w.a, "archive").unwrap());
+
+    // A copy begins anew, and a deleted file takes them along.
+    let job = w
+        .ops
+        .copy(w.a, strings(&["top.txt"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert!(!db.has_reading(w.b, "top.txt").unwrap());
+    let job = w.ops.delete(w.a, strings(&["top.txt"])).unwrap();
+    done(&w.ops, job.id).await;
+    assert!(!db.has_reading(w.a, "top.txt").unwrap());
+}
+
 // ------------------------------------------------------------------ delete
 
 #[tokio::test]

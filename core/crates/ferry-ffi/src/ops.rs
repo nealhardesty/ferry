@@ -1358,7 +1358,7 @@ fn sort_rows(items: &mut [BrowseItem], sort: ferry_ops::SortSpec) {
 }
 
 /// `Unsupported`: a thing that would write a vault's names down.
-fn not_in_a_vault(what: &str) -> FerryError {
+pub(crate) fn not_in_a_vault(what: &str) -> FerryError {
     FerryError::new(ErrorKind::Unsupported, "browse.vault.not-kept").with_message(format!(
         "{what} would write the name of something inside a vault to this device, so it is not done"
     ))

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use ferry_db::Transfer;
-use ferry_store::{Entry, Error, Reason, RelPath, Result};
+use ferry_store::{Entry, Error, Reason, RelPath, Result, StoreExt};
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 
@@ -74,6 +74,17 @@ impl Ops {
                 self.forget_thumbnails(location, path.as_str());
                 let _ = self.inner.db.remove_favourite(location, path.as_str());
                 let _ = self.inner.db.remove_recent(location, path.as_str());
+                // Bookmarks are a person's own work: they go only when the
+                // file is seen to be gone (SPEC §22.10).
+                if self
+                    .inner
+                    .db
+                    .has_reading(location, path.as_str())
+                    .unwrap_or(false)
+                    && matches!(store.try_stat(&path).await, Ok(None))
+                {
+                    let _ = self.inner.db.forget_reading(location, path.as_str());
+                }
                 let parent = path.parent().unwrap_or_default();
                 self.folder_changed(location, parent.as_str());
             }

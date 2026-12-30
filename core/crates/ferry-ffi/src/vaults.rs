@@ -952,6 +952,7 @@ impl Core {
     pub fn lock_all_vaults(&self) -> u32 {
         let locked = self.shared.registry.lock_all();
         self.shared.listings.clear();
+        self.shared.vault_reading.clear();
         for vault_id in &locked {
             self.shared.after_vault_locked(*vault_id);
         }

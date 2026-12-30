@@ -50,6 +50,7 @@ impl Ops {
         let db = &self.inner.db;
         db.move_favourites(location, from.as_str(), to.as_str())
             .store_err()?;
+        let _ = db.move_reading((location, from.as_str()), (location, to.as_str()));
         let _ = db.remove_recent(location, from.as_str());
         self.forget_thumbnails(location, from.as_str());
         self.forget_listing(location, from.as_str());
