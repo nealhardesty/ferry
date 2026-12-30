@@ -78,7 +78,7 @@
                 try await core.removeLocation(id: location.id)
             }
             try? await core.resetSetting(key: "reading.layout")
-            try? await core.resetSetting(key: "reading.dark_pages")
+            for key in ReadingOptions.keys { try? await core.resetSetting(key: key) }
             try? FileManager.default.removeItem(at: root)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             for name in ["One", "Other"] {

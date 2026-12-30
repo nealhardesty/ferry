@@ -8,20 +8,23 @@ struct RecentsView: View {
     @Environment(BrowseServices.self) private var services
 
     @State private var recents: [RecentPlace] = []
+    /// Documents begun and not finished (SPEC §22.10).
+    @State private var underWay: [ReadingUnderWay] = []
     @State private var loaded = false
     @State private var failure: FerryError?
     @State private var missing: RecentPlace?
 
+    private var isEmpty: Bool { recents.isEmpty && underWay.isEmpty }
     private var files: [RecentPlace] { recents.filter { !$0.isFolder } }
     private var folders: [RecentPlace] { recents.filter(\.isFolder) }
 
     var body: some View {
         Group {
-            if let failure, recents.isEmpty {
+            if let failure, isEmpty {
                 ErrorState(title: "Could not read Recents", error: failure) {
                     Task { await load() }
                 }
-            } else if recents.isEmpty, loaded {
+            } else if isEmpty, loaded {
                 EmptyPlace(
                     title: "Nothing recent", symbol: "clock",
                     message: "Files you open and folders you visit will be listed here."
@@ -29,6 +32,7 @@ struct RecentsView: View {
                 .accessibilityIdentifier("recents.empty")
             } else {
                 List {
+                    continueReading
                     section("Files", files)
                     section("Folders", folders)
                 }
@@ -37,7 +41,7 @@ struct RecentsView: View {
             }
         }
         .toolbar {
-            if !recents.isEmpty {
+            if !isEmpty {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Clear") {
                         Task {
@@ -60,6 +64,41 @@ struct RecentsView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    @ViewBuilder
+    private var continueReading: some View {
+        if !underWay.isEmpty {
+            Section("Continue Reading") {
+                ForEach(underWay, id: \.self) { one in
+                    Button {
+                        open(
+                            RecentPlace(
+                                locationId: one.locationId, path: one.path, isFolder: false, openedMs: one.readMs))
+                    } label: {
+                        ReadingUnderWayRow(
+                            one: one,
+                            location: services.describe(
+                                locationId: one.locationId, path: FileNames.parent(of: one.path)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(Text("Opens it at this page"))
+                    .swipeActions {
+                        Button(role: .destructive) {
+                            Task { await putAway(one) }
+                        } label: {
+                            Label("Remove", systemImage: "xmark")
+                        }
+                    }
+                    .accessibilityIdentifier("reading.item.\(FileNames.name(of: one.path))")
+                }
+            }
+        }
+    }
+
+    private func putAway(_ one: ReadingUnderWay) async {
+        try? await services.core.removeReadingUnderWay(locationId: one.locationId, path: one.path)
+        await load()
     }
 
     @ViewBuilder
@@ -119,6 +158,9 @@ struct RecentsView: View {
     private func load() async {
         do {
             recents = try await services.core.recents(folders: nil, limit: 30)
+            underWay = try await services.core.readingUnderWay(limit: ReadingPictures.listed)
+            let places = underWay.map { ItemPlace(locationId: $0.locationId, path: $0.path) }
+            await ReadingPictures.forget(but: places)
             failure = nil
         } catch let error as FerryError {
             failure = error
@@ -130,6 +172,7 @@ struct RecentsView: View {
 
     private func remove(_ place: RecentPlace) async {
         _ = try? await services.core.removeRecent(locationId: place.locationId, path: place.path)
+        try? await services.core.removeReadingUnderWay(locationId: place.locationId, path: place.path)
         await load()
     }
 

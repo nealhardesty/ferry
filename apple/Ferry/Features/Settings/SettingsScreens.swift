@@ -329,11 +329,16 @@ struct FilesSettingsView: View {
                     Stepper(value: binding(settings, .recentFolders), in: 5...50, step: 5) {
                         LabeledContent("Folders") { Text(verbatim: "\(settings.value(.recentFolders))") }
                     }
+                    Toggle("Continue Reading", isOn: binding(settings, .continueReading))
+                        .accessibilityIdentifier("settings.files.continue-reading")
                 }
             } header: {
                 Text("Recents")
             } footer: {
                 Text("Nothing inside a vault is ever kept in Recents.")
+            }
+            .onChange(of: settings.value(.continueReading) && settings.value(.recentsEnabled)) { _, isOn in
+                if !isOn { Task { await ReadingPictures.forget(but: []) } }
             }
 
             Section {

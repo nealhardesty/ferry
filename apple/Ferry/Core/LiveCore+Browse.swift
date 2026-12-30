@@ -62,6 +62,18 @@ extension LiveCore {
         try await running().readingPlace(locationId: locationId, path: path)
     }
 
+    func readingUnderWay(limit: UInt32) async throws -> [ReadingUnderWay] {
+        try await running().readingUnderWay(limit: limit)
+    }
+
+    func removeReadingUnderWay(locationId: Int64, path: String) async throws {
+        try await running().removeReadingUnderWay(locationId: locationId, path: path)
+    }
+
+    func readingPace(locationId: Int64, path: String, ms: UInt64, pages: UInt32) async throws -> UInt64? {
+        try await running().readingPace(locationId: locationId, path: path, ms: ms, pages: pages)
+    }
+
     func setReadingPlace(locationId: Int64, path: String, place: ReadingPlace, chosen: Bool) async throws {
         try await running().setReadingPlace(locationId: locationId, path: path, place: place, chosen: chosen)
     }

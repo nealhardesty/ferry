@@ -289,6 +289,7 @@
             ("notify.needs_approval", "true"),
             ("notify.run_failed", "true"),
             ("notify.run_finished", "false"),
+            ("reading.continue", "true"),
             ("recents.enabled", "true"),
             ("recents.excluded_locations", "[]"),
             ("recents.files", "20"),

@@ -44,6 +44,14 @@ protocol BrowseCore: Sendable {
     func readingPlace(locationId: Int64, path: String) async throws -> ReadingPlace
     /// `chosen`: the person just chose this layout, for new ones to follow.
     func setReadingPlace(locationId: Int64, path: String, place: ReadingPlace, chosen: Bool) async throws
+    /// Documents begun and not finished, the last read first; the core keeps
+    /// the rules of Recents, and nothing of a vault is among them.
+    func readingUnderWay(limit: UInt32) async throws -> [ReadingUnderWay]
+    /// Out of that list until it is read again; its place is kept.
+    func removeReadingUnderWay(locationId: Int64, path: String) async throws
+    /// Notes that some pages took this long, and answers how long one takes
+    /// here, once there is enough to go by. With no pages it only answers.
+    func readingPace(locationId: Int64, path: String, ms: UInt64, pages: UInt32) async throws -> UInt64?
     /// The bookmarked pages, counted from 0.
     func readingBookmarks(locationId: Int64, path: String) async throws -> [UInt32]
     /// Refused inside a vault. Answers with the bookmarks there are now.

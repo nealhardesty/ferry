@@ -14,6 +14,7 @@ extension SettingKey where Value == Bool {
     static let showHidden = SettingKey(name: "appearance.show_hidden", fallback: true)
     static let embellishments = SettingKey(name: "appearance.embellishments", fallback: true)
     static let appLock = SettingKey(name: "security.app_lock", fallback: false)
+    static let continueReading = SettingKey(name: "reading.continue", fallback: true)
     static let recentsEnabled = SettingKey(name: "recents.enabled", fallback: true)
     // Which notices become notifications (SPEC §18, §21.4).
     static let notifyOverdue = SettingKey(name: "sync.notify_overdue", fallback: true)

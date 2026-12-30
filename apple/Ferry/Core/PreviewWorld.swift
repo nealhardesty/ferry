@@ -74,6 +74,9 @@
             /// Where documents were left, and their bookmarks.
             var reading: [ItemPlace: ReadingPlace] = [:]
             var readingLayout = ReadingLayout.continuous
+            /// What was read, the last first, for Continue Reading.
+            var underWay: [ItemPlace] = []
+            var readingPace: [ItemPlace: (UInt64, UInt32)] = [:]
             var bookmarks: [ItemPlace: [UInt32]] = [:]
             var jobs: [Int64: Job] = [:]
             var reports: [Int64: TransferReport] = [:]
@@ -399,7 +402,8 @@
         func readingPlace(_ place: ItemPlace) -> ReadingPlace {
             state.withLock {
                 $0.reading[place]
-                    ?? ReadingPlace(layout: $0.readingLayout, page: 0, rightToLeft: false, trimMargins: false)
+                    ?? ReadingPlace(layout: $0.readingLayout, page: 0, rightToLeft: false, trimMargins: false, asText: false,
+                        pages: 0)
             }
         }
 
@@ -407,7 +411,39 @@
             state.withLock { state in
                 guard !state.locked.contains(place.locationId) else { return }
                 state.reading[place] = reading
+                state.underWay.removeAll { $0 == place }
+                if !state.vaults.contains(place.locationId) { state.underWay.insert(place, at: 0) }
                 if chosen, !state.vaults.contains(place.locationId) { state.readingLayout = reading.layout }
+            }
+        }
+
+        func readingUnderWay(limit: Int) -> [ReadingUnderWay] {
+            state.withLock { state in
+                let found = state.underWay.enumerated().compactMap { index, place -> ReadingUnderWay? in
+                    guard let read = state.reading[place], read.page > 0 else { return nil }
+                    let last = read.page + (read.layout.isTwoPages ? 1 : 0)
+                    guard last + 1 < read.pages else { return nil }
+                    return ReadingUnderWay(
+                        locationId: place.locationId, path: place.path, page: read.page, pages: read.pages,
+                        readMs: PreviewData.now - Int64(index) * 3_600_000)
+                }
+                return Array(found.prefix(limit))
+            }
+        }
+
+        func removeReadingUnderWay(_ place: ItemPlace) {
+            state.withLock { $0.underWay.removeAll { $0 == place } }
+        }
+
+        /// The core's rule, without the fading.
+        func readingPace(_ place: ItemPlace, ms: UInt64, pages: UInt32) -> UInt64? {
+            state.withLock { state in
+                var pace = state.readingPace[place] ?? (0, 0)
+                if pages > 0, (3_000...600_000).contains(ms / UInt64(pages)) {
+                    pace = (pace.0 + ms, pace.1 + pages)
+                    state.readingPace[place] = pace
+                }
+                return pace.1 >= 5 ? pace.0 / UInt64(pace.1) : nil
             }
         }
 
@@ -430,7 +466,10 @@
         }
 
         func clearRecents() {
-            state.withLock { $0.recents = [] }
+            state.withLock {
+                $0.recents = []
+                $0.underWay = []
+            }
         }
 
         // MARK: Changing things at once

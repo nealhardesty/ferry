@@ -50,6 +50,18 @@
             files.readingPlace(ItemPlace(locationId: locationId, path: path))
         }
 
+        func readingUnderWay(limit: UInt32) async throws -> [ReadingUnderWay] {
+            files.readingUnderWay(limit: Int(limit))
+        }
+
+        func removeReadingUnderWay(locationId: Int64, path: String) async throws {
+            files.removeReadingUnderWay(ItemPlace(locationId: locationId, path: path))
+        }
+
+        func readingPace(locationId: Int64, path: String, ms: UInt64, pages: UInt32) async throws -> UInt64? {
+            files.readingPace(ItemPlace(locationId: locationId, path: path), ms: ms, pages: pages)
+        }
+
         func setReadingPlace(locationId: Int64, path: String, place: ReadingPlace, chosen: Bool) async throws {
             files.setReadingPlace(ItemPlace(locationId: locationId, path: path), place, chosen: chosen)
         }
