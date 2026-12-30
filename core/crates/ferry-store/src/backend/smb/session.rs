@@ -17,8 +17,8 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use smb2::client::Connection;
@@ -82,65 +82,183 @@ pub(super) struct Live {
     pub(super) closing: Arc<Closing>,
 }
 
-/// How long a call that changes something waits for handles this store
+/// How long a call that changes something waits for any handle this store
 /// has given up to be closed on the server.
 const SETTLE_WAIT: Duration = Duration::from_secs(2);
 
-/// Handles on their way to being closed.
+/// How long it waits for one on the very path it is about to change. The
+/// server would refuse the call as long as that handle is open, and
+/// nobody but this store is in the way.
+const OWN_WAIT: Duration = Duration::from_secs(30);
+
+/// Handles on their way to being closed, by the path they are open on.
 ///
-/// A read or a listing that is dropped before its end still holds a handle
-/// on the server, and closing one takes a round trip that `Drop` cannot
-/// wait for. Until it is closed, the server treats the file as open: a
-/// delete is only *pending*, so the folder around it is "not empty", and a
-/// rename of that folder is refused. So the close is counted here, and a
-/// call that changes something waits (briefly) for the count to reach
-/// zero. Without this, "read the start of a file, drop the stream, delete
-/// the folder" fails every so often with `FolderNotEmpty`.
+/// A read, a listing or a write that is dropped before its end still holds
+/// a handle on the server, and closing one takes a round trip that `Drop`
+/// cannot wait for. Until it is closed, the server treats the file as
+/// open: a new write to it is a sharing violation, a delete is only
+/// *pending*, so the folder around it is "not empty", and a rename of that
+/// folder is refused. So the close is counted here, and a call that
+/// changes something waits for it. Without this, "read the start of a
+/// file, drop the stream, delete the folder" fails every so often with
+/// `FolderNotEmpty`, and "cancel a copy, start it again" with `Conflict`.
 #[derive(Default)]
 pub(super) struct Closing {
-    open: std::sync::atomic::AtomicUsize,
+    open: StdMutex<HashMap<String, usize>>,
     done: tokio::sync::Notify,
 }
 
+/// One handle that is counted, until this is dropped.
+struct Counted {
+    closing: Arc<Closing>,
+    key: String,
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        {
+            let mut open = self.closing.lock();
+            if let Some(count) = open.get_mut(&self.key) {
+                *count -= 1;
+                if *count == 0 {
+                    open.remove(&self.key);
+                }
+            }
+        }
+        self.closing.done.notify_waiters();
+    }
+}
+
+/// Work that goes on without its caller: whether it has ended, and its
+/// count from the moment the caller left.
+#[derive(Default)]
+struct Alone {
+    ended: bool,
+    counted: Option<Counted>,
+}
+
+/// In the caller's hands while it waits for work of [`Closing::see_through`].
+struct Waiting {
+    closing: Arc<Closing>,
+    key: String,
+    work: Arc<StdMutex<Alone>>,
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        let mut work = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+        if !work.ended {
+            work.counted = Some(self.closing.count(&self.key));
+        }
+    }
+}
+
+/// Servers may compare names without regard to case. Waiting for a name
+/// that is another after all costs a moment and nothing else.
+fn handle_key(wire: &str) -> String {
+    wire.to_lowercase()
+}
+
 impl Closing {
-    /// Runs `close` in the background, counted until it ends. Outside a
-    /// runtime nothing can be run: the handle is then left to the client
-    /// library's own `Drop`.
-    pub(super) fn close_later<F>(self: &Arc<Self>, close: F)
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, usize>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn count(self: &Arc<Self>, key: &str) -> Counted {
+        *self.lock().entry(key.to_owned()).or_default() += 1;
+        Counted {
+            closing: Arc::clone(self),
+            key: key.to_owned(),
+        }
+    }
+
+    /// Runs `close`, which gives up a handle on `wire`, in the background,
+    /// counted until it ends. Outside a runtime nothing can be run: the
+    /// handle is then left to the client library's own `Drop`.
+    pub(super) fn close_later<F>(self: &Arc<Self>, wire: &str, close: F)
     where
         F: Future<Output = ()> + Send + 'static,
     {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
             return;
         };
-        self.open.fetch_add(1, Ordering::SeqCst);
-        let closing = Arc::clone(self);
+        let counted = self.count(&handle_key(wire));
         runtime.spawn(async move {
             // Never cut short: a close abandoned half-way is a handle the
             // server keeps until the connection ends, and a file that
             // cannot be deleted until then. The library bounds the wait.
             close.await;
-            closing.open.fetch_sub(1, Ordering::SeqCst);
-            closing.done.notify_waiters();
+            drop(counted);
         });
     }
 
-    /// Waits until nothing is being closed, or for [`SETTLE_WAIT`].
-    pub(super) async fn settle(&self) {
-        let _ = tokio::time::timeout(SETTLE_WAIT, async {
-            loop {
-                let done = self.done.notified();
-                tokio::pin!(done);
-                // Registered before the count is read, so that a close
-                // ending in between is not missed.
-                done.as_mut().enable();
-                if self.open.load(Ordering::SeqCst) == 0 {
-                    return;
-                }
-                done.await;
+    /// Runs `work`, which opens, uses or closes a handle on `wire`, to its
+    /// end, also when the caller goes away meanwhile. From then on it
+    /// counts as a handle being closed. What it opened comes back in a
+    /// value whose `Drop` gives the handle up, so a caller that left is no
+    /// special case.
+    pub(super) async fn see_through<T, F>(
+        self: &Arc<Self>,
+        wire: &str,
+        work: F,
+    ) -> std::result::Result<T, smb2::Error>
+    where
+        T: Send + 'static,
+        F: Future<Output = std::result::Result<T, smb2::Error>> + Send + 'static,
+    {
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return work.await;
+        };
+        let alone = Arc::new(StdMutex::new(Alone::default()));
+        let _waiting = Waiting {
+            closing: Arc::clone(self),
+            key: handle_key(wire),
+            work: Arc::clone(&alone),
+        };
+        let (tell, told) = tokio::sync::oneshot::channel();
+        runtime.spawn(async move {
+            // Nobody there to take it: dropped here, and its handle is
+            // counted before this work stops being so.
+            drop(tell.send(work.await));
+            let counted = {
+                let mut alone = alone.lock().unwrap_or_else(PoisonError::into_inner);
+                alone.ended = true;
+                alone.counted.take()
+            };
+            drop(counted);
+        });
+        told.await.unwrap_or(Err(smb2::Error::Cancelled))
+    }
+
+    /// Waits for the handles being closed: for all of them up to
+    /// [`SETTLE_WAIT`], and for those on `wires`, or below them, up to
+    /// [`OWN_WAIT`].
+    pub(super) async fn settle(&self, wires: &[&str]) {
+        let _ = tokio::time::timeout(SETTLE_WAIT, self.until(HashMap::is_empty)).await;
+        let keys: Vec<String> = wires.iter().map(|wire| handle_key(wire)).collect();
+        let ours = |open: &HashMap<String, usize>| {
+            !open.keys().any(|open| {
+                keys.iter().any(|key| {
+                    open.strip_prefix(key.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
+            })
+        };
+        let _ = tokio::time::timeout(OWN_WAIT - SETTLE_WAIT, self.until(ours)).await;
+    }
+
+    async fn until(&self, enough: impl Fn(&HashMap<String, usize>) -> bool) {
+        loop {
+            let done = self.done.notified();
+            tokio::pin!(done);
+            // Registered before the count is read, so that a close ending
+            // in between is not missed.
+            done.as_mut().enable();
+            if enough(&self.lock()) {
+                return;
             }
-        })
-        .await;
+            done.await;
+        }
     }
 }
 

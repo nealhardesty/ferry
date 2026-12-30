@@ -71,12 +71,14 @@ mod session;
 mod tests;
 
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::{StreamExt, stream};
+use smb2::client::FileWriter;
 use smb2::{DirectoryEntry, DirectoryReader, FileAttributes, FileReader, FileTimes, ListOptions};
 
 use crate::ability::{Abilities, Ability, NameRules};
@@ -300,7 +302,7 @@ impl SmbStore {
     ) -> Result<Entry> {
         let wire = self.wire(path)?;
         let live = self.live().await?;
-        live.closing.settle().await;
+        live.closing.settle(&[&wire]).await;
         let mut conn = live.conn();
         let info = match live.tree.stat(&mut conn, &wire).await {
             Ok(info) => info,
@@ -494,17 +496,24 @@ impl SmbStore {
 
     async fn open_writer(
         &self,
-        live: &Live,
+        live: &Arc<Live>,
         wire: &str,
         exclusive: bool,
-    ) -> std::result::Result<smb2::client::FileWriter, smb2::Error> {
-        if exclusive {
-            live.tree
-                .create_file_writer_exclusive(live.conn(), wire)
-                .await
-        } else {
-            live.tree.create_file_writer(live.conn(), wire).await
-        }
+    ) -> std::result::Result<Writing, smb2::Error> {
+        let (on, at) = (Arc::clone(live), wire.to_owned());
+        let open = async move {
+            let writer = if exclusive {
+                on.tree.create_file_writer_exclusive(on.conn(), &at).await?
+            } else {
+                on.tree.create_file_writer(on.conn(), &at).await?
+            };
+            Ok(Writing {
+                writer: Some(writer),
+                live: on,
+                wire: at,
+            })
+        };
+        live.closing.see_through(wire, open).await
     }
 
     /// Whether `inner` is `outer` or below it, as this server compares
@@ -533,6 +542,7 @@ struct Listing {
     store: SmbStore,
     live: Arc<Live>,
     dir: RelPath,
+    wire: String,
     reader: Option<DirectoryReader>,
     ready: VecDeque<DirectoryEntry>,
 }
@@ -541,7 +551,7 @@ impl Drop for Listing {
     fn drop(&mut self) {
         // A listing dropped before its end still holds the folder open.
         if let Some(reader) = self.reader.take() {
-            self.live.closing.close_later(async move {
+            self.live.closing.close_later(&self.wire, async move {
                 let _ = reader.close().await;
             });
         }
@@ -553,6 +563,7 @@ impl Drop for Listing {
 struct Reading {
     reader: Option<Arc<FileReader>>,
     live: Arc<Live>,
+    wire: String,
 }
 
 impl Drop for Reading {
@@ -560,7 +571,7 @@ impl Drop for Reading {
         let Some(mut reader) = self.reader.take() else {
             return;
         };
-        self.live.closing.close_later(async move {
+        self.live.closing.close_later(&self.wire, async move {
             // Reads still in flight hold the file too; they are dropped
             // with the stream, a moment before or after this.
             let mut pause = Duration::from_millis(1);
@@ -579,6 +590,135 @@ impl Drop for Reading {
     }
 }
 
+/// A file open for writing. Dropped before [`finish`](Self::finish), the
+/// write is given up and the handle closed, counted like a reader's: the
+/// next write to that path waits for it.
+///
+/// Each step takes the writer and gives it back, and goes on to its end
+/// when the caller leaves in the middle of it. The library must not be
+/// asked to close a handle it is already closing, and only the step itself
+/// knows whether it is.
+struct Writing {
+    writer: Option<FileWriter>,
+    live: Arc<Live>,
+    wire: String,
+}
+
+impl Writing {
+    async fn step<T, F, Fut>(self, work: F) -> std::result::Result<T, smb2::Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(Self) -> Fut,
+        Fut: Future<Output = std::result::Result<T, smb2::Error>> + Send + 'static,
+    {
+        let (closing, wire) = (Arc::clone(&self.live.closing), self.wire.clone());
+        closing.see_through(&wire, work(self)).await
+    }
+
+    async fn write_chunk(self, chunk: Bytes) -> std::result::Result<Self, smb2::Error> {
+        self.step(|mut this| async move {
+            if let Some(writer) = &mut this.writer
+                && let Err(refused) = writer.write_chunk(&chunk).await
+            {
+                // The library has closed what it could, and its own `Drop`
+                // knows whether anything is left to close.
+                drop(this.writer.take());
+                return Err(refused);
+            }
+            Ok(this)
+        })
+        .await
+    }
+
+    async fn set_times(self, times: FileTimes) -> std::result::Result<Self, smb2::Error> {
+        self.step(|mut this| async move {
+            if let Some(writer) = &mut this.writer
+                && let Err(refused) = writer.set_times(times).await
+            {
+                drop(this.writer.take());
+                return Err(refused);
+            }
+            Ok(this)
+        })
+        .await
+    }
+
+    /// Flushes to the server's disk, then closes.
+    async fn finish(self) -> std::result::Result<(), smb2::Error> {
+        self.step(|mut this| async move {
+            if let Some(writer) = this.writer.take() {
+                writer.finish().await?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Gives the write up, and waits until the handle is closed.
+    async fn abort(self) {
+        let _ = self
+            .step(|mut this| async move {
+                if let Some(writer) = this.writer.take() {
+                    writer.abort().await?;
+                }
+                Ok(())
+            })
+            .await;
+    }
+}
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        if let Some(writer) = self.writer.take() {
+            self.live.closing.close_later(&self.wire, async move {
+                let _ = writer.abort().await;
+            });
+        }
+    }
+}
+
+/// The destination of a copy on the server, claimed and not yet whole.
+/// Dropped, it is removed once the server has let go of it: the handles of
+/// such a copy are the library's own, and the next copy to that path has
+/// to wait for them too.
+struct Claimed {
+    live: Arc<Live>,
+    wire: String,
+    whole: bool,
+}
+
+impl Drop for Claimed {
+    fn drop(&mut self) {
+        if self.whole {
+            return;
+        }
+        let (live, wire) = (Arc::clone(&self.live), self.wire.clone());
+        self.live.closing.close_later(&self.wire, async move {
+            let started = std::time::Instant::now();
+            let mut conn = live.conn();
+            let mut removed = false;
+            while started.elapsed() < DEPARTING_WAIT {
+                // Once deleted, the name stays until the last handle goes.
+                let answer = if removed {
+                    live.tree.stat(&mut conn, &wire).await.map(drop)
+                } else {
+                    live.tree.delete_file(&mut conn, &wire).await
+                };
+                match answer {
+                    Ok(()) if removed => return,
+                    Ok(()) => removed = true,
+                    Err(refused) => match refused.status().map(|s| s.0) {
+                        Some(status::DELETE_PENDING) => removed = true,
+                        Some(status::SHARING_VIOLATION) => {}
+                        _ => return,
+                    },
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+    }
+}
+
 #[async_trait]
 impl Store for SmbStore {
     fn abilities(&self) -> Abilities {
@@ -589,12 +729,26 @@ impl Store for SmbStore {
         let wire = self.wire(dir)?;
         let live = self.live().await?;
         let options = ListOptions::new().index_numbers(true);
-        let reader = match live
-            .tree
-            .open_directory_reader_with(live.conn(), &wire, options)
-            .await
-        {
-            Ok(reader) => reader,
+        let open = {
+            let (store, live, dir, wire) =
+                (self.clone(), Arc::clone(&live), dir.clone(), wire.clone());
+            async move {
+                let reader = live
+                    .tree
+                    .open_directory_reader_with(live.conn(), &wire, options)
+                    .await?;
+                Ok(Listing {
+                    store,
+                    live,
+                    dir,
+                    wire,
+                    reader: Some(reader),
+                    ready: VecDeque::new(),
+                })
+            }
+        };
+        let listing = match live.closing.see_through(&wire, open).await {
+            Ok(listing) => listing,
             Err(refused) => {
                 // "Not a directory" is said both of a file being listed
                 // and of a path that runs through one. Only the first is
@@ -607,13 +761,6 @@ impl Store for SmbStore {
                 }
                 return Err(self.fail_reading(&live, refused, dir));
             }
-        };
-        let listing = Listing {
-            store: self.clone(),
-            live,
-            dir: dir.clone(),
-            reader: Some(reader),
-            ready: VecDeque::new(),
         };
         Ok(Box::pin(stream::unfold(
             listing,
@@ -656,8 +803,20 @@ impl Store for SmbStore {
     async fn read(&self, path: &RelPath, range: Option<ByteRange>) -> Result<ByteStream> {
         let wire = self.wire(path)?;
         let live = self.live().await?;
-        let reader = match live.tree.open_file_reader(live.conn(), &wire).await {
-            Ok(reader) => reader,
+        let open = {
+            let (live, wire) = (Arc::clone(&live), wire.clone());
+            async move {
+                let reader = Arc::new(live.tree.open_file_reader(live.conn(), &wire).await?);
+                let reading = Reading {
+                    reader: Some(Arc::clone(&reader)),
+                    live,
+                    wire,
+                };
+                Ok((reader, reading))
+            }
+        };
+        let (reader, reading) = match live.closing.see_through(&wire, open).await {
+            Ok(opened) => opened,
             Err(refused) => return Err(self.fail_reading(&live, refused, path)),
         };
         if reader.info().is_link() {
@@ -671,14 +830,13 @@ impl Store for SmbStore {
                 .with_path(path));
         }
         let size = reader.size();
+        // From here on only `reading` holds it.
+        drop(reader);
         let (start, end) = range.map_or((0, size), |range| range.clamp(size));
         // The handle is given back when the last piece has been handed
         // over, not when the caller gets round to dropping the stream: a
         // file read to its end is a file that can be deleted or renamed.
-        let reading = Arc::new(std::sync::Mutex::new(Some(Reading {
-            reader: Some(Arc::new(reader)),
-            live: Arc::clone(&live),
-        })));
+        let reading = Arc::new(std::sync::Mutex::new(Some(reading)));
         let release = {
             let reading = Arc::clone(&reading);
             move || {
@@ -768,7 +926,7 @@ impl Store for SmbStore {
         };
         let wire = self.wire(path)?;
         let live = self.live().await?;
-        live.closing.settle().await;
+        live.closing.settle(&[&wire]).await;
 
         let mut writer = match self.open_writer(&live, &wire, exclusive).await {
             Ok(writer) => writer,
@@ -791,30 +949,32 @@ impl Store for SmbStore {
             let chunk = match chunk {
                 Ok(chunk) => chunk,
                 Err(source_failed) => {
-                    let _ = writer.abort().await;
+                    writer.abort().await;
                     return Err(source_failed);
                 }
             };
             written = written.saturating_add(chunk.len() as u64);
             if expected.is_some_and(|expected| written > expected) {
-                let _ = writer.abort().await;
+                writer.abort().await;
                 return Err(size_mismatch(expected, written, true, path));
             }
-            if let Err(refused) = writer.write_chunk(&chunk).await {
-                return Err(self.fail(&live, refused, path));
-            }
+            writer = match writer.write_chunk(chunk).await {
+                Ok(writer) => writer,
+                Err(refused) => return Err(self.fail(&live, refused, path)),
+            };
         }
         if expected.is_some_and(|expected| written != expected) {
-            let _ = writer.abort().await;
+            writer.abort().await;
             return Err(size_mismatch(expected, written, false, path));
         }
         if let Some(time) = options.modified {
             // On the writer's own handle, before it closes: a time set by
             // path while the handle is open is overwritten by the close.
             let times = FileTimes::new().set_modified(SystemTime::from(time));
-            if let Err(refused) = writer.set_times(times).await {
-                return Err(self.fail(&live, refused, path));
-            }
+            writer = match writer.set_times(times).await {
+                Ok(writer) => writer,
+                Err(refused) => return Err(self.fail(&live, refused, path)),
+            };
         }
         // Flushes to the server's disk, then closes.
         if let Err(refused) = writer.finish().await {
@@ -835,7 +995,7 @@ impl Store for SmbStore {
         }
         let wire = self.wire(path)?;
         let live = self.live().await?;
-        live.closing.settle().await;
+        live.closing.settle(&[&wire]).await;
         let mut conn = live.conn();
         let refused = match live.tree.delete_file(&mut conn, &wire).await {
             Ok(()) => return Ok(()),
@@ -877,7 +1037,7 @@ impl Store for SmbStore {
             return Err(Error::unsupported("a folder cannot be moved into itself").with_path(to));
         }
         let live = self.live().await?;
-        live.closing.settle().await;
+        live.closing.settle(&[&from_wire, &to_wire]).await;
         let mut conn = live.conn();
         if from == to {
             return self.stat_on(&live, to, &to_wire).await;
@@ -919,7 +1079,7 @@ impl Store for SmbStore {
         let from_wire = self.wire(from)?;
         let to_wire = self.wire(to)?;
         let live = self.live().await?;
-        live.closing.settle().await;
+        live.closing.settle(&[&from_wire, &to_wire]).await;
         let source = self.stat_on(&live, from, &from_wire).await?;
         match source.kind {
             EntryKind::File => {}
@@ -952,6 +1112,11 @@ impl Store for SmbStore {
         if let Err(refused) = claim.finish().await {
             return Err(self.fail(&live, refused, to));
         }
+        let mut claimed = Claimed {
+            live: Arc::clone(&live),
+            wire: to_wire.clone(),
+            whole: false,
+        };
         let mut conn = live.conn();
         let copied = live
             .tree
@@ -969,7 +1134,8 @@ impl Store for SmbStore {
         };
         if let Err(refused) = stamped {
             // Do not leave the empty or half-made claim behind.
-            let _ = live.tree.delete_file(&mut conn, &to_wire).await;
+            let removed = live.tree.delete_file(&mut conn, &to_wire).await;
+            claimed.whole = removed.is_ok();
             let failure = self.fail(&live, refused, from);
             return Err(if failure.kind() == ErrorKind::Unsupported {
                 failure.with_reason(Reason::MissingAbility)
@@ -977,6 +1143,7 @@ impl Store for SmbStore {
                 failure
             });
         }
+        claimed.whole = true;
         self.stat_on(&live, to, &to_wire).await
     }
 
