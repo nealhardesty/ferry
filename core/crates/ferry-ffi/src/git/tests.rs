@@ -280,6 +280,196 @@ fn a_file_that_was_given_back_is_said_until_it_was_read() {
     assert!(told().is_empty());
 }
 
+/// A repository in the state a switch from `main` to `other` leaves when
+/// Ferry is ended after the first of its two files.
+fn half_switched(core: &Core, server: &Server) -> (i64, PathBuf) {
+    server.seed(&[("a.txt", "one\n"), ("b.txt", "one\n")]);
+    named(core);
+    let id = cloned(core, server).id;
+    let root = core
+        .shared
+        .repo_root(&core.shared.repo_row(id).unwrap())
+        .unwrap();
+    let from = run(core.repo_status(id)).unwrap();
+    run(core.repo_create_branch(id, "other".into(), None, true)).unwrap();
+    write(&root, "a.txt", "two\n");
+    write(&root, "b.txt", "two\n");
+    git(&root, &["add", "."]);
+    let (name, mail) = ("user.name=A", "user.email=a@example.com");
+    git(&root, &["-c", name, "-c", mail, "commit", "-qm", "two"]);
+    let to = run(core.repo_status(id)).unwrap().head.unwrap();
+    run(core.repo_switch_branch(id, from.branch.unwrap())).unwrap();
+    let note = serde_json::json!({
+        "from": from.head.unwrap(), "to": to, "branch": "refs/heads/other", "at": to,
+        "on": "main",
+    });
+    write(&root, ".git/ferry/move.json", &note.to_string());
+    write(&root, "a.txt", "two\n");
+    (id, root)
+}
+
+/// Its screen shows the branch as it was meant to be, not a folder that is
+/// half of each.
+#[test]
+fn looking_at_a_repository_finishes_a_switch_that_was_cut_off() {
+    let server = Server::start(true);
+    let (core, _dir) = started();
+    let (id, root) = half_switched(&core, &server);
+    let look = || run(core.repo_status(id)).unwrap();
+
+    // Another part of Ferry has it: only read, and nobody waits.
+    let turn = core.shared.git.turn(id);
+    let held = run(async { Ok(turn.lock().await) }).unwrap();
+    assert_eq!(look().branch.as_deref(), Some("main"));
+    drop(held);
+    // The same for a Sync, which finishes it itself.
+    super::state::locked(&core.shared.git.running).insert(id, 1);
+    assert_eq!(look().branch.as_deref(), Some("main"));
+    super::state::locked(&core.shared.git.running).remove(&id);
+    // And for another process.
+    let other = ferry_git::Repo::hold(&root).unwrap();
+    assert_eq!(look().branch.as_deref(), Some("main"));
+    drop(other);
+    assert_eq!(read(&root, "b.txt"), "one\n");
+
+    let status = look();
+    assert_eq!(status.branch.as_deref(), Some("other"));
+    assert_eq!(status.changed, 0);
+    assert_eq!(read(&root, "b.txt"), "two\n");
+    assert_eq!(run(core.repo(id)).unwrap().branch, "other");
+
+    // A damaged note: nothing can finish that, and it is still looked at.
+    write(&root, ".git/ferry/move.json", "");
+    for _ in 0..2 {
+        assert_eq!(look().changed, 0);
+    }
+    assert_eq!(read(&root, ".git/ferry/move.json"), "");
+}
+
+/// A person, or a sync of the folder, wrote a file after the cut: it stays,
+/// and the switch is undone around it, as the next change would do.
+#[test]
+fn looking_keeps_what_was_written_after_the_cut() {
+    for (file, other) in [("a.txt", "b.txt"), ("b.txt", "a.txt")] {
+        let server = Server::start(true);
+        let (core, _dir) = started();
+        let (id, root) = half_switched(&core, &server);
+        write(&root, file, "mine\n");
+        write(&root, "new.txt", "mine too\n");
+        for _ in 0..2 {
+            let status = run(core.repo_status(id)).unwrap();
+            assert_eq!(status.branch.as_deref(), Some("main"), "{file}");
+            assert_eq!((status.changed, status.new_files), (2, 1), "{file}");
+        }
+        assert_eq!(read(&root, file), "mine\n");
+        assert_eq!(read(&root, "new.txt"), "mine too\n");
+        assert_eq!(read(&root, other), "one\n");
+        assert!(!root.join(".git/ferry/move.json").exists());
+    }
+}
+
+/// A deletion after the cut is somebody's change, as an edit is: it stays,
+/// and a sync of the folder has nothing to bring back everywhere.
+#[test]
+fn a_file_deleted_after_the_cut_stays_deleted() {
+    let server = Server::start(true);
+    let (core, _dir) = started();
+    let (id, root) = half_switched(&core, &server);
+    std::fs::remove_file(root.join("b.txt")).unwrap();
+    for _ in 0..2 {
+        let status = run(core.repo_status(id)).unwrap();
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.changed, 1);
+    }
+    assert!(!root.join("b.txt").exists());
+    assert_eq!(read(&root, "a.txt"), "one\n");
+}
+
+/// Another git has its lock, or has begun something: the repository is
+/// shown, nothing is touched, and nobody waits for the next look.
+#[test]
+fn a_look_leaves_what_another_git_is_doing() {
+    let server = Server::start(true);
+    let (core, _dir) = started();
+    let (id, root) = half_switched(&core, &server);
+    let lock = root.join(".git/index.lock");
+    std::fs::write(&lock, "its").unwrap();
+    write(&root, ".git/ferry/running", "");
+    let look = || run(core.repo_status(id)).unwrap();
+    assert_eq!(look().branch.as_deref(), Some("main"));
+    assert_eq!(read(&root, ".git/index.lock"), "its");
+    std::fs::remove_file(&lock).unwrap();
+    git(&root, &["switch", "-qc", "mine"]);
+    assert_eq!(look().branch.as_deref(), Some("mine"));
+    assert_eq!(read(&root, "b.txt"), "one\n");
+    git(&root, &["switch", "-q", "main"]);
+    assert_eq!(look().branch.as_deref(), Some("other"));
+    assert_eq!(look().changed, 0);
+}
+
+/// Two panes, or a pane and a background sync, look at the same moment.
+#[test]
+fn several_who_look_at_once_finish_it_once() {
+    let server = Server::start(true);
+    let (core, _dir) = started();
+    let (id, root) = half_switched(&core, &server);
+    let looks = run(async {
+        Ok(tokio::join!(
+            core.repo_status(id),
+            core.repo_status(id),
+            core.repo_status(id),
+            core.repo_status(id),
+        ))
+    })
+    .unwrap();
+    for look in [looks.0, looks.1, looks.2, looks.3] {
+        look.unwrap();
+    }
+    let status = run(core.repo_status(id)).unwrap();
+    assert_eq!(status.branch.as_deref(), Some("other"));
+    assert_eq!(status.changed, 0);
+    assert_eq!(read(&root, "a.txt"), "two\n");
+    assert_eq!(read(&root, "b.txt"), "two\n");
+}
+
+/// The folder, or Ferry's own in it, cannot be written now: the repository
+/// is shown as it is, nothing is lost, and a later look finishes it.
+#[cfg(unix)]
+#[test]
+#[allow(clippy::print_stderr)]
+fn a_folder_that_cannot_be_written_is_shown_and_finished_later() {
+    use std::os::unix::fs::PermissionsExt;
+    for shut in ["", ".git/ferry"] {
+        let server = Server::start(true);
+        let (core, _dir) = started();
+        let (id, root) = half_switched(&core, &server);
+        let folder = root.join(shut);
+        let mode = |mode| {
+            std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o555);
+        if std::fs::write(folder.join("probe"), "").is_ok() {
+            eprintln!("SKIPPED: this user may write everywhere, so nothing can be shut");
+            mode(0o755);
+            return;
+        }
+        for _ in 0..2 {
+            let status = run(core.repo_status(id));
+            let files = (read(&root, "a.txt"), read(&root, "b.txt"));
+            assert_eq!(files, ("two\n".into(), "one\n".into()), "{shut:?}");
+            assert_eq!(status.unwrap().branch.as_deref(), Some("main"), "{shut:?}");
+        }
+        mode(0o755);
+        // Not at once: a look that failed waits a while.
+        assert_eq!(run(core.repo_status(id)).unwrap().changed, 1);
+        super::state::locked(&core.shared.git.unfinished).clear();
+        let status = run(core.repo_status(id)).unwrap();
+        assert_eq!(status.branch.as_deref(), Some("other"), "{shut:?}");
+        assert_eq!(status.changed, 0, "{shut:?}");
+        assert_eq!(read(&root, "b.txt"), "two\n");
+    }
+}
+
 #[test]
 fn a_repository_inside_a_location_is_found_added_and_kept() {
     let server = Server::start(true);

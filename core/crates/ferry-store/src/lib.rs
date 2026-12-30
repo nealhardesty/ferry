@@ -13,6 +13,7 @@
 //! | [`layer`] | The four layers that wrap every backend: name rules, concurrency limit, retry, timeout (ARCHITECTURE §6.4) |
 //! | [`backend`] | One module per backend. Today: [`backend::sim`], the simulated store (ARCHITECTURE §7.7), and [`backend::device`], device folders (ARCHITECTURE §7.1) |
 //! | [`probe`] | A probe that works on any store, by using it (ARCHITECTURE §6.3) |
+//! | [`remove`] | Removing a file by its name on every volume |
 //! | [`cancel`] | Cancellation (ARCHITECTURE §4.1) |
 //! | [`testing`] | The conformance suite every backend is judged by |
 //!
@@ -97,6 +98,7 @@ pub mod cancel;
 pub mod layer;
 pub mod own;
 pub mod probe;
+pub mod remove;
 pub mod testing;
 
 pub use async_trait::async_trait;

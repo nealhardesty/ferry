@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
+use ferry_store::remove::{remove_dir_all, remove_file};
 use git2::{
     Commit, Index, ObjectType, Oid, Signature, Status as Bits, TreeWalkMode, TreeWalkResult,
 };
@@ -256,7 +257,7 @@ impl Changing {
                 };
                 self.put(&ready.join(path), path, seen)?;
             }
-            let _ = fs::remove_dir_all(&ready);
+            let _ = remove_dir_all(&ready);
         }
         self.last_look()?;
         self.unstage(paths)?;
@@ -304,7 +305,7 @@ impl Changing {
         let mut written = Vec::new();
         for (n, (path, id, mode)) in files.iter().enumerate() {
             let ready = own.join(format!("{}{n}", crate::place::AGAIN));
-            let _ = fs::remove_file(&ready);
+            let _ = remove_file(&ready);
             let blob = self.git.find_blob(*id)?;
             write_version(&ready, blob.content(), *mode)
                 .map_err(|error| Error::io(&ready, &error))?;
@@ -312,7 +313,7 @@ impl Changing {
             if self.put(&ready, path, seen.get(path).unwrap_or(&None))? {
                 written.push(path.clone());
             }
-            let _ = fs::remove_file(&ready);
+            let _ = remove_file(&ready);
         }
         self.last_look()?;
         Ok(written)

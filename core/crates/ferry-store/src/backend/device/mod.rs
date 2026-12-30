@@ -838,9 +838,9 @@ impl Store for DeviceStore {
         self.blocking(move |inner| {
             let (at, meta) = inner.look(&path)?;
             let removed = if meta.is_dir() {
-                fs::remove_dir(&at)
+                crate::remove::remove_dir(&at)
             } else {
-                fs::remove_file(&at)
+                crate::remove::remove_file(&at)
             };
             removed.map_err(|error| lookup_error(error, &path))
         })

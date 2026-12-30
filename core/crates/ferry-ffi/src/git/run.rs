@@ -323,7 +323,7 @@ impl Shared {
         ferry_git::unmark(&folder);
         if recorded.is_err() {
             // Nobody has seen it yet, and nothing in it is anybody's work.
-            let _ = std::fs::remove_dir_all(&folder);
+            let _ = ferry_store::remove::remove_dir_all(&folder);
         }
         self.forget_clone(note).await;
         recorded

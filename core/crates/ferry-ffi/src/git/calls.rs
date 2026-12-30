@@ -299,6 +299,7 @@ impl Shared {
     }
 
     pub(super) async fn repo_status(&self, id: i64) -> Result<RepoStatus, FerryError> {
+        self.finish_cut_off(id).await;
         let (status, given_back) = self
             .look_at_repo(id, |repo| Ok((repo.status()?, repo.given_back())))
             .await?;
