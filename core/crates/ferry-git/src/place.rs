@@ -591,8 +591,19 @@ impl Repo {
     fn forget_other_branches(&self, here: &[Tree<'_>]) -> Result<()> {
         let out = self.own_folder()?.join(OUT);
         // A discard keeps a file before it takes it out, and has no note.
-        // If it was cut off, nobody deleted that file.
-        let discarded = self.tips(|name| name.starts_with(KEPT))?;
+        // If it was cut off, nobody deleted that file. Only the last one can
+        // have been, and only if what was done last was cut off.
+        let last = if self.after_a_cut.load(Ordering::Relaxed) {
+            self.discarded()?
+        } else {
+            Vec::new()
+        };
+        let last: HashSet<String> = last
+            .iter()
+            .filter(|one| one.at_ms == last[0].at_ms)
+            .map(|one| format!("{KEPT}{}", one.id))
+            .collect();
+        let discarded = self.tips(|name| last.contains(name))?;
         let others = self.tips(|name| !name.starts_with(KEPT))?;
         let mut waiting = Vec::new();
         files_below(&out, "", &mut waiting)?;

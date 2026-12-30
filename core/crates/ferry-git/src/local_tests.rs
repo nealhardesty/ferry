@@ -1147,9 +1147,40 @@ fn a_discard_that_was_cut_off_deletes_no_file() {
             NO_EXCHANGE.with(|on| on.set(false));
             drop(repo);
             assert!(!root.join("a").exists());
+            write(root, ".git/ferry/running", "");
+            // Whoever holds it without finishing anything leaves it at that.
+            drop(Repo::hold(root).unwrap());
             Repo::change(root).unwrap();
             assert_eq!(read(root, "a"), edit, "{cut:?}");
+            assert!(!root.join(".git/ferry/running").exists());
         }
+    }
+}
+
+/// The exception for a discard is for one that was cut off just now: not for
+/// one that ended long ago, nor for an older one than the last.
+#[test]
+fn a_file_that_was_once_discarded_stays_deleted() {
+    for (cut_off, discards) in [(false, 1), (true, 2)] {
+        let dir = two_branches(&[("a", "main\n"), ("b", "b\n")], &[("a", "side\n")]);
+        let root = dir.path();
+        let repo = Repo::change(root).unwrap();
+        write(root, "a", "side\n");
+        repo.discard(&["a".to_owned()], 1).unwrap().unwrap();
+        if discards == 2 {
+            write(root, "b", "edit\n");
+            repo.discard(&["b".to_owned()], 2).unwrap().unwrap();
+        }
+        drop(repo);
+        // As 0.9.0 leaves it, and then somebody deletes the file.
+        write(root, ".git/ferry/moved-out/a", "side\n");
+        fs::remove_file(root.join("a")).unwrap();
+        if cut_off {
+            write(root, ".git/ferry/running", "");
+        }
+        Repo::change(root).unwrap();
+        assert_eq!(git(root, &["status", "--porcelain"]), " D a");
+        assert!(!root.join(".git/ferry/moved-out").exists());
     }
 }
 

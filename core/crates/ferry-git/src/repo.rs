@@ -27,7 +27,7 @@ use std::fs::{self, File};
 use std::io::{ErrorKind as Io, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use git2::{
@@ -109,6 +109,8 @@ pub struct Repo {
     pub(crate) taken: Mutex<Vec<Taken>>,
     /// How many files were given back since this was opened.
     pub(crate) gave_back: AtomicUsize,
+    /// Whoever held this before was cut off.
+    pub(crate) after_a_cut: AtomicBool,
     /// A move is finished or undone that changes how lines end.
     pub(crate) line_ends_change: AtomicBool,
     /// The file system cannot make two files change places.
@@ -193,6 +195,7 @@ impl Repo {
             root: root.to_owned(),
             taken: Mutex::default(),
             gave_back: AtomicUsize::new(0),
+            after_a_cut: AtomicBool::new(false),
             line_ends_change: AtomicBool::new(false),
             no_exchange: AtomicBool::new(false),
         })
@@ -206,8 +209,9 @@ impl Repo {
     /// As [`open`](Self::open); `Conflict`, code `git.busy`, while another
     /// program holds it.
     pub fn change(root: &Path) -> Result<Changing> {
-        let changing = Self::hold(root)?;
+        let mut changing = Self::hold(root)?;
         changing.finish_move()?;
+        changing.keeps_mark = false;
         Ok(changing)
     }
 
@@ -220,7 +224,11 @@ impl Repo {
     ///
     /// As [`change`](Self::change), but for those of finishing a move.
     pub fn hold(root: &Path) -> Result<Changing> {
-        Self::hold_as(root, false)
+        let mut held = Self::hold_as(root, false)?;
+        // What was cut off is not finished, and the next one is to know. A
+        // move has its note for that.
+        held.keeps_mark = held.left.is_some() && !held.is_moving();
+        Ok(held)
     }
 
     /// Finishes a move that was cut off, for somebody who only looks at the
@@ -313,6 +321,7 @@ impl Repo {
                 repo.clear_index_copy(LOOKED);
             }
         }
+        repo.after_a_cut.store(left.is_some(), Ordering::Relaxed);
         let keeps_mark = only_looks && left.is_some();
         if !keeps_mark {
             let _ = fs::remove_file(&running);
