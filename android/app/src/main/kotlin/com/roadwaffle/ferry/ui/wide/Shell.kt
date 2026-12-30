@@ -479,10 +479,14 @@ class Navigator(
         to.navigate(route, options)
     }
 
+    /** The first screen of a stack stays: without it nothing could be opened there any more. */
+    fun popBackStack(): Boolean = controller.previousBackStackEntry != null && controller.popBackStack()
+
+    /** Closes a screen that has done its work, unless the person has closed it already. */
+    fun close(screen: NavBackStackEntry): Boolean = controller.currentBackStackEntry?.id == screen.id && popBackStack()
+
     /** Shows a place at its top: in this pane, or from a task in the pane in use. */
     fun show(to: Place) = if (area == Area.TASK) shell.show(to) else shell.show(to, area)
-
-    fun popBackStack(): Boolean = controller.popBackStack()
 
     fun popBackStack(
         route: Any,
@@ -491,7 +495,10 @@ class Navigator(
 
     /** Back to the top of this stack, or to what a card covers. */
     fun toTop() {
-        if (area == Area.TASK) shell.closeTasks() else controller.popBackStack(controller.start, inclusive = false)
+        if (area == Area.TASK) return shell.closeTasks()
+        if (controller.popBackStack(controller.start, inclusive = false)) return
+        // Its first screen can be missing: a folder opened after Syncs has been seen alone on its stack.
+        controller.navigate(BrowseRoute) { popUpTo(controller.graph.id) { inclusive = true } }
     }
 }
 
