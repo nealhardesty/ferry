@@ -78,12 +78,6 @@ final class AppModel {
     /// The device's circumstances as the core last heard them.
     private(set) var environment: DeviceEnvironment?
 
-    /// The selected place.
-    var place: Place = .browse
-    /// A screen has hidden the tab bar (selecting, a slideshow). The
-    /// status strip docked above the bar goes with it: left enabled, it
-    /// lies unseen over the bar of actions and takes its taps.
-    var tabBarHidden = false
     /// Whether Settings is showing, and which screen inside it.
     var settingsPath: [SettingsRoute] = []
     var showsSettings = false

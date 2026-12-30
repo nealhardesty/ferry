@@ -1,47 +1,38 @@
 # Handoff: two panes on iPhone and iPad
 
-The behavior is SPEC §16.1, "Two panes". This is how it is being built on iOS. Begun 2026-12-29 on the branch
-`ios-panes`. **Nothing here is built unless the list of steps says so.**
+The behavior is SPEC §16.1, "Two panes" and "Two panes on iPhone and iPad: where they differ". This is how it is built.
+Begun and built 2026-12-29 on the branch `ios-panes`. What was run, and what was not, is at the end.
 
 ## The structure
 
-- **`PaneDeck`**, one for each window: the panes there are, their order, the one in use, whether it is enlarged, how the
-  two stand for each shape of window, and where the divider is for each arrangement.
-- **A pane** is today's `BrowsePane`, grown to a whole Ferry: its place (Browse, Syncs or Recents), its folders, the
-  path of its syncs, the file it shows, the form it has open. What is now one for the whole app
-  (`AppModel.place`) or one for a window (`SyncsSession.path`, `BrowseServices.viewer`, `GitSession.sheet`) moves there.
-- **From inside a screen use the pane from the environment, never the deck's pane in use**: the other may be in use by
-  the time it matters. Only what is there once (the sidebar, the tab bar, links, the strip) asks for the pane in use.
-- **One layout for the window** places everything: the sidebar, both panes, the divider, the tab bar. Each stands at one
-  place in the code, whatever the arrangement and the size of the window, so that nothing is made anew. `PanePlan` is
-  its arithmetic, with tests.
-- **Every pane has ordinary navigation stacks**, on an iPad too, so an iPad gets the swipe back and the search with its
-  scopes. The iPad's bar of its own (`PaneChrome`) goes.
+| File in `apple/Ferry/Features` | What it is |
+|---|---|
+| `Root/WindowPlan.swift`, `Root/PanePlan.swift` | Where everything stands: arithmetic only, with tests |
+| `Root/PaneDeck.swift` | One for each window: the panes there are, their order, the one in use, enlarged or not, the choices that are kept |
+| `Root/WindowView.swift` | The window: one `Layout` that puts the sidebar or the tab bar, the panes, what covers them, the divider and the row of the pane that waits where the plan says; the keys |
+| `Root/PaneView.swift` | A pane: its three places, each with a stack. `PaneCover`: the file or larger screen over it |
+| `Root/PaneSheet.swift`, `Root/PanePresenter.swift` | `.paneSheet`: a sheet with one pane, and with two a screen over its pane alone |
+| `Root/PaneDivider.swift` | The divider, its menu, the row of the pane that waits, and `PaneMoves`: what every button, menu and key calls |
+| `Root/PaneWatch.swift` | Which pane is in use (touch, focus, VoiceOver, typing), and how much the keyboard covers |
+| `Browse/PaneCarry.swift` | Copy to, Move to and Open in Other Pane |
+| `App/Restoration.swift` | `WindowMemory`: a window's panes, kept by the system for each window |
 
-## The least sizes, in points
+A pane is a `BrowsePane`: its place, folders, syncs, open file and larger screen.
 
-| | iPhone and iPad | Android | Why |
-|---|---|---|---|
-| Side by side | 320 wide | 360 dp | The narrowest window an iPad gives an app; every screen is already made for it |
-| One above the other | 280 high | 220 dp | The bar, the path and three rows. An iPhone upright gives each about 358 |
+## Rules to keep
 
-With the keyboard up an iPhone has about 476 left, so the pane that is typed into has it all. An iPad keeps both.
+- **Each part of the window stands at one place in `WindowView`.** An `if` with an `else` around a pane makes it anew:
+  the film stops, the list jumps to its top.
+- **Inside a screen use the pane from the environment**, never the deck's pane in use: the other may be in use by the
+  time it matters. Only what is there once (the sidebar, the tab bar, links, the strip) asks for the pane in use.
+- **Going elsewhere from a pane goes through `pane.leave`**, which asks about unsaved text and a form.
+- **A new larger screen is a `.paneSheet`**, a short question a `.sheet`. UIKit presents the first and hands on none of
+  SwiftUI's environment: what a screen reads from it is listed in `PaneCover.sheet`.
+- **A viewer with a menu and bars of its own** (the PDF reader that comes next) lives in `ViewerScreen` and has the
+  pane's room, whatever that is. `pane.hidesBar` takes the tab bar away for it.
+- A view that only has to be in the window takes no room (`takesNoRoom`; SPEC §27).
 
-## The risks
+## Trying it
 
-1. The bars of two stacks poured into one, which is why the iPad's panes are not stacks today.
-2. State lost when the panes are arranged anew.
-3. One tab bar, with the status strip docked to it, over two panes that each have a place of their own.
-4. Forms and files that are the system's sheets and covers, which take the window and not a pane.
-5. Keys, VoiceOver and the pointer act without a touch, so a touch alone cannot say which pane is in use.
-
-## The steps, each leaving the app working
-
-1. The trial of risks 1 to 3, apart from the app.
-2. `PanePlan` and its tests.
-3. The deck, and one layout for the window, with one pane: every test there is still passes.
-4. The second pane, the divider and its menu, the pane in use, one pane with all the room, the keyboard.
-5. Files and forms inside a pane; two players, each with a way to silence it.
-6. Between the panes: Copy to, Move to, Open in Other Pane, dragging, the same for VoiceOver.
-7. Both back after a relaunch, for each window; the keys.
-8. Interface tests on an iPhone and an iPad, pictures, the audit, the documents.
+`-FerryPreviewCore YES -FerryBrowse 1:Photos -FerryPanes YES` starts with two panes. The interface tests are
+`PaneFlowTests`, for an iPhone and an iPad.

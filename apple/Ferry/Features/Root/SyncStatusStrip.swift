@@ -55,6 +55,8 @@ struct SyncStatusStrip: View {
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
+                // As high as the stop beside it, which sets the strip's height.
+                .frame(minHeight: 30)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -86,9 +88,7 @@ struct SyncStatusStrip: View {
         Button {
             syncs.stripEnding = nil
             guard ending.stays else { return }
-            syncs.launchRoute = nil
-            syncs.path = [.detail(ending.syncId)]
-            app.place = .syncs
+            syncs.show([.detail(ending.syncId)])
         } label: {
             HStack(spacing: 10) {
                 Image(systemName: ending.symbol)
@@ -248,9 +248,7 @@ struct RunningSyncsSheet: View {
                 Section {
                     Button {
                         dismiss()
-                        syncs.launchRoute = nil
-                        syncs.path = []
-                        app.place = .syncs
+                        syncs.show([])
                     } label: {
                         Label("Show All Syncs", systemImage: "arrow.triangle.2.circlepath")
                     }

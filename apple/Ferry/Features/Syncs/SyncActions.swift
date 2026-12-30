@@ -63,7 +63,7 @@ extension SyncsSession {
         case .stop:
             cancel(syncId)
         case .review:
-            show([.detail(syncId), .preview(syncId)], app: app)
+            show([.detail(syncId), .preview(syncId)])
         case .syncNow:
             Task { await run(syncId) }
         case .turnOnAndSync:
@@ -95,10 +95,8 @@ extension SyncsSession {
     }
 
     /// Shows screens of a sync from anywhere in the app.
-    func show(_ routes: [SyncRoute], app: AppModel?) {
-        launchRoute = nil
-        path = routes
-        app?.place = .syncs
+    func show(_ routes: [SyncRoute]) {
+        deck.inUse.showSyncs(routes)
     }
 
     /// Takes a sync out of Ferry. The files in its folders stay.
@@ -158,7 +156,7 @@ struct SyncRowMenu: View {
             .disabled(start == .stop && !syncs.canCancel(id))
             if start != .stop, start != .review {
                 Button {
-                    syncs.show([.detail(id), .preview(id)], app: app)
+                    syncs.show([.detail(id), .preview(id)])
                 } label: {
                     Label("Preview Changes", systemImage: "list.bullet.rectangle")
                 }
@@ -166,12 +164,12 @@ struct SyncRowMenu: View {
         }
         Section {
             Button {
-                syncs.show([.detail(id), .history(id)], app: app)
+                syncs.show([.detail(id), .history(id)])
             } label: {
                 Label("History", systemImage: "clock")
             }
             Button {
-                syncs.show([.detail(id), .trash(id)], app: app)
+                syncs.show([.detail(id), .trash(id)])
             } label: {
                 Label("Trash", systemImage: "trash")
             }

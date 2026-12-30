@@ -150,6 +150,13 @@ private struct FolderDropTarget: ViewModifier {
             } isTargeted: {
                 targeted = $0
             }
+            // Held over a folder for a moment, what is dragged goes in.
+            .task(id: targeted) {
+                guard targeted else { return }
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, targeted else { return }
+                actions.open(item, among: [item])
+            }
         } else {
             content
         }
