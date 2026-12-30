@@ -56,30 +56,48 @@ final class PaneFlowTests: FlowTestCase {
             .sorted { $0.frame.midY < $1.frame.midY }
     }
 
-    /// Scrolls one pane a little, from a place that nothing floats over.
-    private func scroll(_ pane: XCUIElement, _ app: XCUIApplication) {
+    /// Scrolls one pane a little, from a place that nothing floats over:
+    /// towards its end, or back.
+    private func scroll(_ pane: XCUIElement, _ app: XCUIApplication, back: Bool = false) {
         let rows = openRows(app, in: pane)
         guard let low = rows.last, let high = rows.first else { return }
         let window = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
         let x = pane.frame.midX
         // A drag from the screen's very edge is the system's: it leaves
         // for the Home Screen.
-        let from = min(low.frame.midY, app.frame.maxY - 70)
-        var to = max(high.frame.midY, from - 160)
+        let foot = min(low.frame.midY, app.frame.maxY - 70)
+        var head = max(high.frame.midY, foot - 160)
         // With one row in the open, at the largest text, no way to go is a
         // tap, and opens it.
-        if from - to < 60 { to = from - 100 }
-        window.withOffset(CGVector(dx: x, dy: from)).press(
+        if foot - head < 60 { head = foot - 100 }
+        window.withOffset(CGVector(dx: x, dy: back ? head : foot)).press(
             forDuration: 0.05,
-            thenDragTo: window.withOffset(CGVector(dx: x, dy: to)),
+            thenDragTo: window.withOffset(CGVector(dx: x, dy: back ? foot : head)),
             withVelocity: .default, thenHoldForDuration: 0.2)
+    }
+
+    /// Scrolls a pane until a row is in the open. On a slow Mac a drag goes
+    /// further than it was sent, and past the row: then back again.
+    private func bringUp(_ name: String, _ app: XCUIApplication, in pane: XCUIElement) {
+        var back = false
+        var before: [String] = []
+        for _ in 0..<16 {
+            let rows = openRows(app, in: pane)
+            let names = rows.map(\.identifier)
+            if names.contains("item.\(name)") { return }
+            if let row = placed(item(name, in: pane)), let first = rows.first {
+                back = row.midY < first.frame.midY
+            } else if names == before {
+                back.toggle()
+            }
+            before = names
+            scroll(pane, app, back: back)
+        }
     }
 
     /// Goes into a folder in one pane, scrolled to first where it must be.
     private func enter(_ name: String, _ app: XCUIApplication, in pane: XCUIElement) {
-        for _ in 0..<5 where !openRows(app, in: pane).contains(where: { $0.identifier == "item.\(name)" }) {
-            scroll(pane, app)
-        }
+        bringUp(name, app, in: pane)
         tapStill(item(name, in: pane))
     }
 
@@ -604,13 +622,6 @@ final class PaneFlowTests: FlowTestCase {
         XCTAssertTrue(press("e") { element(app, "pane.waiting").exists }, "Control Command E enlarged nothing")
         XCTAssertTrue(press("e") { !element(app, "pane.waiting").exists }, "it did not bring both back")
         XCTAssertTrue(press("p") { !element(app, "pane.divider").exists }, "Control Command P left two")
-    }
-
-    /// Scrolls a pane until a row is in the open.
-    private func bringUp(_ name: String, _ app: XCUIApplication, in pane: XCUIElement) {
-        for _ in 0..<6 where !openRows(app, in: pane).contains(where: { $0.identifier == "item.\(name)" }) {
-            scroll(pane, app)
-        }
     }
 
     /// A larger screen stays in the pane it was opened from, and closes by
