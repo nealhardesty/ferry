@@ -181,6 +181,17 @@
                     mark: .notOnThisDevice, source: ItemPlace(locationId: 2, path: "Films"))
             }
 
+            // `-FerryPreviewRoll YES`: a folder for swiping through.
+            if LaunchArguments.bool("FerryPreviewRoll") {
+                for number in 1...100 {
+                    add(1, "Roll/Photo \(String(format: "%03d", number)).png", 1_930_442)
+                }
+                add(1, "Mixed/A picture.png", 1_930_442)
+                add(1, "Mixed/B tone.wav", 210_400)
+                add(1, "Mixed/C notes.txt", content: PreviewContent.plainText)
+                add(1, "Mixed/D picture.png", 1_930_442)
+            }
+
             // Travel: a second vault, unlocked.
             add(7, "Tickets/Ferry 14 March.pdf", 210_400)
             add(7, "Tickets/Train.pdf", 180_400)

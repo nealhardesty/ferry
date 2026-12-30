@@ -7,7 +7,10 @@ struct ViewerScreen: View {
     @Environment(BrowseServices.self) private var services
     @Environment(BrowsePane.self) private var pane
     @Environment(PaneDeck.self) private var deck
+    @Environment(SetupSession.self) private var setup
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let request: ViewerRequest
     /// What the window's bar lies over at the foot of the pane it is in.
     let foot: CGFloat
@@ -39,13 +42,15 @@ struct ViewerScreen: View {
         NavigationStack {
             Group {
                 if request.items.count > 1 {
-                    TabView(selection: $index) {
-                        ForEach(Array(request.items.enumerated()), id: \.offset) { offset, item in
-                            ViewerPage(item: item, editing: false, archive: request.archive)
-                                .tag(offset)
-                        }
+                    ViewerPager(
+                        count: request.items.count, index: $index, animated: !reduceMotion, isHeld: chrome.holdsClose
+                    ) { offset in
+                        ViewerPage(item: request.items[offset], editing: false, archive: request.archive)
+                            .environment(services).environment(pane).environment(deck).environment(chrome)
+                            .environment(\.scenePhase, scenePhase)
+                            .environment(\.horizontalSizeClass, sizeClass)
+                            .tint(setup.settings.accent)
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
                     .ignoresSafeArea(edges: .bottom)
                 } else {
                     ViewerPage(item: item, editing: request.editing, archive: request.archive)
