@@ -1749,7 +1749,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 - **The tab bar goes** while the pane at the window's foot shows a file, or both do side by side; closing the file brings it back.
 - **What stays in the pane** with two: a file, a repository, Transfers, New Sync, a sync's settings, and the connection and vault forms. A short question (a name, a folder to choose, Get Info, sharing) is the system's sheet over the window, as is Settings. With one pane they are all the system's sheets, as before. Going to another place with a form open asks first.
 - **Beside each other the keyboard takes the same from both**, so both stay. One above the other, both stay on an iPad while each keeps its least height.
-- **Dragging uses the system's own drag and drop**, so files go out to other apps too, and several fingers can gather several items.
+- **Dragging uses the system's own drag and drop**, which also offers a file to other apps. (Not yet tried from a pane.)
 - **The sidebar never lies over the panes**: with it open, what is left decides how they stand.
 - **Each window remembers its own panes**, and two windows of Ferry on an iPad each show their own place.
 
