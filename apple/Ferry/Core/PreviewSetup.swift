@@ -45,6 +45,8 @@
         static let googleLogin = "sam@example.com"
         /// What the sample browser comes back with when the user declines.
         static let declinedRedirect = "error=access_denied"
+        /// What the address holds when the Drive box was left unticked.
+        static let untickedRedirect = "scope=openid"
         static let selfSignedFingerprint =
             "5f2a9c04d1b87e63a0c4f19d27b6e8351c9a40fd6e2b7381d05c4a9fe1b3d726"
 

@@ -294,6 +294,7 @@ struct DriveSignInFaultTests {
             ),
             ("PERMISSION_DENIED: SERVICE_DISABLED", .driveAPIOff, .driveAPI),
             ("insufficientPermissions: Request had insufficient authentication scopes.", .driveNotGranted, nil),
+            ("access to Google Drive was not granted during sign-in", .driveNotGranted, nil),
         ]
         for (message, fault, step) in cases {
             #expect(DriveSignInFault(auth(message)) == fault, "\(message)")
