@@ -35,6 +35,11 @@ keeps the page number on screen; `-FerryPreviewRoll YES` adds a folder of a hund
 
 ## Not done, or not proven
 
+- **The paged layouts can still end the app.** On 2026-12-30 at 18:11, with every repair in place, PDFKit's own page
+  turner failed on an iPad (one page at a time, a swipe while the bars came and went, the 18th of a run; 480 flicks
+  before it on that iPad were good). Ferry had no call in the stack. Continuous scrolling and the pager from file to
+  file have no `UIPageViewController`.
+
 - **Devices.** Everything ran on simulators with iOS 27.3. No iPhone or iPad was held in a hand.
 - **VoiceOver itself was not run**: labels, values and the adjustable page number are there by the code, and the pager
   answers the swipe of three fingers (`accessibilityScroll`), which only a unit test has tried.
