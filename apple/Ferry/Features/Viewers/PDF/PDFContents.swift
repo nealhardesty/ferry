@@ -120,7 +120,7 @@ struct PDFContentsView: View {
             ContentUnavailableView {
                 Label("No Bookmarks", systemImage: "bookmark")
             } description: {
-                Text("Add Bookmark in the document's menu marks the page you are at. The file itself is not changed.")
+                Text("Add Bookmark in the document's menu saves the page you are at. The file itself is not changed.")
             }
         } else {
             List {
