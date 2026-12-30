@@ -105,7 +105,11 @@ struct PDFTakePagesView: View {
         .task {
             numbers = PDFPageRange.words(reader.shownPages)
             name = suggested
-            if let here { canSave = await services.core.isWritable(locationId: here.locationId) } else { canSave = false }
+            if let here {
+                canSave = await services.core.isWritable(locationId: here.locationId)
+            } else {
+                canSave = false
+            }
         }
         .onChange(of: numbers) { old, _ in
             wasCopied = false
@@ -137,7 +141,9 @@ struct PDFTakePagesView: View {
                     .accessibilityIdentifier("pdf.take.saved")
             }
             Button("Save as a New PDF") { Task { await savePages() } }
-                .disabled(pages == nil || name.trimmingCharacters(in: .whitespaces).isEmpty || isWorking || saved != nil)
+                .disabled(
+                    pages == nil || name.trimmingCharacters(in: .whitespaces).isEmpty || isWorking || saved != nil
+                )
                 .accessibilityIdentifier("pdf.take.save")
         } footer: {
             if reader.askedForPassword {
@@ -312,7 +318,8 @@ extension View {
     /// What went wrong, and what can be done about it.
     func errorAlert(_ title: LocalizedStringKey, error: Binding<FerryError?>) -> some View {
         alert(
-            title, isPresented: Binding(get: { error.wrappedValue != nil }, set: { if !$0 { error.wrappedValue = nil } }),
+            title,
+            isPresented: Binding(get: { error.wrappedValue != nil }, set: { if !$0 { error.wrappedValue = nil } }),
             presenting: error.wrappedValue
         ) { _ in
             Button("OK", role: .cancel) {}

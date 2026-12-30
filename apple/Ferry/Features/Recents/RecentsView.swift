@@ -46,6 +46,7 @@ struct RecentsView: View {
                     Button("Clear") {
                         Task {
                             try? await services.core.clearRecents()
+                            PDFScanStore.clear()
                             await load()
                         }
                     }

@@ -386,8 +386,9 @@ struct PDFSpeechBar: View {
             .accessibilityValue(Text(verbatim: Self.speed(options.speechRate)))
             .accessibilityIdentifier("viewer.pdf.speech.speed")
             button("Previous Sentence", "backward.fill") { speech.skip(false) }
-            button(speech.state == .speaking ? "Pause" : "Read On", speech.state == .speaking ? "pause.fill" : "play.fill")
-            { speech.toggle() }
+            button(
+                speech.state == .speaking ? "Pause" : "Read On", speech.state == .speaking ? "pause.fill" : "play.fill"
+            ) { speech.toggle() }
             button("Next Sentence", "forward.fill") { speech.skip(true) }
             Menu {
                 Picker("Sleep Timer", selection: Binding(get: { speech.timer }, set: { speech.setTimer($0) })) {
@@ -398,7 +399,8 @@ struct PDFSpeechBar: View {
                     if hasChapters { Text("End of Chapter").tag(PDFSpeech.Timer.chapter) }
                 }
             } label: {
-                Image(systemName: speech.timer == .off ? "moon.zzz" : "moon.zzz.fill").frame(minWidth: 44, minHeight: 44)
+                Image(systemName: speech.timer == .off ? "moon.zzz" : "moon.zzz.fill").frame(
+                    minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel(Text("Sleep Timer"))
             .accessibilityIdentifier("viewer.pdf.speech.timer")

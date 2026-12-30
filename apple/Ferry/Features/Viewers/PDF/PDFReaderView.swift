@@ -20,7 +20,9 @@ struct PDFViewer: View {
                 // Over what stands at the foot of the viewer.
                 if let reader, reader.isAsText {
                     PDFTextView(reader: reader)
-                } else if let reader { PDFCanvasView(canvas: reader.canvas).padding(.bottom, reader.footRoom) }
+                } else if let reader {
+                    PDFCanvasView(canvas: reader.canvas).padding(.bottom, reader.footRoom)
+                }
             case .locked(let wrong):
                 if let reader { PDFPasswordView(reader: reader, wrong: wrong) }
             case .unreadable:
@@ -42,7 +44,7 @@ struct PDFViewer: View {
             made.systemIsDark = colorScheme == .dark
             reader = made
             chrome.readers[context.item] = made
-            await made.open(file.content)
+            await made.open(file.content, seen: file.seen)
         }
         .onChange(of: colorScheme) { _, now in reader?.systemIsDark = now == .dark }
         .task { await watchFile() }
@@ -96,7 +98,7 @@ struct PDFViewer: View {
                     else { return }
                     if let newer { await services.core.closeFile(newer) }
                     newer = opened
-                    await reader.replace(with: opened.content)
+                    await reader.replace(with: opened.content, seen: opened.seen)
                 }
             }
             .buttonStyle(.bordered)

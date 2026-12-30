@@ -23,9 +23,16 @@ struct PDFFoot: View {
             isPresented: Binding(
                 get: { reader.speech.foundNothing }, set: { if !$0 { reader.speech.foundNothing = false } })
         ) {
+            Button("Recognize Text") {
+                // Its progress is in that bar.
+                reader.isFinding = true
+                reader.scans.read(from: reader.page)
+            }
             Button("OK", role: .cancel) {}
         } message: {
-            Text("There are no words from this page on that Ferry can read. The pages may be pictures.")
+            Text(
+                "There are no words from this page on that Ferry can read. If the pages are pictures, their text can be recognized on this device."
+            )
         }
     }
 
@@ -44,7 +51,9 @@ struct PDFFoot: View {
                 .background { Rectangle().fill(.bar).ignoresSafeArea() }
                 // Not only its own height: it lies on the edge of the
                 // screen, down to which the pages would go.
-                .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: {
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height + $0.safeAreaInsets.bottom
+                } action: {
                     reader.footRoom = $0
                 }
         }
@@ -138,7 +147,11 @@ struct PDFScrubber: View {
                 .offset(x: min(max(width * part - knob / 2, 0), max(width - knob, 0)))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            width = $0
+        }
         .frame(height: 32)
         .contentShape(.rect)
         // From left to right in every language: it follows the pages.

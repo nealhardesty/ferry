@@ -402,7 +402,8 @@
         func readingPlace(_ place: ItemPlace) -> ReadingPlace {
             state.withLock {
                 $0.reading[place]
-                    ?? ReadingPlace(layout: $0.readingLayout, page: 0, rightToLeft: false, trimMargins: false, asText: false,
+                    ?? ReadingPlace(
+                        layout: $0.readingLayout, page: 0, rightToLeft: false, trimMargins: false, asText: false,
                         pages: 0)
             }
         }

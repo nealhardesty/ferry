@@ -100,33 +100,33 @@ struct PDFContentsView: View {
                     .accessibilityIdentifier("pdf.contents.left")
                 }
                 ForEach(chapters) { chapter in
-                Button {
-                    if let page = chapter.page { go(page) }
-                } label: {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(verbatim: chapter.title)
-                            .fontWeight(chapter.id == here ? .semibold : .regular)
-                        Spacer(minLength: 12)
-                        if let page = chapter.page {
-                            Text(verbatim: "\(page + 1)").monospacedDigit().foregroundStyle(.secondary)
+                    Button {
+                        if let page = chapter.page { go(page) }
+                    } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(verbatim: chapter.title)
+                                .fontWeight(chapter.id == here ? .semibold : .regular)
+                            Spacer(minLength: 12)
+                            if let page = chapter.page {
+                                Text(verbatim: "\(page + 1)").monospacedDigit().foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.leading, CGFloat(min(chapter.depth, 5)) * 16)
+                        .contentShape(.rect)
+                    }
+                    .tint(.primary)
+                    .disabled(chapter.page == nil)
+                    .contextMenu {
+                        if let page = chapter.page, reader.canRemember {
+                            Button {
+                                close()
+                                PDFOtherPane(services: services, pane: pane).show(reader, page: page)
+                            } label: {
+                                Label("Open in the Other Pane", systemImage: "rectangle.split.2x1")
+                            }
                         }
                     }
-                    .padding(.leading, CGFloat(min(chapter.depth, 5)) * 16)
-                    .contentShape(.rect)
-                }
-                .tint(.primary)
-                .disabled(chapter.page == nil)
-                .contextMenu {
-                    if let page = chapter.page, reader.canRemember {
-                        Button {
-                            close()
-                            PDFOtherPane(services: services, pane: pane).show(reader, page: page)
-                        } label: {
-                            Label("Open in the Other Pane", systemImage: "rectangle.split.2x1")
-                        }
-                    }
-                }
-                .accessibilityIdentifier("pdf.chapter.\(chapter.id)")
+                    .accessibilityIdentifier("pdf.chapter.\(chapter.id)")
                 }
             }
             .listStyle(.plain)

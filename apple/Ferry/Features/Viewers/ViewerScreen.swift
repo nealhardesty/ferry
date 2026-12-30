@@ -147,13 +147,19 @@ struct ViewerScreen: View {
             .animation(.easeOut(duration: 0.18), value: reader?.peek)
             .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
             // The bar lies on the ground of the pages.
-            .toolbarColorScheme(reader?.state == .ready && reader?.paper.isDark == true ? .dark : nil, for: .navigationBar)
+            .toolbarColorScheme(
+                reader?.state == .ready && reader?.paper.isDark == true ? .dark : nil, for: .navigationBar
+            )
             .statusBarHidden(immersed)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let reader, reader.isFinding { PDFFindBar(reader: reader) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { atTheFoot }
-            .onGeometryChange(for: Bool.self) { $0.size.height < 480 } action: { isLow = $0 }
+            .onGeometryChange(for: Bool.self) {
+                $0.size.height < 480
+            } action: {
+                isLow = $0
+            }
             .keepsClear(foot: foot, unseen: pane.sheet != nil)
         }
         .environment(chrome)

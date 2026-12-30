@@ -58,6 +58,10 @@ final class PDFReader {
     let search = PDFSearch()
     let selfScroll = PDFSelfScroll()
     let speech = PDFSpeech()
+    let scans = PDFScans()
+    @ObservationIgnored private var marks: [(PDFPage, PDFAnnotation)] = []
+    /// What the file looked like when it was opened.
+    @ObservationIgnored private var stamp: FileStamp?
     /// Its words are shown instead of its pages.
     private(set) var isAsText = false
     @ObservationIgnored private var words: PDFWords?
@@ -130,6 +134,7 @@ final class PDFReader {
         speech.spoken = { [weak self] in self?.spoken($0) }
         speech.chapterEnd = { [weak self] in self?.chapterEnd(from: $0) }
         speech.title = { [weak self] in await self?.titleForLockScreen() }
+        search.scan = { [weak self] in await self?.words?.scan(of: $0) }
         search.document = { [weak self] in self?.document }
         search.startPage = { [weak self] in self?.page ?? 0 }
         search.show = { [weak self] in self?.show(found: $0, current: $1) }
@@ -139,7 +144,8 @@ final class PDFReader {
 
     // MARK: Opening
 
-    func open(_ content: OpenedFile.Content) async {
+    func open(_ content: OpenedFile.Content, seen: FileStamp? = nil) async {
+        stamp = seen
         guard document == nil else { return }
         if let kept = await keeper?.place() {
             layout = kept.layout
@@ -161,10 +167,13 @@ final class PDFReader {
     }
 
     /// Another version of the same file, at the page the person is at.
-    func replace(with content: OpenedFile.Content) async {
+    func replace(with content: OpenedFile.Content, seen: FileStamp? = nil) async {
+        stamp = seen
         trimming?.cancel()
         endFinding()
         speech.stop()
+        scans.forget()
+        marks = []
         words = nil
         cameFrom = nil
         isReplaced = false
@@ -197,6 +206,12 @@ final class PDFReader {
         guard let document else { return }
         images = content.flatMap { PDFImages($0, password: password) }
         words = content.flatMap { PDFWords($0, password: password) }
+        // Nothing is kept of a vault, a zip, or what asked for a password.
+        let keeps = canBookmark && password == nil && stamp != nil
+        scans.take(
+            words, images,
+            file: keeps ? PDFScanStore.url(ItemPlace(locationId: item.locationId, path: item.path)) : nil,
+            stamp: stamp.map { "\($0.size ?? 0) \($0.modifiedMs ?? 0) \($0.version ?? "")" } ?? "")
         content = nil
         askedForPassword = password != nil
         count = document.pageCount
@@ -234,6 +249,7 @@ final class PDFReader {
         sleeping?.cancel()
         selfScroll.stop()
         speech.stop()
+        scans.stop()
         ScreenAwake.hold(false, for: self)
         endFinding()
         canvas.takeKeys(false)
@@ -257,9 +273,10 @@ final class PDFReader {
     }
 
     /// For Continue Reading. Not of what is in a vault, which leaves
-    /// nothing on the device, nor of an entry of a zip.
+    /// nothing on the device, nor of an entry of a zip, nor of a document
+    /// with a password.
     private func keepPicture() {
-        guard canBookmark, state == .ready, page > 0, let images else { return }
+        guard canBookmark, !askedForPassword, state == .ready, page > 0, let images else { return }
         let place = ItemPlace(locationId: item.locationId, path: item.path)
         Task { [page, core, keeper] in
             // Only of what is listed there: the core knows the rules.
@@ -358,6 +375,8 @@ final class PDFReader {
     /// spoken any more.
     func forgetWords() {
         speech.stop()
+        scans.forget()
+        mark([])
         words = nil
         if isAsText { setAsText(false) }
     }
@@ -365,7 +384,10 @@ final class PDFReader {
     /// What is spoken is marked where it stands, and its page is shown.
     private func spoken(_ sentence: PDFPageText.Sentence?) {
         guard let sentence else {
-            if !isFinding { canvas.pdf.highlightedSelections = nil }
+            if !isFinding {
+                canvas.pdf.highlightedSelections = nil
+                mark([])
+            }
             return
         }
         if !shownPages.contains(sentence.page) { go(to: sentence.page) }
@@ -374,8 +396,15 @@ final class PDFReader {
             guard let text = await text(of: sentence.page), speech.current == sentence, !isFinding,
                 let page = document?.page(at: sentence.page), text.blocks.indices.contains(sentence.block)
             else { return }
-            let parts = PDFPageText.onPage(sentence.range, of: text.blocks[sentence.block])
-                .compactMap { page.selection(for: $0) }
+            let ranges = PDFPageText.onPage(sentence.range, of: text.blocks[sentence.block])
+            if let lines = await words?.scan(of: sentence.page) {
+                guard speech.current == sentence else { return }
+                return mark(
+                    lines.flatMap { line in ranges.compactMap { PDFLayout.part($0, of: line) } }
+                        .map { (page, $0, PDFSpeech.color) })
+            }
+            mark([])
+            let parts = ranges.compactMap { page.selection(for: $0) }
             for part in parts { part.color = PDFSpeech.color }
             canvas.pdf.highlightedSelections = parts
             if layout == .continuous, let first = parts.first { keepInSight(first, on: page) }
@@ -597,22 +626,41 @@ final class PDFReader {
 
     // MARK: Search
 
-    private func show(found: [PDFSelection], current: PDFSelection?) {
-        for one in found { one.color = one === current ? .systemOrange : .systemYellow }
-        canvas.pdf.highlightedSelections = found.isEmpty ? nil : found
-        guard let current, let target = current.pages.first else { return }
-        if isAsText {
-            if let index = document?.index(for: target), index != NSNotFound { go(to: index) }
-            return
+    private func show(found: [PDFFound], current: PDFFound?) {
+        let now = search.at.flatMap { found.indices.contains($0) ? $0 : nil }
+        for (index, one) in found.enumerated() {
+            one.selection?.color = index == now ? .systemOrange : .systemYellow
         }
-        if let index = document?.index(for: target), index != NSNotFound, !shownPages.contains(index) {
-            go(to: index)
+        let selections = found.compactMap(\.selection)
+        canvas.pdf.highlightedSelections = selections.isEmpty ? nil : selections
+        mark(
+            found.enumerated().filter { $0.element.selection == nil }.map { index, one in
+                (one.page, one.box, index == now ? .systemOrange : .systemYellow)
+            })
+        guard let current, let index = document?.index(for: current.page), index != NSNotFound else { return }
+        if isAsText { return go(to: index) }
+        if !shownPages.contains(index) { go(to: index) }
+        if let selection = current.selection {
+            canvas.pdf.go(to: selection)
+        } else {
+            canvas.pdf.go(to: current.box, on: current.page)
         }
-        canvas.pdf.go(to: current)
         guard !isPaged else { return }
         // Near the top: further down the screen's keyboard may lie over it.
-        let left = canvas.pdf.convert(CGPoint.zero, to: target).x
-        canvas.go(to: .init(page: target, point: CGPoint(x: left, y: current.bounds(for: target).maxY + 60)))
+        let left = canvas.pdf.convert(CGPoint.zero, to: current.page).x
+        canvas.go(to: .init(page: current.page, point: CGPoint(x: left, y: current.box.maxY + 60)))
+    }
+
+    /// Colors places on pages that are pictures, on the screen only: the
+    /// file is never written from here.
+    private func mark(_ places: [(page: PDFPage, box: CGRect, color: UIColor)]) {
+        for (page, mark) in marks { page.removeAnnotation(mark) }
+        marks = places.map { page, box, color in
+            let mark = PDFAnnotation(bounds: box.insetBy(dx: -1, dy: -1), forType: .highlight, withProperties: nil)
+            mark.color = color
+            page.addAnnotation(mark)
+            return (page, mark)
+        }
     }
 
     func endFinding() {

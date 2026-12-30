@@ -64,9 +64,9 @@ private struct PDFTextPage: View {
                 .accessibilityAddTraits(.isHeader)
             if let text {
                 if text.isDoubtful {
-                    nothing("Ferry cannot put the words of this page in their right order.")
+                    nothing("Ferry cannot put the words of this page in their right order.", isPicture: true)
                 } else if text.isEmpty {
-                    nothing("There is no text on this page. It may be a picture.")
+                    nothing("There is no text on this page. It may be a picture.", isPicture: true)
                 } else {
                     ForEach(text.blocks) { block in
                         Text(shown(block))
@@ -90,13 +90,17 @@ private struct PDFTextPage: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 18)
-        .task { text = await reader.text(of: page) }
+        .task(id: reader.scans.version) { text = await reader.text(of: page) }
     }
 
     /// Why there are no words here, with the page itself one tap away.
-    private func nothing(_ why: LocalizedStringKey) -> some View {
+    private func nothing(_ why: LocalizedStringKey, isPicture: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(why).font(.callout).foregroundStyle(.secondary)
+            if isPicture {
+                PDFScansOffer(reader: reader).font(.footnote).buttonStyle(.bordered)
+                    .task { await reader.scans.check() }
+            }
             Button("Show the Page") {
                 reader.readTo(page)
                 reader.setAsText(false)

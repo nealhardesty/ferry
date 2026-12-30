@@ -189,7 +189,8 @@
                 state.damaged.insert(ItemPlace(locationId: 7, path: "Torn ticket.pdf"))
                 add(1, "Old films")
                 // For the reader (PreviewPDF).
-                for name in ["Long book", "Locked", "Scripted", "Damaged", "Wide margins"] {
+                for name in ["Long book", "Locked", "Scripted", "Damaged", "Wide margins", "Scanned", "Thousand pages"]
+                {
                     add(1, "Books/\(name).pdf", 2_310_400)
                 }
                 add(1, "Books/Zebra.png", 1_930_442)

@@ -34,14 +34,21 @@ struct PDFPageText: Equatable, Sendable {
 
     let page: Int
     let blocks: [Block]
+    /// Read in a picture, which gives the words in their order in every
+    /// language.
+    var isScan = false
     var isEmpty: Bool { blocks.isEmpty }
 
     /// Mostly in letters that run from right to left. PDFKit gives those in
     /// the order they are drawn in and not the one they are read in (tried
     /// on macOS 27.3): better none than words turned round.
     var isDoubtful: Bool {
+        !isScan && Self.runsLeft(blocks.lazy.map(\.text).joined(separator: " "))
+    }
+
+    static func runsLeft(_ text: String) -> Bool {
         var (left, right) = (0, 0)
-        for scalar in blocks.lazy.flatMap(\.text.unicodeScalars).prefix(4000) where scalar.properties.isAlphabetic {
+        for scalar in text.unicodeScalars.prefix(4000) where scalar.properties.isAlphabetic {
             switch scalar.value {
             case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF: right += 1
             default: left += 1
@@ -80,6 +87,47 @@ struct PDFLine: Equatable, Sendable {
 }
 
 enum PDFLayout {
+    /// What is read in a picture is as high as its letters happen to be:
+    /// "now" lower than "They". Lines of about one height get the same.
+    static func even(_ lines: [PDFLine]) -> [PDFLine] {
+        let heights = lines.map { min($0.box.height, $0.box.width) }.sorted()
+        guard !heights.isEmpty else { return lines }
+        let usual = heights[heights.count / 2]
+        return lines.map { line in
+            guard line.box.width > line.box.height, (usual * 0.6...usual * 1.5).contains(line.box.height) else {
+                return line
+            }
+            var line = line
+            line.box = CGRect(x: line.box.minX, y: line.box.midY - usual / 2, width: line.box.width, height: usual)
+            return line
+        }
+    }
+
+    /// A box on the page as it lies on the page that is shown, from its
+    /// lower left corner.
+    static func upright(_ box: CGRect, rotation: Int, page: CGRect) -> CGRect {
+        let (x, y) = (box.minX - page.minX, box.minY - page.minY)
+        switch ((rotation % 360) + 360) % 360 {
+        case 90: return CGRect(x: y, y: page.width - x - box.width, width: box.height, height: box.width)
+        case 180:
+            return CGRect(
+                x: page.width - x - box.width, y: page.height - y - box.height, width: box.width, height: box.height)
+        case 270: return CGRect(x: page.height - y - box.height, y: x, width: box.height, height: box.width)
+        default: return CGRect(x: x, y: y, width: box.width, height: box.height)
+        }
+    }
+
+    /// The part of a line that some of its characters take up, about.
+    static func part(_ range: NSRange, of line: PDFLine) -> CGRect? {
+        guard let both = range.intersection(line.range), both.length > 0, line.range.length > 0 else { return nil }
+        // On a page that is turned the lines stand: the whole line then.
+        guard line.box.width > line.box.height else { return line.box }
+        let each = line.box.width / CGFloat(line.range.length)
+        return CGRect(
+            x: line.box.minX + each * CGFloat(both.location - line.range.location), y: line.box.minY,
+            width: each * CGFloat(both.length), height: line.box.height)
+    }
+
     /// Lines to paragraphs. A line goes on where the one before it ended if
     /// it follows closely, is as tall, and the one before was full.
     static func blocks(_ lines: [PDFLine], page: CGRect) -> [PDFPageText.Block] {
@@ -193,7 +241,8 @@ enum PDFLayout {
         lines.filter { line in
             let text = line.text.trimmingCharacters(in: .whitespaces)
             guard !text.isEmpty else { return false }
-            let isAtEdge = line.box.midY < page.minY + page.height * 0.1 || line.box.midY > page.maxY - page.height * 0.1
+            let isAtEdge =
+                line.box.midY < page.minY + page.height * 0.1 || line.box.midY > page.maxY - page.height * 0.1
             return !(isAtEdge && text.count <= 5 && text.allSatisfy(\.isNumber))
         }
     }
@@ -206,6 +255,51 @@ actor PDFWords {
     private var kept: [Int: PDFPageText] = [:]
     private var order: [Int] = []
     private static let most = 60
+    /// What was read in the pictures of pages without text.
+    private var scanned: [Int: [PDFScanLine]] = [:]
+
+    func take(scanned more: [Int: [PDFScanLine]]) {
+        for (page, lines) in more where (0..<document.pageCount).contains(page) {
+            scanned[page] = lines
+            if kept.removeValue(forKey: page) != nil { order.removeAll { $0 == page } }
+        }
+    }
+
+    func scannedLines() -> [Int: [PDFScanLine]] { scanned }
+
+    /// Those whose pictures have not been read either; and those whose
+    /// text comes in a wrong order, for in the picture it stands right.
+    func pagesWithoutText() async -> [Int] {
+        var found: [Int] = []
+        for index in 0..<document.pageCount where scanned[index] == nil {
+            autoreleasepool {
+                if let page = document.page(at: index), Self.isBlank(page) || PDFPageText.runsLeft(page.string ?? "") {
+                    found.append(index)
+                }
+            }
+            if index % 20 == 19 { await Task.yield() }
+        }
+        return found
+    }
+
+    /// A few letters may stand on a scan all the same: a stamp, or a page
+    /// number that a scanner put there.
+    private static func isBlank(_ page: PDFPage) -> Bool {
+        page.numberOfCharacters < 12 && (page.string ?? "").filter(\.isLetter).count < 6
+    }
+
+    /// The lines read in a page's picture, on the page; `nil` if it has text
+    /// of its own or was not read.
+    func scan(of index: Int) -> [PDFLine]? {
+        guard let lines = scanned[index], let page = document.page(at: index) else { return nil }
+        let box = page.bounds(for: .cropBox)
+        var start = 0
+        return lines.map { line in
+            let range = NSRange(location: start, length: line.text.utf16.count)
+            start += range.length + 1
+            return PDFLine(text: line.text, box: line.box(rotation: page.rotation, page: box), range: range)
+        }
+    }
 
     init?(_ content: OpenedFile.Content, password: String?) {
         let found: PDFDocument? =
@@ -222,9 +316,19 @@ actor PDFWords {
         if let found = kept[index] { return found }
         let made = PDFPageText(
             page: index,
-            blocks: document.page(at: index).map {
-                PDFLayout.blocks(Self.lines(of: $0), page: $0.bounds(for: .cropBox))
-            } ?? [])
+            blocks: document.page(at: index).map { page in
+                let box = page.bounds(for: .cropBox)
+                // Lines lie as they are seen, also on a page that is turned.
+                let lines = (scan(of: index).map(PDFLayout.even) ?? Self.lines(of: page)).map { line in
+                    var line = line
+                    line.box = PDFLayout.upright(line.box, rotation: page.rotation, page: box)
+                    return line
+                }
+                let turned = page.rotation % 180 != 0
+                return PDFLayout.blocks(
+                    lines,
+                    page: CGRect(origin: .zero, size: turned ? CGSize(width: box.height, height: box.width) : box.size))
+            } ?? [], isScan: scanned[index] != nil)
         kept[index] = made
         order.append(index)
         if order.count > Self.most { kept[order.removeFirst()] = nil }
@@ -238,6 +342,25 @@ actor PDFWords {
         for index in pages {
             guard let page = document.page(at: index)?.copy() as? PDFPage else { return nil }
             made.insert(page, at: made.pageCount)
+        }
+        // A link leads to its page here too. One to a page that was left
+        // out goes, for the system would have it lead to the first (tried on
+        // macOS 27.3); and so does what would run by itself.
+        for (place, index) in pages.enumerated() {
+            guard let from = document.page(at: index), let to = made.page(at: place) else { continue }
+            for (old, new) in zip(from.annotations, to.annotations) {
+                if let target = old.destination ?? (old.action as? PDFActionGoTo)?.destination {
+                    if let page = target.page, let landed = pages.firstIndex(of: document.index(for: page)),
+                        let there = made.page(at: landed)
+                    {
+                        new.action = PDFActionGoTo(destination: PDFDestination(page: there, at: target.point))
+                    } else {
+                        to.removeAnnotation(new)
+                    }
+                } else if let action = old.action, !(action is PDFActionURL) {
+                    new.action = nil
+                }
+            }
         }
         return made.pageCount == 0 ? nil : made.dataRepresentation()
     }

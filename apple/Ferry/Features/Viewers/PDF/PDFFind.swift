@@ -49,7 +49,10 @@ struct PDFFindBar: View {
                 .opacity(search.text.isEmpty ? 0 : 1)
                 .accessibilityHidden(search.text.isEmpty)
                 .accessibilityIdentifier("viewer.pdf.find.count")
+            PDFScansOffer(reader: reader).font(.footnote)
         }
+        .task { await reader.scans.check() }
+        .onChange(of: reader.scans.isReading) { _, reading in if !reading { search.again() } }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(.bar)
@@ -62,5 +65,38 @@ struct PDFFindBar: View {
         let at = (search.at ?? 0) + 1
         return search.stoppedShort
             ? Text("\(at) of more than \(search.found.count)") : Text("\(at) of \(search.found.count)")
+    }
+}
+
+/// Pages that are pictures have no words until they are read: how many
+/// there are, the button that reads them, and how far that has got.
+struct PDFScansOffer: View {
+    let reader: PDFReader
+
+    var body: some View {
+        let scans = reader.scans
+        if let progress = scans.progress {
+            HStack(spacing: 10) {
+                ProgressView(value: Double(progress.done), total: Double(max(progress.all, 1))).frame(maxWidth: 120)
+                Text("Reading picture \(min(progress.done + 1, max(progress.all, 1))) of \(progress.all)")
+                    .monospacedDigit()
+                Button("Stop") { scans.stop() }.accessibilityIdentifier("viewer.pdf.scans.stop")
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("viewer.pdf.scans.progress")
+        } else if let missing = scans.missing, !missing.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { offer(missing.count) }
+                VStack(spacing: 4) { offer(missing.count) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func offer(_ count: Int) -> some View {
+        Text("Pages without readable text: \(count)").foregroundStyle(.secondary)
+        Button("Recognize Text") { reader.scans.read(from: reader.page) }
+            .accessibilityHint(Text("On this device; nothing is sent anywhere"))
+            .accessibilityIdentifier("viewer.pdf.scans.read")
     }
 }

@@ -1,12 +1,12 @@
 import XCTest
 
-/// Reading PDFs (SPEC §22.10), on an iPhone and an iPad.
-final class PDFFlowTests: FlowTestCase {
-    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+/// What the tests of the PDF reader share.
+class PDFFlowTestCase: FlowTestCase {
+    var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     /// Opens a PDF of the preview, on its own or among the files of its
     /// folder. Every test says which way up the device is.
-    private func open(
+    func open(
         _ path: String = "1:Books/Long book.pdf", _ more: [String] = [], turned: UIDeviceOrientation = .portrait
     ) -> XCUIApplication {
         XCUIDevice.shared.orientation = turned
@@ -19,7 +19,7 @@ final class PDFFlowTests: FlowTestCase {
     }
 
     /// Answers the question for a page.
-    private func type(_ app: XCUIApplication, _ number: String) {
+    func type(_ app: XCUIApplication, _ number: String) {
         let field = app.alerts.textFields.firstMatch
         XCTAssertTrue(field.appears(), "no field for the number")
         field.typeText(number)
@@ -28,7 +28,7 @@ final class PDFFlowTests: FlowTestCase {
     }
 
     /// Chooses from the viewer's menu, which may be longer than the screen.
-    private func choose(_ app: XCUIApplication, _ label: String) {
+    func choose(_ app: XCUIApplication, _ label: String) {
         tap(app, "viewer.more", "More")
         let row = button(app, label)
         for _ in 0..<3 where !row.isHittable { button(app, "Get Info").swipeUp() }
@@ -36,7 +36,7 @@ final class PDFFlowTests: FlowTestCase {
     }
 
     /// Chooses in Reading Options, by the end of an identifier.
-    private func look(_ app: XCUIApplication, _ name: String) {
+    func look(_ app: XCUIApplication, _ name: String) {
         tap(app, "viewer.pdf.looks", "Reading Options")
         let choice = element(app, "pdf.\(name)")
         for _ in 0..<4 where !choice.isHittable { element(app, "pdf.looks").swipeUp() }
@@ -45,7 +45,7 @@ final class PDFFlowTests: FlowTestCase {
         eventually("Reading Options go") { !element(app, "pdf.looks.done").exists }
     }
 
-    private func layout(_ app: XCUIApplication, _ name: String) {
+    func layout(_ app: XCUIApplication, _ name: String) {
         let names = [
             "Continuous Scroll": "continuous", "One Page": "single", "Two Pages": "double",
             "Two Pages, Title Page Alone": "double-title",
@@ -53,7 +53,7 @@ final class PDFFlowTests: FlowTestCase {
         look(app, "layout.\(names[name] ?? name)")
     }
 
-    private func says(
+    func says(
         _ app: XCUIApplication, _ words: String, _ what: String, file: StaticString = #filePath, line: UInt = #line
     ) {
         let position = element(app, "viewer.pdf.position")
@@ -62,14 +62,17 @@ final class PDFFlowTests: FlowTestCase {
     }
 
     /// Swipes in the middle of the page.
-    private func swipe(_ app: XCUIApplication, left: Bool) {
+    func swipe(_ app: XCUIApplication, left: Bool) {
         let page = element(app, "viewer.pdf.pages")
         page.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.8 : 0.2, dy: 0.5)).press(
             forDuration: 0.02,
             thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: left ? 0.15 : 0.85, dy: 0.5)),
             withVelocity: .fast, thenHoldForDuration: 0)
     }
+}
 
+/// Reading PDFs (SPEC §22.10), on an iPhone and an iPad.
+final class PDFFlowTests: PDFFlowTestCase {
     // MARK: Layouts
 
     func testOnePageIsTurnedByASwipe() {
@@ -229,9 +232,10 @@ final class PDFFlowTests: FlowTestCase {
             app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex
                 .max { $0.frame.minX + $0.frame.minY < $1.frame.minX + $1.frame.minY }
         }
-        guard let more = last("viewer.more") else { return XCTFail("no menu") }
-        tapStill(more)
-        tapStill(button(app, "One Page"))
+        guard let looks = last("viewer.pdf.looks") else { return XCTFail("no reading options") }
+        tapStill(looks)
+        tapStill(element(app, "pdf.layout.single"))
+        tap(app, "pdf.looks.done", "Done")
         Patience.rest(1)
         last("viewer.pdf.pages")?.swipeLeft()
         eventually("the second pane did not turn") { last("viewer.pdf.position")?.label == "Page 2 of 240" }

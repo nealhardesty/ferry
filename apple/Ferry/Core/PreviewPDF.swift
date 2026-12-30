@@ -10,6 +10,8 @@
             switch title {
             case "Long book": return book(pages: 240)
             case "Wide margins": return book(pages: 12, margin: 170)
+            case "Thousand pages": return book(pages: 1000)
+            case "Scanned": return scanned(book(pages: 6))
             case "Locked": return locked(book(pages: 8))
             case "Damaged": return Data("%PDF-1.7\nthis is where it was cut off".utf8)
             case "Scripted": return scripted()
@@ -114,6 +116,19 @@
             more += table + "trailer\n<< /Size \(size + 1 + chapters.count) /Root \(root) 0 R /Prev \(old) >>\n"
             more += "startxref\n\(start)\n%%EOF\n"
             return made + Data(more.utf8)
+        }
+
+        /// Each page as one picture, as a scanner makes them.
+        static func scanned(_ data: Data) -> Data {
+            guard let from = PDFDocument(data: data), let first = from.page(at: 0) else { return data }
+            let box = first.bounds(for: .cropBox)
+            return UIGraphicsPDFRenderer(bounds: box).pdfData { context in
+                for index in 0..<from.pageCount {
+                    context.beginPage()
+                    let size = CGSize(width: box.width * 2.5, height: box.height * 2.5)
+                    from.page(at: index)?.thumbnail(of: size, for: .cropBox).draw(in: box)
+                }
+            }
         }
 
         /// Its password is "harbour".

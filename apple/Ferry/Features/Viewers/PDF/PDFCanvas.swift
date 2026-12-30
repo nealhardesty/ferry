@@ -142,7 +142,9 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
         }
         if let isLeft = Self.edge(at: recognizer.location(in: self).x, width: bounds.width),
             tappedEdge?(isLeft) == true
-        { return }
+        {
+            return
+        }
         tapped?()
     }
 
