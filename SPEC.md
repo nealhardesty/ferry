@@ -1808,7 +1808,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 | Conflicts | Open conflicts. Each shows both versions side by side, a line comparison for text, and three choices. The list gives each conflict's places, sizes, dates and choices; a conflict's own screen gives the two versions side by side (one above the other on a narrow screen) with a preview of each, which is newer, a button to open either, the line comparison when both are text, and the same three choices |
 | Problems | The files a sync cannot carry across (§6.5), each listed once with the reason, where it is, when it was first seen and what to do about it, and a way to the folder it is in. One sync's, or every sync's grouped by sync |
 | Trash | A sync's trash by date, with restore and empty: grouped by place and by the day each file went in, newest first, with Put Back for one entry or for a whole day |
-| Recents | Recently opened files and visited folders |
+| Recents | First Continue Reading, the PDFs under way (§22.10); then recently opened files and visited folders |
 | Vault sheets | Unlock; create; vault settings |
 | Repository | Branch, changed files, Sync, history, a file's changes; commit sheet; branch switcher; clone |
 | Pull requests | List, detail with comments, checks and changed files, new pull request |
@@ -2056,7 +2056,9 @@ Every setting lives in the core's database and travels in a configuration export
 | Recents | Keep recents; how many | On; 20 files and 10 folders |
 | Recents | Locations left out | None. Vaults are always left out |
 | Reading | The layout a PDF not read before opens in: the one last chosen (`reading.layout`). Not on the Settings screen | Continuous Scroll |
-| Reading | Dark pages in PDFs (`reading.dark_pages`), switched in the reader | Off |
+| Reading | The paper of PDFs: White, Sepia, Gray, Black, Automatic (`reading.paper`: `white`, `sepia`, `gray`, `black`, `auto`), chosen in the reader | White |
+| Reading | Tap the Edges to Turn (`reading.tap_edges`); Text Size of Show as Text in percent (`reading.text_size`, 60 to 300); the speed of Scroll by Itself, in thousandths of the pane's height a second (`reading.scroll_speed`, 5 to 200); the speed of Read Aloud in percent (`reading.speech_rate`, 50 to 200). All chosen in the reader | On; 100; 30; 100 |
+| Files and transfers | Continue Reading (`reading.continue`), under Keep recents and only with it | On |
 | Thumbnails | Remote thumbnails | On Wi-Fi only |
 | Thumbnails | Cache size | 500 MB |
 | Sharing | Port; HTTPS; plain HTTP | 8443; on; off |
@@ -2614,7 +2616,7 @@ English only in version 1.0. All text is in string catalogues from the first com
 
 **For reading, not only for a look** (the owner's, 2026-12-29). Built on iPhone and iPad (2026-12-30); Android follows this text.
 
-**Four layouts**, chosen from the viewer's menu, where they stand first:
+**Four layouts**, chosen in Reading Options, where they stand first:
 
 | Layout | Pages | How one goes on |
 |---|---|---|
@@ -2646,9 +2648,9 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 
 **Getting about.**
 
-- **"Page 12 of 240"** at the foot, "Pages 12 and 13 of 240" for two. It lies over the page, so it fades three seconds after the last touch or turned page, and comes back at the next. A screen reader finds it at any time, and with one running it stays. A tap asks for a number; one past the end is the last page. To a screen reader it is adjustable: up and down turn the page.
+- **"Page 12 of 240"** at the foot, "Pages 12 and 13 of 240" for two. With the bars it stands under the line through the book; without them it lies over the page, so it fades three seconds after the last touch or turned page, and comes back at the next. A screen reader finds it at any time, and with one running it stays. A tap asks for a number; one past the end is the last page. To a screen reader it is adjustable: up and down turn the page.
 - **Contents**, a button in the bar, has up to three parts: the document's own table of contents, where it has one, with the chapter the person is in set in bold; **Pages**, every page small, made as they come into view; and **Bookmarks**, except where none can be kept.
-- **Find in Document** (menu, Command F): from the page the person is at. Capitals and accents make no difference, and words are found over the end of a line. "3 of 17", next and previous, round the end to the start. It stops at 500 places and says "more than". A scan without text finds nothing.
+- **Find in Document** (menu, Command F): from the page the person is at. Capitals and accents make no difference, and words are found over the end of a line. "3 of 17", next and previous, round the end to the start. It stops at 500 places and says "more than". For pages that are pictures see Recognize Text below.
 - **Links inside the document** are followed. After a link, a chapter, a page picture, a bookmark or a number, **Back to Page 12** stands at the foot until it is used, or six more pages have been turned.
 - **Links out of it** open in the browser when tapped, by the rule every page in Ferry follows: `http`, `https` and `mailto`, and nothing else. A link to another file or a program does nothing.
 - **Nothing in a PDF runs by itself**: no script, no action on opening. The fields of a form are shown and cannot be filled in.
@@ -2657,9 +2659,9 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 
 - **Zoom** is kept from page to page, each page then beginning at its top left. Another layout begins unzoomed.
 - **A tap** on the page hides the bars, and the next brings them back. The page grows into the room, and the bars stay away from page to page. Not with VoiceOver, where a hidden bar could not be found again, nor while searching.
-- **Dark Pages** (menu; one switch for all documents, `reading.dark_pages`): every color becomes its opposite, white paper black. Pictures become negatives with it. Page pictures in Contents stay as printed.
-- **Trim Margins** (menu, for this file): the empty edge round the text is cut off on the screen, so that the text is larger. The pages of a document are cut alike, left and right pages each by the usual box of their kind, plus 10 points; **a page with something further out is cut only up to that**, so nothing is ever cut away. Pages near the person come first; the rest follow when all are measured.
-- **Right to Left** (menu, for this file, in the layouts that turn pages): the next page lies to the left, and the left arrow goes on.
+- **Paper**, one choice for all documents: White, as printed; **Sepia**, everything times (0.965, 0.925, 0.835); **Black**, every color its opposite; **Gray**, the same laid on 18 % gray (blend mode screen); **Automatic**, white, and black where the system is dark. On gray and black the **pictures keep their colors**: where they are is read from the instructions that draw the page. A page more than 55 % covered by pictures is a scan and is turned dark as a whole, and so is one with more than 40 pictures. What is drawn as lines and not as a picture is turned too. Page pictures in Contents stay as printed.
+- **Trim Margins** (Reading Options, for this file): the empty edge round the text is cut off on the screen, so that the text is larger. The pages of a document are cut alike, left and right pages each by the usual box of their kind, plus 10 points; **a page with something further out is cut only up to that**, so nothing is ever cut away. Pages near the person come first; the rest follow when all are measured.
+- **Right to Left** (Reading Options, for this file, in the layouts that turn pages): the next page lies to the left, and the left arrow goes on.
 - **The screen stays on** while a document is on screen, until ten minutes after the last touch or turned page.
 
 **A PDF with a password** asks for it, each time it is opened. The password is used to open the document and kept nowhere, not even until the next file.
@@ -2671,6 +2673,56 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 **Another version comes while it is open**, from a sync or another app: what is on screen stays, and a line says "There is a newer version of this file" with **Show**, which opens it at the same page.
 
 **A damaged file** says "This PDF cannot be opened". **In two panes** each has its own reader, also of the same file; a bookmark set in one shows in the other at once.
+
+**Where everything is.** Whoever only wants to read sees the page and nothing else. The bar has two buttons, **Contents** and **Reading Options** (Aa: layout, paper, trimmed margins, right to left, Show as Text and its text size, taps at the edges or scrolling by itself), and the menu, with Find in Document, Read Aloud, Save or Print Pages, Notes Beside It and the bookmark.
+
+**The line through the book.** With the bars there is a line at the foot, with a fine stroke where each chapter begins (top level; none if there are more than 40). A finger on it shows the page under it as a small picture with its number and chapter; the document goes there when the finger is lifted, and Back to Page is offered. It lies clear of the system's gesture at the foot. In a book from right to left it runs that way too, while the pages do. In a pane lower than 480 points it is one row with the number. To a screen reader it is adjustable: a chapter on or back, or a twentieth of the book.
+
+**Continue Reading** is the first group in Recents: up to six documents begun and not finished, the last read first, each with the picture of its page, "Page 32 of 240" and how far that is. A tap opens the page. Swiping removes one from the list, not its page from memory; Clear empties the group with the rest.
+
+- *Begun*: past the first page. *Not finished*: the last page has not been on screen. Of two pages side by side the second counts.
+- The rules are those of Recents: nothing while Keep recents is off, of an excluded location, or of a vault; and nothing of a zip's entry.
+- The pictures are in the cache, under names that say nothing (a hash of location and path), protected while the device is locked, and only of what is listed. There is none of a document with a password.
+- The core's calls: `reading_under_way`, `remove_reading_under_way`. `set_reading_place` is given the number of pages.
+
+**Turning at the edges.** In the layouts that turn pages, a tap within a fifth of the width, at most 110 points, of the edge where the next page lies goes on, the other goes back. Not while zoomed in, and not where there is no page to turn to: there it is a tap like any other. It can be switched off. There is no page curl: PDFKit's page turner takes no other movement, and one of Ferry's own would lose selecting, links and zoom.
+
+**Scroll by Itself**, in the continuous layout: the page moves on slowly, with Slower, Pause, Faster and Stop at the foot. A finger on the page holds it for as long as it is there. It pauses at the end.
+
+**Show as Text**: the words without the page, in letters of the reader's own size on top of the system's text size, for a phone on which an A4 page is too small. The same page in both views. It is remembered for the file.
+
+- A line goes on where the one before ended if it follows closely (less than 0.75 of a line between them), is about as tall, does not begin set in, and the one before was at least 72 % as wide as its column. A hyphen at the end of a line goes when a small letter follows. A line a quarter taller than most is a heading. A number alone at the head or the foot is left out.
+- A page without text says so, with **Show the Page** and Recognize Text. So does a page mostly in letters from right to left where the system gives them in a wrong order, as PDFKit does (§27); nothing false is shown.
+
+**Recognize Text** reads the words in pages that are pictures, **on the device, and only when asked**: offered while searching, in Show as Text, and when there is nothing to read aloud. It begins at the page at hand, says which picture of how many it is at, and can be stopped; what is read by then stays. Search, Show as Text and Read Aloud then work with it. It is kept in the cache for the 30 documents read last, for the file as it is (size, time and version), goes with Clear in Recents, and is **held in memory only** for a vault, a zip's entry, and a document with a password.
+
+**Read Aloud** speaks with the system's voices, from the page at hand, or from a word: select it and choose Read Aloud from Here. The sentence is marked where it stands, and the pages turn by themselves. At the foot: speed (0.75 to 2), a sentence back, pause, a sentence on, a sleep timer (10, 20, 30, 60 minutes, or the end of the chapter; it stops at the end of a sentence), stop.
+
+- The voice is the person's own for the language of the page.
+- **It goes on with the screen locked** and when Ferry is left; the screen may go off. The lock screen and headphones have play, pause, next and previous. They show the document's name, but **only "Ferry" when the app lock is on or the file is in a vault**, and never a picture.
+- **A vault that locks ends it**, and its words leave memory. Leaving the document ends it too.
+- A call, an alarm or another app's sound pauses it, and it goes on afterwards only if the system recommends it. Headphones pulled out pause it. Ferry's own player and Read Aloud never sound together: the one begun last goes on.
+- Sound is held only while something is spoken.
+
+**Selected words** have the system's own menu (copy, look up, translate, share), and Find in Document and Read Aloud from Here.
+
+**Save or Print Pages** takes pages by their numbers ("3, 8–12"), at first those on screen.
+
+- **Save as a New PDF**: beside the document, or into the other pane's folder. It never writes over a file. A link among these pages leads to the right one; a link to a page left out goes, and so does every action that is not a link. Of a document with a password the new one opens without, and that is said before.
+- **Print**, with the system's sheet; for a vault the job is called "Ferry". **Copy as a Picture**, for one page; from a vault not to the person's other devices.
+- What the document's author does not allow is not offered.
+
+**Two taps on a column** fill the width with it, and two more show the whole page. Where there is no column, or it is nearly as wide as the page, they zoom as the system does.
+
+**A finger held on a link** inside the document shows where it leads, on a small card, without going there: Go There, or open it in the other pane.
+
+**How much is left.** "12 min left in chapter" stands beside the page number, and the time for the whole document over its chapters in Contents. **Only with a table of contents, and once five pages were read**; before that nothing, for it would be a guess.
+
+- A page counts if it was read for 3 seconds to 10 minutes and left for the next one or two; not a jump, and not what is read aloud or searched through.
+- Each document has its own pace: milliseconds and pages, halved when 40 pages are reached, so that the last ones weigh most. Nothing else is kept: no days, no totals, no streaks. For a vault it is in memory.
+- The core's call: `reading_pace`, which adds and answers; with 0 pages it only answers.
+
+**With two panes** a chapter (hold it in Contents) or a link opens in the other pane, in the same document at that page. **Notes Beside It** opens `<name> notes.md` from the same folder in the other pane's editor, and makes it when it is first asked for: a plain file that syncs like any other.
 
 ---
 
@@ -2860,6 +2912,9 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 
 | Date | Fact | How it was learned |
 |---|---|---|
+| 2026-12-30 | PDFKit gives the text of an Arabic page in the order it is drawn, words and letters turned round. Vision reads a picture of the same page in the right order. | A page made with the system's own text drawing, read by both on macOS 27.3 (`PDFWords.swift`). |
+| 2026-12-30 | A page copied into a new `PDFDocument` keeps its links, and those to a page that is not there lead to the first page once it is written. | Two of three pages saved, and the link read again, on macOS 27.3. |
+| 2026-12-30 | The first text recognition after a start took 17 and 31 seconds, for one page each in two languages; the next pages 0.1 to 0.2. The model is loaded then. A progress line must not look stuck there. | Vision on a Mac with an M4 Pro. On a phone it was not measured. |
 | 2026-12-29 | A wait in an interface test that goes by the clock fails on a hosted Mac with nothing wrong in the app. The machine stands still for half a minute, one question to the app takes 31 of the 40 seconds, and the test gives up having looked once. The tests now spend their patience on looks that were answered, and a look costs two seconds at most however long it took (`apple/FerryUITests/Patience.swift`). | "The 6 key cannot be tapped" in the app lock's test, while the film shows it plainly there. |
 | 2026-12-29 | Cancelling a Swift task does not end a call into the core. The code UniFFI 0.33 generates for Swift goes on waiting for the answer, and only then sees that it was cancelled; the Kotlin it generates drops the call at once. A call that may wait for ever needs a second call that ends it. | Read in the generated Swift, when thumbnails began to wait for Wi-Fi. |
 | 2026-12-29 | In deep sleep Android runs no job that waits for a time, not even for an app exempt from battery optimisation: JobScheduler's own clock is held until the next maintenance window. Two of Ferry's jobs were ready, by Android's own account, for up to ten minutes, and ran seconds after a window was let come. An alarm set with `setAndAllowWhileIdle` was tried as a way round it: Android gave it a window of eleven minutes, and no run had started ten minutes after its time. It was taken out again, without knowing whether it was late or did not help | Android 17 emulator, `cmd deviceidle force-idle deep`, `dumpsys jobscheduler`, then `dumpsys deviceidle step deep` |
