@@ -10,6 +10,10 @@ final class ViewerChrome {
     var holdsClose = false
     /// Done was tapped while held: whoever holds it should ask.
     var closeRequested = false
+    /// A player that is not to be heard, while another plays beside it.
+    var isSilent = false
+    /// What was on its way when unsaved text was asked about.
+    @ObservationIgnored var afterClose: (() -> Void)?
     /// Closes the viewer.
     var close: () -> Void = {}
 }
@@ -80,7 +84,7 @@ struct EditorView<Preview: View>: View {
                 chrome.close()
             }
             .accessibilityIdentifier("editor.close.discard")
-            Button("Keep Editing", role: .cancel) {}
+            Button("Keep Editing", role: .cancel) { chrome.afterClose = nil }
         }
         .confirmationDialog(
             "“\(model.item.name)” changed while you were editing", isPresented: changedBinding,

@@ -55,12 +55,43 @@ struct ViewerRequest: Identifiable, Equatable {
     var archive: ItemPlace?
 }
 
-/// Where one pane of Browse is: its root place and the folders above it.
+/// One pane of a window: a whole Ferry, with a way back of its own (SPEC
+/// §16.1). Which of the three places it shows, how far it has gone in each,
+/// and the file that is open over them.
+///
+/// A window has one or two (`PaneDeck`). A screen reads its own from the
+/// environment:
+///
+///     @Environment(BrowsePane.self) private var pane
 @MainActor
 @Observable
-final class BrowsePane {
+final class BrowsePane: Identifiable {
+    nonisolated let id: PaneID
+
+    /// The place it shows.
+    var place = Place.browse
+    /// In Browse: the location or favorite it began at, and what is above.
     var root: FolderRef?
     var path: [BrowseRoute] = []
+    /// In Syncs: what is above the list, oldest first.
+    var syncPath: [SyncRoute] = []
+    /// A screen of a sync that a link, a notification or a test asked for.
+    var syncRoute: SyncRoute?
+    /// The file that is shown, over the place.
+    var viewer: ViewerRequest?
+    /// A larger screen over the place: a repository, a form, Transfers.
+    var sheet: PaneSheetRequest?
+    /// Asks whether a form that is open may go, and what waits for that.
+    var askingToLeave: LeaveRequest?
+    /// What the open file says of itself: whether it holds unsaved text.
+    let chrome = ViewerChrome()
+    /// It wants the foot of the window for itself: its selection's actions,
+    /// or a picture alone on the screen.
+    var hidesBar = false
+
+    init(id: PaneID = .main) {
+        self.id = id
+    }
 
     /// The folder on screen.
     var current: FolderRef? {
@@ -87,6 +118,81 @@ final class BrowsePane {
     func push(_ route: BrowseRoute) {
         path.append(route)
     }
+
+    /// Shows screens of a sync over the list of them.
+    func showSyncs(_ routes: [SyncRoute] = []) {
+        syncRoute = nil
+        syncPath = routes
+        place = .syncs
+    }
+
+    /// Whether a file or a larger screen lies over the place.
+    var isCovered: Bool { viewer != nil || sheet != nil }
+
+    /// Goes on to something else in place of the file that is open. One
+    /// with unsaved text asks first, and nothing happens if it stays.
+    func leave(_ then: @escaping () -> Void) {
+        guard isCovered else { return then() }
+        let go = { [weak self] in
+            self?.closeSheet()
+            self?.viewer = nil
+            then()
+        }
+        if let sheet, sheet.isForm {
+            askingToLeave = LeaveRequest(go: go)
+        } else if chrome.holdsClose {
+            closeSheet()
+            chrome.afterClose = go
+            chrome.closeRequested = true
+        } else {
+            go()
+        }
+    }
+
+    private func closeSheet() {
+        let open = sheet
+        sheet = nil
+        open?.closed()
+    }
+
+    /// Back to the first screen of the place it shows.
+    func toTop() {
+        switch place {
+        case .browse:
+            root = nil
+            path = []
+        case .syncs: showSyncs()
+        case .recents: break
+        }
+    }
+
+    /// What it shows, in a word or two: for the row of a pane that waits.
+    func title(_ services: BrowseServices) -> String {
+        if let viewer { return viewer.items[min(viewer.index, viewer.items.count - 1)].name }
+        switch place {
+        case .browse: return current?.title ?? String(localized: place.title)
+        case .syncs, .recents: return String(localized: place.title)
+        }
+    }
+
+    /// A new pane begins at the folder of the one it was asked for from,
+    /// or at the list of places when that one has none.
+    func begin(like other: BrowsePane) {
+        clear()
+        if let folder = other.current { show(folder) }
+    }
+
+    /// As it was made: what it had open is over.
+    func clear() {
+        place = .browse
+        root = nil
+        path = []
+        syncPath = []
+        syncRoute = nil
+        closeSheet()
+        viewer = nil
+        hidesBar = false
+    }
 }
 
 /// What every Browse screen shares: the core, thumbnails, the transfer
@@ -105,9 +211,11 @@ final class BrowseServices {
     /// What the share extension left for the app (SPEC §21.6).
     let shareInbox: ShareInboxModel
 
-    /// The first pane, and on iPad an optional second (SPEC §17.4, "Two panes").
-    let pane = BrowsePane()
-    var secondPane: BrowsePane?
+    /// The window's panes (SPEC §16.1, "Two panes").
+    let deck: PaneDeck
+    /// The pane in use. For what a window has once; a screen inside a pane
+    /// reads its own from the environment.
+    var pane: BrowsePane { deck.inUse }
 
     private(set) var locations: [LocationRecord] = []
     private(set) var vaults: [VaultStatus] = []
@@ -121,7 +229,11 @@ final class BrowseServices {
     /// Whether small embellishments are wanted (SPEC §22.6).
     private(set) var embellishments = true
 
-    var viewer: ViewerRequest?
+    /// The file the pane in use shows.
+    var viewer: ViewerRequest? {
+        get { deck.inUse.viewer }
+        set { deck.inUse.viewer = newValue }
+    }
     var showsTransfers = false
     /// Something that failed with nowhere of its own to say so: shown over
     /// the app, so that no tap ends in nothing.
@@ -131,6 +243,8 @@ final class BrowseServices {
     /// Where the app was when it was last open, read once at launch, and
     /// whether Browse has gone back there: nothing is remembered before.
     let lastPlace: LastPlace?
+    /// Each window its own: the panes it had (SPEC §16.1).
+    let lastWindow: WindowMemory?
     private(set) var restored = false
     /// Unsaved text found at launch, to be offered back (SPEC §22.2).
     var keptDraft: EditorDraft?
@@ -139,12 +253,14 @@ final class BrowseServices {
     private var follower: Task<Void, Never>?
 
     init(
-        core: any CoreClient, drafts: any DraftKeeping = EditorDrafts.disk,
-        lastPlace: LastPlace? = Restoration.isOn ? Restoration.load() : nil
+        core: any CoreClient, deck: PaneDeck? = nil, drafts: any DraftKeeping = EditorDrafts.disk,
+        lastPlace: LastPlace? = Restoration.isOn ? Restoration.load() : nil, lastWindow: WindowMemory? = nil
     ) {
         self.core = core
+        self.deck = deck ?? PaneDeck()
         self.drafts = drafts
         self.lastPlace = lastPlace
+        self.lastWindow = lastWindow
         thumbnails = ThumbnailStore(core: core)
         transfers = TransfersModel(core: core)
         shareInbox = ShareInboxModel(core: core)
@@ -221,9 +337,8 @@ final class BrowseServices {
             }
             pane.show(ref(folder))
             if LaunchArguments.bool("FerryPanes") {
-                let second = BrowsePane()
-                second.show(ref(ItemPlace(locationId: 2, path: "")))
-                secondPane = second
+                deck.openOther()
+                deck.use(.main)
             }
         }
         if let file = place("FerryView"),
@@ -280,12 +395,14 @@ final class BrowseServices {
 
     /// Opens a file in its viewer, with the other files of the list to
     /// swipe through.
-    func open(_ item: BrowseItem, among siblings: [BrowseItem], editing: Bool = false) {
+    /// - Parameter pane: where it is shown; the pane in use when not said.
+    func open(_ item: BrowseItem, among siblings: [BrowseItem], editing: Bool = false, in pane: BrowsePane? = nil) {
+        let pane = pane ?? deck.inUse
         let files = siblings.filter { $0.kind != .folder && ViewerRegistry.pages($0) }
         if let index = files.firstIndex(where: { $0.path == item.path && $0.locationId == item.locationId }) {
-            viewer = ViewerRequest(items: files, index: index, editing: editing)
+            pane.viewer = ViewerRequest(items: files, index: index, editing: editing)
         } else {
-            viewer = ViewerRequest(items: [item], index: 0, editing: editing)
+            pane.viewer = ViewerRequest(items: [item], index: 0, editing: editing)
         }
         Task { try? await core.noteRecent(locationId: item.locationId, path: item.path, isFolder: false) }
     }
@@ -302,11 +419,30 @@ final class BrowseServices {
     /// At launch: back to the folder Browse was showing, if it is still a
     /// place and nothing else has already said where to start.
     func restoreLastFolder() {
-        guard pane.root == nil, let last = lastPlace, let id = last.locationId, let path = last.path,
+        guard let window = lastWindow else { return restore(lastPlace, in: pane) }
+        for kept in window.panes { restore(kept.last, in: deck[kept.id]) }
+    }
+
+    private func restore(_ last: LastPlace?, in pane: BrowsePane) {
+        guard pane.root == nil, let last, let id = last.locationId, let path = last.path,
             places.contains(where: { $0.id == id })
         else { return }
         let ref = ref(ItemPlace(locationId: id, path: path))
         if mayRemember(ref) { pane.show(ref) }
+    }
+
+    /// The window as it is now: each pane's place, and in Browse its
+    /// folder, where that may be remembered.
+    var memory: WindowMemory {
+        WindowMemory(
+            panes: deck.order.map { id in
+                let folder = deck[id].current
+                return WindowMemory.Pane(
+                    id: id,
+                    last: Restoration.record(
+                        place: deck[id].place, folder: folder.map { ($0.locationId, $0.path) },
+                        keepsFolder: folder.map(mayRemember) ?? false))
+            }, active: deck.active)
     }
 
     // MARK: Unsaved text from last time (SPEC §22.2)
@@ -349,15 +485,15 @@ final class BrowseServices {
 
     /// Opens the file a placeholder stands for, from where it really is
     /// (SPEC §17.3): the user is never told to go and find it.
-    func openSource(of item: BrowseItem) async throws {
+    func openSource(of item: BrowseItem, in pane: BrowsePane? = nil) async throws {
         guard let source = item.source else { return }
         let entry = try await core.stat(locationId: source.locationId, path: source.path)
         let real = LiveBrowse.item(entry, locationId: source.locationId)
-        open(real, among: [real])
+        open(real, among: [real], in: pane)
     }
 
     /// Shows files inside a zip, without extracting the zip.
-    func open(entry: ArchiveEntry, among entries: [ArchiveEntry], in archive: ItemPlace) {
+    func open(entry: ArchiveEntry, among entries: [ArchiveEntry], of archive: ItemPlace, in pane: BrowsePane) {
         func item(_ entry: ArchiveEntry) -> BrowseItem {
             BrowseItem(
                 locationId: archive.locationId, path: entry.path, name: entry.name, kind: .file, size: entry.size,
@@ -367,9 +503,9 @@ final class BrowseServices {
         let files = entries.filter { !$0.isFolder }.map(item)
         let paged = files.filter { ViewerRegistry.pages($0) }
         if let index = paged.firstIndex(where: { $0.path == entry.path }) {
-            viewer = ViewerRequest(items: paged, index: index, archive: archive)
+            pane.viewer = ViewerRequest(items: paged, index: index, archive: archive)
         } else {
-            viewer = ViewerRequest(items: [item(entry)], index: 0, archive: archive)
+            pane.viewer = ViewerRequest(items: [item(entry)], index: 0, archive: archive)
         }
     }
 }
@@ -379,56 +515,69 @@ final class BrowseServices {
 /// an answer, and the unlock sheet. Applied once, at the root.
 struct BrowseHost: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(PaneDeck.self) private var deck
     @State private var holder = Holder()
+    /// The system keeps this for each window (`WindowMemory`).
+    @SceneStorage("window.panes") private var kept = ""
 
     @MainActor
     final class Holder {
         var services: BrowseServices?
 
-        func services(for core: any CoreClient) -> BrowseServices {
+        func services(for core: any CoreClient, deck: PaneDeck, kept: String) -> BrowseServices {
             if let services { return services }
-            let made = BrowseServices(core: core)
+            let window = Restoration.isOn ? WindowMemory(text: kept) ?? Restoration.loadWindow() : nil
+            let made = BrowseServices(core: core, deck: deck, lastWindow: window)
             services = made
             return made
         }
     }
 
     func body(content: Content) -> some View {
-        let services = holder.services(for: model.core)
+        let services = holder.services(for: model.core, deck: deck, kept: kept)
         Presenter(services: services, running: model.coreState == .running) { content }
             .environment(services)
             .task {
+                // The panes there were, each in its place.
+                if let window = services.lastWindow {
+                    deck.restore(order: window.panes.map(\.id), active: window.active)
+                    for kept in window.panes {
+                        if let place = Place(rawValue: kept.last.place) { deck[kept.id].place = place }
+                    }
+                }
                 // `-FerryPlace recents`: start in another place, for screenshots.
                 if let wanted = LaunchArguments.string("FerryPlace").flatMap(Place.init(rawValue:)) {
-                    model.place = wanted
-                } else if let place = services.lastPlace.flatMap({ Place(rawValue: $0.place) }) {
+                    deck.inUse.place = wanted
+                } else if services.lastWindow == nil,
+                    let place = services.lastPlace.flatMap({ Place(rawValue: $0.place) })
+                {
                     // Back to the place the app was left in.
-                    model.place = place
+                    deck.inUse.place = place
                 }
             }
-            // Where the user is now is where the app opens next time.
-            .onChange(of: model.place) { _, _ in remember(services) }
-            .onChange(of: services.pane.current) { _, _ in remember(services) }
+            // Where the user is now is where the window opens next time.
+            .onChange(of: services.memory) { _, memory in remember(memory, services) }
             // A long press on the app's icon (QuickActions).
             .onChange(of: QuickActionInbox.shared.pending, initial: true) { _, action in
                 guard let action else { return }
                 QuickActionInbox.shared.pending = nil
                 model.showsSettings = false
-                model.place = action.place
-                if action == .transfers { services.showsTransfers = true }
+                let pane = deck.inUse
+                pane.leave {
+                    pane.place = action.place
+                    if action == .transfers { services.showsTransfers = true }
+                }
             }
     }
 
     /// Nothing is remembered until Browse has gone back to where it was:
     /// the app's first moments would otherwise overwrite that with "Browse,
     /// nowhere".
-    private func remember(_ services: BrowseServices) {
+    private func remember(_ memory: WindowMemory, _ services: BrowseServices) {
         guard services.restored, Restoration.isOn else { return }
-        let folder = services.pane.current
-        Restoration.save(
-            Restoration.record(
-                place: model.place, folder: folder.map { ($0.locationId, $0.path) },
-                keepsFolder: folder.map(services.mayRemember) ?? false))
+        kept = memory.text
+        Restoration.save(memory)
+        if let used = memory.panes.first(where: { $0.id == memory.active }) { Restoration.save(used.last) }
     }
 
     private struct Presenter<Content: View>: View {
@@ -478,11 +627,7 @@ struct BrowseHost: ViewModifier {
                     ShareInboxSheet(parcel: parcel)
                         .environment(services)
                 }
-                .fullScreenCover(item: $services.viewer) { request in
-                    ViewerScreen(request: request)
-                        .environment(services)
-                }
-                .sheet(isPresented: $services.showsTransfers) {
+                .paneSheet("transfers", isPresented: $services.showsTransfers) {
                     TransfersView()
                         .environment(services)
                 }
@@ -535,6 +680,7 @@ struct UnlockRequest: Identifiable, Equatable {
 #if DEBUG
     private struct BrowsePreviewHost<Content: View>: View {
         @State private var model: AppModel
+        @State private var deck = PaneDeck()
         private let content: Content
 
         init(core: PreviewCore, @ViewBuilder content: () -> Content) {
@@ -546,6 +692,7 @@ struct UnlockRequest: Identifiable, Equatable {
             content
                 .modifier(BrowseHost())
                 .environment(model)
+                .environment(deck)
                 .task { await model.start() }
         }
     }

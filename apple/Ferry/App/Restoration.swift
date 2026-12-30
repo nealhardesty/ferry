@@ -8,6 +8,33 @@ struct LastPlace: Codable, Equatable, Sendable {
     var path: String?
 }
 
+/// A window's panes as it was left: which there were, in which order, each
+/// with its place, and the one in use.
+struct WindowMemory: Codable, Equatable, Sendable {
+    struct Pane: Codable, Equatable, Sendable {
+        var id: PaneID
+        var last: LastPlace
+    }
+    var panes: [Pane]
+    var active: PaneID
+
+    /// As text, for the system's own memory of a window (`SceneStorage`).
+    var text: String {
+        (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+
+    init(panes: [Pane], active: PaneID) {
+        self.panes = panes
+        self.active = active
+    }
+
+    init?(text: String) {
+        guard let kept = try? JSONDecoder().decode(WindowMemory.self, from: Data(text.utf8)), !kept.panes.isEmpty
+        else { return nil }
+        self = kept
+    }
+}
+
 /// Remembers and gives back `LastPlace` (SPEC §16.1: the app opens where it
 /// was left).
 ///
@@ -17,6 +44,7 @@ struct LastPlace: Codable, Equatable, Sendable {
 /// device (SPEC §10.5).
 enum Restoration {
     private static let key = "FerryLastPlace"
+    private static let windowKey = "FerryLastWindow"
 
     /// Off when the app was launched with any of the tests' and
     /// screenshots' arguments (`LaunchArguments.keepsAcrossLaunches`).
@@ -33,8 +61,19 @@ enum Restoration {
         defaults.set(data, forKey: key)
     }
 
+    /// The window that was used last: for one the system remembers nothing
+    /// of, as after the app was swiped away.
+    static func loadWindow(from defaults: UserDefaults = .standard) -> WindowMemory? {
+        defaults.string(forKey: windowKey).flatMap(WindowMemory.init(text:))
+    }
+
+    static func save(_ window: WindowMemory, to defaults: UserDefaults = .standard) {
+        defaults.set(window.text, forKey: windowKey)
+    }
+
     static func forget(in defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: windowKey)
     }
 
     /// What to remember for a place and the folder Browse is showing.

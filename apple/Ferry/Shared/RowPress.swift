@@ -190,7 +190,7 @@ extension View {
 
     /// Once in each window, at its root: what `.buttonStyle(.row)` asks.
     func watchesPresses() -> some View {
-        background { PressWatch().accessibilityHidden(true) }
+        background { PressWatch().takesNoRoom() }
     }
 }
 

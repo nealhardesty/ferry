@@ -9,7 +9,7 @@ import SwiftUI
 /// look at what it asks. So the commonest thing done with a sync, running
 /// it, takes one tap from anywhere in the app.
 struct SidebarPlaces: View {
-    @Environment(AppModel.self) private var app
+    @Environment(PaneDeck.self) private var deck
     @Environment(SyncsSession.self) private var syncs
     /// Each window remembers whether its syncs are listed.
     @SceneStorage("sidebar.syncs.listed") private var listed = true
@@ -37,14 +37,14 @@ struct SidebarPlaces: View {
 
     /// Whether the window shows this sync's own screen.
     private func shows(_ id: Int64) -> Bool {
-        guard app.place == .syncs else { return false }
+        guard deck.inUse.place == .syncs else { return false }
         if case .detail(id)? = syncs.launchRoute { return true }
         if case .detail(id)? = syncs.path.first, syncs.launchRoute == nil { return true }
         return false
     }
 
     private var showsList: Bool {
-        app.place == .syncs && !syncs.syncs.contains { shows($0.sync.id) }
+        deck.inUse.place == .syncs && !syncs.syncs.contains { shows($0.sync.id) }
     }
 
     private var syncsRow: some View {
@@ -52,9 +52,8 @@ struct SidebarPlaces: View {
         return HStack(spacing: 4) {
             Button {
                 // Like a tab pressed again: back to the list.
-                syncs.launchRoute = nil
-                syncs.path = []
-                app.place = .syncs
+                let pane = deck.inUse
+                pane.leave { pane.showSyncs() }
             } label: {
                 PlaceRow(
                     title: String(localized: Place.syncs.title), subtitle: summary.words,
@@ -101,9 +100,12 @@ struct SidebarPlaces: View {
     }
 
     private var recentsRow: some View {
-        let current = app.place == .recents
+        let current = deck.inUse.place == .recents
         return Button {
-            app.place = .recents
+            // Beside two panes the sidebar is there while a form or a file
+            // covers one: that is left the way the tab bar leaves it.
+            let pane = deck.inUse
+            pane.leave { pane.place = .recents }
         } label: {
             PlaceRow(
                 title: String(localized: Place.recents.title), symbol: Place.recents.symbol, current: current,
@@ -120,6 +122,7 @@ struct SidebarSyncRow: View {
     static let indent: CGFloat = 18
 
     @Environment(AppModel.self) private var app
+    @Environment(PaneDeck.self) private var deck
     @Environment(SyncsSession.self) private var syncs
     @Environment(SetupSession.self) private var setup: SetupSession?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -132,9 +135,8 @@ struct SidebarSyncRow: View {
         let name = sync.sync.settings.name
         HStack(spacing: 4) {
             Button {
-                syncs.launchRoute = nil
-                syncs.path = [.detail(sync.sync.id)]
-                app.place = .syncs
+                let pane = deck.inUse
+                pane.leave { pane.showSyncs([.detail(sync.sync.id)]) }
             } label: {
                 HStack(spacing: 10) {
                     Image(systemName: status.symbol)
@@ -212,9 +214,7 @@ struct SidebarSyncRow: View {
             .accessibilityIdentifier("sidebar.sync.stop.\(name)")
         case .needsApproval:
             Button {
-                syncs.launchRoute = nil
-                syncs.path = [.detail(id), .preview(id)]
-                app.place = .syncs
+                deck.inUse.showSyncs([.detail(id), .preview(id)])
             } label: {
                 mark("hand.raised.circle")
             }

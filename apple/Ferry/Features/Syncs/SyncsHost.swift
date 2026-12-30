@@ -50,15 +50,16 @@ extension View {
 /// Applied inside `SetupChrome`, whose app lock it reads.
 struct SyncsHost: ViewModifier {
     @Environment(AppModel.self) private var model
+    @Environment(PaneDeck.self) private var deck
     @State private var holder = Holder()
 
     @MainActor
     final class Holder {
         var session: SyncsSession?
 
-        func session(for core: any CoreClient) -> SyncsSession {
+        func session(for core: any CoreClient, deck: PaneDeck) -> SyncsSession {
             if let session { return session }
-            let made = SyncsSession(core: core)
+            let made = SyncsSession(core: core, deck: deck)
             // The app's own session, not a preview's: what it learns of
             // the syncs drives the next background wake, the overdue
             // notices and the badge (SPEC §19.4, §21.4).
@@ -73,7 +74,7 @@ struct SyncsHost: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let session = holder.session(for: model.core)
+        let session = holder.session(for: model.core, deck: deck)
         Hooks(session: session, running: model.coreState == .running) { content }
             .environment(session)
     }
@@ -111,13 +112,14 @@ struct SyncsHost: ViewModifier {
                 // Over the whole app, and not on the Syncs screen: the
                 // iPad's sidebar and a folder's menu in Browse ask for
                 // them while that screen is not showing (SPEC §16.1).
-                .sheet(isPresented: $session.showsNewSync) {
+                .paneSheet("new-sync", isPresented: $session.showsNewSync, isForm: true) {
                     NewSyncView(start: session.newSyncStart)
                         .environment(session)
                 }
-                .sheet(
+                .paneSheet(
                     item: Binding(
-                        get: { session.editing.map(EditTarget.init) }, set: { session.editing = $0?.id })
+                        get: { session.editing.map(EditTarget.init) }, set: { session.editing = $0?.id }),
+                    isForm: true
                 ) { target in
                     SyncEditView(syncId: target.id)
                         .environment(session)
@@ -174,23 +176,23 @@ struct SyncsHost: ViewModifier {
             AppRouter.shared.pending = nil
             switch destination {
             case .syncs:
-                model.place = .syncs
+                session.deck.inUse.place = .syncs
             case .sync(let id):
                 model.showsSettings = false
-                model.place = .syncs
+                session.deck.inUse.place = .syncs
                 session.launchRoute = .detail(id)
             case .askToRun(let id):
                 model.showsSettings = false
-                model.place = .syncs
+                session.deck.inUse.place = .syncs
                 session.launchRoute = .detail(id)
                 session.asksToRun = id
             case .preview(let id):
                 model.showsSettings = false
-                model.place = .syncs
+                session.deck.inUse.place = .syncs
                 session.launchRoute = .preview(id)
             case .conflicts(let id):
                 model.showsSettings = false
-                model.place = .syncs
+                session.deck.inUse.place = .syncs
                 session.launchRoute = .conflicts(id)
             case .connection(let id):
                 model.settingsPath = [.connection(id)]
@@ -206,7 +208,7 @@ struct SyncsHost: ViewModifier {
                 }
             case .folder(let locationId, let path):
                 model.showsSettings = false
-                model.place = .browse
+                session.deck.inUse.place = .browse
                 browse?.pane.show(
                     FolderRef(locationId: locationId, path: path, locationName: session.name(of: locationId)))
             case .backgroundRuns:
@@ -249,7 +251,7 @@ struct SyncsHost: ViewModifier {
                 !session.launched
             else { return }
             session.launched = true
-            model.place = .syncs
+            session.deck.inUse.place = .syncs
             let parts = text.split(separator: ":", maxSplits: 1)
             let id = parts.count > 1 ? Int64(parts[1]) : nil
             switch parts.first.map(String.init) {

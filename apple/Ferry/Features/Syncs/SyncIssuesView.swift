@@ -91,6 +91,7 @@ enum IssueAdvice {
 struct SyncIssuesView: View {
     @Environment(SyncsSession.self) private var syncs
     @Environment(AppModel.self) private var app
+    @Environment(BrowsePane.self) private var pane
     @Environment(BrowseServices.self) private var browse: BrowseServices?
     let syncId: Int64?
 
@@ -166,8 +167,8 @@ struct SyncIssuesView: View {
         let target = sync.targets.first { $0.pairId == issue.pairId }
         let locationId = side == .hub ? sync.sync.settings.hubLocationId : target?.locationId
         guard let locationId, let location = browse.location(locationId) else { return }
-        app.place = .browse
-        browse.pane.show(
+        pane.place = .browse
+        pane.show(
             FolderRef(locationId: locationId, path: FileNames.parent(of: issue.path), locationName: location.name))
     }
 }
