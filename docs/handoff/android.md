@@ -53,7 +53,7 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 
 | Command | Needs | Last passed |
 |---|---|---|
-| `make android-walk` | `make android-emulator stores-up`; for its Git steps `git-stores-up` | 2026-12-29 with two panes, under WSL2: every step but Git's and the restart of the phone, in three parts on three emulators. On 0.9.0, 20 steps in one go, before Git. Of Git's steps, on debug builds and never in one go: clone, commit, sync, discard, put back, branch, and a sync ended in the middle |
+| `make android-walk` | `make android-emulator stores-up`; for its Git steps `git-stores-up` | 2026-12-29 with two panes, under WSL2: every step but Git's and the restart of the phone, in three parts on three emulators. On 0.9.0, 20 steps in one go, before Git. Git's steps: see below the table |
 | `make android-walk LONG=1` | A quarter of an hour more | Before 0.9.0, not on it |
 | `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 with two panes, under WSL2, every step in one go. Pictures in `android/build/wide/` |
 | `make android-walk-panes` | `make android-emulator`, no server | 2026-12-29 under WSL2, every step. Pictures in `android/build/panes/` |
@@ -67,9 +67,10 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 **Git's steps under WSL2, 2026-12-29.** `git_clone` stops on an x86_64 emulator at a fault of the core: a file with an
 accented name is shown as changed right after the clone (`two-machines.md`). With a plain name in its place, in a changed
 copy of the walk, these passed: clone, commit, sync, discard, put back, branch, `git_conflict` and `git_saved_meanwhile`,
-the last two for the first time. `git_while_closed` then stopped: the phone's file was not on the server 240 s after Ferry
-was closed. Nobody has looked into it yet, and it had never run before. Never run: `git_told`, `git_removed`,
-`git_clone_killed`, and the second half of `git_killed`.
+then `git_while_closed`, `git_told`, `git_removed` and `git_clone_killed`: all of them in one go, on the merged build, and
+`git_killed` left out (its second half is the known fault under 1, below). A repository did not sync while Ferry was
+closed until then; that is mended, and a change now wakes Ferry at most once in half a minute. A file that another app
+writes over in place is not reported by Android and waits for the regular wake (SPEC §27).
 
 ## What is next, in this order
 
@@ -102,15 +103,11 @@ was closed. Nobody has looked into it yet, and it had never run before. Never ru
 8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29. Left: dragging out to other apps.
 9. Thumbnails and icons (5), the next file in a viewer (6), Get Info, Duplicate and archives (7), a sync from a folder in
    one tap (8), looking into a sync before and after it runs (9).
+   After 5 and 6: the PDF reader (`parity.md`), beginning with a trial on Android 12.
 10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
 11. The rest of the list in its order: sync options (11), Markdown (12), and 15 to 23.
 
-**Being mended on the Mac, in the core:** when a branch switch turns a folder into a symbolic link and Ferry is ended
-in the middle, the next change of that repository can delete files through the link. Shared storage has no links, so it
-should not happen there; a repository in Ferry's private storage could meet it. No Android release with Git goes out
-before that is on `master` and reviewed.
-
-**Open faults:** a repository that does not sync while Ferry is closed, and accented names shown as changed (both above, under the walks); a branch switch that was cut off (1, above); paths in lower case in Review Changes
+**Open faults:** a clone that Ferry was ended at the very end of is whole and not listed (`two-machines.md`); accented names shown as changed on an x86_64 phone or emulator (above, under the walks); a branch switch that was cut off (1, above); paths in lower case in Review Changes
 (`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log
 that holds `not-a-repository` now says which part was missing).
 

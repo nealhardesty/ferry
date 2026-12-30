@@ -29,6 +29,7 @@ stand for several there; keep the two in agreement.
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
 | Sorting must not reset the switch for hidden files. `setSort`, `setView`, `setFoldersFirst` and `setIconSize` in `Features/Browse/FolderModel.swift` send `showHidden: nil`; at the top of a location, and anywhere in a vault, the core keeps that switch in the same record, so it goes back to the default. Read in the code, not run on iOS | [android-wide.md](android-wide.md), "Sorting" | A fault Android had to avoid | Open, small |
+| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did in one of three clones; a list at its top now stays there (`StaysAtTop.kt`) | A fault seen on Android | Open; to be looked at |
 
 ## Android owes (the Windows machine)
 
@@ -40,7 +41,7 @@ stand for several there; keep the two in agreement.
 
 | Wanted | Behavior | State |
 |---|---|---|
-| A PDF reader for reading: page layouts, the page remembered, then search and contents | ROADMAP §4.6. Whoever builds first writes the exact behavior into the SPEC, and the other follows it | High priority, the owner's word. The Mac begins after two panes |
+| A PDF reader for reading: page layouts, the page remembered, then search and contents | ROADMAP §4.6. Whoever builds first writes the exact behavior into the SPEC, and the other follows it | High priority, the owner's word. The Mac begins after two panes. On Android it comes after ranks 5 and 6 of `android-parity.md` (thumbnails, and the next file in the viewer), which change the same viewer; first a trial of what the system's PDF reader can do on Android 12 |
 
 ## Settled
 
