@@ -24,14 +24,16 @@ final class PDFScans {
     @ObservationIgnored private var images: PDFImages?
     @ObservationIgnored private var file: URL?
     @ObservationIgnored private var stamp = ""
-    @ObservationIgnored private var isChecked = false
+    @ObservationIgnored private var checking: Task<Void, Never>?
 
     /// `file`: where what is found is kept; `nil` for a vault and a zip.
     func take(_ words: PDFWords?, _ images: PDFImages?, file: URL?, stamp: String) {
         stop()
         (self.words, self.images, self.file, self.stamp) = (words, images, file, stamp)
         missing = nil
-        isChecked = false
+        checking = nil
+        // What was read another time is there from the start.
+        if let file, FileManager.default.fileExists(atPath: file.path) { Task { await check() } }
     }
 
     func forget() { take(nil, nil, file: nil, stamp: "") }
@@ -39,8 +41,12 @@ final class PDFScans {
     /// Looks which pages have no text. Asked when somebody first wants the
     /// words, and not with every document that is opened.
     func check() async {
-        guard !isChecked, let words else { return }
-        isChecked = true
+        if checking == nil { checking = Task { await look() } }
+        await checking?.value
+    }
+
+    private func look() async {
+        guard let words else { return }
         if let file, let kept = await PDFScanStore.read(file, stamp: stamp) {
             await words.take(scanned: kept)
             version += 1
@@ -57,7 +63,8 @@ final class PDFScans {
         progress = (0, missing?.count ?? 0)
         work = Task {
             await check()
-            guard let missing, !Task.isCancelled else { return progress = nil }
+            guard !Task.isCancelled else { return }
+            guard let missing else { return progress = nil }
             let order = missing.filter { $0 >= page } + missing.filter { $0 < page }
             progress = (0, order.count)
             for (done, index) in order.enumerated() {
@@ -73,7 +80,7 @@ final class PDFScans {
                 if done % 20 == 19 { await keep() }
             }
             await keep()
-            if words === self.words { progress = nil }
+            if !Task.isCancelled { progress = nil }
         }
     }
 

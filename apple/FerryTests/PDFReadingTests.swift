@@ -253,6 +253,19 @@ struct PDFThroughTests {
         #expect(reader.speech.state == .off)
     }
 
+    @Test("Paused before the first word, it still begins where it was asked to")
+    func pausedEarly() async throws {
+        let reader = await open(item("Books/Early.pdf"), BrowseFixture.core())
+        reader.speech.start(at: 11)
+        reader.speech.pause()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(reader.speech.current == nil && reader.speech.state == .paused)
+        reader.speech.resume()
+        for _ in 0..<200 where reader.speech.current == nil { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(reader.speech.current?.page == 11)
+        reader.endReading()
+    }
+
     @Test("It scrolls by itself as fast as was chosen, and not in leaps after a pause")
     func selfScroll() {
         #expect(PDFSelfScroll.step(speed: 100, height: 600, seconds: 0.05) == 3)

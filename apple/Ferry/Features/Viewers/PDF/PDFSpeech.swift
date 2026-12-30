@@ -37,6 +37,9 @@ final class PDFSpeech: NSObject {
     @ObservationIgnored private var sentences: [PDFPageText.Sentence] = []
     @ObservationIgnored private var at = 0
     @ObservationIgnored private var going: Task<Void, Never>?
+    /// The page it is on its way to: paused before it got there, it goes
+    /// there when it goes on.
+    @ObservationIgnored private var wanted: (page: Int, sentence: Which)?
     @ObservationIgnored private var saying: AVSpeechUtterance?
     @ObservationIgnored private var wasInterrupted = false
     @ObservationIgnored private var ends: Date?
@@ -91,7 +94,7 @@ final class PDFSpeech: NSObject {
         state = .speaking
         wasInterrupted = false
         NotificationCenter.default.post(name: .ferrySpeechStarted, object: nil)
-        say()
+        if let wanted { go(to: wanted.page, sentence: wanted.sentence) } else { say() }
     }
 
     func stop() {
@@ -100,6 +103,7 @@ final class PDFSpeech: NSObject {
         going?.cancel()
         silence()
         sentences = []
+        wanted = nil
         current = nil
         timer = .off
         (ends, endPage) = (nil, nil)
@@ -149,6 +153,7 @@ final class PDFSpeech: NSObject {
     private func go(to page: Int, sentence: Which) {
         going?.cancel()
         silence()
+        wanted = (page, sentence)
         going = Task {
             var page = page
             while !Task.isCancelled, (0..<count()).contains(page) {
@@ -157,6 +162,7 @@ final class PDFSpeech: NSObject {
                 let sentences = found.map { $0.isDoubtful ? [] : $0.sentences } ?? []
                 if !sentences.isEmpty {
                     self.sentences = sentences
+                    wanted = nil
                     at =
                         switch sentence {
                         case .first: 0
@@ -232,9 +238,14 @@ final class PDFSpeech: NSObject {
 
     /// Other apps may go on with their sound; not while Ferry's own player
     /// has it.
-    private func letGo(toPlayer: Bool = false) {
-        guard !toPlayer, !PlaybackSession.isAnyPlaying else { return }
-        Task.detached { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+    private func letGo() {
+        Task {
+            // The voice is still ending; and somebody who goes on at once
+            // must not have the sound taken away under them.
+            try? await Task.sleep(for: .milliseconds(300))
+            guard Self.speaking?.state != .speaking, !PlaybackSession.isAnyPlaying else { return }
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     /// The system's scale is not even: 0.5 is a voice's own speed, and 0.6
