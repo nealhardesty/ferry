@@ -567,9 +567,13 @@ final class PDFReader {
         let view = canvas.pdf
         isSetting = true
         fit()
-        if zoom > 1.01, let target = document?.page(at: page) {
+        guard let target = document?.page(at: page) else { return }
+        if zoom > 1.01 {
             let box = target.bounds(for: view.displayBox)
             view.go(to: PDFDestination(page: target, at: CGPoint(x: box.minX, y: box.maxY)))
+        } else if view.currentPage.flatMap({ document?.index(for: $0) }).map(isHere) != true {
+            // A jump was asked for as well.
+            view.go(to: target)
         }
     }
 
