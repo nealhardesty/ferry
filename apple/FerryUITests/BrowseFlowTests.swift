@@ -81,7 +81,7 @@ final class BrowseFlowTests: FlowTestCase {
         waitHittable(swiped, "the swipe's Delete")
         tapStill(swiped)
         XCTAssertTrue(app.staticTexts["Delete “Notes”?"].firstMatch.appears(), "nothing asked before deleting")
-        let holds = NSPredicate(format: "label MATCHES %@", "[0-9]+ files, .*B\\. This cannot be undone\\.")
+        let holds = NSPredicate(format: "label MATCHES %@", "[0-9]+ files, .*(B|bytes)\\. This cannot be undone\\.")
         XCTAssertTrue(
             app.staticTexts.matching(holds).firstMatch.appears(), "it does not say how much is in it")
         attach(app, "delete-folder")

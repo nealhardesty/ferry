@@ -385,7 +385,7 @@ struct BrowseNamesTests {
     @MainActor func deleteWarningLate() async throws {
         let core = BrowseFixture.core()
         let folder = try await BrowseFixture.item(core, 1, "Notes")
-        core.world.pace = .milliseconds(400)
+        core.world.listDelay = .milliseconds(400)
         var sizes: [SelectionSize?] = []
         for await size in ItemActions.sizes(of: [folder], core: core, patience: .milliseconds(1)) {
             sizes.append(size)
