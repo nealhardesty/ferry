@@ -383,6 +383,31 @@ Android draws its pages in one long list, without zoom, search or links. Both ac
 
 Order: layouts and the remembered page first, on both; then search and contents; then the rest.
 
+### 4.7 A computer over SSH (SFTP): outline
+
+Asked for on 2026-12-30: "if we can ssh to something, we should be able to view its files as a local location. And sync
+from SSH basically (like rsync)."
+
+One more store behind the interface every other server uses (ARCHITECTURE §5). Browse, viewers, copying, syncs, vaults and
+both apps then have it without work of their own; what is new is the store, the sign-in and one form in Add Location.
+
+1. **Signing in:** a password; a private key, imported or made by Ferry, whose public half the person copies to the
+   server; a key with a passphrase. Keys are kept as passwords are (SPEC §25).
+2. **Whose computer it is:** the server's fingerprint is shown and confirmed once, and a changed one stops everything
+   until the person has decided, as with a certificate of one's own (SPEC §8.7).
+3. **Files:** listing, reading from any place in a file, writing beside the file and renaming into place, times, free
+   room. What the server offers beyond the common part (a rename that replaces, copying on the server) is asked for,
+   never assumed.
+4. **Syncs** like those with any other server, with the same guards. SFTP gives a file no lasting number, so a rename
+   made on the server is recognized by content or is a deletion and a new file; and it tells of no changes, so Ferry looks.
+5. **Later, by itself: only the changed parts of a large file,** which is what rsync is known for. The first version sends
+   a changed file whole. rsync's own program is GPL and is not linked; a way of our own needs a program on the server.
+6. **Perhaps with it:** Git over SSH (below) on the same connection and keys, without more C libraries.
+
+Not tried: `russh` and `russh-sftp` (both Apache-2.0, current in December 2026) on iOS and Android; speed on a slow
+line. OpenDAL, which ARCHITECTURE §7.1 names for SFTP, has no sign-in by password there according to its documents. Out of the first version: jump hosts, agent forwarding, hardware keys, a terminal.
+Tests: an OpenSSH server in a container, with a changed host key, a cut line and a full disk.
+
 ## 5. Ideas
 
 Proposed and not committed.
@@ -391,7 +416,7 @@ Proposed and not committed.
 |---|---|---|
 | Files app location on iOS; document provider on Android | Ferry's locations and unlocked vaults inside other apps' pickers. Apple engineers cite a 20 MB memory limit for the extension, so the core must be proven to fit (V-02) | Large |
 | Automatic trusted certificates through Let's Encrypt | No browser warning on any device, for users with their own domain. DNS challenge, so the phone need not be reachable from the internet | Medium |
-| SFTP, OneDrive and Dropbox | More stores. Each needs its own sign-in work | Medium each |
+| OneDrive and Dropbox | More stores. Each needs its own sign-in work. SFTP: §4.7 | Medium each |
 | Google Drive: shared drives, Shared with Me, exporting Google Docs | Completes Drive | Medium |
 | Google Drive: moving Google documents and shortcuts within one Drive | They can be renamed and deleted, not moved (SPEC §8.5). The queue must try a rename before it asks whether an item has content, and settle a name that is already taken | Small |
 | Google Drive without a client ID | A no-setup mode on the `drive.file` scope that sees only files Ferry created. Suits backup and nothing else | Small |
