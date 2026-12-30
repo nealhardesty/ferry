@@ -188,6 +188,9 @@ struct ItemRow: View {
         } else {
             Button(action: open) { label }
                 .buttonStyle(.row)
+                #if DEBUG
+                    .pressKey(item.name)
+                #endif
         }
     }
 

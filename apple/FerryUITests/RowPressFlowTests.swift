@@ -82,6 +82,75 @@ final class RowPressFlowTests: FlowTestCase {
         wait(app, "item.ferry", "what is in the folder")
     }
 
+    /// What VoiceOver, Switch Control and Voice Control do to a row is not
+    /// the finger's, however soon it comes after one (`-FerryPressActivates`
+    /// activates the row's accessibility element 0.1 seconds after).
+    func testARowIsActivatedRightAfterAScroll() {
+        for (view, arguments) in Self.views {
+            let app = start(
+                ["-FerryBrowse", "1:", "-FerryPressHeld", "15", "-FerryPressActivates", "item.Projects"] + arguments,
+                stall: nil)
+            slowScroll(app, from: row(app, "Projects"))
+            wait(app, "item.ferry", "what is in the folder, activated after a scroll of the \(view)")
+        }
+    }
+
+    /// The arrow in the tree is a plain button, which does ask (`RowPress`)
+    /// when a finger is on it.
+    func testAnArrowIsActivatedRightAfterAFinger() {
+        for scrolls in [true, false] {
+            let app = start(
+                [
+                    "-FerryBrowse", "1:", "-FerryShow", "tree", "-FerryPressHeld", "60", "-FerryPressActivates",
+                    "Expand Projects",
+                ], stall: nil)
+            let projects = row(app, "Projects")
+            if scrolls { slowScroll(app, from: projects) } else { pressBelow(app) }
+            wait(
+                app, "item.ferry", "what is in the folder, its arrow activated after a \(scrolls ? "scroll" : "press")")
+        }
+    }
+
+    func testARowIsActivatedRightAfterALongPress() {
+        let app = start(
+            ["-FerryBrowse", "1:", "-FerryPressHeld", "15", "-FerryPressActivates", "item.Projects"], stall: nil)
+        row(app, "Projects").press(forDuration: 1.0)
+        wait(app, "item.ferry", "what is in the folder, activated after a long press")
+    }
+
+    /// Nor is what a key does. The row has a key of its own here: with no
+    /// Full Keyboard Access no key reaches a row, and the simulator's moves
+    /// to nothing.
+    func testAKeyOpensARowRightAfterAFinger() throws {
+        try XCTSkipUnless(Self.deviceFolder.contains("iPad"), "SKIPPED: the keys are tried on an iPad.")
+        for (view, key) in [("list", "Projects"), ("tree", "Expand Projects")] {
+            for after in ["nothing", "a scroll", "a long press"] {
+                let app = start(
+                    ["-FerryBrowse", "1:", "-FerryShow", view, "-FerryPressHeld", "60", "-FerryPressKey", key],
+                    stall: nil)
+                let projects = row(app, "Projects")
+                if after == "a scroll" { slowScroll(app, from: projects) }
+                if after == "a long press" { pressBelow(app) }
+                app.typeKey("j", modifierFlags: .command)
+                wait(app, "item.ferry", "what is in the folder, by a key in the \(view) after \(after)")
+            }
+        }
+    }
+
+    /// A long press below the last row, where no menu comes up and takes
+    /// the next key.
+    private func pressBelow(_ app: XCUIApplication) {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.88)).press(forDuration: 1.0)
+    }
+
+    /// A scroll whose finger was down for as long as a menu takes.
+    private func slowScroll(_ app: XCUIApplication, from row: XCUIElement) {
+        let from = row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(
+            forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -40)), withVelocity: 60,
+            thenHoldForDuration: 0.3)
+    }
+
     /// The row and not the arrow before it, which in the tree has the same
     /// identifier.
     private func row(_ app: XCUIApplication, _ name: String) -> XCUIElement {
