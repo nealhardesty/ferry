@@ -41,12 +41,12 @@ stand for several there; keep the two in agreement.
 | A pane with little height gives its rows more room: search is a button, the title is small, and the folders above are behind the title | The same place in the SPEC | iPhone and iPad, 2026-12-30 | Open, small |
 | Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Open; to be looked at |
 | Favorites, recents and the place in a PDF follow a rename and a move, and go with a deletion | SPEC §17.6. Mended in the core, so it comes with it. To look at: that the favorites on screen are read again at `DefinitionsChanged(FAVOURITES)` | Found while building the reader: a rename in either app left the favorite pointing at nothing | Open, small: only to be looked at |
+| **The PDF reader**: four layouts, each file opened where it was left, Contents with page pictures, search, links, dark pages, trimmed margins, right to left, passwords, bookmarks | SPEC §22.10, with the numbers. The memory is the core's (`readingPlace`, `setReadingPlace`, `readingBookmarks`, `setReadingBookmark`): the app says where it is and keeps nothing itself | iPhone and iPad, 2026-12-30, branch `ios-pdf`. The surprise: the page component says page 1 for a moment after opening; written down, that is the page lost | Open; high priority, the owner's word |
 
 ## Wanted on both, built on neither
 
 | Wanted | Behavior | State |
 |---|---|---|
-| A PDF reader for reading: page layouts, the page remembered, then search and contents | ROADMAP §4.6. Whoever builds first writes the exact behavior into the SPEC, and the other follows it | High priority, the owner's word. The Mac begins after two panes. On Android it comes after ranks 5 and 6 of `android-parity.md` (thumbnails, and the next file in the viewer), which change the same viewer; first a trial of what the system's PDF reader can do on Android 12 |
 
 ## Settled
 
