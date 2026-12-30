@@ -62,6 +62,9 @@ Every wait goes through `apple/FerryUITests/Patience.swift`: `appears()`, `goes(
 - Adding a repository that is already on the device is offered in its folder; the core's `find_repos`, `set_repo_remote` and `set_repo_certificate` have no screen. A server whose certificate changes later needs the repository removed and cloned again.
 - Conflicts inside files are not resolved in Ferry: the way out is a branch and a pull request, as SPEC §11.2 says.
 - “…” in a folder shown as a slideshow still closes, or misses the tap, when the first picture arrives (SPEC §27, 2026-12-29); the list, icons, tree and an empty folder keep it (`testTheFoldersMenuStaysWhenTheListingArrives`).
+- A clone kept in another place (Keep It In) was not opened when it was done: the setup screens' list leaves out folders of other places (repaired 2026-12-30, `SetupOpenRequests`).
+- Interface tests: `Patience` takes a question XCUITest gave up on as a look without an answer, two in a row at most; `-FerryFreshStart YES` also forgets the remembered panes, in the app's settings and in the window's own memory.
+- The line with the path was once drawn over the search field in a slideshow, on an iPhone on 2026-12-29 (0.9.0's code), and was once blank in a list. By reading, not proven: it scrolls sideways, and with no list on the screen the bar takes it for the scrolling view it belongs to. Since 0da11da there is always a list, except in a slideshow.
 
 ## Contrast, for later
 

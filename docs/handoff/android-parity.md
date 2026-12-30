@@ -112,7 +112,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | Copy, Move, Rename, Delete, Share, Favorites | `ItemActions.swift` | `FolderScreen.kt`, `FolderActions.kt` | – | Same |
-| Delete says how much a folder holds | No. Names the item or counts the selection, and says it cannot be undone. `FolderScreen.swift` | Yes, files and size. `DeleteDialog` | S | *iOS*, soon |
+| Delete says how much a folder holds | Yes, files and size. `ItemActions.swift` | Yes, files and size. `DeleteDialog` | – | Same |
 | Copy and Move open at the selection's own folder | `DestinationPicker.swift` | Start at the list of locations | S | 7 |
 | Recent folders in that list | Yes | No. Favorites, then locations | S | 7 |
 | New Folder | Yes | Yes | – | Same |
@@ -144,7 +144,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | Status of each file in a sync | A symbol, "synced" included | A word in the row, and nothing when synced | – | Differs on purpose |
-| How the folder's sync is doing | A line under the path bar | A row that opens the sync | S | *iOS*: make it open the sync |
+| How the folder's sync is doing | A line under the path bar that opens the sync | A row that opens the sync | – | Same |
 | Turning symbol on the row of a folder that is syncing | Yes | None | S | 8 |
 | Not on this device: dimmed, opens from its source | Yes | The word only | S | 2 |
 | All shares of a server: only what a share allows is offered | `ShareLevel.swift` | Yes | – | Same |
@@ -392,9 +392,6 @@ Only what iOS could have. The rest is in the next table.
 
 | Feature | Android | What iOS would need | Size |
 |---|---|---|---|
-| Notification that a background sync left files undone | `runtime/Notices.kt` | The same check when a run ends | S |
-| Delete says how many files and how much a folder holds | `ui/browse/FolderScreen.kt` | The core's folder size, asked before the question | S |
-| The sync's row in a folder opens the sync | `ui/browse/FolderScreen.kt` | Make the line under the path bar a button | S |
 | Open in Another App as its own button | `ui/viewers/ViewerScreen.kt` | A button beside Share | S |
 | Cloning goes on when the app is left | Branch `android` | A continued task, as for a sync | M |
 | Vault opened for background syncs by its kept password | `ui/vaults/VaultsModel.kt` | A decision first: iOS keeps the password behind Face ID on purpose | M |
