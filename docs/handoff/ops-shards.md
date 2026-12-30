@@ -64,7 +64,7 @@ About the runs on `9deb936`:
 - In CI, shard 1 of 3 ran on GitHub: 86 minutes, 202 tests, with one failure
   (`FerryTests/SyncActivityTests/gone`). Shards 2 and 3 got no machine. That runner takes about twice
   as long as this Mac. With the measured times each of two shards should need about 95 minutes of
-  tests there, and the longest of three about 67 (estimates; the limit is 150).
+  tests there, and the longest of three about 67 (estimates; the limit was 150, and is 240 since one of two parts was cut off on 2026-12-29).
 
 ## Not proven
 
