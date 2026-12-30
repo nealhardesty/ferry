@@ -218,6 +218,11 @@ struct TreeRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.borderless)
+            #if DEBUG
+                .pressKey("Expand \(item.name)")
+            #endif
+            // Not the finger's, so not asked (`RowPress`).
+            .accessibilityAction { toggle() }
             .accessibilityLabel(expanded ? Text("Collapse \(item.name)") : Text("Expand \(item.name)"))
             // Found by its label: the row's identifier (`item.<name>`,
             // from `ItemInteractions`) replaces any given here.

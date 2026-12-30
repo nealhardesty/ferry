@@ -449,6 +449,13 @@ class FlowTestCase: XCTestCase {
             page.appears(), "the editor has no page", file: file, line: line)
         tapStill(page)
         waitForKeyboard(app)
+        // A simulator whose keyboard was never up shows the system's tip
+        // over the keys, which takes every tap (2026-12-30).
+        let tip = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Speed up your typing'")).firstMatch
+        if tip.appears(within: 1) {
+            app.buttons["Continue"].firstMatch.tap()
+            _ = Patience.until { !tip.exists }
+        }
         let keyboard = app.keyboards.firstMatch
         // Where each key is, from one look at the keyboard a plane, and
         // the keys then tapped where they are. Asking the keyboard for
