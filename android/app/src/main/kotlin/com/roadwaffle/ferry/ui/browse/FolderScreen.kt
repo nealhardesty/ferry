@@ -135,7 +135,8 @@ fun FolderScreen(
     LaunchedEffect(places.loaded, location == null) {
         if (location != null || !places.loaded) return@LaunchedEffect
         ferry.places.reload()
-        if (ferry.places.state.value.location(locationId) == null) onGone()
+        val now = ferry.places.state.value
+        if (now.location(locationId) == null) onGone()
     }
     val onlyShares = path.isEmpty() && location != null && places.isShareTop(location)
     // A damaged file is never read (SPEC §10.4): tapping it says what it is.

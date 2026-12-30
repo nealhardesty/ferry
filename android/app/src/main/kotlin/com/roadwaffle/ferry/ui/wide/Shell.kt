@@ -495,7 +495,10 @@ class Navigator(
 
     /** Back to the top of this stack, or to what a card covers. */
     fun toTop() {
-        if (area == Area.TASK) shell.closeTasks() else controller.popBackStack(controller.start, inclusive = false)
+        if (area == Area.TASK) return shell.closeTasks()
+        if (controller.popBackStack(controller.start, inclusive = false)) return
+        // Its first screen can be missing: a folder opened after Syncs has been seen alone on its stack.
+        controller.navigate(BrowseRoute) { popUpTo(controller.graph.id) { inclusive = true } }
     }
 }
 
