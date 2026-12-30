@@ -9,15 +9,29 @@
 //! own lock files that it left are removed, and a move of the working
 //! copy it had begun is finished (`place.rs`). Git's own objects and
 //! references need nothing: each is written whole or not at all.
+//!
+//! # Whose lock file
+//!
+//! A lock file of git's does not say who made it, and another git may be at
+//! work by now: `git commit` holds `index.lock` for as long as its editor is
+//! open. So Ferry marks the moments in which it writes the index itself. An
+//! `index.lock` from such a moment is Ferry's; any other is only taken for
+//! a dead one after an hour. The locks of references are held for
+//! milliseconds, so one that stands still for two seconds is dead.
+//!
+//! Whoever only looks ([`Repo::finish_cut_off`]) removes no lock at all, and
+//! does nothing while one is there.
 
 use std::fs::{self, File};
 use std::io::ErrorKind as Io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::time::{Duration, SystemTime};
 
 use git2::{
-    Branch, BranchType, Commit, Oid, Repository, RepositoryOpenFlags, RepositoryState, Signature,
+    Branch, BranchType, Commit, Index, Oid, Repository, RepositoryOpenFlags, RepositoryState,
+    Signature,
 };
 
 use crate::address::{Address, ParsedAddress};
@@ -31,6 +45,15 @@ use crate::status::Situation;
 pub(crate) const OWN: &str = "ferry";
 const LOCK: &str = "lock";
 const RUNNING: &str = "running";
+/// Is there while Ferry writes the index, and so while `index.lock` is its.
+const WRITING: &str = "writing-index";
+const INDEX_LOCK: &str = "index.lock";
+/// After so long nobody is still writing a commit message.
+const LEFT: Duration = Duration::from_secs(60 * 60);
+/// How long the last call of a process that was ended may still take.
+const DYING: Duration = Duration::from_millis(50);
+/// No git holds the lock of a reference for so long.
+const STILL: Duration = Duration::from_secs(2);
 
 /// Who commits are made as.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +190,57 @@ impl Repo {
     ///
     /// As [`change`](Self::change), but for those of finishing a move.
     pub fn hold(root: &Path) -> Result<Changing> {
+        Self::hold_as(root, false)
+    }
+
+    /// Finishes a move that was cut off, for somebody who only looks at the
+    /// repository. It is left as it is, and `None` returned, while anybody
+    /// else is at work in it, and when another tool has begun something or
+    /// has checked out another branch since: that is for the next
+    /// [`change`](Self::change), or for a person. Otherwise returns how many
+    /// files were given back.
+    ///
+    /// # Errors
+    ///
+    /// As [`change`](Self::change), but for `git.busy`.
+    pub fn finish_cut_off(root: &Path) -> Result<Option<usize>> {
+        let repo = Self::open(root)?;
+        if !repo.is_moving() || repo.is_locked() {
+            return Ok(None);
+        }
+        let mut held = match Self::hold_as(root, true) {
+            Err(error) if error.code() == Some("git.busy") => return Ok(None),
+            held => held?,
+        };
+        if !held.may_be_finished_by_a_look()? {
+            return Ok(None);
+        }
+        match held.finish_move() {
+            // Another git began something meanwhile.
+            Err(error)
+                if error
+                    .code()
+                    .is_some_and(|code| code == "git.busy" || code.starts_with("git.state.")) =>
+            {
+                return Ok(None);
+            }
+            done => done?,
+        }
+        if let Some(since) = held.left {
+            // The mark tells the next change whose the locks are.
+            held.keeps_mark = !held.locks_since(since).is_empty();
+        }
+        Ok(Some(held.gave_back()))
+    }
+
+    /// Whether another program holds the index or HEAD, or did when it ended.
+    fn is_locked(&self) -> bool {
+        [INDEX_LOCK, "HEAD.lock"]
+            .iter()
+            .any(|name| fs::symlink_metadata(self.git.path().join(name)).is_ok())
+    }
+
+    fn hold_as(root: &Path, only_looks: bool) -> Result<Changing> {
         let repo = Self::open(root)?;
         setup::refuse_look_alikes(&repo.git)?;
         let own = repo.own_folder()?;
@@ -176,19 +250,35 @@ impl Repo {
             .map_err(|error| Error::io(&path, &error))?
             .ok_or_else(busy)?;
         let running = own.join(RUNNING);
-        let cut_off = fs::metadata(&running)
-            .and_then(|found| found.modified())
-            .ok();
-        if let Some(since) = cut_off {
-            repo.remove_stalelocks(since);
+        let left = made(&running);
+        if left.is_some() {
+            // The system lets go of the lock of a process that is ended a
+            // moment before its last call is done: an `index.lock` came
+            // 1 ms after the kill.
+            std::thread::sleep(DYING);
         }
-        if repo.git.path().join("index.lock").exists() {
-            return Err(busy().at("index.lock"));
+        if only_looks {
+            if repo.is_locked() {
+                return Err(busy());
+            }
+        } else if let Some(since) = left {
+            repo.remove_stale_locks(since);
         }
-        fs::write(&running, b"").map_err(|error| Error::io(&running, &error))?;
+        if fs::symlink_metadata(repo.git.path().join(INDEX_LOCK)).is_ok() {
+            return Err(busy().at(INDEX_LOCK));
+        }
+        // No lock is there, so none is Ferry's.
+        let _ = fs::remove_file(own.join(WRITING));
+        let keeps_mark = only_looks && left.is_some();
+        if !keeps_mark {
+            let _ = fs::remove_file(&running);
+            File::create_new(&running).map_err(|error| Error::io(&running, &error))?;
+        }
         Ok(Changing {
             repo,
             running,
+            left,
+            keeps_mark,
             _lock: lock,
         })
     }
@@ -196,36 +286,77 @@ impl Repo {
     pub(crate) fn own_folder(&self) -> Result<PathBuf> {
         let own = self.git.path().join(OWN);
         fs::create_dir_all(&own).map_err(|error| Error::io(&own, &error))?;
+        // Ferry empties folders in it. Those of another place are not its.
+        if fs::symlink_metadata(&own).is_ok_and(|found| found.is_symlink()) {
+            return Err(Error::new(Kind::Unsupported, "git.open.unsupported")
+                .saying("its .git/ferry is a link"));
+        }
         Ok(own)
     }
 
-    /// Removes git's lock files made since `since`, by a process that is
-    /// gone. An older one is somebody else's.
-    fn remove_stalelocks(&self, since: std::time::SystemTime) {
-        fn walk(folder: &Path, since: std::time::SystemTime, depth: u32) {
+    /// Writes the index, and marks that its lock is Ferry's meanwhile.
+    pub(crate) fn write_index(&self, index: &mut Index) -> Result<()> {
+        let mark = self.own_folder()?.join(WRITING);
+        let _ = fs::remove_file(&mark);
+        File::create_new(&mark).map_err(|error| Error::io(&mark, &error))?;
+        let written = index.write();
+        let _ = fs::remove_file(&mark);
+        Ok(written?)
+    }
+
+    /// Removes the lock files of git's that Ferry left when it was cut off.
+    /// See the top of this file.
+    fn remove_stale_locks(&self, since: SystemTime) {
+        let index = self.git.path().join(INDEX_LOCK);
+        let writing = made(&self.git.path().join(OWN).join(WRITING));
+        if let Some(locked) = made(&index).filter(|locked| *locked >= since)
+            && (writing.is_some_and(|writing| locked >= writing) || age(locked) > LEFT)
+        {
+            let _ = fs::remove_file(&index);
+        }
+        let others = self.locks_since(since);
+        let others = || others.iter().filter(|(path, _)| *path != index);
+        if others().any(|(_, locked)| age(*locked) < STILL) {
+            std::thread::sleep(STILL);
+        }
+        for (path, locked) in others() {
+            if made(path) == Some(*locked) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
+    /// Git's lock files made since a time, and when. An older one is
+    /// somebody else's for certain.
+    fn locks_since(&self, since: SystemTime) -> Vec<(PathBuf, SystemTime)> {
+        fn walk(
+            folder: &Path,
+            since: SystemTime,
+            depth: u32,
+            found: &mut Vec<(PathBuf, SystemTime)>,
+        ) {
             let Ok(entries) = fs::read_dir(folder) else {
                 return;
             };
             for entry in entries.flatten() {
                 let path = entry.path();
-                let Ok(found) = entry.metadata() else {
-                    continue;
-                };
-                if found.is_dir() {
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                     if depth > 0 {
-                        walk(&path, since, depth - 1);
+                        walk(&path, since, depth - 1, found);
                     }
                 } else if path.extension().is_some_and(|ext| ext == "lock")
-                    && found.modified().is_ok_and(|made| made >= since)
+                    && let Some(locked) = made(&path).filter(|locked| *locked >= since)
                 {
-                    let _ = fs::remove_file(&path);
+                    found.push((path, locked));
                 }
             }
         }
         // The top holds index.lock, HEAD.lock, config.lock and
         // packed-refs.lock; the rest are beside the reference they lock.
-        walk(self.git.path(), since, 0);
-        walk(&self.git.path().join("refs"), since, 16);
+        let mut found = Vec::new();
+        walk(self.git.path(), since, 0, &mut found);
+        walk(&self.git.path().join("refs"), since, 16, &mut found);
+        found
     }
 
     /// What every new repository of Ferry's needs, after a clone and when
@@ -516,11 +647,25 @@ fn seen_name(branch: &str) -> String {
     format!("refs/ferry/seen/{branch}")
 }
 
+/// When a file was written last. `None`: it is not there.
+fn made(path: &Path) -> Option<SystemTime> {
+    fs::symlink_metadata(path).ok()?.modified().ok()
+}
+
+/// Nothing, for a time that is still to come.
+fn age(since: SystemTime) -> Duration {
+    SystemTime::now().duration_since(since).unwrap_or_default()
+}
+
 /// A repository held to be changed. See the top of this file.
 #[derive(Debug)]
 pub struct Changing {
     repo: Repo,
     running: PathBuf,
+    /// Since when the mark was there, of a holder that was cut off.
+    left: Option<SystemTime>,
+    /// The mark stays: it still says something about what that one left.
+    keeps_mark: bool,
     /// Let go after the mark is gone.
     _lock: Lock,
 }
@@ -587,7 +732,9 @@ impl std::ops::Deref for Changing {
 
 impl Drop for Changing {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.running);
+        if !self.keeps_mark {
+            let _ = fs::remove_file(&self.running);
+        }
     }
 }
 

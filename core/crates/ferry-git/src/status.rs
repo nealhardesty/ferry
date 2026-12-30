@@ -540,8 +540,7 @@ impl Changing {
                 self.stage_one(&mut index, &spelling, &path)?;
             }
         }
-        index.write()?;
-        Ok(())
+        self.write_index(&mut index)
     }
 
     fn setting(&self, name: &str, otherwise: bool) -> bool {
@@ -635,8 +634,7 @@ impl Changing {
                 None => index.remove_path(Path::new(path))?,
             }
         }
-        index.write()?;
-        Ok(())
+        self.write_index(&mut index)
     }
 
     /// Commits what is staged.

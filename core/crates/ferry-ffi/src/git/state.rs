@@ -306,18 +306,18 @@ impl Shared {
             return;
         };
         let done =
-            joined(tokio::task::spawn_blocking(move || Ok(Repo::change(&root)?.gave_back())).await);
+            joined(tokio::task::spawn_blocking(move || Ok(Repo::finish_cut_off(&root)?)).await);
         drop(held);
         match done {
-            Ok(given_back) => {
+            Ok(Some(given_back)) => {
                 locked(&self.git.unfinished).remove(&id);
                 self.say_given_back(id, given_back);
                 self.repo_moved(id).await;
                 // Who looked meanwhile saw it half done.
                 self.repo_changed(id);
             }
-            // Another program is at work in it: next time.
-            Err(error) if error.detail().code == "git.busy" => {}
+            // Another program is at work in it, or has begun something.
+            Ok(None) => {}
             // The folder cannot be written now, or the note is damaged. What
             // is there is shown, and nobody is told of a change: a screen
             // that hears of one looks again at once.

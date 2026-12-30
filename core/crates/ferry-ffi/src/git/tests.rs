@@ -301,6 +301,7 @@ fn half_switched(core: &Core, server: &Server) -> (i64, PathBuf) {
     run(core.repo_switch_branch(id, from.branch.unwrap())).unwrap();
     let note = serde_json::json!({
         "from": from.head.unwrap(), "to": to, "branch": "refs/heads/other", "at": to,
+        "on": "main",
     });
     write(&root, ".git/ferry/move.json", &note.to_string());
     write(&root, "a.txt", "two\n");
@@ -367,18 +368,43 @@ fn looking_keeps_what_was_written_after_the_cut() {
     }
 }
 
-/// A file deleted after the cut looks like one the switch had taken out and
-/// not yet put back: it is there again, in the new branch's version.
+/// A deletion after the cut is somebody's change, as an edit is: it stays,
+/// and a sync of the folder has nothing to bring back everywhere.
 #[test]
-fn a_file_deleted_after_the_cut_is_there_again() {
+fn a_file_deleted_after_the_cut_stays_deleted() {
     let server = Server::start(true);
     let (core, _dir) = started();
     let (id, root) = half_switched(&core, &server);
     std::fs::remove_file(root.join("b.txt")).unwrap();
-    let status = run(core.repo_status(id)).unwrap();
-    assert_eq!(status.branch.as_deref(), Some("other"));
-    assert_eq!(status.changed, 0);
-    assert_eq!(read(&root, "b.txt"), "two\n");
+    for _ in 0..2 {
+        let status = run(core.repo_status(id)).unwrap();
+        assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.changed, 1);
+    }
+    assert!(!root.join("b.txt").exists());
+    assert_eq!(read(&root, "a.txt"), "one\n");
+}
+
+/// Another git has its lock, or has begun something: the repository is
+/// shown, nothing is touched, and nobody waits for the next look.
+#[test]
+fn a_look_leaves_what_another_git_is_doing() {
+    let server = Server::start(true);
+    let (core, _dir) = started();
+    let (id, root) = half_switched(&core, &server);
+    let lock = root.join(".git/index.lock");
+    std::fs::write(&lock, "its").unwrap();
+    write(&root, ".git/ferry/running", "");
+    let look = || run(core.repo_status(id)).unwrap();
+    assert_eq!(look().branch.as_deref(), Some("main"));
+    assert_eq!(read(&root, ".git/index.lock"), "its");
+    std::fs::remove_file(&lock).unwrap();
+    git(&root, &["switch", "-qc", "mine"]);
+    assert_eq!(look().branch.as_deref(), Some("mine"));
+    assert_eq!(read(&root, "b.txt"), "one\n");
+    git(&root, &["switch", "-q", "main"]);
+    assert_eq!(look().branch.as_deref(), Some("other"));
+    assert_eq!(look().changed, 0);
 }
 
 /// Two panes, or a pane and a background sync, look at the same moment.
