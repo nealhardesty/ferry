@@ -423,10 +423,15 @@ key and fingerprint: Open Terminal in the location's menu, and Open Terminal Her
 - Later: several sessions, saved commands.
 - **Then mosh,** asked for with it: the session lives on while the phone sleeps or changes from Wi-Fi to mobile data, which
   is just what iOS breaks in plain SSH. The server needs `mosh-server` and an open UDP port; without them Ferry uses SSH.
-  **The licence is the obstacle, not the work:** mosh and the Rust clients looked at are GPL-3, which Ferry does not link.
-  Two clients under MIT were found (`mosh-go` in Go, `swift-mosh` in Swift), young, and whether they were written without
-  mosh's source is not known: to be settled before either is used. The other way is one of our own in the core, for both
-  platforms, from the published paper; whether the paper says enough to talk to a real server is to be found out.
+  **Written by us, in the core, for both platforms:** the owner's word of 2026-12-30. mosh and the Rust clients looked at
+  are GPL-3, which Ferry does not link.
+  - *Nobody who writes it reads the source of mosh or of a client made from it,* agents included. Allowed: the published
+    paper, the RFCs (AES-OCB is RFC 7253), and what a real `mosh-server` in a container sends to a session of our own,
+    whose key we have. What was learned, and from where, is written down as it is learned.
+  - *First a study, before any screen:* connect to an unchanged `mosh-server`, type a line, read the answer. The paper
+    gives the ideas and may not give the exact bytes; if watching a server does not give them either, we stop there.
+  - *Then* sleep and a change of network, lost and doubled packets, a resized window. Showing what is typed before the
+    server answers comes last: it is the subtle part, and mosh is useful without it.
 
 ## 5. Ideas
 
