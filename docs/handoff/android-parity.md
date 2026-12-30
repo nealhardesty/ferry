@@ -78,7 +78,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Sidebar with locations, favorites, Recents, each sync, recent folders | `Features/Browse/BrowseRoot.swift`, `Features/Root/SidebarPlaces.swift` | The same sidebar from 640 dp. `ui/wide/Sidebar.kt` | – | Same |
 | Sync, Stop, Review and Unlock buttons on each sync in the sidebar | `SidebarPlaces.swift` | Yes. `ui/wide/Sidebar.kt` | – | Same |
 | Sidebar opens and closes, and remembers | Yes, also by a swipe and a key | Yes, by its button and a key. A swipe from the edge is Android's Back | – | Same |
-| Two panes, Show Two Panes, Close Pane | iPad: two folders side by side. `Features/Browse/BrowseRoot.swift`, `FolderScreen.swift` | Two whole Ferrys, on phones too. `ui/wide/Panes.kt`, `PanePlan.kt`, `Shell.kt` | L | iOS |
+| Two panes, Show Two Panes, Close Pane | Two whole Ferrys, on iPhone too. `Features/Root/{WindowView,WindowPlan,PanePlan,PaneDeck,PaneView}.swift` | Two whole Ferrys, on phones too. `ui/wide/Panes.kt`, `PanePlan.kt`, `Shell.kt` | – | Same |
 | Opens where it was left after a relaunch | `App/Restoration.swift` | In a wide window the last place, after Ferry was ended too. On a phone the back stack only, as far as Android restores it | S | Later |
 | Several windows | Declared in `Info.plist` | One activity. *Not checked* in split screen | M | Later |
 | Badge on Syncs | What needs a person | The same kind of count, plus runs that failed or left problems. `runtime/Syncs.kt` | S | Later |
@@ -417,17 +417,8 @@ Only what iOS could have. The rest is in the next table.
 
 ## iPhone and iPad: two panes
 
-SPEC §16.1, "Two panes", is the owner's word for all three. What the iPhone and iPad app lacks of it, read from
-`Features/Browse/BrowseRoot.swift` on 2026-12-29 and not run:
-
-| Wanted | iPad today | iPhone today | Size |
-|---|---|---|---|
-| Two panes at all, one above the other when upright | Side by side only | One pane | L |
-| Each pane a whole Ferry: files, players, syncs, Git, forms, each with its own way back | Folders. A file covers both | – | L |
-| The choice Automatic, Side by Side, One Above the Other, remembered for each shape of window | None | – | M |
-| A divider that is dragged, with Swap Panes, Enlarge This Pane and Show One Pane | *Not checked* | – | M |
-| Copy to and Move to the other pane's folder in one tap; Open in Other Pane | Dragging. The rest *not checked* | – | S |
-| Two players at once, each with a button that silences it | *Not checked* | – | S |
+Built on 2026-12-29 and 30: SPEC §16.1, with "Two panes on iPhone and iPad: where they differ". How, and what was not
+tried: [ios-panes.md](ios-panes.md).
 
 ## Not checked
 

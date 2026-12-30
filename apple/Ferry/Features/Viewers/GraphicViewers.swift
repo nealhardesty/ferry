@@ -29,7 +29,8 @@ struct AnimatedImageViewer: View {
                         }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.circle)
-                        .padding(.bottom, 12)
+                        // Above the "2 of 9" at the viewer's foot, not under it.
+                        .padding(.bottom, 48)
                         .accessibilityIdentifier("viewer.gif.play")
                     }
             } else if unreadable {

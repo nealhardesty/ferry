@@ -21,7 +21,6 @@ stand for several there; keep the two in agreement.
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
-| Two panes, each a whole Ferry, on iPhone too | SPEC §16.1, "Two panes" | Android, d0571a5 | **Being built** since 2026-12-29, branch `ios-panes` |
 | Delete says how many files a folder holds, and how much | android-parity.md, "File actions" | Android | Open, small |
 | One notification when a background sync finished with problems, and no more until a run goes well | android-parity.md | Android | Open, small |
 | The line about a folder's sync opens that sync | android-parity.md | Android | Open, small |
@@ -37,6 +36,10 @@ stand for several there; keep the two in agreement.
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
 | **A fault, first:** on a wide window, a tap on plain text or an empty place inside a card closes the card, with what was typed or a sign-in going on in it | A card closes by its buttons, Back, or a tap beside it | Found by the Google Drive walk on an unfolded emulator, 2026-12-29 (`ui/wide/Card.kt`; 0.9.0 has the same line) | Mended on the Mac in the last work it does for Android, with four faults of Google Drive. On GitHub as the branch `android-drive-fixes`, for the Windows machine to review and merge; what is open is in [android-drive.md](android-drive.md) |
 | A large transfer on mobile data asks first | The core does the work: `askBeforeLargeTransfers()`, then `TransferRecord.mobileData` says that one waits; Continue is `useMobileData(id)`, Cancel is `cancelTransfer(id)`. How many files are copied at once, and thumbnails that follow Wi-Fi, are done in the core and need only their settings | iPhone and iPad, 3c7281b, 3a4864f, eca7ea2 | Open |
+| Dragging from a pane out to another app | SPEC §16.1, "Two panes" (Android "does not drag out to other apps yet") | iPhone and iPad offer it with the system's own drag and drop; not tried there yet from a pane | Open |
+| The pane that waits while one has all the room is named in a row at the foot, with a cross that closes it, instead of a button in the bar. For the Windows machine to judge: a phone's bar is full | SPEC §16.1, "Two panes on iPhone and iPad: where they differ" | iPhone and iPad, 2026-12-30 | Open, small |
+| A pane with little height gives its rows more room: search is a button, the title is small, and the folders above are behind the title | The same place in the SPEC | iPhone and iPad, 2026-12-30 | Open, small |
+| Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Open; to be looked at |
 
 ## Wanted on both, built on neither
 
@@ -50,3 +53,4 @@ stand for several there; keep the two in agreement.
 |---|---|---|
 | Android sorts a folder by name, date, size or kind | SPEC §17.4 | 2026-12-29, 6fa2143 |
 | Sorting, or another view, leaves the switch for hidden files as it is, at the top of a location and in a vault. Mended in the core (`set_folder_view`), so Android no longer has to send the switch along | SPEC §17.4 | 2026-12-29, with this row |
+| Two panes, each a whole Ferry, on iPhone and iPad as on Android | SPEC §16.1, "Two panes", and where iPhone and iPad differ | 2026-12-30, branch `ios-panes`, a2cad2f and what follows it |

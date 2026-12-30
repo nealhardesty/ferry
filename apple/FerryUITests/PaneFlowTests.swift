@@ -344,8 +344,45 @@ final class PaneFlowTests: FlowTestCase {
         attach(app, "two-windows-one-moved")
         // Closed again while both are there: once hidden, a window can no
         // longer be closed, and the system names it over the next tests.
-        app.typeKey("w", modifierFlags: .command)
-        XCTAssertTrue(Patience.until { shown.count == 1 }, "the second window did not close")
+        // Pressed again if it was not delivered, as the simulator's keys can be.
+        for _ in 0..<3 where shown.count > 1 {
+            app.typeKey("w", modifierFlags: .command)
+            _ = Patience.until { shown.count == 1 }
+        }
+        XCTAssertEqual(shown.count, 1, "the second window did not close")
+    }
+
+    /// What stands at a screen's foot stands above the bar and the strip, in
+    /// either pane: the slideshow's controls, and the button of a form.
+    func testControlsAtTheFootAreAboveTheBar() {
+        var app = start("1:Photos", ["-FerryPanes", "YES", "-FerryShow", "slideshow"])
+        for pane in [first(app), second(app)] {
+            let next = pane.descendants(matching: .any)["slideshow.next"].firstMatch
+            let position = pane.descendants(matching: .any)["slideshow.position"].firstMatch
+            XCTAssertTrue(next.appears(), "no slideshow in \(pane.label)")
+            XCTAssertLessThanOrEqual(next.frame.maxY, floor(app), "Next is under the bar in \(pane.label)")
+            tapStill(next)
+            XCTAssertTrue(
+                Patience.until { position.label.hasPrefix("2 of") }, "Next does nothing in \(pane.label)")
+        }
+        attach(app, "panes-slideshows")
+        app.terminate()
+
+        app = start("1:", ["-FerryPanes", "YES"])
+        let two = second(app)
+        XCTAssertTrue(item("Notes", in: two).appears())
+        enter("Notes", app, in: two)
+        XCTAssertTrue(item("Ideas.txt", in: two).appears())
+        go(app, to: "Syncs")
+        let new = two.descendants(matching: .any)["syncs.new"].firstMatch
+        XCTAssertTrue(new.appears(), "Syncs is not in the second pane")
+        tapStill(new)
+        let begin = app.buttons["Start Syncing"].firstMatch
+        XCTAssertTrue(begin.appears(), "the form did not open")
+        XCTAssertGreaterThan(begin.frame.minY, two.frame.minY, "the form is not in the second pane")
+        XCTAssertTrue(
+            Patience.until { begin.frame.maxY <= self.floor(app) }, "the form's button is under the bar")
+        attach(app, "panes-form-below")
     }
 
     /// Drags a row. It lifts after half a second and its menu opens a little

@@ -132,6 +132,53 @@ extension View {
     }
 }
 
+extension View {
+    /// Keeps a pane's content clear of the window's bar and strip the way a
+    /// tab bar of its own would: as the safe area of the UIKit controller
+    /// around it. SwiftUI's `safeAreaPadding` around a tab view or a
+    /// navigation stack reaches the lists inside and nothing else: controls
+    /// at a screen's foot stood under the bar (SPEC §27).
+    ///
+    /// Set inside the tab view or the stack that is to keep clear.
+    func keepsClear(foot: CGFloat) -> some View {
+        background { FootKeeper(foot: foot).takesNoRoom() }
+    }
+}
+
+private struct FootKeeper: UIViewRepresentable {
+    let foot: CGFloat
+
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        return view
+    }
+
+    func updateUIView(_ view: Finder, context: Context) {
+        view.foot = foot
+        view.set()
+    }
+
+    final class Finder: UIView {
+        var foot: CGFloat = 0
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            set()
+        }
+
+        func set() {
+            var here = next
+            while let responder = here, !(responder is UITabBarController || responder is UINavigationController) {
+                here = responder.next
+            }
+            guard let around = here as? UIViewController, around.additionalSafeAreaInsets.bottom != foot else { return }
+            around.additionalSafeAreaInsets.bottom = foot
+        }
+    }
+}
+
 private struct KeyboardWatch: UIViewRepresentable {
     let change: (CGFloat) -> Void
 

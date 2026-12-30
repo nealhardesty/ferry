@@ -9,6 +9,8 @@ struct ViewerScreen: View {
     @Environment(PaneDeck.self) private var deck
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let request: ViewerRequest
+    /// What the window's bar lies over at the foot of the pane it is in.
+    let foot: CGFloat
     let close: () -> Void
 
     @State private var index: Int
@@ -16,8 +18,9 @@ struct ViewerScreen: View {
     @State private var sharing: ShareRequest?
     @State private var slideshow = false
 
-    init(request: ViewerRequest, close: @escaping () -> Void) {
+    init(request: ViewerRequest, foot: CGFloat = 0, close: @escaping () -> Void) {
         self.request = request
+        self.foot = foot
         self.close = close
         _index = State(initialValue: request.index)
     }
@@ -107,6 +110,7 @@ struct ViewerScreen: View {
                         .accessibilityIdentifier("viewer.position")
                 }
             }
+            .keepsClear(foot: foot)
         }
         .environment(chrome)
         .onAppear {
