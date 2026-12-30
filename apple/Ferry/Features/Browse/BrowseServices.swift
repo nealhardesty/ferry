@@ -562,8 +562,11 @@ struct BrowseHost: ViewModifier {
                 guard let action else { return }
                 QuickActionInbox.shared.pending = nil
                 model.showsSettings = false
-                deck.inUse.place = action.place
-                if action == .transfers { services.showsTransfers = true }
+                let pane = deck.inUse
+                pane.leave {
+                    pane.place = action.place
+                    if action == .transfers { services.showsTransfers = true }
+                }
             }
     }
 

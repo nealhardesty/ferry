@@ -14,6 +14,9 @@ struct PaneView: View {
     let foot: CGFloat
     /// What it has for itself, inside the screen's edges.
     let room: CGSize
+    /// It has little height, the keyboard left out of it: a bar that is
+    /// laid out anew when the keyboard comes takes the search's focus away.
+    let isShort: Bool
     let opener: SidebarOpener
 
     var body: some View {
@@ -35,7 +38,7 @@ struct PaneView: View {
         .safeAreaPadding(.bottom, foot)
         // Half an iPad is as wide as a phone, and is laid out as one.
         .environment(\.horizontalSizeClass, room.width < 640 ? .compact : sizeClass)
-        .environment(\.isShortPane, deck.hasTwo && room.height < 480)
+        .environment(\.isShortPane, isShort)
         .environment(\.sidebarOpener, opener)
         .environment(pane)
         .accessibilityElement(children: .contain)

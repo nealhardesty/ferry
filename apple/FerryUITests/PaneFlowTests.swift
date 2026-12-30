@@ -77,7 +77,9 @@ final class PaneFlowTests: FlowTestCase {
         let divider = element(app, "pane.divider")
         XCTAssertTrue(divider.appears(), "no divider", file: file, line: line)
         divider.tap()
-        let entry = app.buttons[label].firstMatch
+        // The iPad's sidebar has a button of the same name.
+        let entry = app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != 'panes.toggle'", label))
+            .firstMatch
         XCTAssertTrue(entry.appears(), "the divider's menu has no \(label)", file: file, line: line)
         tapStill(entry)
     }
@@ -146,10 +148,9 @@ final class PaneFlowTests: FlowTestCase {
         let app = start("1:", ["-FerryPanes", "YES"])
         XCTAssertTrue(item("Photos", in: first(app)).appears(), "the first pane shows no folder")
         // A touch on the first pane's title makes it the one in use.
-        first(app).navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // (Its middle is the search field on an iPad.)
+        first(app).navigationBars.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
         go(app, to: "Syncs")
-        _ = element(app, "syncs.new").appears(within: 5)
-        note(app.debugDescription, as: "syncs-tree")
         XCTAssertTrue(
             first(app).descendants(matching: .any)["syncs.new"].firstMatch.appears(), "Syncs is not in the first pane")
         XCTAssertTrue(item("Photos", in: second(app)).appears(), "the second pane changed with the first")
@@ -279,6 +280,73 @@ final class PaneFlowTests: FlowTestCase {
         drag(item("Crossing log.md", in: one), onto: item("Notes", in: two), app, holding: 2)
         XCTAssertTrue(two.navigationBars["Notes"].firstMatch.appears(), "the folder did not open")
         XCTAssertTrue(item("Crossing log.md", in: two).appears(), "what was dropped is not in it")
+    }
+
+    /// The sidebar's rows take a file: a favorite, and a location.
+    func testAFileIsDroppedOnTheSidebar() throws {
+        try XCTSkipUnless(isPad, "SKIPPED: the sidebar is an iPad matter.")
+        let app = start("1:", ["-FerryPanes", "YES"])
+        let one = first(app)
+        XCTAssertTrue(item("Notes", in: one).appears(), "the first pane shows no folder")
+        bringUp("Crossing log.md", app, in: one)
+        let photos = element(app, "home.favourite.Photos")
+        XCTAssertTrue(photos.appears(), "no favorite in the sidebar")
+        drag(item("Crossing log.md", in: one), onto: photos, app, holding: 0.6)
+        XCTAssertTrue(waitGoneQuietly(item("Crossing log.md", in: one)), "the favorite did not take it")
+        enter("Photos", app, in: one)
+        bringUp("Crossing log.md", app, in: one)
+        XCTAssertTrue(item("Crossing log.md", in: one).appears(), "it did not arrive in the favorite")
+        attach(app, "panes-dropped-on-favorite")
+        drag(item("Crossing log.md", in: one), onto: element(app, "home.location.Ferry on My iPad"), app, holding: 0.6)
+        XCTAssertTrue(waitGoneQuietly(item("Crossing log.md", in: one)), "the location did not take it")
+        bringUp("Crossing log.md", app, in: second(app))
+        XCTAssertTrue(item("Crossing log.md", in: second(app)).appears(), "it did not arrive at the location's top")
+    }
+
+    /// Searching in one pane: the keyboard comes and stays, what is typed
+    /// is found, and afterwards the other pane is where it was.
+    func testSearchingInAPane() {
+        let app = start("1:", ["-FerryPanes", "YES"])
+        let one = first(app)
+        XCTAssertTrue(item("Notes", in: second(app)).appears(), "the second pane shows no folder")
+        let field = one.searchFields.firstMatch
+        if !field.exists { tapStill(one.buttons["Search"].firstMatch) }
+        XCTAssertTrue(field.appears(), "no search field")
+        tapStill(field)
+        XCTAssertTrue(app.keyboards.firstMatch.appears(), "no keyboard")
+        Patience.rest(1)
+        app.typeText("cross")
+        XCTAssertTrue(
+            Patience.until { (field.value as? String)?.lowercased() == "cross" }, "what was typed is not in the field")
+        XCTAssertTrue(one.staticTexts["1 result"].firstMatch.appears(), "nothing was found")
+        attach(app, "panes-searching")
+        app.typeText("\n")
+        XCTAssertTrue(item("Notes", in: second(app)).appears(), "the second pane lost its place")
+    }
+
+    /// Two windows of Ferry: what one opens leaves the other where it was.
+    func testTwoWindowsEachKeepTheirPlace() throws {
+        try XCTSkipUnless(isPad, "SKIPPED: only an iPad has two windows of an app.")
+        let app = start("1:", ["-FerryWindows", "2"])
+        XCTAssertTrue(Patience.until { app.windows.matching(NSPredicate(format: "isEnabled == true")).count >= 1 })
+        Patience.rest(6)
+        note(app.debugDescription, as: "windows-tree")
+        attach(app, "two-windows")
+        let shown = app.descendants(matching: .any).matching(identifier: "pane.main")
+        XCTAssertEqual(shown.count, 2, "there are not two windows to test with")
+        let (a, b) = (shown.element(boundBy: 0), shown.element(boundBy: 1))
+        let front = a.descendants(matching: .any)["item.Photos"].firstMatch.isHittable ? a : b
+        let back = front == a ? b : a
+        enter("Photos", app, in: front)
+        XCTAssertTrue(app.descendants(matching: .any)["item.Fog.png"].firstMatch.appears())
+        Patience.rest(2)
+        XCTAssertTrue(back.descendants(matching: .any)["item.Notes"].firstMatch.exists, "the other window went along")
+        attach(app, "two-windows-one-moved")
+        app.terminate()
+        // Gone again, or it would come back in the tests after this one.
+        let alone = start("1:", ["-FerryWindows", "1"])
+        Patience.rest(3)
+        XCTAssertEqual(alone.descendants(matching: .any).matching(identifier: "pane.main").count, 1)
     }
 
     /// Drags a row. It lifts after half a second and its menu opens a little

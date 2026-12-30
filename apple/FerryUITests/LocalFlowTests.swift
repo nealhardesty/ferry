@@ -154,7 +154,8 @@ final class LocalFlowTests: FlowTestCase {
             // And back to a folder, by a location.
             sidebarRow(app, "home.location.\(Self.deviceFolder)", "a location, in the sidebar").tap()
             wait(app, "item.Photos", "the folder again, \(name)")
-            waitFor(recents, "isSelected == false", "Recents is still marked, \(name)")
+            // Scrolled out of the sidebar's sight, its row may be gone.
+            eventually("Recents is still marked, \(name)") { !recents.exists || !recents.isSelected }
             app.terminate()
         }
     }

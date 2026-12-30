@@ -96,7 +96,8 @@ extension SyncsSession {
 
     /// Shows screens of a sync from anywhere in the app.
     func show(_ routes: [SyncRoute]) {
-        deck.inUse.showSyncs(routes)
+        let pane = deck.inUse
+        pane.leave { pane.showSyncs(routes) }
     }
 
     /// Takes a sync out of Ferry. The files in its folders stay.
