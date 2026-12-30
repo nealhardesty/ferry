@@ -5,7 +5,7 @@
 // How a build script speaks to cargo.
 #![allow(clippy::print_stdout)]
 
-const SOURCE: &str = "src/android/strcasecmp.c";
+const SOURCE: &str = "android/strcasecmp.c";
 
 fn main() {
     println!("cargo::rerun-if-changed={SOURCE}");
