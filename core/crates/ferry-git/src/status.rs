@@ -128,7 +128,10 @@ fn options() -> StatusOptions {
         .include_ignored(false)
         // Another repository inside this one is that repository's.
         .exclude_submodules(true)
-        .include_unreadable(true);
+        .include_unreadable(true)
+        // Unless told so, libgit2 writes the index after a look, and holds
+        // its lock without Ferry's mark. Only `refresh` writes it.
+        .update_index(false);
     options
 }
 
