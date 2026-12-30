@@ -36,7 +36,8 @@ stand for several there; keep the two in agreement.
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| **A fault, first:** on a wide window, a tap on plain text or an empty place inside a card closes the card, with what was typed or a sign-in going on in it | A card closes by its buttons, Back, or a tap beside it | Found by the Google Drive walk on an unfolded emulator, 2026-12-29 (`ui/wide/Card.kt`; 0.9.0 has the same line) | Mended on the Mac in the last work it does for Android, with four faults of Google Drive. It comes as the branch `android-drive-fixes`, for the Windows machine to review and merge |
+| **A fault, first:** on a wide window, a tap on plain text or an empty place inside a card closes the card, with what was typed or a sign-in going on in it | A card closes by its buttons, Back, or a tap beside it | Found by the Google Drive walk on an unfolded emulator, 2026-12-29 (`ui/wide/Card.kt`; 0.9.0 has the same line) | Mended on the Mac in the last work it does for Android, with four faults of Google Drive. On GitHub as the branch `android-drive-fixes`, for the Windows machine to review and merge; what is open is in [android-drive.md](android-drive.md) |
+| A large transfer on mobile data asks first | The core does the work: `askBeforeLargeTransfers()`, then `TransferRecord.mobileData` says that one waits; Continue is `useMobileData(id)`, Cancel is `cancelTransfer(id)`. How many files are copied at once, and thumbnails that follow Wi-Fi, are done in the core and need only their settings | iPhone and iPad, 3c7281b, 3a4864f, eca7ea2 | Open |
 
 ## Wanted on both, built on neither
 
