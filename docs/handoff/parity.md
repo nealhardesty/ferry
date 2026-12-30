@@ -40,12 +40,13 @@ stand for several there; keep the two in agreement.
 | Look whether Google documents and Drive shortcuts are left out of what is offered to the other pane: they have no content to copy | SPEC §8.5 | iPhone and iPad, 2026-12-30 | Open; to be looked at |
 | Drive's words before deleting several items: "They go to Google Drive’s trash, …" beside "It goes…" | SPEC §8.5 | iPhone and iPad, 2026-12-30 | Open, small |
 | A sync that finished with problems notifies under the switch "A Sync Failed". Look whether Android's switches cover it, or say where it belongs | SPEC §21.4 | iPhone and iPad, 630cd17 | Open, small |
+| Favorites, recents and the place in a PDF follow a rename and a move, and go with a deletion | SPEC §17.6. Mended in the core, so it comes with it. To look at: that the favorites on screen are read again at `DefinitionsChanged(FAVOURITES)` | Found while building the reader: a rename in either app left the favorite pointing at nothing | Open, small: only to be looked at |
+| **The PDF reader**: four layouts, each file opened where it was left, Contents with page pictures, search, links, dark pages, trimmed margins, right to left, passwords, bookmarks | SPEC §22.10, with the numbers. The memory is the core's (`readingPlace`, `setReadingPlace`, `readingBookmarks`, `setReadingBookmark`): the app says where it is and keeps nothing itself | iPhone and iPad, 2026-12-30, branch `ios-pdf`. The surprise: the page component says page 1 for a moment after opening; written down, that is the page lost | Open; high priority, the owner's word |
 
 ## Wanted on both, built on neither
 
 | Wanted | Behavior | State |
 |---|---|---|
-| A PDF reader for reading: page layouts, the page remembered, then search and contents | ROADMAP §4.6. Whoever builds first writes the exact behavior into the SPEC, and the other follows it | High priority, the owner's word. The Mac begins after two panes. On Android it comes after ranks 5 and 6 of `android-parity.md` (thumbnails, and the next file in the viewer), which change the same viewer; first a trial of what the system's PDF reader can do on Android 12 |
 
 ## Settled
 

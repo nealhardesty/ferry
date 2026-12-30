@@ -145,6 +145,8 @@ pub(crate) struct Shared {
     pub(crate) registry: Registry,
     /// Folder listings kept for a moment, so paging does not list twice.
     pub(crate) listings: Listings,
+    /// Where documents inside vaults were left, until a vault locks.
+    pub(crate) vault_reading: crate::reading::VaultReading,
     /// The loopback player (SPEC §9.5). Listens only while something is
     /// registered.
     pub(crate) player: ferry_serve::LoopbackPlayer,
@@ -269,6 +271,7 @@ impl Core {
                 db,
                 registry: Registry::default(),
                 listings: Listings::default(),
+                vault_reading: crate::reading::VaultReading::default(),
                 player: ferry_serve::LoopbackPlayer::new(ferry_serve::PlayerConfig::default()),
                 start,
                 root: CancellationToken::new(),
@@ -400,6 +403,7 @@ impl Core {
                 });
             }
             shared.listings.clear();
+            shared.vault_reading.clear();
             shared.player.stop().await;
             // Jobs stop at their next piece and are left interrupted, to
             // be resumed (SPEC §9.2).
@@ -490,6 +494,7 @@ impl Core {
             self.shared.bus.emit(Event::AppLockChanged { locked });
             if locked {
                 self.shared.listings.clear();
+                self.shared.vault_reading.clear();
                 // Nothing plays behind the lock (SPEC §14.3).
                 self.shared.player.revoke_all();
                 for vault_id in self.shared.registry.lock_all() {

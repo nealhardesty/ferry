@@ -36,8 +36,13 @@ class FlowTestCase: XCTestCase {
     /// (`LaunchArguments.leaveReceipt`). When that is not how many were sent, the
     /// app is started once more, and the log says so in capitals. Twice is
     /// a fault.
+    ///
+    /// An iPad's sidebar is open unless the test says how it wants it: the
+    /// window remembers it from the test before (the accessibility audit
+    /// missed its first screen after a test that had closed it, 2026-12-30).
     @discardableResult
-    func launch(_ arguments: [String]) -> XCUIApplication {
+    func launch(_ wanted: [String]) -> XCUIApplication {
+        let arguments = wanted.contains("-FerrySidebar") ? wanted : wanted + ["-FerrySidebar", "open"]
         let app = XCUIApplication()
         let sent = arguments.filter { $0.hasPrefix("-Ferry") }.count
         for attempt in 1...2 {

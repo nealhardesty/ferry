@@ -7,7 +7,10 @@ struct ViewerScreen: View {
     @Environment(BrowseServices.self) private var services
     @Environment(BrowsePane.self) private var pane
     @Environment(PaneDeck.self) private var deck
+    @Environment(SetupSession.self) private var setup
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let request: ViewerRequest
     /// What the window's bar lies over at the foot of the pane it is in.
     let foot: CGFloat
@@ -17,6 +20,9 @@ struct ViewerScreen: View {
     @State private var info: BrowseItem?
     @State private var sharing: ShareRequest?
     @State private var slideshow = false
+    /// A PDF alone on the screen, after a tap on it.
+    @State private var immersed = false
+    @State private var showsContents = false
 
     init(request: ViewerRequest, foot: CGFloat = 0, close: @escaping () -> Void) {
         self.request = request
@@ -26,27 +32,38 @@ struct ViewerScreen: View {
     }
 
     private var chrome: ViewerChrome { pane.chrome }
+    /// The PDF on screen, once its page has made its reader.
+    private var reader: PDFReader? { chrome.readers[item] }
     private var hasSound: Bool { [.video, .audio].contains(FileKind(item)) }
+    private var isPDF: Bool { FileKind(item) == .pdf }
     private var item: BrowseItem { request.items[min(index, request.items.count - 1)] }
 
     var body: some View {
         NavigationStack {
             Group {
                 if request.items.count > 1 {
-                    TabView(selection: $index) {
-                        ForEach(Array(request.items.enumerated()), id: \.offset) { offset, item in
-                            ViewerPage(item: item, editing: false, archive: request.archive)
-                                .tag(offset)
-                        }
+                    ViewerPager(
+                        count: request.items.count, index: $index, animated: !reduceMotion, isHeld: chrome.holdsClose
+                    ) { offset in
+                        ViewerPage(item: request.items[offset], editing: false, archive: request.archive)
+                            .environment(services).environment(pane).environment(deck).environment(chrome)
+                            .environment(\.scenePhase, scenePhase)
+                            .environment(\.horizontalSizeClass, sizeClass)
+                            .tint(setup.settings.accent)
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
                     .ignoresSafeArea(edges: .bottom)
                 } else {
                     ViewerPage(item: item, editing: request.editing, archive: request.archive)
                 }
             }
             .navigationTitle(Text(verbatim: item.name))
-            .navigationSubtitle(hasSound && request.items.count > 1 ? position : Text(verbatim: ""))
+            .background {
+                // Beside the pages of a PDF too, past the safe area.
+                if let reader, reader.state == .ready {
+                    Color(uiColor: PDFCanvas.ground(dark: reader.isDark)).ignoresSafeArea()
+                }
+            }
+            .navigationSubtitle(subtitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -77,21 +94,33 @@ struct ViewerScreen: View {
                         }
                         .accessibilityIdentifier("viewer.sound")
                     }
+                    if let reader, reader.state == .ready {
+                        Button {
+                            showsContents = true
+                        } label: {
+                            Label("Contents", systemImage: "list.bullet")
+                        }
+                        .accessibilityIdentifier("viewer.pdf.contents")
+                    }
                     // An entry of a zip has no place of its own to share or
                     // describe until it is extracted.
-                    if request.archive == nil {
+                    if request.archive == nil || isPDF {
                         Menu {
-                            Button {
-                                sharing = ShareRequest(items: [item])
-                            } label: {
-                                Label("Share…", systemImage: "square.and.arrow.up")
+                            if let reader, reader.state == .ready { PDFMenuItems(reader: reader) }
+                            if isPDF, request.items.count > 1 { otherFiles }
+                            if request.archive == nil {
+                                Button {
+                                    sharing = ShareRequest(items: [item])
+                                } label: {
+                                    Label("Share…", systemImage: "square.and.arrow.up")
+                                }
+                                Button {
+                                    info = item
+                                } label: {
+                                    Label("Get Info", systemImage: "info.circle")
+                                }
+                                Section { PaneMenuItems(pane: pane) }
                             }
-                            Button {
-                                info = item
-                            } label: {
-                                Label("Get Info", systemImage: "info.circle")
-                            }
-                            Section { PaneMenuItems(pane: pane) }
                         } label: {
                             Label("More", systemImage: "ellipsis.circle")
                         }
@@ -99,13 +128,43 @@ struct ViewerScreen: View {
                     }
                 }
             }
+            .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
+            // The bar lies on the ground of the pages.
+            .toolbarColorScheme(reader?.state == .ready && reader?.isDark == true ? .dark : nil, for: .navigationBar)
+            .statusBarHidden(immersed)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let reader, reader.isFinding { PDFFindBar(reader: reader) }
+            }
             .safeAreaInset(edge: .bottom) { atTheFoot }
             .keepsClear(foot: foot, unseen: pane.sheet != nil)
         }
         .environment(chrome)
+        // Only the file on screen is being read, not the ones beside it that
+        // a swipe would bring.
+        .onChange(of: reader?.state == .ready ? reader.map(ObjectIdentifier.init) : nil, initial: true) { old, new in
+            guard old != new || new != nil else { return }
+            for other in chrome.readers.values where other !== reader { other.endReading() }
+            guard new != nil, let reader else { return }
+            reader.beginReading()
+            reader.canvas.tapped = {
+                // With VoiceOver a bar that is away cannot be found again.
+                guard !UIAccessibility.isVoiceOverRunning, !reader.isFinding else { return }
+                immerse(!immersed)
+            }
+        }
+        .onChange(of: index) { immerse(false) }
+        .onChange(of: reader?.isFinding == true) { _, finding in if finding { immerse(false) } }
+        .onDisappear {
+            for reader in chrome.readers.values { reader.endReading() }
+            immerse(false)
+        }
+        .paneSheet("pdf-contents", isPresented: $showsContents) {
+            if let reader { PDFContentsView(reader: reader) { showsContents = false } }
+        }
         .onAppear {
             chrome.isSilent = false
             chrome.animations = [:]
+            chrome.readers = [:]
             chrome.close = {
                 // Something else was asked for in its place.
                 if let next = chrome.afterClose {
@@ -123,11 +182,50 @@ struct ViewerScreen: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled else { return }
-                let next = (index + 1) % request.items.count
-                if reduceMotion { index = next } else { withAnimation { index = next } }
+                guard let next = nextPicture else { return slideshow = false }
+                index = next
             }
         }
         .accessibilityIdentifier("viewer.screen")
+    }
+
+    private func immerse(_ on: Bool) {
+        guard on != immersed else { return }
+        withAnimation(reduceMotion ? nil : .default) { immersed = on }
+        pane.hidesBar = on
+    }
+
+    /// A swipe turns the pages of a PDF in some of its layouts: the files
+    /// beside it are always reached from here too (SPEC §22.10).
+    private var otherFiles: some View {
+        Section {
+            Button {
+                index += 1
+            } label: {
+                Label("Next File", systemImage: "chevron.right.2")
+            }
+            .disabled(index + 1 >= request.items.count)
+            Button {
+                index -= 1
+            } label: {
+                Label("Previous File", systemImage: "chevron.left.2")
+            }
+            .disabled(index == 0)
+        }
+    }
+
+    /// The slideshow goes from picture to picture, past what is none.
+    private var nextPicture: Int? {
+        let count = request.items.count
+        return (1...count).map { (index + $0) % count }.first { FileKind(request.items[$0]) == .image }
+    }
+
+    /// A PDF counts its pages as well: there the number says that it is of
+    /// the files.
+    private var subtitle: Text {
+        guard request.items.count > 1 else { return Text(verbatim: "") }
+        if isPDF { return Text("File \(index + 1) of \(request.items.count)") }
+        return hasSound ? position : Text(verbatim: "")
     }
 
     /// Which file of how many this is.
@@ -139,7 +237,9 @@ struct ViewerScreen: View {
     @ViewBuilder
     private var atTheFoot: some View {
         let moving = chrome.animations[item]
-        if moving != nil || (request.items.count > 1 && !hasSound) {
+        if let reader, reader.state == .ready {
+            PDFPosition(reader: reader).padding(.bottom, 6)
+        } else if moving != nil || (request.items.count > 1 && !hasSound && !isPDF) {
             VStack(spacing: 8) {
                 if let moving {
                     Button {
@@ -189,7 +289,7 @@ struct ViewerPage: View {
             if viewer.streams {
                 viewer.make(ViewerContext(item: item, file: nil, editing: editing))
             } else if let file {
-                viewer.make(ViewerContext(item: item, file: file, editing: editing))
+                viewer.make(ViewerContext(item: item, file: file, editing: editing, isEntry: archive != nil))
             } else if let failure {
                 ErrorState(title: "Could not open “\(item.name)”", error: failure) {
                     self.failure = nil

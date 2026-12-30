@@ -19,6 +19,8 @@
     ///                            a location: Documents/ferry-ui-vault/Holder/Sealed, made by
     ///                            the core, holding one folder, then locked and taken out of
     ///                            Ferry again. "UI Test Holder" is the location above it
+    ///     -FerrySyncSeed books   a location "UI Test Books" with two PDFs, and nothing
+    ///                            remembered of how or where any was read
     ///
     /// Nothing here is in a release build, and a person never sets it.
     @MainActor
@@ -65,6 +67,26 @@
                 draft: LocationDraft(
                     name: vaultHolder, connectionId: nil, path: root.appendingPathComponent("Holder").path,
                     bookmark: nil, createFolder: true, probe: true))
+        }
+
+        static let books = "UI Test Books"
+
+        /// Removing the location forgets what was read in it.
+        private static func seedBooks(core: any CoreClient, documents: URL) async throws {
+            let root = documents.appendingPathComponent("ferry-ui-books")
+            for location in try await core.locations() where location.path.contains("/ferry-ui-books") {
+                try await core.removeLocation(id: location.id)
+            }
+            try? await core.resetSetting(key: "reading.layout")
+            try? await core.resetSetting(key: "reading.dark_pages")
+            try? FileManager.default.removeItem(at: root)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            for name in ["One", "Other"] {
+                try PreviewPDF.book(pages: 40).write(to: root.appendingPathComponent("\(name).pdf"))
+            }
+            _ = try await core.addLocation(
+                draft: LocationDraft(
+                    name: books, connectionId: nil, path: root.path, bookmark: nil, createFolder: true, probe: true))
         }
 
         static func apply(core: any CoreClient) async {
@@ -117,6 +139,8 @@
                     }
                 case "vault":
                     try await seedVault(core: core, documents: documents)
+                case "books":
+                    try await seedBooks(core: core, documents: documents)
                 case "thin":
                     for index in 1...14 {
                         try? files.removeItem(at: root.appendingPathComponent("From/Letters/Letter \(index).txt"))

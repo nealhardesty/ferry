@@ -69,6 +69,19 @@ pub trait Stores: Send + Sync + 'static {
     fn folder_changed(&self, location: LocationId, path: &str, below: bool) {
         let _ = (location, path, below);
     }
+
+    /// Told that an operation renamed or moved an item, with everything
+    /// below it. `favourites`: some of them changed with it, so that a list
+    /// on screen has to be read again. The default does nothing.
+    fn item_moved(&self, from: (LocationId, &str), to: (LocationId, &str), favourites: bool) {
+        let _ = (from, to, favourites);
+    }
+
+    /// Told that an operation deleted an item, with everything below it.
+    /// The default does nothing.
+    fn item_deleted(&self, location: LocationId, path: &str, favourites: bool) {
+        let _ = (location, path, favourites);
+    }
 }
 
 /// A fixed table of stores. For the command-line tool and for tests.

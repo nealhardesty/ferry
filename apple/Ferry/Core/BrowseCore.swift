@@ -36,6 +36,20 @@ protocol BrowseCore: Sendable {
     func removeFavourite(locationId: Int64, path: String) async throws -> Bool
     func reorderFavourites(order: [Int64]) async throws
 
+    // MARK: Reading (SPEC §22.10)
+
+    /// Where a document was left; a new one is at its first page in the
+    /// layout last chosen for any. Inside a vault it is held in memory until
+    /// the lock.
+    func readingPlace(locationId: Int64, path: String) async throws -> ReadingPlace
+    /// `chosen`: the person just chose this layout, for new ones to follow.
+    func setReadingPlace(locationId: Int64, path: String, place: ReadingPlace, chosen: Bool) async throws
+    /// The bookmarked pages, counted from 0.
+    func readingBookmarks(locationId: Int64, path: String) async throws -> [UInt32]
+    /// Refused inside a vault. Answers with the bookmarks there are now.
+    @discardableResult
+    func setReadingBookmark(locationId: Int64, path: String, page: UInt32, on: Bool) async throws -> [UInt32]
+
     // MARK: One item
 
     func stat(locationId: Int64, path: String) async throws -> FileEntry

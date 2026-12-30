@@ -9,7 +9,7 @@
         static func data(named name: String) -> Data {
             switch FileNames.extension(of: name) {
             case "png", "jpg", "jpeg", "heic", "gif": picture(named: name)
-            case "pdf": pdf(titled: FileNames.split(name).stem)
+            case "pdf": PreviewPDF.data(named: name)
             case "wav": tone()
             case "md": Data(markdown.utf8)
             case "swift": Data(swift.utf8)
@@ -59,22 +59,6 @@
                     let y = horizon + CGFloat(band * band) * size.height * 0.012 + 8
                     context.fill(
                         CGRect(x: size.width * unit(UInt64(band * 4)) * 0.5, y: y, width: size.width * 0.4, height: 3))
-                }
-            }
-        }
-
-        static func pdf(titled title: String) -> Data {
-            let page = CGRect(x: 0, y: 0, width: 612, height: 792)
-            return UIGraphicsPDFRenderer(bounds: page).pdfData { context in
-                for number in 1...3 {
-                    context.beginPage()
-                    let heading: [NSAttributedString.Key: Any] = [.font: UIFont.boldSystemFont(ofSize: 28)]
-                    let body: [NSAttributedString.Key: Any] = [
-                        .font: UIFont.systemFont(ofSize: 13), .foregroundColor: UIColor.darkGray,
-                    ]
-                    (title as NSString).draw(at: CGPoint(x: 72, y: 72), withAttributes: heading)
-                    ("Page \(number) of 3" as NSString).draw(at: CGPoint(x: 72, y: 112), withAttributes: body)
-                    (plainText as NSString).draw(in: page.insetBy(dx: 72, dy: 150), withAttributes: body)
                 }
             }
         }

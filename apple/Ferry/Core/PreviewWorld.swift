@@ -71,6 +71,10 @@
             /// Locations whose store makes pictures of its own files.
             var storeThumbnails: Set<Int64> = []
             var recents: [RecentPlace] = []
+            /// Where documents were left, and their bookmarks.
+            var reading: [ItemPlace: ReadingPlace] = [:]
+            var readingLayout = ReadingLayout.continuous
+            var bookmarks: [ItemPlace: [UInt32]] = [:]
             var jobs: [Int64: Job] = [:]
             var reports: [Int64: TransferReport] = [:]
             var faults: [ItemPlace: FerryError] = [:]
@@ -143,6 +147,9 @@
             state.withLock { state in
                 state.vaults = vaults
                 state.locked = locked
+                for place in state.reading.keys where locked.contains(place.locationId) {
+                    state.reading[place] = nil
+                }
             }
         }
 
@@ -389,6 +396,39 @@
             }
         }
 
+        func readingPlace(_ place: ItemPlace) -> ReadingPlace {
+            state.withLock {
+                $0.reading[place]
+                    ?? ReadingPlace(layout: $0.readingLayout, page: 0, rightToLeft: false, trimMargins: false)
+            }
+        }
+
+        func setReadingPlace(_ place: ItemPlace, _ reading: ReadingPlace, chosen: Bool) {
+            state.withLock { state in
+                guard !state.locked.contains(place.locationId) else { return }
+                state.reading[place] = reading
+                if chosen, !state.vaults.contains(place.locationId) { state.readingLayout = reading.layout }
+            }
+        }
+
+        func readingBookmarks(_ place: ItemPlace) -> [UInt32] {
+            state.withLock { $0.bookmarks[place] ?? [] }
+        }
+
+        func setReadingBookmark(_ place: ItemPlace, page: UInt32, on: Bool) throws -> [UInt32] {
+            try state.withLock { state in
+                guard !state.vaults.contains(place.locationId) else {
+                    throw FerryError.Unsupported(
+                        detail: ErrorDetail(
+                            code: "browse.vault.not-kept", retryable: false, path: place.path, message: nil))
+                }
+                var pages = Set(state.bookmarks[place] ?? [])
+                if on { pages.insert(page) } else { pages.remove(page) }
+                state.bookmarks[place] = pages.sorted()
+                return pages.sorted()
+            }
+        }
+
         func clearRecents() {
             state.withLock { $0.recents = [] }
         }
@@ -434,11 +474,24 @@
                 for (path, child) in files where path == from || path.hasPrefix(from + "/") {
                     files[path] = nil
                     files[to + path.dropFirst(from.count)] = child
+                    let (old, new) = (
+                        ItemPlace(locationId: locationId, path: path),
+                        ItemPlace(locationId: locationId, path: to + path.dropFirst(from.count))
+                    )
+                    state.reading[new] = state.reading.removeValue(forKey: old)
+                    state.bookmarks[new] = state.bookmarks.removeValue(forKey: old)
+                    state.favourites = state.favourites.map { pin in
+                        guard pin.locationId == locationId, pin.path == path else { return pin }
+                        return FavouritePlace(
+                            id: pin.id, locationId: locationId, path: new.path, isFolder: pin.isFolder,
+                            name: FileNames.name(of: new.path))
+                    }
                 }
                 state.files[locationId] = files
                 return Self.entry(to, node)
             }
             send(.folderChanged(locationId: locationId, path: FileNames.parent(of: from)))
+            send(.definitionsChanged(what: .favourites))
             return entry
         }
 

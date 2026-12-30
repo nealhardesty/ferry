@@ -88,6 +88,61 @@ struct VaultLiveTests {
         return found
     }
 
+    /// SPEC §10.5 and §22.10: the page is there again while the vault stays
+    /// open, and gone from the app's whole container with the lock.
+    @Test("A PDF read in a vault leaves nothing of itself on the device", .timeLimit(.minutes(2)))
+    func readingLeavesNothing() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        let name = "narwhal-\(UUID().uuidString.prefix(8)).pdf"
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: name, content: PreviewPDF.book(pages: 30))
+            let rows = try await core.browse(
+                request: BrowseRequest(
+                    locationId: made.inside, path: "", sort: nil, showHidden: nil, mode: .refresh, offset: 0, limit: 9))
+            let item = try #require(rows.items.first { $0.name == name })
+            func open() async throws -> (PDFReader, OpenedFile) {
+                let file = try await core.openFile(item: item) { _ in }
+                let reader = PDFReader(item: item, core: core, keepsBookmarks: false)
+                reader.canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 700)
+                reader.canvas.layoutIfNeeded()
+                await reader.open(file.content)
+                reader.beginReading()
+                return (reader, file)
+            }
+            let layout = try await core.readingPlace(locationId: made.outer.id, path: "never read.pdf").layout
+            let (reader, file) = try await open()
+            guard case .memory = file.content else {
+                Issue.record("the file was written to the device to be read")
+                return await made.tidy()
+            }
+            reader.choose(layout == .single ? .continuous : .single)
+            reader.go(to: 17)
+            reader.setBookmark(true, on: 17)
+            await reader.isRemembered()
+            reader.endReading()
+            let (again, _) = try await open()
+            #expect(again.page == 17, "forgotten while the vault was open")
+            again.endReading()
+
+            #expect(try await core.lockVault(id: made.vault.vault.id))
+            // A page turned as it locks comes too late.
+            again.beginReading()
+            again.go(to: 5)
+            await again.isRemembered()
+            again.endReading()
+            #expect(files(holding: Data(name.utf8)).isEmpty, "\(files(holding: Data(name.utf8)))")
+            #expect(try await core.readingPlace(locationId: made.outer.id, path: "never read.pdf").layout == layout)
+            _ = try await core.unlockVault(id: made.vault.vault.id, password: "tide-pool-lantern-42")
+            #expect(try await core.readingPlace(locationId: made.inside, path: name).page == 0)
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
     @Test("A locked vault's folder shows its files when the vault is unlocked", .timeLimit(.minutes(1)))
     func unlockShows() async throws {
         guard let made = try await made() else { return }

@@ -218,6 +218,16 @@ pub mod keys {
     );
 
     setting!(
+        /// Reading: how the pages of a document that was never read stand:
+        /// the layout last chosen for any (SPEC §22.10).
+        READING_LAYOUT: String = "reading.layout", "continuous".into()
+    );
+    setting!(
+        /// Reading: dark pages, for every document.
+        READING_DARK_PAGES: bool = "reading.dark_pages", false
+    );
+
+    setting!(
         /// Thumbnails: remote thumbnails, `wifi`, `always` or `never`.
         THUMBS_REMOTE: String = "thumbnails.remote", "wifi".into()
     );
@@ -639,6 +649,8 @@ mod tests {
             RECENTS_FILES,
             RECENTS_FOLDERS,
             RECENTS_EXCLUDED_LOCATIONS,
+            READING_LAYOUT,
+            READING_DARK_PAGES,
             THUMBS_REMOTE,
             THUMBS_CACHE_BYTES,
             SHARING_PORT,
@@ -655,7 +667,7 @@ mod tests {
             UPDATES_CHECK,
             LOG_DETAIL,
         );
-        assert_eq!(seen.len(), 48);
+        assert_eq!(seen.len(), 50);
     }
 
     #[test]

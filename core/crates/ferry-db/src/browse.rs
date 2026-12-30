@@ -148,24 +148,6 @@ impl Db {
             Ok(())
         })
     }
-
-    /// Follows a rename or move made in Ferry, so the pin stays on its
-    /// item: re-keys the favourite at `from`, and any below it, under `to`.
-    ///
-    /// # Errors
-    ///
-    /// If the database cannot be written.
-    pub fn move_favourites(&self, location: LocationId, from: &str, to: &str) -> Result<()> {
-        let (lo, hi) = subtree_range(from);
-        self.write(|tx| {
-            tx.execute(
-                "UPDATE OR REPLACE favourite SET path = ?3 || substr(path, length(?2) + 1) \
-                 WHERE location_id = ?1 AND (path = ?2 OR (path >= ?4 AND path < ?5))",
-                params![location, from, to, lo, hi],
-            )?;
-            Ok(())
-        })
-    }
 }
 
 // ------------------------------------------------------------------- recents
@@ -968,7 +950,7 @@ mod tests {
         };
         assert_eq!(names(&db), ["Pictures", "Documents", "CV"]);
 
-        db.move_favourites(loc, "docs", "papers").unwrap();
+        db.places_follow((loc, "docs"), (loc, "papers")).unwrap();
         assert!(db.favourite_at(loc, "docs").unwrap().is_none());
         assert_eq!(db.favourite_at(loc, "papers").unwrap().unwrap().id, docs.id);
         assert_eq!(

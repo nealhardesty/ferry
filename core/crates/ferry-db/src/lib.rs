@@ -133,6 +133,8 @@ mod exclusions;
 mod locations;
 mod migrate;
 mod notices;
+mod places;
+mod reading;
 mod repos;
 mod retention;
 mod runs;
@@ -168,6 +170,7 @@ pub use locations::{
 };
 pub use migrate::{OpenReport, SCHEMA_VERSION};
 pub use notices::{NewNotice, Notice, NoticeKind};
+pub use reading::{READING_PLACES_KEPT, ReadingLayout, ReadingPlace};
 pub use repos::{AutoSync, Repo, RepoSpec, RepoState};
 pub use retention::{PruneReport, RetentionPolicy};
 pub use runs::{

@@ -737,6 +737,115 @@ async fn progress_is_reported_and_ends_at_the_total() {
     assert_eq!((row.bytes_done, row.files_done), (64 * 1024 + 5, 2));
 }
 
+#[tokio::test]
+async fn the_page_and_the_bookmarks_of_a_document_go_where_ferry_moves_it() {
+    let w = World::new();
+    tree(&w.sa);
+    let place = ferry_db::ReadingPlace {
+        layout: ferry_db::ReadingLayout::Double,
+        page: 7,
+        right_to_left: false,
+        trim_margins: false,
+    };
+    let db = &w.db;
+    for path in ["docs/sub/b.txt", "top.txt"] {
+        db.set_reading_place(w.a, path, &place, 1).unwrap();
+        db.set_reading_bookmark(w.a, path, 7, true, 1).unwrap();
+    }
+    // Inside one store it is a rename, across two a copy and a deletion.
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["docs"]), w.a, "archive", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(
+        db.reading_place(w.a, "archive/docs/sub/b.txt").unwrap(),
+        Some(place)
+    );
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["archive/docs"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(
+        db.reading_place(w.b, "docs/sub/b.txt").unwrap(),
+        Some(place)
+    );
+    assert_eq!(db.reading_bookmarks(w.b, "docs/sub/b.txt").unwrap(), [7]);
+    assert!(!db.has_reading(w.a, "archive").unwrap());
+
+    // A copy begins anew, and a deleted file takes them along.
+    let job = w
+        .ops
+        .copy(w.a, strings(&["top.txt"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert!(!db.has_reading(w.b, "top.txt").unwrap());
+    let job = w.ops.delete(w.a, strings(&["top.txt"])).unwrap();
+    done(&w.ops, job.id).await;
+    assert!(!db.has_reading(w.a, "top.txt").unwrap());
+}
+
+#[tokio::test]
+async fn favourites_and_recents_go_where_ferry_moves_an_item_and_go_with_it() {
+    let w = World::new();
+    tree(&w.sa);
+    put(&w.sa, "docs 2/x.txt", "another");
+    put(&w.sb, "docs/old.txt", "a folder of the same name");
+    for path in ["docs", "docs/sub", "docs/sub/b.txt", "docs 2"] {
+        w.ops.add_favourite(w.a, path).await.unwrap();
+    }
+    w.db.record_recent(w.a, "docs/sub", ferry_db::EntryKind::Folder, 1)
+        .unwrap();
+    let pins = || -> Vec<(ferry_db::LocationId, String)> {
+        let all = w.db.favourites().unwrap();
+        all.into_iter().map(|f| (f.location_id, f.path)).collect()
+    };
+    let at = |place, path: &str| (place, path.to_owned());
+
+    // In its own folder, by its name.
+    w.ops.rename(w.a, "docs", "papers").await.unwrap();
+    assert_eq!(
+        pins(),
+        [
+            at(w.a, "papers"),
+            at(w.a, "papers/sub"),
+            at(w.a, "papers/sub/b.txt"),
+            at(w.a, "docs 2")
+        ]
+    );
+    assert_eq!(w.db.favourites().unwrap()[0].name, "papers");
+    assert_eq!(w.db.recents(None, 9).unwrap()[0].path, "papers/sub");
+    w.ops.rename(w.a, "papers", "docs").await.unwrap();
+
+    // To another store file by file, into a folder that is there.
+    let job = w
+        .ops
+        .move_items(w.a, strings(&["docs"]), w.b, "", ClashPolicy::Ask)
+        .unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(
+        pins(),
+        [
+            at(w.b, "docs"),
+            at(w.b, "docs/sub"),
+            at(w.b, "docs/sub/b.txt"),
+            at(w.a, "docs 2")
+        ]
+    );
+    let recent = &w.db.recents(None, 9).unwrap()[0];
+    assert_eq!(
+        (recent.location_id, recent.path.as_str()),
+        (w.b, "docs/sub")
+    );
+
+    // Deleted, with what is below it.
+    let job = w.ops.delete(w.b, strings(&["docs"])).unwrap();
+    done(&w.ops, job.id).await;
+    assert_eq!(pins(), [at(w.a, "docs 2")]);
+    assert!(w.db.recents(None, 9).unwrap().is_empty());
+}
+
 // ------------------------------------------------------------------ delete
 
 #[tokio::test]

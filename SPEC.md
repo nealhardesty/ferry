@@ -1270,6 +1270,7 @@ Ferry itself leaves nothing decrypted on disk. Thumbnails of vault files are kep
 | Each folder remembers its own sort and view | One sort and view serves the whole vault: a folder's own would put its path in the database |
 | Any file or folder can be a favourite | Only the vault's top can be. Anything deeper is refused, and says why |
 | Opened files appear under Recents | They do not |
+| A PDF opens where it was left, and can have bookmarks (§22.10) | Where it was left is held in memory until a vault locks. No bookmarks |
 | Thumbnails are cached on disk | In memory only, and dropped when the vault locks |
 | A copy, move or delete is recorded with its paths, and a later launch can pick it up where it stopped (§9.2) | The job's paths are kept in memory: its record holds its kind, its two locations and its counts, and no path, on either side. This launch shows and runs it as any other. After a restart it is listed as failed, "the file names were not kept", and is started again by hand; what it had already copied is skipped as usual |
 | A sync records every path it tracks, so the next run can tell what changed | **The same: a sync into or out of a vault records the paths it tracks, in the clear, in the app's private database.** A sync cannot work otherwise: this is the one exception to the rule, and it is the user's choice to make |
@@ -1793,7 +1794,7 @@ Both apps use the platform's standard components: SwiftUI on iOS, Compose with M
 |---|---|
 | Browse home | For an install past Welcome, until it is closed, a card with the two Use All of … offers (§8.1). Favorites (in an order you set; they also appear first in every copy, move and sync-target picker), Locations with reachability and Tailscale marks, recent folders. Add Location |
 | Folder | The file list in the chosen view; a path bar that copies the full path on long press; view, sort and select controls; search; a New menu. Banners for offline, serving, and a sync in progress. A folder whose listing has the signs of a Cryptomator vault says so at its top and offers Unlock (§10.6); a folder a sync carries says how its sync stands (§16.1); the "…" menu and a long press on a folder offer one-tap sync (below) |
-| Viewer | One file, by type. Swipe to the next file (not from or to an SVG, which the editor shows). Slideshow for media |
+| Viewer | One file, by type. Swipe to the next file (not from or to an SVG, which the editor shows; in a PDF as §22.10 says). Slideshow for media |
 | Editor | Text with highlighting, line numbers, find and replace, Markdown preview |
 | Transfers | Running and finished jobs, with pause, resume and cancel |
 | Add Location | Choose a kind, fill its form, test, pick a starting folder. Found servers are offered first, then this device's places, the servers and accounts, and a Git repository last |
@@ -2008,6 +2009,18 @@ The top folder of a side of a sync may hold `.sync-trash`, where the sync's runs
 - **The names of a write in progress are never listed**, as §9.7 says: `.<name>.~tmp-<id>`, which holds a file while it is written, and `.<name>.~old-<id>`, which holds the file a replace is about to remove. They are left out of every folder's list and of search, whatever the hidden-files switch says, and neither is ever synced (§6.14): the queue, the listings, search and the engine go by one definition of the two names. A `.~old-` file left by a replace that was cut off between its two renames may be the only copy of what was being replaced, so a run never carries it to the other side as a new file, never deletes it, and, unlike an old `.~tmp-` file, never cleans it away. They exist only while the work that made them runs. One left behind when that work was cut off is still not listed, and nobody has to find it and delete it: a `.~old-` file is put back under its own name, or removed if that name is taken, the next time its folder is listed while no job is at work; a `.~tmp-` file is removed by the job when it is resumed, by a sync's next run once it is 24 hours old (§6.6), or when its folder is listed once it is a day old and no job is at work (§9.7).
 - **A probe's scratch folder is an ordinary hidden folder.** `.~probe-<id>`, at the top of a location while it is probed (ARCHITECTURE §6.3), is removed by the probe; so is `ferry-conformance-<id>`, which only the test suite makes. Neither is ever synced (§6.14). One left behind by a crash is listed like any other folder and can be deleted. The probe's test file holds the five bytes `probe`.
 
+### 17.6 What follows an item
+
+Some things are kept of a file or folder by its path: a favorite, a place in Recents, and where a PDF was left with its bookmarks (§22.10). They belong to the item, not to the path.
+
+- **A rename or a move made in Ferry takes them along**, into another folder or another location, of a folder with everything below it. By whole names: "Notes" does not take "Notes 2". A favorite that bears its item's name bears the new one, and keeps its place in the list.
+- **Of an item that was replaced** by the one moved, nothing is mixed in.
+- **Into a vault nothing follows**, since its names are not written down (§10.5): the favorite is gone. A place in Recents does not follow into a location left out of Recents.
+- **A deletion takes them with it**, once the item is seen to be gone. A delete that failed leaves them.
+- **A copy has none** of its own.
+- Every list of favorites on screen is told at once, by the event that a change made by hand sends.
+- What another app, another device or a sync renames is not followed: the path is then one that is not there.
+
 ---
 
 ## 18. Settings
@@ -2042,6 +2055,8 @@ Every setting lives in the core's database and travels in a configuration export
 | Security | Lock vaults after | 10 minutes |
 | Recents | Keep recents; how many | On; 20 files and 10 folders |
 | Recents | Locations left out | None. Vaults are always left out |
+| Reading | The layout a PDF not read before opens in: the one last chosen (`reading.layout`). Not on the Settings screen | Continuous Scroll |
+| Reading | Dark pages in PDFs (`reading.dark_pages`), switched in the reader | Off |
 | Thumbnails | Remote thumbnails | On Wi-Fi only |
 | Thumbnails | Cache size | 500 MB |
 | Sharing | Port; HTTPS; plain HTTP | 8443; on; off |
@@ -2453,7 +2468,7 @@ Each app keeps a table from file type to viewer. A viewer is one small unit that
 |---|---|---|
 | Images, including HEIC and GIF | Quick Look | Ferry's image viewer with zoom |
 | Video and audio | The system player. Remote files stream through the core's loopback server (§9.5) | Media3 player, the same way |
-| PDF | Quick Look | The system PDF renderer |
+| PDF | Ferry's reader (§22.10), on the system's PDFKit | The system PDF renderer; the reader of §22.10 is owed |
 | Office documents | Quick Look | Handed to another app |
 | Markdown | Rendered to HTML by the core and shown in a web view, so both platforms render identically | The same |
 | HTML | A web view with scripts off. A switch turns them on for that file | The same |
@@ -2583,12 +2598,78 @@ Three rules keep the pictures in their place. An animation never replaces a plai
 | Command Right, Command Left | Tree: open or close the folder in focus |
 | Option Command Left | Tree: close every folder |
 | Left, Right, Space, Escape | Slideshow: previous, next, play or pause, leave full screen |
+| Left, Right | PDF: the page on that side |
+| Space, Shift Space, Page Down, Page Up | PDF: on and back, by a page or by most of a screen in the scroll |
+| Down, Up; Home, End, or Command Up, Command Down | PDF: scroll a little, or turn; first and last page |
+| Command F; Command +, Command -, Command 0 | PDF: Find in Document; larger, smaller, the whole page |
 
 On Android Ctrl stands for Command and Alt for Option and Control. There so far: Ctrl F, Shift Ctrl N, Ctrl R, Shift Ctrl . , and in a wide window Ctrl Alt S and Ctrl Alt 1, 2, 3. Android lists them itself (Meta /). None of them does anything while a card is over the folder.
 
 ### 22.9 Languages
 
 English only in version 1.0. All text is in string catalogues from the first commit, and dates, numbers and sizes go through the system's formatters, so translation is possible later without touching code.
+
+### 22.10 Reading a PDF
+
+**For reading, not only for a look** (the owner's, 2026-12-29). Built on iPhone and iPad (2026-12-30); Android follows this text.
+
+**Four layouts**, chosen from the viewer's menu, where they stand first:
+
+| Layout | Pages | How one goes on |
+|---|---|---|
+| Continuous Scroll | One under the other, as wide as the pane | Scrolling |
+| One Page | One, whole | A swipe sideways |
+| Two Pages | 1 and 2, then 3 and 4 | A swipe sideways turns both |
+| Two Pages, Title Page Alone | 1, then 2 and 3, as in a printed book | The same |
+
+- **Two pages need room.** They stand side by side where each is then at least 320 points (dp) wide, or where the height already makes one page so small that two are drawn at 75 % of its size or more. Otherwise the layout shows one page at a time, and two again when there is room: an upright phone shows one, the same phone on its side two. The choice itself does not change. In numbers, for a page `w` by `h` in a pane `W` by `H`: `one = min(W/w, H/h)`, `two = min(W/2w, H/h)`; two stand if `two × w ≥ 320` or `two ≥ 0.75 × one`.
+- Another layout, turning the device, dragging the divider and hiding the bars all stay at the page.
+- A single page left over stands alone, in the middle.
+
+**The other files of the folder.**
+
+| Layout | A swipe sideways |
+|---|---|
+| Continuous Scroll, not zoomed in | The next or previous file, as for a picture |
+| The others | Turns the pages, and stays in the file |
+
+Under the file's name stands "File 4 of 7", since the pages are counted too. Next File and Previous File are in the menu in every layout, so nobody is caught in a PDF. A slideshow of pictures goes from picture to picture and passes PDFs, films and other files by.
+
+**Remembered for each file**, in the core's database and never beside the file: the layout, the page, right to left, and trimmed margins. A file opened for the first time takes the layout last **chosen** for any file (`reading.layout`), at page 1, with the other two off.
+
+- Only the file on screen counts as read, not a neighbor made ready for a swipe. Of a document that has become shorter, its last page is shown.
+- It follows the file as §17.6 says. A copy begins anew, and so does the other side of a sync: a rename that a sync carries out is not followed there.
+- The places of the 1000 documents read last are kept. **Bookmarks do not expire.** Both go when the file is deleted in Ferry or its location is removed. The Recents settings have no say in it.
+- **Inside a vault** the place is held in memory and gone when a vault locks; a layout chosen there is not the choice for others; bookmarks are not offered, and the core refuses them (`browse.vault.not-kept`). **Of an entry of a zip** nothing is remembered.
+- The core's calls: `reading_place`, `set_reading_place` (with `chosen`, true when the person just picked the layout), `reading_bookmarks`, `set_reading_bookmark`. Pages are counted from 0 there and from 1 on the screen.
+
+**Getting about.**
+
+- **"Page 12 of 240"** at the foot, "Pages 12 and 13 of 240" for two. It lies over the page, so it fades three seconds after the last touch or turned page, and comes back at the next. A screen reader finds it at any time, and with one running it stays. A tap asks for a number; one past the end is the last page. To a screen reader it is adjustable: up and down turn the page.
+- **Contents**, a button in the bar, has up to three parts: the document's own table of contents, where it has one, with the chapter the person is in set in bold; **Pages**, every page small, made as they come into view; and **Bookmarks**, except where none can be kept.
+- **Find in Document** (menu, Command F): from the page the person is at. Capitals and accents make no difference, and words are found over the end of a line. "3 of 17", next and previous, round the end to the start. It stops at 500 places and says "more than". A scan without text finds nothing.
+- **Links inside the document** are followed. After a link, a chapter, a page picture, a bookmark or a number, **Back to Page 12** stands at the foot until it is used, or six more pages have been turned.
+- **Links out of it** open in the browser when tapped, by the rule every page in Ferry follows: `http`, `https` and `mailto`, and nothing else. A link to another file or a program does nothing.
+- **Nothing in a PDF runs by itself**: no script, no action on opening. The fields of a form are shown and cannot be filled in.
+
+**Comfort.**
+
+- **Zoom** is kept from page to page, each page then beginning at its top left. Another layout begins unzoomed.
+- **A tap** on the page hides the bars, and the next brings them back. The page grows into the room, and the bars stay away from page to page. Not with VoiceOver, where a hidden bar could not be found again, nor while searching.
+- **Dark Pages** (menu; one switch for all documents, `reading.dark_pages`): every color becomes its opposite, white paper black. Pictures become negatives with it. Page pictures in Contents stay as printed.
+- **Trim Margins** (menu, for this file): the empty edge round the text is cut off on the screen, so that the text is larger. The pages of a document are cut alike, left and right pages each by the usual box of their kind, plus 10 points; **a page with something further out is cut only up to that**, so nothing is ever cut away. Pages near the person come first; the rest follow when all are measured.
+- **Right to Left** (menu, for this file, in the layouts that turn pages): the next page lies to the left, and the left arrow goes on.
+- **The screen stays on** while a document is on screen, until ten minutes after the last touch or turned page.
+
+**A PDF with a password** asks for it, each time it is opened. The password is used to open the document and kept nowhere, not even until the next file.
+
+**Bookmarks**: Add Bookmark and Remove Bookmark in the menu, for the page at hand (for two pages: the first, unless one of them has one). A mark beside the page number says that the page has one.
+
+**The file is never changed.** Everything here is the screen's or the database's. There is no annotating (ROADMAP §7).
+
+**Another version comes while it is open**, from a sync or another app: what is on screen stays, and a line says "There is a newer version of this file" with **Show**, which opens it at the same page.
+
+**A damaged file** says "This PDF cannot be opened". **In two panes** each has its own reader, also of the same file; a bookmark set in one shows in the other at once.
 
 ---
 
@@ -3001,6 +3082,10 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-29 | Samba's helper that lists shares can also go on failing for good: it is started and ends about once a second, `smbclient -L` says `NT_STATUS_CONNECTION_DISCONNECTED`, and the share itself opens. A test of a connection then says `store.internal` until the server is restarted | The test server after eight hours and many walks: two sign-ins in a row refused; none after `docker restart` |
 | 2026-12-29 | On iOS a menu in the navigation bar closes, or never opens, when a list takes the place of another view on the screen below: “…” tapped while a folder was loading was lost. The list has to be there from the start, unseen (`FolderScreen.rows`). A list that is there from the start hides its search field, unless the field is told to stay until the rows come | A tap lost once in an interface test, then on purpose on iOS 27.3: lost whether the listing came 0.02 or 0.8 s after the finger; with the list there from the start, kept in the list, icons, tree and an empty folder. A slideshow still loses it |
 | 2026-12-30 | SwiftUI's `accessibilityHidden` around a tab view or a navigation stack does not hide what is inside: with a GIF open over a folder, the system met the folder where the GIF's Pause button stood, and said the button could not be tapped, though a tap on it worked. `accessibilityElementsHidden` on the UIKit controller's own view hides it. XCUITest's tree lists hidden elements all the same, and their `exists` is true: ask `isHittable` | The whole test set on an iPad; then a tap by place, and the same tests on the app before and after |
+| 2026-12-30 | PDFKit's `PDFView` turns pages by a swipe only with `usePageViewController(true)`; that also does it two at a time (`.twoUp`), with the title page alone (`displaysAsBook`) and from right to left. But it takes another layout only when switched off and on again; turned on its side it does not fit the page to the new size; it forgets the zoom at each page; and for some time after a jump or a new layout it says it is at another page, the first as a rule. A reader that believes it writes page 1 over the page it was to open at | A trial app with real swipes, iOS 27.3; then the test that opens a file again, which came up at page 1 |
+| 2026-12-30 | **When the keyboard's focus moves in the midst of a SwiftUI update, the update never ends** and the app stands still at full load. SwiftUI's paged `TabView` turns its pages inside an update, and `PDFView` takes and loses the focus by itself: opening a menu or going to the next file was enough. So: files are turned by a `UIPageViewController` of our own, told to turn after the update; and `PDFView` is a subclass that refuses the focus (selected words still get it, for they have a view of their own) | Interface tests that hung; `sample` on the app, iOS 27.3 |
+| 2026-12-30 | `PDFView.go(to: currentDestination)` does not stay where it is: it missed by up to a page each time a pane changed its size. The line at the top is kept by converting it to the page and back. And two pages from right to left stand the wrong way round until the first turn, unless the view is given its document anew | Pictures of two panes; a trial app, iOS 27.3 |
+| 2026-12-30 | An iPad's number pad (`.numberPad`) floats over the window, and the first tap outside, on Go for one, only sends it away. A view with the focus, though it takes no text, brings up the screen's keyboard when a menu opens; an empty `inputView` stops that. And a menu inside the viewer's menu closed by itself in the right one of two panes; why is not known | Interface tests on an iPad, iOS 27.3 |
 | 2026-12-30 | macOS seems to let go of the `flock` of a process that is killed a moment before that process's last call is done (a small program made for it did not show it in 1,700 kills). Whoever takes the lock at once can see a file appear that the dead one made: git's `index.lock`, 1 ms after the kill, which nobody then took for Ferry's. Ferry waits 50 ms when it finds the mark of a run that was cut off | Two in about 6,600 rounds of switches, looks and kills; none in 8,100 rounds since |
 | 2026-12-30 | On an exFAT drive macOS lists an accented name spelled apart (`e` and an accent), however it is stored. It finds, opens and renames the file by either spelling, and removes it only by the stored one; for the other it answers that there is no such file. `rm -r` fails there too, and Rust's `remove_dir_all` says it worked and leaves the folder. So a delete of a listed file changed nothing. Every removal by a listed name goes through `ferry_store::remove`, which tries the other spelling of the same file and never says `NotFound` of one that is still there | Adding a location left `.~probe-…/café` behind; a cut-off switch of branches with such names could not be finished. macOS 27.3, a disk image; not tried on an iPhone |
 | 2026-12-30 | The strip that says what is syncing went for a moment between a run's last file and the line about how it ended, and what is centered above it moved down and up again: a tap on “Choose One Share” met “Try Again”. The strip keeps its last line until the next one is there | The film of a failed interface test on GitHub's Mac, where the moment took half a second; the tap was sent to where the button had stood |

@@ -76,6 +76,7 @@ mod ops;
 mod pin;
 mod play;
 mod reach;
+mod reading;
 mod registry;
 mod relocate;
 pub mod runtime;
