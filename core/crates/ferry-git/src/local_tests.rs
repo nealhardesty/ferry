@@ -854,9 +854,12 @@ fn ferry_stages_what_git_stages() {
             git(root, &["commit", "-qm", "one"]);
             git(root, &["config", name, value]);
             // Where `Deep` and `deep` are one, the folder is spelled otherwise
-            // on the disk than in the index.
+            // on the disk than in the index. Where they are two, git says so,
+            // but for a copied repository, which has a test of its own.
             if root.join("DEEP").exists() {
                 fs::rename(root.join("deep"), root.join("Deep")).unwrap();
+            } else {
+                git(root, &["config", "core.ignorecase", "false"]);
             }
             // Everything is another now.
             write(root, "Deep/.gitattributes", after);
@@ -908,6 +911,49 @@ fn ferry_stages_what_git_stages() {
     if !links {
         #[allow(clippy::print_stderr)]
         let () = eprintln!("SKIPPED in part: this file system has no links");
+    }
+}
+
+/// A repository copied from a Mac or Windows says that `Deep` and `deep` are
+/// one, on a disk where they are two. With both folders there, Ferry stages
+/// what git does. With one, spelled otherwise than in the index, git takes
+/// `deep/old.txt` out and does not put `Deep/old.txt` in; Ferry keeps it.
+#[test]
+fn a_repository_copied_to_a_disk_that_minds_case_loses_no_file() {
+    for renamed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        git(root, &["init", "-q", "-b", "main"]);
+        write(root, "deep/old.txt", "old\n");
+        write(root, "a", "one\n");
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-qm", "one"]);
+        if root.join("DEEP").exists() {
+            #[allow(clippy::print_stderr)]
+            let () = eprintln!("SKIPPED: this disk does not mind case");
+            return;
+        }
+        git(root, &["config", "core.ignorecase", "true"]);
+        if renamed {
+            fs::rename(root.join("deep"), root.join("Deep")).unwrap();
+        }
+        write(root, "Deep/new.txt", "new\n");
+        write(root, "Deep/er/new.txt", "new\n");
+        write(root, "a", "two\n");
+        Repo::change(root).unwrap().stage(&[]).unwrap();
+        assert_eq!(
+            git(root, &["ls-files"]),
+            "a\ndeep/er/new.txt\ndeep/new.txt\ndeep/old.txt",
+            "renamed: {renamed}"
+        );
+        assert_eq!(git(root, &["show", ":deep/old.txt"]), "old");
+        assert_eq!(git(root, &["show", ":deep/new.txt"]), "new");
+        if !renamed {
+            let ferrys = git(root, &["ls-files", "-s"]);
+            git(root, &["reset", "-q"]);
+            git(root, &["add", "-A"]);
+            assert_eq!(ferrys, git(root, &["ls-files", "-s"]));
+        }
     }
 }
 
