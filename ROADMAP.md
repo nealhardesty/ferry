@@ -421,6 +421,12 @@ key and fingerprint: Open Terminal in the location's menu, and Open Terminal Her
   belongs in `tmux` on the server. Android can keep it with a notification.
 - **What is typed or shown is never logged or kept.** A server that allows files only says no to a terminal, in words.
 - Later: several sessions, saved commands.
+- **Then mosh,** asked for with it: the session lives on while the phone sleeps or changes from Wi-Fi to mobile data, which
+  is just what iOS breaks in plain SSH. The server needs `mosh-server` and an open UDP port; without them Ferry uses SSH.
+  **The licence is the obstacle, not the work:** mosh and the Rust clients looked at are GPL-3, which Ferry does not link.
+  Two clients under MIT were found (`mosh-go` in Go, `swift-mosh` in Swift), young, and whether they were written without
+  mosh's source is not known: to be settled before either is used. The other way is one of our own in the core, for both
+  platforms, from the published paper; whether the paper says enough to talk to a real server is to be found out.
 
 ## 5. Ideas
 
