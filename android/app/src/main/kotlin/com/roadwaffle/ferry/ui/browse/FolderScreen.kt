@@ -61,6 +61,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.common.StaysAtTop
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
@@ -174,6 +175,7 @@ fun FolderScreen(
         return if (fits) items.map { it.path } else emptyList()
     }
     val list = rememberLazyListState()
+    StaysAtTop(list)
     val rows by rememberUpdatedState(state.items)
     val base by rememberUpdatedState(here.takeIf(places::takesFiles))
     val goOn by rememberUpdatedState(onOpen)
