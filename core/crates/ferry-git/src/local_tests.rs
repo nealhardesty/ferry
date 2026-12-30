@@ -380,6 +380,45 @@ fn made_at(path: &Path, before: std::time::Duration) {
     file.set_modified(at).unwrap();
 }
 
+/// On an exFAT drive a Mac lists such names in another spelling than it
+/// removes them by (SPEC §27). With `TMPDIR` there this is the real thing.
+#[test]
+fn a_move_of_accented_names_is_finished_too() {
+    for cut in CUTS {
+        for no_exchange in [false, true] {
+            NO_EXCHANGE.with(|on| on.set(no_exchange));
+            let dir = two_branches(
+                &[
+                    ("caf\u{e9}", "main\n"),
+                    ("d\u{e9}j\u{e0}/vu\u{e9}", "main\n"),
+                    ("gone\u{e9}", "main\n"),
+                ],
+                &[
+                    ("caf\u{e9}", "side\n"),
+                    ("d\u{e9}j\u{e0}/vu\u{e9}", "side\n"),
+                    ("new\u{e9}", "side\n"),
+                ],
+            );
+            let root = dir.path();
+            let repo = Repo::change(root).unwrap();
+            CUT.with(|at| at.set(Some(cut)));
+            repo.switch("side", NO_WORD).unwrap_err();
+            drop(repo);
+            assert_eq!(Repo::finish_cut_off(root).unwrap(), Some(0), "{cut:?}");
+            let repo = Repo::open(root).unwrap();
+            assert_eq!(repo.branch_name().as_deref(), Some("side"), "{cut:?}");
+            assert_eq!(repo.changes().unwrap(), [], "{cut:?}");
+            assert_eq!(read(root, "caf\u{e9}"), "side\n");
+            assert!(!root.join("gone\u{e9}").exists(), "{cut:?}");
+            for left in ["ready", "making", "moved-out"] {
+                let left = root.join(".git/ferry").join(left);
+                assert!(!left.exists(), "{cut:?} {left:?}");
+            }
+        }
+    }
+    NO_EXCHANGE.with(|on| on.set(false));
+}
+
 /// Its editor is open, say: `git commit` holds the index until that closes.
 #[test]
 fn a_lock_of_another_git_is_not_taken_away() {

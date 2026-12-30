@@ -43,6 +43,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
+use ferry_store::remove::{remove_dir, remove_dir_all, remove_file};
 use git2::build::CheckoutBuilder;
 use git2::{
     Commit, Delta, Diff, Index, IndexEntry, IndexTime, ObjectType, Oid, Repository, Status, Tree,
@@ -482,8 +483,8 @@ impl Repo {
         self.settle_given_back();
         let Some(note) = note else {
             // Files that were prepared for a move that never began.
-            let _ = fs::remove_dir_all(own.join(READY));
-            let _ = fs::remove_dir_all(own.join(MAKING));
+            let _ = remove_dir_all(&own.join(READY));
+            let _ = remove_dir_all(&own.join(MAKING));
             return Ok(());
         };
         if stands.as_ref().is_none_or(|s| s.arrived || s.moved) {
@@ -604,9 +605,9 @@ impl Repo {
     fn end_move(&self) -> Result<()> {
         let own = self.own_folder()?;
         let path = own.join(NOTE);
-        fs::remove_file(&path).map_err(|error| Error::io(&path, &error))?;
-        let _ = fs::remove_dir_all(own.join(READY));
-        let _ = fs::remove_dir_all(own.join(MAKING));
+        remove_file(&path).map_err(|error| Error::io(&path, &error))?;
+        let _ = remove_dir_all(&own.join(READY));
+        let _ = remove_dir_all(&own.join(MAKING));
         Ok(())
     }
 
@@ -1254,7 +1255,7 @@ impl Repo {
                 self.give_back(&out, &path, &over)?;
                 edited.get_or_insert(path);
             } else {
-                fs::remove_file(&out).map_err(|error| Error::io(&out, &error))?;
+                remove_file(&out).map_err(|error| Error::io(&out, &error))?;
             }
             self.tidy_out(&out)?;
         }
@@ -1316,7 +1317,7 @@ impl Repo {
 
     /// Deletes a file that was taken out.
     fn let_go(&self, out: &Path) -> Result<()> {
-        fs::remove_file(out).map_err(|error| Error::io(out, &error))?;
+        remove_file(out).map_err(|error| Error::io(out, &error))?;
         self.tidy_out(out)
     }
 
@@ -1326,7 +1327,7 @@ impl Repo {
         let own = self.own_folder()?;
         let mut above = out.parent();
         while let Some(folder) = above.filter(|folder| *folder != own) {
-            if fs::remove_dir(folder).is_err() {
+            if remove_dir(folder).is_err() {
                 break;
             }
             above = folder.parent();
@@ -1370,7 +1371,7 @@ impl Repo {
                     None => false,
                 };
                 if !back {
-                    fs::remove_file(&from).map_err(|error| Error::io(&from, &error))?;
+                    remove_file(&from).map_err(|error| Error::io(&from, &error))?;
                 }
             } else {
                 // The stamp first: a save after it is not what was read.
@@ -1382,7 +1383,7 @@ impl Repo {
                 self.give_back(&from, &inside, &|now| may_go && *now == there)?;
             }
         }
-        fs::remove_dir(&here).map_err(|error| Error::io(&here, &error))
+        remove_dir(&here).map_err(|error| Error::io(&here, &error))
     }
 
     /// Copies the edits in `moved-out` beside their places, each once, and
@@ -1433,7 +1434,7 @@ impl Repo {
             if !self.is_beside(&one.path, id) {
                 let copy = own.join(format!("{AGAIN}{WAITED}"));
                 copy_whole(&from, &copy).map_err(|error| {
-                    let _ = fs::remove_file(&copy);
+                    let _ = remove_file(&copy);
                     Error::io(&from, &error)
                 })?;
                 self.keep_beside(&copy, &one.path)?;
@@ -1474,11 +1475,11 @@ impl Repo {
             let name = entry.file_name().to_string_lossy().into_owned();
             let file = entry.path();
             if name.starts_with(AGAIN) {
-                let _ = fs::remove_file(&file);
+                let _ = remove_file(&file);
             } else if name == "out" || name.starts_with("back-") {
                 let read = stamp(&file);
                 if self.is_known_somewhere(&file, known)? && stamp(&file) == read {
-                    fs::remove_file(&file).map_err(|error| Error::io(&file, &error))?;
+                    remove_file(&file).map_err(|error| Error::io(&file, &error))?;
                 } else {
                     self.keep_beside(&file, "")?;
                 }
@@ -1542,12 +1543,12 @@ impl Repo {
             }
             let read = stamp(&from);
             if self.is_known(plain(&from), &inside, known) && stamp(&from) == read {
-                fs::remove_file(&from).map_err(|error| Error::io(&from, &error))?;
+                remove_file(&from).map_err(|error| Error::io(&from, &error))?;
             } else {
                 self.keep_beside(&from, &inside)?;
             }
         }
-        fs::remove_dir(&here).map_err(|error| Error::io(&here, &error))
+        remove_dir(&here).map_err(|error| Error::io(&here, &error))
     }
 
     /// Whether what a file holds is at this path in one of the trees or in
@@ -1563,16 +1564,17 @@ impl Repo {
             // As git would keep it, whose line endings may differ.
             found.extend(self.blob_of(&mut &content[..], Some(path)));
         }
+        // A disk may list a name in another spelling than the commit has.
+        let paths = [path.to_owned(), path.nfc().collect(), path.nfd().collect()];
         let in_trees = trees
             .iter()
-            .filter_map(|tree| tree.get_path(Path::new(path)).ok())
-            .map(|entry| entry.id());
-        let staged = self
-            .git
-            .index()
-            .ok()
-            .and_then(|index| index.get_path(Path::new(path), 0))
-            .map(|entry| entry.id);
+            .flat_map(|tree| paths.iter().map(move |path| tree.get_path(Path::new(path))))
+            .filter_map(|entry| Some(entry.ok()?.id()));
+        let index = self.git.index().ok();
+        let staged = index
+            .iter()
+            .flat_map(|index| paths.iter().map(|path| index.get_path(Path::new(path), 0)))
+            .filter_map(|entry| Some(entry?.id));
         in_trees
             .chain(staged)
             .any(|id| found.contains(&id) || (is_file && self.is_but_for_line_ends(&content, id)))
@@ -1688,7 +1690,7 @@ fn give_back_there(
         return Ok(false);
     }
     match exchange(from, spot.at())? {
-        Renamed::Yes if stamp(out) == there => fs::remove_file(out).map(|()| true),
+        Renamed::Yes if stamp(out) == there => remove_file(out).map(|()| true),
         Renamed::Yes => {
             // Saved again just now: that one stays.
             exchange(from, spot.at())?;
@@ -1730,7 +1732,7 @@ fn beside(root: &Path, path: &str, n: u32) -> String {
 }
 
 fn remove_folder(folder: &Path) -> Result<()> {
-    match fs::remove_dir_all(folder) {
+    match remove_dir_all(folder) {
         Err(error) if error.kind() != Io::NotFound => Err(Error::io(folder, &error)),
         _ => Ok(()),
     }
@@ -1782,7 +1784,7 @@ fn files_below(top: &Path, path: &str, found: &mut Vec<String>) -> Result<()> {
 
 /// Copies a file, or a link as a link, and has it on the disk.
 fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
-    match fs::remove_file(to) {
+    match remove_file(to) {
         Err(error) if error.kind() != Io::NotFound => return Err(error),
         _ => {}
     }
