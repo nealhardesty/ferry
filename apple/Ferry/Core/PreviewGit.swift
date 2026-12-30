@@ -54,6 +54,8 @@
             var offersCode = true
             var requests: [Int64: [GitPullRequestDetail]] = [:]
             var stopped: Set<Int64> = []
+            /// Repositories in the middle of a long run.
+            var busy: Set<Int64> = []
         }
 
         let state: Mutex<State>
@@ -65,6 +67,25 @@
             state = Mutex(State())
             // `-FerryGitHubCode NO`: a build with no client ID.
             if LaunchArguments.string("FerryGitHubCode") == "NO" { state.withLock { $0.offersCode = false } }
+        }
+
+        /// Files another app saved while Ferry changed the folder
+        /// (SPEC §11.2): `-FerryGitGivenBack one`, `beside`,
+        /// `nameless`, `several` or `mixed`.
+        static func givenBack(_ which: String?) -> [GitGivenBack] {
+            let one = GitGivenBack(path: "README.md", nowAt: "README.md", atMs: PreviewData.now)
+            let beside = GitGivenBack(
+                path: "Notes/notes.md", nowAt: "Notes/notes (kept by Ferry).md", atMs: PreviewData.now)
+            let nameless = GitGivenBack(path: "", nowAt: "File kept by Ferry", atMs: PreviewData.now)
+            switch which {
+            case "one": return [one]
+            case "nameless": return [nameless]
+            case "mixed": return [one, beside, nameless]
+            case "beside": return [beside]
+            case "several":
+                return [one, beside, GitGivenBack(path: "config.json", nowAt: "config.json", atMs: PreviewData.now)]
+            default: return []
+            }
         }
 
         func read<T: Sendable>(_ body: (State) throws -> T) rethrows -> T { try state.withLock { try body($0) } }
@@ -238,7 +259,8 @@
                             remote: "https://github.com/sam-example/tidewatch.git",
                             webAddress: URL(string: "https://github.com/sam-example/tidewatch"),
                             gitHubName: "sam-example/tidewatch", branch: "main", defaultBranch: "main",
-                            lastSyncMs: PreviewData.now - 3_600_000),
+                            lastSyncMs: PreviewData.now - 3_600_000,
+                            givenBack: Self.givenBack(LaunchArguments.string("FerryGitGivenBack"))),
                         branches: ["main": first, "week-view": Array(first.dropFirst())],
                         remoteBranches: ["main", "week-view", "release"], index: staged),
                     Repository(

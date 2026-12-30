@@ -461,6 +461,29 @@
     "Another Folder…" : {},
     "Another app is using this repository." : {},
     "Another app may be able to open it." : {},
+    "Another app saved %lld files while Ferry was changing this folder. Nothing was lost." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Another app saved %lld file while Ferry was changing this folder. Nothing was lost."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Another app saved %lld files while Ferry was changing this folder. Nothing was lost."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Another app saved “%@” while Ferry was changing this folder. Nothing was lost." : {},
     "Another app started something here and did not finish." : {},
     "Another file differs from this one only by capital letters" : {},
     "Another folder" : {},
@@ -974,6 +997,7 @@
     "Ferry could not set up its folder on this device." : {},
     "Ferry could not start" : {},
     "Ferry does not read that format yet." : {},
+    "Ferry found a file that another app saved while Ferry was changing this folder." : {},
     "Ferry gave this sync's new files to iOS, which uploads them while Ferry is closed. The sync runs again when they are uploaded. Sync Now takes them back and runs at once." : {},
     "Ferry has your client ID" : {},
     "Ferry in iCloud Drive" : {},
@@ -1132,6 +1156,7 @@
     "Hidden from other apps. Not in the Files app." : {},
     "Hidden from other apps. Only Ferry can see these files: they are not in the Files app. Show in Files moves the folder to where other apps can open it." : {},
     "Hide" : {},
+    "Hide Files" : {},
     "Hide It" : {},
     "Hide Keyboard" : {},
     "Hide Sidebar" : {},
@@ -1232,6 +1257,7 @@
     "Its files can still be opened in Browse." : {},
     "Its first run is ready to review. A first run never deletes. %@" : {},
     "Its name on the server" : {},
+    "Its name was not kept, so it is now “%@”." : {},
     "Its password was changed somewhere else. Type the new one." : {},
     "Its server is reached through Tailscale, and Tailscale is not connected. Connect it and the sync runs. Nothing is wrong." : {},
     "Its two folders have nothing in common, so it asks before merging them. %@" : {},
@@ -1598,6 +1624,7 @@
     "Notifications are off for Ferry, so a late or stopped run is shown only on its row here." : {},
     "Notifications posted" : {},
     "Now" : {},
+    "Now “%@”" : {},
     "Nowhere yet: the first sync you make sets it" : {},
     "OK" : {},
     "Off" : {},
@@ -1937,6 +1964,7 @@
     "Secret access key (unchanged)" : {},
     "Secret key" : {},
     "Security" : {},
+    "See Changes" : {},
     "See What to Do" : {},
     "Select" : {},
     "Select All" : {},
@@ -1969,6 +1997,7 @@
     "Show All Syncs" : {},
     "Show Both Panes" : {},
     "Show Controls" : {},
+    "Show Files" : {},
     "Show Hidden Files" : {},
     "Show It" : {},
     "Show Its Folder" : {},
@@ -2425,6 +2454,7 @@
     "There is not enough room for this run. %@" : {},
     "There is nothing to commit." : {},
     "There is nothing to discard." : {},
+    "There was a newer file already, so that version is now “%@”." : {},
     "These are a vault's encrypted files." : {},
     "These are kept on this device until you choose where they go." : {},
     "These are the encrypted files of “%@”. Open the vault to see what is in it." : {},

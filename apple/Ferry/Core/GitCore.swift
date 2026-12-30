@@ -64,6 +64,10 @@ protocol GitCore: Sendable {
     func gitCancelSync(id: Int64) async
     /// The one exit from a conflict: the work goes to a branch of its own.
     func gitPushToNewBranch(id: Int64, name: String) async throws
+    /// The person has read which files another app saved meanwhile
+    /// (`GitRepository.givenBack`): these, by where they are now. Refused
+    /// with `GitCode.busy` during a long run, and then still to be told.
+    func gitGivenBackSeen(id: Int64, _ seen: [GitGivenBack]) async throws
 
     // MARK: A repository's own settings
 
@@ -98,6 +102,23 @@ enum GitCode {
     static let conflictMerges = "git.conflict.merges"
     static let rewritten = "git.remote.rewritten"
     static let identityMissing = "git.identity.missing"
+    static let busy = "git.busy"
+}
+
+/// A file another app saved while Ferry was changing the repository's
+/// folder, which Ferry kept (SPEC §11.2). Both paths are only ever shown:
+/// neither is opened from here.
+struct GitGivenBack: Equatable, Hashable, Sendable {
+    /// Where it was; empty when an earlier version of Ferry kept the file
+    /// and not its name.
+    var path: String
+    /// Where it is now: `path`, or a name beside a newer file.
+    var nowAt: String
+    var atMs: Int64
+
+    var isNameless: Bool { path.isEmpty }
+    /// Beside a newer file, under another name.
+    var isBeside: Bool { !isNameless && nowAt != path }
 }
 
 /// Why both sides' commits could not be put together.
@@ -203,6 +224,8 @@ struct GitRepository: Identifiable, Equatable, Hashable, Sendable {
     var authorName: String?
     var authorEmail: String?
     var commitMessage: String?
+    /// What another app saved meanwhile, until the person has read it.
+    var givenBack: [GitGivenBack] = []
 
     var settings: GitRepositorySettings {
         GitRepositorySettings(

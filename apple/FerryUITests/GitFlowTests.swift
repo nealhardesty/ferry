@@ -209,6 +209,57 @@ final class GitFlowTests: FlowTestCase {
         let pushed = try await server.files(name)
         XCTAssertTrue(pushed.contains("Tides.txt"), "the server has \(pushed)")
     }
+
+    /// Files another app saved while Ferry changed the folder: said on the
+    /// repository's screen until OK, with where each is now.
+    func testWhatAnotherAppSavedIsSaidUntilItIsDismissed() {
+        let app = start(["-FerryGit", "1", "-FerryGitGivenBack", "several"])
+        let message = wait(app, "git.given-back", "the message")
+        waitFor(message, "label CONTAINS 'saved 3 files'", "it does not say how many")
+        reach(app, "git.given-back.files", "Show Files").tap()
+        let beside = reach(app, "git.given-back.file.Notes/notes.md", "the file beside a newer one")
+        waitFor(beside, "label CONTAINS 'Now “notes (kept by Ferry).md”'", "it does not say where the file is")
+        attach(app, "git-given-back-files")
+        reach(app, "git.given-back.files", "Hide Files").tap()
+        waitGone(beside, "the list of files")
+
+        // Looked at, and still there on the way back.
+        reach(app, "git.given-back.changes", "See Changes").tap()
+        appears(app, "git.commit.message")
+        goBack(app)
+        appears(app, "git.given-back")
+
+        reach(app, "git.given-back.ok", "OK").tap()
+        waitGone(element(app, "git.given-back"), "the message")
+        XCTAssertTrue(element(app, "git.standing").appears(), "the repository's own state is not shown")
+    }
+
+    func testAFileWhoseNameWasNotKeptIsShownByItsNewOne() {
+        let app = start(["-FerryGit", "1", "-FerryGitGivenBack", "mixed"])
+        waitFor(
+            wait(app, "git.given-back", "the message"), "label CONTAINS 'saved 3 files'", "it does not say how many")
+        reach(app, "git.given-back.files", "Show Files").tap()
+        let nameless = reach(app, "git.given-back.file.File kept by Ferry", "the file with no name of its own")
+        waitFor(nameless, "label == 'File kept by Ferry'", "it shows more than the new name")
+        attach(app, "git-given-back-mixed")
+
+        let alone = start(["-FerryGit", "1", "-FerryGitGivenBack", "nameless"])
+        let message = wait(alone, "git.given-back", "the message")
+        waitFor(message, "label CONTAINS 'it is now “File kept by Ferry”'", "it does not say the new name")
+        XCTAssertFalse(element(alone, "git.given-back.files").exists, "one file has a list")
+        attach(alone, "git-given-back-nameless")
+        reach(alone, "git.given-back.ok", "OK").tap()
+        waitGone(element(alone, "git.given-back"), "the message")
+    }
+
+    func testOneFileBesideANewerOneSaysItsNewName() {
+        let app = start(["-FerryGit", "1", "-FerryGitGivenBack", "beside"])
+        let message = wait(app, "git.given-back", "the message")
+        waitFor(message, "label CONTAINS 'saved “notes.md”'", "it does not name the file")
+        waitFor(message, "label CONTAINS 'is now “notes (kept by Ferry).md”'", "it does not say the new name")
+        XCTAssertFalse(element(app, "git.given-back.files").exists, "one file has a list")
+        attach(app, "git-given-back-one")
+    }
 }
 
 /// The git test server, as much of it as the flow above needs. Its user
