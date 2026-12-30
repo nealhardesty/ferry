@@ -393,3 +393,79 @@ struct GitAddTests {
         #expect(git.status(added.id).isClean)
     }
 }
+
+@Suite("Git: what another app saved meanwhile")
+@MainActor
+struct GitGivenBackTests {
+    private func giveBack(_ which: String, _ git: GitSession) async throws -> PreviewCore {
+        let core = try #require(git.core as? PreviewCore)
+        _ = try core.git.change(1) { repository, _ in repository.record.givenBack = PreviewGit.givenBack(which) }
+        await git.refresh(1)
+        return core
+    }
+
+    @Test("One, one beside a newer file, and several are said in the words of SPEC §11.2")
+    func words() {
+        #expect(GitWords.givenBack([]).isEmpty)
+        #expect(
+            GitWords.givenBack(PreviewGit.givenBack("one")) == [
+                "Another app saved “README.md” while Ferry was changing this folder. Nothing was lost."
+            ])
+        #expect(
+            GitWords.givenBack(PreviewGit.givenBack("beside")) == [
+                "Another app saved “notes.md” while Ferry was changing this folder. Nothing was lost.",
+                "There was a newer file already, so that version is now “notes (kept by Ferry).md”.",
+            ])
+        #expect(
+            GitWords.givenBack(PreviewGit.givenBack("several")) == [
+                "Another app saved 3 files while Ferry was changing this folder. Nothing was lost."
+            ])
+        #expect(
+            GitWords.givenBack(PreviewGit.givenBack("nameless")) == [
+                "Ferry found a file that another app saved while Ferry was changing this folder.",
+                "Its name was not kept, so it is now “File kept by Ferry”.",
+            ])
+        #expect(
+            GitWords.givenBack(PreviewGit.givenBack("mixed")) == GitWords.givenBack(PreviewGit.givenBack("several")))
+        #expect(PreviewGit.givenBack("mixed").map(\.isBeside) == [false, true, false])
+    }
+
+    @Test("OK takes away what was on screen, and not a file that came since")
+    func dismissal() async throws {
+        let git = await makeSession()
+        let core = try await giveBack("beside", git)
+        let shown = try #require(git.repository(1)?.givenBack)
+        let late = GitGivenBack(path: "late.md", nowAt: "late.md", atMs: 1)
+        _ = try core.git.change(1) { repository, _ in repository.record.givenBack.append(late) }
+        await git.dismissGivenBack(shown, of: 1)
+        #expect(git.repository(1)?.givenBack == [late])
+        await git.dismissGivenBack([late], of: 1)
+        #expect(git.repository(1)?.givenBack.isEmpty == true)
+        #expect(git.problem == nil)
+    }
+
+    @Test("A newer notice of the same file is not taken away with the older one")
+    func newerNotice() async throws {
+        let git = await makeSession()
+        let core = try await giveBack("nameless", git)
+        let shown = try #require(git.repository(1)?.givenBack)
+        let again = GitGivenBack(path: "", nowAt: "File kept by Ferry", atMs: shown[0].atMs + 1)
+        _ = try core.git.change(1) { repository, _ in repository.record.givenBack = [again] }
+        await git.dismissGivenBack(shown, of: 1)
+        #expect(git.repository(1)?.givenBack == [again])
+    }
+
+    @Test("During a long run it stays, and nothing is reported as wrong")
+    func busy() async throws {
+        let git = await makeSession()
+        let core = try await giveBack("one", git)
+        let shown = try #require(git.repository(1)?.givenBack)
+        core.git.state.withLock { _ = $0.busy.insert(1) }
+        await git.dismissGivenBack(shown, of: 1)
+        #expect(git.repository(1)?.givenBack == shown)
+        #expect(git.problem == nil)
+        core.git.state.withLock { $0.busy = [] }
+        await git.dismissGivenBack(shown, of: 1)
+        #expect(git.repository(1)?.givenBack.isEmpty == true)
+    }
+}

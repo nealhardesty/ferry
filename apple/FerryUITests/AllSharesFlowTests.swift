@@ -92,6 +92,11 @@ final class AllSharesFlowTests: FlowTestCase {
         let app = preview(["-FerryBrowse", "9:"])
         let choose = button(app, "Choose One Share")
         attach(app, "Shares not listed")
+        // The strip of the sample sync goes when that has ended, and the
+        // buttons move down with the middle of the folder. On a slow
+        // machine that was between looking and tapping, and the finger met
+        // Try Again (2026-12-30).
+        for strip in ["strip", "strip.ended"] { waitGone(element(app, strip), "the sync's strip") }
         tapStill(choose)
         let share = reach(app, "connection.smb.share", "the share's name")
         attach(app, "One share, in the form")

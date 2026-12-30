@@ -962,3 +962,12 @@ async fn the_top_folders_id_follows_the_folder_and_is_no_other_folders() {
     let as_entry = parent.stat(&p("elsewhere")).await.unwrap().store_id;
     assert_ne!(as_entry, Some(first));
 }
+
+/// Adding a location left `.~probe-…/café` on an exFAT drive (SPEC §27).
+/// With `TMPDIR` there this is the real thing.
+#[tokio::test]
+async fn the_probe_leaves_nothing_behind() {
+    let dir = tempfile::tempdir().unwrap();
+    DeviceStore::new(dir.path()).probe().await.unwrap();
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}

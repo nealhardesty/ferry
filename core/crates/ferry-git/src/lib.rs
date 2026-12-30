@@ -56,6 +56,6 @@ pub use history::{
 pub use net::{
     CloneOptions, Credentials, Net, Phase, Progress, Watcher, clone, mark_of, sweep_clones, unmark,
 };
-pub use repo::{Changing, Found, Identity, Lock, Repo, find, inspect};
+pub use repo::{Changing, Found, Identity, Lock, Repo, UNMARKED, find, inspect};
 pub use status::{Change, ChangeKind, Mark, Situation, Status};
 pub use sync::{Conflict, Message, Outcome, PullMode, Report, SyncRequest};

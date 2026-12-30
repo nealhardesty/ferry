@@ -394,6 +394,7 @@ Proposed and not committed.
 | Automatic trusted certificates through Let's Encrypt | No browser warning on any device, for users with their own domain. DNS challenge, so the phone need not be reachable from the internet | Medium |
 | SFTP, OneDrive and Dropbox | More stores. Each needs its own sign-in work | Medium each |
 | Google Drive: shared drives, Shared with Me, exporting Google Docs | Completes Drive | Medium |
+| Google Drive: moving Google documents and shortcuts within one Drive | They can be renamed and deleted, not moved (SPEC §8.5). The queue must try a rename before it asks whether an item has content, and settle a name that is already taken | Small |
 | Google Drive without a client ID | A no-setup mode on the `drive.file` scope that sees only files Ferry created. Suits backup and nothing else | Small |
 | Git over SSH; stash; submodules; large-file storage; a merge-conflict editor | Completes git. SSH needs two more C libraries cross-compiled for both platforms | Medium each |
 | The UVF vault format; changing a vault password; recovery keys | Keeps pace with Cryptomator. UVF was declared final in December 2026; no date was found for apps creating it by default | Medium |

@@ -158,6 +158,7 @@ fn git(folder: &Path, args: &[&str]) -> String {
             "-c",
             "user.email=git@example.invalid",
         ])
+        .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")

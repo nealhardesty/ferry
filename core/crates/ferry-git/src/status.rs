@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use ferry_store::own;
 use git2::{
-    AttrCheckFlags, Commit, Index, ObjectType, Oid, Status as Bits, StatusOptions, Tree,
-    TreeWalkMode, TreeWalkResult,
+    AttrCheckFlags, Commit, Index, ObjectType, Oid, Repository, Status as Bits, StatusOptions,
+    Tree, TreeWalkMode, TreeWalkResult,
 };
 
 use crate::error::{Error, Kind, Result};
-use crate::place::folded;
+use crate::place::{folded, staged_at};
 use crate::repo::{Changing, Identity, Repo};
 use crate::spot::{Candidate, Content};
 
@@ -128,8 +128,19 @@ fn options() -> StatusOptions {
         .include_ignored(false)
         // Another repository inside this one is that repository's.
         .exclude_submodules(true)
-        .include_unreadable(true);
+        .include_unreadable(true)
+        // Unless told so, libgit2 writes the index after a look, and holds
+        // its lock without Ferry's mark. Only `refresh` writes it.
+        .update_index(false);
     options
+}
+
+/// A look after which libgit2 writes to the index what it saw.
+pub(crate) fn look_and_write(git: &Repository) -> Result<()> {
+    let mut options = options();
+    options.update_index(true);
+    git.statuses(Some(&mut options))?;
+    Ok(())
 }
 
 /// Whether a path, or a folder it is in, is one of `twins`.
@@ -485,14 +496,16 @@ impl Changing {
     /// `Unsupported`: `git.commit.lfs` and `git.commit.too-large`, and
     /// `Permission`, `git.commit.unreadable`, with the file.
     pub fn stage(&self, paths: &[String]) -> Result<()> {
-        let mut index = self.git.index()?;
-        index.read(false)?;
+        self.knowing_the_files(|| self.change_index(|index| self.stage_in(index, paths)))
+    }
+
+    fn stage_in(&self, index: &mut Index, paths: &[String]) -> Result<()> {
         let on_github = self
             .remote_address()
             .ok()
             .flatten()
             .is_some_and(|remote| remote.address.github_name().is_some());
-        let spelling = Spelling::of(&index, self.setting("core.ignorecase", false));
+        let spelling = Spelling::of(index, self.setting("core.ignorecase", false));
         for (path, bits) in self.raw_status()? {
             if !chosen(&path, paths) || bits.is_conflicted() {
                 continue;
@@ -537,10 +550,9 @@ impl Changing {
             } else {
                 #[cfg(test)]
                 crate::place::testing::meanwhile(&self.root);
-                self.stage_one(&mut index, &spelling, &path)?;
+                self.stage_one(index, &spelling, &path)?;
             }
         }
-        index.write()?;
         Ok(())
     }
 
@@ -603,11 +615,27 @@ impl Changing {
     ///
     /// When the index cannot be written.
     pub fn unstage(&self, paths: &[String]) -> Result<()> {
+        self.knowing_the_files(|| self.change_index(|index| self.unstage_in(index, paths, None)))
+    }
+
+    /// The same, but for what was staged since the index was as it `was`.
+    pub(crate) fn unstage_what_was(&self, paths: &[String], was: &Index) -> Result<()> {
+        self.change_index(|index| self.unstage_in(index, paths, Some(was)))
+    }
+
+    fn unstage_in(&self, index: &mut Index, paths: &[String], was: Option<&Index>) -> Result<()> {
+        let is_newer = |index: &Index, path: &str| {
+            was.is_some_and(|was| {
+                staged_at(index, path).map(|entry| entry.id)
+                    != staged_at(was, path).map(|entry| entry.id)
+            })
+        };
         let staged: Vec<String> = self
             .raw_status()?
             .into_iter()
             .filter(|(path, bits)| {
                 chosen(path, paths)
+                    && !is_newer(index, path)
                     && bits.intersects(
                         Bits::INDEX_NEW
                             | Bits::INDEX_MODIFIED
@@ -622,7 +650,6 @@ impl Changing {
             return Ok(());
         }
         let tree = self.head_commit()?.map(|head| head.tree()).transpose()?;
-        let mut index = self.git.index()?;
         for path in &staged {
             let was = tree
                 .as_ref()
@@ -635,7 +662,6 @@ impl Changing {
                 None => index.remove_path(Path::new(path))?,
             }
         }
-        index.write()?;
         Ok(())
     }
 
@@ -646,6 +672,12 @@ impl Changing {
     /// `Unsupported`: `git.commit.nothing`, `git.commit.message`,
     /// `git.identity.missing`, `git.names.same`; `Conflict` with a `git.state.…` code.
     pub fn commit(&self, message: &str, identity: Option<&Identity>) -> Result<Oid> {
+        let done = self.commit_staged(message, identity)?;
+        self.refresh_what_is_much();
+        Ok(done)
+    }
+
+    fn commit_staged(&self, message: &str, identity: Option<&Identity>) -> Result<Oid> {
         self.must_be_ordinary()?;
         let message = message.trim();
         if message.is_empty() {
@@ -691,10 +723,18 @@ impl Changing {
 
     /// Lets the index remember what the files looked like, so that the
     /// next look does not read them all again. Best effort.
+    ///
+    /// Reading every file takes long, and libgit2 then writes the index by
+    /// itself: there would be nothing to say whose its lock is.
     pub(crate) fn refresh(&self) {
-        let mut options = options();
-        options.update_index(true);
-        let _ = self.git.statuses(Some(&mut options));
+        let _ = self.let_write_index(|git| {
+            #[cfg(test)]
+            crate::place::testing::meanwhile(&self.root);
+            look_and_write(git)?;
+            #[cfg(test)]
+            crate::place::testing::meanwhile(&self.root);
+            Ok(())
+        });
     }
 }
 

@@ -431,7 +431,7 @@ pub fn sweep_clones(parent: &Path) {
             .to_str()
             .is_some_and(|name| name.starts_with(PARTIAL));
         if named && entry.path().is_dir() && abandoned(&entry.path()) {
-            let _ = std::fs::remove_dir_all(entry.path());
+            let _ = ferry_store::remove::remove_dir_all(&entry.path());
         }
     }
 }
@@ -545,7 +545,7 @@ impl Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = ferry_store::remove::remove_dir_all(&self.0);
         if let Some(active) = CLONING
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

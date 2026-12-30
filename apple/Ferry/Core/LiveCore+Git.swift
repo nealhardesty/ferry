@@ -218,6 +218,11 @@ extension LiveCore {
         _ = try await finish(id, try running().repoPushToNewBranch(id: id, name: name))
     }
 
+    func gitGivenBackSeen(id: Int64, _ seen: [GitGivenBack]) async throws {
+        try await running().repoGivenBackSeen(
+            id: id, files: seen.map { RepoGivenBack(path: $0.path, nowAt: $0.nowAt, atMs: $0.atMs) })
+    }
+
     /// Waits for a run, which Stop can find meanwhile.
     private func finish(_ id: Int64, _ run: RepoRun) async throws -> RepoRunReport {
         gitRuns[id] = run
@@ -396,6 +401,9 @@ extension GitRepository {
             shallow = status.shallow
             syncing = status.running
             blocked = status.blocked
+            givenBack = status.givenBack.map {
+                GitGivenBack(path: $0.path, nowAt: $0.nowAt, atMs: $0.atMs)
+            }
             unusual =
                 switch status.situation {
                 case .normal, .noCommits: nil

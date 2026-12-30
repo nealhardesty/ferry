@@ -1,6 +1,18 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "“%@” finished with problems" : {},
+    "^[%llu file](inflect: true), %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "^[%1$llu file](inflect: true), %2$@."
+          }
+        }
+      }
+    },
+    "^[%llu file](inflect: true) could not be synced. The rest is done." : {},
     "" : {},
     "%@" : {},
     "%@ %@ %@" : {
@@ -162,6 +174,7 @@
       }
     },
     "%lld Selected" : {},
+    "%lld can't be copied" : {},
     "%lld files, %lld folders" : {
       "localizations" : {
         "en" : {
@@ -461,6 +474,29 @@
     "Another Folder…" : {},
     "Another app is using this repository." : {},
     "Another app may be able to open it." : {},
+    "Another app saved %lld files while Ferry was changing this folder. Nothing was lost." : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Another app saved %lld file while Ferry was changing this folder. Nothing was lost."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Another app saved %lld files while Ferry was changing this folder. Nothing was lost."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Another app saved “%@” while Ferry was changing this folder. Nothing was lost." : {},
     "Another app started something here and did not finish." : {},
     "Another file differs from this one only by capital letters" : {},
     "Another folder" : {},
@@ -715,6 +751,7 @@
     "Copy to the Other Pane" : {},
     "Copy to “%@”" : {},
     "Copy your changed files somewhere safe, then clone it again." : {},
+    "Copy, Move, Share and Compress skip %lld: Google documents and shortcuts have no content of their own." : {},
     "Copying %lld items" : {},
     "Copying files" : {},
     "Copying “%@”" : {},
@@ -974,6 +1011,7 @@
     "Ferry could not set up its folder on this device." : {},
     "Ferry could not start" : {},
     "Ferry does not read that format yet." : {},
+    "Ferry found a file that another app saved while Ferry was changing this folder." : {},
     "Ferry gave this sync's new files to iOS, which uploads them while Ferry is closed. The sync runs again when they are uploaded. Sync Now takes them back and runs at once." : {},
     "Ferry has your client ID" : {},
     "Ferry in iCloud Drive" : {},
@@ -1132,6 +1170,7 @@
     "Hidden from other apps. Not in the Files app." : {},
     "Hidden from other apps. Only Ferry can see these files: they are not in the Files app. Show in Files moves the folder to where other apps can open it." : {},
     "Hide" : {},
+    "Hide Files" : {},
     "Hide It" : {},
     "Hide Keyboard" : {},
     "Hide Sidebar" : {},
@@ -1204,6 +1243,7 @@
     "It cannot be opened" : {},
     "It could not sync. Nothing was pushed or lost." : {},
     "It did not work" : {},
+    "It goes to Google Drive's trash, which Google empties after 30 days." : {},
     "It has not run yet. Its first run deletes nothing, and asks only if files are different in the two folders." : {},
     "It has not run yet. Its first run deletes nothing, and shows what it would do before it does it." : {},
     "It is added locked. Nothing is read but the two files at its top." : {},
@@ -1232,6 +1272,7 @@
     "Its files can still be opened in Browse." : {},
     "Its first run is ready to review. A first run never deletes. %@" : {},
     "Its name on the server" : {},
+    "Its name was not kept, so it is now “%@”." : {},
     "Its password was changed somewhere else. Type the new one." : {},
     "Its server is reached through Tailscale, and Tailscale is not connected. Connect it and the sync runs. Nothing is wrong." : {},
     "Its two folders have nothing in common, so it asks before merging them. %@" : {},
@@ -1598,6 +1639,7 @@
     "Notifications are off for Ferry, so a late or stopped run is shown only on its row here." : {},
     "Notifications posted" : {},
     "Now" : {},
+    "Now “%@”" : {},
     "Nowhere yet: the first sync you make sets it" : {},
     "OK" : {},
     "Off" : {},
@@ -1669,6 +1711,7 @@
     "Open Folder" : {},
     "Open Google's Page" : {},
     "Open It" : {},
+    "Open Repository" : {},
     "Open Settings" : {},
     "Open Tailscale" : {},
     "Open Vault" : {},
@@ -1678,6 +1721,7 @@
     "Open a share to choose a folder." : {},
     "Open from %@" : {},
     "Open in Browse" : {},
+    "Open in Browser" : {},
     "Open in GitHub" : {},
     "Open in Other Pane" : {},
     "Open in the Viewer" : {},
@@ -1937,6 +1981,7 @@
     "Secret access key (unchanged)" : {},
     "Secret key" : {},
     "Security" : {},
+    "See Changes" : {},
     "See What to Do" : {},
     "Select" : {},
     "Select All" : {},
@@ -1969,6 +2014,7 @@
     "Show All Syncs" : {},
     "Show Both Panes" : {},
     "Show Controls" : {},
+    "Show Files" : {},
     "Show Hidden Files" : {},
     "Show It" : {},
     "Show Its Folder" : {},
@@ -2425,6 +2471,7 @@
     "There is not enough room for this run. %@" : {},
     "There is nothing to commit." : {},
     "There is nothing to discard." : {},
+    "There was a newer file already, so that version is now “%@”." : {},
     "These are a vault's encrypted files." : {},
     "These are kept on this device until you choose where they go." : {},
     "These are the encrypted files of “%@”. Open the vault to see what is in it." : {},
@@ -2435,6 +2482,7 @@
     "These only leave Ferry. No file is deleted or changed anywhere%@." : {},
     "These versions are too large to compare line by line (over 1 MB). Open each to read it." : {},
     "These versions differ a great deal. They were compared in blocks, so more lines may be marked than changed." : {},
+    "They go to Google Drive's trash, which Google empties after 30 days." : {},
     "They stay where they are and stop updating." : {},
     "This Folder" : {},
     "This Folder Is Empty" : {},

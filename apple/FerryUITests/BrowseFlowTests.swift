@@ -72,6 +72,33 @@ final class BrowseFlowTests: FlowTestCase {
         XCTAssertTrue(element(app, "item.Packing list.md").exists, "another file went too")
     }
 
+    /// The question about a folder says how much is in it; Cancel keeps it.
+    func testDeletingAFolderSaysWhatItHolds() {
+        let app = preview(["-FerryBrowse", "1:"])
+        let row = wait(app, "item.Notes", "the folder")
+        row.swipeLeft()
+        let swiped = app.collectionViews.buttons["Delete"].firstMatch
+        waitHittable(swiped, "the swipe's Delete")
+        tapStill(swiped)
+        XCTAssertTrue(app.staticTexts["Delete “Notes”?"].firstMatch.appears(), "nothing asked before deleting")
+        let holds = NSPredicate(format: "label MATCHES %@", "[0-9]+ files, .*(B|bytes)\\. This cannot be undone\\.")
+        XCTAssertTrue(
+            app.staticTexts.matching(holds).firstMatch.appears(), "it does not say how much is in it")
+        attach(app, "delete-folder")
+    }
+
+    /// The line about a folder's sync opens that sync, in the same pane.
+    func testTheLineAboutAFoldersSyncOpensIt() {
+        let app = preview(["-FerryBrowse", "1:Notes"])
+        let line = wait(app, "folder.syncmark", "the line about its sync")
+        waitHittable(line, "the line")
+        XCTAssertGreaterThanOrEqual(line.frame.height, 43.5, "too small for a finger")
+        attach(app, "folder-sync-line")
+        tapStill(line)
+        wait(app, "syncdetail", "the sync")
+        attach(app, "folder-sync-opened")
+    }
+
     func testSelectingAndCopyingToAnotherLocation() throws {
         let app = preview(["-FerryBrowse", "1:Photos"])
         wait(app, "item.Fog.png", "the photos")

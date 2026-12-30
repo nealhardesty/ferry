@@ -3,6 +3,40 @@ import Foundation
 
 /// The git screens' sentences, in one tested place.
 enum GitWords {
+    /// What another app saved while Ferry changed the folder, in the words
+    /// of SPEC §11.2, a sentence a line.
+    static func givenBack(_ files: [GitGivenBack]) -> [String] {
+        guard let file = files.first else { return [] }
+        guard files.count == 1 else {
+            return [
+                String(
+                    localized:
+                        "Another app saved \(files.count) files while Ferry was changing this folder. Nothing was lost."
+                )
+            ]
+        }
+        if file.isNameless {
+            return [
+                String(
+                    localized: "Ferry found a file that another app saved while Ferry was changing this folder."),
+                String(
+                    localized:
+                        "Its name was not kept, so it is now “\(FileNames.name(of: file.nowAt))”."),
+            ]
+        }
+        let name = FileNames.name(of: file.path)
+        var lines = [
+            String(localized: "Another app saved “\(name)” while Ferry was changing this folder. Nothing was lost.")
+        ]
+        if file.isBeside {
+            lines.append(
+                String(
+                    localized:
+                        "There was a newer file already, so that version is now “\(FileNames.name(of: file.nowAt))”."))
+        }
+        return lines
+    }
+
     /// How a repository stands, in one line: "3 changes · 1 to push".
     static func standing(_ repository: GitRepository) -> String {
         if let unusual = repository.unusual { return String(localized: self.unusual(unusual)) }

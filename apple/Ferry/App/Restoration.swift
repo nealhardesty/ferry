@@ -51,6 +51,10 @@ enum Restoration {
     /// `-FerryRestore YES` turns it on regardless, for the test of this.
     static let isOn = LaunchArguments.keepsAcrossLaunches(.place)
 
+    /// What was remembered before this launch does not count: neither here
+    /// nor in the system's memory of a window, which `forget` cannot reach.
+    static let startsFresh = LaunchArguments.bool("FerryFreshStart")
+
     static func load(from defaults: UserDefaults = .standard) -> LastPlace? {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(LastPlace.self, from: data)

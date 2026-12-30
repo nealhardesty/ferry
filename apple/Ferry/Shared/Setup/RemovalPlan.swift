@@ -432,21 +432,29 @@ private struct LocationRowActions: ViewModifier {
                     .accessibilityIdentifier(direction == .show ? "visibility.show" : "visibility.hide")
                 }
                 if let extra { extra }
-                Divider()
-                Button(role: .destructive) {
-                    removes = true
-                } label: {
-                    Label(vaultId == nil ? "Remove Location…" : "Remove Vault from Ferry…", systemImage: "minus.circle")
+                // A repository inside another place is removed among its
+                // own settings: the core refuses it here.
+                if !location.hidden {
+                    Divider()
+                    Button(role: .destructive) {
+                        removes = true
+                    } label: {
+                        Label(
+                            vaultId == nil ? "Remove Location…" : "Remove Vault from Ferry…",
+                            systemImage: "minus.circle")
+                    }
+                    .accessibilityIdentifier("location.menu.remove")
                 }
-                .accessibilityIdentifier("location.menu.remove")
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive) {
-                    removes = true
-                } label: {
-                    Label("Remove", systemImage: "minus.circle")
+                if !location.hidden {
+                    Button(role: .destructive) {
+                        removes = true
+                    } label: {
+                        Label("Remove", systemImage: "minus.circle")
+                    }
+                    .accessibilityIdentifier("location.swipe.remove")
                 }
-                .accessibilityIdentifier("location.swipe.remove")
             }
             .task(id: location.path) {
                 guard let folders = try? await app.core.folders() else { return }

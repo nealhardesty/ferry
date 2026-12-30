@@ -16,6 +16,7 @@
             case 7: "Travel"
             case 8: "Office"
             case 9: "Workshop"
+            case 10: "Google Drive"
             default: "Location \(location)"
             }
         }
@@ -66,7 +67,24 @@
             ]
         }
 
+        /// A Google Drive: a folder, a file, a Google document and a
+        /// shortcut, neither of which has content of its own (SPEC §8.5).
+        static func fillDrive(_ state: inout PreviewWorld.State, location: Int64) {
+            func node(_ kind: ItemKind, _ id: String, size: UInt64? = nil) -> PreviewWorld.Node {
+                PreviewWorld.Node(kind: kind, size: size, modifiedMs: PreviewData.now, storeId: id)
+            }
+            state.files[location] = [
+                "Plans": node(.folder, "sample-folder"),
+                "Harbour plan": node(.other, "sample-document"),
+                "Budget shortcut": node(.link, "sample-shortcut"),
+                "Berths.pdf": node(.file, "sample-file", size: 210_400),
+                "Moorings.pdf": node(.file, "sample-file-2", size: 180_400),
+            ]
+        }
+
         static func fill(_ state: inout PreviewWorld.State) {
+            // Seen only with the drive scenario, which has its location.
+            fillDrive(&state, location: 10)
             // Seen only with the all-shares scenario, which has their locations.
             fillShares(&state, location: 8)
             state.shareTops.insert(9)

@@ -335,6 +335,7 @@ impl Core {
     ) -> Result<RepoChangePage, FerryError> {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
+            shared.files_are_remembered(id).await;
             let all = shared.look_at_repo(id, |repo| Ok(repo.changes()?)).await?;
             Ok(RepoChangePage {
                 total: count(all.len()),
@@ -362,11 +363,13 @@ impl Core {
                 return Ok(None);
             };
             let folder = place.path.clone();
+            let began = std::time::Instant::now();
             let (branch, marks) = shared
                 .look_at_repo(place.repo_id, move |repo| {
                     Ok((repo.branch_or_commit(), repo.marks(&folder)?))
                 })
                 .await?;
+            shared.remember_files(place.repo_id, began.elapsed());
             Ok(Some(RepoFolderMarks {
                 repo_id: place.repo_id,
                 path: place.path,
@@ -461,10 +464,18 @@ impl Core {
         let shared = Arc::clone(&self.shared);
         runtime::run(async move {
             let done = shared
-                .change_repo(id, move |repo| Ok(repo.discard(&paths, now_ms())?))
+                .change_repo(id, move |repo| {
+                    Ok((repo.discard(&paths, now_ms())?, repo.still_staged()))
+                })
                 .await;
             shared.repo_wrote(id);
-            Ok(done?.map(Into::into))
+            let (kept, still_staged) = done?;
+            if let Some(error) = still_staged {
+                let code = error.code().unwrap_or_default();
+                let line = format!("repository {id}: discarded, and still staged: {code}");
+                crate::log::warn(&shared, "git", &line);
+            }
+            Ok(kept.map(Into::into))
         })
         .await
     }

@@ -359,6 +359,7 @@ pub fn run(folder: &Path, args: &[&str]) -> Output {
     Command::new("git")
         .current_dir(folder)
         .args(["-c", "core.fsync=none", "-c", "gc.auto=0"])
+        .args(["-c", "maintenance.auto=false"])
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")

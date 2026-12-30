@@ -9,7 +9,9 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
+use std::sync::PoisonError;
 
+use ferry_store::remove::{remove_dir_all, remove_file};
 use git2::{
     Commit, Index, ObjectType, Oid, Signature, Status as Bits, TreeWalkMode, TreeWalkResult,
 };
@@ -20,7 +22,7 @@ use crate::repo::{Changing, Repo};
 use crate::spot::{self, Content};
 use crate::status::within;
 
-const KEPT: &str = "refs/ferry/discarded/";
+pub(crate) const KEPT: &str = "refs/ferry/discarded/";
 
 /// What discarding would do.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -192,6 +194,12 @@ impl Changing {
     /// `Unsupported`, `git.discard.nothing`, for an empty list. When
     /// something cannot be kept, nothing is discarded.
     pub fn discard(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        self.knowing_the_files(|| self.discard_all(paths, now_ms))
+    }
+
+    fn discard_all(&self, paths: &[String], now_ms: i64) -> Result<Option<Discarded>> {
+        // What is staged after this is not kept below, and so stays staged.
+        let at_first = Index::open(&self.git.path().join("index"))?;
         let preview = self.discard_preview(paths)?;
         let head = self.head_commit()?.map(|head| head.tree()).transpose()?;
         let index = self.git.index()?;
@@ -256,11 +264,28 @@ impl Changing {
                 };
                 self.put(&ready.join(path), path, seen)?;
             }
-            let _ = fs::remove_dir_all(&ready);
+            let _ = remove_dir_all(&ready);
         }
         self.last_look()?;
-        self.unstage(paths)?;
+        // The files are done, and what was in them is kept: that is what the
+        // person is told, whatever becomes of the index.
+        let left = self.unstage_what_was(paths, &at_first).err();
+        *self
+            .index_left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = left;
         Ok(kept)
+    }
+
+    /// Why something that [`discard`](Self::discard) discarded is still
+    /// staged: another git kept the index busy, say. Discarding it again
+    /// unstages it. `None`: nothing is.
+    #[must_use]
+    pub fn still_staged(&self) -> Option<Error> {
+        self.index_left
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Puts discarded versions back, keeping what is there now first.
@@ -304,7 +329,7 @@ impl Changing {
         let mut written = Vec::new();
         for (n, (path, id, mode)) in files.iter().enumerate() {
             let ready = own.join(format!("{}{n}", crate::place::AGAIN));
-            let _ = fs::remove_file(&ready);
+            let _ = remove_file(&ready);
             let blob = self.git.find_blob(*id)?;
             write_version(&ready, blob.content(), *mode)
                 .map_err(|error| Error::io(&ready, &error))?;
@@ -312,7 +337,7 @@ impl Changing {
             if self.put(&ready, path, seen.get(path).unwrap_or(&None))? {
                 written.push(path.clone());
             }
-            let _ = fs::remove_file(&ready);
+            let _ = remove_file(&ready);
         }
         self.last_look()?;
         Ok(written)

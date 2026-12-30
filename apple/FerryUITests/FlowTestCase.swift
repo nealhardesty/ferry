@@ -196,14 +196,19 @@ class FlowTestCase: XCTestCase {
         return broughtUp(app, found, "the button that says \(label)", file: file, line: line)
     }
 
-    /// Presses a row until its menu is up. The menu is known by an item
-    /// every row's menu has and nothing else on the screen says.
+    /// An item every row's menu has and nothing else on the screen says.
+    /// (Get Info is also a button out of sight, for its keys.)
+    func rowMenuSign(_ app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label IN {'Add to Favorites', 'Remove from Favorites'}")).firstMatch
+    }
+
+    /// Presses a row until its menu is up.
     func pressForMenu(
         _ app: XCUIApplication, _ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line
     ) {
         for _ in 0..<3 {
             tapStill(row, for: 1.0)
-            if app.buttons["Get Info"].firstMatch.appears(within: 8) { return }
+            if rowMenuSign(app).appears(within: 8) { return }
         }
         XCTFail("the row's menu did not come up", file: file, line: line)
     }
@@ -611,6 +616,9 @@ class FlowTestCase: XCTestCase {
     /// What the screen showed when a test failed, kept beside the other
     /// pictures as `FAILED-‹test›.png`: the first thing anyone asks for.
     override func record(_ issue: XCTIssue) {
+        // Not a failure yet: the wait that asked goes on (`Patience`).
+        let said = issue.compactDescription
+        if Thread.isMainThread, MainActor.assumeIsolated({ Patience.isUnansweredLook(said) }) { return }
         if let folder = ProcessInfo.processInfo.environment["FERRY_SHOTS"], !folder.isEmpty {
             let home = URL(fileURLWithPath: folder).appendingPathComponent("failed")
             try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)

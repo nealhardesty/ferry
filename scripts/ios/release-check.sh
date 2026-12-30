@@ -252,7 +252,7 @@ fi
 # ---- Nothing of a debug build -----------------------------------------------------
 # The tests' launch arguments, the stand-in core and its sample files.
 leftovers=0
-for word in FerryGit FerryGitHubCode FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerryOpenURL FerryQuickDestination FerrySheet \
+for word in FerryGit FerryGitHubCode FerryGitGivenBack FerryListAfterTouch FerryPreviewCore FerryPreviewScenario FerryFreshStart FerrySyncSeed FerryOpen FerryOpenURL FerryQuickDestination FerrySheet \
     FerrySettings FerryBrowse FerrySyncs FerryTransfers FerryICloud FerryICloudSeed FerryRestore FerryDrafts \
     FerryPreviewSkipping FerryPreviewExtras PretendCloudDrive PretendICloudAccount \
     FerryShow FerryBiometrics FerryShareInbox FerrySidebar MemoryPinVault \

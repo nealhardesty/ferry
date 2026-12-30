@@ -78,6 +78,8 @@ struct SystemWebSignIn: WebSignIn {
             case approved
             case declined
             case closed
+            /// Signed in, with the Drive box left unticked.
+            case unticked
         }
 
         var outcome: Outcome = .approved
@@ -89,6 +91,7 @@ struct SystemWebSignIn: WebSignIn {
             case .approved: query = "code=preview-code&state=preview"
             case .declined: query = "error=access_denied"
             case .closed: throw WebSignInError.cancelled
+            case .unticked: query = "code=preview-code&state=preview&\(PreviewSetup.untickedRedirect)"
             }
             guard let back = URL(string: "\(callbackScheme):/oauth2redirect?\(query)") else {
                 throw WebSignInError.failed("not an address")

@@ -55,7 +55,7 @@ All on `Core`.
 | `set_repo_certificate(id: i64, fingerprint: Option<String>)` | `RepoRecord` | Trusts exactly this server certificate (64 hex digits), or with `None` the usual authorities again (SPEC §8.7). |
 | `set_repo_remote(id: i64, url: String)` | `RepoRecord` | Changes the remote's address, or gives a repository its first one. |
 | `repo_identity(id: i64)` | `RepoIdentity` | Who commits in this repository are made as, and where that comes from. |
-| `repo_status(id: i64)` | `RepoStatus` | Where a repository stands. Reads the device, never the network. |
+| `repo_status(id: i64)` | `RepoStatus` | Where a repository stands. Reads the device, never the network. Finishes a switch that was cut off first, unless another git is at work in the repository or has begun something (SPEC §11.2). |
 | `repo_given_back_seen(id: i64, files: Vec<RepoGivenBack>)` | nothing | The person has read about files that were given back (`RepoStatus.given_back`, each a `RepoGivenBack { path, now_at, at_ms }`; an empty `path`: its name is not known). Give back those that were shown; one that came since is still told, also one of the same path. `git.busy` while a run is under way: keep showing it. The words are in SPEC §11.2. |
 | `repo_changes(id: i64, offset: u32, limit: u32)` | `RepoChangePage` | The files that differ from the last commit, by path. |
 | `repo_marks(location_id: i64, path: String)` | `Option<RepoFolderMarks>` | What Browse shows for a folder: the branch and the items' git marks. `None`: the folder is in no repository. |

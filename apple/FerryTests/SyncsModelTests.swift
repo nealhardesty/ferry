@@ -122,6 +122,28 @@ struct SyncsSessionTests {
         await SyncFixture.eventually("the run is over") { session.live[2] == nil }
     }
 
+    @Test("The strip stays from a run's last file to how it ended, and goes once")
+    func stripHasNoGap() async throws {
+        let core = SyncFixture.core()
+        // The core takes a moment to run and to answer.
+        core.syncWorld.pace = .milliseconds(2)
+        let session = await SyncFixture.session(core)
+        // Only the run that is looked at: another sample runs all along.
+        let line = { session.stripRuns.contains { $0.syncId == 1 } }
+        #expect(!line())
+        let running = Task { await session.run(1) }
+        await SyncFixture.eventually("the strip names it") { line() }
+        var gaps = 0
+        for _ in 0..<200_000 where session.stripEnding?.syncId != 1 {
+            if !line() { gaps += 1 }
+            await Task.yield()
+        }
+        #expect(session.stripEnding?.syncId == 1, "it never said how the run ended")
+        #expect(gaps == 0, "its line was gone \(gaps) times")
+        _ = await running.value
+        #expect(!line(), "it says both that it runs and that it ended")
+    }
+
     @Test("Sync Now runs a healthy sync, and a second run has nothing to do")
     func run() async throws {
         let core = SyncFixture.core()

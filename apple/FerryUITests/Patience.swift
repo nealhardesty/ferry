@@ -31,6 +31,44 @@ enum Patience {
     /// The pause between two looks. It costs this, whatever it took.
     static let pause: TimeInterval = 0.25
 
+    /// How many looks in a row the system may give up on. It asks for half
+    /// a minute, three times over, and then fails the test by itself, from
+    /// inside a wait that had its patience left. The spindumps of both such
+    /// failures show Ferry idle and XCTest's own reading of the screen held
+    /// up in writing to the simulator's log (2026-12-30).
+    static let unansweredInARow = 2
+    private static var isLooking = false
+    private static var gaveUp = false
+    private static var unanswered = 0
+
+    /// Whether this failure is only a look that got no answer: the wait
+    /// goes on and looks again. Outside a wait, and at the third in a row,
+    /// it is the failure it says.
+    static func isUnansweredLook(_ failure: String) -> Bool {
+        guard isLooking, failure.contains("Timed out while evaluating UI query"),
+            unanswered < unansweredInARow
+        else { return false }
+        gaveUp = true
+        return true
+    }
+
+    /// One look. What it says counts only if every question was answered:
+    /// one that was not says "it is not there", which is no answer.
+    private static func look(_ condition: () -> Bool) -> Bool {
+        let (before, was) = (isLooking, gaveUp)
+        isLooking = true
+        gaveUp = false
+        defer { (isLooking, gaveUp) = (before, was) }
+        let met = condition()
+        guard gaveUp else {
+            unanswered = 0
+            return met
+        }
+        unanswered += 1
+        print("PATIENCE: A LOOK WAS NOT ANSWERED AT ALL, \(unanswered) in a row. Looking again.")
+        return false
+    }
+
     /// Looks until `condition` holds; `false` when `seconds` are spent. It
     /// looks once more at the very end, so the last thing it did before
     /// giving up is look.
@@ -52,7 +90,7 @@ enum Patience {
         }
         while true {
             let asked = clock.now
-            let met = condition()
+            let met = look(condition)
             let took = (clock.now - asked).seconds
             looks += 1
             slowest = max(slowest, took)

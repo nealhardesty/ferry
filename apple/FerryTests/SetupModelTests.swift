@@ -356,6 +356,18 @@ struct SetupDriveTests {
         }
     }
 
+    @Test("With the Drive box left unticked it says to tick it, and adds nothing")
+    func driveLeftUnticked() async throws {
+        let session = await makeSession(.fresh, services: .preview(web: PreviewWebSignIn(outcome: .unticked)))
+        let model = DriveSignInModel(session: session)
+        model.clientID = Self.sampleClient
+        await model.signIn()
+        #expect(model.fault == .driveNotGranted)
+        let advice = try #require(model.problem?.advice)
+        #expect(String(localized: advice).contains("tick"))
+        #expect(model.location == nil && session.connections.isEmpty && model.accounts.isEmpty)
+    }
+
     @Test("Signing out leaves the connection needing sign-in, and signing in again mends it with nothing new made")
     func signOutAndAgain() async throws {
         let session = await makeSession(.fresh)

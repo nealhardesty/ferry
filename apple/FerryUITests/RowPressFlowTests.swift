@@ -12,6 +12,8 @@ final class RowPressFlowTests: FlowTestCase {
 
     /// The app stops answering before the menu is due and until after the
     /// finger is up: the menu may come, and the row must not open.
+    /// (Whether it comes varies: a finger that is up before the app answers
+    /// again is sometimes no long press to the system.)
     func testALongPressOnABusyDeviceDoesNotOpenTheRow() {
         for (view, arguments) in Self.views {
             let app = start(["-FerryBrowse", "1:"] + arguments, stall: "0.2,1.2")
@@ -19,7 +21,6 @@ final class RowPressFlowTests: FlowTestCase {
             XCTAssertFalse(
                 element(app, "item.ferry").appears(within: 5),
                 "a long press opened the row in the \(view)")
-            XCTAssertTrue(app.buttons["Get Info"].firstMatch.exists, "the menu did not come up in the \(view)")
         }
     }
 

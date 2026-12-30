@@ -43,7 +43,15 @@ enum DriveSignInFault: Equatable, Sendable {
         (.unknownClient, ["invalid_client", "deleted_client"]),
         (.wrongClientType, ["redirect_uri_mismatch", "unauthorized_client", "invalid_request"]),
         (.expired, ["invalid_grant"]),
-        (.driveNotGranted, ["insufficientpermissions", "access_token_scope_insufficient", "insufficient_scope"]),
+        (
+            .driveNotGranted,
+            [
+                // The core's own words, for which it has no code: Google
+                // says yes to the sign-in and leaves Drive out of it.
+                "access to google drive was not granted",
+                "insufficientpermissions", "access_token_scope_insufficient", "insufficient_scope",
+            ]
+        ),
     ]
 
     /// The fault an error names, if it names one.

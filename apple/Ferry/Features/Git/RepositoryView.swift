@@ -44,6 +44,8 @@ struct RepositoryView: View {
                 }
             }
 
+            if !repository.givenBack.isEmpty { GivenBackSection(repository: repository) }
+
             attention(repository)
 
             Section {
@@ -147,6 +149,55 @@ struct RepositoryView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Files another app saved while Ferry was changing the folder, all kept
+/// (SPEC §11.2). A quiet message: it stays until OK, over a relaunch too.
+struct GivenBackSection: View {
+    @Environment(GitSession.self) private var git
+    let repository: GitRepository
+    @State private var showsFiles = false
+
+    private var files: [GitGivenBack] { repository.givenBack }
+
+    var body: some View {
+        Section {
+            Label {
+                Text(verbatim: GitWords.givenBack(files).joined(separator: " "))
+            } icon: {
+                Image(systemName: "checkmark.shield")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("git.given-back")
+            if files.count > 1 {
+                Button(showsFiles ? "Hide Files" : "Show Files") { withAnimation { showsFiles.toggle() } }
+                    .accessibilityIdentifier("git.given-back.files")
+                if showsFiles {
+                    ForEach(files, id: \.self) { file in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: file.isNameless ? file.nowAt : file.path)
+                            if file.isBeside {
+                                Text("Now “\(FileNames.name(of: file.nowAt))”")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("git.given-back.file.\(file.isNameless ? file.nowAt : file.path)")
+                    }
+                }
+            }
+            NavigationLink("See Changes", value: GitRoute.changes)
+                .accessibilityIdentifier("git.given-back.changes")
+            Button("OK") {
+                let shown = files
+                Task { await git.dismissGivenBack(shown, of: repository.id) }
+            }
+            .accessibilityIdentifier("git.given-back.ok")
+        }
     }
 }
 
