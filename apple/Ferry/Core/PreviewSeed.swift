@@ -211,6 +211,14 @@
                 add(1, "Mixed/D picture.png", 1_930_442)
             }
 
+            // `-FerryPreviewFilm YES`: one film anybody may see, two in one
+            // folder for two panes, and one in a vault (PreviewFilm).
+            if LaunchArguments.bool("FerryPreviewFilm") {
+                add(1, "Reels/Crossing.mp4", 1_204_224)
+                add(1, "Reels/Landing.mp4", 1_204_224)
+                add(7, "Crossing.mp4", 1_204_224)
+            }
+
             // Travel: a second vault, unlocked.
             add(7, "Tickets/Ferry 14 March.pdf", 210_400)
             add(7, "Tickets/Train.pdf", 180_400)

@@ -100,6 +100,30 @@ struct ViewerTests {
         #expect(session.registrations == 1, "a closed player stays closed")
     }
 
+    @Test("Left, a film pauses, unless it is in the small window; closed there, it does not go on unseen")
+    func leaving() async throws {
+        let core = BrowseFixture.core()
+        let item = try await BrowseFixture.item(core, 1, "Music/Harbour bell.wav")
+        let session = PlaybackSession(item: item, core: core)
+        await session.open()
+        session.player.play()
+        session.left()
+        #expect(session.player.rate == 0)
+        session.player.play()
+        session.becomesSmall(true, isAway: false)
+        session.left()
+        #expect(session.player.rate > 0, "it goes on in the small window")
+        NotificationCenter.default.post(name: .ferrySpeechStarted, object: nil)
+        #expect(session.player.rate == 0, "Read Aloud and a film sound together")
+        session.player.play()
+        session.becomesSmall(false, isAway: false)
+        #expect(session.player.rate > 0, "it came back into Ferry")
+        session.becomesSmall(true, isAway: false)
+        session.becomesSmall(false, isAway: true)
+        #expect(session.player.rate == 0)
+        await session.close()
+    }
+
     @Test("A locked vault's file cannot be played")
     func playbackLocked() async throws {
         let core = BrowseFixture.core()

@@ -57,7 +57,8 @@ What a simulator cannot show. Any PDF with text will do, a book with chapters is
    and a sentence back and on. With the app lock on, it says only "Ferry" there, without the name of the file.
 2. **A call, or Siri, while it reads.** It pauses, and does not begin again by itself in the middle of the call.
 3. **Headphones.** Their button pauses. Pulled out or switched off, the voice stops and does not go on aloud.
-4. **A film, locked.** Play one, lock, unlock: it stands paused where it was. The same through the app switcher.
+4. **A film.** Play one, lock, unlock: it stands paused where it was. On an iPad go to the Home Screen: it goes on in the
+   small window. Lock the iPad then: does the sound go on, and did it in 0.11.0? A film in a vault pauses, without a window.
 5. **A paper scan of your own.** Find in Document, Recognize Text: how long does the first page take, are the words right?
 6. **VoiceOver on** (three clicks of the side button): page number up and down with one finger, three fingers turn the page,
    Reading Options says which layout and paper are chosen.
@@ -69,9 +70,8 @@ What a simulator cannot show. Any PDF with text will do, a book with chapters is
 - **A closed document stays in memory for a while**: PDFKit works about 0.7 s on each page it has shown before it lets
   go, in the simulator. That holds for a document from a vault too, after the vault has locked. Nothing of it is written
   to the device.
-- **Picture in picture is off, and 0.11 had it on the iPad**: left with a film playing, 0.11 went on in the small window
-  (seen on the simulator), and this pauses. The declaration for sound in the background would let a film play on behind a
-  locked screen, so the player pauses by itself on leaving. To have both, it must not pause while the window is showing.
+- **Picture in picture** (SPEC §22.1) is as in 0.11.0 for files outside vaults, and gone for files in a vault. Not tried on
+  a real iPad, whose 0.11.0 may not even have had it: that one did not declare sound in the background.
 - **The look at a link** is not tried by a test on the iPad: the test returns early there.
 - **A menu's choice that was lost twice on the iPad** is not explained (SPEC §27, 2026-12-31).
 - **A question for the owner.** Without the app lock the app switcher's picture shows whatever is open, a file of a vault

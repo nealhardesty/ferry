@@ -224,7 +224,8 @@ final class DividerControl: UIView {
 
 extension DividerControl: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        press(at: touch.location(in: superview))
+        // The first finger; another beside it does not move where it began.
+        if gesture.numberOfTouches == 0 { press(at: touch.location(in: superview)) }
         return true
     }
 }

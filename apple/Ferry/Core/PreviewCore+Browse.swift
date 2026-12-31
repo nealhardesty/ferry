@@ -229,8 +229,14 @@
         func playAddress(locationId: Int64, path: String) async throws -> PlayableFile {
             let place = ItemPlace(locationId: locationId, path: path)
             let entry = try files.stat(place)
+            if entry.name.hasSuffix(".mp4") {
+                let url = try PreviewFiles.write(await PreviewFilm.data(), named: entry.name, location: locationId)
+                return PlayableFile(
+                    registration: files.nextRegistration(), url: url.absoluteString, contentType: "video/mp4",
+                    size: entry.size, idleSeconds: 900, maxSeconds: 43_200)
+            }
             guard entry.name.hasSuffix(".wav") else {
-                // The preview has no film to show; it has tones.
+                // It has tones, and films that count.
                 throw FerryError.Unsupported(
                     detail: ErrorDetail(code: "play.preview.no-media", retryable: false, path: path, message: nil))
             }

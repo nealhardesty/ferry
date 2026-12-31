@@ -223,7 +223,9 @@ final class PaneFlowTests: FlowTestCase {
         }
         let wide = { divider.frame.width > divider.frame.height }
         _ = Patience.until { self.isPad ? !wide() : wide() }
-        // At rest: it slides to where it was sent.
+        // Even to begin with: its place is remembered, and another test may
+        // have moved it. Then at rest: it slides to where it was sent.
+        divider.doubleTap()
         var before = divider.frame
         _ = Patience.until {
             let last = before

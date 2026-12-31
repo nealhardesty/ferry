@@ -36,6 +36,10 @@ final class PlaybackSession {
     /// How many times an address was registered. For tests.
     private(set) var registrations = 0
 
+    /// The film is in the system's small window, or on its way there: then
+    /// it goes on when Ferry is left, and only then.
+    @ObservationIgnored private(set) var isSmall = false
+
     @ObservationIgnored private var watch: NSKeyValueObservation?
     @ObservationIgnored private var gives: NSObjectProtocol?
     @ObservationIgnored private var leaves: NSObjectProtocol?
@@ -50,11 +54,11 @@ final class PlaybackSession {
         Self.all.add(self)
         // Read Aloud and the player do not talk at once: the one that
         // began last goes on (SPEC §22.10).
-        watch = player.observe(\.rate, options: [.new, .old]) { [weak player] _, change in
+        watch = player.observe(\.rate, options: [.new, .old]) { [weak self] _, change in
             guard change.oldValue == 0, (change.newValue ?? 0) > 0 else { return }
             Task { @MainActor in
                 // Nor may the lock screen's button start it out there.
-                if UIApplication.shared.applicationState == .background { player?.pause() }
+                if UIApplication.shared.applicationState == .background { self?.left() }
             }
             NotificationCenter.default.post(name: .ferryPlayerStarted, object: nil)
         }
@@ -62,10 +66,22 @@ final class PlaybackSession {
             forName: .ferrySpeechStarted, object: nil, queue: .main
         ) { [weak player] _ in MainActor.assumeIsolated { player?.pause() } }
         // The declaration for sound in the background is Read Aloud's: what
-        // plays here stops when Ferry is left (SPEC §22.10).
+        // plays here stops when Ferry is left (SPEC §22.1).
         leaves = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-        ) { [weak player] _ in MainActor.assumeIsolated { player?.pause() } }
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.left() } }
+    }
+
+    /// Ferry is not on the screen.
+    func left() {
+        if !isSmall { player.pause() }
+    }
+
+    /// The small window comes, or has gone. Closed out there, its film does
+    /// not go on unseen.
+    func becomesSmall(_ small: Bool, isAway: Bool) {
+        isSmall = small
+        if !small, isAway { player.pause() }
     }
 
     isolated deinit {

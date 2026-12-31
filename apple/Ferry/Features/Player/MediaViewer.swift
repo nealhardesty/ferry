@@ -12,6 +12,8 @@ struct MediaViewer: View {
     @Environment(\.slideshowPlaying) private var slideshowPlaying
     /// What the pane's bar says of the file: whether it is to be silent.
     @Environment(ViewerChrome.self) private var chrome: ViewerChrome?
+    @Environment(BrowsePane.self) private var pane: BrowsePane?
+    @Environment(PaneDeck.self) private var deck: PaneDeck?
     let context: ViewerContext
 
     @State private var session: PlaybackSession?
@@ -25,7 +27,12 @@ struct MediaViewer: View {
                         Task { await session.open() }
                     }
                 case .preparing, .ready:
-                    SystemPlayer(player: session.player)
+                    SystemPlayer(
+                        session: session, mayBeSmall: !services.isVault(context.item.locationId),
+                        // The film is back where it came from: that pane is
+                        // shown, and in use.
+                        comesBack: { if let deck, let pane { deck.use(pane.id) } }
+                    )
                         .ignoresSafeArea(edges: .bottom)
                         .overlay {
                             if FileKind(context.item) == .audio {
@@ -73,19 +80,63 @@ struct MediaViewer: View {
 }
 
 private struct SystemPlayer: UIViewControllerRepresentable {
-    let player: AVPlayer
+    let session: PlaybackSession
+    /// Whether it may go on in the system's small window. Not a film in a
+    /// vault: while it is paused out there Ferry may be suspended, and could
+    /// not close the window when the vault locks (SPEC §10.5).
+    let mayBeSmall: Bool
+    let comesBack: () -> Void
+
+    func makeCoordinator() -> SmallWindow { SmallWindow(session: session) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = AVPlayerViewController()
-        controller.player = player
-        // It would need the sound in the background, which is Read Aloud's
-        // (SPEC §22.10): a film stops when Ferry is left.
-        controller.allowsPictureInPicturePlayback = false
+        controller.player = session.player
+        controller.delegate = context.coordinator
+        controller.allowsPictureInPicturePlayback = mayBeSmall
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        if controller.player !== player { controller.player = player }
+        context.coordinator.comesBack = comesBack
+        if controller.allowsPictureInPicturePlayback != mayBeSmall {
+            controller.allowsPictureInPicturePlayback = mayBeSmall
+        }
+    }
+
+    /// The viewer is closed: so is the small window.
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: SmallWindow) {
+        controller.allowsPictureInPicturePlayback = false
+        controller.player = nil
+    }
+}
+
+/// What the system tells of its small window, picture in picture.
+@MainActor
+private final class SmallWindow: NSObject, AVPlayerViewControllerDelegate {
+    private let session: PlaybackSession
+    var comesBack: () -> Void = {}
+
+    init(session: PlaybackSession) { self.session = session }
+
+    private func small(_ small: Bool) {
+        session.becomesSmall(small, isAway: UIApplication.shared.applicationState == .background)
+    }
+
+    func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) { small(true) }
+
+    func playerViewController(
+        _ controller: AVPlayerViewController, failedToStartPictureInPictureWithError error: any Error
+    ) { small(false) }
+
+    func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) { small(false) }
+
+    func playerViewController(
+        _ controller: AVPlayerViewController,
+        restoreUserInterfaceForPictureInPictureStopWithCompletionHandler done: @escaping (Bool) -> Void
+    ) {
+        comesBack()
+        done(true)
     }
 }
 
