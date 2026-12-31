@@ -1,5 +1,21 @@
-**Ferry 0.10.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
+**Ferry 0.11.0 for Android: a first version to try, not a finished app.** Ferry keeps a folder on your phone and a folder
 somewhere else the same.
+
+### New in 0.11.0
+
+- **Fixed: an open file from a vault stayed readable after the vault locked,** and a vault whose password Ferry kept
+  could be opened by anybody holding the unlocked phone. A kept password now opens it by your fingerprint or face only.
+  If a vault is to open for syncs while Ferry is closed, switch that on again in the vault's settings.
+- **App Lock:** your fingerprint, your face, the phone's screen lock or a PIN of Ferry's own opens Ferry.
+- **A PDF reader:** four page layouts, zoom, bookmarks, dark pages, and the page you were at. Search, links and
+  protected PDFs need Android 15, or Google's system update on Android 12 to 14.
+- **Sync a folder in one tap** from its menu. See what a sync would do before it does it, and what each run did.
+- **Every option of a sync,** also after it is made: several folders, its direction, named Wi-Fi networks, Tailscale,
+  Battery Saver, large files, and when to ask before many files go.
+- **Thumbnails, icons in three sizes, and a swipe to the next file.**
+- Get Info, Duplicate, new text files, and zips: make one, extract one, or look into it as into a folder.
+- Drag files out to another app. The folders above are behind a folder's title.
+- A large copy on mobile data asks first.
 
 ### New in 0.10.0
 
@@ -15,22 +31,6 @@ somewhere else the same.
 - **Fixed: on a wide screen, a tap on an empty place in a card closed it,** with what you had typed.
 - Fixed: a server that opens its share but cannot list its shares was refused.
 - Fixed: a very short sync could go on saying "Syncing" after it had ended.
-
-### After 0.10.0 (for the next release; give it its number then)
-
-- **Fixed: an open file from a vault stayed readable after the vault locked,** and a vault whose password Ferry kept
-  could be opened by anybody holding the unlocked phone. A kept password now opens it by your fingerprint or face only.
-  If a vault is to open for syncs while Ferry is closed, switch that on again in the vault's settings.
-- **App Lock:** your fingerprint, your face, the phone's screen lock or a PIN of Ferry's own opens Ferry.
-- **A PDF reader:** four page layouts, zoom, bookmarks, dark pages, and the page you were at. Search, links and
-  protected PDFs need Android 15, or Google's system update on Android 12 to 14.
-- **Sync a folder in one tap** from its menu. See what a sync would do before it does it, and what each run did.
-- **Every option of a sync,** also after it is made: several folders, its direction, named Wi-Fi networks, Tailscale,
-  Battery Saver, large files, and when to ask before many files go.
-- **Thumbnails, icons in three sizes, and a swipe to the next file.**
-- Get Info, Duplicate, new text files, and zips: make one, extract one, or look into it as into a folder.
-- Drag files out to another app. The folders above are behind a folder's title.
-- A large copy on mobile data asks first.
 
 ### What works
 
