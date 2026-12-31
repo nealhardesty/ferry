@@ -278,4 +278,37 @@ def picture_in_vault():
     walk.shell(f"rm -rf {walk.PHONE}-seen")
 
 
-STEPS = [pictures, pictures_on_phone, next_file, picture_in_vault]
+def late_press():
+    """A finger held on a row while Ferry stands still brings up the menu, and never opens the row (SPEC §17.1).
+
+    iOS had that fault. Android's own rule holds, and this is to notice if it no longer does."""
+    process = walk.shell(f"pidof {walk.PACKAGE}").strip()
+    if "not debuggable" in walk.shell(f"run-as {walk.PACKAGE} true"):
+        print("        skipped: this build cannot be made to stand still")
+        return
+    walk.shell(f"mkdir -p {walk.PHONE}/Pictures/Held")
+    walk.tab("Browse")
+    walk.reach("This Phone")
+    for name in ("Ferry", walk.NAME, "Pictures"):
+        walk.reach(name)
+    x, y = middle("Held", None)
+    x += dp(120)
+    # Still from before the menu is due until after the finger has gone, and then only until it is due.
+    for held, still in ((900, 1.4), (900, 0.75), (1500, 1.0)):
+        walk.shell(
+            f"input swipe {x} {y} {x} {y} {held} & sleep 0.35; run-as {walk.PACKAGE} kill -STOP {process}; "
+            f"sleep {still}; run-as {walk.PACKAGE} kill -CONT {process}; wait"
+        )
+        time.sleep(1.5)
+        shown = [walk.words(n) for n in walk.nodes()]
+        if "Rename" not in shown:
+            raise walk.Stopped(f"a finger held for {held} ms brought up no menu, with Ferry still for {still} s")
+        walk.go_back()
+        walk.see("Pictures")
+        walk.see("Held")
+    walk.shell(f"input tap {x} {y}")
+    walk.wait("the folder, by a tap", lambda: "Pictures" not in [walk.words(n) for n in walk.nodes()])
+    walk.go_back()
+
+
+STEPS = [pictures, pictures_on_phone, next_file, picture_in_vault, late_press]

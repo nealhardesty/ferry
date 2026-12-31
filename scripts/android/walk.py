@@ -228,11 +228,10 @@ def browse_server() -> None:
     see("Cancel")
     typed(NAME)
     tap("New Folder", last=True)
-    see(NAME)
-    if NAME not in server("ls /shares/ferry").split():
-        raise Stopped("the new folder is not on the server")
+    wait("the new folder on the server", lambda: NAME in server("ls /shares/ferry").split())
     server(f"mkdir {SHARE}/Sub; echo from-the-server >{SHARE}/server.txt; echo deep >{SHARE}/Sub/deep.txt; chown -R ferry {SHARE}")
-    tap(NAME)
+    # Folders that stopped walks left behind can fill the screen above it.
+    reach(NAME)
     see("server.txt")
 
 

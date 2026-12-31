@@ -306,6 +306,17 @@
     <string name="recents_clear">Clear Recents</string>
 
     <!-- Settings -->
+    <string name="transfers_at_once">Files at once in a transfer</string>
+    <string name="transfers_wifi">On Wi-Fi</string>
+    <string name="transfers_mobile">On mobile data</string>
+    <string name="transfers_ask">Ask before large transfers on mobile data</string>
+    <string name="transfers_ask_above">Above %1$s</string>
+    <string name="transfers_ask_never">Never ask</string>
+    <string name="transfers_note">How many files of one copy or move go at the same time. Two transfers run at a time. Asking is for transfers you start yourself, not for syncs.</string>
+    <string name="mobile_size">You are on mobile data. This is %1$s.</string>
+    <string name="mobile_least">You are on mobile data. This is at least %1$s; the server does not say how large every file is.</string>
+    <string name="mobile_most">You are on mobile data. This is at most %1$s; files already copied in full are skipped.</string>
+    <string name="mobile_unknown">You are on mobile data, and the server does not say how large this is.</string>
     <string name="thumbnails_title">Thumbnails</string>
     <string name="thumbnails_remote">Remote thumbnails</string>
     <string name="thumbnails_wifi">On Wi-Fi only</string>

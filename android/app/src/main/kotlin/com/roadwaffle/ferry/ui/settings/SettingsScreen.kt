@@ -38,12 +38,10 @@ import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.openNotificationSettings
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
 import com.roadwaffle.ferry.ui.connections.stateWords
-import com.roadwaffle.ferry.ui.syncs.OneOf
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
-import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.problem
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.ConnectionKind
@@ -104,7 +102,7 @@ fun SettingsScreen(
                     detail = stringResource(R.string.git_section_line),
                     onClick = onGit,
                 )
-                ThumbnailRows(ferry) { problem = it }
+                FileRows(ferry) { problem = it }
                 SectionTitle(R.string.settings_about)
                 Row(
                     title = stringResource(R.string.settings_version),
@@ -190,71 +188,4 @@ private fun BackgroundRows(
     )
 }
 
-/** Whether small pictures are fetched from servers, and how much room they may take (SPEC §18). */
-@Composable
-private fun ThumbnailRows(
-    ferry: Ferry,
-    onProblem: (Problem) -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var remote by remember { mutableStateOf<String?>(null) }
-    var room by remember { mutableStateOf<Long?>(null) }
-    var asks by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        quietly {
-            remote = ferry.core.settingText(REMOTE_THUMBNAILS)
-            room = ferry.core.settingInt(THUMBNAIL_ROOM)
-        }
-    }
-    val fetches =
-        listOf(
-            "wifi" to stringResource(R.string.thumbnails_wifi),
-            "always" to stringResource(R.string.thumbnails_always),
-            "never" to stringResource(R.string.thumbnails_never),
-        )
-    val sizes = ROOMS.map { it * MEBIBYTE }.map { it to bytes(context, it.toULong()) }
-
-    fun change(work: suspend () -> Unit) {
-        scope.launch { runCatching { work() }.onFailure { onProblem(it.problem()) } }
-    }
-    SectionTitle(R.string.thumbnails_title)
-    Row(
-        title = stringResource(R.string.thumbnails_remote),
-        icon = R.drawable.ic_image,
-        detail = fetches.firstOrNull { it.first == remote }?.second.orEmpty(),
-        onClick = { asks = REMOTE_THUMBNAILS },
-    )
-    Row(
-        title = stringResource(R.string.thumbnails_room),
-        icon = R.drawable.ic_smartphone,
-        detail = room?.let { bytes(context, it.toULong()) }.orEmpty(),
-        onClick = { asks = THUMBNAIL_ROOM },
-    )
-    Note(stringResource(R.string.thumbnails_note))
-    when (asks) {
-        REMOTE_THUMBNAILS -> {
-            OneOf(R.string.thumbnails_remote, fetches, remote, { asks = null }) {
-                change {
-                    ferry.core.setSettingText(REMOTE_THUMBNAILS, it)
-                    remote = it
-                }
-            }
-        }
-
-        THUMBNAIL_ROOM -> {
-            OneOf(R.string.thumbnails_room, sizes, room, { asks = null }) {
-                change {
-                    ferry.core.setSettingInt(THUMBNAIL_ROOM, it)
-                    room = it
-                }
-            }
-        }
-    }
-}
-
-private const val REMOTE_THUMBNAILS = "thumbnails.remote"
-private const val THUMBNAIL_ROOM = "thumbnails.cache_bytes"
-private const val MEBIBYTE = 1024L * 1024
-private val ROOMS = listOf(100L, 250L, 500L, 1024L, 2048L)
 private const val TELL_FINISHED = "notify.run_finished"

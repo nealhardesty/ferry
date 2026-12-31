@@ -83,7 +83,7 @@ import com.roadwaffle.ferry.ui.syncs.SkippedScreen
 import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
-import com.roadwaffle.ferry.ui.transfers.ClashDialog
+import com.roadwaffle.ferry.ui.transfers.TransferQuestions
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
@@ -221,7 +221,7 @@ fun FerryRoot(runtime: FerryRuntime) =
                 is CoreState.Ready -> {
                     val shell = rememberShell()
                     Main(now.ferry, shell)
-                    ClashDialog(now.ferry)
+                    TransferQuestions(now.ferry)
                     CompositionLocalProvider(LocalShell provides shell) {
                         RepositoryDialogs(now.ferry)
                         SharedToFerry(now.ferry)
