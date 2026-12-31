@@ -223,6 +223,11 @@ pub mod keys {
         READING_LAYOUT: String = "reading.layout", "continuous".into()
     );
     setting!(
+        /// Reading: dark pages, as the Android app still has them. The
+        /// paper takes their place.
+        READING_DARK_PAGES: bool = "reading.dark_pages", false
+    );
+    setting!(
         /// Reading: the paper, for every document: `white` (as printed),
         /// `sepia`, `gray`, `black`, or `auto` (white, and black where the
         /// system is dark).
@@ -341,6 +346,9 @@ fn put(c: &Sqlite, key: &str, value: &serde_json::Value, now: UnixMillis) -> Res
          ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
     )?
     .execute(params![key, serde_json::to_string(value)?, now])?;
+    if key == keys::RECENTS_ENABLED.key || key == keys::RECENTS_EXCLUDED_LOCATIONS.key {
+        crate::reading::unlist_left_out(c)?;
+    }
     Ok(())
 }
 
@@ -676,6 +684,7 @@ mod tests {
             RECENTS_FOLDERS,
             RECENTS_EXCLUDED_LOCATIONS,
             READING_LAYOUT,
+            READING_DARK_PAGES,
             READING_PAPER,
             READING_TAP_EDGES,
             READING_TEXT_SIZE,
@@ -698,7 +707,7 @@ mod tests {
             UPDATES_CHECK,
             LOG_DETAIL,
         );
-        assert_eq!(seen.len(), 55);
+        assert_eq!(seen.len(), 56);
     }
 
     #[test]

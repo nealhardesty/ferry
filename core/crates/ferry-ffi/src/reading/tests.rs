@@ -14,6 +14,7 @@ fn at(page: u32, layout: ReadingLayout) -> ReadingPlace {
         trim_margins: true,
         as_text: false,
         pages: 50,
+        last_seen: page,
     }
 }
 
@@ -75,6 +76,20 @@ fn a_new_document_takes_the_layout_last_chosen_and_an_old_one_keeps_its_own() {
             core.reading_bookmarks(books, "z.pdf".into()).await.unwrap(),
             [7]
         );
+        // Only what is where it was: the app clears its cache by this.
+        let kept = async || {
+            let found = core.reading_documents().await.unwrap();
+            let mut paths: Vec<_> = found.into_iter().map(|one| one.path).collect();
+            paths.sort();
+            paths
+        };
+        assert_eq!(kept().await, ["b.pdf", "z.pdf"]);
+        core.forget_reading_place(books, "b.pdf".into())
+            .await
+            .unwrap();
+        assert_eq!(kept().await, ["z.pdf"]);
+        core.remove_location(books).await.unwrap();
+        assert!(kept().await.is_empty());
         Ok(())
     })
     .unwrap();
@@ -119,6 +134,7 @@ fn a_document_in_a_vault_is_remembered_until_the_lock_and_never_on_the_device() 
             Some(60_000)
         );
         assert!(core.reading_under_way(10).await.unwrap().is_empty());
+        assert!(core.reading_documents().await.unwrap().is_empty());
         // It follows a rename in there, and is dropped with a deletion.
         shared_follow(&core, inside);
         // The choice made in there is not seen outside either.

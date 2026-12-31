@@ -748,6 +748,7 @@ async fn the_page_and_the_bookmarks_of_a_document_go_where_ferry_moves_it() {
         trim_margins: false,
         as_text: false,
         pages: 30,
+        last_seen: 7,
     };
     let db = &w.db;
     for path in ["docs/sub/b.txt", "top.txt"] {

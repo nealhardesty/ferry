@@ -275,6 +275,7 @@ fn trim_recents(c: &Sqlite, kind: EntryKind, keep: u32) -> Result<u64> {
 /// [`Db::prune`], so that lowering a number or switching recents off takes
 /// effect without waiting for the next file to be opened.
 pub(crate) fn enforce_recents_settings(c: &Sqlite) -> Result<u64> {
+    crate::reading::unlist_left_out(c)?;
     if !settings::get(c, &keys::RECENTS_ENABLED)? {
         return Ok(c.execute("DELETE FROM recent", [])? as u64);
     }

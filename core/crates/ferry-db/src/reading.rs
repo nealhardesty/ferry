@@ -46,6 +46,10 @@ pub struct ReadingPlace {
     /// How many pages it has. 0 when that is not known, which leaves what
     /// was known before.
     pub pages: u32,
+    /// The last page that is on screen with it, counted from 0: the second
+    /// of two, or the lowest of several in a scroll. Less than `page` where
+    /// the app does not say.
+    pub last_seen: u32,
 }
 
 /// A document that was begun and not finished (Continue Reading).
@@ -127,7 +131,8 @@ impl Db {
     pub fn reading_place(&self, location: LocationId, path: &str) -> Result<Option<ReadingPlace>> {
         self.read(|c| {
             Ok(c.prepare_cached(
-                "SELECT layout, page, right_to_left, trim_margins, as_text, pages FROM reading_place \
+                "SELECT layout, page, right_to_left, trim_margins, as_text, pages, last_seen \
+                 FROM reading_place \
                  WHERE location_id = ?1 AND path = ?2",
             )?
             .query_row(params![location, path], |r| {
@@ -138,6 +143,7 @@ impl Db {
                     trim_margins: r.get(3)?,
                     as_text: r.get(4)?,
                     pages: r.get(5)?,
+                    last_seen: r.get(6)?,
                 })
             })
             .optional()?)
@@ -146,7 +152,9 @@ impl Db {
 
     /// Remembers where a document is being read. The oldest beyond
     /// [`READING_PLACES_KEPT`] are forgotten in the same transaction.
-    /// Returns whether it was kept: never for the inside of a vault.
+    /// Returns whether it was kept: never for the inside of a vault. What
+    /// Recents leaves out is not put into Continue Reading, also not for a
+    /// time when Recents is on again.
     ///
     /// # Errors
     ///
@@ -162,15 +170,18 @@ impl Db {
             if !may_keep(tx, location)? {
                 return Ok(false);
             }
+            let listed = settings::get(tx, &keys::RECENTS_ENABLED)?
+                && !settings::recents_excluded(tx)?.contains(&location);
             tx.prepare_cached(
                 "INSERT INTO reading_place \
-                 (location_id, path, layout, page, right_to_left, trim_margins, as_text, pages, used_at) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+                 (location_id, path, layout, page, right_to_left, trim_margins, as_text, pages, \
+                 last_seen, listed, used_at) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) \
                  ON CONFLICT (location_id, path) DO UPDATE SET layout = excluded.layout, \
                  page = excluded.page, right_to_left = excluded.right_to_left, \
                  trim_margins = excluded.trim_margins, as_text = excluded.as_text, \
                  pages = CASE excluded.pages WHEN 0 THEN pages ELSE excluded.pages END, \
-                 listed = 1, used_at = excluded.used_at",
+                 last_seen = excluded.last_seen, listed = excluded.listed, used_at = excluded.used_at",
             )?
             .execute(params![
                 location,
@@ -181,6 +192,8 @@ impl Db {
                 place.trim_margins,
                 place.as_text,
                 place.pages,
+                place.last_seen,
+                listed,
                 now
             ])?;
             tx.prepare_cached(
@@ -208,7 +221,7 @@ impl Db {
     /// The documents that were begun and not finished, the last read first
     /// (SPEC §22.10, Continue Reading). It keeps the rules of Recents: none
     /// when either is switched off, and none of a location left out there.
-    /// Of two pages side by side the second counts as seen.
+    /// Finished is one whose last page was on screen when it was left.
     ///
     /// # Errors
     ///
@@ -224,7 +237,7 @@ impl Db {
             let mut query = c.prepare_cached(
                 "SELECT location_id, path, page, pages, used_at FROM reading_place \
                  WHERE listed = 1 AND page > 0 \
-                 AND page + (layout IN ('double', 'double_title')) < pages - 1 \
+                 AND max(page, last_seen) < pages - 1 \
                  ORDER BY used_at DESC, id DESC",
             )?;
             let rows = query.query_map([], |r| {
@@ -265,6 +278,38 @@ impl Db {
                 )?,
                 None => tx.execute("UPDATE reading_place SET listed = 0 WHERE listed = 1", [])?,
             };
+            Ok(())
+        })
+    }
+
+    /// Every document whose place is kept: what an app keeps of any other
+    /// (a picture, words read in a scan) is to go.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be read.
+    pub fn reading_documents(&self) -> Result<Vec<(LocationId, String)>> {
+        self.read(|c| {
+            Ok(
+                c.prepare_cached("SELECT location_id, path FROM reading_place")?
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?,
+            )
+        })
+    }
+
+    /// Forgets where a document was left: it is no longer at its path. Its
+    /// bookmarks stay, for they go only with a deletion made in Ferry.
+    ///
+    /// # Errors
+    ///
+    /// If the database cannot be written.
+    pub fn forget_reading_place(&self, location: LocationId, path: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM reading_place WHERE location_id = ?1 AND path = ?2",
+                params![location, path],
+            )?;
             Ok(())
         })
     }
@@ -393,6 +438,23 @@ fn pace(c: &Sqlite, location: LocationId, path: &str) -> Result<ReadingPace> {
     )
 }
 
+/// Takes out of Continue Reading what Recents leaves out: everything while
+/// it is off, and the documents of an excluded location. For good, so that
+/// nothing comes back when Recents is switched on again.
+pub(crate) fn unlist_left_out(c: &Sqlite) -> Result<()> {
+    if !settings::get(c, &keys::RECENTS_ENABLED)? {
+        c.execute("UPDATE reading_place SET listed = 0 WHERE listed = 1", [])?;
+        return Ok(());
+    }
+    for location in settings::recents_excluded(c)? {
+        c.execute(
+            "UPDATE reading_place SET listed = 0 WHERE location_id = ?1 AND listed = 1",
+            [location],
+        )?;
+    }
+    Ok(())
+}
+
 /// Puts what is remembered of an item under its new path, within a
 /// transaction (`Db::places_follow`).
 pub(crate) fn follow(tx: &Sqlite, from: (LocationId, &str), to: (LocationId, &str)) -> Result<()> {
@@ -432,6 +494,7 @@ mod tests {
             trim_margins: false,
             as_text: false,
             pages: 100,
+            last_seen: page,
         }
     }
 
@@ -447,9 +510,8 @@ mod tests {
         for (n, (place, path, page)) in [
             (a, "opened.pdf", 0),
             (a, "begun.pdf", 12),
-            // Its second page is the last one.
-            (a, "read.pdf", 98),
-            (b, "other.pdf", 97),
+            (a, "read.pdf", 99),
+            (b, "other.pdf", 98),
         ]
         .into_iter()
         .enumerate()
@@ -470,21 +532,91 @@ mod tests {
 
         db.unlist_reading(Some((b, "other.pdf"))).unwrap();
         assert_eq!(names(&db), ["begun.pdf"]);
-        assert_eq!(db.reading_place(b, "other.pdf").unwrap(), Some(at(97)));
-        db.set_reading_place(b, "other.pdf", &at(97), 11).unwrap();
+        assert_eq!(db.reading_place(b, "other.pdf").unwrap(), Some(at(98)));
+        db.set_reading_place(b, "other.pdf", &at(98), 11).unwrap();
         assert_eq!(names(&db), ["other.pdf", "begun.pdf"]);
 
         db.set_setting(&keys::RECENTS_EXCLUDED_LOCATIONS, &vec![b], 1)
             .unwrap();
         assert_eq!(names(&db), ["begun.pdf"]);
-        for key in [&keys::READING_CONTINUE, &keys::RECENTS_ENABLED] {
-            db.set_setting(key, &false, 1).unwrap();
-            assert!(names(&db).is_empty());
-            db.set_setting(key, &true, 1).unwrap();
-        }
+        // Its own switch only hides it.
+        db.set_setting(&keys::READING_CONTINUE, &false, 1).unwrap();
+        assert!(names(&db).is_empty());
+        db.set_setting(&keys::READING_CONTINUE, &true, 1).unwrap();
+        assert_eq!(names(&db), ["begun.pdf"]);
         db.clear_recents().unwrap();
         assert!(names(&db).is_empty());
         assert!(db.reading_place(a, "begun.pdf").unwrap().is_some());
+    }
+
+    #[test]
+    fn it_is_finished_when_its_last_page_was_on_screen_whatever_the_layout() {
+        let db = Db::open_in_memory().unwrap();
+        let a = location(&db, "a");
+        // Two pages chosen, and one shown at a time: the last is to come.
+        db.set_reading_place(a, "one.pdf", &at(98), 1).unwrap();
+        // Two side by side, and the end of a scroll with three in sight.
+        for (path, page) in [("two.pdf", 98), ("slides.pdf", 97)] {
+            let place = ReadingPlace {
+                last_seen: 99,
+                ..at(page)
+            };
+            db.set_reading_place(a, path, &place, 2).unwrap();
+            assert_eq!(db.reading_place(a, path).unwrap(), Some(place));
+        }
+        // An app that does not say it: the page itself counts.
+        let silent = ReadingPlace {
+            last_seen: 0,
+            ..at(99)
+        };
+        db.set_reading_place(a, "silent.pdf", &silent, 3).unwrap();
+        assert_eq!(names(&db), ["one.pdf"]);
+        // Gone back in, it is being read again.
+        db.set_reading_place(a, "two.pdf", &at(40), 4).unwrap();
+        assert_eq!(names(&db), ["two.pdf", "one.pdf"]);
+    }
+
+    #[test]
+    fn what_recents_leaves_out_does_not_come_back_with_recents() {
+        let db = Db::open_in_memory().unwrap();
+        let (a, b) = (location(&db, "a"), location(&db, "b"));
+        db.set_reading_place(a, "before.pdf", &at(5), 1).unwrap();
+        db.set_setting(&keys::RECENTS_ENABLED, &false, 1).unwrap();
+        db.set_reading_place(a, "meanwhile.pdf", &at(5), 2).unwrap();
+        db.set_setting(&keys::RECENTS_ENABLED, &true, 1).unwrap();
+        assert!(names(&db).is_empty());
+        assert!(db.reading_place(a, "meanwhile.pdf").unwrap().is_some());
+
+        // The same for one location, also by the key alone, and for a
+        // document that is moved there.
+        db.set_reading_place(b, "b.pdf", &at(5), 3).unwrap();
+        db.set_reading_place(a, "a.pdf", &at(5), 4).unwrap();
+        db.set_reading_place(a, "moved.pdf", &at(5), 5).unwrap();
+        let key = "recents.excluded_locations";
+        db.set_setting_json(key, &serde_json::json!([b.0]), 1)
+            .unwrap();
+        db.set_reading_place(b, "c.pdf", &at(5), 6).unwrap();
+        db.places_follow((a, "moved.pdf"), (b, "moved.pdf"))
+            .unwrap();
+        db.set_setting_json(key, &serde_json::json!([]), 1).unwrap();
+        assert_eq!(names(&db), ["a.pdf"]);
+        // Read again, it is there again.
+        db.set_reading_place(b, "b.pdf", &at(6), 7).unwrap();
+        assert_eq!(names(&db), ["b.pdf", "a.pdf"]);
+    }
+
+    #[test]
+    fn a_place_whose_document_is_gone_is_forgotten_without_its_bookmarks() {
+        let db = Db::open_in_memory().unwrap();
+        let a = location(&db, "a");
+        for path in ["x.pdf", "y.pdf"] {
+            db.set_reading_place(a, path, &at(5), 1).unwrap();
+        }
+        db.set_reading_bookmark(a, "x.pdf", 5, true, 1).unwrap();
+        db.forget_reading_place(a, "x.pdf").unwrap();
+        assert_eq!(db.reading_documents().unwrap(), [(a, "y.pdf".to_owned())]);
+        assert_eq!(names(&db), ["y.pdf"]);
+        assert_eq!(db.reading_bookmarks(a, "x.pdf").unwrap(), [5]);
     }
 
     #[test]
@@ -567,7 +699,16 @@ mod tests {
             assert_eq!(db.setting(&keys::READING_PAPER).unwrap(), is);
             let books = LocationId(70);
             let kept = db.reading_place(books, "x.pdf").unwrap();
-            assert_eq!(kept, Some(ReadingPlace { pages: 0, ..at(6) }));
+            let unknown = ReadingPlace {
+                pages: 0,
+                last_seen: 0,
+                ..at(6)
+            };
+            assert_eq!(kept, Some(unknown));
+            assert_eq!(
+                db.setting(&keys::READING_DARK_PAGES).unwrap(),
+                was == "true"
+            );
             // Its length is not known, so how far one is cannot be said.
             assert!(names(&db).is_empty());
             db.set_reading_place(books, "x.pdf", &at(6), 2).unwrap();

@@ -64,6 +64,7 @@ impl Db {
                 rekey(tx, "recent", from, to)?;
             }
             reading::follow(tx, from, to)?;
+            reading::unlist_left_out(tx)?;
             Ok(favourites)
         })
     }

@@ -2,10 +2,12 @@
 -- that is left, and the paper need.
 --
 -- Additive only: columns with defaults on `reading_place`, and one setting
--- that takes the place of another.
+-- that begins as another says.
 --
 --   * `pages`       how many the document has; 0 for a place kept before
 --                   this step, until it is read again.
+--   * `last_seen`   the last page that was on screen with `page`, counted
+--                   from 0: the document is finished when it is its last.
 --   * `as_text`     its words are shown instead of its pages.
 --   * `listed`      0 once the person took it out of Continue Reading, until
 --                   it is read again.
@@ -14,13 +16,14 @@
 --                   is a pace, not a record of anyone's reading.
 
 ALTER TABLE reading_place ADD COLUMN pages INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reading_place ADD COLUMN last_seen INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE reading_place ADD COLUMN as_text INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE reading_place ADD COLUMN listed INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE reading_place ADD COLUMN pace_ms INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE reading_place ADD COLUMN pace_pages INTEGER NOT NULL DEFAULT 0;
 
--- Dark pages became black paper.
+-- Dark pages are black paper. The old switch stays for the app that still
+-- has it (Android).
 INSERT OR IGNORE INTO setting (key, value, updated_at)
     SELECT 'reading.paper', '"black"', updated_at FROM setting
     WHERE key = 'reading.dark_pages' AND value = 'true';
-DELETE FROM setting WHERE key = 'reading.dark_pages';

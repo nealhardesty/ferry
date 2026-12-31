@@ -48,10 +48,26 @@ pub struct ReadingPlace {
     /// The empty margins are cut off on the screen.
     pub trim_margins: bool,
     /// Its words are shown instead of its pages.
+    #[uniffi(default = false)]
     pub as_text: bool,
     /// How many pages it has: said by the app with every place, for
     /// Continue Reading. 0 leaves what was known.
+    #[uniffi(default = 0)]
     pub pages: u32,
+    /// The last page on screen, counted from 0: the second of two side by
+    /// side, or the lowest in sight of a scroll. Once that is the last one
+    /// the document counts as finished. Left out, `page` counts.
+    #[uniffi(default = 0)]
+    pub last_seen: u32,
+}
+
+/// A document whose place is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ReadingDocument {
+    /// The location it is in.
+    pub location_id: i64,
+    /// Its path there.
+    pub path: String,
 }
 
 /// A document that was begun and not finished.
@@ -78,6 +94,7 @@ impl From<ferry_db::ReadingPlace> for ReadingPlace {
             trim_margins: place.trim_margins,
             as_text: place.as_text,
             pages: place.pages,
+            last_seen: place.last_seen,
         }
     }
 }
@@ -224,6 +241,7 @@ impl Core {
                     trim_margins: false,
                     as_text: false,
                     pages: 0,
+                    last_seen: 0,
                 },
             })
         })
@@ -263,6 +281,7 @@ impl Core {
                     trim_margins: place.trim_margins,
                     as_text: place.as_text,
                     pages: place.pages,
+                    last_seen: place.last_seen,
                 },
                 now_ms(),
             )?;
@@ -320,6 +339,51 @@ impl Core {
             Ok(shared
                 .db
                 .unlist_reading(Some((LocationId(location_id), &path)))?)
+        })
+        .await
+    }
+
+    /// Every document whose place is kept; none in a vault. What the app
+    /// keeps by itself of any other document (a picture of its page, words
+    /// read in a scan) is of one that was moved, deleted or removed with
+    /// its location, and is to go.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be read.
+    pub async fn reading_documents(&self) -> Result<Vec<ReadingDocument>, FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            Ok(shared
+                .db
+                .reading_documents()?
+                .into_iter()
+                .map(|(location, path)| ReadingDocument {
+                    location_id: location.0,
+                    path,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// Forgets where a document was left: for one that is no longer at its
+    /// path while it is still open. Its bookmarks stay.
+    ///
+    /// # Errors
+    ///
+    /// `Internal` when the database cannot be written.
+    pub async fn forget_reading_place(
+        &self,
+        location_id: i64,
+        path: String,
+    ) -> Result<(), FerryError> {
+        let shared = Arc::clone(&self.shared);
+        runtime::run(async move {
+            shared.vault_reading.forget(location_id, &path);
+            Ok(shared
+                .db
+                .forget_reading_place(LocationId(location_id), &path)?)
         })
         .await
     }
