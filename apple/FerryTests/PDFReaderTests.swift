@@ -383,7 +383,24 @@ struct PDFReaderTests {
         weak var row: PageRow?
     }
 
-    @Test("Of thirty files opened one after the other, none is held when it is closed")
+    /// PDFKit's own view, shown and put away.
+    private func plain(_ data: Data) async throws -> PDFDocument? {
+        let document = PDFDocument(data: data)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 760)
+        let view = PDFView(frame: window.bounds)
+        view.document = document
+        window.addSubview(view)
+        window.isHidden = false
+        try await Task.sleep(for: .milliseconds(300))
+        view.removeFromSuperview()
+        window.isHidden = true
+        return document
+    }
+
+    @Test(
+        "Of thirty files opened one after the other, none is held when it is closed", .timeLimit(.minutes(60)))
     func forgotten() async throws {
         let data = PreviewPDF.book(pages: 30)
         var held: [Held] = []
@@ -403,15 +420,17 @@ struct PDFReaderTests {
         }
         let left = { held.count { $0.reader != nil || $0.document != nil || $0.sheet != nil || $0.row != nil } }
         // PDFKit works at each page it has shown for the better part of a
-        // second, one after the other, and holds them until then.
-        // How long that takes is the computer's affair, so it may go on as
-        // long as it gets on: one that is held for good ends it.
+        // second, one after the other, and holds them until then: those of
+        // the tests before this one first. So a view with nothing of
+        // Ferry's is shown last, and until that one is let go, PDFKit has
+        // not come to the end. What is held long after it is held by Ferry.
+        weak var last = try await plain(data)
         let clock = ContinuousClock.now
         var (fewest, since) = (left(), clock)
-        while fewest > 0, ContinuousClock.now - since < .seconds(150) {
+        while fewest > 0, last != nil || ContinuousClock.now - since < .seconds(150) {
             try await Task.sleep(for: .milliseconds(100))
             let now = left()
-            if now < fewest { (fewest, since) = (now, .now) }
+            if now < fewest || last != nil { (fewest, since) = (now, .now) }
         }
         print("Thirty files let go of after \(ContinuousClock.now - clock)")
         #expect(
