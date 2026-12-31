@@ -11,6 +11,8 @@ struct ViewerScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// The page list's name among a pane's sheets.
+    static let contentsSheet = "pdf-contents"
     let request: ViewerRequest
     /// What the window's bar lies over at the foot of the pane it is in.
     let foot: CGFloat
@@ -152,16 +154,23 @@ struct ViewerScreen: View {
                 immerse(!immersed)
             }
         }
-        .onChange(of: index) { immerse(false) }
+        .onChange(of: index) {
+            immerse(false)
+            chrome.used()
+        }
+        // By a key or by VoiceOver too, where there is no touch.
+        .onChange(of: reader?.page) { chrome.used() }
+        .onChange(of: reader?.stirred) { chrome.used() }
         .onChange(of: reader?.isFinding == true) { _, finding in if finding { immerse(false) } }
         .onDisappear {
             for reader in chrome.readers.values { reader.endReading() }
             immerse(false)
         }
-        .paneSheet("pdf-contents", isPresented: $showsContents) {
+        .paneSheet(Self.contentsSheet, isPresented: $showsContents) {
             if let reader { PDFContentsView(reader: reader) { showsContents = false } }
         }
         .onAppear {
+            chrome.used = use(services)
             chrome.isSilent = false
             chrome.animations = [:]
             chrome.readers = [:]
@@ -187,6 +196,13 @@ struct ViewerScreen: View {
             }
         }
         .accessibilityIdentifier("viewer.screen")
+    }
+
+    /// Tells that the file is in use. The pane keeps it, and so may the
+    /// next file's screen: it holds nothing itself.
+    private func use(_ services: BrowseServices) -> () -> Void {
+        let request = request
+        return { [weak services] in services?.used(request) }
     }
 
     private func immerse(_ on: Bool) {

@@ -6,11 +6,8 @@ import SwiftUI
 /// One open PDF: its pages, how they stand, and where the person is (SPEC
 /// §22.10). Each pane has its own, also for the same file.
 ///
-/// It drives the system's `PDFView`. Three things that view leaves to its
-/// owner, found by trying it (SPEC §27, 2026-12-30): in a paged layout it
-/// turns pages by a swipe only through its page view controller; that takes
-/// a new layout only when it is switched off and on again; and it neither
-/// fits a page to a new size nor keeps the zoom from one page to the next.
+/// It tells the canvas what to show: the whole document in one scroll, or
+/// spreads in a row, a swipe apart.
 @MainActor
 @Observable
 final class PDFReader {
@@ -70,9 +67,9 @@ final class PDFReader {
     @ObservationIgnored private var content: OpenedFile.Content?
     /// How far a page is zoomed in, where 1 fits it to the room.
     @ObservationIgnored private var zoom: CGFloat = 1
-    /// What the view says of itself while it is being set is not the person.
+    /// What the scroll says of itself while it is being set is not the person.
     @ObservationIgnored private var isSetting = false
-    /// Where the view has been sent and may still show another page.
+    /// Where the scroll has been sent and may still show another page.
     @ObservationIgnored private var settling: Task<Void, Never>?
     /// The page gone to in a continuous document, while it is still seen:
     /// the last one never comes to the top, and is the page all the same.
@@ -88,11 +85,14 @@ final class PDFReader {
         canvas.key = { [weak self] in self?.press($0) }
         canvas.zoomed = { [weak self] in self?.zoomedByHand() }
         canvas.touched = { [weak self] in self?.stayAwake() }
+        canvas.landed = { [weak self] in self?.landed(at: $0) }
+        canvas.followed = { [weak self] in self?.follow(to: $0) }
+        canvas.words = { [weak self] in self?.words(at: $0) ?? "" }
         search.document = { [weak self] in self?.document }
         search.startPage = { [weak self] in self?.page ?? 0 }
         search.show = { [weak self] in self?.show(found: $0, current: $1) }
         Self.all.add(self)
-        watch = PDFWatch(canvas.pdf) { [weak self] in self?.pageChanged() }
+        watch = PDFWatch(canvas.scrolling) { [weak self] in self?.pageChanged() }
     }
 
     // MARK: Opening
@@ -241,12 +241,8 @@ final class PDFReader {
         // The view keeps pictures of the pages it has drawn: it forgets
         // them only with the document.
         let here = canvas.place
-        isSetting = true
-        canvas.pdf.document = nil
-        canvas.pdf.document = shown
-        arrange()
+        arrange(anew: true)
         if !isPaged, let here { canvas.go(to: here) }
-        show(found: search.found, current: nil)
     }
 
     // MARK: Margins (SPEC §22.10)
@@ -299,9 +295,13 @@ final class PDFReader {
 
     /// The same place, after the pages changed their size.
     private func arrangeAgain() {
+        guard !isPaged else {
+            // Smaller pages may leave room for two.
+            return hasRoomForTwo == showsTwo || !layout.isTwoPages ? canvas.measureAgain() : arrange()
+        }
         let here = canvas.place
         arrange()
-        if !isPaged, let here { canvas.go(to: here) }
+        if let here { canvas.go(to: here) }
     }
 
     // MARK: Bookmarks
@@ -328,13 +328,19 @@ final class PDFReader {
 
     private func show(found: [PDFSelection], current: PDFSelection?) {
         for one in found { one.color = one === current ? .systemOrange : .systemYellow }
-        canvas.pdf.highlightedSelections = found.isEmpty ? nil : found
+        canvas.hits = found
         guard let current, let target = current.pages.first else { return }
         if let index = document?.index(for: target), index != NSNotFound, !shownPages.contains(index) {
             go(to: index)
         }
+        guard !isPaged else {
+            // Where a page is zoomed in the words may be out of sight. While
+            // a finger turns the pages they are brought there afterwards.
+            sought = current
+            if !canvas.isBeingMoved { bringSought() }
+            return
+        }
         canvas.pdf.go(to: current)
-        guard !isPaged else { return }
         // Near the top: further down the screen's keyboard may lie over it.
         let left = canvas.pdf.convert(CGPoint.zero, to: target).x
         canvas.go(to: .init(page: target, point: CGPoint(x: left, y: current.bounds(for: target).maxY + 60)))
@@ -349,36 +355,80 @@ final class PDFReader {
 
     private var isPaged: Bool { layout != .continuous }
 
-    /// Sets the view up for the layout, at the page the person is at.
-    private func arrange() {
-        guard let document, canvas.bounds.width > 0, let target = document.page(at: page) else { return }
-        let view = canvas.pdf
+    // MARK: What the canvas is told
+
+    /// The place found in the text, to be brought into view.
+    @ObservationIgnored private var sought: PDFSelection?
+
+    private func bringSought() {
+        guard let found = sought else { return }
+        guard let page = found.pages.first, let index = document?.index(for: page), shownPages.contains(index) else {
+            // Something else was asked for since.
+            sought = nil
+            return
+        }
+        guard canvas.shownPlace == PDFSpread.place(of: index, in: layout, two: showsTwo) else { return }
+        sought = nil
+        canvas.pdf.go(to: found)
+    }
+
+    /// Sets the canvas up for the layout, at the page the person is at.
+    /// `anew` where the pages are to be drawn again.
+    private func arrange(anew: Bool = false) {
+        guard state == .ready, let document, canvas.bounds.width > 0 else { return }
+        settling?.cancel()
+        showsTwo = layout.isTwoPages && hasRoomForTwo
+        if isPaged {
+            isSetting = false
+            if canvas.zoom != zoom { canvas.zoom(to: zoom) }
+            canvas.show(
+                .init(document: document, layout: layout, two: showsTwo, isRightToLeft: isRightToLeft), at: place,
+                anew: anew)
+        } else {
+            arrangeScroll(document, anew: anew)
+            settle()
+        }
+        canvas.hits = canvas.hits
+    }
+
+    private func arrangeScroll(_ document: PDFDocument, anew: Bool) {
+        guard let target = document.page(at: page) else { return }
         isSetting = true
+        canvas.showScroll()
+        let view = canvas.scrolling
+        if anew { view.document = nil }
         // Not before it has its size: without one the view offers every
         // page of the document to the screen reader at once.
+        view.frame = canvas.bounds
         if view.document !== document { view.document = document }
-        showsTwo = layout.isTwoPages && hasRoomForTwo
-        if view.isUsingPageViewController { view.usePageViewController(false) }
-        view.displayMode = isPaged ? (showsTwo ? .twoUp : .singlePage) : .singlePageContinuous
-        view.displaysAsBook = layout == .doubleTitle && showsTwo
-        view.displaysRTL = isPaged && isRightToLeft
-        view.displayDirection = isPaged ? .horizontal : .vertical
-        if isPaged { view.usePageViewController(true) }
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
         view.layoutDocumentView()
-        if showsTwo, isRightToLeft {
-            // It puts the first pair the wrong way round unless it gets the
-            // document anew (iOS 27.3).
-            view.document = nil
-            view.document = document
-        }
-        if isPaged { view.scrollViews.forEach { $0.showsHorizontalScrollIndicator = false } }
         fit()
         view.go(to: target)
         lockForms()
-        settle()
     }
 
-    /// The view takes a new layout and a jump in its own time, and says it
+    /// Which spread the person is at.
+    private var place: Int { PDFSpread.place(of: page, in: layout, two: showsTwo) }
+
+    /// The pages have come to rest, whoever turned them.
+    private func landed(at spread: Int) {
+        guard isPaged, spread != place else { return bringSought() }
+        turnsSince += 1
+        page = PDFSpread.firstPage(at: spread, in: layout, two: showsTwo)
+        sought = nil
+        moved()
+    }
+
+    /// A link inside the document.
+    private func follow(to index: Int) {
+        guard index != page else { return }
+        if abs(index - page) > 2 { left(page) } else { turnsSince += 1 }
+        go(to: index)
+    }
+
+    /// The scroll takes a new layout and a jump in its own time, and says it
     /// is at the first page until then: it is believed only once it has got
     /// where it was sent.
     private func settle() {
@@ -386,29 +436,24 @@ final class PDFReader {
         arrived = page
         settling?.cancel()
         settling = Task { [weak self] in
-            for _ in 0..<8 {
+            for _ in 0..<50 {
                 try? await Task.sleep(for: .milliseconds(40))
                 guard !Task.isCancelled, let self, let document = self.document else { return }
-                if let shown = self.canvas.pdf.currentPage, self.isHere(document.index(for: shown)) { break }
-                if let target = document.page(at: self.page) { self.canvas.pdf.go(to: target) }
+                // The person goes on by themselves.
+                if self.canvas.isBeingMoved { break }
+                if let shown = self.canvas.scrolling.currentPage, self.isHere(document.index(for: shown)) { break }
+                if let target = document.page(at: self.page) { self.canvas.scrolling.go(to: target) }
             }
             guard !Task.isCancelled else { return }
             self?.isSetting = false
         }
     }
 
-    /// Whether a page is the one the person is at, or stands beside it.
-    private func isHere(_ index: Int) -> Bool {
-        if isPaged {
-            return PDFSpread.first(of: index, in: layout, two: showsTwo)
-                == PDFSpread.first(of: page, in: layout, two: showsTwo)
-        }
-        return index == page || sees(page)
-    }
+    private func isHere(_ index: Int) -> Bool { index == page || sees(page) }
 
     private func sees(_ index: Int) -> Bool {
         guard let page = document?.page(at: index) else { return false }
-        return canvas.pdf.visiblePages.contains(page)
+        return canvas.scrolling.visiblePages.contains(page)
     }
 
     private var hasRoomForTwo: Bool {
@@ -417,31 +462,26 @@ final class PDFReader {
     }
 
     /// The pages to the room there is, times the zoom that is kept.
-    private func fit() {
-        let view = canvas.pdf
-        let whole = view.scaleFactorForSizeToFit
-        guard whole > 0 else { return }
-        view.minScaleFactor = whole
-        view.maxScaleFactor = max(whole * 8, 4)
-        if zoom <= 1.01 {
-            view.autoScales = true
-            view.scaleFactor = whole
-        } else {
-            view.scaleFactor = whole * zoom
-        }
-    }
+    private func fit() { canvas.fitShown(zoom) }
 
     /// The device was turned, the divider dragged, the bars hidden.
     private func refit(to here: PDFCanvas.Place?) {
-        guard document != nil else { return }
+        guard document != nil, state == .ready else { return }
         if isPaged {
-            arrange()
+            // A swipe under way has ended at the page it was nearest to.
+            if let spread = canvas.shownPlace, spread != place { landed(at: spread) }
+            // The layout is made anew only where one page becomes two.
+            if canvas.shownPlace == nil || (layout.isTwoPages && hasRoomForTwo) != showsTwo {
+                arrange()
+            } else {
+                canvas.fit()
+            }
         } else {
             isSetting = true
             fit()
             if let here { canvas.go(to: here) }
             settle()
-            if canvas.pdf.currentPage == nil { arrange() }
+            if canvas.scrolling.currentPage == nil { arrange() }
         }
     }
 
@@ -449,22 +489,21 @@ final class PDFReader {
         let view = canvas.pdf
         guard view.scaleFactorForSizeToFit > 0 else { return }
         zoom = max(view.scaleFactor / view.scaleFactorForSizeToFit, 1)
+        if isPaged { canvas.zoom(to: zoom) }
     }
 
     // MARK: Where the person is
 
+    /// The scroll has come to another page.
     private func pageChanged() {
-        guard !isSetting, let document, let shown = canvas.pdf.currentPage else { return }
+        guard !isPaged, !isSetting, let document, let shown = canvas.scrolling.currentPage else { return }
         let index = document.index(for: shown)
-        guard index != NSNotFound else { return }
-        let first = PDFSpread.first(of: index, in: layout, two: showsTwo)
-        // The second page of a pair is still where the person is.
-        guard first != PDFSpread.first(of: page, in: layout, two: showsTwo) else { return }
-        if !isPaged, let arrived, arrived == page, sees(arrived), !canvas.isBeingMoved { return }
+        guard index != NSNotFound, index != page else { return }
+        if let arrived, arrived == page, sees(arrived), !canvas.isBeingMoved { return }
         arrived = nil
         // No finger moved it there and Ferry did not: a link was followed.
-        if abs(first - page) > 2, !canvas.isBeingMoved { left(page) } else { turnsSince += 1 }
-        page = first
+        if abs(index - page) > 2, !canvas.isBeingMoved { left(page) } else { turnsSince += 1 }
+        page = index
         moved()
     }
 
@@ -474,7 +513,6 @@ final class PDFReader {
         lockForms()
         remember()
         stayAwake()
-        if isPaged, zoom > 1.01 { keepZoom() }
     }
 
     /// To a page from a list or by its number: the way back is offered.
@@ -495,40 +533,42 @@ final class PDFReader {
         turnsSince = 0
     }
 
-    /// The fields of a form are shown as they are, not filled in: what was
-    /// typed would be gone, since the file is never written.
+    /// Of the scroll; a spread sees to its own.
     private func lockForms() {
-        for page in canvas.pdf.visiblePages {
-            for field in page.annotations where field.type == "Widget" { field.isReadOnly = true }
-        }
+        if !isPaged { canvas.scrolling.visiblePages.forEach { $0.lockFields() } }
     }
 
-    /// The view shows each new page whole: zoomed as the last one was, from
-    /// its top.
-    private func keepZoom() {
-        let view = canvas.pdf
-        isSetting = true
-        fit()
-        if let target = document?.page(at: page) {
-            let box = target.bounds(for: view.displayBox)
-            view.go(to: PDFDestination(page: target, at: CGPoint(x: box.minX, y: box.maxY)))
-        }
-        settle()
-    }
+    func go(to index: Int) { go(to: index, slides: false) }
 
-    func go(to index: Int) {
+    private func go(to index: Int, slides: Bool) {
         let wanted = min(max(index, 0), count - 1)
         guard let target = document?.page(at: wanted) else { return }
         page = PDFSpread.first(of: wanted, in: layout, two: showsTwo)
-        canvas.pdf.go(to: target)
-        settle()
+        if isPaged {
+            canvas.row?.go(to: place, slides: slides)
+        } else {
+            // From here on the scroll's own word does not count.
+            isSetting = true
+            canvas.scrolling.go(to: target)
+            settle()
+        }
         moved()
+    }
+
+    /// What a screen reader says of a spread it has turned to.
+    private func words(at spread: Int) -> String {
+        let pages = PDFSpread.pages(
+            with: PDFSpread.firstPage(at: spread, in: layout, two: showsTwo), of: count, in: layout, two: showsTwo)
+        guard let first = pages.first, let last = pages.last, first != last else {
+            return String(localized: "Page \((pages.first ?? 0) + 1) of \(count)")
+        }
+        return String(localized: "Pages \(first + 1) and \(last + 1) of \(count)")
     }
 
     /// One page on or back; two where two stand together.
     func turn(_ forward: Bool) {
         guard let next = PDFSpread.step(forward, from: page, of: count, in: layout, two: showsTwo) else { return }
-        go(to: next)
+        go(to: next, slides: true)
     }
 
     private func press(_ key: PDFKey) {
@@ -553,12 +593,12 @@ final class PDFReader {
     /// Zero: the page whole again.
     func zoom(by factor: CGFloat) {
         zoom = min(max(zoom * factor, 1), 8)
-        fit()
+        if isPaged { canvas.zoom(to: zoom) } else { fit() }
     }
 
     /// Moves a continuous document by a part of what is seen of it.
     private func scroll(by part: CGFloat) {
-        guard let scroll = canvas.pdf.scrollViews.first else { return }
+        guard let scroll = canvas.scrolling.scrollViews.first else { return }
         let low = -scroll.adjustedContentInset.top
         let high = max(
             low, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)

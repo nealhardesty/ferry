@@ -207,7 +207,10 @@ private struct FolderBody: View {
     // MARK: The states of SPEC §16.4
 
     @ViewBuilder private var content: some View {
-        if search.isActive {
+        if model.phase == .locked {
+            // Before what was found in it: that names its files too.
+            LockedVaultState(ref: ref, closed: pane.closedByLock)
+        } else if search.isActive {
             SearchResultsView(search: search, actions: actions)
         } else {
             switch model.phase {
@@ -218,7 +221,7 @@ private struct FolderBody: View {
             case .loading, .loaded:
                 rows
             case .locked:
-                LockedVaultState(ref: ref)
+                EmptyView()
             case .failed(let error):
                 ErrorState(title: "Could not open “\(ref.title)”", error: error, locationId: ref.locationId) {
                     Task { await model.load(.refresh) }
