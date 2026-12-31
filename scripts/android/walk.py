@@ -69,7 +69,8 @@ def server(command: str) -> str:
 
 
 def nodes() -> list[ET.Element]:
-    if "dumped to" not in shell("uiautomator dump /sdcard/walk.xml"):
+    # A dump can hang until the screen changes again (seen once on Android 17, 2026-12-31): then it is asked anew.
+    if "dumped to" not in shell("timeout 20 uiautomator dump /sdcard/walk.xml"):
         return []  # the screen was moving
     try:
         return list(ET.fromstring(shell("cat /sdcard/walk.xml")).iter("node"))
