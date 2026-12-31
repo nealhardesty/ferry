@@ -423,6 +423,34 @@ final class PDFFlowTests: PDFFlowTestCase {
         says(app, "Pages 3 and 4 of 240", "the next two")
     }
 
+    /// The device is turned and the bars go while a page still turns, which
+    /// ended the app (SPEC §27, 2026-12-30). A finger's turn cannot be met at
+    /// one certain moment from here; that Ferry leaves the page turner alone
+    /// until its page has landed, the unit tests see each time.
+    func testARestlessHand() {
+        let app = open()
+        defer { XCUIDevice.shared.orientation = .portrait }
+        for name in ["One Page", "Two Pages", "Two Pages, Title Page Alone"] {
+            layout(app, name)
+            for round in 0..<6 {
+                swipe(app, left: round % 3 != 2)
+                if round.isMultiple(of: 2) {
+                    XCUIDevice.shared.orientation = round % 4 == 0 ? .landscapeLeft : .portrait
+                } else {
+                    element(app, "viewer.pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+                    swipe(app, left: true)
+                    element(app, "viewer.pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+                }
+            }
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertEqual(app.state, .runningForeground, name)
+            XCTAssertTrue(element(app, "viewer.pdf.position").appears(), "the reader is gone: \(name)")
+            if !element(app, "viewer.more").isHittable {
+                element(app, "viewer.pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+            }
+        }
+    }
+
     /// The keys of a keyboard, where there is one (SPEC §22.8).
     func testTheKeysTurnPages() throws {
         try XCTSkipUnless(isPad, "a keyboard is for the iPad")

@@ -95,24 +95,31 @@ struct WebSandboxTests {
         return (view, coordinator)
     }
 
-    @Test("A page that asks the network for a picture, a style, a frame and a script's fetch reaches nothing")
+    @Test("With the network off a page reaches nothing, not even by a script or WebRTC")
     func sealed() async throws {
         let server = try await Listener()
-        defer { server.stop() }
+        let udp = try PacketListener()
+        defer {
+            server.stop()
+            udp.stop()
+        }
         let base = "http://127.0.0.1:\(server.port)"
         let html = """
             <html><head><link rel="stylesheet" href="\(base)/style.css"></head><body>
             <img src="\(base)/pixel.png"><iframe src="\(base)/frame.html"></iframe>
             <script src="\(base)/code.js"></script>
-            <script>fetch("\(base)/fetch"); new Image().src = "\(base)/beacon"; document.title = "ran";</script>
+            <script>fetch("\(base)/fetch"); new Image().src = "\(base)/beacon"; document.title = "ran";
+            \(Self.webRTC(udp.port))</script>
             <p>Timetable</p></body></html>
             """
-        // Scripts on: the hardest case. They run, and still reach nothing.
+        // Scripts asked for: they do not run while the network is off.
         let (view, coordinator) = await load(html, scripts: true, remote: false)
         #expect(coordinator.finished > 0)
+        try? await Task.sleep(for: .seconds(2))
         #expect(server.connections == 0, "the page reached the network")
+        #expect(udp.packets == 0, "the page sent by WebRTC")
         let title = try await view.evaluateJavaScript("document.title") as? String
-        #expect(title == "ran", "the page's own script did run")
+        #expect(title != "ran", "a script ran with the network off")
         let text = try await view.evaluateJavaScript("document.body.innerText") as? String
         #expect(text?.contains("Timetable") == true, "and the page itself is shown")
     }
@@ -125,6 +132,39 @@ struct WebSandboxTests {
         _ = await load(html, scripts: false, remote: true)
         await BrowseFixture.eventually("the picture is asked for", within: .seconds(5)) { server.connections > 0 }
         #expect(server.connections > 0)
+    }
+
+    @Test("Allowed, a script does send by WebRTC, and is heard: silence above means something")
+    func heard() async throws {
+        let udp = try PacketListener()
+        defer { udp.stop() }
+        let html = "<html><body><script>\(Self.webRTC(udp.port))</script></body></html>"
+        _ = await load(html, scripts: true, remote: true)
+        await BrowseFixture.eventually("a packet comes", within: .seconds(20)) { udp.packets > 0 }
+        #expect(udp.packets > 0)
+    }
+
+    @Test("Scripts bring the internet with them, and go when it is switched off")
+    func switches() {
+        var may = PageMay()
+        #expect(!may.scripts && !may.internet)
+        may.scripts = true
+        #expect(may.scripts && may.internet)
+        may.internet = false
+        #expect(!may.scripts && !may.internet)
+        may.internet = true
+        #expect(!may.scripts && may.internet, "pictures alone need no script")
+        may.scripts = true
+        may.scripts = false
+        #expect(may.internet, "the internet stays as it is seen")
+    }
+
+    /// A script that asks a server on this device for its own address.
+    private static func webRTC(_ port: UInt16) -> String {
+        """
+        var pc = new RTCPeerConnection({iceServers: [{urls: "stun:127.0.0.1:\(port)"}]});
+        pc.createDataChannel("x"); pc.createOffer().then(o => pc.setLocalDescription(o));
+        """
     }
 
     @Test("A page cannot read a file of the device, even with the internet allowed")
@@ -162,6 +202,36 @@ struct WebSandboxTests {
         #expect(AnimatedFrames.count(in: PreviewContent.picture(named: "Fog.png", side: 16)) == 1)
         #expect(AnimatedFrames.count(in: Data("not a picture".utf8)) == 0)
     }
+}
+
+/// Counts the packets that reach a port of this device.
+private final class PacketListener: Sendable {
+    let port: UInt16
+    private let descriptor: Int32
+
+    init() throws {
+        descriptor = socket(AF_INET, SOCK_DGRAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let file = descriptor
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(file, $0, size) == 0 && getsockname(file, $0, &size) == 0
+            }
+        }
+        guard bound else { throw POSIXError(.EADDRNOTAVAIL) }
+        port = UInt16(bigEndian: address.sin_port)
+    }
+
+    /// How many are waiting; they are left where they are.
+    var packets: Int {
+        var bytes = [UInt8](repeating: 0, count: 2048)
+        return recv(descriptor, &bytes, bytes.count, MSG_DONTWAIT | MSG_PEEK) > 0 ? 1 : 0
+    }
+
+    func stop() { close(descriptor) }
 }
 
 /// A browser that finds what the test tells it to.

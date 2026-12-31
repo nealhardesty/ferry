@@ -221,4 +221,53 @@ def clean():
             subprocess.run(["docker", "exec", container, "rm", "-rf", folder], capture_output=True)
 
 
-STEPS = [change_connection, sign_in_again, told_to_sign_in, web_dav, s3]
+def mobile_data():
+    """A large copy on mobile data asks first (SPEC §9.7): Cancel, Continue, and Wi-Fi that comes back unasked."""
+    walk.shell(f"mkdir -p {walk.PHONE}-big; dd if=/dev/zero of={walk.PHONE}-big/big.bin bs=1048576 count=110")
+    walk.server(f"mkdir -p {walk.SHARE}/Big; chown -R ferry {walk.SHARE}/Big")
+
+    def there():
+        return walk.server(f"stat -c %s {walk.SHARE}/Big/big.bin 2>/dev/null").strip()
+
+    def copy():
+        walk.button_of("big.bin", "More")
+        walk.tap("Copy To…")
+        for name in ("ferry", walk.NAME, "Big"):
+            walk.reach(name)
+        walk.tap("Copy Here")
+
+    def asked():
+        walk.see("You are on mobile data. This is ", part=True)
+        time.sleep(2)
+        if there():
+            raise walk.Stopped("the file was sent before anybody answered")
+
+    walk.tab("Browse")
+    walk.reach("This Phone")
+    walk.reach("Ferry")
+    walk.reach(f"{walk.NAME}-big")
+    walk.shell("svc wifi disable")
+    try:
+        time.sleep(5)
+        copy()
+        asked()
+        walk.tap("Cancel")
+        time.sleep(3)
+        if there():
+            raise walk.Stopped("the file was sent all the same")
+        copy()
+        asked()
+        walk.tap("Continue")
+        walk.wait("the file on the server", lambda: there() == str(110 * 1048576))
+        walk.server(f"rm {walk.SHARE}/Big/big.bin")
+        copy()
+        asked()
+    finally:
+        walk.shell("svc wifi enable")
+    walk.wait("the file, once Wi-Fi is back", lambda: there() == str(110 * 1048576))
+    if any("mobile data" in walk.words(n) for n in walk.nodes()):
+        raise walk.Stopped("it still asks on Wi-Fi")
+    walk.shell(f"rm -rf {walk.PHONE}-big")
+
+
+STEPS = [mobile_data, change_connection, sign_in_again, told_to_sign_in, web_dav, s3]

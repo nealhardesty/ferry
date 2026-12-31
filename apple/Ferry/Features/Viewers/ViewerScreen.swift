@@ -11,6 +11,11 @@ struct ViewerScreen: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// What the viewer puts over itself, by the names a pane has for it.
+    static let contentsSheet = "pdf-contents"
+    static let takeSheet = "pdf-take"
+    static let looksSheet = "pdf-looks"
+    static let sheets = Set([contentsSheet, takeSheet, looksSheet].map(AnyHashable.init))
     let request: ViewerRequest
     /// What the window's bar lies over at the foot of the pane it is in.
     let foot: CGFloat
@@ -170,6 +175,7 @@ struct ViewerScreen: View {
             guard old != new || new != nil else { return }
             for other in chrome.readers.values where other !== reader { other.endReading() }
             guard new != nil, let reader else { return }
+            hear(reader, for: chrome)
             reader.beginReading()
             reader.canvas.tapped = {
                 if reader.peek != nil { return reader.peek = nil }
@@ -178,17 +184,20 @@ struct ViewerScreen: View {
                 immerse(!immersed)
             }
         }
-        .onChange(of: index) { immerse(false) }
+        .onChange(of: index) {
+            immerse(false)
+            chrome.used()
+        }
         .onChange(of: reader?.isFinding == true) { _, finding in if finding { immerse(false) } }
         .onDisappear {
             for reader in chrome.readers.values { reader.endReading() }
             immerse(false)
         }
-        .paneSheet("pdf-contents", isPresented: $showsContents) {
+        .paneSheet(Self.contentsSheet, isPresented: $showsContents) {
             if let reader { PDFContentsView(pane: pane, reader: reader) { showsContents = false } }
         }
         .paneSheet(
-            "pdf-take",
+            Self.takeSheet,
             isPresented: Binding(get: { reader?.isTaking ?? false }, set: { reader?.isTaking = $0 })
         ) {
             if let reader { PDFTakePagesView(reader: reader, pane: pane) { reader.isTaking = false } }
@@ -197,10 +206,11 @@ struct ViewerScreen: View {
             "Could Not Open the Notes",
             error: Binding(get: { reader?.notesFailed }, set: { reader?.notesFailed = $0 })
         )
-        .paneSheet("pdf-looks", isPresented: $showsLooks) {
+        .paneSheet(Self.looksSheet, isPresented: $showsLooks) {
             if let reader { PDFLooksView(reader: reader) { showsLooks = false } }
         }
         .onAppear {
+            chrome.used = use(services)
             chrome.isSilent = false
             chrome.animations = [:]
             chrome.readers = [:]
@@ -226,6 +236,19 @@ struct ViewerScreen: View {
             }
         }
         .accessibilityIdentifier("viewer.screen")
+    }
+
+    /// Tells that the file is in use. The pane keeps it, and so may the
+    /// next file's screen: it holds nothing itself.
+    private func use(_ services: BrowseServices) -> () -> Void {
+        let request = request
+        return { [weak services] in services?.used(request) }
+    }
+
+    /// A page turned by a key or by VoiceOver is use too, where there is no
+    /// touch. The pane has the reader, which does not hold the pane.
+    private func hear(_ reader: PDFReader, for chrome: ViewerChrome) {
+        reader.used = { [weak chrome] in chrome?.used() }
     }
 
     private func immerse(_ on: Bool) {

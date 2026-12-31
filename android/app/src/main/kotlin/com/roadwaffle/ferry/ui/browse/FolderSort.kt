@@ -25,6 +25,9 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Symbol
 import uniffi.ferry_ffi.BrowseSort
 import uniffi.ferry_ffi.BrowseSortKey
+import uniffi.ferry_ffi.FolderViewResolved
+import uniffi.ferry_ffi.IconSize
+import uniffi.ferry_ffi.ViewKind
 
 /** The order after choosing [key]: the one in force turns round, and dates and sizes begin with the most (SPEC §17.4). */
 fun BrowseSort.choosing(key: BrowseSortKey): BrowseSort =
@@ -44,19 +47,83 @@ private enum class SortChoice(
     KIND(BrowseSortKey.KIND, R.string.sort_kind),
 }
 
+private enum class ViewChoice(
+    val view: ViewKind,
+    @StringRes val words: Int,
+) {
+    LIST(ViewKind.LIST, R.string.view_list),
+    ICONS(ViewKind.ICONS, R.string.view_icons),
+}
+
+private enum class SizeChoice(
+    val size: IconSize,
+    @StringRes val words: Int,
+) {
+    SMALL(IconSize.SMALL, R.string.icons_small),
+    MEDIUM(IconSize.MEDIUM, R.string.icons_medium),
+    LARGE(IconSize.LARGE, R.string.icons_large),
+}
+
+/** How a folder is shown. With icons, how large they are too. */
+@Composable
+fun ViewItems(
+    view: FolderViewResolved,
+    onView: (FolderViewResolved) -> Unit,
+) = Column {
+    // A view this app does not have yet is shown as a list.
+    val icons = view.view == ViewKind.ICONS
+    MenuTitle(R.string.view_title)
+    ViewChoice.entries.forEach { choice ->
+        OneOfMenu(choice.words, "view-${choice.name.lowercase()}", (choice.view == ViewKind.ICONS) == icons) {
+            onView(view.copy(view = choice.view))
+        }
+    }
+    if (!icons) return@Column
+    MenuTitle(R.string.icons_size)
+    SizeChoice.entries.forEach { choice ->
+        OneOfMenu(choice.words, "icons-${choice.name.lowercase()}", choice.size == view.iconSize) {
+            onView(view.copy(iconSize = choice.size))
+        }
+    }
+}
+
+@Composable
+private fun MenuTitle(
+    @StringRes words: Int,
+) {
+    HorizontalDivider()
+    Text(
+        stringResource(words),
+        Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
+        color = MaterialTheme.colorScheme.primary,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun OneOfMenu(
+    @StringRes words: Int,
+    tag: String,
+    chosen: Boolean,
+    onClick: () -> Unit,
+) = DropdownMenuItem(
+    text = { Text(stringResource(words)) },
+    onClick = onClick,
+    modifier =
+        Modifier.testTag(tag).semantics {
+            role = Role.RadioButton
+            selected = chosen
+        },
+    trailingIcon = if (chosen) ({ Symbol(R.drawable.ic_check) }) else null,
+)
+
 /** The end of a folder's menu. It stays open, so that the list can be seen to change behind it. */
 @Composable
 fun SortItems(
     sort: BrowseSort,
     onSort: (BrowseSort) -> Unit,
 ) = Column {
-    HorizontalDivider()
-    Text(
-        stringResource(R.string.sort_by),
-        Modifier.padding(start = 12.dp, top = 12.dp, bottom = 4.dp).semantics { heading() },
-        color = MaterialTheme.colorScheme.primary,
-        style = MaterialTheme.typography.labelLarge,
-    )
+    MenuTitle(R.string.sort_by)
     SortChoice.entries.forEach { choice ->
         val chosen = sort.key == choice.key
         val direction = stringResource(if (sort.descending) R.string.sort_descending else R.string.sort_ascending)

@@ -311,10 +311,15 @@ fn a_search_streams_hits_and_can_be_cancelled() {
         found.sort();
         assert_eq!(found, ["deep/er/Report 2026.pdf", "report.txt"]);
 
-        let cancelled = core.search(location, String::new(), "x".into(), false)?;
-        cancelled.cancel();
-        assert!(Arc::clone(&cancelled).next_batch().await.is_none());
-        assert!(Arc::clone(&cancelled).next_batch().await.is_none());
+        // Also when hits are waiting already: many times, for the two were
+        // once chosen between by chance.
+        for wait in [0, 20].repeat(12) {
+            let cancelled = core.search(location, String::new(), "report".into(), false)?;
+            tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+            cancelled.cancel();
+            assert!(Arc::clone(&cancelled).next_batch().await.is_none());
+            assert!(Arc::clone(&cancelled).next_batch().await.is_none());
+        }
         Ok(())
     })
     .unwrap();

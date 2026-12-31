@@ -856,6 +856,8 @@ impl SearchRun {
             let next = match stream.as_mut() {
                 None => None,
                 Some(search) => tokio::select! {
+                    // In this order: a cancelled search brings nothing more.
+                    biased;
                     () = run.cancelled.cancelled() => None,
                     batch = search.next_batch() => batch,
                 },

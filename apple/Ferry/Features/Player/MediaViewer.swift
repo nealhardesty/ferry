@@ -50,6 +50,13 @@ struct MediaViewer: View {
             await made.open()
             if slideshowPlaying { made.player.play() }
         }
+        .task {
+            // A film that plays is being watched, though nobody touches it.
+            while !Task.isCancelled {
+                if let player = session?.player, player.rate > 0 { chrome?.used() }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
         .onChange(of: chrome?.isSilent) { _, silent in session?.player.isMuted = silent ?? false }
         .onChange(of: slideshowPlaying) { _, playing in
             if playing { session?.player.play() } else { session?.player.pause() }

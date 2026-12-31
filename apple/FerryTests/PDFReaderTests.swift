@@ -31,6 +31,20 @@ struct PDFSpreadTests {
         #expect(PDFSpread.step(true, from: 3, of: 9, in: .single, two: false) == 4)
     }
 
+    @Test("Spreads are counted so that each page is in one", arguments: [ReadingLayout.single, .double, .doubleTitle])
+    func places(layout: ReadingLayout) {
+        for two in [true, false] {
+            var next = 0
+            for place in 0...PDFSpread.place(of: 8, in: layout, two: two) {
+                let first = PDFSpread.firstPage(at: place, in: layout, two: two)
+                let pages = PDFSpread.pages(with: first, of: 9, in: layout, two: two)
+                #expect(first == next && pages.allSatisfy { PDFSpread.place(of: $0, in: layout, two: two) == place })
+                next += pages.count
+            }
+            #expect(next == 9)
+        }
+    }
+
     @Test(
         "Two stand together where they can be read",
         arguments: [
@@ -174,6 +188,287 @@ struct PDFReaderTests {
         #expect(after.page === place.page && abs(after.point.y - place.point.y) < 6)
     }
 
+    /// A reader on a window, where a row of pages comes to rest as it does on
+    /// the screen.
+    private func onScreen(
+        _ data: Data, _ layout: ReadingLayout, size: CGSize = CGSize(width: 800, height: 700)
+    ) async throws -> (PDFReader, UIWindow) {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(origin: .zero, size: size)
+        window.isHidden = false
+        let reader = PDFReader(item: item("a.pdf"), core: PreviewCore())
+        reader.canvas.frame = window.bounds
+        window.addSubview(reader.canvas)
+        window.layoutIfNeeded()
+        await reader.open(.memory(data))
+        reader.beginReading()
+        reader.choose(layout)
+        try await Task.sleep(for: .milliseconds(250))
+        return (reader, window)
+    }
+
+    /// What is on the screen, and that the reader says the same.
+    private func agree(_ reader: PDFReader, _ what: String) throws {
+        let document = try #require(reader.document)
+        let shown = reader.canvas.pdf.visiblePages.map { document.index(for: $0) }.sorted()
+        // Zoomed in, one of two may be out of sight.
+        let isAll = shown == reader.shownPages || (reader.canvas.zoom > 1 && Set(shown).isSubset(of: reader.shownPages))
+        #expect(isAll && !shown.isEmpty, "\(what): \(reader.shownPages) is said, \(shown) is shown")
+        let row = try #require(reader.canvas.row)
+        #expect(row.scroll.isOnPage, "\(what): the pages stand askew")
+        for case let sheet as PDFSheet in row.standing {
+            #expect(sheet.document === document)
+            #expect(sheet.currentPage.map { sheet.has($0) } == true, "\(what): a view is at a page of another")
+        }
+        #expect(row.standing.count <= 3, "\(what): \(row.standing.count) views")
+    }
+
+    enum Act: String, CaseIterable, Sendable { case size, layout, jump, dark, direction, trim, key }
+
+    /// What a restless hand does: while a page still turns, the device is
+    /// turned, another layout is chosen, a page is jumped to. The system's
+    /// page turner ended the app there (SPEC §27, 2026-12-30).
+    @Test(
+        "Whatever happens while a page turns, what is said is what is shown", arguments: Act.allCases,
+        [ReadingLayout.single, .double, .doubleTitle])
+    func restless(act: Act, layout: ReadingLayout) async throws {
+        let (reader, window) = try await onScreen(PreviewPDF.book(pages: 60), layout)
+        defer { window.isHidden = true }
+        reader.go(to: 6)
+        for part in [0.1, 0.4, 0.6, 0.9] {
+            reader.choose(layout)
+            try await Task.sleep(for: .milliseconds(200))
+            let scroll = try #require(reader.canvas.row).scroll
+            try await PageSwipe.move(scroll, to: part)
+            switch act {
+            case .size:
+                let isWide = reader.canvas.bounds.width > 500
+                reader.canvas.frame.size = isWide ? CGSize(width: 400, height: 760) : CGSize(width: 800, height: 700)
+            case .layout: reader.choose(layout == .single ? .double : .single)
+            case .jump: reader.go(to: 20 + Int(part * 10))
+            case .dark: ReadingOptions.shared.choose(reader.paper == .black ? .white : .black)
+            case .direction: reader.setRightToLeft(!reader.isRightToLeft)
+            case .trim: reader.setTrimsMargins(!reader.trimsMargins)
+            case .key: reader.turn(true)
+            }
+            reader.canvas.layoutIfNeeded()
+            if act == .size { try agree(reader, "\(act) at \(part), at once") }
+            try await Task.sleep(for: .milliseconds(700))
+            try agree(reader, "\(act) at \(part)")
+            if act == .jump { #expect(reader.shownPages.contains(20 + Int(part * 10))) }
+        }
+        ReadingOptions.shared.choose(.white)
+        reader.endReading()
+    }
+
+    @Test("Swipes go from spread to spread, and end at the last", arguments: [false, true])
+    func swiped(isRightToLeft: Bool) async throws {
+        let (reader, window) = try await onScreen(PreviewPDF.book(pages: 8), .doubleTitle)
+        defer { window.isHidden = true }
+        reader.setRightToLeft(isRightToLeft)
+        try await Task.sleep(for: .milliseconds(250))
+        let scroll = try #require(reader.canvas.row).scroll
+        for pages in [[1, 2], [3, 4], [5, 6], [7]] {
+            try await PageSwipe.move(scroll, to: isRightToLeft ? -1 : 1)
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(reader.shownPages == pages)
+            try agree(reader, "\(pages)")
+        }
+        reader.turn(true)
+        #expect(reader.shownPages == [7])
+        // One right after the other, faster than they come to rest.
+        for _ in 0..<3 { try await PageSwipe.move(scroll, to: isRightToLeft ? 1 : -1) }
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(reader.shownPages == [1, 2])
+    }
+
+    /// The view that was tapped goes to the link's page by itself, though the
+    /// page is another's.
+    @Test("A link turns the row, and the view that had it stays", arguments: [ReadingLayout.single, .double])
+    func linked(layout: ReadingLayout) async throws {
+        let (reader, window) = try await onScreen(PreviewPDF.book(pages: 60), layout)
+        defer { window.isHidden = true }
+        let document = try #require(reader.document)
+        let title = try #require(document.page(at: 0))
+        let places = title.annotations.compactMap { $0.destination ?? ($0.action as? PDFActionGoTo)?.destination }
+        let target = try #require(places.first)
+        let index = document.index(for: try #require(target.page))
+        #expect(index == 21)
+        let ways: [(String, (PDFSheet) -> Void)] = [
+            ("the link", { $0.go(to: target) }),
+            ("a page", { $0.go(to: document.page(at: 21)!) }),
+            ("a selection", { $0.go(to: document.page(at: 21)!.selection(for: NSRange(location: 0, length: 3))!) }),
+            ("the last page", { $0.goToLastPage(nil) }),
+            ("the next page", { $0.goToNextPage(nil) }),
+        ]
+        for (name, go) in ways {
+            let sheet = reader.canvas.pdf
+            go(sheet)
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(reader.page > 0, "\(name) led nowhere")
+            if name != "the last page", name != "the next page" { #expect(reader.shownPages.contains(21)) }
+            try agree(reader, name)
+            if abs(reader.page) > 2 {
+                #expect(reader.cameFrom == 0, "\(name)")
+                reader.goBack()
+            } else {
+                reader.go(to: 0)
+            }
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(reader.page == 0)
+            try agree(reader, "back from \(name)")
+        }
+    }
+
+    @Test("What is selected goes with its page, and what is found is marked on its own page alone")
+    func marked() async throws {
+        let (reader, window) = try await onScreen(PreviewPDF.book(pages: 60), .single)
+        defer { window.isHidden = true }
+        let first = reader.canvas.pdf
+        first.setCurrentSelection(
+            reader.document?.page(at: 0)?.selection(for: NSRange(location: 0, length: 5)), animate: false)
+        #expect(first.currentSelection != nil)
+        try await PageSwipe.move(try #require(reader.canvas.row).scroll)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(reader.page == 1 && first.currentSelection == nil && reader.canvas.pdf.currentSelection == nil)
+
+        reader.isFinding = true
+        reader.search.text = "tickets"
+        for _ in 0..<200 where reader.search.isLooking || reader.search.found.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        for _ in 0..<4 {
+            reader.search.next()
+            try await Task.sleep(for: .milliseconds(200))
+            try agree(reader, "a found word")
+            let at = try #require(reader.search.at)
+            let current = try #require(reader.search.found[at].selection)
+            #expect(reader.canvas.pdf.highlightedSelections?.contains { $0 === current } == true)
+            var marked = 0
+            for case let sheet as PDFSheet in try #require(reader.canvas.row).standing {
+                let marks = sheet.highlightedSelections ?? []
+                #expect(marks.allSatisfy { $0.pages.allSatisfy(sheet.has) })
+                marked += marks.count { $0.color == .systemOrange }
+            }
+            #expect(marked == 1)
+        }
+        reader.endFinding()
+        #expect(reader.canvas.pdf.highlightedSelections == nil)
+    }
+
+    @Test("Every view has the document that was unlocked")
+    func unlocked() async throws {
+        let (reader, window) = try await onScreen(PreviewPDF.data(named: "Locked.pdf"), .single)
+        defer { window.isHidden = true }
+        #expect(reader.canvas.row == nil)
+        await reader.unlock("harbour")
+        reader.canvas.setNeedsLayout()
+        try await Task.sleep(for: .milliseconds(300))
+        try agree(reader, "unlocked")
+        #expect(reader.canvas.row?.standing.count == 2 && reader.document?.isLocked == false)
+    }
+
+    private final class Held {
+        weak var reader: PDFReader?
+        weak var document: PDFDocument?
+        weak var sheet: PDFSheet?
+        weak var row: PageRow?
+    }
+
+    @Test("Of thirty files opened one after the other, none is held when it is closed")
+    func forgotten() async throws {
+        let data = PreviewPDF.book(pages: 30)
+        var held: [Held] = []
+        for number in 0..<30 {
+            let one = Held()
+            let (reader, window) = try await onScreen(data, ReadingLayout.offered[number % 4])
+            reader.setTrimsMargins(number.isMultiple(of: 3))
+            reader.search.text = number.isMultiple(of: 2) ? "tickets" : ""
+            try await Task.sleep(for: .milliseconds(60))
+            (one.reader, one.document, one.sheet, one.row) = (
+                reader, reader.document, reader.canvas.pdf, reader.canvas.row
+            )
+            reader.endReading()
+            reader.canvas.removeFromSuperview()
+            window.isHidden = true
+            held.append(one)
+        }
+        let left = { held.count { $0.reader != nil || $0.document != nil || $0.sheet != nil || $0.row != nil } }
+        // PDFKit works at each page it has shown for the better part of a
+        // second, one after the other, and holds them until then.
+        let clock = ContinuousClock.now
+        for _ in 0..<1500 where left() > 0 { try await Task.sleep(for: .milliseconds(100)) }
+        print("Thirty files let go of after \(ContinuousClock.now - clock)")
+        #expect(
+            left() == 0,
+            "readers \(held.count { $0.reader != nil }), documents \(held.count { $0.document != nil }), views \(held.count { $0.sheet != nil }), rows \(held.count { $0.row != nil })"
+        )
+    }
+
+    @Test("Pages turned quickly do not pile up")
+    func piled() async throws {
+        let (reader, window) = try await onScreen(PreviewPDF.book(pages: 90), .single)
+        defer { window.isHidden = true }
+        let made = NSHashTable<PDFSheet>.weakObjects()
+        let before = Self.footprint()
+        var most = 0
+        for _ in 0..<80 {
+            reader.turn(true)
+            try await Task.sleep(for: .milliseconds(120))
+            for case let sheet as PDFSheet in reader.canvas.row?.standing ?? [] { made.add(sheet) }
+            most = max(most, made.allObjects.count)
+        }
+        print("80 pages turned: at most \(most) views, \((Self.footprint() - before) / 1_048_576) MB more")
+        #expect(most <= 6)
+        try await Task.sleep(for: .milliseconds(600))
+        try agree(reader, "after 80 pages")
+    }
+
+    @Test("Large scans, three spreads zoomed in, stay within bounds")
+    func scans() async throws {
+        // Pages of 300 dots to the inch, no two alike.
+        let made = Self.scans(pages: 14)
+        let before = Self.footprint()
+        let (reader, window) = try await onScreen(made, .double)
+        defer { window.isHidden = true }
+        reader.zoom(by: 4)
+        var most = 0
+        for _ in 0..<2 {
+            for _ in 0..<6 {
+                reader.turn(true)
+                try await Task.sleep(for: .milliseconds(500))
+                most = max(most, Self.footprint() - before)
+            }
+            reader.go(to: 0)
+        }
+        print("Scans of \(made.count / 1_048_576) MB, zoomed: at most \(most / 1_048_576) MB more")
+        #expect(most < 500 * 1_048_576)
+        try agree(reader, "zoomed scans")
+    }
+
+    private static func scans(pages: Int) -> Data {
+        let box = CGRect(x: 0, y: 0, width: 595, height: 842)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsPDFRenderer(bounds: box).pdfData { context in
+            for number in 0..<pages {
+                autoreleasepool {
+                    context.beginPage()
+                    UIGraphicsImageRenderer(size: CGSize(width: 2480, height: 3508), format: format).image { image in
+                        UIColor(white: 0.9, alpha: 1).setFill()
+                        image.fill(CGRect(x: 0, y: 0, width: 2480, height: 3508))
+                        for line in 0..<70 {
+                            ("\(number).\(line) a scanned line of words" as NSString).draw(
+                                at: CGPoint(x: 200 + (line * 37 + number) % 60, y: 100 + line * 47),
+                                withAttributes: [.font: UIFont.systemFont(ofSize: 40)])
+                        }
+                    }.draw(in: box)
+                }
+            }
+        }
+    }
+
     @Test("Another version of the file is shown at the same page")
     func replaced() async {
         let reader = await open(item("a.pdf"), PreviewCore())
@@ -182,6 +477,23 @@ struct PDFReaderTests {
         #expect(reader.page == 8 && reader.count == 30)
         await reader.replace(with: .memory(PreviewPDF.book(pages: 5)))
         #expect(reader.page == 4)
+    }
+
+    @Test("Every way to another page tells that the file is in use", arguments: [ReadingLayout.continuous, .double])
+    func used(layout: ReadingLayout) async {
+        let reader = await open(item("a.pdf"), PreviewCore())
+        reader.choose(layout)
+        var times = 0
+        reader.used = { times += 1 }
+        reader.go(to: 8)
+        #expect(times > 0, "a jump")
+        times = 0
+        reader.turn(true)
+        #expect(times > 0, "a page on, as by a key")
+        times = 0
+        reader.endReading()
+        reader.go(to: 0)
+        #expect(times == 0, "nobody reads it any more")
     }
 
     @Test("The screen is held on while a document is read, and not after")

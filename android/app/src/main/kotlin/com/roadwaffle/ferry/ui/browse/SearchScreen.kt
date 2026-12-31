@@ -144,6 +144,7 @@ fun SearchScreen(
                     Row(
                         title = item.name,
                         icon = item.icon(),
+                        leading = { FileIcon(ferry.thumbnails, item) },
                         detail = parentPath(item.path).ifEmpty { places.name(locationId) },
                         onClick = {
                             if (item.kind == ItemKind.FOLDER) onFolder(item.path) else opener(item)

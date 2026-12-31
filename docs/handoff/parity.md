@@ -24,17 +24,19 @@ stand for several there; keep the two in agreement.
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
 | Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
+| A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Open, small |
+| Look whether a tall picture in medium icons is soft: a thumbnail of 256 pixels, cut to a square, has fewer dots than a square of 104 points | On Android the 1,024 pixel one is asked for there, for files on the device only, where it costs no transfer | Seen on Android, 2026-12-30 | Open; to be looked at |
 
 ## Android owes (the Windows machine)
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| A large transfer on mobile data asks first | The core does the work: `askBeforeLargeTransfers()`, then `TransferRecord.mobileData` says that one waits; Continue is `useMobileData(id)`, Cancel is `cancelTransfer(id)`. How many files are copied at once, and thumbnails that follow Wi-Fi, are done in the core and need only their settings | iPhone and iPad, 3c7281b, 3a4864f, eca7ea2 | Open |
 | Dragging from a pane out to another app | SPEC §16.1, "Two panes" (Android "does not drag out to other apps yet") | iPhone and iPad offer it with the system's own drag and drop; not tried there yet from a pane | Open |
 | The pane that waits while one has all the room is named in a row at the foot, with a cross that closes it, instead of a button in the bar. For the Windows machine to judge: a phone's bar is full | SPEC §16.1, "Two panes on iPhone and iPad: where they differ" | iPhone and iPad, 2026-12-30 | Open, small |
 | A pane with little height gives its rows more room: search is a button, the title is small, and the folders above are behind the title | The same place in the SPEC | iPhone and iPad, 2026-12-30 | Open, small |
 | Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Open; to be looked at |
+| **First, for it is about privacy: an open file closes when its vault locks**, whatever locked it. Look whether a photo, film, PDF or text stays on Android's screen after Lock, after the idle time and after the app lock. What a person does in a viewer counts as use of the vault, and unsaved text waits in memory only and is back when the file is opened again | SPEC §10.5. No change in the core: `Event.VaultLocked` says which vault and why, and `stat` on the open file, at most once a minute, resets the idle time | A fault found on iPhone and iPad, 2026-12-30, 687dc5d. Not looked at on Android | Open; to be looked at first |
 | Favorites, recents and the place in a PDF follow a rename and a move, and go with a deletion | SPEC §17.6. Mended in the core, so it comes with it. To look at: that the favorites on screen are read again at `DefinitionsChanged(FAVOURITES)` | Found while building the reader: a rename in either app left the favorite pointing at nothing | Open, small: only to be looked at |
 | **The PDF reader**: four layouts, each file opened where it was left, Contents with page pictures, search, links, paper, trimmed margins, right to left, passwords, bookmarks | SPEC §22.10, with the numbers. The memory is the core's (`readingPlace`, `setReadingPlace`, `readingBookmarks`, `setReadingBookmark`): the app says where it is and keeps nothing itself | iPhone and iPad, 2026-12-30, branch `ios-pdf`. The surprise: the page component says page 1 for a moment after opening; written down, that is the page lost | Open; high priority, the owner's word |
 | PDF: Reading Options in one sheet, paper in white, sepia, gray and black with pictures in their colors | SPEC §22.10. `reading.dark_pages` is gone; the core turns it into `reading.paper`. An app that does not know a value takes white | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
@@ -58,6 +60,7 @@ stand for several there; keep the two in agreement.
 
 | Wanted | Behavior | State |
 |---|---|---|
+| Files over SSH: browse and sync, then a terminal, then mosh | ROADMAP §4.7 | The core is the Mac's, after the PDF reader; nothing begun |
 
 ## Settled
 
@@ -71,3 +74,8 @@ stand for several there; keep the two in agreement.
 | A branch switch that was cut off no longer shows changes nobody made. The iPhone app had the fault too; mended in the core, for all | SPEC §11.2 | 2026-12-30, with this row |
 | On a wide window of Android, a tap on an empty place in a card no longer closes the card | `ui/wide/Card.kt` | 2026-12-30, 48a6f1d, merged with four faults of Google Drive |
 | Two panes, each a whole Ferry, on iPhone and iPad as on Android | SPEC §16.1, "Two panes", and where iPhone and iPad differ | 2026-12-30, branch `ios-panes`, a2cad2f and what follows it |
+| Android: a large copy, move or import on mobile data asks first, and the settings for it, for files at once, for remote thumbnails and for their cache | SPEC §9.7, §18 | 2026-12-30, with this row |
+| Android: thumbnails, the Icons view in three sizes, and the next file by a swipe | SPEC §9.6, §16.2, §17.4 | 2026-12-30, with this row |
+| Android: a long press never also opens the row. The fault is not there: with Ferry standing still at six moments of the press the menu came up alone, and standing still before the finger came down, nothing opened. `late_press` in the walk watches it | SPEC §17.1 | 2026-12-30, with this row |
+| Android: Google documents and shortcuts are left out of what the other pane is offered, and deleting several says "They go to…" | SPEC §8.5 | Since `android-drive-fixes`; looked at 2026-12-30 |
+| Android: a sync that finished with problems notifies under the channel "Needs you", with everything else that waits for a person. Android has no switch for failures alone: the system's own switch for the channel covers it | SPEC §21.4 | Looked at 2026-12-30 |

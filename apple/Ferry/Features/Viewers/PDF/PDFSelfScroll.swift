@@ -45,6 +45,10 @@ final class PDFSelfScroll {
         CGFloat(speed) / 1000 * height * CGFloat(min(max(seconds, 0), 0.1))
     }
 
+    /// It is being read, though nobody touches it: told every few seconds.
+    @ObservationIgnored var used: (() -> Void)?
+    @ObservationIgnored private var told: CFTimeInterval = 0
+
     fileprivate func beat(at time: CFTimeInterval) {
         defer { last = time }
         guard isOn, !isPaused, last > 0, let canvas, !canvas.isBeingMoved,
@@ -58,6 +62,9 @@ final class PDFSelfScroll {
         guard whole > 0 else { return }
         rest -= whole
         scroll.contentOffset.y = min(scroll.contentOffset.y + whole, end)
+        guard time - told > 5 else { return }
+        told = time
+        used?()
     }
 }
 

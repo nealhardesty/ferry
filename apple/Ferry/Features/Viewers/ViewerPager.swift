@@ -1,11 +1,10 @@
 import SwiftUI
 
-/// The files side by side, a swipe apart: the one on screen, and the one a
-/// finger is bringing.
+/// The files side by side, a swipe apart: the one on screen, and its
+/// neighbours, which a finger brings.
 ///
-/// Not SwiftUI's paged `TabView`: that one changes its pages in the midst
-/// of an update of SwiftUI's, and when that moves the keyboard's focus, as
-/// from a PDF or a text, the update never ends (SPEC §27, 2026-12-30).
+/// They stand in a `PageRow`, for which neither SwiftUI's paged `TabView` nor
+/// the system's page view controller would do (SPEC §27, 2026-12-30).
 ///
 /// A page is given its environment by whoever makes it: a controller stands
 /// between, and handing the whole environment on would tell the page that no
@@ -19,111 +18,124 @@ struct ViewerPager<Page: View>: UIViewControllerRepresentable {
     let isHeld: Bool
     @ViewBuilder let page: (Int) -> Page
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
+    func makeUIViewController(context: Context) -> PagesController<Page> { PagesController(self) }
 
-    func makeUIViewController(context: Context) -> UIPageViewController {
-        let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
-        pager.dataSource = isHeld ? nil : context.coordinator
-        pager.delegate = context.coordinator
-        pager.view.backgroundColor = .clear
-        pager.setViewControllers([context.coordinator.controller(index)], direction: .forward, animated: false)
-        return pager
+    func updateUIViewController(_ pages: PagesController<Page>, context: Context) { pages.update(self) }
+}
+
+/// Gives the row its pages, each a small world of SwiftUI's, and tells the
+/// index when they have come to rest.
+final class PagesController<Page: View>: UIViewController, PageRowSource {
+    private var pager: ViewerPager<Page>
+    private let row: PageRow
+    private var pages: [Int: UIHostingController<Page>] = [:]
+    private var isOnScreen = false
+
+    /// The index as it was last agreed on. The binding does not do for this:
+    /// an old one reads the new value too.
+    private var known: Int
+
+    init(_ pager: ViewerPager<Page>) {
+        self.pager = pager
+        known = pager.index
+        row = PageRow(count: pager.count, at: pager.index, keepsNeighbors: false)
+        super.init(nibName: nil, bundle: nil)
     }
 
-    func updateUIViewController(_ pager: UIPageViewController, context: Context) {
-        context.coordinator.update(self, in: pager)
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        row.source = self
+        row.isAnimated = pager.animated
+        row.isHeld = pager.isHeld
+        view.addSubview(row)
     }
 
-    @MainActor
-    final class Coordinator: NSObject, UIPageViewControllerDataSource, UIPageViewControllerDelegate {
-        private var pager: ViewerPager
-        /// The page on screen and its neighbours: the rest is made again.
-        private var controllers: [Int: PageController] = [:]
-        private var isTurning = false
+    /// In the same pass: the pages have their new size with the screen.
+    override func viewWillLayoutSubviews() {
+        super.viewWillLayoutSubviews()
+        row.frame = view.bounds
+        row.layoutIfNeeded()
+    }
 
-        init(_ pager: ViewerPager) { self.pager = pager }
+    func update(_ new: ViewerPager<Page>) {
+        pager = new
+        row.count = new.count
+        row.isAnimated = new.animated
+        for (index, page) in pages { page.rootView = new.page(index) }
+        row.isHeld = new.isHeld
+        // Only what is new in it was asked for: a swipe moves the pages
+        // first and the index when it has ended.
+        guard new.index != known else { return }
+        known = new.index
+        row.bring(known)
+    }
 
-        final class PageController: UIHostingController<Page> {
-            var index = 0
-        }
+    // MARK: The pages
 
-        private func content(_ index: Int) -> Page {
-            pager.page(index)
-        }
+    func page(at index: Int) -> UIView {
+        let page = UIHostingController(rootView: pager.page(index))
+        pages[index] = page
+        addChild(page)
+        page.view.backgroundColor = .clear
+        page.didMove(toParent: self)
+        return page.view
+    }
 
-        func controller(_ index: Int) -> PageController {
-            if let made = controllers[index] { return made }
-            let made = PageController(rootView: content(index))
-            made.index = index
-            made.view.backgroundColor = .clear
-            controllers[index] = made
-            return made
-        }
+    func dropped(at index: Int) {
+        guard let page = pages.removeValue(forKey: index) else { return }
+        page.willMove(toParent: nil)
+        page.removeFromParent()
+    }
 
-        func update(_ new: ViewerPager, in view: UIPageViewController) {
-            pager = new
-            for (index, controller) in controllers { controller.rootView = content(index) }
-            // Given again, it also forgets the neighbors it had asked for.
-            if (view.dataSource == nil) != new.isHeld { view.dataSource = new.isHeld ? nil : self }
-            guard !isTurning, !isSwiped(view), let shown = view.viewControllers?.first as? PageController,
-                shown.index != new.index
-            else { return }
-            isTurning = true
-            // After the update that asked for it, for the reason above.
-            Task { [weak self, weak view] in
-                guard let self, let view else { return }
-                self.turn(view, from: shown.index)
-            }
-        }
+    func move(at index: Int, in isIn: Bool, by act: () -> Void) {
+        let page = isOnScreen ? pages[index] : nil
+        page?.beginAppearanceTransition(isIn, animated: false)
+        act()
+        page?.endAppearanceTransition()
+    }
 
-        private func turn(_ view: UIPageViewController, from old: Int) {
-            view.setViewControllers(
-                [controller(pager.index)], direction: pager.index > old ? .forward : .reverse,
-                animated: pager.animated && view.viewIfLoaded?.window != nil
-            ) { [weak self, weak view] _ in
-                // The system goes on with its own turning after this call.
-                Task { @MainActor in
-                    guard let self, let view else { return }
-                    self.isTurning = false
-                    self.forget(but: self.pager.index)
-                    self.update(self.pager, in: view)
-                }
-            }
-        }
+    func rested(at index: Int) {
+        guard known != index else { return }
+        known = index
+        pager.index = index
+    }
 
-        private func isSwiped(_ view: UIPageViewController) -> Bool {
-            view.view.subviews.compactMap { $0 as? UIScrollView }
-                .contains { $0.isTracking || $0.isDragging || $0.isDecelerating }
-        }
+    func words(at index: Int) -> String { String(localized: "\(index + 1) of \(pager.count)") }
 
-        private func forget(but index: Int) {
-            controllers = controllers.filter { abs($0.key - index) <= 1 }
-        }
+    // MARK: Being on screen
 
-        func pageViewController(
-            _ view: UIPageViewController, viewControllerBefore controller: UIViewController
-        ) -> UIViewController? { neighbour(of: controller, by: -1) }
+    /// The pages in the row hear of what happens to the whole.
+    override var shouldAutomaticallyForwardAppearanceMethods: Bool { false }
 
-        func pageViewController(
-            _ view: UIPageViewController, viewControllerAfter controller: UIViewController
-        ) -> UIViewController? { neighbour(of: controller, by: 1) }
+    private var inRow: [UIViewController] { pages.values.filter { $0.view.superview != nil } }
 
-        private func neighbour(of controller: UIViewController, by step: Int) -> UIViewController? {
-            guard let index = (controller as? PageController)?.index, (0..<pager.count).contains(index + step) else {
-                return nil
-            }
-            // Many swipes in a row end only once.
-            controllers = controllers.filter { abs($0.key - index) <= 2 }
-            return self.controller(index + step)
-        }
+    private func tell(_ isSeen: Bool, _ animated: Bool) {
+        isOnScreen = isSeen
+        row.isOnScreen = isSeen
+        for page in inRow { page.beginAppearanceTransition(isSeen, animated: animated) }
+    }
 
-        func pageViewController(
-            _ view: UIPageViewController, didFinishAnimating finished: Bool,
-            previousViewControllers: [UIViewController], transitionCompleted completed: Bool
-        ) {
-            guard !isTurning, let shown = view.viewControllers?.first as? PageController else { return }
-            forget(but: shown.index)
-            if pager.index != shown.index { pager.index = shown.index }
-        }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        tell(true, animated)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        for page in inRow { page.endAppearanceTransition() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        tell(false, animated)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        for page in inRow { page.endAppearanceTransition() }
     }
 }

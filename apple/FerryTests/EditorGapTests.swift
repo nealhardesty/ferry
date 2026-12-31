@@ -277,9 +277,9 @@ struct EditorDraftTests {
         }
         #expect(EditorDrafts.disk.draft(locationId: 7, path: text.path) == nil)
 
-        // Locking a vault forgets every draft held in memory.
-        EditorDrafts.memory.forgetAll()
-        #expect(EditorDrafts.memory.all().isEmpty)
+        // Removing the vault forgets them.
+        EditorDrafts.memory.forget(in: [7])
+        #expect(EditorDrafts.memory.draft(locationId: 7, path: text.path) == nil)
     }
 
     @Test("Browse offers a draft found at launch, and forgets one whose location is gone")

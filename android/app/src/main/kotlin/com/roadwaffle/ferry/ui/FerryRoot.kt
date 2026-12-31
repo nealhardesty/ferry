@@ -83,7 +83,7 @@ import com.roadwaffle.ferry.ui.syncs.SkippedScreen
 import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
 import com.roadwaffle.ferry.ui.syncs.TrashScreen
-import com.roadwaffle.ferry.ui.transfers.ClashDialog
+import com.roadwaffle.ferry.ui.transfers.TransferQuestions
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
@@ -221,7 +221,7 @@ fun FerryRoot(runtime: FerryRuntime) =
                 is CoreState.Ready -> {
                     val shell = rememberShell()
                     Main(now.ferry, shell)
-                    ClashDialog(now.ferry)
+                    TransferQuestions(now.ferry)
                     CompositionLocalProvider(LocalShell provides shell) {
                         RepositoryDialogs(now.ferry)
                         SharedToFerry(now.ferry)
@@ -384,6 +384,7 @@ private fun NavGraphBuilder.screens(
         BrowseHome(
             ferry,
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
             onAdd = { nav.navigate(AddLocationRoute) },
         )
     }
@@ -406,7 +407,11 @@ private fun NavGraphBuilder.screens(
         )
     }
     composable<RecentsRoute> {
-        RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
+        RecentsScreen(
+            ferry,
+            onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+        )
     }
     composable<SettingsRoute> {
         SettingsScreen(ferry, onGit = { nav.navigate(GitSettingsRoute) }) { nav.navigate(AcknowledgementsRoute) }

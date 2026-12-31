@@ -1,6 +1,5 @@
 package com.roadwaffle.ferry.ui.browse
 
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -8,18 +7,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,8 +40,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -52,7 +56,6 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
-import com.roadwaffle.ferry.runtime.Carried
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Selection
 import com.roadwaffle.ferry.runtime.carrying
@@ -92,22 +95,19 @@ import com.roadwaffle.ferry.ui.wide.LocalDrops
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.ui.wide.Place
-import com.roadwaffle.ferry.ui.wide.carried
 import com.roadwaffle.ferry.ui.wide.carry
 import com.roadwaffle.ferry.ui.wide.nameOf
 import com.roadwaffle.ferry.ui.wide.otherFolder
 import com.roadwaffle.ferry.ui.wide.takesDrops
 import com.roadwaffle.ferry.ui.wide.takesFiles
 import com.roadwaffle.ferry.words.Problem
-import com.roadwaffle.ferry.words.bytes
-import com.roadwaffle.ferry.words.date
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
-import uniffi.ferry_ffi.ItemMark
-import uniffi.ferry_ffi.RepoMark
+import uniffi.ferry_ffi.LocationKind
+import uniffi.ferry_ffi.ViewKind
 
 /** One folder and what can be done in it. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,7 +184,7 @@ fun FolderScreen(
         val fits = items.all { it.isCarried && !(moving && it.readOnly) }
         return if (fits) items.map { it.path } else emptyList()
     }
-    val list = rememberLazyListState()
+    val list = rememberLazyGridState()
     val rows by rememberUpdatedState(state.items)
     val base by rememberUpdatedState(here.takeIf(places::takesFiles))
     val goOn by rememberUpdatedState(onOpen)
@@ -269,7 +269,12 @@ fun FolderScreen(
                             menu = false
                             if (shell.two) shell.other(area)?.let(shell::close) else shell.openOther(area)
                         }
-                        if (!onlyShares) state.view?.let { SortItems(it.sort, model::setSort) }
+                        if (!onlyShares) {
+                            state.view?.let {
+                                ViewItems(it, model::setView)
+                                SortItems(it.sort, model::setSort)
+                            }
+                        }
                     }
                 },
             )
@@ -277,21 +282,26 @@ fun FolderScreen(
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
             val lands = drops.over?.takeIf { it.first == area && !drops.overRow } != null
-            LazyColumn(
+            val view = state.view
+            val icons = view?.view == ViewKind.ICONS
+            // A list is a grid one cell wide: whichever is shown, it scrolls, takes drops and holds its place alike.
+            LazyVerticalGrid(
+                if (icons) GridCells.Adaptive(maxOf(view.iconSize.side + 8.dp, leastCell())) else GridCells.Fixed(1),
                 Modifier
                     .fillMaxSize()
                     .takesDrops(spot)
                     .then(if (lands) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
                     .testTag("folder"),
                 list,
+                contentPadding = PaddingValues(horizontal = if (icons) 8.dp else 0.dp),
             ) {
                 // Compose holds on to the first item it can see. This one is always there, so what is read later than
                 // the files, such as a repository's bar, comes in below it and in sight (SPEC §27, 2026-12-29).
-                item(key = "top") { Spacer(Modifier.height(1.dp)) }
-                item(key = "git") { RepositoryBar(ferry, git.value, locationId, path, onRepository) }
+                line(key = "top") { Spacer(Modifier.height(1.dp)) }
+                line(key = "git") { RepositoryBar(ferry, git.value, locationId, path, onRepository) }
                 val locked = state.problem?.code?.startsWith("vault.locked") == true
                 state.problem?.let { problem ->
-                    item {
+                    line {
                         ProblemRow(places.driveWords(locationId, problem))
                         SignInAgain(ferry, locationId)
                         if (locked) {
@@ -301,115 +311,131 @@ fun FolderScreen(
                         }
                     }
                 }
-                state.problem?.let { item(key = "drive") { DriveSignInHere(places, locationId, it, onDriveAccount) } }
-                VaultSigns.of(state.items)?.let { signs -> item(key = "vault") { VaultHere(signs, onUnlock) } }
+                state.problem?.let { line(key = "drive") { DriveSignInHere(places, locationId, it, onDriveAccount) } }
+                VaultSigns.of(state.items)?.let { signs -> line(key = "vault") { VaultHere(signs, onUnlock) } }
                 syncs.carrying(places, locationId, path).firstOrNull()?.sync?.let { sync ->
-                    item(key = "sync") {
+                    line(key = "sync") {
                         val status = syncs.status(sync)
                         Row(
                             title = sync.sync.settings.name,
                             icon = status.icon(),
-                            tint = status.color(),
+                            // As wide as the pictures of the files below it.
+                            leading = {
+                                Box(Modifier.width(40.dp), Alignment.Center) {
+                                    Symbol(status.icon(), tint = status.color())
+                                }
+                            },
                             detail = stringResource(status.title()),
                             onClick = { onSyncScreen(sync.sync.id) },
                         )
                     }
                 }
-                if (onlyShares && state.items.isNotEmpty()) item { Note(stringResource(R.string.folder_shares_only)) }
+                if (onlyShares && state.items.isNotEmpty()) line { Note(stringResource(R.string.folder_shares_only)) }
                 selected?.let { picked ->
-                    item(key = "left-out") { LeftOut(places, state.items.filter { it.path in picked }) }
+                    line(key = "left-out") { LeftOut(places, state.items.filter { it.path in picked }) }
                 }
                 items(state.items, key = { it.path }) { item ->
-                    ItemRow(
-                        item,
-                        onPage = if (isDrivePage(places, item)) ({ open(item) }) else null,
-                        git.value?.mark(item.name),
-                        model,
-                        onClick = {
-                            val picked = selected
-                            if (picked != null) {
-                                selected = if (item.path in picked) picked - item.path else picked + item.path
-                            } else if (item.kind == ItemKind.FOLDER) {
-                                item.opensFrom.let { onOpen(it.locationId, it.path) }
-                            } else {
-                                open(item)
-                            }
-                        },
-                        onSync = { onSync(item.path) },
-                        carried = syncs.carrying(places, locationId, item.path),
-                        onRun = { ferry.syncs.run(it) },
-                        ticked = selected?.let { item.path in it },
-                        onShare = { share(listOf(item)) },
-                        onOpenSource =
-                            item.source?.let { from ->
-                                {
-                                    if (item.kind == ItemKind.FOLDER) onOpen(from.locationId, from.path) else open(item)
-                                }
-                            },
-                        sourceName = item.source?.let { places.name(it.locationId) }.orEmpty(),
-                        onAct = { acts = Act(it, Selection(locationId, listOf(item.path))) },
-                        across =
-                            acrossName?.takeIf {
-                                DropPlan.of(Selection(locationId, listOf(item.path)), across) !=
-                                    null
-                            },
-                        onAcross = { carry(it, listOf(item.path)) },
-                        onOther =
-                            if (item.kind == ItemKind.FOLDER) {
-                                { item.opensFrom.let { shell.openOther(area, Place.Folder(it.locationId, it.path)) } }
-                            } else if (!item.isDamaged && Viewer.of(item.path) != null) {
-                                {
-                                    val from = item.opensFrom
-                                    // With one pane the file is shown beside the list it is in. The other pane,
-                                    // when there is one, stays in its folder and shows the file over it.
-                                    shell.openOther(
-                                        area,
-                                        if (shell.two) null else here,
-                                        ViewerRoute(from.locationId, from.path),
-                                    )
-                                }
-                            } else {
-                                null
-                            },
-                        modifier =
-                            Modifier
-                                .then(
-                                    if (drops.overRow &&
-                                        drops.over == area to Place.Folder(item.locationId, item.path)
-                                    ) {
-                                        Modifier.background(MaterialTheme.colorScheme.primaryContainer)
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                        onCarry = {
-                            val picked = selected
-                            val paths =
-                                if (picked != null &&
-                                    item.path in picked
-                                ) {
-                                    ticked(moving = false)
+                    val shown =
+                        Shown(
+                            item,
+                            onPage = if (isDrivePage(places, item)) ({ open(item) }) else null,
+                            git = git.value?.mark(item.name),
+                            model = model,
+                            onClick = {
+                                val picked = selected
+                                if (picked != null) {
+                                    selected = if (item.path in picked) picked - item.path else picked + item.path
+                                } else if (item.kind == ItemKind.FOLDER) {
+                                    item.opensFrom.let { onOpen(it.locationId, it.path) }
                                 } else {
-                                    listOf(item.path)
+                                    open(item)
                                 }
-                            when {
-                                paths.isEmpty() || !item.isCarried -> {
+                            },
+                            onSync = { onSync(item.path) },
+                            carried = syncs.carrying(places, locationId, item.path),
+                            onRun = { ferry.syncs.run(it) },
+                            ticked = selected?.let { item.path in it },
+                            onShare = { share(listOf(item)) },
+                            onOpenSource =
+                                item.source?.let { from ->
+                                    {
+                                        if (item.kind ==
+                                            ItemKind.FOLDER
+                                        ) {
+                                            onOpen(from.locationId, from.path)
+                                        } else {
+                                            open(item)
+                                        }
+                                    }
+                                },
+                            sourceName = item.source?.let { places.name(it.locationId) }.orEmpty(),
+                            onAct = { acts = Act(it, Selection(locationId, listOf(item.path))) },
+                            across =
+                                acrossName?.takeIf {
+                                    DropPlan.of(Selection(locationId, listOf(item.path)), across) !=
+                                        null
+                                },
+                            onAcross = { carry(it, listOf(item.path)) },
+                            onOther =
+                                if (item.kind == ItemKind.FOLDER) {
+                                    {
+                                        item.opensFrom.let {
+                                            shell.openOther(
+                                                area,
+                                                Place.Folder(it.locationId, it.path),
+                                            )
+                                        }
+                                    }
+                                } else if (!item.isDamaged && Viewer.of(item.path) != null) {
+                                    {
+                                        val from = item.opensFrom
+                                        // With one pane the file is shown beside the list it is in. The other pane,
+                                        // when there is one, stays in its folder and shows the file over it.
+                                        shell.openOther(
+                                            area,
+                                            if (shell.two) null else here,
+                                            ViewerRoute(from.locationId, from.path),
+                                        )
+                                    }
+                                } else {
                                     null
-                                }
+                                },
+                            onCarry = {
+                                val picked = selected
+                                val paths =
+                                    if (picked != null &&
+                                        item.path in picked
+                                    ) {
+                                        ticked(moving = false)
+                                    } else {
+                                        listOf(item.path)
+                                    }
+                                when {
+                                    paths.isEmpty() || !item.isCarried -> {
+                                        null
+                                    }
 
-                                paths.size == 1 -> {
-                                    Carrying(Selection(locationId, paths), lastName(paths.single()))
-                                }
+                                    paths.size == 1 -> {
+                                        Carrying(Selection(locationId, paths), lastName(paths.single()))
+                                    }
 
-                                else -> {
-                                    Carrying(
-                                        Selection(locationId, paths),
-                                        resources.getString(R.string.select_count, paths.size),
-                                    )
+                                    else -> {
+                                        Carrying(
+                                            Selection(locationId, paths),
+                                            resources.getString(R.string.select_count, paths.size),
+                                        )
+                                    }
                                 }
-                            }
-                        },
-                    )
+                            },
+                        )
+                    val held = drops.overRow && drops.over == area to Place.Folder(item.locationId, item.path)
+                    val lit =
+                        if (held) Modifier.background(MaterialTheme.colorScheme.primaryContainer) else Modifier
+                    if (icons) {
+                        ItemCell(ferry.thumbnails, shown, view.iconSize, location?.kind == LocationKind.DEVICE, lit)
+                    } else {
+                        ItemRow(ferry.thumbnails, shown, lit)
+                    }
                 }
             }
             if (!state.loaded) {
@@ -463,219 +489,20 @@ fun FolderScreen(
     ProblemDialog(state.failed, model::failureSeen)
 }
 
-/** Never by colour alone: the mark is a word in the row. */
-@StringRes
-private fun RepoMark.words(): Int =
-    when (this) {
-        RepoMark.CHANGED -> R.string.git_mark_changed
-        RepoMark.NEW -> R.string.git_mark_new
-        RepoMark.CONFLICTED -> R.string.mark_conflict
-    }
+/** Something as wide as the list, above what is in the folder. */
+private fun LazyGridScope.line(
+    key: Any? = null,
+    content: @Composable () -> Unit,
+) = item(key, span = { GridItemSpan(maxLineSpan) }) { Column { content() } }
 
+/** With very large letters a name needs room for a word, so there are fewer cells and wider ones. */
 @Composable
-private fun MenuItem(
-    @StringRes words: Int,
-    @DrawableRes icon: Int,
-    destructive: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-    DropdownMenuItem(
-        text = { Text(stringResource(words), color = color) },
-        onClick = onClick,
-        leadingIcon = { Symbol(icon, tint = color) },
-    )
-}
+private fun leastCell() = if (LocalDensity.current.fontScale >= LARGE_LETTERS) 150.dp else 0.dp
 
-@Composable
-private fun CarryItem(
-    @StringRes words: Int,
-    to: String,
-    @DrawableRes icon: Int,
-    onClick: () -> Unit,
-) = DropdownMenuItem(
-    text = { Text(stringResource(words, to), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    onClick = onClick,
-    leadingIcon = { Symbol(icon) },
-)
-
-@Composable
-private fun ItemRow(
-    item: BrowseItem,
-    /** For a Google document or a Drive shortcut: opens it in the browser. */
-    onPage: (() -> Unit)?,
-    git: RepoMark?,
-    model: FolderModel,
-    onClick: () -> Unit,
-    onSync: () -> Unit,
-    carried: List<Carried>,
-    onRun: (Long) -> Unit,
-    ticked: Boolean?,
-    onShare: () -> Unit,
-    /** For something that is not here: opens it from where it is. */
-    onOpenSource: (() -> Unit)?,
-    sourceName: String,
-    onAct: (ActKind) -> Unit,
-    /** The folder of the other pane, when this can go there. */
-    across: String?,
-    onAcross: (ActKind) -> Unit,
-    /** Shows it in the other pane, which is made when there is none. */
-    onOther: (() -> Unit)?,
-    onCarry: () -> Carrying?,
-    modifier: Modifier = Modifier,
-) {
-    val context = LocalContext.current
-    var menu by remember { mutableStateOf(false) }
-    var renames by remember { mutableStateOf(false) }
-    Row(
-        title = item.name,
-        icon = item.icon(),
-        modifier =
-            modifier.carried(item.isCarried && onPage == null) {
-                onCarry()?.also { menu = false }
-            },
-        detail = listOfNotNull(git?.let { stringResource(it.words()) }, itemDetail(context, item)).joinToString(" · "),
-        tint =
-            if (item.kind == ItemKind.FOLDER) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        onLongClick = { if (ticked == null) menu = true },
-        onClick = onClick,
-        trailing = {
-            // The menu hangs from its button, not from the row.
-            if (ticked != null) {
-                Checkbox(ticked, onCheckedChange = null)
-                return@Row
-            }
-            Box {
-                SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
-                DropdownMenu(menu, { menu = false }) {
-                    val leaves = carried.firstOrNull { it.path.isNotEmpty() }
-                    if (onOpenSource != null) {
-                        // Not here, so there is nothing to rename, move or delete (SPEC §17.3).
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.folder_open_from, sourceName)) },
-                            onClick = {
-                                menu = false
-                                onOpenSource()
-                            },
-                            leadingIcon = { Symbol(R.drawable.ic_folder_open) },
-                        )
-                        if (leaves != null) {
-                            MenuItem(R.string.skipped_again, R.drawable.ic_visibility) {
-                                menu = false
-                                model.syncAgain(item, leaves)
-                            }
-                        }
-                        return@DropdownMenu
-                    }
-                    if (onOther != null) {
-                        MenuItem(R.string.pane_open_other, R.drawable.ic_splitscreen_side) {
-                            menu = false
-                            onOther()
-                        }
-                    }
-                    if (item.kind == ItemKind.FOLDER) {
-                        val by = carried.firstOrNull()
-                        if (by == null) {
-                            MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
-                                menu = false
-                                onSync()
-                            }
-                        } else {
-                            MenuItem(R.string.sync_now, R.drawable.ic_sync) {
-                                menu = false
-                                onRun(by.sync.sync.id)
-                            }
-                        }
-                    }
-                    if (onPage != null) {
-                        MenuItem(R.string.drive_open_browser, R.drawable.ic_open_in_new) {
-                            menu = false
-                            onPage()
-                        }
-                    }
-                    if (leaves != null && !item.isFerryInternal && onPage == null) {
-                        val out = item.mark == ItemMark.SKIPPED || item.mark == ItemMark.KEPT_NOT_SYNCING
-                        MenuItem(
-                            if (out) R.string.skipped_again else R.string.folder_dont_sync,
-                            if (out) R.drawable.ic_visibility else R.drawable.ic_visibility_off,
-                        ) {
-                            menu = false
-                            if (out) model.syncAgain(item, leaves) else model.dontSync(item, leaves)
-                        }
-                    }
-                    MenuItem(
-                        if (item.isFavourite) R.string.folder_unfavorite else R.string.folder_favorite,
-                        if (item.isFavourite) R.drawable.ic_star_filled else R.drawable.ic_star,
-                    ) {
-                        menu = false
-                        model.setFavorite(item, !item.isFavourite)
-                    }
-                    if (item.isReadable && item.kind == ItemKind.FILE) {
-                        MenuItem(R.string.share, R.drawable.ic_share) {
-                            menu = false
-                            onShare()
-                        }
-                    }
-                    if (across != null && item.isCarried && onPage == null) {
-                        CarryItem(R.string.pane_copy_to, across, R.drawable.ic_content_copy) {
-                            menu = false
-                            onAcross(ActKind.COPY)
-                        }
-                        if (!item.readOnly) {
-                            CarryItem(R.string.pane_move_to, across, R.drawable.ic_drive_file_move) {
-                                menu = false
-                                onAcross(ActKind.MOVE)
-                            }
-                        }
-                    }
-                    if (item.isReadable && !item.isShare && onPage == null) {
-                        MenuItem(R.string.copy_to, R.drawable.ic_content_copy) {
-                            menu = false
-                            onAct(ActKind.COPY)
-                        }
-                    }
-                    if (!item.isShare && !item.readOnly) {
-                        if (item.isReadable && onPage == null) {
-                            MenuItem(R.string.move_to, R.drawable.ic_drive_file_move) {
-                                menu = false
-                                onAct(ActKind.MOVE)
-                            }
-                        }
-                        MenuItem(R.string.rename, R.drawable.ic_edit) {
-                            menu = false
-                            renames = true
-                        }
-                        MenuItem(R.string.delete, R.drawable.ic_delete, destructive = true) {
-                            menu = false
-                            onAct(ActKind.DELETE)
-                        }
-                    }
-                }
-            }
-        },
-    )
-    if (renames) {
-        NameDialog(
-            stringResource(R.string.rename),
-            stringResource(R.string.rename),
-            item.name,
-            onDismiss = { renames = false },
-        ) { model.rename(item, it) }
-    }
-}
-
-/** A file cut short in a vault is not whole, and nothing that would read it is offered: rename and delete only. */
-internal val BrowseItem.isReadable: Boolean get() = !isDamaged
-
-/** Whether it can be taken somewhere: not a whole share, and not what is not on this device. */
-internal val BrowseItem.isCarried: Boolean get() = isReadable && !isShare && source == null && !isFerryInternal
+private const val LARGE_LETTERS = 1.5f
 
 /** What is done to a selection. */
-private enum class ActKind { COPY, MOVE, DELETE }
+internal enum class ActKind { COPY, MOVE, DELETE }
 
 private data class Act(
     val kind: ActKind,
@@ -814,69 +641,3 @@ private fun SelectionBar(
         }
     },
 )
-
-private fun itemDetail(
-    context: Context,
-    item: BrowseItem,
-): String {
-    val parts = mutableListOf<String>()
-    when {
-        item.isShare -> parts += context.getString(R.string.folder_share)
-        item.isDamaged -> parts += context.getString(R.string.folder_damaged)
-        item.kind == ItemKind.FOLDER -> Unit
-        else -> item.size?.let { parts += bytes(context, it) }
-    }
-    item.modifiedMs?.takeIf { it > 0 && !item.isShare }?.let { parts += date(context, it) }
-    item.mark?.words()?.let { parts += context.getString(it) }
-    return parts.joinToString(" · ").ifEmpty { context.getString(R.string.folder_kind) }
-}
-
-/** Synced says nothing: only what is not yet as it should be is worth a word in every row. */
-@StringRes
-private fun ItemMark.words(): Int? =
-    when (this) {
-        ItemMark.WAITING_TO_UPLOAD -> R.string.mark_waiting_up
-        ItemMark.WAITING_TO_DOWNLOAD -> R.string.mark_waiting_down
-        ItemMark.CONFLICT -> R.string.mark_conflict
-        ItemMark.NOT_ON_THIS_DEVICE -> R.string.mark_not_here
-        ItemMark.SKIPPED, ItemMark.KEPT_NOT_SYNCING -> R.string.mark_skipped
-        else -> null
-    }
-
-@DrawableRes
-fun BrowseItem.icon(): Int =
-    if (isShare) {
-        R.drawable.ic_folder_shared
-    } else if (kind == ItemKind.FOLDER) {
-        R.drawable.ic_folder
-    } else {
-        when (extension.lowercase()) {
-            "jpg", "jpeg", "png", "gif", "heic", "webp", "avif", "bmp", "tiff", "svg" -> {
-                R.drawable.ic_image
-            }
-
-            "mp4", "mov", "mkv", "avi", "webm", "m4v" -> {
-                R.drawable.ic_movie
-            }
-
-            "mp3", "m4a", "flac", "wav", "ogg", "opus", "aac" -> {
-                R.drawable.ic_music_note
-            }
-
-            "zip", "tar", "gz", "7z", "rar", "xz", "zst" -> {
-                R.drawable.ic_folder_zip
-            }
-
-            "rs", "kt", "swift", "py", "js", "ts", "c", "h", "java", "sh", "json", "toml", "yaml", "yml" -> {
-                R.drawable.ic_code
-            }
-
-            "txt", "md", "pdf", "doc", "docx", "odt", "rtf" -> {
-                R.drawable.ic_description
-            }
-
-            else -> {
-                R.drawable.ic_draft
-            }
-        }
-    }

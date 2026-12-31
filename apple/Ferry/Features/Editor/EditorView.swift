@@ -19,8 +19,13 @@ final class ViewerChrome {
     /// The PDFs among the open files: their buttons are in the viewer's bar,
     /// which a page of its own could not put them in just once.
     var readers: [BrowseItem: PDFReader] = [:]
+    /// Puts unsaved text away, for a vault that locks closes the viewer
+    /// without a question. Set while there is some.
+    @ObservationIgnored var keepText: (() -> Void)?
     /// What was on its way when unsaved text was asked about.
     @ObservationIgnored var afterClose: (() -> Void)?
+    /// The person does something in the file: a vault it is in stays open.
+    @ObservationIgnored var used: () -> Void = {}
     /// Closes the viewer.
     var close: () -> Void = {}
 }
@@ -66,14 +71,21 @@ struct EditorView<Preview: View>: View {
         .safeAreaInset(edge: .top, spacing: 0) { banners }
         .toolbar { toolbar }
         .task { model.load() }
-        .onChange(of: model.isDirty, initial: true) { _, dirty in chrome.holdsClose = dirty }
+        .onChange(of: model.text) { chrome.used() }
+        .onChange(of: model.isDirty, initial: true) { _, dirty in
+            chrome.holdsClose = dirty
+            chrome.keepText = dirty ? { model.keepThroughLock() } : nil
+        }
         .onChange(of: chrome.closeRequested) { _, requested in
             if requested {
                 chrome.closeRequested = false
                 askingClose = true
             }
         }
-        .onDisappear { chrome.holdsClose = false }
+        .onDisappear {
+            chrome.holdsClose = false
+            chrome.keepText = nil
+        }
         .sensoryFeedback(.success, trigger: model.saves)
         // Leaving the app is when a draft matters: written at once.
         .onChange(of: scenePhase) { _, phase in

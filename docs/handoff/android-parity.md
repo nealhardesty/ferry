@@ -32,8 +32,8 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 2 | The faults below | S | **Done** 2026-12-29 |
 | 3 | Edit a connection, and sign in again | M | **Done** 2026-12-29. What was walked against Samba is in `android.md` |
 | 4 | Sort, folders first, and a view remembered for each folder | S | **Done** 2026-12-29, at the end of a folder's menu |
-| 5 | Thumbnails, then the Icons view | M | A photo folder is a list of names |
-| 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | Every photo means going back to the list. A favorite file opens its folder |
+| 5 | Thumbnails, then the Icons view | M | **Done** 2026-12-30 |
+| 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | **Done** 2026-12-30 |
 | 7 | Get Info, Duplicate, New File, Compress, Extract, opening a zip, and Select on long press | M | Everyday file work. The core has all of it |
 | 8 | Sync from a folder in one tap, with Stop, Options and Undo | M | iOS makes and starts a sync from a folder's menu |
 | 9 | Preview Changes at any time, run details, Pause for one folder, more actions on a sync's row | M | A sync cannot be looked into before or after it runs |
@@ -43,7 +43,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 13 | App Lock, and fingerprint or face for vaults | L | Nothing locks Ferry, and anybody holding the phone can open a vault whose password is kept |
 | 14 | Drag and drop | M | **Done** 2026-12-29 between folders, panes and locations. Files from another app: written, not tried. Out to other apps: not built |
 | 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | Small, seen all day |
-| 16 | Settings: appearance, recents, thumbnails, transfers at once, asking on mobile data, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android |
+| 16 | Settings: appearance, recents, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android. Transfers and thumbnails have, since 2026-12-30 |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | Conflicts are rare, and choosing blind is risky |
 | 18 | Help | M | The 18 pages are Markdown already. Each needs an Android reading |
 | 19 | Servers found on the network, a server's own certificate, connection details | M | A NAS with its own certificate cannot be used over WebDAV |
@@ -91,12 +91,12 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | List view | `Features/Browse/FolderViews.swift` | `ui/browse/FolderScreen.kt` | – | Same |
-| Icons view, three sizes | `FolderViews.swift` | None | M | 5 |
+| Icons view, three sizes | `FolderViews.swift` | `ItemCell` in `ui/browse/FolderItems.kt` | – | Same |
 | Tree view | `FolderTree.swift` | None | M | 21 |
 | Slideshow of a folder, with a chosen pace and full screen | `FolderSlideshow.swift` | None | M | 21 |
-| View and sort remembered for each folder | `FolderModel.swift` | The sort: `ui/browse/FolderModel.kt`. There is one view only | S | 5 |
+| View and sort remembered for each folder | `FolderModel.swift` | `ui/browse/FolderModel.kt` | – | Same |
 | Sort by name, date, size, kind; folders first | `FolderScreen.swift` | `ui/browse/FolderSort.kt` | – | Same |
-| Thumbnails | `Services/ThumbnailStore.swift` | None. A symbol by extension | M | 5 |
+| Thumbnails | `Services/ThumbnailStore.swift` | `runtime/Thumbnails.kt`, `ui/browse/FileIcon.kt`. Not of office documents: Android draws none | – | Same |
 | Show or hide hidden files | Menu; remembered for each location | The same | – | Same |
 | Path bar: tap a folder above, long press copies the path | `FolderViews.swift` | None. Back only | S | 15 |
 | Item count, hidden count, free space, "Read-only" under the list | `FolderViews.swift` | None | S | 15 |
@@ -104,7 +104,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Swipe actions: Delete and Move, Rename | `FolderViews.swift` | None. All are in the row's menu | S | Later |
 | Recent folders on the Browse home | `BrowseHomeView.swift` | None. In Recents only | S | Later |
 | Favorites: reorder, remove from the home list | Drag, swipe | Neither. Remove only in the folder that holds it | S | Later |
-| Tapping a favorite or recent file | Opens the file | Opens its folder | S | 6 |
+| Tapping a favorite or recent file | Opens the file | Opens the file; a long press has Show in Folder | – | Same |
 | Remove one entry from Recents | Swipe | Clear Recents only | S | Later |
 
 ### File actions
@@ -314,7 +314,7 @@ file and by its words, not read line by line or run.
 
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
-| Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | None | M | 6 |
+| Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | `ui/viewers/ViewerScreen.kt`, `Neighbors.kt` | – | Same |
 | Slideshow in the viewer | Yes | None | S | 21 |
 | Share, Get Info | Both | Share | S | 7 |
 | How far a file has been fetched | A bar with the size | A turning circle | S | 6 |
@@ -329,10 +329,10 @@ file and by its words, not read line by line or run.
 | Accent color | Eleven, or the system's | The wallpaper's colors | – | Differs by platform |
 | Default view, icon size, folders first, hidden files | Yes | None | S | 4 |
 | Decorative Animations | Yes | None, and nothing to switch off | – | 23 |
-| Ask before large transfers on mobile data | Yes, on the branch `git` | Nothing is asked until the app calls `askBeforeLargeTransfers()` and shows `TransferRecord.mobileData` | S | 16 |
-| Transfers at once | Yes, on the branch `git` | The core obeys it once `git` is merged. No setting | S | 16 |
-| Remote thumbnails | Yes, on the branch `git` | The core obeys it once `git` is merged. No setting, and no thumbnails yet | S | 16 |
-| Thumbnail cache size | Yes | None | S | 5 |
+| Ask before large transfers on mobile data | Yes | `TransferQuestions` in `ui/transfers/TransfersScreen.kt`; `ui/settings/FileRows.kt` | – | Same |
+| Transfers at once | Yes | `ui/settings/FileRows.kt` | – | Same |
+| Remote thumbnails | Yes | `ui/settings/FileRows.kt` | – | Same |
+| Thumbnail cache size | Yes | `ui/settings/FileRows.kt` | – | Same |
 | Keep recents, how many | Yes | None | S | 16 |
 | Show Vaults' Encrypted Files | Yes | None. *Not checked* whether any would be listed | S | Later |
 | One-Tap Sync | Yes | None | S | 8 |
