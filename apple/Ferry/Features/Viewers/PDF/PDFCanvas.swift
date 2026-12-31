@@ -118,7 +118,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
         scrolling.isHidden = false
     }
 
-    private var covering: UIView?
+    private weak var covering: UIView?
     /// The spreads as they were before the size they have now.
     private var before: UIView?
 
@@ -151,6 +151,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
 
     /// Lets go of all of it.
     func empty() {
+        covering?.removeFromSuperview()
         close()
         spare.forEach { $0.empty() }
         spare = []
