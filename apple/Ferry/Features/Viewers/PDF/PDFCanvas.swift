@@ -43,6 +43,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .secondarySystemBackground
+        clipsToBounds = true
         scrolling.accessibilityIdentifier = Self.name
         scrolling.delegate = self
         addSubview(scrolling)
@@ -88,9 +89,10 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     /// Spreads a swipe apart; made anew only where they stand otherwise, or
     /// are to be drawn again.
     func show(_ wanted: Spreads, at place: Int, anew: Bool = false) {
+        if let row, spreads == wanted, !anew { return row.go(to: place, slides: false) }
+        cover()
         scrolling.document = nil
         scrolling.isHidden = true
-        if let row, spreads == wanted, !anew { return row.go(to: place, slides: false) }
         row?.empty()
         row?.removeFromSuperview()
         // They draw again what they have drawn only once the document is gone.
@@ -103,16 +105,40 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
         made.isOnScreen = true
         made.frame = bounds
         row = made
-        addSubview(made)
+        insertSubview(made, aboveSubview: scrolling)
         made.layoutIfNeeded()
         mark(place)
     }
 
     /// The whole document in one scroll.
     func showScroll() {
+        cover()
         close()
         spare.forEach { $0.document = nil }
         scrolling.isHidden = false
+    }
+
+    private var covering: UIView?
+    /// The spreads as they were before the size they have now.
+    private var before: UIView?
+
+    /// What was on screen stays for the moment that new views need to draw,
+    /// as when one page becomes two: they would be empty until then.
+    private func cover() {
+        guard window != nil, spreads != nil || scrolling.document != nil,
+            let picture = before ?? (row ?? scrolling).snapshotView(afterScreenUpdates: false)
+        else { return }
+        covering?.removeFromSuperview()
+        covering = picture
+        picture.isUserInteractionEnabled = false
+        picture.accessibilityElementsHidden = true
+        picture.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        addSubview(picture)
+        UIView.animate(withDuration: 0.15, delay: 0.2) {
+            picture.alpha = 0
+        } completion: { [weak picture] _ in
+            picture?.removeFromSuperview()
+        }
     }
 
     /// Lets go of the spreads, and of the document in them.
@@ -219,6 +245,9 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
         guard bounds.size != size else { return }
         let here = size == .zero ? nil : place
         size = bounds.size
+        // One page may become two in the room there is now, or two one.
+        if spreads?.layout.isTwoPages == true { before = row?.snapshotView(afterScreenUpdates: false) }
+        defer { before = nil }
         if let row {
             // A swipe under way ends here, and the page nearest is there.
             row.frame = bounds
