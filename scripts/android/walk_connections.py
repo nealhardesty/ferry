@@ -145,10 +145,7 @@ def put(url, text):
 def try_store(kind, location, base, fields):
     """Adds it, makes a folder on it, and syncs that folder with the phone, both ways."""
     folder = f"{walk.NAME}-{kind}"
-    walk.tab("Browse")
-    # A tab is where it was left, which may be deep in the store before this one.
-    while not any(walk.words(n) == "Add Location" for n in walk.wait("a screen", walk.nodes)):
-        walk.go_back()
+    walk.locations()
     walk.reach("Add Location")
     walk.see("Servers and Accounts")
     walk.reach({"dav": "WebDAV or Nextcloud", "s3": "S3 Bucket"}[kind])

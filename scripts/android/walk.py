@@ -295,6 +295,13 @@ def tab(name: str) -> None:
     tap(name)
 
 
+def locations() -> None:
+    """The list of locations. A tab is where it was left, which may be deep in the store of the step before."""
+    tab("Browse")
+    while not any(words(n) == "Add Location" for n in wait("a screen", nodes)):
+        go_back()
+
+
 def go_back() -> None:
     shell("input keyevent BACK")
     time.sleep(1)

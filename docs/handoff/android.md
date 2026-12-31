@@ -27,13 +27,12 @@ marks as you pass them. All of the above but `git-stores-up` has been done under
 
 ## Where it stands, 2026-12-31
 
-**Ferry 0.10.0 for Android is on GitHub**, signed with the owner's key. Thumbnails, the Icons view, the swipe to the next
-file and the question before a large copy on mobile data came after it, and so did the PDF reader, everyday file work, zips,
-one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. No release has them. **0.11.0 with all of it
-is built, signed and walked, and waits for the owner's word** ("What is next", 6).
+**Ferry 0.11.0 for Android is on GitHub** (`apk-v0.11.0`), signed with the owner's key. New in it: thumbnails, the Icons view,
+the swipe to the next file, the question before a large copy on mobile data, the PDF reader, everyday file work, zips,
+one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. Nothing was built after it yet.
 
-**0.10.0 has two faults of privacy, mended since:** an open file stayed readable after its vault locked, and a vault whose
-password was kept opened by an empty field. They are a reason for a release soon.
+**0.10.0 has two faults of privacy, mended in 0.11.0:** an open file stayed readable after its vault locked, and a vault whose
+password was kept opened by an empty field. Whoever has 0.10.0 should update.
 
 | Area | State |
 |---|---|
@@ -102,7 +101,7 @@ the stand-in on Android 12. Every step passed. For a part of the standard walk w
 password on purpose: always `sign_in_again` right after it. Android 12 writes the address a browser
 comes back to in its own log, with Google's one-time code; the code is of no use without what Ferry keeps to itself (PKCE).
 
-**The release build of 0.11.0, 2026-12-31, under WSL2** (build 740, 561c78b, signed, `make android-publish DRY=1`; Android
+**The release build of 0.11.0, 2026-12-31, under WSL2** (build 740, 561c78b, signed, `make android-publish`; Android
 17, x86_64), that one file on up to five emulators at once: every step of the standard walk but `LONG`, with all of Git and a
 restart of the phone; folding; the panes; the PDF reader; file work; one-tap sync; App Lock; and 0.10.0 updated to it with
 a server, a sync and a schedule, which stayed and synced a change before Ferry was opened. All passed; `late_press` and a
@@ -111,9 +110,13 @@ the ones they lean on, cuts that all missed the middle of a switch, and Android'
 scripts are mended where they could be. **Right after a branch is switched, its screen can say for two to five seconds that
 many files have changed;** it puts that right by itself (seen in 3 of 6 switches of 400 files). Not on that file: Google
 Drive, GitHub, Android 12 to 16, a real phone.
+**The standard walk then passed on it in one go**, from the fresh install to the phone's restart, and only then was it
+published. Two tries before had stopped: a command of Android's shell hung when the emulator's kernel failed (`WARNING … maple_tree.h`
+in logcat, in the process `cmd`; start the emulator anew), and `git_clone` began where `s3` had left the Browse tab, which is
+mended. `phone_restarts` needs `change_while_closed` before it, so name both in `ONLY`.
 
 **A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
-2026-12-31). No published release has that viewer. **The emulator's fault, not Ferry's:** films recorded on the emulator with
+2026-12-31). No release had that viewer before 0.11.0, which has it mended. **The emulator's fault, not Ferry's:** films recorded on the emulator with
 Android 17 say "Ferry cannot show this file" there, because its decoder fails; the same files play on Android 12.
 
 ## What is next, in this order
@@ -146,8 +149,8 @@ Android 17 say "Ferry cannot show this file" there, because its decoder fails; t
    first time. On that very file: every step of the walk but `LONG`, in parts; the panes; folding; and the update from
    0.9.0. Not on it: Google Drive, GitHub, Android 12 to 16, a real phone.
 
-   **0.11.0 is ready**, 2026-12-31: build 740, 561c78b, `dist/android-publish/0.11.0/`; what was walked is above. To
-   publish that commit: `make android-publish COMMIT=561c78b PUBLISH=1`, which builds it anew.
+   **0.11.0 was published** on 2026-12-31 (`apk-v0.11.0`, build 740, 561c78b) with `make android-publish COMMIT=561c78b
+   WALK=1 PUBLISH=1`; what was walked is above. The same commit built four times gave the same file, byte for byte.
 
 **Then build**, by the ranks of `android-parity.md`:
 
