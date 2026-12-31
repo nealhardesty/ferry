@@ -147,6 +147,7 @@ struct ViewerScreen: View {
             guard old != new || new != nil else { return }
             for other in chrome.readers.values where other !== reader { other.endReading() }
             guard new != nil, let reader else { return }
+            hear(reader, for: chrome)
             reader.beginReading()
             reader.canvas.tapped = {
                 // With VoiceOver a bar that is away cannot be found again.
@@ -158,9 +159,6 @@ struct ViewerScreen: View {
             immerse(false)
             chrome.used()
         }
-        // By a key or by VoiceOver too, where there is no touch.
-        .onChange(of: reader?.page) { chrome.used() }
-        .onChange(of: reader?.stirred) { chrome.used() }
         .onChange(of: reader?.isFinding == true) { _, finding in if finding { immerse(false) } }
         .onDisappear {
             for reader in chrome.readers.values { reader.endReading() }
@@ -203,6 +201,12 @@ struct ViewerScreen: View {
     private func use(_ services: BrowseServices) -> () -> Void {
         let request = request
         return { [weak services] in services?.used(request) }
+    }
+
+    /// A page turned by a key or by VoiceOver is use too, where there is no
+    /// touch. The pane has the reader, which does not hold the pane.
+    private func hear(_ reader: PDFReader, for chrome: ViewerChrome) {
+        reader.used = { [weak chrome] in chrome?.used() }
     }
 
     private func immerse(_ on: Bool) {

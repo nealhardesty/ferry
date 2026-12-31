@@ -42,6 +42,9 @@ final class PDFReader {
     var isFinding = false
     /// Grows with every turned page and every touch.
     private(set) var stirred = 0
+    /// Told of the same, for the vault the file may be in. Not observed by
+    /// the viewer, which would be drawn again with every page.
+    @ObservationIgnored var used: (() -> Void)?
     let search = PDFSearch()
     @ObservationIgnored private(set) var images: PDFImages?
     /// Whether anything may be written down for it: nothing in a vault, nor
@@ -182,6 +185,7 @@ final class PDFReader {
     private func stayAwake() {
         guard isBeingRead else { return }
         stirred += 1
+        used?()
         ScreenAwake.hold(true, for: self)
         sleeping?.cancel()
         sleeping = Task { [weak self] in

@@ -479,6 +479,23 @@ struct PDFReaderTests {
         #expect(reader.page == 4)
     }
 
+    @Test("Every way to another page tells that the file is in use", arguments: [ReadingLayout.continuous, .double])
+    func used(layout: ReadingLayout) async {
+        let reader = await open(item("a.pdf"), PreviewCore())
+        reader.choose(layout)
+        var times = 0
+        reader.used = { times += 1 }
+        reader.go(to: 8)
+        #expect(times > 0, "a jump")
+        times = 0
+        reader.turn(true)
+        #expect(times > 0, "a page on, as by a key")
+        times = 0
+        reader.endReading()
+        reader.go(to: 0)
+        #expect(times == 0, "nobody reads it any more")
+    }
+
     @Test("The screen is held on while a document is read, and not after")
     func awake() async {
         let reader = await open(item("a.pdf"), PreviewCore())
