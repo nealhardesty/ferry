@@ -1,51 +1,40 @@
-# Handoff: supervisor, 2026-12-31
+# Handoff: supervisor, 2026-12-31, evening
 
-Every agent was stopped at about 10:00 at the owner's request. Read this first, then `parity.md` and the handoff of
-the part you pick up. **The Mac does iPhone, iPad, the core and iOS releases. The Windows PC does Android**
-(`two-machines.md`): leave `android/`, `scripts/android/`, `mk/android*.mk` and `android.md` to it.
+Read this first, then `parity.md` and the handoff of the part you pick up. **The Mac does iPhone, iPad, the core and iOS
+releases. The Windows PC does Android** (`two-machines.md`): leave `android/`, `scripts/android/`, `mk/android*.mk` and
+`android.md` to it.
 
 ## Where things stand
 
 | | |
 |---|---|
-| TestFlight | **0.11.0 (731)**, VALID, built from `e002461`: the PDF reader, files close when their vault locks |
-| Not uploaded | 0.10.1 (688), overtaken by 0.11.0. `Ferry-0.11.0-701.ipa` must never be uploaded: it is an older state |
-| `master` | `157f555` and this page: 0.11.0 as shipped, with everything the PC had pushed (`android-pdf`, `eb98651`) |
-| CI on `157f555` | Core, Android, iOS build, lint and documents passed. The two iPhone test groups had not finished |
+| TestFlight | **0.12.0 (779)**, VALID, uploaded 2026-12-31 18:24, built from `bd805cb`: the second stage of the PDF reader (`ios-pdf.md`) |
+| Never upload | `Ferry-0.11.0-701.ipa`: an older state |
+| `master` | 0.12.0 as shipped, with everything the PC had pushed (`221d065`), and this page |
 | Android | **0.11.0 (740)** is published, `apk-v0.11.0` from `561c78b`. 0.10.0 had two privacy faults, which it mends |
-| Next iOS build | 0.12.0, branch `ios-pdf-2` at `6684997`, pushed. Not finished: below |
+| CI | On `157f555` the second iOS group failed in `restless` and `forgotten`, the two tests below. No whole green run of both iOS groups since |
 
-## Next: 0.12.0
+## What was run for 0.12.0
 
-`ios-pdf-2` holds `master` `157f555` and the second stage of the reader: Continue Reading, Show as Text, Read Aloud,
-paper colors, Reading Options, search in scans, Save or Print Pages, scrolling by itself. `ios-pdf.md` has the detail and
-ten minutes of trials that need a real device.
+- The full set on `e013af1`: iPhone 875 passed, 1 failed, 17 skipped; iPad 882 passed, 1 failed, 10 skipped. Both failures
+  were faults of the tests (`testTheSameFileInTwoPanes`, the vault test's wait for "locked"), mended, then passed 5 times of 5 on
+  each device. The app's code and the core have not changed since; only tests and documents have, and the full set was not run again.
+- `PDFReaderTests/restless` and `forgotten`, the app started anew each time: 5 rounds of 6 passed, **one ended in a crash**
+  (below). Six fresh rounds then all passed, and the owner had made that the condition for shipping, knowing of the crash.
 
-**Results so far**
+## Known faults in 0.12.0, for the next build
 
-- iPhone, before the film work: 676 unit tests passed; 72 interface tests passed, 1 failed
-  (`testTheArrangementIsChosenAndTheDividerDragged`). It was mended, with `PaneDivider.swift`, and has passed on both since.
-- iPad: 15 of 16 of the new interface tests passed. The other found a fault in Save or Print Pages (a tap put the cursor
-  before the old number), mended since.
-- The film work, commit `6684997`, was saved when the agent was stopped. Its trials passed on both devices, and
-  `FilmFlowTests` on the iPad; those tests were then made stricter, and that form has not run. I read the change; nobody else has reviewed it.
+1. **PDFKit can end the app** as a document is given to one more view while its pages are drawn (SPEC §27, 2026-12-31). Rare;
+   0.11.0 has nearly the same code and most likely the same crash. Not mended. Ideas, neither tried: a document of its own for each
+   view; or all views of the row made, and given the document, before anything draws, and kept while it is open. No private
+   interface of Apple's. Afterwards the full set again.
+2. **PDFKit stands still for good** after about 95 documents shown in a short time in one process (SPEC §27). Not seen in use.
+   So `restless` 105 times and then `forgotten`, in one process, cannot pass: start the app anew.
+3. After a vault locks, its row in the sidebar can say "unlocked" for a second or two, and a tap on it does nothing
+   (`BrowseServices.apply(.vaultLocked)` reloads the list of vaults last).
+4. A choice in the reader's "…" menu was lost 2 times in 17 on an iPad, and 0 in 112 tries later. Not explained (SPEC §27).
 
-**To do, in order**
-
-1. `FilmFlowTests` as it is now, on an iPad.
-2. Read the branch's difference to `master`. It has not had a review as a whole.
-3. Lints, `make core-test`, then the full iPhone and iPad set on the one commit that ships.
-4. Merge into `master`, set the version, `CHANGELOG.md`, tick ROADMAP §4.6, add rows to `parity.md` for Android.
-5. Release: below. The owner's standing wish is that a build goes up when its tests pass.
-
-**A film as Ferry is left.** 0.11.0 goes on in a small window on an iPad simulator, and the owner has been told that
-0.12.0 keeps that. A film in a vault never does. The owner was asked to try 0.11.0 on a real iPad; no answer yet.
-
-**Known, not explained**
-
-- A choice in the reader's "…" menu was lost 2 times in 17 on an iPad, at its first opening in a new pane, and 0 in 112
-  tries later (SPEC §27, 2026-12-31, on the branch).
-- XCTest sometimes waits a minute at every step (SPEC §27). New File, Text brought it about in 3 of about 125 runs.
+Not tried on a device: the ten minutes in `ios-pdf.md`. After a move or a rename a scanned PDF needs Recognize Text again.
 
 ## After that
 
@@ -74,16 +63,17 @@ The build number is the count of commits. `apple/Config/Signing.xcconfig` is cop
 - Never two `make ios-*` builds in one checkout at once. At most three simulators; fewer below 25% free memory
   (`memory_pressure -Q`). The internal disk is nearly full: large folders go on the external one.
 - The full set takes about 2.5 hours. The scripts that share it among simulators are in
-  `../ferry-test-tools/r11` (`queue.py`, `worker.sh`, `watch.sh`), outside the repository.
+  `../ferry-test-tools/r12` (`queue.py`, `worker.sh`, `watch.sh`), outside the repository; `again.sh` there repeats one test on a
+  simulator of its own.
 - After every run look for new `Ferry-*.ips` in `~/Library/Logs/DiagnosticReports`. The last one of a real fault is
-  2026-12-30 18:11. The two of 2026-12-31 (06:29, 06:38) are trial builds put together from two states.
+  2026-12-31 16:42:55 (the first fault above).
 - A push to `master` cancels a CI run that still waits, so push seldom. GitHub is often without a Mac for a long time.
 - The watch for the PC's pushes is stopped: `git fetch`, then look at `origin/android*` against `master`.
 - **Never push the branch `android-drive`**: one of its commits names something private.
 
 ## Waiting for the owner
 
-- Try a film on a real iPad with 0.11.0: play, Home Screen. Does it go on in a small window?
+- Try a film on a real iPad with 0.12.0: play, Home Screen. Does it go on in a small window?
 - Should a vault's file be covered in the app switcher also when App Lock is off?
 - Keep the name Ferry, and which domain?
 - Sign the Firebase tool out of Google and delete it? Nothing uses it any more.

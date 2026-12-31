@@ -67,6 +67,8 @@ What a simulator cannot show. Any PDF with text will do, a book with chapters is
 
 ## Not done, or not proven
 
+- **Two faults of PDFKit's** are in 0.12.0: a rare crash as a document is given to one more view, and a standstill after about
+  95 documents in a short time (SPEC §27, 2026-12-31; `supervisor.md` has ideas for the first).
 - **A closed document stays in memory for a while**: PDFKit works about 0.7 s on each page it has shown before it lets
   go, in the simulator. That holds for a document from a vault too, after the vault has locked. Nothing of it is written
   to the device.
