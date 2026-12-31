@@ -329,7 +329,7 @@ def browse() -> None:
     tap("Trip plan")
     wait("the Google document to be opened at Google", lambda: asked() != before)
     time.sleep(5)
-    if PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"):
+    if PACKAGE not in shell("dumpsys activity activities | grep -m1 ' ResumedActivity:'"):
         go_back()
     see("Trip plan")
     button_of("Trip plan", "More")
@@ -494,8 +494,10 @@ def nothing_secret_is_said() -> None:
     if not own.strip():
         raise Stopped("Ferry's own log could not be read")
     # Android's own window log has the address the browser shows, and in it the client ID. That is
-    # Android's line and only it can read it; a token or an authorization code is in nobody's.
-    whole = "\n".join(line for line in adb("logcat", "-d").splitlines() if " adbd " not in line)
+    # Android's line and only it can read it; a token is in nobody's. Android 12 also writes the address the
+    # browser comes back to, with the code in it, which works once and only with what Ferry kept to itself (PKCE).
+    back = re.compile(r"ActivityTaskManager: START .*/oauth2redirect\?code=\S*fake-authorization")
+    whole = "\n".join(line for line in adb("logcat", "-d").splitlines() if " adbd " not in line and not back.search(line))
     if re.search(TOKENS, whole):
         raise Stopped("a token is in the device's log")
     for what, text in (

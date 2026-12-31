@@ -366,7 +366,7 @@ def links() -> None:
     # The one to the web leaves Ferry for the browser.
     x, y = page_point(300, 500)
     shell(f"input tap {x} {y}")
-    wait("the browser", lambda: walk.PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"))
+    wait("the browser", lambda: walk.PACKAGE not in shell("dumpsys activity activities | grep -m1 ' ResumedActivity:'"))
     launch()
     at("Page 1 of 12")
 

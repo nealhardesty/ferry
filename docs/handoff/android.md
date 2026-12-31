@@ -88,9 +88,17 @@ Drive, and hundreds of large photos in one folder.
 **The PDF reader, file work, syncs, App Lock and the panes, 2026-12-31, under WSL2** (debug builds, x86_64). Every step
 of these passed: `android-walk-pdf` on Android 12 in one go and on Android 17 in two parts; `android-walk-files` in one
 go on Android 17, and on Android 12 up to its last step, which passed by itself after a fault was mended (below); `android-walk-syncs` in three parts; `android-walk-lock` on Android 17 in two parts, with fingers of the emulator's
-own, and on Android 12 in one go; `android-walk-panes` in one go. Not tried: a face, a real network's name, Tailscale, dragging out to another app,
+own, and on Android 12 in one go; `android-walk-panes` in one go. Files dragged out to another app were tried by
+hand on Android 12, from the phone's own files: a small app made for it read each whole, by name and type, and could not
+write. Not tried: dragging out a file that is on a server, a face, a real network's name, Tailscale,
 and any of it on a real phone. A PDF with a password, and search and links in one, on Android 12 to 14 with Google's
 update of the system: not tried either, since the emulator has no such update.
+
+**What was there before, 2026-12-31**, on `f3a6764` or, the later parts, on `ca5ad68`, which changed only the page viewer: the standard walk with Git, WebDAV, S3, closed-app syncing, the
+sign-in steps and a restart of the phone, in parts, on Android 17; the folding walk in two parts; and Google Drive against
+the stand-in on Android 12. Every step passed. For a part of the standard walk with `ONLY`: `told_to_sign_in` needs
+`schedule` before it, and `phone_restarts` needs `schedule,change_while_closed`. Android 12 writes the address a browser
+comes back to in its own log, with Google's one-time code; the code is of no use without what Ferry keeps to itself (PKCE).
 
 **A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
 2026-12-31). No published release has that viewer. **The emulator's fault, not Ferry's:** films recorded on the emulator with
