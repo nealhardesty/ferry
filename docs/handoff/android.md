@@ -25,11 +25,12 @@ make android-walk                   Ferry from a fresh install, by itself. It st
 Then branch from `master` and begin with "What is next". `make doctor` says what is missing. Correct the guide's ⚠
 marks as you pass them. All of the above but `git-stores-up` has been done under WSL2, with the emulator inside it.
 
-## Where it stands, 2026-12-30
+## Where it stands, 2026-12-31
 
 **Ferry 0.10.0 for Android is on GitHub**, signed with the owner's key. Thumbnails, the Icons view, the swipe to the next
 file and the question before a large copy on mobile data came after it, and so did the PDF reader, everyday file work, zips,
-one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. No release has them.
+one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. No release has them. **0.11.0 with all of it
+is built, signed and walked, and waits for the owner's word** ("What is next", 6).
 
 **0.10.0 has two faults of privacy, mended since:** an open file stayed readable after its vault locked, and a vault whose
 password was kept opened by an empty field. They are a reason for a release soon.
@@ -97,8 +98,19 @@ update of the system: not tried either, since the emulator has no such update.
 **What was there before, 2026-12-31**, on `f3a6764` or, the later parts, on `ca5ad68`, which changed only the page viewer: the standard walk with Git, WebDAV, S3, closed-app syncing, the
 sign-in steps and a restart of the phone, in parts, on Android 17; the folding walk in two parts; and Google Drive against
 the stand-in on Android 12. Every step passed. For a part of the standard walk with `ONLY`: `told_to_sign_in` needs
-`schedule` before it, and `phone_restarts` needs `schedule,change_while_closed`. Android 12 writes the address a browser
+`schedule` before it, and `phone_restarts` needs `schedule,change_while_closed`. `change_connection` ends with a wrong
+password on purpose: always `sign_in_again` right after it. Android 12 writes the address a browser
 comes back to in its own log, with Google's one-time code; the code is of no use without what Ferry keeps to itself (PKCE).
+
+**The release build of 0.11.0, 2026-12-31, under WSL2** (build 740, 561c78b, signed, `make android-publish DRY=1`; Android
+17, x86_64), that one file on up to five emulators at once: every step of the standard walk but `LONG`, with all of Git and a
+restart of the phone; folding; the panes; the PDF reader; file work; one-tap sync; App Lock; and 0.10.0 updated to it with
+a server, a sync and a schedule, which stayed and synced a change before Ferry was opened. All passed; `late_press` and a
+part of `picture_in_vault` skip themselves on a release. Four stops on the way were the walk's own: steps run without
+the ones they lean on, cuts that all missed the middle of a switch, and Android's `uiautomator` hanging once. The
+scripts are mended where they could be. **Right after a branch is switched, its screen can say for two to five seconds that
+many files have changed;** it puts that right by itself (seen in 3 of 6 switches of 400 files). Not on that file: Google
+Drive, GitHub, Android 12 to 16, a real phone.
 
 **A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
 2026-12-31). No published release has that viewer. **The emulator's fault, not Ferry's:** films recorded on the emulator with
@@ -133,6 +145,9 @@ Android 17 say "Ferry cannot show this file" there, because its decoder fails; t
    **0.10.0 was published** on 2026-12-30 (`apk-v0.10.0`, build 667, 06f884c), Git, GitHub and Google Drive in it for the
    first time. On that very file: every step of the walk but `LONG`, in parts; the panes; folding; and the update from
    0.9.0. Not on it: Google Drive, GitHub, Android 12 to 16, a real phone.
+
+   **0.11.0 is ready**, 2026-12-31: build 740, 561c78b, `dist/android-publish/0.11.0/`; what was walked is above. To
+   publish that commit: `make android-publish COMMIT=561c78b PUBLISH=1`, which builds it anew.
 
 **Then build**, by the ranks of `android-parity.md`:
 

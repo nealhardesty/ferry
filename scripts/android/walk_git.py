@@ -392,6 +392,8 @@ def git_killed():
 def git_saved_meanwhile():
     """Another app saves files all through a sync that replaces them. What it saved last stays."""
     at_repository()
+    other().run("checkout", "-q", "main")  # by itself too, without git_killed before it
+    other().run("pull", "-q", "--ff-only", "origin", "main")
     many("before")
     other().write("note.txt", "before\n")
     other().push("Before")
@@ -418,6 +420,8 @@ def git_saved_meanwhile():
         walk.shell(f"echo theirs >{folder()}/note.txt")
     walk.tap("Sync")
     walk.wait("the other side's files", lambda: many_on_phone() == {"theirs": MANY})
+    # The files are there before the sync has ended, and one still at work would meet the next step's edits.
+    walk.wait("the sync's end", lambda: {"Sync", "No changes"} <= {walk.words(node) for node in walk.nodes()})
 
 
 def git_while_closed():
