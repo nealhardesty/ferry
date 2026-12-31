@@ -46,7 +46,8 @@ somewhere else the same.
   anything. **Delete in Browse is permanent**, and Ferry says so before it does it.
   Ferry asks before a run that looks risky, with a notification when it is closed.
 - See images, texts, and Markdown and HTML as pages, and play sound and video without downloading the file first. An
-  HTML file runs no scripts and loads nothing from the internet until you allow it, for that file, that time.
+  HTML file runs no scripts and loads nothing from the internet until you allow it, for that file, that time. Scripts
+  can also use the internet: Ferry cannot hold one back, so allowing scripts allows both.
 - Files changed in both folders, problems, and folders you do not want synced each have a screen.
 - Encrypted vaults, in the format Cryptomator uses. Nobody outside has checked Ferry's encryption: keep a
   second copy.

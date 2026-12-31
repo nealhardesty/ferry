@@ -50,4 +50,13 @@ class PageTest {
         assertTrue(PageFence.sealed(" <!DOCTYPE html><html>").startsWith(" <!DOCTYPE html><meta http-equiv="))
         assertTrue(PageFence.sealed("<p>x</p>").startsWith("<meta http-equiv="))
     }
+
+    @Test
+    fun `a script never runs without the internet`() {
+        val both = PageMay().withScripts(true)
+        assertTrue(both.scripts && both.internet)
+        assertEquals(PageMay(), both.withInternet(false))
+        assertEquals(PageMay().withInternet(true), both.withScripts(false))
+        assertTrue(!PageMay().withInternet(true).scripts)
+    }
 }

@@ -27,13 +27,14 @@ stand for several there; keep the two in agreement.
 | A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Open, small |
 | Look whether a tall picture in medium icons is soft: a thumbnail of 256 pixels, cut to a square, has fewer dots than a square of 104 points | On Android the 1,024 pixel one is asked for there, for files on the device only, where it costs no transfer | Seen on Android, 2026-12-30 | Open; to be looked at |
 | Look whether the PDF reader's menu closes after Dark Pages, Trim Margins and Right to Left | On Android it stayed, and the next swipe only closed the menu and turned no page | Seen on Android, 2026-12-30 | Open; to be looked at |
+| **Look whether a script in an HTML file can send by WebRTC with the internet switched off.** `WebSandboxTests` tries pictures, frames, `fetch` and the like, not an `RTCPeerConnection`, and a content rule list may not see one | On Android it could, whatever the page's rule said. There, scripts now bring the internet with them, and go when it is switched off (`PageMay` in `PageViewer.kt`; SPEC §22.1, and §27, 2026-12-31). Only seen on Android; not tried on iOS | A fault found on Android, 2026-12-31 | Open; to be looked at first |
 
 ## Android owes (the Windows machine)
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
-| Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Open; to be looked at |
+| Look whether a screen's controls at its foot (a slideshow's, a form's button) stand clear of the bottom bar in a lower pane, and whether search keeps its cursor when the keyboard makes the pane low | The same place in the SPEC. Both were wrong on iPhone and iPad and are mended | Faults seen on iPhone and iPad | Search in a low pane keeps its cursor (walked 2026-12-31). The controls at the foot: open, to be looked at |
 
 ## Wanted on both, built on neither
 

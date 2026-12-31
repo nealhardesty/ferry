@@ -220,7 +220,7 @@ def pages() -> None:
         "Pages/b.html",
         f"""<!doctype html><title>t</title><p id=o>Scripts are off</p><img src="http://{here}/picture">
         <link rel=stylesheet href="http://{here}/style"><iframe src="http://{here}/frame"></iframe>
-        <script>o.textContent="Scripts are on";
+        <script>o.textContent="Scripts are on";console.log("walk: scripts run");
         fetch("http://{here}/fetch").catch(()=>0);
         try{{new WebSocket("ws://{here}/socket")}}catch(e){{}}
         try{{const c=new RTCPeerConnection({{iceServers:[{{urls:"stun:10.0.2.2:{listener.port}"}}]}});c.createDataChannel("x");
@@ -238,25 +238,52 @@ def pages() -> None:
     tap("Source")
     see("# Harbor notes")
     walk.go_back()
+    walk.adb("logcat", "-c")
     tap("b.html")
     see("Scripts are off")
     time.sleep(3)
     if listener.heard:
         raise Stopped(f"a page with everything off sent {listener.heard}")
-    tap("What This Page May Do")
-    tap("Allow scripts in this file")
-    shell("input keyevent BACK")
-    see("Scripts are on")
-    time.sleep(12)
-    picture("05-scripts")
-    if listener.heard:
-        raise Stopped(f"a page that may run scripts but load nothing sent {listener.heard}")
+    ran = lambda: "walk: scripts run" in walk.adb("logcat", "-d", "-s", "chromium")
+    if ran():
+        raise Stopped("a script ran before it was allowed")
+    # The internet alone: the picture gets here, so the silence before was the fence's doing. No script runs.
     tap("What This Page May Do")
     tap("Load pictures and styles from the internet")
     shell("input keyevent BACK")
-    # And now it does get here, so the silence before was the fence's doing.
     wait("the picture to be asked for", lambda: any("/picture" in x for x in listener.heard))
-    print(f"      with the internet allowed: {sorted(set(listener.heard))}")
+    time.sleep(3)
+    if ran():
+        raise Stopped("a script ran with only the internet allowed")
+    # Scripts too, and then the internet taken away: the scripts go with it, or one could send by WebRTC.
+    tap("What This Page May Do")
+    tap("Allow scripts in this file")
+    shell("input keyevent BACK")
+    # An old WebView does not tell a screen reader of words that a script changed, so the log is asked.
+    wait("the script to run", ran)
+    time.sleep(3)
+    picture("05-scripts")
+    print(f"      with both allowed: {sorted(set(listener.heard))}")
+    tap("What This Page May Do")
+    tap("Load pictures and styles from the internet")
+    shell("input keyevent BACK")
+    time.sleep(2)
+    before = listener.heard
+    listener.heard = []
+    walk.adb("logcat", "-c")
+    tap("Source")
+    tap("Page")
+    see("Scripts are off")
+    time.sleep(12)
+    if ran() or listener.heard:
+        raise Stopped(f"with the internet taken away: a script ran: {ran()}, sent: {listener.heard}")
+    # From off, one tap on scripts brings the internet along.
+    tap("What This Page May Do")
+    tap("Allow scripts in this file")
+    shell("input keyevent BACK")
+    wait("the script to run again", ran)
+    wait("the picture again", lambda: any("/picture" in x for x in listener.heard))
+    listener.heard += before
     if any("/away" in x for x in listener.heard):
         raise Stopped("the page took the view to another address")
     walk.go_back()

@@ -56,8 +56,15 @@ def screen_lock() -> None:
         if found:
             press(found[0])
             time.sleep(1)
-    shell(f"input text {SCREEN_LOCK}")
-    shell("input keyevent ENTER")
+    # The field may not have the keys yet while the question slides in, and what is typed then is lost.
+    for _ in range(3):
+        shell(f"input text {SCREEN_LOCK}")
+        shell("input keyevent ENTER")
+        end = time.time() + 6
+        while time.time() < end and not ours():
+            time.sleep(0.5)
+        if ours():
+            break
     wait("Ferry to be back", ours)
     time.sleep(0.5)
 
@@ -65,9 +72,13 @@ def screen_lock() -> None:
 def dismissed() -> None:
     """Puts the phone's question away, if there is one."""
     time.sleep(1.5)
-    if not ours():
+    # Android 12 has a keyboard under it, which takes the first Back.
+    for _ in range(3):
+        if ours():
+            return
         shell("input keyevent BACK")
-        wait("Ferry to be back", ours)
+        time.sleep(1.5)
+    wait("Ferry to be back", ours)
 
 
 def leave() -> None:

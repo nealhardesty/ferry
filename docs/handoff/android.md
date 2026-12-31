@@ -38,8 +38,8 @@ password was kept opened by an empty field. They are a reason for a release soon
 |---|---|
 | Browse, SMB, file work, viewers | Works in the emulator, with thumbnails, icons, zips and the PDF reader. No editor |
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
-| Vaults | Works in the emulator. A kept password that opens by fingerprint: **not tried with a finger** |
-| App Lock, and a PIN of Ferry's own | Works in the emulator with Android 17, by screen lock and by PIN. **Not tried with a finger or face**, nor on Android 12 |
+| Vaults | Works in the emulator. A kept password opens it by fingerprint, tried with the emulator's sensor |
+| App Lock, and a PIN of Ferry's own | Works in the emulator with Android 17, by screen lock, by PIN and by the emulator's finger, and with Android 12. **Not tried with a face or on a real phone** |
 | Named Wi-Fi networks, Tailscale and Battery Saver as conditions | Can be set. Not tried against a real network |
 | Sidebar on wide windows; folding and turning | Works in the emulator. A real Galaxy Fold ran 0.7.0, which was before the sidebar |
 | WebDAV and S3 | Work in the emulator against the test servers: added, browsed, synced both ways, a deletion to the trash |
@@ -84,6 +84,17 @@ that is one cell wide as a list: the new steps `pictures`, `pictures_on_phone`, 
 `late_press` and `mobile_data`; browsing, sharing in, a vault, the viewers, leaving out, WebDAV and S3; Git's clone,
 commit and branch; the panes; and folding. All passed. Not tried: a photo from a real camera, HEIC, a film or a photo on Google
 Drive, and hundreds of large photos in one folder.
+
+**The PDF reader, file work, syncs, App Lock and the panes, 2026-12-31, under WSL2** (debug builds, x86_64). Every step
+of these passed: `android-walk-pdf` on Android 12 in one go and on Android 17 in two parts; `android-walk-files` in one
+go on Android 17, and on Android 12 up to its last step, which passed by itself after a fault was mended (below); `android-walk-syncs` in three parts; `android-walk-lock` on Android 17 in two parts, with fingers of the emulator's
+own, and on Android 12 in one go; `android-walk-panes` in one go. Not tried: a face, a real network's name, Tailscale, dragging out to another app,
+and any of it on a real phone. A PDF with a password, and search and links in one, on Android 12 to 14 with Google's
+update of the system: not tried either, since the emulator has no such update.
+
+**A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
+2026-12-31). No published release has that viewer. **The emulator's fault, not Ferry's:** films recorded on the emulator with
+Android 17 say "Ferry cannot show this file" there, because its decoder fails; the same files play on Android 12.
 
 ## What is next, in this order
 

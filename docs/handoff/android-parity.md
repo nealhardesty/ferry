@@ -307,7 +307,7 @@ file and by its words, not read line by line or run.
 | Text and code | Editor, with colors and line numbers | Plain, to read and copy. An unknown extension goes to another app | L | 24 |
 | Very large text | Read page by page | *Not checked* beyond what the core's small read allows | S | Later |
 | Markdown | Shown as a page, with the source beside it | `ui/viewers/PageViewer.kt`, by the iPhone app's own rules, until the core does it for both | – | Same |
-| HTML | Shown as a page, scripts off, two switches | `ui/viewers/PageViewer.kt`; the switches are in a menu | – | Same |
+| HTML | Shown as a page, scripts off, two switches | `ui/viewers/PageViewer.kt`; the switches are in a menu, and scripts bring the internet with them | – | Same, but for that |
 | Office documents | Quick Look | Another app | – | Platform |
 | Anything else | Quick Look, then Share | Another app | – | Platform |
 

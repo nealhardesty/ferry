@@ -55,8 +55,7 @@ fun PageViewer(
     val text by file.text()
     var source by rememberSaveable(file.path) { mutableStateOf(false) }
     // For this file, this time: what it was allowed is not remembered.
-    var scripts by remember(file.path) { mutableStateOf(false) }
-    var internet by remember(file.path) { mutableStateOf(false) }
+    var may by remember(file.path) { mutableStateOf(PageMay()) }
     val shown = text ?: return Waiting(modifier)
     Column(modifier) {
         Row(
@@ -78,8 +77,8 @@ fun PageViewer(
                     var opens by remember { mutableStateOf(false) }
                     SymbolButton(R.drawable.ic_settings, R.string.page_may) { opens = true }
                     DropdownMenu(opens, { opens = false }) {
-                        Allowed(R.string.page_scripts, scripts) { scripts = it }
-                        Allowed(R.string.page_internet, internet) { internet = it }
+                        Allowed(R.string.page_scripts, may.scripts) { may = may.withScripts(it) }
+                        Allowed(R.string.page_internet, may.internet) { may = may.withInternet(it) }
                     }
                 }
             }
@@ -90,8 +89,8 @@ fun PageViewer(
         } else {
             val html = remember(shown) { if (markdown) MarkdownPage.page(shown, lastName(file.path)) else shown }
             // Another view for each answer: nothing a page began under one goes on under the other.
-            key(html, scripts, internet) {
-                Page(html, scripts, internet, plain = markdown, space) { file.onProblem(unreadable) }
+            key(html, may) {
+                Page(html, may, plain = markdown, space) { file.onProblem(unreadable) }
             }
         }
     }
@@ -110,15 +109,14 @@ private fun Allowed(
 
 /**
  * The fence round a page from a file. It is handed over as text with no address of its own, so it has no file to
- * be relative to and none it can read. Without [internet] nothing is fetched and nothing is sent, by the markup or
- * by a script. It keeps nothing, and goes nowhere: a link that is tapped opens in the browser.
+ * be relative to and none it can read. Without the internet nothing is fetched and nothing is sent, and no script
+ * runs ([PageMay]). It keeps nothing, and goes nowhere: a link that is tapped opens in the browser.
  */
 @SuppressLint("SetJavaScriptEnabled") // Only when the person switches it on for this file.
 @Composable
 private fun Page(
     html: String,
-    scripts: Boolean,
-    internet: Boolean,
+    may: PageMay,
     /** Ferry's own page, in the app's colors. One from elsewhere is drawn for white paper. */
     plain: Boolean,
     modifier: Modifier,
@@ -129,11 +127,11 @@ private fun Page(
         factory = { context ->
             WebView(context).apply {
                 settings.apply {
-                    javaScriptEnabled = scripts
+                    javaScriptEnabled = may.scripts
                     javaScriptCanOpenWindowsAutomatically = false
                     allowFileAccess = false
                     allowContentAccess = false
-                    blockNetworkLoads = !internet
+                    blockNetworkLoads = !may.internet
                     domStorageEnabled = false
                     cacheMode = WebSettings.LOAD_NO_CACHE
                     setGeolocationEnabled(false)
@@ -144,8 +142,14 @@ private fun Page(
                     loadWithOverviewMode = true
                 }
                 setBackgroundColor(if (plain) Color.TRANSPARENT else Color.WHITE)
-                webViewClient = Fence(internet, onGone)
-                loadDataWithBaseURL(null, if (internet) html else PageFence.sealed(html), "text/html", "utf-8", null)
+                webViewClient = Fence(may.internet, onGone)
+                loadDataWithBaseURL(
+                    null,
+                    if (may.internet) html else PageFence.sealed(html),
+                    "text/html",
+                    "utf-8",
+                    null,
+                )
             }
         },
         modifier = modifier.testTag("page"),
@@ -192,6 +196,23 @@ private class Fence(
     }
 }
 
+/**
+ * What a person let one page do. A script never runs without the internet: a WebView has no way to keep one from
+ * sending by WebRTC, which passes by the view, by its settings and by the page's own rule (SPEC §27, 2026-12-31).
+ * So scripts bring the internet with them, where the person sees it, and go when it goes.
+ */
+@ConsistentCopyVisibility
+data class PageMay private constructor(
+    val scripts: Boolean,
+    val internet: Boolean,
+) {
+    constructor() : this(false, false)
+
+    fun withScripts(on: Boolean) = PageMay(on, internet || on)
+
+    fun withInternet(on: Boolean) = PageMay(scripts && on, on)
+}
+
 /** What a page may do, apart from the view that shows it. */
 object PageFence {
     private val inside = setOf("about", "data", "blob")
@@ -203,7 +224,7 @@ object PageFence {
 
     fun opensOutside(address: String) = address.substringBefore(':').lowercase() in setOf("http", "https", "mailto")
 
-    /** With a rule in its head that lets nothing out, for what does not pass by the view: a socket, say. */
+    /** With a rule in its head that lets nothing out, for what does not pass by the view. */
     fun sealed(html: String): String {
         val type = Regex("^\\s*<!doctype[^>]*>", RegexOption.IGNORE_CASE).find(html)
         // After the document's type, or the page would be drawn by the rules of an older time.
@@ -213,6 +234,5 @@ object PageFence {
 
     private const val RULE =
         "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; " +
-            "script-src 'unsafe-inline' 'unsafe-eval'; img-src data: blob:; font-src data:; media-src data: blob:; " +
-            "webrtc 'block'\">"
+            "img-src data: blob:; font-src data:; media-src data: blob:\">"
 }

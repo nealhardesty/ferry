@@ -554,9 +554,10 @@ def viewers() -> None:
     tap("Shown")
     # Android describes no screen that keeps changing, so the sound is seen when it has played to its end:
     # then the place in it reads the same as its length.
-    for name, sign, times in (("a.png", "a.png", 1), ("b.wav", "00:20", 2), ("c.pdf", "Page 1 of 1", 1)):
+    for name, sign, times in (("a.png", "a.png", 1), ("b.wav", "00:20", 2), ("c.pdf", "Page 1", 1)):
         tap(name)
-        see("Open in Another App")
+        # A PDF has it in its menu, and its page is told by the page: the number at the foot goes after a moment.
+        see("Contents" if name == "c.pdf" else "Open in Another App")
         wait(f"{name} on the screen", lambda s=sign, t=times: [n for n in nodes() if words(n) == s][t - 1 :])
         if any("cannot show" in words(n) for n in nodes()):
             raise Stopped(f"{name} is not shown")
