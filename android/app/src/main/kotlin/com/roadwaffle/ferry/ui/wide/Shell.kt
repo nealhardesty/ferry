@@ -33,15 +33,20 @@ import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.LicenceRoute
 import com.roadwaffle.ferry.ui.NewSyncRoute
 import com.roadwaffle.ferry.ui.NewVaultRoute
+import com.roadwaffle.ferry.ui.PinRoute
+import com.roadwaffle.ferry.ui.QuickSyncRoute
 import com.roadwaffle.ferry.ui.RecentsRoute
 import com.roadwaffle.ferry.ui.ReviewRoute
+import com.roadwaffle.ferry.ui.RunRoute
 import com.roadwaffle.ferry.ui.SearchRoute
+import com.roadwaffle.ferry.ui.SecurityRoute
 import com.roadwaffle.ferry.ui.SettingsRoute
 import com.roadwaffle.ferry.ui.SyncListRoute
 import com.roadwaffle.ferry.ui.SyncRoute
 import com.roadwaffle.ferry.ui.SyncsRoute
 import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.UnlockVaultRoute
+import com.roadwaffle.ferry.ui.VaultSettingsRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.git.AddRepositoryRoute
 import com.roadwaffle.ferry.ui.git.GitHubSignInRoute
@@ -439,7 +444,8 @@ class Shell(
 
         private fun Any.isPlace() =
             this is FolderRoute || this is SyncRoute || this is SyncsRoute || this is RecentsRoute ||
-                this is ReviewRoute || this is SyncListRoute || this is SearchRoute || this is RepositoryRoute ||
+                this is ReviewRoute || this is RunRoute || this is SyncListRoute || this is SearchRoute ||
+                this is RepositoryRoute ||
                 this is ViewerRoute
 
         /** What an iPad shows as a sheet. */
@@ -447,7 +453,8 @@ class Shell(
             this is AddLocationRoute || this is ConnectionFormRoute || this is ConnectionRoute ||
                 this is NewSyncRoute || this is NewVaultRoute || this is UnlockVaultRoute || this is TransfersRoute ||
                 this is DriveSetupRoute || this is DriveAccountRoute || this is AddRepositoryRoute ||
-                this is GitHubSignInRoute || this is GitSettingsRoute ||
+                this is GitHubSignInRoute || this is GitSettingsRoute || this is QuickSyncRoute ||
+                this is SecurityRoute || this is PinRoute || this is VaultSettingsRoute ||
                 this is AcknowledgementsRoute || this is LicenceRoute
 
         internal fun textsOf(facts: Map<String, Fact>): List<String> =

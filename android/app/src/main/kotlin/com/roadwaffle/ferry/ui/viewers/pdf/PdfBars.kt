@@ -23,7 +23,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -31,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +57,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.common.Sheet
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import uniffi.ferry_ffi.ReadingLayout
@@ -107,10 +106,19 @@ internal fun PdfMenu(
             leadingIcon = { Symbol(if (here) R.drawable.ic_star_filled else R.drawable.ic_star) },
         )
     }
-    Choice(R.string.pdf_dark, reader.dark) { reader.darken(!reader.dark) }
-    Choice(R.string.pdf_trim, reader.trims) { reader.trimMargins(!reader.trims) }
+    Choice(R.string.pdf_dark, reader.dark) {
+        onDone()
+        reader.darken(!reader.dark)
+    }
+    Choice(R.string.pdf_trim, reader.trims) {
+        onDone()
+        reader.trimMargins(!reader.trims)
+    }
     if (reader.layout != ReadingLayout.CONTINUOUS) {
-        Choice(R.string.pdf_right_to_left, reader.rightToLeft) { reader.turnRightToLeft(!reader.rightToLeft) }
+        Choice(R.string.pdf_right_to_left, reader.rightToLeft) {
+            onDone()
+            reader.turnRightToLeft(!reader.rightToLeft)
+        }
     }
     HorizontalDivider()
 }
@@ -173,7 +181,7 @@ internal fun PdfFindBar(reader: PdfReader) {
 internal fun PdfContents(
     reader: PdfReader,
     onDismiss: () -> Unit,
-) = ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+) = Sheet(onDismiss) {
     var marks by remember { mutableStateOf(false) }
     val go: (Int) -> Unit = {
         onDismiss()

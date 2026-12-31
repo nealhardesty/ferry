@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.viewers
 
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.drive.withContent
 import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.parentPath
@@ -9,6 +10,7 @@ import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.BrowseMode
 import uniffi.ferry_ffi.BrowseRequest
 import uniffi.ferry_ffi.ItemKind
+import uniffi.ferry_ffi.ItemPlace
 
 /** Which files of a folder one can be swiped to from [path], in the folder's own order; it alone when it is not there. */
 fun showable(
@@ -63,3 +65,20 @@ suspend fun Ferry.around(
 
 private const val PAGE = 1000u
 private const val PATIENCE_MS = 1500L
+
+/** The same for a file in a zip: those beside it in there. */
+suspend fun Ferry.aroundIn(
+    archive: ItemPlace,
+    entry: String,
+): List<String> {
+    var beside = emptyList<String>()
+    quietly {
+        beside =
+            core
+                .listArchive(archive, parentPath(entry), null)
+                .items
+                .map { it.path }
+                .filter { Viewer.of(it) != null }
+    }
+    return if (entry in beside) beside else listOf(entry)
+}

@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import com.roadwaffle.ferry.runtime.CarriedFiles
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.Inbox
 import com.roadwaffle.ferry.runtime.Selection
@@ -61,6 +62,8 @@ import kotlinx.coroutines.launch
 class Carrying(
     val what: Selection,
     val words: String,
+    /** Those of it that are files, which another app can be given. */
+    val files: List<String> = emptyList(),
 )
 
 /** A list that takes what is dropped on it: a folder, or the sidebar. */
@@ -362,8 +365,16 @@ fun Modifier.carried(
 private const val NANOS = 1_000_000L
 
 private fun View.carry(what: Carrying) {
-    // Only within Ferry: another app would have to be given files, and these may not be on this device.
-    startDragAndDrop(ClipData.newPlainText(what.words, what.words), Label(this, what.words), what, 0)
+    // Another app is given the files. A folder stays within Ferry.
+    val files = CarriedFiles.offer(context.packageName, Selection(what.what.locationId, what.files))
+    if (files.isEmpty()) {
+        startDragAndDrop(ClipData.newPlainText(what.words, what.words), Label(this, what.words), what, 0)
+        return
+    }
+    val types = what.files.map(CarriedFiles::typeOf).distinct()
+    val clip = ClipData(what.words, types.toTypedArray(), ClipData.Item(files.first()))
+    for (file in files.drop(1)) clip.addItem(ClipData.Item(file))
+    startDragAndDrop(clip, Label(this, what.words), what, View.DRAG_FLAG_GLOBAL or View.DRAG_FLAG_GLOBAL_URI_READ)
 }
 
 /** The words under the finger: a name, or how many. */

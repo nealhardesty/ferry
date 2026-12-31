@@ -245,6 +245,9 @@ def arranged() -> None:
     there(0, "four.txt")
     menu("Enlarge This Pane")
     wait("one pane", lambda: (lambda all_: all_ and not any(words(n) == DIVIDER for n in all_))(nodes()))
+    # The one that waits is named at the foot.
+    see("Show the Other Pane")
+    see("Right")
     picture("05-enlarged")
     tap("Show the Other Pane")
     there(0, "four.txt")
@@ -254,6 +257,28 @@ def arranged() -> None:
     moved, _ = line()
     if moved[1] < at[1] + 200:
         raise Stopped("the divider does not follow the finger")
+
+
+def searched() -> None:
+    """In the lower pane: the keyboard takes its room, and the field keeps every letter."""
+    there(1, "other.txt")
+    press(there(1, "Search"))
+    field = wait("the field", lambda: [n for n in nodes() if n.get("class") == "android.widget.EditText"])[0]
+    press(field)
+    for letter in "other":
+        shell(f"input text {letter}")
+        time.sleep(0.3)
+    see("other.txt")
+    typed = [n.get("text") for n in nodes() if n.get("class") == "android.widget.EditText"]
+    if typed != ["other"]:
+        raise Stopped(f"the field holds {typed} and not what was typed")
+    picture("05-searched")
+    shell("input keyevent BACK")
+    time.sleep(1)
+    if any(n.get("class") == "android.widget.EditText" for n in nodes()):
+        shell("input keyevent BACK")
+    there(0, "four.txt")
+    there(1, "other.txt")
 
 
 def turned() -> None:
@@ -310,7 +335,7 @@ def main() -> int:
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [begin, stacked, each_its_own_file, before_playing, both_play, copy_and_move, drag, arranged, turned, after_a_launch, on_a_tablet, closed]
+    steps = [begin, stacked, each_its_own_file, before_playing, both_play, copy_and_move, drag, arranged, searched, turned, after_a_launch, on_a_tablet, closed]
     if walk.RESUME[2]:
         steps = steps[steps.index(globals()[walk.RESUME[2]]) :]
     stopped = None

@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.syncs
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -24,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.LiveRun
+import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
@@ -45,6 +50,9 @@ fun SyncsScreen(
     ferry: Ferry,
     onNew: () -> Unit,
     onOpen: (Long) -> Unit,
+    onReview: (Long) -> Unit,
+    onHistory: (Long) -> Unit,
+    onList: (Long, SyncList) -> Unit,
 ) {
     val state by ferry.syncs.state.collectAsStateWithLifecycle()
     // Read so that the rows follow a location's new name.
@@ -82,6 +90,7 @@ fun SyncsScreen(
                         ?.endedMs
                         ?.takeIf { status == SyncStatus.UpToDate }
                         ?.let { ago(context, it) }
+                var menu by remember { mutableStateOf(false) }
                 Column {
                     ListRow(
                         title = sync.sync.settings.name,
@@ -91,11 +100,17 @@ fun SyncsScreen(
                             foldersLine(sync, ferry.syncs.names(sync, removed)) + "\n" +
                                 if (finished == null) title else stringResource(R.string.sync_ago, title, finished),
                         onClick = { onOpen(id) },
+                        onLongClick = { menu = true },
                         trailing = {
+                            Box {
+                                SyncMenu(ferry, sync, menu, { menu = false }, { onReview(id) }, { onHistory(id) }) {
+                                    onList(id, it)
+                                }
+                            }
                             if (live != null) {
                                 SymbolButton(R.drawable.ic_stop, R.string.stop) { ferry.syncs.stop(id) }
                             } else if (status != SyncStatus.Off && status != SyncStatus.NeedsApproval) {
-                                SymbolButton(R.drawable.ic_sync, R.string.sync_now) { ferry.syncs.run(id) }
+                                SymbolButton(R.drawable.ic_sync, R.string.sync_now) { ferry.quick.run(id) }
                             }
                         },
                     )

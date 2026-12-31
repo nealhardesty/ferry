@@ -60,6 +60,8 @@ import java.io.File
 @Composable
 fun rememberFetch(
     ferry: Ferry,
+    /** The zip the files are in, when they are in one. */
+    archive: ItemPlace? = null,
     use: suspend (List<File>, List<String>) -> Boolean,
 ): (List<ItemPlace>) -> Unit {
     val scope = rememberCoroutineScope()
@@ -83,6 +85,7 @@ fun rememberFetch(
                         val files =
                             places.map { (locationId, path) ->
                                 name = lastName(path)
+                                if (archive != null) return@map File(ferry.core.openArchiveEntry(archive, path))
                                 val job = ferry.core.openFile(locationId, path)
                                 try {
                                     File(job.wait().localPath)
@@ -91,7 +94,19 @@ fun rememberFetch(
                                     throw stopped
                                 }
                             }
-                        places.forEach { quietly { ferry.core.noteRecent(it.locationId, it.path, isFolder = false) } }
+                        if (archive ==
+                            null
+                        ) {
+                            places.forEach {
+                                quietly {
+                                    ferry.core.noteRecent(
+                                        it.locationId,
+                                        it.path,
+                                        isFolder = false,
+                                    )
+                                }
+                            }
+                        }
                         if (!use(files, places.map { it.path })) problem = noApp
                     } catch (error: Exception) {
                         if (!error.isCancelled()) problem = error.problem()
@@ -103,7 +118,7 @@ fun rememberFetch(
     }
 }
 
-private val noApp =
+internal val noApp =
     problemFor(ErrorDetail("app.no-app", false, null, null), ErrorKind.UNSUPPORTED)
 
 /**
@@ -121,7 +136,7 @@ fun rememberFileOpener(
         val place = item.opensFrom
         when {
             context.openedInDrive(ferry, item) -> Unit
-            Viewer.of(place.path) != null -> onView(place.locationId, place.path)
+            Viewer.of(place.path) != null || isZip(place.path) -> onView(place.locationId, place.path)
             else -> fetch(listOf(place))
         }
     }
@@ -141,7 +156,7 @@ fun rememberPathOpener(
     val fetch = rememberFetch(ferry) { files, paths -> context.show(files.single(), paths.single()) }
     return { location, path ->
         when {
-            Viewer.of(path) != null -> onView(location, path)
+            Viewer.of(path) != null || isZip(path) -> onView(location, path)
 
             ferry.places.state.value
                 .driveOf(location) != null -> onFolder(location, parentPath(path))

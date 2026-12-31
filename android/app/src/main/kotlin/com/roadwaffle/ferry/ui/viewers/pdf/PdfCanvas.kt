@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
@@ -139,14 +141,32 @@ private fun PageView(
             }.testTag(if (ready) "pdf-page-${index + 1}" else "pdf-waits")
             .semantics { contentDescription = words }
             .pointerInput(reader, part) {
-                detectTapGestures(
-                    onDoubleTap = onDouble,
-                    onTap = { at ->
-                        val x = part.left + at.x / size.width * part.width
-                        val y = part.top + at.y / size.height * part.height
-                        scope.launch { onTap(reader.linkAt(index, x, y)) }
-                    },
-                )
+                coroutineScope {
+                    // A tap is one for as long as the finger is on the page, however far it goes there. A push up or
+                    // down where nothing scrolls is none, and must not hide the bars.
+                    var strays = false
+                    // At once: this block begins with the first touch, which a moment later would have been missed.
+                    launch(start = CoroutineStart.UNDISPATCHED) {
+                        awaitEachGesture {
+                            val from = awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial).position
+                            val slop = viewConfiguration.touchSlop
+                            strays = false
+                            do {
+                                val now = awaitPointerEvent(PointerEventPass.Initial).changes
+                                strays = strays || now.any { (it.position - from).getDistance() > slop }
+                            } while (now.any { it.pressed })
+                        }
+                    }
+                    detectTapGestures(
+                        onDoubleTap = { if (!strays) onDouble(it) },
+                        onTap = { at ->
+                            if (strays) return@detectTapGestures
+                            val x = part.left + at.x / size.width * part.width
+                            val y = part.top + at.y / size.height * part.height
+                            scope.launch { onTap(reader.linkAt(index, x, y)) }
+                        },
+                    )
+                }
             }.drawBehind {
                 drawRect(if (reader.dark) Color.Black else Color.White)
                 val filter = if (reader.dark) OPPOSITE else null

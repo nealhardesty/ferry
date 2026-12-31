@@ -61,6 +61,7 @@ import com.roadwaffle.ferry.ui.NewVaultRoute
 import com.roadwaffle.ferry.ui.ReviewRoute
 import com.roadwaffle.ferry.ui.SyncList
 import com.roadwaffle.ferry.ui.SyncListRoute
+import com.roadwaffle.ferry.ui.SyncRoute
 import com.roadwaffle.ferry.ui.TransfersRoute
 import com.roadwaffle.ferry.ui.UnlockVaultRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
@@ -71,6 +72,7 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.openFilesAccess
+import com.roadwaffle.ferry.ui.syncs.SyncMenu
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.TransferStrip
@@ -450,7 +452,7 @@ private fun SyncItem(
                     sync.sync.settings.name,
                     live?.fraction,
                     locked = status is SyncStatus.Waiting && places.lockedVault(sync) != null,
-                    onRun = { ferry.syncs.run(id) },
+                    onRun = { ferry.quick.run(id) },
                     onStop = { ferry.syncs.stop(id) },
                     onReview = {
                         shell.show(Place.Sync(id))
@@ -467,7 +469,23 @@ private fun SyncItem(
                 )
             },
         )
-        SyncMenu(ferry, id, sync.sync.settings.enabled, live != null, menu) { menu = false }
+        SyncMenu(
+            ferry,
+            sync,
+            menu,
+            { menu = false },
+            onReview = {
+                shell.show(Place.Sync(id))
+                shell.place.navigate(ReviewRoute(id))
+            },
+            onHistory = {
+                shell.show(Place.Sync(id))
+                shell.place.navigate(SyncRoute(id, history = true))
+            },
+        ) { list ->
+            shell.show(Place.Sync(id))
+            shell.place.navigate(SyncListRoute(id, list))
+        }
     }
 }
 
@@ -543,54 +561,6 @@ private fun SyncButton(
 }
 
 private const val PERCENT = 100
-
-@Composable
-private fun SyncMenu(
-    ferry: Ferry,
-    id: Long,
-    enabled: Boolean,
-    running: Boolean,
-    shown: Boolean,
-    onDismiss: () -> Unit,
-) {
-    val shell = LocalShell.current
-
-    @Composable
-    fun Entry(
-        words: Int,
-        icon: Int,
-        work: () -> Unit,
-    ) = DropdownMenuItem(
-        text = { Text(stringResource(words)) },
-        leadingIcon = { Symbol(icon) },
-        onClick = {
-            onDismiss()
-            work()
-        },
-    )
-
-    fun list(list: SyncList) {
-        shell.show(Place.Sync(id))
-        shell.place.navigate(SyncListRoute(id, list))
-    }
-    DropdownMenu(shown, onDismiss) {
-        when {
-            running -> Entry(R.string.stop, R.drawable.ic_stop) { ferry.syncs.stop(id) }
-            enabled -> Entry(R.string.sync_now, R.drawable.ic_sync) { ferry.syncs.run(id) }
-        }
-        Entry(R.string.trash_title, R.drawable.ic_delete) { list(SyncList.TRASH) }
-        Entry(R.string.options, R.drawable.ic_settings) { list(SyncList.OPTIONS) }
-        Entry(
-            if (enabled) R.string.sidebar_turn_off else R.string.sidebar_turn_on,
-            if (enabled) R.drawable.ic_pause else R.drawable.ic_play_circle,
-        ) {
-            ferry.launch {
-                ferry.core.setSyncEnabled(id, !enabled)
-                ferry.syncs.reload()
-            }
-        }
-    }
-}
 
 private fun LazyListScope.recentRows(
     places: PlacesState,

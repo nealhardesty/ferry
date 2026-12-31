@@ -9,12 +9,15 @@ import androidx.compose.ui.Modifier
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfReader
 import com.roadwaffle.ferry.words.Problem
+import uniffi.ferry_ffi.ItemPlace
 
 /** What a viewer is given: a file, and a way to say that it cannot be shown. */
 data class Viewed(
     val ferry: Ferry,
     val locationId: Long,
     val path: String,
+    /** The zip that [path] is in, when it is in one. Nothing is remembered of such a file. */
+    val archive: ItemPlace? = null,
     /** The bars round it, for the file that is on screen; none for one that is only made ready beside it. */
     val chrome: ViewerChrome? = null,
     val onOther: () -> Unit = {},
@@ -65,10 +68,9 @@ enum class Viewer(
         "wav",
         content = { file, modifier -> MediaViewer(file, modifier) },
     ),
+    PAGE("md", "markdown", "html", "htm", content = { file, modifier -> PageViewer(file, modifier) }),
     TEXT(
         "txt",
-        "md",
-        "markdown",
         "log",
         "csv",
         "tsv",
@@ -102,8 +104,6 @@ enum class Viewer(
         "php",
         "sql",
         "css",
-        "html",
-        "htm",
         "gradle",
         "srt",
         "tex",

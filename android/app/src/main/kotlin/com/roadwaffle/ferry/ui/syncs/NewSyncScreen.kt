@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.ui.syncs
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -11,6 +12,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -32,18 +34,22 @@ import com.roadwaffle.ferry.runtime.areOffLocalNetwork
 import com.roadwaffle.ferry.ui.browse.icon
 import com.roadwaffle.ferry.ui.browse.locationDetail
 import com.roadwaffle.ferry.ui.common.BackButton
+import com.roadwaffle.ferry.ui.common.ConfirmDialog
+import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.icon
 import com.roadwaffle.ferry.words.oneLine
 import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.LocationRecord
 import uniffi.ferry_ffi.SyncMode
+import uniffi.ferry_ffi.SyncWarning
 
 /** Three taps: this folder, with that one, Start Syncing. Everything else has a good default. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,6 +87,31 @@ fun NewSyncScreen(
         return
     }
     var skips by remember { mutableStateOf(false) }
+    var adds by remember { mutableStateOf(false) }
+    var names by remember { mutableStateOf(false) }
+    if (adds) {
+        ChooseDestination(
+            ferry,
+            title = stringResource(R.string.new_more),
+            confirm = stringResource(R.string.picker_use),
+            onCancel = { adds = false },
+        ) { location, path ->
+            model.addMore(SyncFolder.Existing(location, path))
+            adds = false
+        }
+        return
+    }
+    val start = { knowing: Boolean ->
+        withLocalNetwork {
+            model.start(
+                { id ->
+                    ferry.syncs.run(id)
+                    onStarted(id)
+                },
+                knowing,
+            )
+        }
+    }
     val chosen = state.first as? SyncFolder.Existing
     if (skips && chosen != null) {
         SkipFolders(ferry, chosen, state.skipped, model::setSkipped) { skips = false }
@@ -97,14 +128,7 @@ fun NewSyncScreen(
         bottomBar = {
             if (state.first != null && state.other != null) {
                 Button(
-                    onClick = {
-                        withLocalNetwork {
-                            model.start { id ->
-                                ferry.syncs.run(id)
-                                onStarted(id)
-                            }
-                        }
-                    },
+                    onClick = { start(false) },
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -125,6 +149,21 @@ fun NewSyncScreen(
             }
             state.problem?.let { item { ProblemRow(it) } }
             if (state.first != null && state.other != null) {
+                items(state.more) { ChosenRow(places, it, R.string.remove) { model.removeMore(it) } }
+                item {
+                    Row(
+                        title = stringResource(R.string.new_more),
+                        icon = R.drawable.ic_add_circle,
+                        detail = stringResource(R.string.new_more_line),
+                        onClick = { adds = true },
+                    )
+                    Row(
+                        title = stringResource(R.string.form_name),
+                        icon = R.drawable.ic_edit,
+                        detail = model.name(places),
+                        onClick = { names = true },
+                    )
+                }
                 item { SectionTitle(R.string.new_how) }
                 items(SyncMode.entries, key = { it.name }) { mode ->
                     Row(
@@ -151,11 +190,60 @@ fun NewSyncScreen(
                     }
                     SectionTitle(R.string.when_title)
                     WhenRows(state.triggers, onChange = model::setTriggers)
+                    Row(
+                        title = stringResource(R.string.option_review),
+                        icon = R.drawable.ic_list,
+                        detail = stringResource(R.string.option_review_note),
+                        onClick = { model.setReview(!state.reviewFirstRun) },
+                        trailing = { Switch(state.reviewFirstRun, onCheckedChange = null) },
+                    )
                     Note(stringResource(R.string.new_first_run))
                 }
             }
         }
     }
+    SharedFolders(ferry, state.shared, model::forgetShared) { start(true) }
+    if (names) {
+        NameDialog(
+            stringResource(R.string.option_rename),
+            stringResource(R.string.save),
+            model.name(places),
+            { names = false },
+            label = R.string.form_name,
+            onName = model::setName,
+        )
+    }
+}
+
+/** Another sync shares a folder with this one: allowed, and worth saying (SPEC §6.12). */
+@Composable
+internal fun SharedFolders(
+    ferry: Ferry,
+    shared: List<SyncWarning>,
+    onDismiss: () -> Unit,
+    onGo: () -> Unit,
+) {
+    if (shared.isEmpty()) return
+    val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
+    val places by ferry.places.state.collectAsStateWithLifecycle()
+    val another = stringResource(R.string.new_shared_other)
+    val body = stringResource(R.string.new_shared_body)
+    val names =
+        shared
+            .map {
+                syncs
+                    .sync(it.syncId)
+                    ?.sync
+                    ?.settings
+                    ?.name ?: another
+            }.distinct()
+    ConfirmDialog(
+        title = stringResource(R.string.new_shared, names.joinToString(", ")),
+        body = body.format(places.name(shared.first().locationId)),
+        confirm = stringResource(R.string.new_shared_go),
+        onDismiss = onDismiss,
+        onConfirm = onGo,
+    )
 }
 
 /** The locations to choose from, or the one that was chosen. */
@@ -241,6 +329,7 @@ private fun LocationRecord.isWholePhone(ferry: Ferry) = ferry.places.isWholePhon
 private fun ChosenRow(
     places: PlacesState,
     chosen: SyncFolder,
+    @StringRes words: Int = R.string.new_change,
     onChange: () -> Unit,
 ) {
     val title =
@@ -261,6 +350,6 @@ private fun ChosenRow(
         title = title,
         icon = R.drawable.ic_folder,
         tint = MaterialTheme.colorScheme.primary,
-        trailing = { TextButton(onChange) { Text(stringResource(R.string.new_change)) } },
+        trailing = { TextButton(onChange) { Text(stringResource(words)) } },
     )
 }

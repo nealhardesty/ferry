@@ -154,6 +154,9 @@ fun PlacesState.areOffLocalNetwork(locationIds: List<Long>): Boolean =
             connections[location?.connectionId]?.settings is ConnectionSettings.GoogleDrive
     }
 
+/** Every place a sync touches. */
+val SyncOverview.ends: List<Long> get() = listOf(sync.settings.hubLocationId) + targets.map { it.locationId }
+
 /** The path of a sync's folder inside its place; empty for a place itself. */
 val LocationRecord.folder: String get() = if (hidden) parentPath.orEmpty().trim('/') else ""
 
@@ -227,6 +230,10 @@ class Places(
             core.addSyncFolder(phone.id, "$OWN_FOLDER/$folder", createFolder = true)
         }
     }
+
+    /** The folder called Ferry, once Ferry may use the phone's storage. */
+    fun ownFolder(known: PlacesState): QuickPlace? =
+        known.listed.firstOrNull(::isWholePhone)?.let { QuickPlace(it.id, OWN_FOLDER) }
 
     /** A folder only Ferry can see: the exception, chosen on purpose. */
     suspend fun newHiddenFolder(name: String): LocationRecord =

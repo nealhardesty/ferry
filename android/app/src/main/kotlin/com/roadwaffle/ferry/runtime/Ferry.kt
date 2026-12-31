@@ -33,10 +33,15 @@ class Ferry(
     @Keep
     private var subscription: EventSubscription? = null
 
+    val lock = AppLock(core, scope, PhoneOwner(context))
     val device = DeviceMonitor(context) { live.reportEnvironment(it) }
     private val storage = PhoneStorage(context)
     val places = Places(core, events, scope, storage, folders)
     val syncs = Syncs(core, events, scope, places)
+    val quick =
+        QuickSyncs(core, places, syncs, scope, context.getSharedPreferences("one-tap", Context.MODE_PRIVATE)) {
+            Destination.pending.value = Destination.Review(it)
+        }
     val repositories =
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
@@ -66,6 +71,7 @@ class Ferry(
                     }
                 },
             )
+        scope.launch { lock.begin() }
         device.begin()
         thumbnails.begin()
         places.begin()

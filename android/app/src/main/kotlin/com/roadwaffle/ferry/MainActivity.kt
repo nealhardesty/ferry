@@ -1,10 +1,12 @@
 package com.roadwaffle.ferry
 
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.Menu
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,8 +15,11 @@ import com.roadwaffle.ferry.runtime.CoreState
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.DriveClientInbox
 import com.roadwaffle.ferry.runtime.Inbox
+import com.roadwaffle.ferry.runtime.LockState
 import com.roadwaffle.ferry.runtime.Shared
+import com.roadwaffle.ferry.runtime.Visibility
 import com.roadwaffle.ferry.ui.FerryRoot
+import com.roadwaffle.ferry.ui.lock.Curtain
 import com.roadwaffle.ferry.ui.wide.Key
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
@@ -29,6 +34,24 @@ class MainActivity : ComponentActivity() {
         // Not again when the screen is turned: only the notification itself says where to go.
         if (savedInstanceState == null) follow(intent)
         setContent { FerryRoot(runtime) }
+        lifecycleScope.launch { ferry().lock.state.collect(::guard) }
+    }
+
+    private suspend fun ferry() =
+        runtime.state
+            .filterIsInstance<CoreState.Ready>()
+            .first()
+            .ferry
+
+    private val lock get() = (runtime.state.value as? CoreState.Ready)?.ferry?.lock
+
+    /** No picture of what is behind the lock: none in the list of recent apps, and none taken while it is locked. */
+    private fun guard(state: LockState) {
+        val recents = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        if (recents) setRecentsScreenshotEnabled(!state.enabled)
+        // Android 12 can keep Ferry out of that list only by letting nobody take a picture of it at all.
+        val secret = state.locked || (state.enabled && !recents)
+        window.setFlags(if (secret) FLAG_SECURE else 0, FLAG_SECURE)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -40,7 +63,7 @@ class MainActivity : ComponentActivity() {
     override fun onKeyShortcut(
         keyCode: Int,
         event: KeyEvent,
-    ): Boolean = Key.press(keyCode, event) || super.onKeyShortcut(keyCode, event)
+    ): Boolean = (lock?.state?.value?.open != false && Key.press(keyCode, event)) || super.onKeyShortcut(keyCode, event)
 
     override fun onProvideKeyboardShortcuts(
         data: MutableList<KeyboardShortcutGroup>,
@@ -65,16 +88,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Locked, the lock's own screen opens it once that is there.
+        lock?.returned()
+        if (lock?.state?.value?.open != false) Curtain.open()
         lifecycleScope.launch {
-            val ferry =
-                runtime.state
-                    .filterIsInstance<CoreState.Ready>()
-                    .first()
-                    .ferry
+            val ferry = ferry()
             ferry.device.reportNow()
             // The person may be back from Settings, where files were allowed.
             ferry.places.returned()
             ferry.syncs.opened()
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (isChangingConfigurations || Visibility.isVisible) return
+        val lock = lock ?: return
+        lock.left()
+        if (lock.state.value.enabled) Curtain.close(this)
     }
 }

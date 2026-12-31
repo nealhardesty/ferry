@@ -356,7 +356,7 @@ def sync() -> None:
     tap("Photos")
     see("one.txt")
     press(top_button("More"))
-    tap("Sync This Folder…")
+    tap("Sync to Another Folder…")
     tap("A New Folder on This Phone")
     tap("Start Syncing")
     see("2 to This Phone", part=True)

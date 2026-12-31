@@ -28,6 +28,7 @@ HOME = "/sdcard/Ferry/Reading"
 PAGES = 12
 PAD = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")
 PASSWORD = "secret"
+WAY = 1
 
 
 def colour(page: int, of: int = PAGES) -> tuple[int, int, int]:
@@ -130,14 +131,21 @@ def swipe(way: str) -> None:
     shell("input swipe %d %d %d %d 150" % to)
 
 
+def nudge() -> None:
+    """Far enough not to be a tap, which would hide the bars, and back the other way next time."""
+    global WAY
+    wide, high = size()
+    shell(f"input swipe {wide // 2} {high // 2} {wide // 2} {high // 2 + 70 * WAY} 80")
+    WAY = -WAY
+
+
 def at(page: str) -> None:
-    """The number at the foot, which goes after three seconds: a small push up and down brings it back."""
+    """The number at the foot, which goes after three seconds: a small push brings it back."""
 
     def look():
         if any(words(n) == page for n in nodes()):
             return [True]
-        wide, high = size()
-        shell(f"input swipe {wide // 2} {high // 2} {wide // 2} {high // 2 + 12} 60")
+        nudge()
         return [True] if any(words(n) == page for n in nodes()) else None
 
     wait(f"“{page}”", look)
@@ -147,8 +155,7 @@ def number_of(count: int):
     """The number at the foot, whatever it says."""
 
     def look():
-        wide, high = size()
-        shell(f"input swipe {wide // 2} {high // 2} {wide // 2} {high // 2 + 12} 60")
+        nudge()
         return [n for n in nodes() if words(n).startswith("Page ") and words(n).endswith(f" of {count}")]
 
     return wait("the page's number", look)[0]
@@ -166,8 +173,19 @@ def is_page(page: int, dark: bool = False) -> None:
 
 
 def menu(entry: str) -> None:
+    """On its side a phone has no room for all of the menu, which scrolls."""
     press(walk.top_button("More"))
+    see("Page Layout")
+    wide, high = size()
+    for _ in range(4):
+        if any(words(n) == entry for n in nodes()):
+            break
+        shell(f"input swipe {wide - 300} {high * 3 // 4} {wide - 300} {high // 3} 300")
+        time.sleep(0.5)
     tap(entry)
+    # A closing menu still takes the next touch.
+    walk.wait("the menu to go", lambda: (now := nodes()) and not any(words(n) in ("Page Layout", "Trim Margins") for n in now))
+    time.sleep(0.5)
 
 
 def open_(name: str) -> None:
@@ -220,6 +238,10 @@ def go_to() -> None:
     press(walk.top_button("Contents"))
     see("Bookmarks")
     picture("02-contents")
+    # Back closes the list, and not the book.
+    walk.go_back()
+    wait("the list to close", lambda: not any(words(n) == "Bookmarks" for n in nodes()))
+    press(walk.top_button("Contents"))
     tap("Page 7")
     at("Page 7 of 12")
 
@@ -253,6 +275,10 @@ def bars() -> None:
     wait("the bar to go", lambda: not any(words(n) == "Contents" for n in nodes()))
     is_page(12)
     shell(f"input tap {wide // 2} {high // 2}")
+    see("Contents")
+    # A push up or down, where nothing scrolls, is not a tap.
+    swipe("up")
+    time.sleep(1)
     see("Contents")
 
 
@@ -464,6 +490,9 @@ def main() -> int:
         steps = [step for step in steps if step.__name__ in only]
     if not os.environ.get("RESUMED"):
         steps = [begin, *steps]
+    elif steps[0] is not scroll:
+        shell(f"am force-stop {walk.PACKAGE}")
+        open_("book.pdf")
     stopped = None
     for step in steps:
         print(f"    {step.__name__.replace('_', ' ')}", flush=True)

@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
 import uniffi.ferry_ffi.FerryException
+import uniffi.ferry_ffi.RunOutcome
 import uniffi.ferry_ffi.RunProgress
 import uniffi.ferry_ffi.RunTrigger
 import uniffi.ferry_ffi.SyncOverview
@@ -171,21 +172,26 @@ class Syncs(
     }
 
     /** Starts a run by hand. */
-    fun run(syncId: Long) = follow(syncId) { core.startSync(syncId, RunTrigger.MANUAL) }
+    fun run(
+        syncId: Long,
+        onEnded: (RunOutcome) -> Unit = {},
+    ) = follow(syncId, onEnded) { core.startSync(syncId, RunTrigger.MANUAL) }
 
     /** Goes on with exactly the changes that were shown. */
     fun approve(
         syncId: Long,
         runId: Long,
-    ) = follow(syncId) { core.approveRun(runId) }
+        onEnded: (RunOutcome) -> Unit = {},
+    ) = follow(syncId, onEnded) { core.approveRun(runId) }
 
     private fun follow(
         syncId: Long,
+        onEnded: (RunOutcome) -> Unit,
         start: () -> SyncRunInterface,
     ) {
         scope.launch {
             try {
-                start().wait()
+                onEnded(start().wait())
             } catch (error: Exception) {
                 if (!error.isCancelled()) {
                     mutableState.update { it.copy(refused = it.refused + (syncId to error.asFerry())) }

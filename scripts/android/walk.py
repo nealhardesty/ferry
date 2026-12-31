@@ -237,7 +237,7 @@ def browse_server() -> None:
 
 def first_sync() -> None:
     press(top_button("More"))  # the folder's own button, above those of its rows
-    tap("Sync This Folder…")
+    tap("Sync to Another Folder…")
     tap("A New Folder on This Phone")
     tap("Start Syncing")
     see("2 to This Phone", part=True)
@@ -397,6 +397,7 @@ def files_in_browse() -> None:
     wait("the names in order", lambda: order() == ["one.txt", "two.txt"])
     press(top_button("More"))
     tap("Select")
+    tap("More")
     tap("Select All")
     tap("Copy To…")
     tap("ferry")

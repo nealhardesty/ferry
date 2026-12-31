@@ -2,6 +2,7 @@ package com.roadwaffle.ferry.ui.viewers
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,14 +67,18 @@ fun ViewerScreen(
     locationId: Long,
     path: String,
     onBack: () -> Unit,
+    /** The zip that the file is in, when it is in one. */
+    archive: ItemPlace? = null,
 ) {
     if (closesWithVault(ferry, locationId, isFile = true, onBack)) return
     val context = LocalContext.current
-    val open = rememberFetch(ferry) { files, paths -> context.show(files.single(), paths.single()) }
-    val share = rememberFetch(ferry) { files, paths -> context.share(files, paths) }
+    val open = rememberFetch(ferry, archive) { files, paths -> context.show(files.single(), paths.single()) }
+    val share = rememberFetch(ferry, archive) { files, paths -> context.share(files, paths) }
     // Where the last swipe led to: a phone that is turned stays there.
     var at by rememberSaveable { mutableStateOf(path) }
-    val files by produceState<List<String>?>(null) { value = ferry.around(locationId, at) }
+    val files by produceState<List<String>?>(null) {
+        value = if (archive == null) ferry.around(locationId, at) else ferry.aroundIn(archive, at)
+    }
     val here = listOf(ItemPlace(locationId, at))
     val chrome = remember { ViewerChrome() }
     val pdf = chrome.pdf
@@ -87,7 +92,7 @@ fun ViewerScreen(
         chrome.hidden = false
         contents = false
     }
-    Scaffold(Modifier.touched { ferry.vaultFiles.used(locationId, at) }, topBar = {
+    Scaffold(Modifier.touched { ferry.vaultFiles.used(locationId, archive?.path ?: at) }, topBar = {
         if (chrome.hidden) return@Scaffold
         if (pdf != null && pdf.finding) return@Scaffold PdfFindBar(pdf)
         TopAppBar(
@@ -123,7 +128,8 @@ fun ViewerScreen(
                 Box {
                     var opens by remember { mutableStateOf(false) }
                     SymbolButton(R.drawable.ic_more_vert, R.string.more) { opens = true }
-                    DropdownMenu(opens, { opens = false }) {
+                    // From its top each time, and not where it was last scrolled to.
+                    DropdownMenu(opens, { opens = false }, scrollState = remember(opens) { ScrollState(0) }) {
                         PdfMenu(pdf) { opens = false }
                         val now = all?.indexOf(at) ?: 0
                         for ((by, words) in listOf(
@@ -155,12 +161,19 @@ fun ViewerScreen(
         HorizontalPager(pager, space, key = { all[it] }, pageSpacing = 16.dp) { page ->
             // What plays begins when its page has come to rest, and only one plays.
             val rests = page == pager.settledPage
-            Page(ferry, locationId, all[page], rests, chrome) { open(listOf(ItemPlace(locationId, all[page]))) }
+            Page(
+                ferry,
+                locationId,
+                all[page],
+                archive,
+                rests,
+                chrome,
+            ) { open(listOf(ItemPlace(locationId, all[page]))) }
         }
     }
     if (contents && pdf != null) PdfContents(pdf) { contents = false }
-    LaunchedEffect(at) { ferry.vaultFiles.used(locationId, at) }
-    LaunchedEffect(at) { quietly { ferry.core.noteRecent(locationId, at, isFolder = false) } }
+    LaunchedEffect(at) { ferry.vaultFiles.used(locationId, archive?.path ?: at) }
+    LaunchedEffect(at) { if (archive == null) quietly { ferry.core.noteRecent(locationId, at, isFolder = false) } }
 }
 
 /** Hears of every touch, and takes none. */
@@ -186,6 +199,7 @@ private fun Page(
     ferry: Ferry,
     locationId: Long,
     path: String,
+    archive: ItemPlace?,
     rests: Boolean,
     chrome: ViewerChrome,
     onOther: () -> Unit,
@@ -212,7 +226,10 @@ private fun Page(
         }
 
         else -> {
-            viewer.content(Viewed(ferry, locationId, path, chrome.takeIf { rests }, onOther) { problem = it }, space)
+            viewer.content(
+                Viewed(ferry, locationId, path, archive, chrome.takeIf { rests }, onOther) { problem = it },
+                space,
+            )
         }
     }
 }

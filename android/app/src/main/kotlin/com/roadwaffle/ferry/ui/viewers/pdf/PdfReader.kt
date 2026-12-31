@@ -91,8 +91,9 @@ internal class PdfReader(
 
     val count get() = source?.count ?: 0
     val canBookmark =
-        file.ferry.places.state.value.vaults
-            .none { it.vault.locationId == file.locationId }
+        file.archive == null &&
+            file.ferry.places.state.value.vaults
+                .none { it.vault.locationId == file.locationId }
     private val sizes = mutableStateMapOf<Int, Size>()
     private val cuts = mutableStateMapOf<Int, Rect>()
     private val jumps = Channel<Int>(Channel.CONFLATED)
@@ -114,12 +115,14 @@ internal class PdfReader(
 
     suspend fun open() {
         val core = file.ferry.core
-        quietly {
-            val kept = core.readingPlace(file.locationId, file.path)
-            layout = kept.layout
-            page = kept.page.toInt()
-            rightToLeft = kept.rightToLeft
-            trims = kept.trimMargins
+        if (file.archive == null) {
+            quietly {
+                val kept = core.readingPlace(file.locationId, file.path)
+                layout = kept.layout
+                page = kept.page.toInt()
+                rightToLeft = kept.rightToLeft
+                trims = kept.trimMargins
+            }
         }
         if (canBookmark) quietly { bookmarks = core.readingBookmarks(file.locationId, file.path).map(UInt::toInt) }
         quietly { dark = core.settingBool(DARK) }
@@ -129,7 +132,7 @@ internal class PdfReader(
     private suspend fun load(password: String?) {
         try {
             val at = copy ?: file.fetch().also { copy = it }
-            quietly { opened = file.ferry.core.stat(file.locationId, file.path) }
+            if (file.archive == null) quietly { opened = file.ferry.core.stat(file.locationId, file.path) }
             val found = PdfSource.open(at, password)
             if (found.count == 0) {
                 found.close()
@@ -212,7 +215,7 @@ internal class PdfReader(
     }
 
     private fun remember(chosen: Boolean = false) {
-        if (state != PdfState.READY || !(isRead || chosen)) return
+        if (file.archive != null || state != PdfState.READY || !(isRead || chosen)) return
         val place = ReadingPlace(layout, page.toUInt(), rightToLeft, trims)
         file.ferry.launch { file.ferry.core.setReadingPlace(file.locationId, file.path, place, chosen) }
     }

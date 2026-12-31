@@ -278,6 +278,8 @@ fun TransferRecord.title(context: Context): String {
         when (kind) {
             TransferKind.MOVE -> if (over) R.string.transfer_moved else R.string.transfer_moving
             TransferKind.DELETE -> if (over) R.string.transfer_deleted else R.string.transfer_deleting
+            TransferKind.COMPRESS -> if (over) R.string.transfer_compressed else R.string.transfer_compressing
+            TransferKind.EXTRACT -> if (over) R.string.transfer_extracted else R.string.transfer_extracting
             else -> if (over) R.string.transfer_copied else R.string.transfer_copying
         },
         what,

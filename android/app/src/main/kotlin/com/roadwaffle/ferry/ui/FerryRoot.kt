@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -50,11 +51,13 @@ import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.FerryRuntime
 import com.roadwaffle.ferry.runtime.holds
+import com.roadwaffle.ferry.ui.browse.ArchiveScreen
 import com.roadwaffle.ferry.ui.browse.BrowseHome
 import com.roadwaffle.ferry.ui.browse.FolderScreen
 import com.roadwaffle.ferry.ui.browse.RecentsScreen
 import com.roadwaffle.ferry.ui.browse.SearchScreen
 import com.roadwaffle.ferry.ui.browse.SharedToFerry
+import com.roadwaffle.ferry.ui.browse.isZip
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
@@ -71,14 +74,21 @@ import com.roadwaffle.ferry.ui.git.RepositoryDialogs
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.git.openRepository
 import com.roadwaffle.ferry.ui.git.repositories
+import com.roadwaffle.ferry.ui.lock.Guarded
+import com.roadwaffle.ferry.ui.lock.PinPurpose
+import com.roadwaffle.ferry.ui.lock.PinScreen
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.LicenceScreen
+import com.roadwaffle.ferry.ui.settings.SecurityScreen
 import com.roadwaffle.ferry.ui.settings.SettingsScreen
 import com.roadwaffle.ferry.ui.syncs.ConflictsScreen
 import com.roadwaffle.ferry.ui.syncs.NewSyncScreen
 import com.roadwaffle.ferry.ui.syncs.OptionsScreen
 import com.roadwaffle.ferry.ui.syncs.ProblemsScreen
+import com.roadwaffle.ferry.ui.syncs.QuickSyncBanner
+import com.roadwaffle.ferry.ui.syncs.QuickSyncSettings
 import com.roadwaffle.ferry.ui.syncs.ReviewScreen
+import com.roadwaffle.ferry.ui.syncs.RunScreen
 import com.roadwaffle.ferry.ui.syncs.SkippedScreen
 import com.roadwaffle.ferry.ui.syncs.SyncScreen
 import com.roadwaffle.ferry.ui.syncs.SyncsScreen
@@ -88,6 +98,7 @@ import com.roadwaffle.ferry.ui.transfers.TransferStrip
 import com.roadwaffle.ferry.ui.transfers.TransfersScreen
 import com.roadwaffle.ferry.ui.vaults.NewVaultScreen
 import com.roadwaffle.ferry.ui.vaults.UnlockVaultScreen
+import com.roadwaffle.ferry.ui.vaults.VaultSettingsScreen
 import com.roadwaffle.ferry.ui.viewers.ViewerScreen
 import com.roadwaffle.ferry.ui.wide.Layout
 import com.roadwaffle.ferry.ui.wide.LocalShell
@@ -101,6 +112,7 @@ import com.roadwaffle.ferry.ui.wide.composable
 import com.roadwaffle.ferry.ui.wide.rememberShell
 import kotlinx.serialization.Serializable
 import uniffi.ferry_ffi.ConnectionKind
+import uniffi.ferry_ffi.ItemPlace
 
 @Serializable data object BrowseRoute
 
@@ -149,6 +161,27 @@ import uniffi.ferry_ffi.ConnectionKind
 
 @Serializable data class SyncRoute(
     val id: Long,
+    /** Opens at what it did. */
+    val history: Boolean = false,
+)
+
+/** One run of a sync, file by file. */
+@Serializable data class RunRoute(
+    val syncId: Long,
+    val runId: Long,
+)
+
+@Serializable data object QuickSyncRoute
+
+/** Who may open Ferry, and when vaults lock. */
+@Serializable data object SecurityRoute
+
+@Serializable data class PinRoute(
+    val purpose: PinPurpose,
+)
+
+@Serializable data class VaultSettingsRoute(
+    val id: Long,
 )
 
 @Serializable data class ReviewRoute(
@@ -164,10 +197,32 @@ import uniffi.ferry_ffi.ConnectionKind
     val path: String,
 )
 
+/** A zip, opened as a folder that can only be read. */
+@Serializable data class ArchiveRoute(
+    val locationId: Long,
+    val path: String,
+    val inner: String = "",
+)
+
+/** One file in a zip. */
+@Serializable data class ArchiveFileRoute(
+    val locationId: Long,
+    val path: String,
+    val entry: String,
+)
+
+/** Where a file that Ferry shows itself is shown. */
+private fun viewing(
+    location: Long,
+    path: String,
+): Any = if (isZip(path)) ArchiveRoute(location, path) else ViewerRoute(location, path)
+
 /** Asks for a vault's password: one Ferry has, or the one a folder holds. */
 @Serializable data class UnlockVaultRoute(
     val locationId: Long,
     val path: String,
+    /** A folder of it that is synced as soon as it is open. */
+    val thenSync: String? = null,
 )
 
 @Serializable data class SearchRoute(
@@ -219,12 +274,23 @@ fun FerryRoot(runtime: FerryRuntime) =
                 }
 
                 is CoreState.Ready -> {
-                    val shell = rememberShell()
-                    Main(now.ferry, shell)
-                    TransferQuestions(now.ferry)
-                    CompositionLocalProvider(LocalShell provides shell) {
-                        RepositoryDialogs(now.ferry)
-                        SharedToFerry(now.ferry)
+                    Guarded(now.ferry) {
+                        val shell = rememberShell()
+                        Box {
+                            Main(now.ferry, shell)
+                            QuickSyncBanner(
+                                now.ferry,
+                                Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp),
+                            ) { id ->
+                                shell.place.navigate(SyncRoute(id)) { launchSingleTop = true }
+                                shell.place.navigate(SyncListRoute(id, SyncList.OPTIONS))
+                            }
+                        }
+                        TransferQuestions(now.ferry)
+                        CompositionLocalProvider(LocalShell provides shell) {
+                            RepositoryDialogs(now.ferry)
+                            SharedToFerry(now.ferry)
+                        }
                     }
                 }
             }
@@ -384,7 +450,7 @@ private fun NavGraphBuilder.screens(
         BrowseHome(
             ferry,
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
-            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+            onView = { location, path -> nav.navigate(viewing(location, path)) },
             onAdd = { nav.navigate(AddLocationRoute) },
         )
     }
@@ -398,8 +464,8 @@ private fun NavGraphBuilder.screens(
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
             onSync = { path -> nav.navigate(NewSyncRoute(route.locationId, path)) },
             onSearch = { nav.navigate(SearchRoute(route.locationId, route.path)) },
-            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
-            onUnlock = { nav.navigate(UnlockVaultRoute(route.locationId, route.path)) },
+            onView = { location, path -> nav.navigate(viewing(location, path)) },
+            onUnlock = { then -> nav.navigate(UnlockVaultRoute(route.locationId, route.path, then)) },
             onSyncScreen = { nav.navigate(SyncRoute(it)) },
             onDriveAccount = { nav.navigate(DriveAccountRoute(it)) },
             onRepository = { nav.navigate(RepositoryRoute(it)) },
@@ -410,11 +476,16 @@ private fun NavGraphBuilder.screens(
         RecentsScreen(
             ferry,
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
-            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+            onView = { location, path -> nav.navigate(viewing(location, path)) },
         )
     }
     composable<SettingsRoute> {
-        SettingsScreen(ferry, onGit = { nav.navigate(GitSettingsRoute) }) { nav.navigate(AcknowledgementsRoute) }
+        SettingsScreen(
+            ferry,
+            onGit = { nav.navigate(GitSettingsRoute) },
+            onOneTap = { nav.navigate(QuickSyncRoute) },
+            onSecurity = { nav.navigate(SecurityRoute) },
+        ) { nav.navigate(AcknowledgementsRoute) }
     }
     repositories(ferry, nav, back)
     composable<AcknowledgementsRoute> {
@@ -467,7 +538,14 @@ private fun NavGraphBuilder.screens(
     }
     driveScreens(ferry, nav)
     composable<SyncsRoute> {
-        SyncsScreen(ferry, onNew = { nav.navigate(NewSyncRoute()) }, onOpen = { nav.navigate(SyncRoute(it)) })
+        SyncsScreen(
+            ferry,
+            onNew = { nav.navigate(NewSyncRoute()) },
+            onOpen = { nav.navigate(SyncRoute(it)) },
+            onReview = { nav.navigate(ReviewRoute(it)) },
+            onHistory = { nav.navigate(SyncRoute(it, history = true)) },
+            onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
+        )
     }
     composable<NewSyncRoute> { entry ->
         val route = entry.toRoute<NewSyncRoute>()
@@ -478,6 +556,7 @@ private fun NavGraphBuilder.screens(
             onBack = back,
             onAdd = { nav.navigate(AddLocationRoute) },
             onStarted = { id ->
+                ferry.quick.made(id)
                 nav.popBackStack()
                 nav.navigate(SyncRoute(id))
             },
@@ -491,11 +570,44 @@ private fun NavGraphBuilder.screens(
             onReview = { nav.navigate(ReviewRoute(it)) },
             onList = { id, list -> nav.navigate(SyncListRoute(id, list)) },
             onFolder = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onRun = { run -> nav.navigate(RunRoute(entry.toRoute<SyncRoute>().id, run)) },
+            atHistory = entry.toRoute<SyncRoute>().history,
         )
     }
+    composable<RunRoute> { entry ->
+        val route = entry.toRoute<RunRoute>()
+        RunScreen(ferry, route.syncId, route.runId, back) { nav.navigate(ReviewRoute(route.syncId)) }
+    }
+    composable<QuickSyncRoute> { QuickSyncSettings(ferry, back) }
+    composable<SecurityRoute> {
+        SecurityScreen(
+            ferry,
+            back,
+            onPin = { nav.navigate(PinRoute(it)) },
+            onVault = { nav.navigate(VaultSettingsRoute(it)) },
+        )
+    }
+    composable<PinRoute> { PinScreen(ferry, it.toRoute<PinRoute>().purpose, back) }
+    composable<VaultSettingsRoute> { VaultSettingsScreen(ferry, it.toRoute<VaultSettingsRoute>().id, back) }
     composable<ViewerRoute> { entry ->
         val route = entry.toRoute<ViewerRoute>()
         ViewerScreen(ferry, route.locationId, route.path, back)
+    }
+    composable<ArchiveRoute> { entry ->
+        val route = entry.toRoute<ArchiveRoute>()
+        ArchiveScreen(
+            ferry,
+            ItemPlace(route.locationId, route.path),
+            route.inner,
+            onBack = back,
+            onFolder = { nav.navigate(route.copy(inner = it)) },
+            onView = { nav.navigate(ArchiveFileRoute(route.locationId, route.path, it)) },
+            onTransfers = { nav.navigate(TransfersRoute) },
+        )
+    }
+    composable<ArchiveFileRoute> { entry ->
+        val route = entry.toRoute<ArchiveFileRoute>()
+        ViewerScreen(ferry, route.locationId, route.entry, back, ItemPlace(route.locationId, route.path))
     }
     composable<NewVaultRoute> {
         NewVaultScreen(ferry, back) { inside ->
@@ -510,7 +622,12 @@ private fun NavGraphBuilder.screens(
             places.vaults.firstOrNull { places.holds(it.vault, route.locationId, route.path) }
         UnlockVaultScreen(ferry, vault, route.locationId, route.path, back) { inside ->
             nav.popBackStack()
-            nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
+            val then = route.thenSync
+            if (then == null) {
+                nav.navigate(FolderRoute(inside, "")) { launchSingleTop = true }
+            } else {
+                ferry.quick.carryOn(inside, then) { nav.navigate(NewSyncRoute(inside, then)) }
+            }
         }
     }
     composable<TransfersRoute> { TransfersScreen(ferry, back) }
@@ -522,7 +639,7 @@ private fun NavGraphBuilder.screens(
             route.path,
             back,
             onFolder = { nav.navigate(FolderRoute(route.locationId, it)) },
-            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+            onView = { location, path -> nav.navigate(viewing(location, path)) },
         )
     }
     composable<SyncListRoute> { entry ->
