@@ -856,6 +856,8 @@ impl SearchRun {
             let next = match stream.as_mut() {
                 None => None,
                 Some(search) => tokio::select! {
+                    // In this order: a cancelled search brings nothing more.
+                    biased;
                     () = run.cancelled.cancelled() => None,
                     batch = search.next_batch() => batch,
                 },
@@ -970,6 +972,26 @@ impl Stores for CoreStores {
     fn folder_changed(&self, location: LocationId, path: &str, below: bool) {
         if let Some(shared) = self.0.upgrade() {
             shared.listings.forget_folder(location.0, path, below);
+        }
+    }
+
+    fn item_moved(&self, from: (LocationId, &str), to: (LocationId, &str), favourites: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared
+                .vault_reading
+                .follow((from.0.0, from.1), (to.0.0, to.1));
+            if favourites {
+                shared.favourites_changed();
+            }
+        }
+    }
+
+    fn item_deleted(&self, location: LocationId, path: &str, favourites: bool) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.vault_reading.forget(location.0, path);
+            if favourites {
+                shared.favourites_changed();
+            }
         }
     }
 }
@@ -1358,7 +1380,7 @@ fn sort_rows(items: &mut [BrowseItem], sort: ferry_ops::SortSpec) {
 }
 
 /// `Unsupported`: a thing that would write a vault's names down.
-fn not_in_a_vault(what: &str) -> FerryError {
+pub(crate) fn not_in_a_vault(what: &str) -> FerryError {
     FerryError::new(ErrorKind::Unsupported, "browse.vault.not-kept").with_message(format!(
         "{what} would write the name of something inside a vault to this device, so it is not done"
     ))

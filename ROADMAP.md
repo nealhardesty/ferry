@@ -360,7 +360,8 @@ The cost, accepted: an ID belongs to the disk, so after a server is moved to new
 
 ### 4.6 PDF reader: outline
 
-Asked for on 2026-12-29: "I intend to use this to read PDFs on the fly." Today iOS shows a PDF in Quick Look, and
+Asked for on 2026-12-29: "I intend to use this to read PDFs on the fly." Until then iOS showed a PDF in one scroll (PDFKit, not
+Quick Look as this page said), and
 Android draws its pages in one long list, without zoom, search or links. Both act the same afterwards (SPEC §16.1).
 
 1. **Layouts**, asked for by the owner: continuous scroll as now; one page at a time, turned by a swipe; two pages side
@@ -378,7 +379,7 @@ Android draws its pages in one long list, without zoom, search or links. Both ac
 
 | Platform | How |
 |---|---|
-| iOS and iPadOS | The system's PDFKit in place of Quick Look. `PDFView` has all four layouts (`displayMode`, `displaysAsBook`, `usePageViewController`), search, outline, thumbnails and passwords. Not tried: turning pages by swipe in two-page layout |
+| iOS and iPadOS | Built on 2026-12-30; the behavior is SPEC §22.10. The system's PDFKit. `PDFView` has all four layouts (`displayMode`, `displaysAsBook`, `usePageViewController`), search, outline, thumbnails and passwords. Turning two pages by a swipe works, with care (SPEC §27, 2026-12-30) |
 | Android | The system's renderer draws pages only. Layouts and page pictures can be built on it. Text search, links and passwords need newer system interfaces or Google's `androidx.pdf`, which was in alpha in July 2026. First a trial: what works on Android 12 |
 
 Order: layouts and the remembered page first, on both; then search and contents; then the rest.

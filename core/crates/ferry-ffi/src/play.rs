@@ -82,6 +82,7 @@ impl Shared {
     /// and no address still reaches inside it.
     pub(crate) fn after_vault_locked(&self, vault_id: i64) {
         self.listings.clear();
+        self.vault_reading.clear();
         match self.insides_of(vault_id) {
             Ok(insides) => {
                 // The inside, and any folder of it that is a sync's side.

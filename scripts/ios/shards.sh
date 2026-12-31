@@ -172,7 +172,8 @@ list_tests() {
 # run_shard K UDID: every class of the shard, and its report. The answer is
 # in the report: a failed test does not end this with an error.
 run_shard() {
-    local number="$1" udid="$2" name status=0 pid started=$SECONDS
+    local number="$1" udid="$2" name status=0 pid started=$SECONDS since
+    since="$(date +%s)"
     local result="$OUT/shard-$1.xcresult" log="$OUT/shard-$1.log"
     boot "$udid"
     # The same limits as app.sh: a test that hangs fails by name.
@@ -187,6 +188,9 @@ run_shard() {
     echo "$pid" >"$OUT/pid.$$.$number"
     wait "$pid" || status=$?
     rm -f "${OUT:?}/pid.$$.$number"
+    # macOS writes a crash report a few seconds after the crash.
+    sleep 5
+    if ! "$ROOT/scripts/ios/crashes.sh" "$udid" "$since" && [ "$status" = 0 ]; then status=70; fi
     remove_simulator "$udid"
     python3 "$SHARDS_PY" report "$PLAN" "$number" "$result" "$status" "$OUT/report-$number.json"
     echo "shard $number took $(((SECONDS - started) / 60)) min $(((SECONDS - started) % 60)) s"

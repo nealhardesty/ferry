@@ -50,6 +50,8 @@ final class EditorModel {
     /// A draft found when the file was opened, waiting for an answer.
     private(set) var offeredDraft: EditorDraft?
     private var draftTask: Task<Void, Never>?
+    /// The vault has locked under it.
+    private var isCutShort = false
     /// How long typing pauses before the draft is written.
     var draftDelay = Duration.milliseconds(1_200)
 
@@ -92,6 +94,12 @@ final class EditorModel {
             }
             isDirty = false
             loaded = true
+            if let draft = offeredDraft, draft.returns == true {
+                // Written against the file as it was then: a save finds out
+                // whether it has changed since, as any save does.
+                file.seen = draft.seen
+                restoreDraft()
+            }
         } catch {
             loadFailure = .Corrupt(
                 detail: ErrorDetail(
@@ -143,7 +151,14 @@ final class EditorModel {
             EditorDraft(
                 locationId: file.item.locationId, path: file.item.path, text: text,
                 keptAtMs: Int64(Date().timeIntervalSince1970 * 1_000), seenSize: file.seen.size,
-                seenModifiedMs: file.seen.modifiedMs, seenVersion: file.seen.version))
+                seenModifiedMs: file.seen.modifiedMs, seenVersion: file.seen.version, returns: isCutShort ? true : nil))
+    }
+
+    /// The vault locks: what is not saved waits in memory for the file to be
+    /// opened again (SPEC §10.5).
+    func keepThroughLock() {
+        isCutShort = true
+        keepDraftNow()
     }
 
     private func forgetDraft() {

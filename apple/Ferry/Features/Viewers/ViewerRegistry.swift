@@ -8,6 +8,9 @@ struct ViewerContext {
     /// The file, readable. `nil` for a viewer that streams.
     let file: OpenedFile?
     let editing: Bool
+    /// The file is an entry of a zip: it has no place of its own, so nothing
+    /// is remembered of it.
+    var isEntry = false
 }
 
 /// One viewer (SPEC §22.1): a small unit that takes a file and shows it.

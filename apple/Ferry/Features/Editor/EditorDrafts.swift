@@ -17,6 +17,9 @@ struct EditorDraft: Codable, Sendable, Equatable, Identifiable {
     var seenSize: UInt64?
     var seenModifiedMs: Int64?
     var seenVersion: String?
+    /// A vault locked while it was being written: it goes back into the
+    /// editor by itself, as the person left it, and is not offered.
+    var returns: Bool?
 
     var id: String { EditorDrafts.key(locationId: locationId, path: path) }
     var name: String { FileNames.name(of: path) }
@@ -35,8 +38,10 @@ protocol DraftKeeping: Sendable {
 ///
 /// **A file inside a vault never has a draft on disk** (SPEC §10.5: nothing
 /// of a vault is written to the device decrypted). Its draft is held in
-/// memory: it survives the editor being closed by mistake, and goes when
-/// the vault locks or the app ends. Every other file's draft is a file in
+/// memory: it survives the editor being closed by mistake and the vault
+/// being locked, and goes when it is saved or discarded, when the vault is
+/// removed, or when the app ends. While the vault is locked nothing shows
+/// it, nor names its file. Every other file's draft is a file in
 /// Ferry's private storage, protected like the rest of it and left out of
 /// backups.
 enum EditorDrafts {
@@ -150,9 +155,8 @@ final class MemoryDrafts: DraftKeeping {
         drafts.withLock { Array($0.values) }
     }
 
-    /// A vault locked, or the app did: nothing of a vault's files stays in
-    /// memory (SPEC §10.5).
-    func forgetAll() {
-        drafts.withLock { $0.removeAll() }
+    /// The vault these places are in was removed: the text can go nowhere.
+    func forget(in places: Set<Int64>) {
+        drafts.withLock { all in all = all.filter { !places.contains($0.value.locationId) } }
     }
 }

@@ -26,6 +26,8 @@ const TABLES: &[&str] = &[
     "location",
     "meta",
     "notice",
+    "reading_bookmark",
+    "reading_place",
     "recent",
     "repo",
     "run",
@@ -794,7 +796,8 @@ fn a_schema_1_file_opens_as_schema_2_with_everything_it_held() {
             migrate::backup_path(&path, 6),
             migrate::backup_path(&path, 7),
             migrate::backup_path(&path, 8),
-            migrate::backup_path(&path, 9)
+            migrate::backup_path(&path, 9),
+            migrate::backup_path(&path, 10)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -969,7 +972,8 @@ fn a_schema_5_file_opens_as_schema_6_and_only_a_sync_never_run_stops_asking() {
             migrate::backup_path(&path, 6),
             migrate::backup_path(&path, 7),
             migrate::backup_path(&path, 8),
-            migrate::backup_path(&path, 9)
+            migrate::backup_path(&path, 9),
+            migrate::backup_path(&path, 10)
         ]
     );
     assert!(db.integrity_check().unwrap().is_ok());
@@ -1048,7 +1052,21 @@ fn a_schema_8_file_opens_as_schema_9_with_everything_it_held() {
     assert!(!columns(&path, "repo").contains("user_name"));
 
     let db = Db::open(&path).unwrap();
-    assert_eq!(db.open_report().backups, [migrate::backup_path(&path, 9)]);
+    assert_eq!(
+        db.open_report().backups,
+        [
+            migrate::backup_path(&path, 9),
+            migrate::backup_path(&path, 10)
+        ]
+    );
+    // Migration 10 (SPEC §22.10): a document in a location of before.
+    db.set_reading_bookmark(crate::LocationId(2), "book.pdf", 4, true, now)
+        .unwrap();
+    assert_eq!(
+        db.reading_bookmarks(crate::LocationId(2), "book.pdf")
+            .unwrap(),
+        [4]
+    );
     assert!(db.integrity_check().unwrap().is_ok());
     assert_eq!(db.sync(crate::SyncId(1)).unwrap().name, "Photos");
     assert_eq!(db.location(crate::LocationId(2)).unwrap().name, before);

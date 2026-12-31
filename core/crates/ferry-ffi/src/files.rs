@@ -928,6 +928,8 @@ impl Shared {
             meter.files.fetch_add(1, Ordering::Relaxed);
             meter.emit(&self.bus, entry.path.as_str(), false);
         }
+        self.ops
+            .item_deleted(ferry_db::LocationId(location_id), path.as_str());
         self.listings.forget_location(location_id);
         meter.emit(&self.bus, path.as_str(), true);
         report.millis = millis_since(began);
@@ -1108,6 +1110,10 @@ impl Core {
             let store = shared.store(location_id).await?;
             let (from, to) = (rel_path(&from)?, rel_path(&to)?);
             let moved = store.rename(&from, &to).await?;
+            let at = ferry_db::LocationId(location_id);
+            shared
+                .ops
+                .item_moved((at, from.as_str()), (at, to.as_str()));
             shared.listings.forget_location(location_id);
             shared.file_call_changed(location_id, &from);
             shared.file_call_changed(location_id, &to);

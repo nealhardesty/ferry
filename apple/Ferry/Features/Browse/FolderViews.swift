@@ -568,12 +568,23 @@ struct EmptyFolderState: View {
 struct LockedVaultState: View {
     @Environment(BrowseServices.self) private var services
     let ref: FolderRef
+    /// A file was open here as the vault locked.
+    var closed: ClosedByLock?
 
     var body: some View {
         ContentUnavailableView {
             Label("“\(ref.locationName)” is locked", systemImage: "lock.fill")
         } description: {
-            Text("Unlock the vault to see what is in it.")
+            VStack(spacing: 8) {
+                if let closed, closed.locationId == ref.locationId {
+                    Text(closed.words).accessibilityIdentifier("folder.locked.closed")
+                }
+                if services.keepsText(in: ref.locationId) {
+                    Text("A file in it has unsaved changes. They are kept until Ferry is closed.")
+                        .accessibilityIdentifier("folder.locked.unsaved")
+                }
+                Text("Unlock the vault to see what is in it.")
+            }
         } actions: {
             Button {
                 if let location = services.location(ref.locationId) {

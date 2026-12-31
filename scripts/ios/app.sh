@@ -104,14 +104,19 @@ test)
     # name. Without this one hung test holds the whole run for ever: a tap
     # on a key of the simulator's keyboard once never returned (SPEC §27).
     # The longest tests, the audits of every screen, take a few minutes.
+    since="$(date +%s)"
     # shellcheck disable=SC2086  # $only and $times are empty or whole words
     xcb -configuration Debug -destination "platform=iOS Simulator,id=$UDID" \
         -resultBundlePath "$result" -parallel-testing-enabled NO \
         -test-timeouts-enabled YES -default-test-execution-time-allowance 1800 \
         -maximum-test-execution-time-allowance 1800 $only $times test || {
         "$ROOT/scripts/ios/test-failures.sh" "$result" || true
+        "$ROOT/scripts/ios/crashes.sh" "$UDID" "$since" || true
         die "tests failed. Open ${result#"$ROOT"/} in Xcode for the details."
     }
+    # macOS writes a crash report a few seconds after the crash.
+    sleep 5
+    "$ROOT/scripts/ios/crashes.sh" "$UDID" "$since" || die "Ferry crashed, though no test failed."
     # How many ran, in the result's own count. A run in which nothing ran
     # has proven nothing: a misspelt ONLY matches no test, and xcodebuild
     # calls that a success (SPEC §27).

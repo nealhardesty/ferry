@@ -85,6 +85,12 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         sql: include_str!("migrations/0009_git.sql"),
         rebuilds_tables: false,
     },
+    Migration {
+        version: 10,
+        name: "reading",
+        sql: include_str!("migrations/0010_reading.sql"),
+        rebuilds_tables: false,
+    },
 ];
 
 /// The schema number this build creates and understands.

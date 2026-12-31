@@ -88,6 +88,167 @@ struct VaultLiveTests {
         return found
     }
 
+    /// SPEC §10.5 and §22.10: the page is there again while the vault stays
+    /// open, and gone from the app's whole container with the lock.
+    @Test("A PDF read in a vault leaves nothing of itself on the device", .timeLimit(.minutes(2)))
+    func readingLeavesNothing() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        let name = "narwhal-\(UUID().uuidString.prefix(8)).pdf"
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: name, content: PreviewPDF.book(pages: 30))
+            let rows = try await core.browse(
+                request: BrowseRequest(
+                    locationId: made.inside, path: "", sort: nil, showHidden: nil, mode: .refresh, offset: 0, limit: 9))
+            let item = try #require(rows.items.first { $0.name == name })
+            func open() async throws -> (PDFReader, OpenedFile) {
+                let file = try await core.openFile(item: item) { _ in }
+                let reader = PDFReader(item: item, core: core, keepsBookmarks: false)
+                reader.canvas.frame = CGRect(x: 0, y: 0, width: 400, height: 700)
+                reader.canvas.layoutIfNeeded()
+                await reader.open(file.content)
+                reader.beginReading()
+                return (reader, file)
+            }
+            let layout = try await core.readingPlace(locationId: made.outer.id, path: "never read.pdf").layout
+            let (reader, file) = try await open()
+            guard case .memory = file.content else {
+                Issue.record("the file was written to the device to be read")
+                return await made.tidy()
+            }
+            reader.choose(layout == .single ? .continuous : .single)
+            reader.go(to: 17)
+            reader.setBookmark(true, on: 17)
+            await reader.isRemembered()
+            reader.endReading()
+            let (again, _) = try await open()
+            #expect(again.page == 17, "forgotten while the vault was open")
+            again.endReading()
+
+            #expect(try await core.lockVault(id: made.vault.vault.id))
+            // A page turned as it locks comes too late.
+            again.beginReading()
+            again.go(to: 5)
+            await again.isRemembered()
+            again.endReading()
+            #expect(files(holding: Data(name.utf8)).isEmpty, "\(files(holding: Data(name.utf8)))")
+            #expect(try await core.readingPlace(locationId: made.outer.id, path: "never read.pdf").layout == layout)
+            _ = try await core.unlockVault(id: made.vault.vault.id, password: "tide-pool-lantern-42")
+            #expect(try await core.readingPlace(locationId: made.inside, path: name).page == 0)
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    /// SPEC §10.5, over the real core and its own clock: used, the vault
+    /// stays open past its time; left alone, it locks and the file closes.
+    @Test("A file in use keeps its vault open, and one left alone closes", .timeLimit(.minutes(2)))
+    func useAndIdle() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: "Diary.txt", content: Data("x".utf8))
+            let services = BrowseServices(core: core, drafts: EditorDrafts.memory, lastPlace: nil)
+            services.start()
+            await BrowseFixture.eventually("the vault is not known") {
+                services.insides[made.inside] == made.vault.vault.id
+            }
+            let rows = try await core.browse(
+                request: BrowseRequest(
+                    locationId: made.inside, path: "", sort: nil, showHidden: nil, mode: .refresh, offset: 0, limit: 9))
+            let request = ViewerRequest(items: rows.items, index: 0)
+            services.pane.viewer = request
+            // The core looks every five seconds.
+            _ = try await core.updateVault(
+                id: made.vault.vault.id,
+                settings: VaultSettings(
+                    name: made.vault.vault.name, lockAfterSecs: 4, keepPassword: false, unattended: false),
+                password: nil)
+            await BrowseFixture.eventually("the new time is not known") {
+                services.vaults.first { $0.vault.id == made.vault.vault.id }?.lockAfterSecs == 4
+            }
+            for _ in 0..<60 {
+                services.used(request)
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            #expect(services.pane.viewer != nil, "closed while it was in use")
+            #expect(try await core.vaults().first { $0.vault.id == made.vault.vault.id }?.unlocked == true)
+            await BrowseFixture.eventually("left alone, it is still shown", within: .seconds(20)) {
+                services.pane.viewer == nil
+            }
+            #expect(services.pane.closedByLock?.reason == .idle)
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
+    /// SPEC §10.5: written before the lock, saved after it, and stopped by
+    /// the usual check when the file has changed meanwhile.
+    @Test("Text that was not saved is there after a lock, and is on no disk", .timeLimit(.minutes(2)))
+    func textThroughALock() async throws {
+        guard let made = try await made() else { return }
+        let core = made.core
+        let vault = made.vault.vault.id
+        let marker = "NARWHAL-\(UUID().uuidString)"
+        do {
+            _ = try await core.createFile(
+                locationId: made.inside, folder: "", name: "Diary.txt", content: Data("Monday\n".utf8))
+            func open() async throws -> EditorModel {
+                let rows = try await core.browse(
+                    request: BrowseRequest(
+                        locationId: made.inside, path: "", sort: nil, showHidden: nil, mode: .refresh, offset: 0,
+                        limit: 9))
+                let item = try #require(rows.items.first { $0.name == "Diary.txt" })
+                let model = EditorModel(
+                    file: try await core.openFile(item: item) { _ in }, core: core,
+                    drafts: EditorDrafts.keeper(locationId: made.inside, among: try await core.locations()))
+                model.load()
+                return model
+            }
+            func lockAndUnlock() async throws {
+                #expect(try await core.lockVault(id: vault))
+                #expect(files(holding: Data(marker.utf8)).isEmpty, "\(files(holding: Data(marker.utf8)))")
+                _ = try await core.unlockVault(id: vault, password: "tide-pool-lantern-42")
+            }
+            let first = try await open()
+            first.text += marker
+            first.keepThroughLock()
+            try await lockAndUnlock()
+            let second = try await open()
+            #expect(second.text == "Monday\n" + marker && second.isDirty)
+            #expect(await second.save(), "\(second.saveState)")
+            #expect(try await open().text == "Monday\n" + marker)
+
+            // Changed by someone else while the vault was locked.
+            let third = try await open()
+            third.text += " mine"
+            third.keepThroughLock()
+            let other = try await open()
+            other.discardDraft()
+            other.revert()
+            other.text = "Theirs\n"
+            #expect(await other.save(rule: .overwrite))
+            third.keepThroughLock()
+            try await lockAndUnlock()
+            let fourth = try await open()
+            #expect(fourth.text.hasSuffix(" mine"))
+            #expect(await !fourth.save())
+            #expect(fourth.saveState == .changedUnderneath, "\(fourth.saveState)")
+            #expect(await fourth.save(rule: .keepBoth), "\(fourth.saveState)")
+            #expect(EditorDrafts.memory.all().filter { $0.locationId == made.inside }.isEmpty)
+        } catch {
+            await made.tidy()
+            throw error
+        }
+        await made.tidy()
+    }
+
     @Test("A locked vault's folder shows its files when the vault is unlocked", .timeLimit(.minutes(1)))
     func unlockShows() async throws {
         guard let made = try await made() else { return }

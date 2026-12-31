@@ -93,6 +93,8 @@ const DECLARED: &[Declared] = declared![
     RECENTS_FILES,
     RECENTS_FOLDERS,
     RECENTS_EXCLUDED_LOCATIONS,
+    READING_LAYOUT,
+    READING_DARK_PAGES,
     THUMBS_REMOTE,
     THUMBS_CACHE_BYTES,
     SHARING_PORT,
@@ -369,7 +371,7 @@ mod tests {
             let default = (declared.default)();
             assert!((declared.fits)(&default), "{}: {default}", declared.key);
         }
-        // SPEC §18 has 48 rows of keys in `ferry_db::keys` today. A key
+        // SPEC §18 has 50 rows of keys in `ferry_db::keys` today. A key
         // added there and not here shows up as a count that no longer
         // matches the source.
         let source = include_str!("../../ferry-db/src/settings.rs");

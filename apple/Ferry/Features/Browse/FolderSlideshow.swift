@@ -53,6 +53,7 @@ struct FolderSlideshow: View {
 
     @State private var current: String?
     @State private var playing = false
+    @State private var awake = AwakeHold()
     @State private var seconds = SlideshowPace.fallback
     /// Counts up each time the picture should be held again from now.
     @State private var beat = 0
@@ -72,11 +73,11 @@ struct FolderSlideshow: View {
         .onDisappear {
             playing = false
             immersed = false
-            UIApplication.shared.isIdleTimerDisabled = false
+            awake.set(false)
         }
         .onChange(of: playing) { _, on in
             // A slideshow that plays keeps the screen awake, as a film does.
-            UIApplication.shared.isIdleTimerDisabled = on
+            awake.set(on)
             if !on { immersed = false }
         }
         .onChange(of: scenePhase) { _, phase in
