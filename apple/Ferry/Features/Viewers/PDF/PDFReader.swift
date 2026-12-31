@@ -403,15 +403,17 @@ final class PDFReader {
                 let page = document?.page(at: sentence.page), text.blocks.indices.contains(sentence.block)
             else { return }
             let ranges = PDFPageText.onPage(sentence.range, of: text.blocks[sentence.block])
+            // On dark paper only the letters take the color, so it is a full one.
+            let color = paper.isDark ? UIColor.systemOrange : PDFSpeech.color
             if let lines = await words?.scan(of: sentence.page) {
                 guard speech.current == sentence else { return }
                 return mark(
                     lines.flatMap { line in ranges.compactMap { PDFLayout.part($0, of: line) } }
-                        .map { (page, $0, PDFSpeech.color) })
+                        .map { (page, $0, color) })
             }
             mark([])
             let parts = ranges.compactMap { page.selection(for: $0) }
-            for part in parts { part.color = PDFSpeech.color }
+            for part in parts { part.color = color }
             canvas.hits = parts
             if layout == .continuous, let first = parts.first { keepInSight(first, on: page) }
         }

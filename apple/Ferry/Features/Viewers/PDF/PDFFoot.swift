@@ -34,15 +34,31 @@ struct PDFFoot: View {
     /// Little height: one row instead of two.
     let isLow: Bool
     @State private var number = ""
+    /// What the bar takes, with what lies under it; what the voice's
+    /// buttons take on top; and the page's number where it is alone.
+    @State private var barRoom: CGFloat = 0
+    @State private var voiceRoom: CGFloat = 0
+    @State private var numberRoom: CGFloat = 0
+
+    /// Where the pages end.
+    private var room: CGFloat { barRoom + (voiceRoom > 0 ? voiceRoom + (barRoom > 0 ? 0 : numberRoom) : 0) }
 
     var body: some View {
         VStack(spacing: 8) {
             if reader.selfScroll.isOn { PDFSelfScrollBar(scroll: reader.selfScroll) }
             if reader.speech.state != .off {
                 PDFSpeechBar(speech: reader.speech, hasChapters: !reader.chapters.isEmpty)
+                    // What is read stands above it, the last line too.
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        voiceRoom = $0 + 16
+                    }
+                    .onDisappear { voiceRoom = 0 }
             }
             foot
         }
+        .onChange(of: room, initial: true) { _, room in reader.footRoom = room }
         // Here and not at its button: the keyboard makes the pane low, the
         // foot then has another button, and the question went with the old.
         .alert(
@@ -83,7 +99,13 @@ struct PDFFoot: View {
         if isAlone || reader.isFinding {
             PDFPosition(reader: reader)
                 .padding(.bottom, 6)
-                .onAppear { reader.footRoom = 0 }
+                // Its own height counts only under the voice's buttons.
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height + $0.safeAreaInsets.bottom
+                } action: {
+                    numberRoom = $0
+                }
+                .onAppear { barRoom = 0 }
         } else {
             bar
                 .frame(maxWidth: 700)
@@ -97,7 +119,7 @@ struct PDFFoot: View {
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.height + $0.safeAreaInsets.bottom
                 } action: {
-                    reader.footRoom = $0
+                    barRoom = $0
                 }
         }
     }

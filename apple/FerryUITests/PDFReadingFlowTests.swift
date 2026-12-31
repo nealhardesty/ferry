@@ -169,9 +169,10 @@ final class PDFReadingFlowTests: PDFFlowTestCase {
         let app = open("1:Books/Long book.pdf", ["-FerryBrowse", "1:Books"])
         choose(app, "Save or Print Pages…")
         let field = wait(app, "pdf.take.pages", "the pages")
-        // Behind what it holds: a tap in the middle can put the cursor before it.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "3, 8-12")
+        // What is typed takes the place of the page it had.
+        tapStill(field)
+        Patience.rest(1)
+        field.typeText("3, 8-12")
         XCTAssertEqual(field.value as? String, "3, 8-12")
         attach(app, "pdf-take")
         tap(app, "pdf.take.save", "Save as a New PDF")
@@ -240,6 +241,26 @@ final class PDFReadingFlowTests: PDFFlowTestCase {
         wait(app, "viewer.pdf.text", "the text")
         Patience.rest(1)
         attach(app, "pdf-text-xxxl")
+    }
+
+    /// The voice's buttons stand under two pages too, and cover none of them.
+    func testTwoPagesInTheDark() {
+        let app = open(turned: .landscapeLeft)
+        defer { XCUIDevice.shared.orientation = .portrait }
+        layout(app, "Two Pages")
+        attach(app, "pdf-two")
+        tap(app, "viewer.pdf.looks", "Reading Options")
+        tapStill(element(app, "pdf.paper.black"))
+        attach(app, "pdf-two-looks")
+        tap(app, "pdf.looks.done", "Done")
+        choose(app, "Read Aloud")
+        let voice = wait(app, "viewer.pdf.speech", "its buttons")
+        Patience.rest(2)
+        attach(app, "pdf-two-aloud")
+        eventually("the voice's buttons lie over the pages") {
+            self.element(app, "viewer.pdf.pages").frame.maxY <= voice.frame.minY + 1
+        }
+        tap(app, "viewer.pdf.speech.xmark", "Stop")
     }
 
     func testTheReadingOptions() {

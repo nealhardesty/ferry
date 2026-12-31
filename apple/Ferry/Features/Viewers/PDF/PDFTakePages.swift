@@ -37,6 +37,8 @@ struct PDFTakePagesView: View {
     let close: () -> Void
 
     @State private var numbers = ""
+    @State private var marked: TextSelection?
+    @FocusState private var isTyping: Bool
     @State private var name = ""
     @State private var toOther = false
     @State private var canSave = true
@@ -61,7 +63,12 @@ struct PDFTakePagesView: View {
             Form {
                 Section {
                     LabeledContent("Pages") {
-                        TextField("Pages", text: $numbers)
+                        TextField("Pages", text: $numbers, selection: $marked)
+                            .focused($isTyping)
+                            // What is typed takes the place of what is there.
+                            .onChange(of: isTyping) { _, now in
+                                if now { marked = TextSelection(range: numbers.startIndex..<numbers.endIndex) }
+                            }
                             .multilineTextAlignment(.trailing)
                             .keyboardType(.numbersAndPunctuation)
                             .accessibilityIdentifier("pdf.take.pages")

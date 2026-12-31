@@ -473,6 +473,31 @@ struct PDFReaderTests {
         }
     }
 
+    @Test("The search goes through pages zoomed in, and the zoom stays")
+    func searchWhileZoomed() async throws {
+        let (reader, window) = try await onScreen(
+            PreviewPDF.book(pages: 6), .single, size: CGSize(width: 400, height: 640))
+        defer { window.isHidden = true }
+        reader.zoom(by: 3)
+        reader.isFinding = true
+        reader.search.text = "tickets"
+        for _ in 0..<200 where reader.search.isLooking || reader.search.found.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(reader.search.found.count == 10)
+        for step in 0..<10 {
+            // A page is turned with a slide.
+            try await Task.sleep(for: .milliseconds(900))
+            let at = try #require(reader.search.at)
+            let current = try #require(reader.search.found[at].selection)
+            let page = try #require(current.pages.first)
+            let view = reader.canvas.pdf
+            #expect(abs(view.scaleFactor / view.scaleFactorForSizeToFit - 3) < 0.01, "at the hit \(at), step \(step)")
+            #expect(view.bounds.contains(view.convert(current.bounds(for: page), from: page)), "the hit \(step)")
+            reader.search.next()
+        }
+    }
+
     @Test("Large scans, three spreads zoomed in, stay within bounds")
     func scans() async throws {
         // Pages of 300 dots to the inch, no two alike.

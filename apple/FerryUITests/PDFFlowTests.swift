@@ -134,7 +134,7 @@ final class PDFFlowTests: PDFFlowTestCase {
         XCTAssertTrue(title("Long book.pdf").appears())
         layout(app, "One Page")
         choose(app, "Next File")
-        XCTAssertTrue(title("Scripted.pdf").appears() || title("Locked.pdf").appears(), "Next File went nowhere")
+        XCTAssertTrue(title("Scanned.pdf").appears(), "Next File went nowhere")
         choose(app, "Previous File")
         XCTAssertTrue(title("Long book.pdf").appears())
         says(app, "Page 1 of 240", "in the file that was come back to")
@@ -159,7 +159,7 @@ final class PDFFlowTests: PDFFlowTestCase {
         let app = open()
         says(app, "Page 1 of 240", "at the start")
         swipe(app, left: true)
-        XCTAssertTrue(app.navigationBars["Scripted.pdf"].appears(), "a swipe does not reach the next file")
+        XCTAssertTrue(app.navigationBars["Scanned.pdf"].appears(), "a swipe does not reach the next file")
         attach(app, "pdf-next-file")
         swipe(app, left: false)
         XCTAssertTrue(app.navigationBars["Long book.pdf"].appears(), "a swipe back does not reach it again")
@@ -235,6 +235,8 @@ final class PDFFlowTests: PDFFlowTestCase {
         guard let looks = last("viewer.pdf.looks") else { return XCTFail("no reading options") }
         tapStill(looks)
         tapStill(element(app, "pdf.layout.single"))
+        // Or the swipe goes to the next file, as it should in the scroll.
+        waitFor(element(app, "pdf.layout.single"), "isSelected == true", "the layout was not taken")
         tap(app, "pdf.looks.done", "Done")
         Patience.rest(1)
         last("viewer.pdf.pages")?.swipeLeft()
@@ -468,11 +470,18 @@ final class PDFFlowTests: PDFFlowTestCase {
         wait(app, "viewer.pdf.find", "the search, from Command F")
     }
 
-    /// The page number goes when the page has rested, and comes back.
+    /// With the bars the number is a button of theirs. On the page alone it
+    /// goes when the page has rested, and comes back.
     func testThePageNumberGoesAndComesBack() {
         let app = open("1:Books/Long book.pdf", ["-FerryPageNumberStays", "NO"], turned: .landscapeLeft)
         defer { XCUIDevice.shared.orientation = .portrait }
         layout(app, "One Page")
+        let pages = element(app, "viewer.pdf.pages")
+        let hide = {
+            pages.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            self.eventually("a tap does not hide the bar") { !self.element(app, "viewer.done").isHittable }
+        }
+        hide()
         let number = element(app, "viewer.pdf.position")
         XCTAssertTrue(number.appears())
         Patience.rest(5)
@@ -482,7 +491,8 @@ final class PDFFlowTests: PDFFlowTestCase {
         // A tap where it was is a tap on the page.
         number.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertFalse(app.alerts.firstMatch.exists, "a number nobody sees was tapped")
-        eventually("a tap does not hide the bar") { !self.element(app, "viewer.done").isHittable }
+        eventually("a tap does not bring the bar back") { self.element(app, "viewer.done").isHittable }
+        hide()
         Patience.rest(1)
         attach(app, "pdf-alone-turned")
         swipe(app, left: true)

@@ -67,7 +67,9 @@ enum ReadingPaper: String, CaseIterable, Sendable {
     var ground: UIColor {
         switch self {
         case .sepia: UIColor(red: 0.92, green: 0.87, blue: 0.76, alpha: 1)
-        case .gray, .black:
+        // No edge round the page: in a dark room it shows as a box.
+        case .black: .black
+        case .gray:
             UIColor.secondarySystemBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
         case .white, .auto: .secondarySystemBackground
         }
