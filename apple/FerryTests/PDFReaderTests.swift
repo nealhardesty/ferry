@@ -424,7 +424,7 @@ struct PDFReaderTests {
         // the tests before this one first. So a view with nothing of
         // Ferry's is shown last, and until that one is let go, PDFKit has
         // not come to the end. What is held long after it is held by Ferry.
-        weak var last = try await plain(data)
+        weak let last = try await plain(data)
         let clock = ContinuousClock.now
         var (fewest, since) = (left(), clock)
         while fewest > 0, last != nil || ContinuousClock.now - since < .seconds(150) {
