@@ -69,6 +69,11 @@ What a simulator cannot show. Any PDF with text will do, a book with chapters is
 - **A closed document stays in memory for a while**: PDFKit works about 0.7 s on each page it has shown before it lets
   go, in the simulator. That holds for a document from a vault too, after the vault has locked. Nothing of it is written
   to the device.
+- **Picture in picture is off, and 0.11 had it on the iPad**: left with a film playing, 0.11 went on in the small window
+  (seen on the simulator), and this pauses. The declaration for sound in the background would let a film play on behind a
+  locked screen, so the player pauses by itself on leaving. To have both, it must not pause while the window is showing.
+- **The look at a link** is not tried by a test on the iPad: the test returns early there.
+- **A menu's choice that was lost twice on the iPad** is not explained (SPEC §27, 2026-12-31).
 - **A question for the owner.** Without the app lock the app switcher's picture shows whatever is open, a file of a vault
   too. SPEC §14.3 promises a blank picture only with the app lock. Should a vault's file be covered there always?
 - **Devices.** Everything ran on simulators with iOS 27.3. No iPhone or iPad was held in a hand.
