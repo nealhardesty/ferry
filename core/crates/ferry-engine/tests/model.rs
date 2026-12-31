@@ -1,8 +1,8 @@
 //! The engine against a reference model, and against itself reversed.
 //!
 //! The model is SPEC §6.2's table written a second time, as plainly as
-//! it can be: whole files compared by content, no times, no versions, no
-//! journal. After every run of a generated history, the stores must hold
+//! it can be: whole files compared by content, and by whether it is still
+//! the same file, no times, no versions, no journal. After every run of a generated history, the stores must hold
 //! exactly what the model says they hold, and each side's trash must
 //! have gained exactly what the model says was replaced or deleted.
 //!
@@ -28,6 +28,7 @@ use ferry_store::backend::sim::SimStore;
 use ferry_store::{Bytes, Store};
 
 type Files = BTreeMap<String, Bytes>;
+type Ids = BTreeMap<String, u64>;
 
 #[derive(Clone, Debug)]
 struct Rng(u64);
@@ -148,12 +149,15 @@ fn not_ferrys() -> Bytes {
     Bytes::from_static(b"\0not ferry's\0")
 }
 
-fn st(now: Option<&Bytes>, was: Option<&Bytes>) -> St {
+/// `other` says that another file has taken the place of the synced one.
+/// A file moved there counts as changed even if it holds the same bytes:
+/// its version is another (SPEC §6.20, 1).
+fn st(now: Option<&Bytes>, was: Option<&Bytes>, other: bool) -> St {
     match (now, was) {
         (None, None) => St::Absent,
         (Some(_), None) => St::New,
         (None, Some(_)) => St::Deleted,
-        (Some(a), Some(b)) if a == b => St::Unchanged,
+        (Some(a), Some(b)) if a == b && !other => St::Unchanged,
         (Some(_), Some(_)) => St::Changed,
     }
 }
@@ -174,11 +178,30 @@ struct Expect {
 #[derive(Debug, Default)]
 struct Model {
     synced: BTreeMap<String, (Bytes, Bytes)>,
+    /// Which files those were, hub's and target's, by the store's own
+    /// identity: what tells two files with the same bytes apart.
+    files: BTreeMap<String, (Option<u64>, Option<u64>)>,
+    /// The paths the last run synced, whose files are still to be learned.
+    fresh: BTreeSet<String>,
     first: bool,
 }
 
+fn identities(store: &SimStore) -> Ids {
+    store
+        .tree()
+        .into_iter()
+        .map(|(path, item)| (path.as_str().to_owned(), item.id))
+        .collect()
+}
+
 impl Model {
-    fn run(&mut self, hub: &Files, target: &Files, mode: SyncMode, rule: ConflictRule) -> Expect {
+    fn run(
+        &mut self,
+        (hub, hub_ids): (&Files, &Ids),
+        (target, target_ids): (&Files, &Ids),
+        mode: SyncMode,
+        rule: ConflictRule,
+    ) -> Expect {
         if self.first {
             // SPEC §6.10: no trustworthy snapshot.
             self.synced.clear();
@@ -193,12 +216,16 @@ impl Model {
             .chain(target.keys())
             .chain(self.synced.keys())
             .collect();
-        let mut synced = self.synced.clone();
+        // What this run syncs, and what it forgets.
+        let mut synced: BTreeMap<String, (Bytes, Bytes)> = BTreeMap::new();
+        let mut forgotten: BTreeSet<String> = BTreeSet::new();
         for key in keys {
             let (h, t) = (hub.get(key), target.get(key));
             let was = self.synced.get(key);
-            let hs = st(h, was.map(|w| &w.0));
-            let ts = st(t, was.map(|w| &w.1));
+            let file = self.files.get(key).copied().unwrap_or_default();
+            let other = |now: Option<&u64>, was: Option<u64>| was.is_some() && now != was.as_ref();
+            let hs = st(h, was.map(|w| &w.0), other(hub_ids.get(key), file.0));
+            let ts = st(t, was.map(|w| &w.1), other(target_ids.get(key), file.1));
 
             // The handful of things a row of the table can ask for.
             let to_target = |out: &mut Expect, synced: &mut BTreeMap<String, (Bytes, Bytes)>| {
@@ -225,10 +252,16 @@ impl Model {
                 continue;
             }
             if (hs, ts) == (St::Deleted, St::Deleted) {
-                synced.remove(key);
+                forgotten.insert(key.clone());
                 continue;
             }
-            if both_new_or_changed && same {
+            // One side only looks changed, and both hold the same (SPEC
+            // §6.20, 3).
+            let only_looks_changed = matches!(
+                (hs, ts),
+                (St::Changed, St::Unchanged) | (St::Unchanged, St::Changed)
+            );
+            if (both_new_or_changed || only_looks_changed) && same {
                 // Row 6: record, copy nothing.
                 synced.insert(key.clone(), (h.unwrap().clone(), t.unwrap().clone()));
                 continue;
@@ -244,12 +277,12 @@ impl Model {
                     (St::Deleted, St::Unchanged) => {
                         out.target_trash.push(t.unwrap().clone());
                         out.target.remove(key);
-                        synced.remove(key);
+                        forgotten.insert(key.clone());
                     }
                     (St::Unchanged, St::Deleted) => {
                         out.hub_trash.push(h.unwrap().clone());
                         out.hub.remove(key);
-                        synced.remove(key);
+                        forgotten.insert(key.clone());
                     }
                     _ => match rule {
                         ConflictRule::HubWins => to_target(&mut out, &mut synced),
@@ -274,7 +307,7 @@ impl Model {
                     (St::Deleted, St::Unchanged) => {
                         out.target_trash.push(t.unwrap().clone());
                         out.target.remove(key);
-                        synced.remove(key);
+                        forgotten.insert(key.clone());
                     }
                     // A file Ferry never put there, or one changed where
                     // the hub's is gone: kept, and a conflict raised.
@@ -286,7 +319,7 @@ impl Model {
                     | (St::Unchanged, St::Deleted) => to_target(&mut out, &mut synced),
                     (St::Deleted, _) => {
                         // Leave it; forget the path.
-                        synced.remove(key);
+                        forgotten.insert(key.clone());
                     }
                     (St::Absent, St::New) | (St::Unchanged, St::Changed) => {}
                     _ => match rule {
@@ -308,7 +341,9 @@ impl Model {
                 },
             }
         }
-        self.synced = synced;
+        self.synced.retain(|key, _| !forgotten.contains(key));
+        self.fresh = synced.keys().cloned().collect();
+        self.synced.extend(synced);
         self.first = false;
         out.hub_trash.sort();
         out.target_trash.sort();
@@ -324,7 +359,16 @@ impl Model {
             {
                 self.synced
                     .insert(path.clone(), (content.clone(), content.clone()));
+                self.fresh.insert(path.clone());
             }
+        }
+    }
+
+    /// Learns which files the run left at the paths it synced.
+    fn learn_files(&mut self, hub: &Ids, target: &Ids) {
+        for path in std::mem::take(&mut self.fresh) {
+            let now = (hub.get(&path).copied(), target.get(&path).copied());
+            self.files.insert(path, now);
         }
     }
 }
@@ -439,7 +483,12 @@ async fn against_the_model(seed: u64) -> (u64, u64) {
         let (hub_trash, target_trash) = (trash(&w.hub), trash(w.target()));
         let was_first = model.first;
         let was = model.synced.clone();
-        let expect = model.run(&hub_before, &target_before, mode, rule);
+        let expect = model.run(
+            (&hub_before, &identities(&w.hub)),
+            (&target_before, &identities(w.target())),
+            mode,
+            rule,
+        );
         let report = w
             .engine
             .run(w.sync, RunOptions::manual().approve_everything())
@@ -497,6 +546,7 @@ async fn against_the_model(seed: u64) -> (u64, u64) {
             );
         }
         model.adopt_copies(&hub_after, &target_after);
+        model.learn_files(&identities(&w.hub), &identities(w.target()));
 
         // P3, here too.
         let again = w
@@ -544,6 +594,15 @@ fn the_engine_agrees_with_the_reference_model() {
         conflicts += c;
     }
     println!("model: {count} seeds from {base}, {runs} runs compared, {conflicts} conflicts");
+}
+
+/// Two files with the same bytes changed places on the target of an
+/// add-only sync, and the hub's file was edited: the target's is another
+/// file than the one synced, so both changed, and it is kept. The nightly
+/// run of 2026-12-31 found that the model could not tell them apart.
+#[test]
+fn a_file_with_the_same_bytes_is_still_another_file() {
+    runtime().block_on(against_the_model(1_798_717_051));
 }
 
 // ---- symmetry -----------------------------------------------------------------
