@@ -132,7 +132,7 @@ def git_clone():
     os.chmod(os.path.join(start.path, "run.sh"), 0o755)
     os.symlink("read me.txt", os.path.join(start.path, "link"))
     start.push("First")
-    walk.tab("Browse")
+    walk.locations()
     walk.reach("Add Location")
     walk.reach("Git Repository")
     walk.fill("Address", f"{PHONE_HOST}/{USER}/{name()}.git")
@@ -351,7 +351,11 @@ def git_killed():
         raise walk.Stopped("no sync was cut off: the times are wrong for this computer")
     # The other branch has none of those files, and another version of one.
     cut = 0
-    for turn, after in enumerate((0.1, "50", "1", "0", "50", 1.5)):
+    # When none of the six lands inside a switch, the round is made again, twice at most.
+    times = (0.1, "50", "1", "0", "50", 1.5)
+    for turn, after in enumerate(times * 3):
+        if cut and turn >= len(times) and turn % 2 == 0:
+            break
         walk.shell(f"echo 'not committed {turn}' >{folder()}/loose.txt")
         walk.reach("Branches")
         walk.tap("main" if turn % 2 else "phone-work")
@@ -482,7 +486,7 @@ def git_clone_killed():
     """Ferry ends in the middle of a clone. Nothing half is taken for a repository, and it can be cloned again."""
     walk.shell(f"rm -rf {folder()}")
     for after in (0.5, 1.5, None):
-        walk.tab("Browse")
+        walk.locations()
         walk.reach("Add Location")
         walk.reach("Git Repository")
         walk.fill("Address", f"{PHONE_HOST}/{USER}/{name()}.git")
