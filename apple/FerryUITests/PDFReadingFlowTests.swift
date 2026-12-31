@@ -129,6 +129,7 @@ final class PDFReadingFlowTests: PDFFlowTestCase {
         let app = open("1:Books/Scanned.pdf")
         look(app, "as-text")
         wait(app, "viewer.pdf.text.show-page", "why there are no words")
+        wait(app, "viewer.pdf.scans.read", "Recognize Text beside it")
         attach(app, "pdf-scan-no-text")
         tap(app, "viewer.pdf.text.show-page", "Show the Page")
         wait(app, "viewer.pdf.pages", "the pages")
@@ -168,8 +169,10 @@ final class PDFReadingFlowTests: PDFFlowTestCase {
         let app = open("1:Books/Long book.pdf", ["-FerryBrowse", "1:Books"])
         choose(app, "Save or Print Pages…")
         let field = wait(app, "pdf.take.pages", "the pages")
-        tapStill(field)
+        // Behind what it holds: a tap in the middle can put the cursor before it.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.99, dy: 0.5)).tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4) + "3, 8-12")
+        XCTAssertEqual(field.value as? String, "3, 8-12")
         attach(app, "pdf-take")
         tap(app, "pdf.take.save", "Save as a New PDF")
         wait(app, "pdf.take.saved", "that it is saved")
@@ -250,5 +253,15 @@ final class PDFReadingFlowTests: PDFFlowTestCase {
             Patience.rest(1)
             attach(app, "pdf-looks-\(paper)")
         }
+        tap(app, "pdf.looks.done", "Done")
+        layout(app, "One Page")
+        tap(app, "viewer.pdf.position", "the page number")
+        type(app, "240")
+        says(app, "Page 240 of 240", "the page with a picture")
+        Patience.rest(2)
+        attach(app, "pdf-black-photo")
+        element(app, "viewer.pdf.pages").tap()
+        Patience.rest(1)
+        attach(app, "pdf-black-alone")
     }
 }

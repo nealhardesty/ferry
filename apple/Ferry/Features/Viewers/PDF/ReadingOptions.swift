@@ -55,6 +55,15 @@ enum ReadingPaper: String, CaseIterable, Sendable {
     }
 
     /// The room beside the pages.
+    /// How dark what stands on that ground must be; `nil`: as the system is.
+    var scheme: ColorScheme? {
+        switch self {
+        case .sepia: .light
+        case .gray, .black: .dark
+        case .white, .auto: nil
+        }
+    }
+
     var ground: UIColor {
         switch self {
         case .sepia: UIColor(red: 0.92, green: 0.87, blue: 0.76, alpha: 1)

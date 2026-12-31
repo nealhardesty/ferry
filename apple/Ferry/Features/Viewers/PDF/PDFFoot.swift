@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// Bars over the pages are as light or dark as the paper, whatever the
+/// system is.
+struct PDFOnPaper: ViewModifier {
+    let reader: PDFReader
+    @Environment(\.colorScheme) private var system
+
+    func body(content: Content) -> some View {
+        content.environment(\.colorScheme, reader.paper.scheme ?? system)
+    }
+}
+
+/// And so are the reader's sheets: a white one over black paper would
+/// blind. In a pane it is only the sheet's own part of the window.
+struct PDFSheetOnPaper: ViewModifier {
+    let reader: PDFReader
+    let pane: BrowsePane
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(PDFOnPaper(reader: reader))
+            .preferredColorScheme(pane.sheet == nil ? reader.paper.scheme : nil)
+    }
+}
+
 /// What stands at the foot of a document (SPEC §22.10): with the bars, a
 /// line to go through the whole of it, the page, and the way back after a
 /// jump; without them, for a moment, the page only.
@@ -66,7 +90,8 @@ struct PDFFoot: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, isLow ? 2 : 6)
                 .frame(maxWidth: .infinity)
-                .background { Rectangle().fill(.bar).ignoresSafeArea() }
+                // As the bar at the top: the paper goes on under both.
+                .background { Color(uiColor: reader.paper.ground).ignoresSafeArea() }
                 // Not only its own height: it lies on the edge of the
                 // screen, down to which the pages would go.
                 .onGeometryChange(for: CGFloat.self) {

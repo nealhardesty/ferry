@@ -71,6 +71,11 @@
                         withAttributes: body)
                     ("\(number)" as NSString).draw(
                         at: CGPoint(x: area.midX - 6, y: area.maxY - 14), withAttributes: body)
+                    // A picture among words: it keeps its colors on dark paper.
+                    if number == 240, pages == 240 {
+                        UIImage(data: PreviewContent.picture(named: "Lighthouse.png", side: 400))?.draw(
+                            in: CGRect(x: area.minX, y: area.maxY - 145, width: 120, height: 120))
+                    }
                 }
             }
             return contents(

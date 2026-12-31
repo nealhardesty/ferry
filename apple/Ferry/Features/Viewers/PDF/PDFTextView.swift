@@ -99,7 +99,6 @@ private struct PDFTextPage: View {
             Text(why).font(.callout).foregroundStyle(.secondary)
             if isPicture {
                 PDFScansOffer(reader: reader).font(.footnote).buttonStyle(.bordered)
-                    .task { await reader.scans.check() }
             }
             Button("Show the Page") {
                 reader.readTo(page)
@@ -110,6 +109,9 @@ private struct PDFTextPage: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 24)
+        // Not on the offer: it is empty until this is known, and what is
+        // empty never begins.
+        .task { if isPicture { await reader.scans.check() } }
     }
 
     /// With what is being read aloud and what is searched for marked.

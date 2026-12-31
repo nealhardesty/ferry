@@ -129,7 +129,8 @@ enum PDFLayout {
     }
 
     /// Lines to paragraphs. A line goes on where the one before it ended if
-    /// it follows closely, is as tall, and the one before was full.
+    /// it follows closely, is as tall, and the one before was full or ended in
+    /// the midst of a sentence.
     static func blocks(_ lines: [PDFLine], page: CGRect) -> [PDFPageText.Block] {
         let lines = withoutPageNumber(lines, page: page)
         guard !lines.isEmpty else { return [] }
@@ -194,7 +195,13 @@ enum PDFLayout {
         let isFull = before.box.width > width * 0.72
         // Set in: a paragraph begins.
         let isSetIn = line.box.minX - before.box.minX > usual * 0.7 && line.box.maxX > before.box.maxX - usual
-        return isFull && !isSetIn
+        return (isFull || isMidSentence(before.text, line.text)) && !isSetIn
+    }
+
+    /// A short line that ends in a comma, with a small letter after it: its
+    /// writer broke it there, and the sentence goes on.
+    private static func isMidSentence(_ one: String, _ two: String) -> Bool {
+        one.last { !$0.isWhitespace } == "," && two.first { !$0.isWhitespace }?.isLowercase == true
     }
 
     /// The column a point is in: the lines that stand over each other there,

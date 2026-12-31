@@ -49,6 +49,21 @@ does in a viewer keeps the vault open (`ViewerChrome.used`, called by `PaneWatch
 `FerryUITests/VaultLockFlowTests` for vaults. `-FerryPageNumberStays YES`
 keeps the page number on screen; `-FerryPreviewRoll YES` adds a folder of a hundred photos.
 
+## Ten minutes with a real iPhone
+
+What a simulator cannot show. Any PDF with text will do, a book with chapters is best.
+
+1. **Read Aloud with the screen locked.** Menu, Read Aloud, lock the iPhone. The voice goes on; the lock screen has pause
+   and a sentence back and on. With the app lock on, it says only "Ferry" there, without the name of the file.
+2. **A call, or Siri, while it reads.** It pauses, and does not begin again by itself in the middle of the call.
+3. **Headphones.** Their button pauses. Pulled out or switched off, the voice stops and does not go on aloud.
+4. **A film, locked.** Play one, lock, unlock: it stands paused where it was. The same through the app switcher.
+5. **A paper scan of your own.** Find in Document, Recognize Text: how long does the first page take, are the words right?
+6. **VoiceOver on** (three clicks of the side button): page number up and down with one finger, three fingers turn the page,
+   Reading Options says which layout and paper are chosen.
+7. **By hand:** hold a link, tap twice on a column, draw the line through the book, turn at the edges, in the thumb's reach.
+8. **At night:** paper Automatic, the system dark. Is it calm? Do photos keep their colors?
+
 ## Not done, or not proven
 
 - **A closed document stays in memory for a while**: PDFKit works about 0.7 s on each page it has shown before it lets

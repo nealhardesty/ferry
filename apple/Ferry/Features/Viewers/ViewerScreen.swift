@@ -145,6 +145,7 @@ struct ViewerScreen: View {
             .overlay(alignment: .bottom) {
                 if let reader, let peek = reader.peek {
                     PDFPeekCard(reader: reader, peek: peek, pane: pane)
+                        .modifier(PDFOnPaper(reader: reader))
                         .padding(.bottom, reader.footRoom)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.92).combined(with: .opacity))
                 }
@@ -153,11 +154,11 @@ struct ViewerScreen: View {
             .toolbar(immersed ? .hidden : .automatic, for: .navigationBar)
             // The bar lies on the ground of the pages.
             .toolbarColorScheme(
-                reader?.state == .ready && reader?.paper.isDark == true ? .dark : nil, for: .navigationBar
+                reader?.state == .ready ? reader?.paper.scheme : nil, for: .navigationBar
             )
             .statusBarHidden(immersed)
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let reader, reader.isFinding { PDFFindBar(reader: reader) }
+                if let reader, reader.isFinding { PDFFindBar(reader: reader).modifier(PDFOnPaper(reader: reader)) }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { atTheFoot }
             .onGeometryChange(for: Bool.self) {
@@ -194,20 +195,29 @@ struct ViewerScreen: View {
             immerse(false)
         }
         .paneSheet(Self.contentsSheet, isPresented: $showsContents) {
-            if let reader { PDFContentsView(pane: pane, reader: reader) { showsContents = false } }
+            if let reader {
+                PDFContentsView(pane: pane, reader: reader) { showsContents = false }
+                    .modifier(PDFSheetOnPaper(reader: reader, pane: pane))
+            }
         }
         .paneSheet(
             Self.takeSheet,
             isPresented: Binding(get: { reader?.isTaking ?? false }, set: { reader?.isTaking = $0 })
         ) {
-            if let reader { PDFTakePagesView(reader: reader, pane: pane) { reader.isTaking = false } }
+            if let reader {
+                PDFTakePagesView(reader: reader, pane: pane) { reader.isTaking = false }
+                    .modifier(PDFSheetOnPaper(reader: reader, pane: pane))
+            }
         }
         .errorAlert(
             "Could Not Open the Notes",
             error: Binding(get: { reader?.notesFailed }, set: { reader?.notesFailed = $0 })
         )
         .paneSheet(Self.looksSheet, isPresented: $showsLooks) {
-            if let reader { PDFLooksView(reader: reader) { showsLooks = false } }
+            if let reader {
+                PDFLooksView(reader: reader) { showsLooks = false }
+                    .modifier(PDFSheetOnPaper(reader: reader, pane: pane))
+            }
         }
         .onAppear {
             chrome.used = use(services)
@@ -301,6 +311,7 @@ struct ViewerScreen: View {
         let moving = chrome.animations[item]
         if let reader, reader.state == .ready {
             PDFFoot(reader: reader, isAlone: immersed, isLow: isLow)
+                .modifier(PDFOnPaper(reader: reader))
         } else if moving != nil || (request.items.count > 1 && !hasSound && !isPDF) {
             VStack(spacing: 8) {
                 if let moving {

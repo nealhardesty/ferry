@@ -294,6 +294,7 @@ final class PDFReader {
             else { return }
             guard let picture = await images.picture(of: page, side: ReadingPictures.side) else { return }
             await ReadingPictures.keep(picture, of: place)
+            ReadingPicturesNews.shared.tell()
         }
     }
 

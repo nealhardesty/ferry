@@ -425,6 +425,54 @@ struct PDFReaderTests {
         try agree(reader, "after 80 pages")
     }
 
+    @Test("Two taps fill the width with the column", arguments: [ReadingLayout.single, .continuous])
+    func column(layout: ReadingLayout) async throws {
+        let (reader, window) = try await onScreen(
+            PreviewPDF.book(pages: 6), layout, size: CGSize(width: 400, height: 640))
+        defer { window.isHidden = true }
+        reader.go(to: 1)
+        try await Task.sleep(for: .milliseconds(400))
+        let view = reader.canvas.pdf
+        let page = try #require(reader.document?.page(at: 1))
+        let lines = PDFWords.lines(of: page)
+        let line = try #require(lines.first { $0.text.contains("west pier") })
+        let column = try #require(PDFLayout.column(at: CGPoint(x: line.box.midX, y: line.box.midY), of: lines))
+        let point = view.convert(CGPoint(x: line.box.midX, y: line.box.midY), from: page)
+        #expect(reader.canvas.wantsColumn?(point) == true)
+        reader.canvas.fitColumn?(point)
+        // Longer than the wait for a zoom that springs back.
+        try await Task.sleep(for: .milliseconds(700))
+        let seen = view.convert(column, from: page)
+        #expect(seen.width > view.bounds.width * 0.9, "\(seen) in \(view.bounds)")
+        #expect(seen.minX > -1 && seen.maxX < view.bounds.width + 1, "\(seen) in \(view.bounds)")
+        #expect(view.bounds.contains(view.convert(CGPoint(x: line.box.midX, y: line.box.midY), from: page)))
+        #expect(reader.canvas.wantsColumn?(point) == false, "the next two taps show the page whole")
+    }
+
+    @Test("A place that is found on a page zoomed in is brought into view, and the zoom stays")
+    func foundWhileZoomed() async throws {
+        let (reader, window) = try await onScreen(
+            PreviewPDF.book(pages: 6), .single, size: CGSize(width: 400, height: 640))
+        defer { window.isHidden = true }
+        reader.go(to: 1)
+        reader.zoom(by: 3)
+        try await Task.sleep(for: .milliseconds(400))
+        let view = reader.canvas.pdf
+        let page = try #require(reader.document?.page(at: 1))
+        let scale = view.scaleFactor
+        #expect(scale > view.scaleFactorForSizeToFit * 2.9)
+        for line in [PDFWords.lines(of: page).last, PDFWords.lines(of: page).first].compactMap(\.self) {
+            view.go(to: line.box, on: page)
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(view.scaleFactor == scale)
+            #expect(view.convert(line.box, from: page).intersects(view.bounds), "\(line.text)")
+            let word = try #require(page.selection(for: NSRange(location: line.range.location, length: 1)))
+            view.go(to: word)
+            #expect(view.scaleFactor == scale)
+            #expect(view.bounds.contains(view.convert(word.bounds(for: page), from: page)), "\(line.text)")
+        }
+    }
+
     @Test("Large scans, three spreads zoomed in, stay within bounds")
     func scans() async throws {
         // Pages of 300 dots to the inch, no two alike.

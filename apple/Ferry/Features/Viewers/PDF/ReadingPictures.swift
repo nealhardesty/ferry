@@ -45,6 +45,16 @@ enum ReadingPictures {
     }
 }
 
+/// Tells the rows that a picture has been made: it is, only once the viewer
+/// has closed over them.
+@MainActor
+@Observable
+final class ReadingPicturesNews {
+    static let shared = ReadingPicturesNews()
+    private(set) var version = 0
+    func tell() { version += 1 }
+}
+
 /// A document under way: the page it was left at, and how far that is.
 struct ReadingUnderWayRow: View {
     let one: ReadingUnderWay
@@ -83,8 +93,11 @@ struct ReadingUnderWayRow: View {
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
-        .task(id: one) {
-            picture = await ReadingPictures.picture(of: ItemPlace(locationId: one.locationId, path: one.path))
-        }
+        .task(id: ReadingPicturesNews.shared.version) { await look() }
+        .task(id: one) { await look() }
+    }
+
+    private func look() async {
+        picture = await ReadingPictures.picture(of: ItemPlace(locationId: one.locationId, path: one.path))
     }
 }

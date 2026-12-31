@@ -82,7 +82,14 @@ final class AppRuntime {
         #if DEBUG
             FreshStart.forgetPlacesIfAsked()
             let hostsUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-            if hostsUnitTests || LaunchArguments.bool("FerryPreviewCore") { return PreviewCore() }
+            if hostsUnitTests || LaunchArguments.bool("FerryPreviewCore") {
+                // It remembers nothing of the run before, and neither may
+                // the caches of what was read in it.
+                for folder in [PDFScanStore.folder, ReadingPictures.folder] {
+                    try? FileManager.default.removeItem(at: folder)
+                }
+                return PreviewCore()
+            }
             FreshStart.applyIfAsked()
         #endif
         return LiveCore()

@@ -30,6 +30,19 @@ struct PDFWordsTests {
         #expect(made.map(\.text) == ["The harbourmaster wrote. A letter.", "Next to it"])
     }
 
+    @Test("A short line that ends in a comma goes on with a small letter, and no other short line does")
+    func midSentence() {
+        let made = PDFLayout.blocks(
+            lines([
+                ("It leaves when the tide is", 200), ("under two metres,", 90), ("and from the west otherwise", 200),
+                ("apples", 40), ("pears,", 40), ("Plums", 200),
+            ]), page: page)
+        #expect(
+            made.map(\.text) == [
+                "It leaves when the tide is under two metres, and from the west otherwise apples", "pears,", "Plums",
+            ])
+    }
+
     @Test("A heading is one by its height, and the page's number is not text")
     func headings() {
         let head = lines([("On Crossing", 200)], top: 540, height: 20)

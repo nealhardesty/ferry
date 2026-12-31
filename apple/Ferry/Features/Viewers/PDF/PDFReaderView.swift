@@ -9,6 +9,8 @@ struct PDFViewer: View {
     let context: ViewerContext
     @State private var reader: PDFReader?
     @State private var newer: OpenedFile?
+    /// What lies under the pages at the foot, where they do not go.
+    @State private var below: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -21,7 +23,15 @@ struct PDFViewer: View {
                 if let reader, reader.isAsText {
                     PDFTextView(reader: reader)
                 } else if let reader {
-                    PDFCanvasView(canvas: reader.canvas).padding(.bottom, reader.footRoom)
+                    // The foot is measured down to the edge of the screen,
+                    // and the pages may end above that by themselves.
+                    PDFCanvasView(canvas: reader.canvas)
+                        .padding(.bottom, max(reader.footRoom - below, 0))
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.safeAreaInsets.bottom
+                        } action: {
+                            below = $0
+                        }
                 }
             case .locked(let wrong):
                 if let reader { PDFPasswordView(reader: reader, wrong: wrong) }
@@ -53,6 +63,9 @@ struct PDFViewer: View {
         }
         .onAppear { if let reader { chrome.readers[context.item] = reader } }
         .onDisappear {
+            // Here too: this view goes before the viewer round it does, which
+            // then finds no reader to end.
+            reader?.endReading()
             if chrome.readers[context.item] === reader { chrome.readers[context.item] = nil }
             if let newer {
                 let core = services.core

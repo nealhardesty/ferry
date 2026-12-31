@@ -572,7 +572,39 @@ final class PDFSheet: PDFView {
     /// A tap on a link moves the view by itself. Its pages are its own: the
     /// row turns instead.
     override func go(to destination: PDFDestination) {
-        guard let target = destination.page, stray(to: target) else { return super.go(to: destination) }
+        guard let target = destination.page else { return super.go(to: destination) }
+        guard !stray(to: target) else { return }
+        let point = destination.point
+        guard !own.isEmpty, !isGoing, point.x < CGFloat(kPDFDestinationUnspecifiedValue),
+            point.y < CGFloat(kPDFDestinationUnspecifiedValue)
+        else { return super.go(to: destination) }
+        move { scroll in
+            let there = scroll.convert(convert(point, from: target), from: self)
+            return CGRect(origin: there, size: scroll.bounds.size)
+        }
+    }
+
+    override func go(to selection: PDFSelection) {
+        guard let page = selection.pages.first(where: { has($0) }) else { return super.go(to: selection) }
+        go(to: selection.bounds(for: page), on: page)
+    }
+
+    override func go(to box: CGRect, on page: PDFPage) {
+        guard !own.isEmpty, has(page) else { return super.go(to: box, on: page) }
+        move { scroll in scroll.convert(convert(box, from: page), from: self).insetBy(dx: -40, dy: -60) }
+    }
+
+    /// Within the spread. The system's own way there fits the page to the
+    /// room again where pages are turned (SPEC §27, 2026-12-31).
+    private func move(to place: (UIScrollView) -> CGRect) {
+        guard let scroll = scrollViews.first else { return }
+        layoutIfNeeded()
+        // Not past the edges, and not at all where it is seen already.
+        let whole = CGRect(origin: .zero, size: scroll.contentSize)
+        let wanted = place(scroll)
+        let x = min(max(wanted.minX, 0), max(whole.maxX - wanted.width, 0))
+        let y = min(max(wanted.minY, 0), max(whole.maxY - wanted.height, 0))
+        scroll.scrollRectToVisible(CGRect(x: x, y: y, width: wanted.width, height: wanted.height), animated: false)
     }
 
     /// Whatever else moves it, by a way that is not known here.
