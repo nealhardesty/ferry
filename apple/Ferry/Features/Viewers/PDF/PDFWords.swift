@@ -279,6 +279,7 @@ actor PDFWords {
     func pagesWithoutText() async -> [Int] {
         var found: [Int] = []
         for index in 0..<document.pageCount where scanned[index] == nil {
+            guard !Task.isCancelled else { break }
             autoreleasepool {
                 if let page = document.page(at: index), Self.isBlank(page) || PDFPageText.runsLeft(page.string ?? "") {
                     found.append(index)

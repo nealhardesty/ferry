@@ -77,7 +77,10 @@ final class PDFSearch {
                 guard !Task.isCancelled else { return }
                 if let page = document.page(at: index) {
                     let here: [PDFFound]
-                    if let lines = await scan(index) {
+                    let read = await scan(index)
+                    // Another word was typed, or the search closed, meanwhile.
+                    guard !Task.isCancelled else { return }
+                    if let lines = read {
                         let text = lines.map(\.text).joined(separator: "\n")
                         here = Self.matches(of: pattern, in: text).compactMap { range in
                             lines.lazy.compactMap { PDFLayout.part(range, of: $0) }.first

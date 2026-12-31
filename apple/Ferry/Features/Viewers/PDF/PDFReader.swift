@@ -242,6 +242,7 @@ final class PDFReader {
                 pageMs = try? await core.readingPace(locationId: item.locationId, path: item.path, ms: 0, pages: 0)
             }
         }
+        scans.begin()
         stayAwake()
         canvas.takeKeys()
     }
@@ -255,7 +256,7 @@ final class PDFReader {
         sleeping?.cancel()
         selfScroll.stop()
         speech.stop()
-        scans.stop()
+        scans.leave()
         ScreenAwake.hold(false, for: self)
         endFinding()
         canvas.takeKeys(false)
@@ -380,6 +381,8 @@ final class PDFReader {
     func forgetWords() {
         speech.stop()
         scans.forget()
+        trimming?.cancel()
+        PDFPrinting.close(of: self)
         mark([])
         words = nil
         if isAsText { setAsText(false) }
@@ -551,7 +554,12 @@ final class PDFReader {
     }
 
     /// A document of its own with these pages.
-    func document(of pages: [Int]) async -> Data? { await words?.document(of: pages) }
+    /// `nil` too if the vault it is in was locked meanwhile.
+    func document(of pages: [Int]) async -> Data? {
+        guard let words else { return nil }
+        let made = await words.document(of: pages)
+        return words === self.words ? made : nil
+    }
 
     // MARK: A finger held on a link, and two taps on a column
 

@@ -279,6 +279,65 @@ struct PDFThroughTests {
         reader.endReading()
     }
 
+    private func waitForWords(_ speech: PDFSpeech) async throws {
+        for _ in 0..<200 where speech.current == nil { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(speech.current != nil)
+    }
+
+    @Test("A sentence back from the first words, with only pictures before them, is no end")
+    func backFromTheFirst() async throws {
+        let reader = await open(item("Books/Cover.pdf"), BrowseFixture.core())
+        let words = reader.speech.text
+        reader.speech.text = { $0 < 11 ? nil : await words($0) }
+        reader.speech.start(at: 11)
+        try await waitForWords(reader.speech)
+        reader.speech.pause()
+        let first = reader.speech.current
+        reader.speech.skip(false)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(reader.speech.state == .paused && reader.speech.current == first)
+        reader.speech.resume()
+        #expect(reader.speech.state == .speaking)
+        reader.endReading()
+    }
+
+    @Test("A sentence back while the next page is on its way stays on this one")
+    func backFromTheNext() async throws {
+        let reader = await open(item("Books/Turn.pdf"), BrowseFixture.core())
+        let words = reader.speech.text
+        reader.speech.text = { page in
+            // A page that takes its time, whoever has stopped waiting.
+            if page == 12 { await Task.detached { try? await Task.sleep(for: .milliseconds(300)) }.value }
+            return await words(page)
+        }
+        reader.speech.start(at: 11)
+        try await waitForWords(reader.speech)
+        reader.speech.pause()
+        let all = try #require(await words(11)).sentences
+        try #require(all.count > 1)
+        for _ in all { reader.speech.skip(true) }
+        reader.speech.skip(false)
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(reader.speech.current?.page == 11)
+        reader.endReading()
+    }
+
+    @Test("A search that was closed adds nothing any more")
+    func closedSearch() async throws {
+        let reader = await open(item("Books/Closed.pdf"), BrowseFixture.core())
+        reader.search.scan = { _ in
+            await Task.detached { try? await Task.sleep(for: .milliseconds(500)) }.value
+            return nil
+        }
+        reader.search.text = "the"
+        // In the middle of a page.
+        try await Task.sleep(for: .milliseconds(500))
+        reader.search.end()
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(reader.search.found.isEmpty && reader.search.at == nil)
+        reader.endReading()
+    }
+
     @Test("It scrolls by itself as fast as was chosen, and not in leaps after a pause")
     func selfScroll() {
         #expect(PDFSelfScroll.step(speed: 100, height: 600, seconds: 0.05) == 3)

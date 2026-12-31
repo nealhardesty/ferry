@@ -73,6 +73,20 @@ struct VaultLockTests {
         #expect(services.pane.closedByLock?.reason == .appLock)
     }
 
+    @Test("What is read aloud out of a vault is silent at once, before any view has gone")
+    func readAloud() async throws {
+        let (core, services, _) = try await services()
+        let request = try await request(core, inside, "Itinerary.md")
+        let item = try #require(request.items.first)
+        let reader = PDFReader(item: item, core: core, keepsBookmarks: false)
+        services.pane.viewer = request
+        services.pane.chrome.readers = [item: reader]
+        reader.speech.start(at: 0)
+        #expect(reader.speech.state == .speaking)
+        services.closeAllVaults()
+        #expect(reader.speech.state == .off)
+    }
+
     @Test("Unsaved text waits in memory through a lock, and goes when the vault is removed")
     func text() async throws {
         let (core, services, vault) = try await services()

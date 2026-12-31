@@ -42,6 +42,9 @@ extension BrowsePane {
             // vault may have been locked in it.
             if let id = sheet?.id, ViewerScreen.sheets.contains(id) { sheet = nil }
             askingToLeave = nil
+            // At once: in the background the views may go much later, and
+            // what is read aloud would go on behind the lock screen.
+            for reader in chrome.readers.values { reader.forgetWords() }
             self.viewer = nil
             closed = place
         }

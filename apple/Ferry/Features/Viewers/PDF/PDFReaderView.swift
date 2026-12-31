@@ -82,12 +82,11 @@ struct PDFViewer: View {
         let folder = FileNames.parent(of: context.item.path)
         for await event in services.core.events() {
             switch event {
-            case .vaultLocked:
-                if services.isVault(context.item.locationId),
-                    services.vault(inside: context.item.locationId)?.unlocked != true
-                {
-                    reader?.forgetWords()
-                }
+            case .vaultLocked(let vault, _):
+                if services.insides[context.item.locationId] == vault { reader?.forgetWords() }
+                continue
+            case .settingChanged("security.app_lock"):
+                reader?.speech.tellLockScreen()
                 continue
             case .folderChanged(let id, let path) where id == context.item.locationId && path == folder: break
             case .missed: break

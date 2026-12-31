@@ -191,10 +191,7 @@ struct PDFTakePagesView: View {
         // It is seen on the printer and on the way there.
         info.jobName = reader.isPrivate ? "Ferry" : reader.item.name
         info.outputType = .general
-        let printer = UIPrintInteractionController.shared
-        printer.printInfo = info
-        printer.printingItem = made
-        printer.present(animated: true) { printer, _, _ in printer.printingItem = nil }
+        PDFPrinting.show(made, info, of: reader)
     }
 
     private func copy() async {
@@ -205,6 +202,32 @@ struct PDFTakePagesView: View {
             [[UTType.png.identifier: data]], options: reader.isPrivate ? [.localOnly: true] : [:])
         wasCopied = true
         UIAccessibility.post(notification: .announcement, argument: String(localized: "Copied"))
+    }
+}
+
+/// The system's sheet for printing. It is none of Ferry's own, so closing a
+/// pane's sheets does not close it: a vault that locks does so here.
+@MainActor
+enum PDFPrinting {
+    private static weak var reader: PDFReader?
+
+    static func show(_ pages: Data, _ info: UIPrintInfo, of reader: PDFReader) {
+        let printer = UIPrintInteractionController.shared
+        printer.printInfo = info
+        printer.printingItem = pages
+        Self.reader = reader
+        printer.present(animated: true) { printer, _, _ in
+            printer.printingItem = nil
+            Self.reader = nil
+        }
+    }
+
+    static func close(of reader: PDFReader) {
+        guard Self.reader === reader else { return }
+        Self.reader = nil
+        let printer = UIPrintInteractionController.shared
+        printer.dismiss(animated: false)
+        printer.printingItem = nil
     }
 }
 

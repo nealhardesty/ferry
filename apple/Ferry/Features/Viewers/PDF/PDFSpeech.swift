@@ -78,14 +78,16 @@ final class PDFSpeech: NSObject {
 
     func toggle() { state == .speaking ? pause() : resume() }
 
-    func pause() {
+    /// `yields`: other apps may have the sound. Not when the system has just
+    /// taken it: a session given up is not told to go on after a call.
+    func pause(yields: Bool = true) {
         wasInterrupted = false
         guard state == .speaking else { return }
         state = .paused
         going?.cancel()
         silence()
         tellLockScreen()
-        letGo()
+        if yields { letGo() }
     }
 
     /// From the beginning of the sentence it was in.
@@ -94,6 +96,7 @@ final class PDFSpeech: NSObject {
         state = .speaking
         wasInterrupted = false
         NotificationCenter.default.post(name: .ferrySpeechStarted, object: nil)
+        PDFRemote.shared.take(self)
         if let wanted { go(to: wanted.page, sentence: wanted.sentence) } else { say() }
     }
 
@@ -127,7 +130,8 @@ final class PDFSpeech: NSObject {
 
     func setRate(_ percent: Int) {
         ReadingOptions.shared.setSpeechRate(percent)
-        if state == .speaking { again() }
+        // On its way to another page, it begins there with the new speed.
+        if state == .speaking, wanted == nil { again() }
     }
 
     func setTimer(_ timer: Timer) {
@@ -182,6 +186,9 @@ final class PDFSpeech: NSObject {
                 page += sentence == .last ? -1 : 1
             }
             guard !Task.isCancelled else { return }
+            // Nothing before this page, only a cover perhaps: from its
+            // beginning again, and not the end of the reading.
+            if sentence == .last, !self.sentences.isEmpty { return again() }
             if current == nil { foundNothing = true }
             stop()
         }
@@ -195,6 +202,9 @@ final class PDFSpeech: NSObject {
     }
 
     private func again() {
+        // Not on to the page it was on its way to.
+        going?.cancel()
+        wanted = nil
         silence()
         if state == .speaking { say() } else { show() }
     }
@@ -276,7 +286,7 @@ final class PDFSpeech: NSObject {
         guard context?.source == .system else { return }
         Task { @MainActor in
             guard state == .speaking else { return }
-            pause()
+            pause(yields: false)
             wasInterrupted = true
         }
     }
@@ -298,18 +308,24 @@ final class PDFSpeech: NSObject {
 
     @objc nonisolated private func playerStarted() {
         Task { @MainActor in
-            guard state == .speaking else { return }
-            state = .paused
-            going?.cancel()
-            silence()
-            tellLockScreen()
+            guard state != .off else { return }
+            // Nor does it go on after a call, over the film.
+            wasInterrupted = false
+            if state == .speaking {
+                state = .paused
+                going?.cancel()
+                silence()
+            }
+            // The buttons are the player's now, until it reads on.
+            PDFRemote.shared.leave(self)
         }
     }
 
-    private func tellLockScreen() {
+    /// Also when what it may say has changed: the app lock was switched.
+    func tellLockScreen() {
         Task {
             let title = await title()
-            guard state != .off, Self.speaking === self else { return }
+            guard state != .off, PDFRemote.shared.isHeld(by: self) else { return }
             PDFRemote.shared.show(title: title, isSpeaking: state == .speaking)
         }
     }
@@ -347,6 +363,8 @@ private final class PDFRemote {
         add(center.nextTrackCommand) { $0.skip(true) }
         add(center.previousTrackCommand) { $0.skip(false) }
     }
+
+    func isHeld(by speech: PDFSpeech) -> Bool { self.speech === speech }
 
     private func add(_ command: MPRemoteCommand, _ act: @escaping @MainActor (PDFSpeech) -> Void) {
         command.isEnabled = true

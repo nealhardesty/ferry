@@ -17,6 +17,9 @@ struct MediaViewer: View {
     let context: ViewerContext
 
     @State private var session: PlaybackSession?
+    /// Whether the lock screen may show the title and picture in the file:
+    /// not of a file in a vault, nor with the app lock on.
+    @State private var tellsLockScreen = false
 
     var body: some View {
         Group {
@@ -29,20 +32,21 @@ struct MediaViewer: View {
                 case .preparing, .ready:
                     SystemPlayer(
                         session: session, mayBeSmall: !services.isVault(context.item.locationId),
+                        tellsLockScreen: tellsLockScreen,
                         // The film is back where it came from: that pane is
                         // shown, and in use.
                         comesBack: { if let deck, let pane { deck.use(pane.id) } }
                     )
-                        .ignoresSafeArea(edges: .bottom)
-                        .overlay {
-                            if FileKind(context.item) == .audio {
-                                AudioPlate(name: context.item.name)
-                                    .allowsHitTesting(false)
-                            }
+                    .ignoresSafeArea(edges: .bottom)
+                    .overlay {
+                        if FileKind(context.item) == .audio {
+                            AudioPlate(name: context.item.name)
+                                .allowsHitTesting(false)
                         }
-                        .overlay {
-                            if session.state == .preparing { ProgressView().controlSize(.large) }
-                        }
+                    }
+                    .overlay {
+                        if session.state == .preparing { ProgressView().controlSize(.large) }
+                    }
                 }
             } else {
                 ProgressView()
@@ -51,6 +55,7 @@ struct MediaViewer: View {
         .task {
             // Sound plays whatever the ring switch says, as a player's should.
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            tellsLockScreen = await mayTellLockScreen()
             let made = PlaybackSession(item: context.item, core: services.core)
             made.player.isMuted = chrome?.isSilent ?? false
             session = made
@@ -62,6 +67,11 @@ struct MediaViewer: View {
             while !Task.isCancelled {
                 if let player = session?.player, player.rate > 0 { chrome?.used() }
                 try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        .task {
+            for await event in services.core.events() {
+                if case .settingChanged("security.app_lock") = event { tellsLockScreen = await mayTellLockScreen() }
             }
         }
         .onChange(of: chrome?.isSilent) { _, silent in session?.player.isMuted = silent ?? false }
@@ -77,6 +87,12 @@ struct MediaViewer: View {
             if phase == .active, let session { Task { await session.returnedToForeground() } }
         }
     }
+
+    /// A setting that cannot be read counts as on.
+    private func mayTellLockScreen() async -> Bool {
+        guard !services.isVault(context.item.locationId) else { return false }
+        return (try? await services.core.settingJSON(key: "security.app_lock")) == "false"
+    }
 }
 
 private struct SystemPlayer: UIViewControllerRepresentable {
@@ -85,6 +101,7 @@ private struct SystemPlayer: UIViewControllerRepresentable {
     /// vault: while it is paused out there Ferry may be suspended, and could
     /// not close the window when the vault locks (SPEC §10.5).
     let mayBeSmall: Bool
+    let tellsLockScreen: Bool
     let comesBack: () -> Void
 
     func makeCoordinator() -> SmallWindow { SmallWindow(session: session) }
@@ -94,6 +111,7 @@ private struct SystemPlayer: UIViewControllerRepresentable {
         controller.player = session.player
         controller.delegate = context.coordinator
         controller.allowsPictureInPicturePlayback = mayBeSmall
+        controller.updatesNowPlayingInfoCenter = tellsLockScreen
         return controller
     }
 
@@ -101,6 +119,9 @@ private struct SystemPlayer: UIViewControllerRepresentable {
         context.coordinator.comesBack = comesBack
         if controller.allowsPictureInPicturePlayback != mayBeSmall {
             controller.allowsPictureInPicturePlayback = mayBeSmall
+        }
+        if controller.updatesNowPlayingInfoCenter != tellsLockScreen {
+            controller.updatesNowPlayingInfoCenter = tellsLockScreen
         }
     }
 

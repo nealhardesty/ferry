@@ -2499,7 +2499,7 @@ Each app keeps a table from file type to viewer. A viewer is one small unit that
 | Zip | Opens as a folder | The same |
 | Anything else | Quick Look, then Open In | Open with another app |
 
-**A film as Ferry is left.** It pauses where it was, and does not start by itself afterwards. The exception is picture in picture: on an iPad a film that has the whole window goes on in the system's small window, and one can be sent there with the player's own button. Coming back by that window's button shows the pane the film is in, and puts it in use; closing the window with its cross pauses the film; closing the file closes the window. A film in a vault is never shown there (§10.5). With the app lock on it is allowed for other files, for the lock guards Ferry's interface and the person sent the film out; the name of the file is not in the window. A film and Read Aloud never sound together, in the window or not (§22.10).
+**A film as Ferry is left.** It pauses where it was, and does not start by itself afterwards. The exception is picture in picture: on an iPad a film that has the whole window goes on in the system's small window, and one can be sent there with the player's own button. Coming back by that window's button shows the pane the film is in, and puts it in use; closing the window with its cross pauses the film; closing the file closes the window. A film in a vault is never shown there (§10.5). With the app lock on it is allowed for other files, for the lock guards Ferry's interface and the person sent the film out; the name of the file is not in the window. The lock screen shows the title and picture a film or a sound carries only when it is in no vault and the app lock is off. A film and Read Aloud never sound together, in the window or not (§22.10).
 
 ### 22.2 Editor
 
@@ -2724,7 +2724,7 @@ Under the file's name stands "File 4 of 7", since the pages are counted too. Nex
 - The voice is the person's own for the language of the page.
 - **It goes on with the screen locked** and when Ferry is left; the screen may go off. The lock screen and headphones have play, pause, next and previous. They show the document's name, but **only "Ferry" when the app lock is on or the file is in a vault**, and never a picture.
 - **A vault that locks ends it**, and its words leave memory. Leaving the document ends it too.
-- A call, an alarm or another app's sound pauses it, and it goes on afterwards only if the system recommends it. Headphones pulled out pause it. Ferry's own player and Read Aloud never sound together: the one begun last goes on.
+- A call, an alarm or another app's sound pauses it, and it goes on afterwards only if the system recommends it. Headphones pulled out pause it. Once Ferry's own player begins, the buttons of the lock screen and of headphones are the player's, until the voice goes on. Ferry's own player and Read Aloud never sound together: the one begun last goes on.
 - Sound is held only while something is spoken.
 
 **Selected words** have the system's own menu (copy, look up, translate, share), and Find in Document and Read Aloud from Here.

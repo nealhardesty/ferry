@@ -28,12 +28,25 @@ final class PDFScans {
 
     /// `file`: where what is found is kept; `nil` for a vault and a zip.
     func take(_ words: PDFWords?, _ images: PDFImages?, file: URL?, stamp: String) {
-        stop()
+        leave()
         (self.words, self.images, self.file, self.stamp) = (words, images, file, stamp)
         missing = nil
         checking = nil
-        // What was read another time is there from the start.
-        if let file, FileManager.default.fileExists(atPath: file.path) { Task { await check() } }
+        begin()
+    }
+
+    /// What was read another time is there from the start.
+    func begin() {
+        guard missing == nil, let file, FileManager.default.fileExists(atPath: file.path) else { return }
+        Task { await check() }
+    }
+
+    /// The document has left the screen: nothing goes on through its pages.
+    func leave() {
+        stop()
+        guard missing == nil else { return }
+        checking?.cancel()
+        checking = nil
     }
 
     func forget() { take(nil, nil, file: nil, stamp: "") }
@@ -52,7 +65,7 @@ final class PDFScans {
             version += 1
         }
         let found = await words.pagesWithoutText()
-        guard words === self.words else { return }
+        guard !Task.isCancelled, words === self.words else { return }
         missing = found
     }
 
