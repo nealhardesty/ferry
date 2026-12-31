@@ -18,6 +18,18 @@ enum PDFSpread {
         }
     }
 
+    /// Which of the document's spreads a page is on, and which page a spread
+    /// begins with.
+    static func place(of page: Int, in layout: ReadingLayout, two: Bool) -> Int {
+        guard two, layout.isTwoPages else { return page }
+        return layout == .doubleTitle ? (page + 1) / 2 : page / 2
+    }
+
+    static func firstPage(at place: Int, in layout: ReadingLayout, two: Bool) -> Int {
+        guard two, layout.isTwoPages else { return place }
+        return layout == .doubleTitle ? max(place * 2 - 1, 0) : place * 2
+    }
+
     /// The pages that stand together with `page`, in reading order.
     static func pages(with page: Int, of count: Int, in layout: ReadingLayout, two: Bool) -> [Int] {
         let first = first(of: page, in: layout, two: two)

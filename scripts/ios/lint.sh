@@ -9,7 +9,9 @@
 #      project: no team ID, no provisioning profile, no signing identity
 #      (SPEC §25). This part runs anywhere, Linux included.
 #   2. The property lists and the string catalogue parse.
-#   3. `swift format lint --strict`, with apple/.swift-format. It ships with
+#   3. The system's page view controller is nowhere in the app: it can end it
+#      within a swipe (SPEC §27, 2026-12-30). `PageRow` turns pages.
+#   4. `swift format lint --strict`, with apple/.swift-format. It ships with
 #      Xcode; where there is no Swift toolchain it is skipped, loudly.
 set -euo pipefail
 # shellcheck source=scripts/ios/common.sh
@@ -76,6 +78,12 @@ for f in apple/Ferry/Resources/Info.plist apple/Ferry/Resources/Ferry.entitlemen
     fi
 done
 if ! python3 "$ROOT/scripts/ios/strings.py" check; then failed=1; fi
+
+say "Checking that pages are turned by the app's own row"
+if git grep --untracked -nE 'UIPageViewController\(|: *UIPageViewController|usePageViewController|\.tabViewStyle\(\.page' -- 'apple/Ferry/*.swift' 'apple/FerryShare/*.swift' 'apple/Shared/*.swift' >&2; then
+    echo "the system's page view controller can end the app within a swipe (SPEC §27, 2026-12-30): use PageRow" >&2
+    failed=1
+fi
 
 say "Checking Swift formatting"
 # shellcheck disable=SC2086  # a deliberate word list

@@ -2,10 +2,9 @@ import UIKit
 
 /// Waits until pages that are turned by a swipe have come to rest.
 ///
-/// The system ends the app when its page turner is given other pages while
-/// it still brings one (SPEC §27, 2026-12-30). That a finger is off it and
-/// nothing is slowing down does not mean that it is done: it is only once a
-/// page has stood exactly in the middle for some frames.
+/// That a finger is off them and nothing is slowing down does not mean that
+/// they are done: they are only once a page has stood exactly in the middle
+/// for some frames.
 @MainActor
 final class PagerRest {
     private var waiting: Task<Void, Never>?

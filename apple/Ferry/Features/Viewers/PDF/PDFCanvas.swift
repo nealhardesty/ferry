@@ -1,11 +1,27 @@
+import FerryCore
 import PDFKit
 import SwiftUI
 
-/// The system's PDF view, and round it what it does not do by itself:
-/// hearing of a new size before it is drawn, of a tap on the page, of a
-/// zoom by hand, and of the keys (SPEC §22.10).
-final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
-    let pdf: PDFView = PDFPagesView()
+/// The pages of a document on the screen, drawn by the system's PDF view: one
+/// of them for a continuous scroll, or a row of them, a spread each, where
+/// pages are turned. The system's own way to turn pages can end the app (SPEC
+/// §27, 2026-12-30).
+///
+/// And round it what that view does not do by itself: hearing of a new size
+/// before it is drawn, of a tap on the page, of a zoom by hand, and of the
+/// keys (SPEC §22.10).
+final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, PageRowSource {
+    /// The view the person is looking at.
+    var pdf: PDFSheet { row.flatMap { sheets[$0.shown] } ?? scrolling }
+    /// All pages one under the other.
+    let scrolling = PDFSheet()
+    private(set) var row: PageRow?
+    private var sheets: [Int: PDFSheet] = [:]
+    /// Views out of the row, for the next spread: the system lets go of one
+    /// only seconds after, and of those of a person who leafs on there would
+    /// soon be a hundred (SPEC §27, 2026-12-30).
+    private var spare: [PDFSheet] = []
+    private var spreads: Spreads?
 
     /// The room there is changed; the second is where the reader was.
     var resized: ((Place?) -> Void)?
@@ -15,16 +31,21 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     var zoomed: (() -> Void)?
     var touched: (() -> Void)?
 
+    /// The pages have come to rest at a spread.
+    var landed: ((Int) -> Void)?
+    /// A link leads to a page elsewhere in the document.
+    var followed: ((Int) -> Void)?
+    /// What a screen reader says of a spread it has turned to.
+    var words: ((Int) -> String)?
+
     private var size = CGSize.zero
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .secondarySystemBackground
-        pdf.backgroundColor = .secondarySystemBackground
-        pdf.pageShadowsEnabled = true
-        pdf.accessibilityIdentifier = "viewer.pdf.pages"
-        pdf.delegate = self
-        addSubview(pdf)
+        scrolling.accessibilityIdentifier = Self.name
+        scrolling.delegate = self
+        addSubview(scrolling)
 
         let single = UITapGestureRecognizer(target: self, action: #selector(singleTap))
         let double = UITapGestureRecognizer(target: self, action: #selector(zoomEnded))
@@ -41,20 +62,171 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    /// A system view may outlive its owner, and would keep the document.
+    isolated deinit { empty() }
+
+    private static let name = "viewer.pdf.pages"
+
+    // MARK: What is shown
+
+    /// How the pages stand where they are turned.
+    struct Spreads: Equatable {
+        let document: PDFDocument
+        let layout: ReadingLayout
+        let two: Bool
+        let isRightToLeft: Bool
+
+        var count: Int { PDFSpread.place(of: document.pageCount - 1, in: layout, two: two) + 1 }
+
+        func pages(at place: Int) -> [Int] {
+            PDFSpread.pages(
+                with: PDFSpread.firstPage(at: place, in: layout, two: two), of: document.pageCount, in: layout,
+                two: two)
+        }
+    }
+
+    /// Spreads a swipe apart; made anew only where they stand otherwise, or
+    /// are to be drawn again.
+    func show(_ wanted: Spreads, at place: Int, anew: Bool = false) {
+        scrolling.document = nil
+        scrolling.isHidden = true
+        if let row, spreads == wanted, !anew { return row.go(to: place, slides: false) }
+        row?.empty()
+        row?.removeFromSuperview()
+        // They draw again what they have drawn only once the document is gone.
+        if anew { spare.forEach { $0.document = nil } }
+        spreads = wanted
+        let made = PageRow(count: wanted.count, at: place, keepsNeighbors: true)
+        made.source = self
+        made.isMirrored = wanted.isRightToLeft
+        made.isAnimated = !UIAccessibility.isReduceMotionEnabled
+        made.isOnScreen = true
+        made.frame = bounds
+        row = made
+        addSubview(made)
+        made.layoutIfNeeded()
+        mark(place)
+    }
+
+    /// The whole document in one scroll.
+    func showScroll() {
+        close()
+        spare.forEach { $0.document = nil }
+        scrolling.isHidden = false
+    }
+
+    /// Lets go of the spreads, and of the document in them.
+    private func close() {
+        row?.empty()
+        row?.removeFromSuperview()
+        row = nil
+        spreads = nil
+    }
+
+    /// Lets go of all of it.
+    func empty() {
+        close()
+        spare.forEach { $0.empty() }
+        spare = []
+        scrolling.empty()
+    }
+
+    // MARK: Spreads
+
+    /// How far a page is zoomed in, where 1 fits it to the room.
+    private(set) var zoom: CGFloat = 1
+
+    /// The same for every spread; the ones beside this begin at their top.
+    func zoom(to wanted: CGFloat) {
+        zoom = wanted
+        for (place, sheet) in sheets { sheet.fit(wanted, fromTop: place != row?.shown) }
+    }
+
+    /// The spread on screen, where pages are turned.
+    var shownPlace: Int? { row?.shown }
+
+    /// Fits what is on screen, and leaves it at its place.
+    func fitShown(_ zoom: CGFloat) { pdf.fit(zoom, fromTop: false) }
+
+    /// Fits every spread to the room, from its top.
+    func fit() {
+        for sheet in sheets.values { sheet.fit(zoom, fromTop: true) }
+    }
+
+    /// The pages have been cut, or are whole again.
+    func measureAgain() {
+        for sheet in sheets.values { sheet.layoutDocumentView() }
+        fit()
+    }
+
+    /// What was found, each on the view that has its page.
+    var hits: [PDFSelection] = [] {
+        didSet {
+            if spreads == nil {
+                scrolling.highlightedSelections = hits.isEmpty ? nil : hits
+            } else {
+                for sheet in sheets.values { light(sheet) }
+            }
+        }
+    }
+
+    private func light(_ sheet: PDFSheet) {
+        let own = hits.filter { hit in hit.pages.contains { sheet.has($0) } }
+        sheet.highlightedSelections = own.isEmpty ? nil : own
+    }
+
+    func page(at index: Int) -> UIView {
+        let sheet = spare.popLast() ?? PDFSheet()
+        sheet.frame = bounds
+        guard let spreads else { return sheet }
+        sheet.delegate = self
+        sheet.strayed = { [weak self] page in self?.followed?(page) }
+        sheet.show(spreads.pages(at: index), of: spreads)
+        sheet.fit(zoom, fromTop: true)
+        light(sheet)
+        sheets[index] = sheet
+        return sheet
+    }
+
+    func dropped(at index: Int) {
+        guard let sheet = sheets.removeValue(forKey: index) else { return }
+        sheet.leave()
+        spare.append(sheet)
+    }
+
+    func move(at index: Int, in isIn: Bool, by act: () -> Void) { act() }
+
+    func rested(at index: Int) {
+        mark(index)
+        for (place, sheet) in sheets where place != index {
+            // What was selected goes with its page.
+            sheet.clearSelection()
+            sheet.fit(zoom, fromTop: true)
+        }
+        landed?(index)
+    }
+
+    func words(at index: Int) -> String { words?(index) ?? "" }
+
+    /// Only the spread on screen is what a test or a screen reader means.
+    private func mark(_ index: Int) {
+        for (place, sheet) in sheets { sheet.accessibilityIdentifier = place == index ? Self.name : nil }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
         guard bounds.size != size else { return }
         let here = size == .zero ? nil : place
         size = bounds.size
-        // A finger's turn ends here, before the system's page turner hears
-        // of the new size (SPEC §27, 2026-12-30).
-        if let turning = pager?.panGestureRecognizer, turning.isEnabled {
-            turning.isEnabled = false
-            turning.isEnabled = true
+        if let row {
+            // A swipe under way ends here, and the page nearest is there.
+            row.frame = bounds
+            row.layoutIfNeeded()
+        } else {
+            scrolling.frame = bounds
+            scrolling.layoutIfNeeded()
         }
-        pdf.frame = bounds
-        pdf.layoutIfNeeded()
         resized?(here)
     }
 
@@ -98,8 +270,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     }
 
     /// The room round the pages: with dark pages it is dark too. By the
-    /// style and not by a color, for the system's page turner keeps one of
-    /// its own.
+    /// style and not by a color, so that nothing in between shows another.
     var isDark = false {
         didSet { overrideUserInterfaceStyle = isDark ? .dark : .unspecified }
     }
@@ -122,12 +293,7 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     nonisolated func pdfViewOpenPDF(_ sender: PDFView, forRemoteGoToAction action: PDFActionRemoteGoTo) {}
 
     /// Whether a finger moves the pages, or they still move from one.
-    var isBeingMoved: Bool { pdf.scrollViews.contains { $0.isMoving } }
-
-    /// What the system turns pages with, in a paged layout.
-    var pager: UIScrollView? {
-        pdf.isUsingPageViewController ? pdf.scrollViews.first { $0.isPagingEnabled } : nil
-    }
+    var isBeingMoved: Bool { row?.isMoving == true || pdf.scrollViews.contains { $0.isMoving } }
 
     // MARK: Where the scroll is
 
@@ -202,11 +368,127 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate {
     }
 }
 
-/// The system's view takes the keyboard's focus with every new layout, out
-/// of a field someone is typing in: here it does not. Selected words still
-/// get it, for they have a view of their own inside.
-private final class PDFPagesView: PDFView {
+/// The system's view of a document, or of one spread of it.
+///
+/// It takes the keyboard's focus with every new layout, out of a field
+/// someone is typing in: here it does not. Selected words still get it, for
+/// they have a view of their own inside.
+final class PDFSheet: PDFView {
     override var canBecomeFirstResponder: Bool { false }
+
+    /// The view has gone to a page that is not its own, as when a link was
+    /// tapped; it is back already.
+    var strayed: ((Int) -> Void)?
+    /// The pages that stand here, counted from 0; none where all of them do.
+    private(set) var own: [Int] = []
+    private var isGoing = false
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .secondarySystemBackground
+        pageShadowsEnabled = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    private var spreads: PDFCanvas.Spreads?
+
+    /// One spread, and nothing else of the document.
+    func show(_ pages: [Int], of wanted: PDFCanvas.Spreads) {
+        if spreads == nil {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(changed), name: .PDFViewPageChanged, object: self)
+        }
+        for index in pages { wanted.document.page(at: index)?.lockFields() }
+        own = pages
+        isGoing = true
+        if spreads != wanted || document == nil {
+            // From right to left the first pair stands the wrong way round
+            // unless the view gets its document after the rest.
+            document = nil
+            displayMode = wanted.two ? .twoUp : .singlePage
+            displaysAsBook = wanted.two && wanted.layout == .doubleTitle
+            displaysRTL = wanted.isRightToLeft
+            displayDirection = .horizontal
+            document = wanted.document
+            spreads = wanted
+        }
+        goHome()
+    }
+
+    /// Out of the row, to be used for another spread.
+    func leave() {
+        strayed = nil
+        highlightedSelections = nil
+        clearSelection()
+        accessibilityIdentifier = nil
+    }
+
+    /// Lets go of the document.
+    func empty() {
+        NotificationCenter.default.removeObserver(self)
+        leave()
+        own = []
+        spreads = nil
+        document = nil
+    }
+
+    func has(_ page: PDFPage) -> Bool { document.map { own.contains($0.index(for: page)) } ?? false }
+
+    /// A page to the room there is, times this. The top of what is read
+    /// first is where it begins.
+    func fit(_ zoom: CGFloat, fromTop: Bool) {
+        let whole = scaleFactorForSizeToFit
+        guard whole > 0 else { return }
+        minScaleFactor = whole
+        maxScaleFactor = max(whole * 8, 4)
+        let wanted = zoom <= 1.01 ? whole : whole * zoom
+        if zoom <= 1.01 { autoScales = true }
+        if abs(scaleFactor - wanted) > 0.0001 { scaleFactor = wanted }
+        guard fromTop, zoom > 1.01, let scroll = scrollViews.first else { return }
+        layoutIfNeeded()
+        let right = max(scroll.contentSize.width - scroll.bounds.width, 0)
+        scroll.contentOffset = CGPoint(x: own.count == 2 && displaysRTL ? right : 0, y: 0)
+    }
+
+    // MARK: It stays where it is
+
+    private func goHome() {
+        guard let first = own.first, let page = document?.page(at: first) else { return }
+        isGoing = true
+        super.go(to: page)
+        isGoing = false
+    }
+
+    /// A tap on a link moves the view by itself. Its pages are its own: the
+    /// row turns instead.
+    override func go(to destination: PDFDestination) {
+        guard let target = destination.page, stray(to: target) else { return super.go(to: destination) }
+    }
+
+    /// Whatever else moves it, by a way that is not known here.
+    @objc private func changed() {
+        guard let page = currentPage, stray(to: page) else { return }
+        goHome()
+    }
+
+    /// Whether that is a page of another spread, which is then told.
+    private func stray(to page: PDFPage) -> Bool {
+        guard !isGoing, !own.isEmpty, let index = document?.index(for: page), index != NSNotFound,
+            !own.contains(index)
+        else { return false }
+        strayed?(index)
+        return true
+    }
+}
+
+extension PDFPage {
+    /// The fields of a form are shown as they are, not filled in: what was
+    /// typed would be gone, since the file is never written.
+    func lockFields() {
+        for field in annotations where field.type == "Widget" { field.isReadOnly = true }
+    }
 }
 
 /// What a key does in a document.

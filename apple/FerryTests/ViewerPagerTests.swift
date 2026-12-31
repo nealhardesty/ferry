@@ -110,29 +110,7 @@ struct ViewerPagerTests {
 
     // MARK: Something is asked for while a page turns
 
-    /// A swipe to the next file as the scroll view hears of it, or a part of
-    /// one: from this share of the way to that.
-    private func swipe(_ scroll: PagesScroll, from: CGFloat = 0, to: CGFloat = 1) async throws {
-        if from == 0 { scroll.delegate?.scrollViewWillBeginDragging?(scroll) }
-        let width = scroll.bounds.width
-        let start = (scroll.contentOffset.x / width + 0.01).rounded(.down) * width
-        for step in 1...10 {
-            let way = from + (to - from) * CGFloat(step) / 10
-            let place = (start + way * width).rounded()
-            scroll.contentOffset.x = place
-            try await Task.sleep(for: .milliseconds(8))
-            #expect(
-                scroll.contentOffset.x == place || step == 10,
-                "\(scroll.contentOffset.x) and not \(place) of \(width), step \(step)")
-        }
-    }
-
-    private func pages(in window: UIWindow) throws -> PagesScroll {
-        func found(in view: UIView) -> PagesScroll? {
-            (view as? PagesScroll) ?? view.subviews.lazy.compactMap { found(in: $0) }.first
-        }
-        return try #require(found(in: window))
-    }
+    private func pages(in window: UIWindow) throws -> PagesScroll { try #require(PageSwipe.row(in: window)) }
 
     @Test(
         "A file asked for while a page turns comes when that has landed", arguments: [0.1, 0.4, 0.6, 0.9], [1, 10])
@@ -145,11 +123,11 @@ struct ViewerPagerTests {
         let scroll = try pages(in: window)
         for round in 1...3 {
             let next = log.index + 1
-            try await swipe(scroll, to: part)
+            try await PageSwipe.move(scroll, to: part)
             let to = next + further
             log.index = to
             #expect(!scroll.isOnPage)
-            try await swipe(scroll, from: part)
+            try await PageSwipe.move(scroll, from: part)
             #expect(scroll.isOnPage && log.here.contains(next), "round \(round): \(log.here)")
             try await until("round \(round): \(log.here), \(log.index)") { log.here == [to] && log.index == to }
             try await Task.sleep(for: .milliseconds(150))
@@ -169,7 +147,7 @@ struct ViewerPagerTests {
         let scroll = try pages(in: window)
         for round in 0..<6 {
             let start = log.index
-            try await swipe(scroll, to: part)
+            try await PageSwipe.move(scroll, to: part)
             window.frame.size =
                 round.isMultiple(of: 2) ? CGSize(width: 700, height: 390) : CGSize(width: 390, height: 700)
             window.layoutIfNeeded()
@@ -183,7 +161,7 @@ struct ViewerPagerTests {
         }
         // It still turns.
         let start = log.index
-        try await swipe(scroll)
+        try await PageSwipe.move(scroll)
         try await until(
             "the next after \(start): \(log.here), \(log.index), \(scroll.contentOffset.x) of \(scroll.bounds.width), \(scroll.subviews.map(\.frame.minX))"
         ) { log.here == [start + 1] && log.index == start + 1 }
@@ -200,7 +178,7 @@ struct ViewerPagerTests {
         try await Task.sleep(for: .milliseconds(200))
         let scroll = try pages(in: window)
         for part in 0..<8 {
-            try await swipe(scroll, from: CGFloat(part) / 8, to: CGFloat(part + 1) / 8)
+            try await PageSwipe.move(scroll, from: CGFloat(part) / 8, to: CGFloat(part + 1) / 8)
             log.changes += 1
         }
         for _ in 0..<20 {
@@ -275,6 +253,40 @@ struct ViewerPagerTests {
         try await until("it is held") { !scroll.isScrollEnabled }
         #expect(!scroll.accessibilityScroll(.left))
         window.isHidden = true
+    }
+
+    private final class Sheets: PageRowSource {
+        var restedAt: [Int] = []
+        func page(at index: Int) -> UIView { UIView() }
+        func dropped(at index: Int) {}
+        func move(at index: Int, in isIn: Bool, by act: () -> Void) { act() }
+        func rested(at index: Int) { restedAt.append(index) }
+        func words(at index: Int) -> String { "\(index)" }
+    }
+
+    @Test("Of a row within a row the inner one has the finger, and keeps it at its ends")
+    func nested() async throws {
+        let (outer, inner) = (Sheets(), Sheets())
+        let (files, pages) = (
+            PageRow(count: 3, at: 0, keepsNeighbors: true), PageRow(count: 2, at: 0, keepsNeighbors: true)
+        )
+        files.source = outer
+        pages.source = inner
+        files.frame = CGRect(x: 0, y: 0, width: 300, height: 500)
+        files.layoutIfNeeded()
+        let first = try #require(files.page(at: 0))
+        pages.frame = CGRect(x: 0, y: 100, width: 300, height: 400)
+        first.addSubview(pages)
+        pages.layoutIfNeeded()
+        #expect(files.scroll.inner(at: CGPoint(x: 150, y: 300)) === pages.scroll)
+        #expect(files.scroll.inner(at: CGPoint(x: 150, y: 50)) == nil)
+        #expect(pages.scroll.inner(at: CGPoint(x: 150, y: 100)) == nil)
+        // A screen reader is not handed on to the next file either.
+        #expect(pages.scroll.accessibilityScroll(.left))
+        try await until("the inner row's second page") { pages.shown == 1 && inner.restedAt.last == 1 }
+        #expect(pages.scroll.accessibilityScroll(.left) && pages.shown == 1)
+        #expect(files.scroll.accessibilityScroll(.right) == false)
+        #expect(files.shown == 0 && outer.restedAt.allSatisfy { $0 == 0 })
     }
 
     @Observable
