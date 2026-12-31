@@ -299,6 +299,7 @@ Asked for by the owner, after 1.0.
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
+| A backup of Ferry's configuration, kept in a folder (§4.8) | Medium | The configuration export (SPEC §13), which is not built |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -433,6 +434,24 @@ key and fingerprint: Open Terminal in the location's menu, and Open Terminal Her
     gives the ideas and may not give the exact bytes; if watching a server does not give them either, we stop there.
   - *Then* sleep and a change of network, lost and doubled packets, a resized window. Showing what is typed before the
     server answers comes last: it is the subtle part, and mosh is useful without it.
+
+### 4.8 A backup of the configuration in a folder: outline
+
+Asked for by the owner on 2026-12-31: what took work to set up, the Google client ID first of all, is to outlast a lost
+phone or a deleted app.
+
+- **What it holds:** the export of SPEC §13, one file: connections, locations, syncs, favorites, settings, and the Google
+  client ID by name, which the list there does not mention yet.
+- **Where:** a folder the person picks once: in iCloud Drive, on a server, or any other location of Ferry's.
+- **When:** by itself after a change, at most once a day, and Back Up Now. The last few copies stay. Settings says when the
+  last one was made, and when one failed.
+- **Passwords and sign-ins** only if a passphrase was set, and then the whole file is encrypted (SPEC §13). Without one the
+  file says which of them will be asked for again. The client ID is not a secret and is always in it.
+- **Back again:** Restore from a Backup on the welcome screens and in Settings: pick the file, see what it holds, choose.
+  Syncs come back switched off, and their first run is a first run, which deletes nothing (SPEC §7).
+- **Order:** the client ID, connections and settings first; it is the smallest part that saves the most work.
+- **To settle:** a client ID belongs to one platform, so a backup from an iPhone restored on Android keeps it only for
+  iPhones; and how a passphrase is remembered for the copies made by themselves.
 
 ## 5. Ideas
 
