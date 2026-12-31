@@ -217,11 +217,16 @@ final class PDFFlowTests: PDFFlowTestCase {
         let app = open("1:Books/Long book.pdf", ["-FerryBrowse", "1:Books", "-FerryPanes", "YES"])
         let second = element(app, "pane.second")
         let other = second.descendants(matching: .any)["item.Long book.pdf"].firstMatch
-        // Not under the window's bar, where a tap would be the bar's.
-        for _ in 0..<6 where !other.isHittable || other.frame.midY > app.frame.height * 0.82 {
-            second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.6))
+        // Not under the window's bar, nor the pane's own above, where a tap
+        // would be the bar's. Held at its end, or the list goes on by itself.
+        for _ in 0..<8 {
+            let isLow = !other.exists || other.frame.midY > app.frame.height * 0.82
+            guard isLow || other.frame.midY < second.frame.minY + 120 else { break }
+            second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: isLow ? 0.6 : 0.4))
                 .press(
-                    forDuration: 0.05, thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.3)))
+                    forDuration: 0.05,
+                    thenDragTo: second.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: isLow ? 0.4 : 0.6)),
+                    withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         tapStill(other)
         let positions = app.descendants(matching: .any).matching(identifier: "viewer.pdf.position")
