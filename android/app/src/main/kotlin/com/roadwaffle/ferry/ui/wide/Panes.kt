@@ -352,7 +352,7 @@ private fun Divider(
                 // From where it stands, which may be the fold or a limit and not the share that is kept.
                 onDragStarted = { at = plan.first.toFloat() },
                 onDragStopped = { move(at.coerceIn(0f, whole.toFloat()), done = true) },
-            ).pointerInput(Unit) {
+            ).pointerInput(plan.arrangement, whole) {
                 detectTapGestures(
                     onDoubleTap = { move((whole - PanePlan.DIVIDER) / 2f, done = true) },
                     onTap = { menu = true },

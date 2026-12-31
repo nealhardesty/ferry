@@ -67,7 +67,7 @@ def document(pages: int = PAGES, password: str | None = None) -> bytes:
         1: b"<</Type/Catalog/Pages 2 0 R>>",
         2: b"<</Type/Pages/Count %d/Kids[%s]>>" % (pages, kids),
         3: b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
-        4: b"<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[150 560 450 640]/A<</S/GoTo/D[14 0 R/Fit]>>>>",
+        4: b"<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[150 560 450 640]/A<</S/GoTo/D[14 0 R/XYZ 0 800 1]>>>>",
         5: b"<</Type/Annot/Subtype/Link/Border[0 0 0]/Rect[150 460 450 540]/A<</S/URI/URI<%s>>>>>"
         % sealed(5, b"https://example.com").hex().encode(),
     }
@@ -172,8 +172,19 @@ def is_page(page: int, dark: bool = False) -> None:
     wait(f"the colour of page {page}{', dark' if dark else ''}", look)
 
 
+def bars_back() -> None:
+    """A tap on the margin, when the bars are hidden."""
+    if any(words(n) == "More" for n in wait("a screen", nodes)):
+        return
+    wide, high = size()
+    shell(f"input tap {wide // 12} {high // 2}")
+    see("More")
+    time.sleep(0.5)
+
+
 def menu(entry: str) -> None:
     """On its side a phone has no room for all of the menu, which scrolls."""
+    bars_back()
     press(walk.top_button("More"))
     see("Page Layout")
     wide, high = size()
@@ -209,6 +220,11 @@ def begin() -> None:
     put("locked.pdf", document(3, PASSWORD))
     put("torn.pdf", document()[:400])
     walk.allow_files()
+
+
+def reopened() -> None:
+    shell(f"am force-stop {walk.PACKAGE}")
+    open_("book.pdf")
 
 
 def scroll() -> None:
@@ -331,7 +347,10 @@ def find() -> None:
 def links() -> None:
     menu("Continuous Scroll")
     menu("One Page")
-    for _ in range(3):
+    # From wherever the steps before have left it, which is further on where nothing can be searched.
+    for _ in range(12):
+        if any(words(n) == "Page 1" for n in nodes()):
+            break
         swipe("right")
         time.sleep(0.7)
     at("Page 1 of 12")
@@ -343,6 +362,12 @@ def links() -> None:
         return
     at("Page 5 of 12")
     tap("Back to Page 1")
+    at("Page 1 of 12")
+    # The one to the web leaves Ferry for the browser.
+    x, y = page_point(300, 500)
+    shell(f"input tap {x} {y}")
+    wait("the browser", lambda: walk.PACKAGE not in shell("dumpsys activity activities | grep -m1 topResumedActivity"))
+    launch()
     at("Page 1 of 12")
 
 
@@ -362,39 +387,50 @@ def comfort() -> None:
     """Dark pages, and margins that are cut off."""
     is_page(1)
     menu("Dark Pages")
-    walk.go_back()
     is_page(1, dark=True)
     picture("07-dark")
     menu("Dark Pages")
-    walk.go_back()
     is_page(1)
     beside = lambda: walk_pictures.dot(size()[0] // 12, size()[1] // 2)
     if walk_pictures.near(beside(), colour(1)):
         raise Stopped("the margin has the colour of the block before anything was cut")
     menu("Trim Margins")
-    walk.go_back()
     wait("the margins to go", lambda: walk_pictures.near(beside(), colour(1)))
     picture("08-trimmed")
     menu("Trim Margins")
-    walk.go_back()
+
+
+def twice(x: int, y: int) -> None:
+    """Side by side, since one after the other is too slow; but at one moment both would be one tap."""
+    shell(f"input tap {x} {y} & sleep 0.1; input tap {x} {y}; wait")
 
 
 def zoom() -> None:
     """Two taps make it larger; a finger then moves the page, and only at its edge turns it."""
+    menu("One Page")
     wide, high = size()
     beside = lambda: walk_pictures.dot(wide // 12, high // 2)
-    shell(f"input tap {wide // 2} {high // 2} & input tap {wide // 2} {high // 2}; wait")
+    twice(wide // 2, high // 2)
     wait("the page to grow", lambda: walk_pictures.near(beside(), colour(1)))
     time.sleep(1)
     picture("09-larger")
     shell(f"input swipe {wide // 2} {high // 2} {wide // 2 - 100} {high // 2} 400")
     at("Page 1 of 12")
-    shell(f"input tap {wide // 2} {high // 2} & input tap {wide // 2} {high // 2}; wait")
-    wait("the page to be whole again", lambda: not walk_pictures.near(beside(), colour(1)))
+    twice(wide // 2, high // 2)
+    def whole() -> bool:
+        page = [n for n in nodes() if words(n) == "Page 1"]
+        left, _, right, _ = map(int, walk_pictures.re.findall(r"\d+", page[0].get("bounds"))) if page else (1, 0, 0, 0)
+        # Larger than the screen it would be cut off there: its margin must be in sight as well.
+        return left == 0 and right == wide and not walk_pictures.near(beside(), colour(1)) and walk_pictures.near(
+            walk_pictures.dot(wide // 4, high // 2), colour(1)
+        )
+
+    wait("the page to be whole again", whole)
 
 
 def remembered() -> None:
     """The page, the layout and a bookmark are there after Ferry was ended."""
+    menu("One Page")
     for _ in range(3):
         swipe("left")
         time.sleep(0.7)
@@ -424,9 +460,10 @@ def newer() -> None:
 
 def password() -> None:
     menu("Next File")
-    see("File 2 of 3")
+    # The question covers what is behind it, the name of the file included.
+    see("This PDF asks for a password")
     if int(shell("getprop ro.build.version.sdk")) < 35 and not any(words(n) == "Enter Password" for n in nodes()):
-        see("This PDF asks for a password")
+        see("File 2 of 3")
         print("        skipped: this Android cannot open a PDF with a password, and says so")
         return
     see("Ferry does not keep the password, and asks each time.")
@@ -436,6 +473,7 @@ def password() -> None:
     walk.typed(PASSWORD)
     tap("Open")
     at("Page 1 of 3")
+    see("File 2 of 3")
 
 
 def in_a_vault() -> None:
@@ -488,11 +526,11 @@ def main() -> int:
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]
+    # Only the first step opens the book, and the others go on with it.
+    if steps[0] is not scroll:
+        steps = [reopened, *steps]
     if not os.environ.get("RESUMED"):
         steps = [begin, *steps]
-    elif steps[0] is not scroll:
-        shell(f"am force-stop {walk.PACKAGE}")
-        open_("book.pdf")
     stopped = None
     for step in steps:
         print(f"    {step.__name__.replace('_', ' ')}", flush=True)

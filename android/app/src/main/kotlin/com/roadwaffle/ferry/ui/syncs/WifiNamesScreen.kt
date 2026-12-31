@@ -6,6 +6,7 @@ import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,8 @@ fun WifiNamesScreen(
     onChange: (List<String>) -> Unit,
     onBack: () -> Unit,
 ) {
+    // It stands inside the options: the system's Back leads there too.
+    BackHandler(onBack = onBack)
     val context = LocalContext.current
     var may by remember { mutableStateOf(WifiName.mayRead(context)) }
     var always by remember { mutableStateOf(WifiName.mayReadAlways(context)) }

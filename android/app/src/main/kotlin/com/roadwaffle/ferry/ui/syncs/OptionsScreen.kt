@@ -79,6 +79,7 @@ fun OptionsScreen(
     var asks by rememberSaveable { mutableStateOf<Asks?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
     val settings = syncs.sync(syncId)?.sync?.settings
+    val scroll = rememberScrollState()
     var networks by rememberSaveable { mutableStateOf(false) }
     var mode by remember { mutableStateOf<SyncMode?>(null) }
 
@@ -120,7 +121,7 @@ fun OptionsScreen(
         Column(
             Modifier
                 .padding(padding)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scroll)
                 .padding(readable())
                 .testTag("options"),
         ) {

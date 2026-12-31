@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
@@ -119,6 +120,9 @@ private fun PageView(
             ?.let { value = seen to it }
     }
     val scope = rememberCoroutineScope()
+    // The block that waits for fingers outlives a drawing, and must not go by where the page stood in an earlier one.
+    val tapped by rememberUpdatedState(onTap)
+    val doubled by rememberUpdatedState(onDouble)
     val words = stringResource(R.string.pdf_page, index + 1)
     val ready = whole != null
     Box(
@@ -158,12 +162,12 @@ private fun PageView(
                         }
                     }
                     detectTapGestures(
-                        onDoubleTap = { if (!strays) onDouble(it) },
+                        onDoubleTap = { if (!strays) doubled(it) },
                         onTap = { at ->
                             if (strays) return@detectTapGestures
                             val x = part.left + at.x / size.width * part.width
                             val y = part.top + at.y / size.height * part.height
-                            scope.launch { onTap(reader.linkAt(index, x, y)) }
+                            scope.launch { tapped(reader.linkAt(index, x, y)) }
                         },
                     )
                 }
@@ -322,7 +326,7 @@ internal fun PdfScroll(
     Box(
         Modifier
             .fillMaxSize()
-            .pointerInput(reader) {
+            .pointerInput(reader, width, height) {
                 // Two fingers before the list has them; one is the list's.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

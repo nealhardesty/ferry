@@ -3,9 +3,8 @@
 
     walk_lock.py SERIAL APK PACKAGE FAILED.png PICTURES
 
-It gives the emulator a screen lock (1111) and takes it away again, also when it stops half way. The steps with a
-finger need one that is enrolled: the walk enrols it through Android's own settings where it can, and says so where it
-cannot. The helpers are walk.py's. It uninstalls PACKAGE first, and needs no server.
+It gives the emulator a screen lock (1111) and takes it away again, also when it stops half way. The last three
+steps enrol fingers of the emulator's own through Android's settings; they go with the screen lock. The helpers are walk.py's. It uninstalls PACKAGE first, and needs no server.
 """
 
 from __future__ import annotations
@@ -266,12 +265,152 @@ def pin_changes() -> None:
     see("Lock Vaults After")
 
 
+def touch(finger: int) -> None:
+    """A finger on the emulator's sensor, long enough to be read, and off again."""
+    walk.adb("emu", "finger", "touch", str(finger))
+    time.sleep(0.6)
+    walk.adb("emu", "finger", "remove")
+
+
+def fingers() -> int:
+    """How many are enrolled, as the system counts them."""
+    found = walk.re.search(r'"count":(\d+)', shell("dumpsys fingerprint"))
+    return int(found.group(1)) if found else 0
+
+
+def enrol(finger: int) -> None:
+    """Through Android's own settings, whose pages differ from one Android to the next: whatever leads on is pressed."""
+    want = fingers() + 1
+    # The way to a first finger closes at once when there is one; a second is added from the list.
+    shell(f"am start -a android.settings.FINGERPRINT_{'ENROLL' if want == 1 else 'SETTINGS'}")
+    onward = ("add", "add fingerprint", "next", "i agree", "agree", "more", "start", "continue", "got it", "ok")
+    end = time.time() + 90
+    while fingers() < want:
+        if time.time() > end:
+            raise Stopped(f"finger {finger} could not be enrolled")
+        # Not Ferry's own, which is on the screen until Android's page is.
+        shown = [n for n in nodes() if n.get("package") != walk.PACKAGE]
+        if not shown:
+            time.sleep(0.5)
+            continue
+        fields = [n for n in shown if n.get("class") == "android.widget.EditText"]
+        buttons = [n for n in shown if words(n).lower() in onward and n.get("enabled") == "true"]
+        if fields:
+            shell(f"input text {SCREEN_LOCK}")
+            shell("input keyevent ENTER")
+            time.sleep(1.5)
+        elif buttons:
+            press(buttons[-1])
+            time.sleep(1)
+        else:
+            touch(finger)
+            time.sleep(0.4)
+    shell("input keyevent HOME")
+
+
+def asked() -> None:
+    """The phone's own question for a finger is there."""
+    wait("the phone's question", lambda: (n := nodes()) and any(e.get("package") != walk.PACKAGE and words(e) for e in n) and not ours())
+    time.sleep(1)
+
+
+def finger_opens() -> None:
+    """The enrolled finger opens Ferry, another does not."""
+    shell(f"locksettings set-pin {SCREEN_LOCK}")
+    enrol(1)
+    walk.launch()
+    security()
+    tap("App Lock", last=True)
+    asked()
+    touch(1)
+    see("Lock After")
+    leave()
+    walk.launch()
+    asked()
+    touch(2)
+    time.sleep(1.5)
+    if ours() and not shown("Ferry is locked"):
+        raise Stopped("a finger that is not enrolled opened Ferry")
+    if ours():
+        tap("Unlock")
+        asked()
+    touch(1)
+    see("Lock After")
+
+
+def finger_opens_vault() -> None:
+    """A kept password opens the vault for the finger, and for nobody who only taps."""
+    walk.tab("Browse")
+    tap("Add Location")
+    reach("New Vault")
+    walk.fill("Name", "LockVault")
+    walk.fill("Password", "walk-the-plank")
+    walk.fill("Password again", "walk-the-plank")
+    reach("Keep the Password on This Phone")
+    see("Use It for Syncs While Ferry Is Closed")
+    reach("Create Vault")
+    see("LockVault")
+    walk.tab("Browse")
+    walk.button_of("LockVault", "More")
+    tap("Lock")
+    see("Locked")
+    tap("LockVault")
+    see("The vault is locked.")
+    tap("Unlock")
+    asked()
+    shell("input keyevent BACK")
+    see("Use Fingerprint or Face")
+    picture("07-vault-by-finger")
+    # With nothing typed the button must do nothing.
+    press(see("Unlock"))
+    time.sleep(1.5)
+    see("Use Fingerprint or Face")
+    tap("Use Fingerprint or Face")
+    asked()
+    touch(1)
+    see("This folder is empty", part=True)
+
+
+def finger_and_pin() -> None:
+    """Behind Ferry's own PIN a finger still opens it, until one is added: then the PIN is asked for once."""
+    security()
+    reach("Use a PIN…")
+    reach("Choose a PIN")
+    see("Six to twelve digits.")
+    enter(PIN, "Next")
+    see("Type the PIN again")
+    enter(PIN, "Set PIN")
+    asked()
+    touch(1)
+    reach_words("Change the PIN…")
+    leave()
+    walk.launch()
+    asked()
+    touch(1)
+    see("Lock Vaults After")
+    leave()
+    enrol(2)
+    walk.launch()
+    see("A fingerprint or face was added or removed on this phone since the PIN was last entered. Enter your PIN.")
+    picture("08-finger-added")
+    touch(2)
+    time.sleep(1.5)
+    see("A fingerprint or face was added or removed", part=True)
+    enter(PIN)
+    see("Lock Vaults After")
+    leave()
+    walk.launch()
+    asked()
+    touch(2)
+    see("Lock Vaults After")
+
+
 def main() -> int:
     if shell("getprop ro.boot.qemu").strip() != "1":
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk changes the screen lock", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [nothing_to_ask, turn_on, locks, with_a_dialog, starts_locked, later, own_pin, pin_opens, waits, pin_changes]
+    steps = [nothing_to_ask, turn_on, locks, with_a_dialog, starts_locked, later, own_pin, pin_opens, waits, pin_changes, finger_opens, finger_opens_vault, finger_and_pin]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]

@@ -202,11 +202,15 @@ def options() -> None:
     walk.tab("Syncs")
     reach("WalkPhotos")
     reach("How It Syncs")
-    reach("This Sync Has Its Own Conditions")
+    see("This Sync Has Its Own Conditions")
+    if not any(words(n) == "On These Networks" for n in nodes()):
+        tap("This Sync Has Its Own Conditions")
     reach("On These Networks")
     tap("Add a Network by Name…")
     shell("input text Harbor")
+    # The button, not the name in the field.
     tap("Add")
+    wait("the dialog to go", lambda: (now := nodes()) and not any(words(n) == "Cancel" for n in now))
     see("Harbor")
     picture("10-networks")
     walk.go_back()

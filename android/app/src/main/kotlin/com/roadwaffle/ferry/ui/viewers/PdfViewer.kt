@@ -58,6 +58,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
@@ -72,6 +75,7 @@ import com.roadwaffle.ferry.ui.viewers.pdf.PdfTurns
 import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.delay
 import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.LocationKind
 import uniffi.ferry_ffi.ReadingLayout
 
 /** A document for reading (SPEC §22.10). */
@@ -194,6 +198,20 @@ private fun Reading(
             if (changed) reader.look()
         }
     }
+    // Of what another app writes the core hears nothing: seen on coming back from it, and here by looking.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(reader, lifecycle) {
+        val near =
+            file.ferry.places.state.value
+                .location(file.locationId)
+                ?.kind == LocationKind.DEVICE
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            do {
+                reader.look()
+                delay(LOOKS_MS)
+            } while (near)
+        }
+    }
     // Someone who fell asleep over it does not find the battery empty.
     var awake by remember { mutableStateOf(true) }
     LaunchedEffect(reader.stirred) {
@@ -233,7 +251,8 @@ private fun Reading(
                     Text(stringResource(R.string.pdf_back_to, from + 1), style = MaterialTheme.typography.labelLarge)
                 }
             }
-            PageNumber(reader)
+            // What stands above it would slide down as it goes, from under the finger.
+            PageNumber(reader, stays = reader.replaced || reader.cameFrom != null)
         }
     }
     LaunchedEffect(chrome, reader.finding) { if (chrome != null && !reader.finding) focus.requestFocus() }
@@ -252,13 +271,16 @@ private fun Newer(reader: PdfReader) =
 
 /** "Page 12 of 240". It lies over the page, so it goes when nothing moves, except for a screen reader. */
 @Composable
-private fun PageNumber(reader: PdfReader) {
+private fun PageNumber(
+    reader: PdfReader,
+    stays: Boolean,
+) {
     val context = LocalContext.current
     var shown by remember { mutableStateOf(true) }
     var asks by remember { mutableStateOf(false) }
-    LaunchedEffect(reader.stirred) {
+    LaunchedEffect(reader.stirred, stays) {
         shown = true
-        if (context.isSpokenTo()) return@LaunchedEffect
+        if (stays || context.isSpokenTo()) return@LaunchedEffect
         delay(FADES_MS)
         shown = false
     }
@@ -363,6 +385,7 @@ private fun Context.isSpokenTo() = getSystemService(AccessibilityManager::class.
 
 private const val AWAKE_MS = 600_000L
 private const val FADES_MS = 3_000L
+private const val LOOKS_MS = 5_000L
 private const val STEP = 1.25f
 private const val MOST_ZOOM = 8f
 private const val MOST_OF_IT = 0.9f
