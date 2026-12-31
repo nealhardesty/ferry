@@ -91,9 +91,9 @@ internal class Shown(
     val git: RepoMark?,
     val model: FolderModel,
     val onClick: () -> Unit,
-    val onSync: () -> Unit,
     val carried: List<Carried>,
-    val onRun: (Long) -> Unit,
+    /** What the menu of a folder says of syncing it. */
+    val syncItems: @Composable (onDismiss: () -> Unit) -> Unit,
     val ticked: Boolean?,
     val onShare: () -> Unit,
     /** For something that is not here: opens it from where it is. */
@@ -106,6 +106,12 @@ internal class Shown(
     /** Shows it in the other pane, which is made when there is none. */
     val onOther: (() -> Unit)?,
     val onCarry: () -> Carrying?,
+    val onInfo: () -> Unit,
+    /** Begins selecting, with this one ticked. */
+    val onSelect: () -> Unit,
+    val onDuplicate: () -> Unit,
+    val onCompress: () -> Unit,
+    val onExtract: () -> Unit,
 )
 
 /** What Git says of it. */
@@ -262,7 +268,15 @@ private fun Shown.Items(
                 model.syncAgain(item, leaves)
             }
         }
+        MenuItem(R.string.info, R.drawable.ic_info) {
+            onDismiss()
+            onInfo()
+        }
         return
+    }
+    MenuItem(R.string.select, R.drawable.ic_select_all) {
+        onDismiss()
+        onSelect()
     }
     if (onOther != null) {
         MenuItem(R.string.pane_open_other, R.drawable.ic_splitscreen_side) {
@@ -270,20 +284,7 @@ private fun Shown.Items(
             onOther()
         }
     }
-    if (item.kind == ItemKind.FOLDER) {
-        val by = carried.firstOrNull()
-        if (by == null) {
-            MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
-                onDismiss()
-                onSync()
-            }
-        } else {
-            MenuItem(R.string.sync_now, R.drawable.ic_sync) {
-                onDismiss()
-                onRun(by.sync.sync.id)
-            }
-        }
-    }
+    if (item.kind == ItemKind.FOLDER) syncItems(onDismiss)
     if (onPage != null) {
         MenuItem(R.string.drive_open_browser, R.drawable.ic_open_in_new) {
             onDismiss()
@@ -330,6 +331,26 @@ private fun Shown.Items(
             onDismiss()
             onAct(ActKind.COPY)
         }
+    }
+    if (item.isCarried && !item.readOnly && onPage == null) {
+        MenuItem(R.string.duplicate, R.drawable.ic_content_copy) {
+            onDismiss()
+            onDuplicate()
+        }
+        if (item.kind == ItemKind.FILE && isZip(item.path)) {
+            MenuItem(R.string.extract, R.drawable.ic_folder_zip) {
+                onDismiss()
+                onExtract()
+            }
+        }
+        MenuItem(R.string.compress, R.drawable.ic_folder_zip) {
+            onDismiss()
+            onCompress()
+        }
+    }
+    MenuItem(R.string.info, R.drawable.ic_info) {
+        onDismiss()
+        onInfo()
     }
     if (!item.isShare && !item.readOnly) {
         if (item.isReadable && onPage == null) {
@@ -388,7 +409,7 @@ private fun cellDetail(
 
 /** Synced says nothing: only what is not yet as it should be is worth a word in every row. */
 @StringRes
-private fun ItemMark.words(): Int? =
+internal fun ItemMark.words(): Int? =
     when (this) {
         ItemMark.WAITING_TO_UPLOAD -> R.string.mark_waiting_up
         ItemMark.WAITING_TO_DOWNLOAD -> R.string.mark_waiting_down

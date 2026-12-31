@@ -12,6 +12,7 @@ import uniffi.ferry_ffi.ClashPolicy
 import uniffi.ferry_ffi.ClashQuestion
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.MobileDataQuestion
 import uniffi.ferry_ffi.TransferKind
 import uniffi.ferry_ffi.TransferRecord
@@ -141,6 +142,18 @@ class Transfers(
     }
 
     fun delete(what: Selection) = put(core.queueDelete(what.locationId, what.paths))
+
+    /** A copy beside it, under a numbered name. */
+    fun duplicate(
+        locationId: Long,
+        path: String,
+    ) = put(core.queueDuplicate(locationId, path))
+
+    /** Makes a zip beside what is packed. */
+    suspend fun compress(what: Selection) = put(core.queueCompress(what.locationId, what.paths, null))
+
+    /** Unpacks a zip into a new folder beside it. */
+    suspend fun extract(archive: ItemPlace) = put(core.queueExtract(archive, emptyList(), null, ClashPolicy.ASK))
 
     /** Files another app gave Ferry, already copied into [inbox]. */
     fun bringIn(

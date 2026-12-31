@@ -17,6 +17,7 @@ import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.SyncDraft
 import uniffi.ferry_ffi.SyncMode
 import uniffi.ferry_ffi.SyncTrigger
+import uniffi.ferry_ffi.SyncWarning
 import uniffi.ferry_ffi.newSyncDraft
 
 /** One of the two folders of a sync that is being made. */
@@ -36,11 +37,18 @@ sealed interface SyncFolder {
 data class NewSyncState(
     val first: SyncFolder? = null,
     val other: SyncFolder? = null,
+    /** Beside the other one: each is a pair of its own with the first. */
+    val more: List<SyncFolder.Existing> = emptyList(),
+    /** Typed; without it the sync is named after its folders. */
+    val name: String? = null,
+    val reviewFirstRun: Boolean = false,
     val mode: SyncMode = SyncMode.TWO_WAY,
     val triggers: List<SyncTrigger> = NewSyncModel.usualTriggers,
     /** Folders inside the first one that are left out from the start. */
     val skipped: Set<String> = emptySet(),
     val starting: Boolean = false,
+    /** Other syncs that share a folder with this one, said before it starts. */
+    val shared: List<SyncWarning> = emptyList(),
     val problem: Problem? = null,
 )
 
@@ -69,6 +77,26 @@ class NewSyncModel(
 
     fun setOther(folder: SyncFolder?) = mutableState.update { it.copy(other = folder, problem = null) }
 
+    fun addMore(folder: SyncFolder.Existing) =
+        mutableState.update {
+            if (folder in it.more || folder == it.first || folder == it.other) it else it.copy(more = it.more + folder)
+        }
+
+    fun removeMore(folder: SyncFolder.Existing) = mutableState.update { it.copy(more = it.more - folder) }
+
+    fun setName(name: String) = mutableState.update { it.copy(name = name) }
+
+    fun setReview(on: Boolean) = mutableState.update { it.copy(reviewFirstRun = on) }
+
+    fun forgetShared() = mutableState.update { it.copy(shared = emptyList()) }
+
+    /** What the sync will be called. */
+    fun name(places: PlacesState): String {
+        val now = state.value
+        val first = now.first ?: return now.name.orEmpty()
+        return now.name ?: now.other?.let { suggestedName(first, it, places, joined) }.orEmpty()
+    }
+
     fun setMode(mode: SyncMode) = mutableState.update { it.copy(mode = mode) }
 
     /** Switching a folder off takes what was switched off inside it along. */
@@ -82,18 +110,36 @@ class NewSyncModel(
 
     fun setTriggers(triggers: List<SyncTrigger>) = mutableState.update { it.copy(triggers = triggers) }
 
-    fun start(onStarted: (Long) -> Unit) {
+    fun start(
+        onStarted: (Long) -> Unit,
+        /** The person has read which other syncs share a folder. */
+        knowing: Boolean = false,
+    ) {
         val now = state.value
         val first = now.first ?: return
         val other = now.other ?: return
         if (now.starting) return
-        mutableState.update { it.copy(starting = true, problem = null) }
+        mutableState.update { it.copy(starting = true, problem = null, shared = emptyList()) }
         viewModelScope.launch {
             try {
-                val name = suggestedName(first, other, places.state.value, joined)
+                val name = name(places.state.value)
+                val all = listOf(first, other) + now.more
+                if (!knowing) {
+                    // Asked before a folder is made: one that is not there yet is in no other sync.
+                    val there = all.filterIsInstance<SyncFolder.Existing>().associateWith { place(it, name) }
+                    val hub = there[first]
+                    val others = (all - first).mapNotNull { there[it] }
+                    val shared =
+                        if (hub == null || others.isEmpty()) emptyList() else core.checkSyncFolders(hub, others, null)
+                    if (shared.isNotEmpty()) {
+                        mutableState.update { it.copy(shared = shared) }
+                        return@launch
+                    }
+                }
                 val firstId = place(first, name)
-                val otherId = place(other, name)
-                val draft = draft(name, firstId, otherId, now.mode, now.triggers)
+                val others = (listOf(other) + now.more).map { place(it, name) }
+                val draft =
+                    draft(name, firstId, others, now.mode, now.triggers).copy(reviewFirstRun = now.reviewFirstRun)
                 val made =
                     if (now.skipped.isEmpty()) {
                         core.addSync(draft)
@@ -139,11 +185,11 @@ class NewSyncModel(
         fun draft(
             name: String,
             first: Long,
-            other: Long,
+            others: List<Long>,
             mode: SyncMode,
             triggers: List<SyncTrigger> = usualTriggers,
         ): SyncDraft =
-            newSyncDraft(name, first, listOf(other), mode).copy(
+            newSyncDraft(name, first, others, mode).copy(
                 triggers = triggers,
                 reviewFirstRun = false,
             )

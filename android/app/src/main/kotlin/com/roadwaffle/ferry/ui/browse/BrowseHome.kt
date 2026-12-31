@@ -27,6 +27,7 @@ import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
+import com.roadwaffle.ferry.ui.VaultSettingsRoute
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
@@ -201,6 +202,12 @@ fun LocationMenu(
             DropdownMenuItem({ Text(stringResource(R.string.vault_lock)) }, {
                 onDismiss()
                 attempt { ferry.core.lockVault(vault.vault.id) }
+            })
+        }
+        if (vault != null) {
+            DropdownMenuItem({ Text(stringResource(R.string.vault_settings)) }, {
+                onDismiss()
+                nav.navigate(VaultSettingsRoute(vault.vault.id))
             })
         }
         if (repository != null) {

@@ -32,8 +32,6 @@ data class BarStart(
     val onSidebar: (() -> Unit)? = null,
     /** Closes this one of two panes. */
     val onClosePane: (() -> Unit)? = null,
-    /** Brings back the pane that waits behind this one. */
-    val onBoth: (() -> Unit)? = null,
 )
 
 val LocalBarStart = compositionLocalOf { BarStart() }
@@ -55,7 +53,6 @@ fun BarButtons(
     val bar = LocalBarStart.current
     Row {
         bar.onSidebar?.let { SymbolButton(R.drawable.ic_dock_to_right, R.string.sidebar_show, onClick = it) }
-        bar.onBoth?.let { SymbolButton(R.drawable.ic_close_fullscreen, R.string.pane_both, onClick = it) }
         when {
             onBack == null && bar.closes -> {
                 CloseTask()
@@ -137,12 +134,6 @@ fun Placed(
                             null
                         },
                     onClosePane = if (shell.two && !waits) ({ shell.close(area) }) else null,
-                    onBoth =
-                        when {
-                            !waits -> null
-                            shell.enlarged -> ({ shell.enlarge(false) })
-                            else -> shell::useOther
-                        },
                 )
             }
         }

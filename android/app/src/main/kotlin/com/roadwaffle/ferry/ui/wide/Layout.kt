@@ -137,6 +137,7 @@ fun Layout(
                                 Modifier
                             },
                         ),
+                        name = { shell.nameOf(ferry, it) },
                     ) { Stack(it, BrowseRoute, screens) }
                     if (immersed) return@Column
                     if (plan.sidebar == SidebarPlace.CLOSED) {

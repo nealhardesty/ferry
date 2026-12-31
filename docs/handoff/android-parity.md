@@ -34,14 +34,14 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 4 | Sort, folders first, and a view remembered for each folder | S | **Done** 2026-12-29, at the end of a folder's menu |
 | 5 | Thumbnails, then the Icons view | M | **Done** 2026-12-30 |
 | 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | **Done** 2026-12-30 |
-| 7 | Get Info, Duplicate, New File, Compress, Extract, opening a zip, and Select on long press | M | Everyday file work. The core has all of it |
-| 8 | Sync from a folder in one tap, with Stop, Options and Undo | M | iOS makes and starts a sync from a folder's menu |
-| 9 | Preview Changes at any time, run details, Pause for one folder, more actions on a sync's row | M | A sync cannot be looked into before or after it runs |
+| 7 | Get Info, Duplicate, New File, Compress, Extract, opening a zip, and Select on long press | M | **Done** 2026-12-30 |
+| 8 | Sync from a folder in one tap, with Stop, Options and Undo | M | **Done** 2026-12-30 |
+| 9 | Preview Changes at any time, run details, Pause for one folder, more actions on a sync's row | M | **Done** 2026-12-30 |
 | 10 | Git and GitHub | L | **Written**, and in part walked. GitHub has never run. See `android.md` |
-| 11 | The options of a sync that are missing: several folders, mode afterwards, safety limits, named Wi-Fi, Tailscale | M | A sync made on Android cannot be corrected, only made again |
-| 12 | Markdown and HTML shown as pages | M | Both show as source today |
-| 13 | App Lock, and fingerprint or face for vaults | L | Nothing locks Ferry, and anybody holding the phone can open a vault whose password is kept |
-| 14 | Drag and drop | M | **Done** 2026-12-29 between folders, panes and locations. Files from another app: written, not tried. Out to other apps: not built |
+| 11 | The options of a sync that are missing: several folders, mode afterwards, safety limits, named Wi-Fi, Tailscale | M | **Done** 2026-12-30 |
+| 12 | Markdown and HTML shown as pages | M | **Done** 2026-12-30 |
+| 13 | App Lock, and fingerprint or face for vaults | L | **Done** 2026-12-30. Not tried with a real finger or face |
+| 14 | Drag and drop | M | **Done** 2026-12-29 between folders, panes and locations; out to other apps 2026-12-30. Neither files from another app nor files to one: tried |
 | 15 | Path bar, the "last known contents" banner with Try Again, the folder's count and free space | S | Small, seen all day |
 | 16 | Settings: appearance, recents, vault locking, each notification, device name | M | Most of iOS's settings have no screen on Android. Transfers and thumbnails have, since 2026-12-30 |
 | 17 | A conflict's own screen: preview, Open, line comparison, a question before a version is deleted | M | Conflicts are rare, and choosing blind is risky |
@@ -98,7 +98,7 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Sort by name, date, size, kind; folders first | `FolderScreen.swift` | `ui/browse/FolderSort.kt` | – | Same |
 | Thumbnails | `Services/ThumbnailStore.swift` | `runtime/Thumbnails.kt`, `ui/browse/FileIcon.kt`. Not of office documents: Android draws none | – | Same |
 | Show or hide hidden files | Menu; remembered for each location | The same | – | Same |
-| Path bar: tap a folder above, long press copies the path | `FolderViews.swift` | None. Back only | S | 15 |
+| Path bar: tap a folder above, long press copies the path | `FolderViews.swift` | The folders above are behind the title. The full path is in Get Info, to copy | – | Same act |
 | Item count, hidden count, free space, "Read-only" under the list | `FolderViews.swift` | None | S | 15 |
 | Pull to refresh | Yes | Yes | – | Same |
 | Swipe actions: Delete and Move, Rename | `FolderViews.swift` | None. All are in the row's menu | S | Later |
@@ -116,13 +116,13 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Copy and Move open at the selection's own folder | `DestinationPicker.swift` | Start at the list of locations | S | 7 |
 | Recent folders in that list | Yes | No. Favorites, then locations | S | 7 |
 | New Folder | Yes | Yes | – | Same |
-| New File: text, Markdown, HTML | `NameSheet.swift` | None | S | 7 |
+| New File: text, Markdown, HTML | `NameSheet.swift` | In a folder's menu | – | Same |
 | Paste from other apps | `Clipboard.swift` | None | S | Later |
 | Add from Files…, Add from Photos… | `FolderScreen.swift` | None. Sharing to Ferry is the only way in | S | Later |
-| Get Info: size of a folder, dates, path, sync, checksum | `InfoSheet.swift` | None | S | 7 |
-| Duplicate | Yes | None | S | 7 |
-| Compress, Extract | Yes | None | S | 7 |
-| Open a zip as a folder | `Features/Viewers/ArchiveScreen.swift` | None. Goes to another app | S | 7 |
+| Get Info: size of a folder, dates, path, sync, checksum | `InfoSheet.swift` | `ui/browse/InfoSheet.kt` | – | Same |
+| Duplicate | Yes | Yes | – | Same |
+| Compress, Extract | Yes | Yes | – | Same |
+| Open a zip as a folder | `Features/Viewers/ArchiveScreen.swift` | `ui/browse/ArchiveScreen.kt` | – | Same |
 | Copy Link (SPEC §17.1) | None | None | S | Later, both |
 | Rename selects the name without its extension | Yes. `NameSheet.swift` | The whole name, nothing selected | S | Later |
 | Open in another app | Through Share | A button of its own in the viewer | S | *iOS*, later |
@@ -132,9 +132,9 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | Select several, select all | Yes | Yes, from the folder's menu | – | Same |
-| Start selecting from a long press | Select in the long-press menu | Long press opens a menu without Select | S | 7 |
-| Actions on a selection | Copy, Move, Delete, Compress, Share; for one also Rename, Duplicate, Get Info | Share, Copy, Move, Delete | S | 7 |
-| Drag and drop: between folders, panes and locations, and with other apps | `BrowseDrop.swift` | `ui/wide/Drops.kt`, `DropPlan.kt`. Not out to other apps | S | 14 |
+| Start selecting from a long press | Select in the long-press menu | The same | – | Same |
+| Actions on a selection | Copy, Move, Delete, Compress, Share; for one also Rename, Duplicate, Get Info | Share, Copy, Move, Delete, Compress. For one, its row's menu | S | Later |
+| Drag and drop: between folders, panes and locations, and with other apps | `BrowseDrop.swift` | `ui/wide/Drops.kt`, `runtime/CarriedFiles.kt`. A folder does not go to another app | – | Same |
 | Search below a folder, as you type | `Features/Search/` | `ui/browse/SearchScreen.kt` | – | Same |
 | Search the whole location from inside a folder | A choice under the search field | None. Go to the top first | S | 7 |
 | Actions on a search result, Show in Folder | Long-press menu | None. Tap only | S | 7 |
@@ -174,16 +174,15 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
 | New Sync in three taps | `Features/Syncs/NewSyncView.swift` | `ui/syncs/NewSyncScreen.kt` | – | Same |
-| Sync Now on a folder a sync has | Yes, in the folder's own menu and on its row | On its row. The open folder's own menu always offers a new sync | S | 8 |
-| Stop from that menu | Yes | None | S | 8 |
-| Sync to ‹folder› in one tap, and where it goes | `QuickSyncViews.swift`, Settings › One-Tap Sync | None | M | 8 |
-| Notice after one tap: Options, Cancel | Yes | None | S | 8 |
-| A sync that is off, or behind a locked vault | Turn On and Sync; Unlock and Sync, everywhere | Turn On and Sync on the sync's screen. No Unlock button | S | 9 |
+| Sync Now on a folder a sync has, and Stop | Yes, in the folder's own menu and on its row | `ui/syncs/QuickSyncItems.kt`, in both | – | Same |
+| Sync to ‹folder› in one tap, and where it goes | `QuickSyncViews.swift`, Settings › One-Tap Sync | `runtime/QuickSync.kt`, Settings › One-Tap Sync | – | Same |
+| Notice after one tap: Options, Cancel | Yes | Yes | – | Same |
+| A sync that is off, or behind a locked vault | Turn On and Sync; Unlock and Sync, everywhere | The same, from a folder's menu. On a sync's own screen, Turn On and Sync; no Unlock button there | S | Later |
 | Mirror to the device… | On a server's folder | None. New Sync with Mirror does it | S | Later |
-| Several other folders | Add Another Folder…, then and later | One only. Syncs with more are shown | M | 11 |
-| Name before starting | In Options | Only afterwards | S | 11 |
+| Several other folders | Add Another Folder…, then and later | The same | – | Same |
+| Name before starting | In Options | On the form | – | Same |
 | Skip Folders before the first run | Yes | Yes | – | Same |
-| Warning that another sync shares a folder | Yes | None. An overlap that is refused is explained | S | 11 |
+| Warning that another sync shares a folder | A line on the form | A question when it starts | – | Same act |
 | What is chosen survives a swipe or Back | Asks to use Cancel | Back leaves at once | S | Later |
 
 ### Options
@@ -191,13 +190,13 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Option | iOS/iPadOS: `NewSyncView.swift` | Android: `ui/syncs/OptionsScreen.kt` | Size | Rank |
 |---|---|---|---|---|
 | Name, file changed in both folders, names not synced | Yes | Yes | – | Same |
-| Only on Wi-Fi, only while charging | Yes, and "its own conditions" can be switched off | Yes. A change always gives the sync its own | S | 11 |
-| Mode, after the sync is made | Yes | Shown, cannot be changed | S | 11 |
-| Named Wi-Fi networks | `SyncWhenSections.swift` | None. Ferry never reads the network's name on Android | M | 11 |
-| Only with Tailscale, not in Low Power Mode | Yes | None | S | 11 |
-| Sync .git Folders, Skip Large Files | Yes | None | S | 11 |
-| Review the first run | Yes | None | S | 11 |
-| Ask before removing more than a percentage | 5 to 100 | None. The core's default holds | S | 11 |
+| Only on Wi-Fi, only while charging; its own conditions, or the default | Yes | Yes | – | Same |
+| Mode, after the sync is made | Yes | Yes. It says first that the next run waits for the person | – | Same |
+| Named Wi-Fi networks | `SyncWhenSections.swift` | `ui/syncs/WifiNamesScreen.kt`. Asks for the location only there, and once more for while Ferry is closed. *Not checked* against a real network | – | Same |
+| Only with Tailscale, not in Low Power Mode | Yes | Yes; Battery Saver | – | Same |
+| Sync .git Folders, Skip Large Files | Yes; any size in MB | Yes; one of six sizes | – | Same act |
+| Review the first run | Yes | Yes, on the form too | – | Same |
+| Ask before removing more than a percentage | 5 to 100 | 5, 10, 25, 50, 75 or 100 | – | Same act |
 | Days in trash | 1 to 365, or off | 7, 30, 90, 365, or off | – | Same act |
 | When Ferry opens, when files change, on a schedule | `SyncWhenSections.swift` | `ui/syncs/WhenRows.kt`, the same intervals | – | Same choices |
 | How well a schedule is kept | When iOS gives time | To about 15 minutes, later in deep sleep | – | Platform |
@@ -272,10 +271,10 @@ Three settings changed nothing on iOS when this was read. The iOS branch `git` (
 | Make, unlock, lock, remove, rename | `Features/Vaults/` | `ui/vaults/` | – | Same |
 | "This folder is a vault", with Unlock | `VaultHere.swift` | `VaultScreens.kt` | – | Same |
 | Add an existing vault from a list of locations | `AddVaultView.swift` | Only by opening its folder | S | Later |
-| Password kept, then opened with | Face ID or Touch ID, each time | Nothing: an empty field is enough. The password is in the Keystore | M | 13 |
-| A kept password opens the vault for syncs while Ferry is closed | No. The sync waits | Yes, it is what the switch says | M | Differs; the owner decides |
-| Vault settings: lock after, keep password, cipher, format | `VaultDetailView.swift` | None. A password once kept cannot be let go without removing the vault | S | 13 |
-| All vaults in one list, Lock All Vaults | `VaultsView.swift` | None. Vaults are among the locations | S | 13 |
+| Password kept, then opened with | Face ID or Touch ID, each time | Fingerprint or face, each time; without one the password is typed | – | Same |
+| A kept password opens the vault for syncs while Ferry is closed | No. The sync waits | A switch of its own, off at first (SPEC §10.5) | M | Differs; the owner decides |
+| Vault settings: lock after, keep password, cipher, format | `VaultDetailView.swift` | `ui/vaults/VaultSettingsScreen.kt` | – | Same |
+| All vaults in one list, Lock All Vaults | `VaultsView.swift` | Lock All Vaults Now, in Settings › App Lock and Vaults. Vaults are among the locations | – | Same act |
 | Password strength | `PasswordStrength.swift` | At least 8 characters | S | Later |
 | Cipher and "lock after" when making one | Yes | Defaults only | S | Later |
 | Unaudited notice | Yes, when making one and in the list | When making one | S | Later |
@@ -303,12 +302,12 @@ file and by its words, not read line by line or run.
 |---|---|---|---|---|
 | Pictures, with zoom | Yes | JPEG, PNG, GIF, WebP, HEIC, AVIF, BMP | – | Same |
 | SVG, TIFF, raw photos | SVG its own viewer; the rest as the system can | Another app | S | Later |
-| PDF | Yes | Yes. No zoom, no search, none with a password | S | 6 |
+| PDF | `Features/Viewers/`, SPEC §22.10 | `ui/viewers/pdf/`. No table of contents of the document's own; search, links and passwords from Android 15, or with Google's update of the system | – | Same |
 | Sound and video, played from the server | Yes. Picture in picture | Yes. Pauses when Ferry is left | S | Later |
 | Text and code | Editor, with colors and line numbers | Plain, to read and copy. An unknown extension goes to another app | L | 24 |
 | Very large text | Read page by page | *Not checked* beyond what the core's small read allows | S | Later |
-| Markdown | Shown as a page, with the source beside it | Source only | M | 12 |
-| HTML | Shown as a page, scripts off, two switches | Source only | M | 12 |
+| Markdown | Shown as a page, with the source beside it | `ui/viewers/PageViewer.kt`, by the iPhone app's own rules, until the core does it for both | – | Same |
+| HTML | Shown as a page, scripts off, two switches | `ui/viewers/PageViewer.kt`; the switches are in a menu, and scripts bring the internet with them | – | Same, but for that |
 | Office documents | Quick Look | Another app | – | Platform |
 | Anything else | Quick Look, then Share | Another app | – | Platform |
 
@@ -316,7 +315,7 @@ file and by its words, not read line by line or run.
 |---|---|---|---|---|
 | Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | `ui/viewers/ViewerScreen.kt`, `Neighbors.kt` | – | Same |
 | Slideshow in the viewer | Yes | None | S | 21 |
-| Share, Get Info | Both | Share | S | 7 |
+| Share, Get Info | Both | Share; Get Info from the file's row | S | Later |
 | How far a file has been fetched | A bar with the size | A turning circle | S | 6 |
 | Editing, find and replace, undo, extra keys, unsaved text kept | `Features/Editor/` | None | L | 24 |
 
@@ -335,14 +334,14 @@ file and by its words, not read line by line or run.
 | Thumbnail cache size | Yes | `ui/settings/FileRows.kt` | – | Same |
 | Keep recents, how many | Yes | None | S | 16 |
 | Show Vaults' Encrypted Files | Yes | None. *Not checked* whether any would be listed | S | Later |
-| One-Tap Sync | Yes | None | S | 8 |
-| Lock vaults after; Lock All Vaults Now | Yes | None. The core's 10 minutes hold | S | 13 |
+| One-Tap Sync | Yes | Yes | – | Same |
+| Lock vaults after; Lock All Vaults Now | Yes | `ui/settings/SecurityScreen.kt` | – | Same |
 | Notifications: overdue, approval, conflicts, failed, locked vault | A switch for each | Android's own page for Ferry; one group for all of these | S | 16 |
 | Notification when a background sync finishes | Yes | Yes | – | Same |
 | Locations and connections | `PlacesView.swift` | Connections, to open and to remove. No locations | S | 19 |
 | Git and GitHub | Yes | Yes | – | Same |
 | Files access, running while asleep | – | Yes | – | Platform |
-| App Lock: biometrics, passcode or PIN, lock after, blank in the app switcher | `Features/AppLock/` | None | L | 13 |
+| App Lock: biometrics, passcode or PIN, lock after, blank in the app switcher | `Features/AppLock/` | `runtime/AppLock.kt`, `ui/lock/` | – | Same |
 | Welcome | Three steps. `Features/Welcome/` | None. Opens on Browse, which asks for files access | M | 23 |
 | Help: 18 pages, search, links from screens | `Features/Handbook/` | None | M | 18 |
 | Background Activity | `Features/Diagnostics/BackgroundRunsView.swift` | None | M | 23 |
@@ -394,7 +393,7 @@ Only what iOS could have. The rest is in the next table.
 |---|---|---|---|
 | Open in Another App as its own button | `ui/viewers/ViewerScreen.kt` | A button beside Share | S |
 | Cloning goes on when the app is left | Branch `android` | A continued task, as for a sync | M |
-| Vault opened for background syncs by its kept password | `ui/vaults/VaultsModel.kt` | A decision first: iOS keeps the password behind Face ID on purpose | M |
+| Vault opened for background syncs, by a switch of its own | `ui/vaults/VaultSettingsScreen.kt` | A decision first: iOS keeps the password behind Face ID on purpose | M |
 
 ## What can only be on one platform
 

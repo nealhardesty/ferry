@@ -69,8 +69,7 @@ class DeviceMonitor(
         val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         return DeviceEnvironment(
             network = networkKind(capabilities),
-            // Named networks need the location permission; not asked for yet.
-            wifiName = null,
+            wifiName = WifiName.now(context),
             onPower = context.getSystemService(BatteryManager::class.java).isCharging,
             lowPowerMode = context.getSystemService(PowerManager::class.java).isPowerSaveMode,
             tailscaleAddresses = vpnAddresses(),

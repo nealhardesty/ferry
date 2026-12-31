@@ -16,6 +16,22 @@ somewhere else the same.
 - Fixed: a server that opens its share but cannot list its shares was refused.
 - Fixed: a very short sync could go on saying "Syncing" after it had ended.
 
+### After 0.10.0 (for the next release; give it its number then)
+
+- **Fixed: an open file from a vault stayed readable after the vault locked,** and a vault whose password Ferry kept
+  could be opened by anybody holding the unlocked phone. A kept password now opens it by your fingerprint or face only.
+  If a vault is to open for syncs while Ferry is closed, switch that on again in the vault's settings.
+- **App Lock:** your fingerprint, your face, the phone's screen lock or a PIN of Ferry's own opens Ferry.
+- **A PDF reader:** four page layouts, zoom, bookmarks, dark pages, and the page you were at. Search, links and
+  protected PDFs need Android 15, or Google's system update on Android 12 to 14.
+- **Sync a folder in one tap** from its menu. See what a sync would do before it does it, and what each run did.
+- **Every option of a sync,** also after it is made: several folders, its direction, named Wi-Fi networks, Tailscale,
+  Battery Saver, large files, and when to ask before many files go.
+- **Thumbnails, icons in three sizes, and a swipe to the next file.**
+- Get Info, Duplicate, new text files, and zips: make one, extract one, or look into it as into a folder.
+- Drag files out to another app. The folders above are behind a folder's title.
+- A large copy on mobile data asks first.
+
 ### What works
 
 - Browse the files on your phone, on a Windows or NAS share (SMB), over WebDAV and on S3: copy, move, rename, delete, make
@@ -29,7 +45,9 @@ somewhere else the same.
 - What a sync removes goes to a trash folder first, and you can put it back. A first run never deletes
   anything. **Delete in Browse is permanent**, and Ferry says so before it does it.
   Ferry asks before a run that looks risky, with a notification when it is closed.
-- See images, PDFs and texts, and play sound and video without downloading the file first.
+- See images, texts, and Markdown and HTML as pages, and play sound and video without downloading the file first. An
+  HTML file runs no scripts and loads nothing from the internet until you allow it, for that file, that time. Scripts
+  can also use the internet: Ferry cannot hold one back, so allowing scripts allows both.
 - Files changed in both folders, problems, and folders you do not want synced each have a screen.
 - Encrypted vaults, in the format Cryptomator uses. Nobody outside has checked Ferry's encryption: keep a
   second copy.
@@ -46,10 +64,7 @@ somewhere else the same.
 
 ### What does not exist yet
 
-- No editor: texts are only shown. Office documents and archives open in other apps.
-- No thumbnails, and no way from one picture to the next without going back to the list.
-- Nothing locks Ferry: whoever holds your unlocked phone can open it.
-- Files can be dragged between Ferry's panes, not out to other apps.
+- No editor: texts are only shown. Office documents open in other apps.
 - Tried only in emulators with Android 12 and Android 17, never on a real phone.
 
 ### Before you start

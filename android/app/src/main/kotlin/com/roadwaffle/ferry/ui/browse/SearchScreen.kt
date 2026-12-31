@@ -31,6 +31,7 @@ import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
+import com.roadwaffle.ferry.ui.viewers.closesWithVault
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.lastName
@@ -111,6 +112,7 @@ fun SearchScreen(
     onFolder: (String) -> Unit,
     onView: (Long, String) -> Unit,
 ) {
+    if (closesWithVault(ferry, locationId, isFile = false, onBack)) return
     val model = viewModel { SearchModel(ferry.core, locationId, path) }
     val state by model.state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()

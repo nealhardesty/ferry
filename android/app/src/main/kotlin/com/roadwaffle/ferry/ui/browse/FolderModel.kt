@@ -252,6 +252,13 @@ class FolderModel(
         onMade(made)
     }
 
+    /** An empty file, ready to be filled by an app that can. */
+    fun newFile(name: String) =
+        attempt {
+            core.newFile(locationId, path, name, ByteArray(0))
+            load(BrowseMode.CACHE_THEN_REFRESH)
+        }
+
     fun rename(
         item: BrowseItem,
         name: String,
@@ -299,7 +306,7 @@ class FolderModel(
     }
 
     /** Does what this folder was asked for, and says it here when it cannot be begun. */
-    fun trying(work: () -> Unit) = attempt { work() }
+    fun trying(work: suspend () -> Unit) = attempt { work() }
 
     fun failureSeen() = mutableState.update { it.copy(failed = null) }
 

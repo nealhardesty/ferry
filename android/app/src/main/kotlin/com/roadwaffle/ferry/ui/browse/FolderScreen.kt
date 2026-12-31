@@ -5,14 +5,17 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -57,8 +61,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.PlacesState
 import com.roadwaffle.ferry.runtime.Selection
 import com.roadwaffle.ferry.runtime.carrying
+import com.roadwaffle.ferry.ui.FolderRoute
 import com.roadwaffle.ferry.ui.ViewerRoute
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
@@ -70,6 +76,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.drive.DriveSignInHere
 import com.roadwaffle.ferry.ui.drive.LeftOut
@@ -78,6 +85,7 @@ import com.roadwaffle.ferry.ui.drive.isDrivePage
 import com.roadwaffle.ferry.ui.drive.withContent
 import com.roadwaffle.ferry.ui.git.RepositoryBar
 import com.roadwaffle.ferry.ui.git.rememberGitHere
+import com.roadwaffle.ferry.ui.syncs.QuickSyncItems
 import com.roadwaffle.ferry.ui.syncs.color
 import com.roadwaffle.ferry.ui.syncs.icon
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
@@ -92,10 +100,12 @@ import com.roadwaffle.ferry.ui.wide.DropSpot
 import com.roadwaffle.ferry.ui.wide.Key
 import com.roadwaffle.ferry.ui.wide.LocalArea
 import com.roadwaffle.ferry.ui.wide.LocalDrops
+import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.LocalShell
 import com.roadwaffle.ferry.ui.wide.OnKey
 import com.roadwaffle.ferry.ui.wide.Place
 import com.roadwaffle.ferry.ui.wide.carry
+import com.roadwaffle.ferry.ui.wide.crumbs
 import com.roadwaffle.ferry.ui.wide.nameOf
 import com.roadwaffle.ferry.ui.wide.otherFolder
 import com.roadwaffle.ferry.ui.wide.takesDrops
@@ -106,7 +116,9 @@ import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
+import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.LocationKind
+import uniffi.ferry_ffi.LockReason
 import uniffi.ferry_ffi.ViewKind
 
 /** One folder and what can be done in it. */
@@ -121,7 +133,8 @@ fun FolderScreen(
     onSync: (String) -> Unit,
     onSearch: () -> Unit,
     onSyncScreen: (Long) -> Unit,
-    onUnlock: () -> Unit,
+    /** With a folder: that one is synced once the vault is open. */
+    onUnlock: (String?) -> Unit,
     onView: (Long, String) -> Unit,
     onDriveAccount: (Long) -> Unit,
     onRepository: (Long) -> Unit,
@@ -131,6 +144,7 @@ fun FolderScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val git by rememberGitHere(ferry, locationId, path).state.collectAsStateWithLifecycle()
     val places by ferry.places.state.collectAsStateWithLifecycle()
+    val withNetwork = rememberLocalNetwork()
     val syncs by ferry.syncs.state.collectAsStateWithLifecycle()
     val location = places.location(locationId)
     // One that was added a moment ago may not be in the list yet, so the list is read again before leaving.
@@ -155,8 +169,11 @@ fun FolderScreen(
     var acts by remember { mutableStateOf<Act?>(null) }
     var menu by remember { mutableStateOf(false) }
     var makes by remember { mutableStateOf(false) }
+    var newFile by remember { mutableStateOf<NewFile?>(null) }
+    var info by remember { mutableStateOf<BrowseItem?>(null) }
 
     val shell = LocalShell.current
+    val navigator = LocalNavigator.current
     val area = LocalArea.current ?: shell.active
     val drops = LocalDrops.current
     val here = Place.Folder(locationId, path)
@@ -215,6 +232,14 @@ fun FolderScreen(
                     onClose = { selected = null },
                     onAll = { selected = state.items.map { it.path }.toSet() },
                     onShare = share,
+                    onCompress =
+                        {
+                            val paths = content.map { it.path }
+                            model.trying {
+                                ferry.transfers.compress(Selection(locationId, paths))
+                                selected = null
+                            }
+                        },
                     across = acrossName,
                     onAcross = { kind -> carry(kind, ticked(moving = kind == ActKind.MOVE)) },
                 ) { kind ->
@@ -225,11 +250,11 @@ fun FolderScreen(
             }
             TopAppBar(
                 title = {
-                    Text(
-                        if (path.isEmpty()) places.name(locationId) else lastName(path),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    FolderTitle(places, locationId, path) { above ->
+                        val to = FolderRoute(locationId, above)
+                        // It is usually on the way here. A favorite is opened with nothing above it.
+                        if (!navigator.popBackStack(to, inclusive = false)) navigator.navigate(to)
+                    }
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
@@ -240,9 +265,20 @@ fun FolderScreen(
                     SymbolButton(R.drawable.ic_more_vert, R.string.more) { menu = true }
                     DropdownMenu(menu, { menu = false }) {
                         if (!onlyShares) {
-                            MenuItem(R.string.folder_sync, R.drawable.ic_sync) {
-                                menu = false
-                                onSync(path)
+                            QuickSyncItems(
+                                ferry,
+                                locationId,
+                                path,
+                                { menu = false },
+                                withNetwork,
+                                { onSync(path) },
+                                { onUnlock(path) },
+                            )
+                            for (kind in NewFile.entries) {
+                                MenuItem(kind.words, R.drawable.ic_draft) {
+                                    menu = false
+                                    newFile = kind
+                                }
                             }
                         }
                         MenuItem(
@@ -282,6 +318,7 @@ fun FolderScreen(
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
             val lands = drops.over?.takeIf { it.first == area && !drops.overRow } != null
+            val closed by ferry.vaultFiles.closed.collectAsStateWithLifecycle()
             val view = state.view
             val icons = view?.view == ViewKind.ICONS
             // A list is a grid one cell wide: whichever is shown, it scrolls, takes drops and holds its place alike.
@@ -305,14 +342,27 @@ fun FolderScreen(
                         ProblemRow(places.driveWords(locationId, problem))
                         SignInAgain(ferry, locationId)
                         if (locked) {
-                            Button(onUnlock, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
+                            closed[locationId]?.let { why ->
+                                Note(
+                                    stringResource(
+                                        if (why ==
+                                            LockReason.IDLE
+                                        ) {
+                                            R.string.vault_closed_idle
+                                        } else {
+                                            R.string.vault_closed_file
+                                        },
+                                    ),
+                                )
+                            }
+                            Button({ onUnlock(null) }, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
                                 Text(stringResource(R.string.vault_unlock))
                             }
                         }
                     }
                 }
                 state.problem?.let { line(key = "drive") { DriveSignInHere(places, locationId, it, onDriveAccount) } }
-                VaultSigns.of(state.items)?.let { signs -> line(key = "vault") { VaultHere(signs, onUnlock) } }
+                VaultSigns.of(state.items)?.let { signs -> line(key = "vault") { VaultHere(signs) { onUnlock(null) } } }
                 syncs.carrying(places, locationId, path).firstOrNull()?.sync?.let { sync ->
                     line(key = "sync") {
                         val status = syncs.status(sync)
@@ -351,9 +401,18 @@ fun FolderScreen(
                                     open(item)
                                 }
                             },
-                            onSync = { onSync(item.path) },
                             carried = syncs.carrying(places, locationId, item.path),
-                            onRun = { ferry.syncs.run(it) },
+                            syncItems = { dismiss ->
+                                QuickSyncItems(
+                                    ferry,
+                                    locationId,
+                                    item.path,
+                                    dismiss,
+                                    withNetwork,
+                                    { onSync(item.path) },
+                                    { onUnlock(item.path) },
+                                )
+                            },
                             ticked = selected?.let { item.path in it },
                             onShare = { share(listOf(item)) },
                             onOpenSource =
@@ -410,22 +469,36 @@ fun FolderScreen(
                                     } else {
                                         listOf(item.path)
                                     }
+                                val files =
+                                    state.items
+                                        .filter { it.path in paths && it.kind == ItemKind.FILE }
+                                        .map { it.path }
                                 when {
                                     paths.isEmpty() || !item.isCarried -> {
                                         null
                                     }
 
                                     paths.size == 1 -> {
-                                        Carrying(Selection(locationId, paths), lastName(paths.single()))
+                                        Carrying(Selection(locationId, paths), lastName(paths.single()), files)
                                     }
 
                                     else -> {
                                         Carrying(
                                             Selection(locationId, paths),
                                             resources.getString(R.string.select_count, paths.size),
+                                            files,
                                         )
                                     }
                                 }
+                            },
+                            onInfo = { info = item },
+                            onSelect = { selected = setOf(item.path) },
+                            onDuplicate = { model.trying { ferry.transfers.duplicate(locationId, item.path) } },
+                            onCompress = {
+                                model.trying { ferry.transfers.compress(Selection(locationId, listOf(item.path))) }
+                            },
+                            onExtract = {
+                                model.trying { ferry.transfers.extract(ItemPlace(locationId, item.path)) }
                             },
                         )
                     val held = drops.overRow && drops.over == area to Place.Folder(item.locationId, item.path)
@@ -455,7 +528,7 @@ fun FolderScreen(
     OnKey(Key.SEARCH, work = onSearch)
     OnKey(Key.NEW_FOLDER, !onlyShares) { makes = true }
     OnKey(Key.HIDDEN) { model.setShowHidden(!state.showHidden) }
-    OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.syncs.run(it.sync.sync.id) } }
+    OnKey(Key.SYNC) { syncs.carrying(places, locationId, path).firstOrNull()?.let { ferry.quick.run(it.sync.sync.id) } }
     if (damaged) {
         AlertDialog(
             onDismissRequest = { damaged = false },
@@ -486,6 +559,17 @@ fun FolderScreen(
             },
         )
     }
+    newFile?.let { kind ->
+        val untitled = stringResource(R.string.untitled)
+        NameDialog(
+            stringResource(R.string.file_new_title),
+            stringResource(R.string.folder_new_create),
+            firstFree(untitled, kind.ending, state.items.map { it.name }.toSet()),
+            onDismiss = { newFile = null },
+            onName = model::newFile,
+        )
+    }
+    info?.let { InfoSheet(ferry, it) { info = null } }
     ProblemDialog(state.failed, model::failureSeen)
 }
 
@@ -500,6 +584,28 @@ private fun LazyGridScope.line(
 private fun leastCell() = if (LocalDensity.current.fontScale >= LARGE_LETTERS) 150.dp else 0.dp
 
 private const val LARGE_LETTERS = 1.5f
+
+/** The files New File offers (SPEC §17.1). */
+internal enum class NewFile(
+    val words: Int,
+    val ending: String,
+) {
+    TEXT(R.string.file_new_text, "txt"),
+    MARKDOWN(R.string.file_new_markdown, "md"),
+    HTML(R.string.file_new_html, "html"),
+}
+
+/** `Untitled.txt`, or `Untitled 2.txt` when that is taken. */
+internal fun firstFree(
+    name: String,
+    ending: String,
+    taken: Set<String>,
+): String {
+    val lower = taken.map { it.lowercase() }.toSet()
+    return generateSequence(1) { it + 1 }
+        .map { if (it == 1) "$name.$ending" else "$name $it.$ending" }
+        .first { it.lowercase() !in lower }
+}
 
 /** What is done to a selection. */
 internal enum class ActKind { COPY, MOVE, DELETE }
@@ -599,15 +705,19 @@ private fun SelectionBar(
     onClose: () -> Unit,
     onAll: () -> Unit,
     onShare: (List<BrowseItem>) -> Unit,
+    onCompress: () -> Unit,
     /** The folder of the other pane, when there is one to copy to. */
     across: String?,
     onAcross: (ActKind) -> Unit,
     onAct: (ActKind) -> Unit,
 ) = TopAppBar(
-    title = { Text(stringResource(R.string.select_count, picked.size)) },
+    title = {
+        Text(stringResource(R.string.select_count, picked.size), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    },
     navigationIcon = { SymbolButton(R.drawable.ic_close, R.string.cancel, onClick = onClose) },
     actions = {
-        SymbolButton(R.drawable.ic_select_all, R.string.select_all, onClick = onAll)
+        var more by remember { mutableStateOf(false) }
+        var compresses = false
         if (picked.isNotEmpty()) {
             // What is not on this device is neither copied nor changed from here.
             val here = picked.none { it.source != null }
@@ -636,8 +746,60 @@ private fun SelectionBar(
                         across?.takeIf { carried },
                     ) { if (it) onAcross(ActKind.MOVE) else onAct(ActKind.MOVE) }
                 }
+                compresses = carried
                 SymbolButton(R.drawable.ic_delete, R.string.delete) { onAct(ActKind.DELETE) }
+            }
+        }
+        // Beside more buttons than these, the count would have no room on a phone.
+        Box {
+            SymbolButton(R.drawable.ic_more_vert, R.string.more) { more = true }
+            DropdownMenu(more, { more = false }) {
+                MenuItem(R.string.select_all, R.drawable.ic_select_all) {
+                    more = false
+                    onAll()
+                }
+                if (compresses) {
+                    MenuItem(R.string.compress, R.drawable.ic_folder_zip) {
+                        more = false
+                        onCompress()
+                    }
+                }
             }
         }
     },
 )
+
+/** The folder's name, and behind it the folders it is in: a row for them would take one from the files. */
+@Composable
+private fun FolderTitle(
+    places: PlacesState,
+    locationId: Long,
+    path: String,
+    onAbove: (String) -> Unit,
+) {
+    val name = if (path.isEmpty()) places.name(locationId) else lastName(path)
+    if (path.isEmpty()) return Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var opens by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clickable(onClickLabel = stringResource(R.string.folder_above)) { opens = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Symbol(R.drawable.ic_expand_more, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        DropdownMenu(opens, { opens = false }) {
+            // The nearest first.
+            for (above in crumbs(path).dropLast(1).reversed()) {
+                DropdownMenuItem(
+                    { Text(if (above.isEmpty()) places.name(locationId) else lastName(above)) },
+                    {
+                        opens = false
+                        onAbove(above)
+                    },
+                    leadingIcon = { Symbol(R.drawable.ic_folder) },
+                )
+            }
+        }
+    }
+}

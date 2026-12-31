@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.wide
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -8,7 +9,10 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -17,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -61,20 +67,22 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Symbol
+import com.roadwaffle.ferry.ui.common.SymbolButton
 
 /**
  * One or two panes in the room there is (SPEC §16.1). Each stands at one place in this function, whatever its
  * side, its size and the way they are arranged: swapping, turning and enlarging move a pane and never make it
  * anew, so a film plays on and a list stays where it was. A pane that waits is kept too, and only not drawn.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Panes(
     shell: Shell,
@@ -83,11 +91,73 @@ fun Panes(
     /** Whether a task covers them: Back is then the task's. */
     covered: Boolean,
     modifier: Modifier = Modifier,
+    /** What a pane shows, in a few words. */
+    name: @Composable (Area) -> String,
+    stack: @Composable (Navigator) -> Unit,
+) = Column(modifier) {
+    val waiting = shell.other(shell.active)?.takeIf { shell.arrangement == Arrangement.ONE }
+    Both(
+        shell,
+        fold,
+        covered,
+        // The row's own height counts as the panes': else they would not come back where they only just fit.
+        spare = if (waiting != null) WAITING else 0.dp,
+        Modifier.weight(1f).then(
+            if (waiting != null) {
+                Modifier
+                    .consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .consumeWindowInsets(PaddingValues(bottom = WAITING))
+            } else {
+                Modifier
+            },
+        ),
+        stack,
+    )
+    if (waiting != null) Waiting(shell, waiting, name(waiting))
+}
+
+/** The pane that waits behind the one in use: named at the foot, one tap from being back. */
+@Composable
+private fun Waiting(
+    shell: Shell,
+    area: Area,
+    name: String,
+) = Row(
+    Modifier
+        .fillMaxWidth()
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+        .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+        .height(WAITING)
+        .clickable {
+            // Where there is no room for both, it takes the place of the other.
+            if (shell.enlarged) shell.enlarge(false) else shell.activate(area)
+        }.testTag("pane-waits"),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Symbol(
+        R.drawable.ic_close_fullscreen,
+        Modifier.padding(horizontal = 16.dp),
+        description = stringResource(R.string.pane_both),
+    )
+    Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    SymbolButton(R.drawable.ic_close, R.string.pane_close) { shell.close(area) }
+}
+
+private val WAITING = 48.dp
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Both(
+    shell: Shell,
+    fold: Fold?,
+    covered: Boolean,
+    spare: Dp,
+    modifier: Modifier,
     stack: @Composable (Navigator) -> Unit,
 ) = BoxWithConstraints(modifier) {
     val density = LocalDensity.current
     val width = maxWidth.value.toInt()
-    val height = maxHeight.value.toInt()
+    val height = (maxHeight + spare).value.toInt()
     // Where the keyboard is going to be, not where it is on its way: the panes change once.
     val keyboard = with(density) { WindowInsets.imeAnimationTarget.getBottom(density).toDp() }.value.toInt()
     val way = PanePlan.arrangement(width, height, shell.split)
@@ -282,7 +352,7 @@ private fun Divider(
                 // From where it stands, which may be the fold or a limit and not the share that is kept.
                 onDragStarted = { at = plan.first.toFloat() },
                 onDragStopped = { move(at.coerceIn(0f, whole.toFloat()), done = true) },
-            ).pointerInput(Unit) {
+            ).pointerInput(plan.arrangement, whole) {
                 detectTapGestures(
                     onDoubleTap = { move((whole - PanePlan.DIVIDER) / 2f, done = true) },
                     onTap = { menu = true },
