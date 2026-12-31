@@ -2481,7 +2481,7 @@ Each app keeps a table from file type to viewer. A viewer is one small unit that
 | PDF | Ferry's reader (§22.10), on the system's PDFKit | The system PDF renderer; the reader of §22.10 is owed |
 | Office documents | Quick Look | Handed to another app |
 | Markdown | Rendered to HTML by the core and shown in a web view, so both platforms render identically | The same |
-| HTML | A web view with scripts off. A switch turns them on for that file | The same |
+| HTML | A web view with scripts off. A switch turns them on for that file, and the internet with them; they go when that is switched off (§27, 2026-12-31) | The same |
 | Text and source code | The editor, read-only until Edit is tapped | The same |
 | Zip | Opens as a folder | The same |
 | Anything else | Quick Look, then Open In | Open with another app |
@@ -3115,3 +3115,4 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-30 | A thumbnail of 256 pixels is soft in an icon of 104 dp: the picture is cut to a square, so of a tall one only its width counts, 118 pixels for a phone's screenshot, spread over 273 dots | Seen in a picture of the emulator's screen |
 | 2026-12-30 | On Android a drag that begins ends the touch for the row under it, with a last event that looks like a finger lifted but is consumed already. Code that watches for the finger to go has to look at that, or it takes every drag for a tap or a long press | An attempt that opened a row's menu at each drag; the walk of the two panes stopped at it, and the attempt was taken out |
 | 2026-12-30 | Google's `androidx.pdf` 1.0.0-beta01 runs on Android 12, and there it only draws. Searching, reading the text, links and passwords need Android 15, or on Android 12 to 14 the system update that brings SDK extension 13: without it the first three throw `UnsupportedOperationException`, and a locked PDF is refused with "Incorrect password" even when the password is right | A small app with two PDFs made for it, in emulators: Android 12 with extension 1, and Android 17 with extension 22, where text, search and the password worked. A link to another page of the same file was not found on Android 17 either; whether the test file or the library is at fault was not looked into |
+| 2026-12-31 | **WebKit's content rules do not see WebRTC.** With every `http`, `https`, `ws` and `wss` load blocked, a page's script still sent packets by `RTCPeerConnection`; with scripts off none came. So iPhone and iPad run no script without the internet allowed, as Android does. Found by the Windows machine on Android first | A listener on macOS with Ferry's own rules, and `WebSandboxTests` |

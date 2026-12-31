@@ -17,24 +17,24 @@ struct MarkdownViewer: View {
 }
 
 /// HTML (SPEC §22.1): a web view with scripts off and nothing fetched from
-/// the network. Two switches turn each on, for this file, this time.
+/// the network. Two switches turn each on, for this file, this time; scripts
+/// bring the internet with them (`PageMay`).
 struct HTMLViewer: View {
     let context: ViewerContext
-    @State private var scripts = false
-    @State private var remote = false
+    @State private var may = PageMay()
 
     var body: some View {
         EditorHost(context: context) { model in
             EditorView(model: model, hasPreview: true) { text in
-                WebPreview(html: text, scripts: scripts, remote: remote)
+                WebPreview(html: text, scripts: may.scripts, remote: may.internet)
                     // Named here, before the switches join it: an identifier
                     // after them would be given to them too.
                     .accessibilityIdentifier("viewer.html.preview")
                     .safeAreaInset(edge: .top, spacing: 0) {
                         VStack(spacing: 6) {
-                            Toggle("Allow scripts in this file", isOn: $scripts)
+                            Toggle("Allow scripts in this file", isOn: $may.scripts)
                                 .accessibilityIdentifier("viewer.html.scripts")
-                            Toggle("Load pictures and styles from the internet", isOn: $remote)
+                            Toggle("Load pictures and styles from the internet", isOn: $may.internet)
                                 .accessibilityIdentifier("viewer.html.remote")
                         }
                         .font(.subheadline)
@@ -47,6 +47,14 @@ struct HTMLViewer: View {
     }
 }
 
+/// What a page may do. No rule WebKit takes keeps a script from sending by
+/// WebRTC (SPEC §27, 2026-12-31), so a page never runs one while the
+/// internet is said to be off: each switch moves the other.
+struct PageMay: Equatable {
+    var scripts = false { didSet { if scripts, !internet { internet = true } } }
+    var internet = false { didSet { if !internet, scripts { scripts = false } } }
+}
+
 /// The fence round a page shown from a file (SPEC §22.1).
 ///
 /// A page is handed over as text with no address of its own, so:
@@ -55,8 +63,8 @@ struct HTMLViewer: View {
 ///   `file:` load is blocked besides. A page cannot read the device.
 /// - **No network** unless the user allows it: a content rule list blocks
 ///   every `http`, `https`, `ws` and `wss` load, whether a picture in the
-///   markup or a request a script makes. So a page with scripts on still
-///   cannot send what it shows anywhere.
+///   markup or a request a script makes. A script could still send by
+///   WebRTC, which the list does not see, so none runs without the network.
 /// - **Nothing kept.** Cookies and storage live in memory and go with the
 ///   view.
 /// - **Nowhere to go.** A tapped link opens in the browser; any other move
@@ -138,7 +146,7 @@ struct WebPreview: UIViewRepresentable {
 
     func updateUIView(_ view: WKWebView, context: Context) {
         let coordinator = context.coordinator
-        if coordinator.shown != html || coordinator.scripts != scripts || coordinator.remote != remote {
+        if coordinator.shown != html || coordinator.asked != scripts || coordinator.remote != remote {
             coordinator.show(html, scripts: scripts, remote: remote, in: view)
         }
     }
@@ -146,7 +154,9 @@ struct WebPreview: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         private(set) var shown: String?
+        /// Whether the page's scripts run: only with the network (`PageMay`).
         private(set) var scripts = false
+        private(set) var asked = false
         private(set) var remote = false
         private var loading: Task<Void, Never>?
         /// Counted up each time a page has finished loading: for tests.
@@ -161,7 +171,8 @@ struct WebPreview: UIViewRepresentable {
         /// page is shown with scripts off and no address to load from.
         func show(_ html: String, scripts: Bool, remote: Bool, in view: WKWebView) {
             shown = html
-            self.scripts = scripts
+            asked = scripts
+            self.scripts = scripts && remote
             self.remote = remote
             loading?.cancel()
             loading = Task { [weak view] in

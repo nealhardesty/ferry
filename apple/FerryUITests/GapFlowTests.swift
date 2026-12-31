@@ -86,6 +86,10 @@ final class GapFlowTests: FlowTestCase {
         XCTAssertEqual(scripts.value as? String, "0", "scripts are on before anyone allowed them")
         XCTAssertEqual(remote.value as? String, "0", "the internet is allowed before anyone allowed it")
         attach(app, "html-sandboxed")
+        // A script can send past every rule, so it never runs with the internet off.
+        turnOn(scripts, "scripts")
+        waitFor(remote, "value == '1'", "scripts did not bring the internet with them")
+        attach(app, "html-scripts")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
 
