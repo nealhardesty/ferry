@@ -107,6 +107,7 @@ import com.roadwaffle.ferry.words.title
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.LocationKind
+import uniffi.ferry_ffi.LockReason
 import uniffi.ferry_ffi.ViewKind
 
 /** One folder and what can be done in it. */
@@ -282,6 +283,7 @@ fun FolderScreen(
     ) { padding ->
         PullToRefreshBox(state.refreshing && state.loaded, model::refresh, Modifier.padding(padding).fillMaxSize()) {
             val lands = drops.over?.takeIf { it.first == area && !drops.overRow } != null
+            val closed by ferry.vaultFiles.closed.collectAsStateWithLifecycle()
             val view = state.view
             val icons = view?.view == ViewKind.ICONS
             // A list is a grid one cell wide: whichever is shown, it scrolls, takes drops and holds its place alike.
@@ -305,6 +307,19 @@ fun FolderScreen(
                         ProblemRow(places.driveWords(locationId, problem))
                         SignInAgain(ferry, locationId)
                         if (locked) {
+                            closed[locationId]?.let { why ->
+                                Note(
+                                    stringResource(
+                                        if (why ==
+                                            LockReason.IDLE
+                                        ) {
+                                            R.string.vault_closed_idle
+                                        } else {
+                                            R.string.vault_closed_file
+                                        },
+                                    ),
+                                )
+                            }
                             Button(onUnlock, Modifier.padding(horizontal = 16.dp).testTag("unlock")) {
                                 Text(stringResource(R.string.vault_unlock))
                             }

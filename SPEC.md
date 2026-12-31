@@ -2332,6 +2332,7 @@ On Android, Ferry asks for All Files Access and syncs to any folder on the devic
 | How a wake is arranged | The core says what is due and when (§5.7). Ferry asks WorkManager for one start at that moment, a regular one every 15 minutes while any sync runs unattended, and one for each condition a waiting sync lacks: network, Wi-Fi, power. While the phone is in deep sleep, a start waits for Android's next maintenance window (§27). A start that cannot use the foreground service ends itself after 9 minutes, before Android's limit of 10 |
 | A run that needs approval, with Ferry closed | It changes nothing and shows a notification with Review Changes. No later wake runs it again until it is answered |
 | Copying out of and into other apps | Files are shared through the system's sheet, and other apps can share files to Ferry, which asks where they go |
+| Reading a PDF | As §22.10, drawn by Android's own reader. It gives no table of contents, so Contents has Pages and Bookmarks. Search, links and opening with a password need Android 15, or Android 12 to 14 with Google's update of the system (extension 13); where they are missing, search is not in the menu, a link is not followed, and a file with a password says that this Android cannot open it and offers another app |
 | Git on the phone's storage | A clone can go to **`Ferry/Repositories/`**, which other apps can see, or to Ferry's own storage. Android's shared storage has no symbolic links and no executable bit, takes `Readme` and `README` for one file, and cannot exchange two files in one step. Git keeps a link as a small text file there, and links and executable files stay what they are on the server |
 
 ---
@@ -2621,7 +2622,7 @@ English only in version 1.0. All text is in string catalogues from the first com
 
 ### 22.10 Reading a PDF
 
-**For reading, not only for a look** (the owner's, 2026-12-29). Built on iPhone and iPad (2026-12-30); Android follows this text.
+**For reading, not only for a look** (the owner's, 2026-12-29). Built on iPhone, iPad and Android (2026-12-30); what Android cannot do is in §20.5.
 
 **Four layouts**, chosen from the viewer's menu, where they stand first:
 

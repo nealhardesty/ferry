@@ -43,6 +43,7 @@ class Ferry(
         }
     val transfers = Transfers(core, events, scope, Inbox.folder(context))
     val thumbnails = Thumbnails(core, events, scope)
+    val vaultFiles = VaultFiles(core, events, places.state, scope)
     val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
@@ -68,6 +69,7 @@ class Ferry(
         device.begin()
         thumbnails.begin()
         places.begin()
+        vaultFiles.begin()
         syncs.begin()
         transfers.begin()
         drive.begin()

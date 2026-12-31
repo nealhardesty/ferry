@@ -99,6 +99,12 @@ fun MediaViewer(
             player.release()
         }
     }
+    LaunchedEffect(player) {
+        while (true) {
+            if (player.isPlaying) file.ferry.vaultFiles.used(file.locationId, file.path)
+            delay(USE_MS)
+        }
+    }
     // It plays while it is looked at, and does not go on behind other apps.
     LifecycleStartEffect(player) { onStopOrDispose { player.pause() } }
     val two = LocalShell.current.two
@@ -129,5 +135,6 @@ fun MediaViewer(
 }
 
 private const val RENEWALS = 4
+private const val USE_MS = 1000L
 private const val CONTROLS_MS = 3000
 private val SOUND = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")

@@ -1,8 +1,13 @@
 package com.roadwaffle.ferry.ui.viewers
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfReader
 import com.roadwaffle.ferry.words.Problem
 
 /** What a viewer is given: a file, and a way to say that it cannot be shown. */
@@ -10,8 +15,18 @@ data class Viewed(
     val ferry: Ferry,
     val locationId: Long,
     val path: String,
+    /** The bars round it, for the file that is on screen; none for one that is only made ready beside it. */
+    val chrome: ViewerChrome? = null,
+    val onOther: () -> Unit = {},
     val onProblem: (Problem) -> Unit,
 )
+
+/** What stands round the file on screen, and which document it is. */
+@Stable
+class ViewerChrome {
+    var hidden by mutableStateOf(false)
+    internal var pdf by mutableStateOf<PdfReader?>(null)
+}
 
 /**
  * Which files Ferry shows itself (SPEC §22.1). Adding a format means one viewer and one line here;

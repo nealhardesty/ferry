@@ -1,119 +1,369 @@
 package com.roadwaffle.ferry.ui.viewers
 
-import android.graphics.Bitmap
-import android.graphics.pdf.PdfRenderer
-import android.os.ParcelFileDescriptor
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.createBitmap
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.ui.common.EmptyState
+import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.Waiting
-import com.roadwaffle.ferry.words.isCancelled
-import com.roadwaffle.ferry.words.problem
-import com.roadwaffle.ferry.words.unreadable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.IOException
+import com.roadwaffle.ferry.ui.viewers.pdf.GoToPage
+import com.roadwaffle.ferry.ui.viewers.pdf.PasswordDialog
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfLink
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfReader
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfScroll
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfState
+import com.roadwaffle.ferry.ui.viewers.pdf.PdfTurns
+import com.roadwaffle.ferry.words.parentPath
+import kotlinx.coroutines.delay
+import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.ReadingLayout
 
-/** The system's own renderer, which can hold only one page open at a time. */
-private class Pages(
-    file: File,
+/** A document for reading (SPEC §22.10). */
+@Composable
+internal fun PdfViewer(
+    file: Viewed,
+    modifier: Modifier = Modifier,
 ) {
-    private val renderer = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
-    private val one = Mutex()
-    private var closed = false
-    val count = renderer.pageCount
-
-    suspend fun draw(
-        index: Int,
-        width: Int,
-    ): Bitmap? =
-        withContext(Dispatchers.IO) {
-            one.withLock {
-                if (closed) return@withLock null
-                renderer.openPage(index).use { page ->
-                    val height = (width.toLong() * page.height / page.width.coerceAtLeast(1)).toInt()
-                    createBitmap(width, height.coerceIn(1, width * TALLEST)).also {
-                        it.eraseColor(android.graphics.Color.WHITE)
-                        page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    }
-                }
+    val scope = rememberCoroutineScope()
+    val reader = remember(file.locationId, file.path) { PdfReader(file, scope) }
+    LaunchedEffect(reader) { reader.open() }
+    DisposableEffect(reader) { onDispose { reader.close() } }
+    val chrome = file.chrome
+    // Only the file on screen counts as read, not a neighbor made ready for a swipe.
+    DisposableEffect(reader, chrome, reader.state) {
+        val reads = chrome != null && reader.state == PdfState.READY
+        if (reads) {
+            chrome.pdf = reader
+            reader.beginReading()
+        }
+        onDispose {
+            if (reads) {
+                reader.endReading()
+                if (chrome.pdf === reader) chrome.pdf = null
             }
         }
-
-    suspend fun close() =
-        withContext(Dispatchers.IO) {
-            one.withLock {
-                closed = true
-                renderer.close()
-            }
-        }
-
-    private companion object {
-        const val TALLEST = 8
+    }
+    when (reader.state) {
+        PdfState.OPENING -> Waiting(modifier)
+        PdfState.READY -> Reading(reader, file, modifier)
+        PdfState.UNREADABLE -> Unshown(file, R.string.pdf_unreadable, R.string.pdf_unreadable_note, modifier)
+        PdfState.CANNOT_UNLOCK -> Unshown(file, R.string.pdf_locked, R.string.pdf_cannot_unlock, modifier)
+        PdfState.LOCKED, PdfState.NOT_THE_PASSWORD -> Locked(reader, file.chrome != null, modifier)
     }
 }
 
 @Composable
-fun PdfViewer(
+private fun Unshown(
     file: Viewed,
-    modifier: Modifier = Modifier,
+    title: Int,
+    note: Int,
+    modifier: Modifier,
+) = EmptyState(
+    R.drawable.ic_error,
+    stringResource(title),
+    stringResource(note),
+    modifier,
+    stringResource(R.string.viewer_other_app),
+    file.onOther,
+)
+
+@Composable
+private fun Locked(
+    reader: PdfReader,
+    isHere: Boolean,
+    modifier: Modifier,
 ) {
-    val pages by produceState<Pages?>(null, file.path) {
-        try {
-            val copy = file.fetch()
-            value = withContext(Dispatchers.IO) { Pages(copy) }
-        } catch (_: IOException) {
-            file.onProblem(unreadable)
-        } catch (_: SecurityException) {
-            // It asks for a password, which the system's renderer cannot give it.
-            file.onProblem(unreadable)
-        } catch (error: Exception) {
-            if (error.isCancelled()) throw error
-            file.onProblem(error.problem())
-        }
-    }
-    val document = pages ?: return Waiting(modifier)
-    DisposableEffect(document) {
-        onDispose { file.ferry.launch { document.close() } }
-    }
-    BoxWithConstraints(modifier) {
-        val width = with(LocalDensity.current) { maxWidth.roundToPx() }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(document.count) { index ->
-                val page by produceState<Bitmap?>(null, index, width) { value = document.draw(index, width) }
-                val drawn = page
-                if (drawn == null) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(A4).background(Color.White))
-                } else {
-                    Image(
-                        drawn.asImageBitmap(),
-                        stringResource(R.string.viewer_page, index + 1, document.count),
-                        Modifier.fillMaxWidth(),
-                    )
-                }
+    var asks by remember { mutableStateOf(true) }
+    val wrong = reader.state == PdfState.NOT_THE_PASSWORD
+    EmptyState(
+        R.drawable.ic_lock,
+        stringResource(R.string.pdf_locked),
+        stringResource(R.string.pdf_locked_note),
+        modifier,
+        stringResource(R.string.pdf_enter_password),
+    ) { asks = true }
+    if (asks && isHere) {
+        // Begun anew after each try, so that nothing of the last one stays.
+        var tries by remember { mutableIntStateOf(0) }
+        key(tries) {
+            PasswordDialog(wrong, { asks = false }) {
+                tries++
+                reader.unlock(it)
             }
         }
     }
 }
 
-private const val A4 = 0.707f
+@Composable
+private fun Reading(
+    reader: PdfReader,
+    file: Viewed,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val chrome = file.chrome
+    val scrolls = reader.layout == ReadingLayout.CONTINUOUS
+    val list = rememberLazyListState(reader.page)
+    val focus = remember { FocusRequester() }
+    val tap: (PdfLink?) -> Unit = { link ->
+        when {
+            link?.page != null -> reader.go(link.page, leap = true)
+            link?.uri != null -> context.follow(link.uri)
+            chrome != null && !reader.finding && !context.isSpokenTo() -> chrome.hidden = !chrome.hidden
+        }
+    }
+    LaunchedEffect(reader) {
+        file.ferry.events.collect { event ->
+            val here = parentPath(file.path)
+            val changed =
+                when (event) {
+                    is Event.FolderChanged -> {
+                        event.locationId == file.locationId && event.path == here
+                    }
+
+                    is Event.ListingRefreshed -> {
+                        event.changed && event.locationId == file.locationId &&
+                            event.path == here
+                    }
+
+                    is Event.SyncRunFinished, is Event.Missed -> {
+                        true
+                    }
+
+                    else -> {
+                        false
+                    }
+                }
+            if (changed) reader.look()
+        }
+    }
+    // Someone who fell asleep over it does not find the battery empty.
+    var awake by remember { mutableStateOf(true) }
+    LaunchedEffect(reader.stirred) {
+        awake = true
+        delay(AWAKE_MS)
+        awake = false
+    }
+    BackHandler(reader.finding) { reader.endFinding() }
+    Box(
+        modifier
+            .then(if (awake && chrome != null) Modifier.keepScreenOn() else Modifier)
+            .onSizeChanged { with(density) { reader.room = Size(it.width.toDp().value, it.height.toDp().value) } }
+            .onPreviewKeyEvent {
+                !reader.finding &&
+                    reader.press(it, list.layoutInfo.viewportSize.height, list::dispatchRawDelta)
+            }.focusRequester(focus)
+            .focusable()
+            .pointerInput(reader) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        reader.stir()
+                    }
+                }
+            },
+    ) {
+        if (scrolls) PdfScroll(reader, list, tap) else PdfTurns(reader, tap)
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            Arrangement.spacedBy(8.dp),
+            Alignment.CenterHorizontally,
+        ) {
+            if (reader.replaced) Newer(reader)
+            reader.cameFrom?.let { from ->
+                Capsule(reader::goBack) {
+                    Symbol(R.drawable.ic_undo, Modifier.size(18.dp))
+                    Text(stringResource(R.string.pdf_back_to, from + 1), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            PageNumber(reader)
+        }
+    }
+    LaunchedEffect(chrome, reader.finding) { if (chrome != null && !reader.finding) focus.requestFocus() }
+}
+
+@Composable
+private fun Newer(reader: PdfReader) =
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.inverseSurface) {
+        Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.pdf_newer), Modifier.weight(1f, fill = false))
+            TextButton({ reader.showNewer() }) {
+                Text(stringResource(R.string.pdf_show), color = MaterialTheme.colorScheme.inversePrimary)
+            }
+        }
+    }
+
+/** "Page 12 of 240". It lies over the page, so it goes when nothing moves, except for a screen reader. */
+@Composable
+private fun PageNumber(reader: PdfReader) {
+    val context = LocalContext.current
+    var shown by remember { mutableStateOf(true) }
+    var asks by remember { mutableStateOf(false) }
+    LaunchedEffect(reader.stirred) {
+        shown = true
+        if (context.isSpokenTo()) return@LaunchedEffect
+        delay(FADES_MS)
+        shown = false
+    }
+    val pages = reader.onScreen
+    val words =
+        if (pages.size > 1) {
+            stringResource(R.string.pdf_position_two, pages.first() + 1, pages.last() + 1, reader.count)
+        } else {
+            stringResource(R.string.viewer_page, (pages.firstOrNull() ?: 0) + 1, reader.count)
+        }
+    AnimatedVisibility(shown, enter = fadeIn(), exit = fadeOut()) {
+        val marked = reader.bookmarkHere != null
+        val state = if (marked) stringResource(R.string.pdf_bookmarked) else ""
+        Capsule(
+            { asks = true },
+            Modifier.testTag("pdf-position").semantics {
+                stateDescription = state
+                val last = (reader.count - 1).coerceAtLeast(0).toFloat()
+                progressBarRangeInfo = ProgressBarRangeInfo(reader.page.toFloat(), 0f..last)
+                setProgress { to ->
+                    // One step up or down is one turn, however long the document is.
+                    reader.turn(if (to > reader.page) 1 else -1)
+                    true
+                }
+            },
+        ) {
+            if (marked) Symbol(R.drawable.ic_star_filled, Modifier.size(16.dp))
+            Text(words, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (asks) GoToPage(reader) { asks = false }
+}
+
+@Composable
+private fun Capsule(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) = Surface(
+    onClick,
+    modifier,
+    shape = CircleShape,
+    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+    shadowElevation = 2.dp,
+) {
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp),
+        Alignment.CenterVertically,
+    ) { content() }
+}
+
+/** The keys of SPEC §22.8. */
+private fun PdfReader.press(
+    event: KeyEvent,
+    height: Int,
+    scroll: (Float) -> Float,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val scrolls = layout == ReadingLayout.CONTINUOUS
+
+    fun on(by: Int): Boolean {
+        stir()
+        if (scrolls) scroll(by * height * MOST_OF_IT) else turn(by)
+        return true
+    }
+    if (event.isCtrlPressed) {
+        when (event.key) {
+            Key.F -> beginFinding()
+            Key.Plus, Key.Equals -> zoom = (zoom * STEP).coerceAtMost(MOST_ZOOM)
+            Key.Minus -> zoom = (zoom / STEP).coerceAtLeast(1f)
+            Key.Zero -> zoom = 1f
+            Key.DirectionUp -> go(0)
+            Key.DirectionDown -> go(count - 1)
+            else -> return false
+        }
+        return true
+    }
+    val ahead = if (rightToLeft && !scrolls) -1 else 1
+    return when (event.key) {
+        Key.DirectionRight -> true.also { turn(ahead) }
+        Key.DirectionLeft -> true.also { turn(-ahead) }
+        Key.DirectionDown -> if (scrolls) true.also { scroll(height * LITTLE) } else on(1)
+        Key.DirectionUp -> if (scrolls) true.also { scroll(-height * LITTLE) } else on(-1)
+        Key.Spacebar -> on(if (event.isShiftPressed) -1 else 1)
+        Key.PageDown -> on(1)
+        Key.PageUp -> on(-1)
+        Key.MoveHome -> true.also { go(0) }
+        Key.MoveEnd -> true.also { go(count - 1) }
+        else -> false
+    }
+}
+
+/** A link out of a document opens in the browser: these kinds, and nothing else. */
+private fun Context.follow(uri: Uri) {
+    if (uri.scheme?.lowercase() !in setOf("http", "https", "mailto")) return
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
+
+/** With a screen reader a bar that is hidden could not be found again. */
+private fun Context.isSpokenTo() = getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+
+private const val AWAKE_MS = 600_000L
+private const val FADES_MS = 3_000L
+private const val STEP = 1.25f
+private const val MOST_ZOOM = 8f
+private const val MOST_OF_IT = 0.9f
+private const val LITTLE = 0.15f
