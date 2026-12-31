@@ -42,7 +42,7 @@ stand for several there; keep the two in agreement.
 
 | Wanted | Behavior | State |
 |---|---|---|
-| A PDF reader for reading: page layouts, the page remembered, then search and contents | ROADMAP §4.6. Whoever builds first writes the exact behavior into the SPEC, and the other follows it | High priority, the owner's word. The Mac begins after two panes. On Android it comes after ranks 5 and 6 of `android-parity.md` (thumbnails, and the next file in the viewer), which change the same viewer; first a trial of what the system's PDF reader can do on Android 12 |
+| A PDF reader for reading: page layouts, the page remembered, then search and contents | ROADMAP §4.6. Whoever builds first writes the exact behavior into the SPEC, and the other follows it | High priority, the owner's word. The Mac begins after two panes. On Android it comes after ranks 5 and 6 of `android-parity.md` (thumbnails, and the next file in the viewer), which change the same viewer; first a trial of what the system's PDF reader can do on Android 12. The trial is done (SPEC §27, 2026-12-30): layouts, zoom and the page remembered can be had on every Android from 12; search, links and passwords only from Android 15 or with a system update, so there they are offered only where they work. Android: begun 2026-12-30, branch `android-pdf`, layouts and the page remembered first |
 
 ## Settled
 
