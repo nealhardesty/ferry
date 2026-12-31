@@ -12,7 +12,7 @@ the part you pick up. **The Mac does iPhone, iPad, the core and iOS releases. Th
 | Not uploaded | 0.10.1 (688), overtaken by 0.11.0. `Ferry-0.11.0-701.ipa` must never be uploaded: it is an older state |
 | `master` | `157f555` and this page: 0.11.0 as shipped, with everything the PC had pushed (`android-pdf`, `eb98651`) |
 | CI on `157f555` | Core, Android, iOS build, lint and documents passed. The two iPhone test groups had not finished |
-| Android | 0.10.0 is published and has **two privacy faults**, mended on `master`. The PC should release soon |
+| Android | **0.11.0 (740)** is published, `apk-v0.11.0` from `561c78b`. 0.10.0 had two privacy faults, which it mends |
 | Next iOS build | 0.12.0, branch `ios-pdf-2` at `6684997`, pushed. Not finished: below |
 
 ## Next: 0.12.0
