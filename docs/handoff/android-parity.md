@@ -33,7 +33,7 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 3 | Edit a connection, and sign in again | M | **Done** 2026-12-29. What was walked against Samba is in `android.md` |
 | 4 | Sort, folders first, and a view remembered for each folder | S | **Done** 2026-12-29, at the end of a folder's menu |
 | 5 | Thumbnails, then the Icons view | M | **Done** 2026-12-30 |
-| 6 | Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | `ui/viewers/ViewerScreen.kt`, `Neighbors.kt` | – | Same |
+| 6 | Swipe to the next file in the viewer. Open a file at once from Favorites, Recents and search | M | **Done** 2026-12-30 |
 | 7 | Get Info, Duplicate, New File, Compress, Extract, opening a zip, and Select on long press | M | Everyday file work. The core has all of it |
 | 8 | Sync from a folder in one tap, with Stop, Options and Undo | M | iOS makes and starts a sync from a folder's menu |
 | 9 | Preview Changes at any time, run details, Pause for one folder, more actions on a sync's row | M | A sync cannot be looked into before or after it runs |
@@ -314,7 +314,7 @@ file and by its words, not read line by line or run.
 
 | Feature | iOS/iPadOS | Android | Size | Rank |
 |---|---|---|---|---|
-| Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | None | M | 6 |
+| Swipe to the next file, "3 of 20" | `ViewerScreen.swift` | `ui/viewers/ViewerScreen.kt`, `Neighbors.kt` | – | Same |
 | Slideshow in the viewer | Yes | None | S | 21 |
 | Share, Get Info | Both | Share | S | 7 |
 | How far a file has been fetched | A bar with the size | A turning circle | S | 6 |
