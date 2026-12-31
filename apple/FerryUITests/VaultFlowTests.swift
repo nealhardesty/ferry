@@ -83,7 +83,7 @@ final class VaultFlowTests: FlowTestCase {
         press(app, "home.location.Letters", "the vault", for: 1.0)
         button(app, "Lock").tap()
         let row = element(app, "home.location.Letters")
-        waitFor(row, "label CONTAINS 'locked'", "the vault does not say it is locked")
+        waitFor(row, "label CONTAINS ', locked'", "the vault does not say it is locked")
 
         // Locked, it shows nothing; tapping it leads to the unlock sheet,
         // and the sheet leads back in.
