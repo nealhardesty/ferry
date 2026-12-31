@@ -50,8 +50,12 @@ final class PlaybackSession {
         Self.all.add(self)
         // Read Aloud and the player do not talk at once: the one that
         // began last goes on (SPEC §22.10).
-        watch = player.observe(\.rate, options: [.new, .old]) { _, change in
+        watch = player.observe(\.rate, options: [.new, .old]) { [weak player] _, change in
             guard change.oldValue == 0, (change.newValue ?? 0) > 0 else { return }
+            Task { @MainActor in
+                // Nor may the lock screen's button start it out there.
+                if UIApplication.shared.applicationState == .background { player?.pause() }
+            }
             NotificationCenter.default.post(name: .ferryPlayerStarted, object: nil)
         }
         gives = NotificationCenter.default.addObserver(

@@ -50,6 +50,8 @@ final class PDFReader {
     var isFinding = false
     /// The sheet that saves or prints some of its pages.
     var isTaking = false
+    /// The question for a page by its number.
+    var isAskingPage = false
     var notesFailed: FerryError?
     /// What the bar at the foot takes from the pages while it is there.
     var footRoom: CGFloat = 0

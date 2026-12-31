@@ -9,6 +9,7 @@ struct PDFFoot: View {
     let isAlone: Bool
     /// Little height: one row instead of two.
     let isLow: Bool
+    @State private var number = ""
 
     var body: some View {
         VStack(spacing: 8) {
@@ -18,6 +19,23 @@ struct PDFFoot: View {
             }
             foot
         }
+        // Here and not at its button: the keyboard makes the pane low, the
+        // foot then has another button, and the question went with the old.
+        .alert(
+            "Go to Page",
+            isPresented: Binding(get: { reader.isAskingPage }, set: { reader.isAskingPage = $0 })
+        ) {
+            TextField("1–\(reader.count)", text: $number)
+                // The pad with nothing but numbers lies over an iPad's window by
+                // itself, and the first tap on Go only sends it away.
+                .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
+                .accessibilityIdentifier("viewer.pdf.goto")
+            Button("Cancel", role: .cancel) {}
+            Button("Go") {
+                if let wanted = Int(number) { reader.jump(to: min(max(wanted, 1), reader.count) - 1) }
+            }
+        }
+        .onChange(of: reader.isAskingPage) { _, asks in if asks { number = "" } }
         .alert(
             "Nothing to Read Aloud",
             isPresented: Binding(
@@ -274,15 +292,11 @@ struct PDFBackButton: View {
 /// "Page 12 of 240": a tap asks for another.
 struct PDFPageButton: View {
     let reader: PDFReader
-    var asks: Binding<Bool>?
     var isSeen = true
-    @State private var isAsking = false
-    @State private var number = ""
 
     var body: some View {
         Button {
-            number = ""
-            isAsking = true
+            reader.isAskingPage = true
         } label: {
             HStack(spacing: 5) {
                 if reader.bookmarkHere != nil { Image(systemName: "bookmark.fill").foregroundStyle(.tint) }
@@ -305,18 +319,6 @@ struct PDFPageButton: View {
             }
         }
         .accessibilityIdentifier("viewer.pdf.position")
-        .onChange(of: isAsking) { _, now in asks?.wrappedValue = now }
-        .alert("Go to Page", isPresented: $isAsking) {
-            TextField("1–\(reader.count)", text: $number)
-                // The pad with nothing but numbers lies over an iPad's window by
-                // itself, and the first tap on Go only sends it away.
-                .keyboardType(UIDevice.current.userInterfaceIdiom == .pad ? .numbersAndPunctuation : .numberPad)
-                .accessibilityIdentifier("viewer.pdf.goto")
-            Button("Cancel", role: .cancel) {}
-            Button("Go") {
-                if let wanted = Int(number) { reader.jump(to: min(max(wanted, 1), reader.count) - 1) }
-            }
-        }
     }
 
     private var words: Text {
@@ -333,11 +335,10 @@ struct PDFPageButton: View {
 /// any time.
 struct PDFPosition: View {
     let reader: PDFReader
-    @State private var isAsking = false
     @State private var isShown = true
     @Environment(\.accessibilityVoiceOverEnabled) private var hasVoiceOver
 
-    private var isSeen: Bool { isShown || hasVoiceOver || isAsking || Self.stays }
+    private var isSeen: Bool { isShown || hasVoiceOver || reader.isAskingPage || Self.stays }
 
     /// For the interface tests, which cannot be quick enough.
     private static let stays = LaunchArguments.bool("FerryPageNumberStays")
@@ -361,7 +362,7 @@ struct PDFPosition: View {
     @ViewBuilder
     private var parts: some View {
         if reader.cameFrom != nil, !reader.isFinding { capsule(PDFBackButton(reader: reader, isSeen: isSeen)) }
-        capsule(PDFPageButton(reader: reader, asks: $isAsking, isSeen: isSeen))
+        capsule(PDFPageButton(reader: reader, isSeen: isSeen))
     }
 
     private func capsule(_ content: some View) -> some View {

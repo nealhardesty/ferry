@@ -158,7 +158,8 @@ struct ViewerScreen: View {
             .onGeometryChange(for: Bool.self) {
                 $0.size.height < 480
             } action: {
-                isLow = $0
+                // Not for the keyboard of a question.
+                if reader?.isAskingPage != true { isLow = $0 }
             }
             .keepsClear(foot: foot, unseen: pane.sheet != nil)
         }
