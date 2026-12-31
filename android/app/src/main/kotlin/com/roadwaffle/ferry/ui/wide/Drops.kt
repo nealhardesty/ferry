@@ -12,10 +12,12 @@ import android.view.View
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +67,7 @@ class Carrying(
 class DropSpot(
     /** The pane it is in; `null` for the sidebar. */
     val area: Area?,
-    val list: LazyListState,
+    val list: ScrollableState,
     /** Where things go that are dropped beside every row; `null` where nothing does. */
     val base: () -> Place.Folder?,
     /** The folder a row stands for, by the key it has in the list. */
@@ -78,9 +80,31 @@ class DropSpot(
     fun bounds(): Rect = at?.takeIf { it.isAttached }?.boundsInRoot() ?: Rect.Zero
 
     fun under(point: Offset): Place.Folder? {
-        val y = point.y - bounds().top + list.layoutInfo.viewportStartOffset
-        val item = list.layoutInfo.visibleItemsInfo.firstOrNull { y >= it.offset && y < it.offset + it.size }
-        return item?.let { row(it.key) }
+        val x = point.x - bounds().left
+        val y = point.y - bounds().top
+        val key =
+            when (list) {
+                is LazyListState -> {
+                    val at = y + list.layoutInfo.viewportStartOffset
+                    list.layoutInfo.visibleItemsInfo
+                        .firstOrNull { at >= it.offset && at < it.offset + it.size }
+                        ?.key
+                }
+
+                is LazyGridState -> {
+                    val at = y + list.layoutInfo.viewportStartOffset
+                    list.layoutInfo.visibleItemsInfo
+                        .firstOrNull {
+                            at >= it.offset.y && at < it.offset.y + it.size.height &&
+                                x >= it.offset.x && x < it.offset.x + it.size.width
+                        }?.key
+                }
+
+                else -> {
+                    null
+                }
+            }
+        return key?.let(row)
     }
 }
 

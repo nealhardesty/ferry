@@ -218,8 +218,9 @@ private fun Toggle(
     trailing = { Switch(on, onCheckedChange = null) },
 )
 
+/** A question with one answer of several, which is chosen with one tap. */
 @Composable
-private fun <T> OneOf(
+internal fun <T> OneOf(
     @StringRes title: Int,
     choices: List<Pair<T, String>>,
     current: T?,

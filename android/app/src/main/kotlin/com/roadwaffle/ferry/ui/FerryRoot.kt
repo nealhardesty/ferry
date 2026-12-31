@@ -384,6 +384,7 @@ private fun NavGraphBuilder.screens(
         BrowseHome(
             ferry,
             onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
             onAdd = { nav.navigate(AddLocationRoute) },
         )
     }
@@ -406,7 +407,11 @@ private fun NavGraphBuilder.screens(
         )
     }
     composable<RecentsRoute> {
-        RecentsScreen(ferry) { location, path -> nav.navigate(FolderRoute(location, path)) }
+        RecentsScreen(
+            ferry,
+            onOpen = { location, path -> nav.navigate(FolderRoute(location, path)) },
+            onView = { location, path -> nav.navigate(ViewerRoute(location, path)) },
+        )
     }
     composable<SettingsRoute> {
         SettingsScreen(ferry, onGit = { nav.navigate(GitSettingsRoute) }) { nav.navigate(AcknowledgementsRoute) }

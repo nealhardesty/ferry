@@ -35,6 +35,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import kotlin.math.abs
 
 /** A picture, moving ones too. Two fingers or a double tap make it larger. */
 @Composable
@@ -91,7 +92,12 @@ fun ImageViewer(
                         move(DOUBLE, Offset.Zero)
                     }
                 })
-            }.transformable(moving)
+            }.transformable(moving, canPan = { by ->
+                // As it is, or at its edge, a finger that goes sideways goes on to the next file.
+                val edge = space.width * (scale - 1) / 2
+                val leaves = if (by.x > 0) at.x >= edge else at.x <= -edge
+                scale > 1f && !(abs(by.x) > abs(by.y) && leaves)
+            })
             .semantics { contentDescription = name },
     ) {
         AndroidView(

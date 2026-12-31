@@ -63,8 +63,10 @@ import uniffi.ferry_ffi.VaultStatus
 fun BrowseHome(
     ferry: Ferry,
     onOpen: (Long, String) -> Unit,
+    onView: (Long, String) -> Unit,
     onAdd: () -> Unit,
 ) {
+    val open = rememberPathOpener(ferry, onView, onOpen)
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     Scaffold(
@@ -84,15 +86,21 @@ fun BrowseHome(
             item { SectionTitle(R.string.home_favorites) }
             if (places.favourites.isEmpty()) item { Note(stringResource(R.string.home_favorites_none)) }
             items(places.favourites, key = { "favorite-${it.id}" }) { favorite ->
+                var menu by remember { mutableStateOf(false) }
                 Row(
                     title = favorite.name,
-                    icon = if (favorite.isFolder) R.drawable.ic_folder else R.drawable.ic_draft,
+                    icon = if (favorite.isFolder) R.drawable.ic_folder else symbolOf(favorite.path),
                     detail = places.name(favorite.locationId),
+                    onLongClick = if (favorite.isFolder) null else ({ menu = true }),
                     onClick = {
-                        // A file is shown where it is, with everything that can be done to it.
-                        onOpen(favorite.locationId, if (favorite.isFolder) favorite.path else parentPath(favorite.path))
+                        if (favorite.isFolder) {
+                            onOpen(favorite.locationId, favorite.path)
+                        } else {
+                            open(favorite.locationId, favorite.path)
+                        }
                     },
                 )
+                ShowInFolder(menu, { menu = false }) { onOpen(favorite.locationId, parentPath(favorite.path)) }
             }
             item { SectionTitle(R.string.home_locations) }
             if (!places.storageAllowed) {
