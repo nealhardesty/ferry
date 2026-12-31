@@ -255,6 +255,13 @@ struct PDFReaderTests {
             reader.canvas.layoutIfNeeded()
             if act == .size { try agree(reader, "\(act) at \(part), at once") }
             try await Task.sleep(for: .milliseconds(700))
+            // A hosted Mac may still be turning the page then.
+            for _ in 0..<50 {
+                guard let document = reader.document, reader.canvas.zoom <= 1,
+                    reader.canvas.pdf.visiblePages.map({ document.index(for: $0) }).sorted() != reader.shownPages
+                else { break }
+                try await Task.sleep(for: .milliseconds(100))
+            }
             try agree(reader, "\(act) at \(part)")
             if act == .jump { #expect(reader.shownPages.contains(20 + Int(part * 10))) }
         }
@@ -397,8 +404,15 @@ struct PDFReaderTests {
         let left = { held.count { $0.reader != nil || $0.document != nil || $0.sheet != nil || $0.row != nil } }
         // PDFKit works at each page it has shown for the better part of a
         // second, one after the other, and holds them until then.
+        // How long that takes is the computer's affair, so it may go on as
+        // long as it gets on: one that is held for good ends it.
         let clock = ContinuousClock.now
-        for _ in 0..<1500 where left() > 0 { try await Task.sleep(for: .milliseconds(100)) }
+        var (fewest, since) = (left(), clock)
+        while fewest > 0, ContinuousClock.now - since < .seconds(150) {
+            try await Task.sleep(for: .milliseconds(100))
+            let now = left()
+            if now < fewest { (fewest, since) = (now, .now) }
+        }
         print("Thirty files let go of after \(ContinuousClock.now - clock)")
         #expect(
             left() == 0,
