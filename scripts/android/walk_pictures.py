@@ -198,7 +198,7 @@ def next_file():
     walk.press(walk.see("green.pdf"))
     walk.see("Page 1 of 1")
     order = sorted(walk.shell(f"ls {walk.PHONE}/Pictures").split())
-    walk.see(f"{order.index('green.pdf') + 1} of {len(order)}")
+    walk.see(f"File {order.index('green.pdf') + 1} of {len(order)}")
     swipe()
     walk.see("orange.png")
     walk.see(f"{order.index('orange.png') + 1} of {len(order)}")

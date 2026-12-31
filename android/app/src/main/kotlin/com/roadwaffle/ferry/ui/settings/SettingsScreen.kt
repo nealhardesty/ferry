@@ -53,10 +53,13 @@ import uniffi.ferry_ffi.buildInfo
 fun SettingsScreen(
     ferry: Ferry,
     onGit: () -> Unit,
+    onOneTap: () -> Unit,
+    onSecurity: () -> Unit,
     onAcknowledgements: () -> Unit,
 ) {
     val nav = LocalNavigator.current
     val places by ferry.places.state.collectAsStateWithLifecycle()
+    val lock by ferry.lock.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var removing by remember { mutableStateOf<ConnectionRecord?>(null) }
@@ -78,6 +81,13 @@ fun SettingsScreen(
                             if (places.storageAllowed) R.string.settings_access_on else R.string.settings_access_off,
                         ),
                     onClick = context::openFilesAccess,
+                )
+                SectionTitle(R.string.security_title)
+                Row(
+                    title = stringResource(R.string.security_row),
+                    icon = R.drawable.ic_lock,
+                    detail = stringResource(if (lock.enabled) R.string.security_on else R.string.security_off),
+                    onClick = onSecurity,
                 )
                 BackgroundRows(ferry) { problem = it }
                 SectionTitle(R.string.settings_connections)
@@ -101,6 +111,12 @@ fun SettingsScreen(
                     icon = R.drawable.ic_fork_right,
                     detail = stringResource(R.string.git_section_line),
                     onClick = onGit,
+                )
+                Row(
+                    title = stringResource(R.string.quick_title),
+                    icon = R.drawable.ic_sync,
+                    detail = stringResource(R.string.quick_line),
+                    onClick = onOneTap,
                 )
                 FileRows(ferry) { problem = it }
                 SectionTitle(R.string.settings_about)

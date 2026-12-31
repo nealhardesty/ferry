@@ -209,7 +209,9 @@ def a_sync() -> None:
 def while_syncing() -> None:
     """A run that takes a while goes on through a fold, and its strip is there at every width."""
     # Made elsewhere and moved in at once: Ferry sees a file that changes, and would be done before the last.
-    shell(f"mkdir -p {HOME}/New; for i in $(seq 1 4000); do echo $i > {HOME}/New/f$i.txt; done; mv {HOME}/New {HOME}/Holiday/Many")
+    # Under a name of this walk's own: in a folder left by an earlier one they would lie a folder deeper.
+    many_in = f"Many {int(time.time())}"
+    shell(f"mkdir -p {HOME}/New; for i in $(seq 1 4000); do echo $i > {HOME}/New/f$i.txt; done; mv {HOME}/New '{HOME}/Holiday/{many_in}'")
     end = time.time() + walk.WAIT
     while not shown("Stop Holiday"):  # it may have begun by itself
         if time.time() > end:
@@ -223,7 +225,7 @@ def while_syncing() -> None:
     tap("Hide Sidebar")
     picture("06-syncing-closed")
     tap("Show Sidebar")
-    many = lambda: shell(f"ls '{HOME}/Holiday 2/Many' | wc -l").strip()
+    many = lambda: shell(f"ls '{HOME}/Holiday 2/{many_in}' | wc -l").strip()
     wait("all of the copies", lambda: many() == "4000")
     wait("the run to end", lambda: shown("Sync Holiday now"))
 

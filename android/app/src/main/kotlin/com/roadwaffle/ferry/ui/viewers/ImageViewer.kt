@@ -121,6 +121,7 @@ fun ImageViewer(
 
 /** The file where it can be read by its path: fetched first when it is somewhere else. */
 suspend fun Viewed.fetch(): File {
+    if (archive != null) return File(ferry.core.openArchiveEntry(archive, path))
     val job = ferry.core.openFile(locationId, path)
     return try {
         File(job.wait().localPath)

@@ -10,6 +10,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -20,6 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.OwnerAnswer
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.Note
@@ -40,6 +43,7 @@ import com.roadwaffle.ferry.ui.connections.PasswordField
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.lastName
+import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ItemKind
 import uniffi.ferry_ffi.NoticeLevel
@@ -112,7 +116,7 @@ fun NewVaultScreen(
             )
             PasswordField(R.string.form_password, state.password) { text -> model.edit { it.copy(password = text) } }
             PasswordField(R.string.vault_again, state.again) { text -> model.edit { it.copy(again = text) } }
-            KeepPassword(state.keep) { keep -> model.edit { it.copy(keep = keep) } }
+            Keeping(ferry, state, model)
             Note(stringResource(R.string.vault_forgotten), color = MaterialTheme.colorScheme.onSurface)
             vaultNotices().filter { it.level == NoticeLevel.CAUTION }.forEach { notice ->
                 Note(notice.title + ". " + notice.text)
@@ -148,6 +152,21 @@ fun UnlockVaultScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val name = vault?.vault?.name ?: if (folder.isEmpty()) places.name(location) else lastName(folder)
     val kept = vault?.vault?.keepPassword == true
+    // The kept password is for the finger or the face that is enrolled here, and for nobody else who holds the phone.
+    val finger = kept && remember { ferry.lock.owner.hasBiometrics() }
+    val scope = rememberCoroutineScope()
+
+    fun withFinger() {
+        val id = vault?.vault?.id ?: return
+        scope.launch {
+            if (ferry.lock.owner.ask(R.string.vault_confirm, passcode = false) ==
+                OwnerAnswer.YES
+            ) {
+                model.unlock(id, onOpen)
+            }
+        }
+    }
+    LaunchedEffect(finger) { if (finger) withFinger() }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text(stringResource(R.string.vault_unlock_title, name), maxLines = 1) },
@@ -155,9 +174,27 @@ fun UnlockVaultScreen(
         )
     }) { padding ->
         Column(Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(readable())) {
-            Note(stringResource(if (kept) R.string.vault_kept_note else R.string.vault_unlock_note))
+            Note(
+                stringResource(
+                    when {
+                        finger -> R.string.vault_kept_note
+                        kept -> R.string.vault_kept_no_finger
+                        else -> R.string.vault_unlock_note
+                    },
+                ),
+            )
+            if (finger) {
+                OutlinedButton(
+                    ::withFinger,
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("vault-finger"),
+                    enabled = !state.working,
+                ) {
+                    Symbol(R.drawable.ic_fingerprint, Modifier.padding(end = 8.dp))
+                    Text(stringResource(R.string.lock_with_finger))
+                }
+            }
             PasswordField(R.string.form_password, state.password) { text -> model.edit { it.copy(password = text) } }
-            if (!kept) KeepPassword(state.keep) { keep -> model.edit { it.copy(keep = keep) } }
+            if (!kept) Keeping(ferry, state, model)
             state.problem?.let { ProblemRow(it) }
             Button(
                 {
@@ -168,23 +205,52 @@ fun UnlockVaultScreen(
                     }
                 },
                 Modifier.fillMaxWidth().padding(16.dp).testTag("vault-unlock"),
-                enabled = (kept || state.password.isNotEmpty()) && !state.working,
+                enabled = state.password.isNotEmpty() && !state.working,
             ) { Text(stringResource(if (state.working) R.string.vault_opening else R.string.vault_unlock)) }
         }
     }
 }
 
 @Composable
-private fun KeepPassword(
-    keep: Boolean,
-    onChange: (Boolean) -> Unit,
-) = Row(
-    title = stringResource(R.string.vault_keep),
-    icon = R.drawable.ic_lock,
-    detail = stringResource(R.string.vault_keep_note),
-    onClick = { onChange(!keep) },
-    trailing = { Switch(keep, onChange, Modifier.testTag("vault-keep")) },
+private fun Keeping(
+    ferry: Ferry,
+    state: VaultFormState,
+    model: VaultsModel,
+) = KeepPassword(
+    ferry,
+    state.keep,
+    state.unattended,
+    onKeep = { keep -> model.edit { it.copy(keep = keep) } },
+    onUnattended = { may -> model.edit { it.copy(unattended = may) } },
 )
+
+/** Two questions, since they are two trades (SPEC §10.5): a finger instead of the password, and syncs with nobody there. */
+@Composable
+internal fun KeepPassword(
+    ferry: Ferry,
+    keep: Boolean,
+    unattended: Boolean,
+    onKeep: (Boolean) -> Unit,
+    onUnattended: (Boolean) -> Unit,
+) {
+    val finger = remember { ferry.lock.owner.hasBiometrics() }
+    Row(
+        title = stringResource(R.string.vault_keep),
+        icon = if (finger) R.drawable.ic_fingerprint else R.drawable.ic_lock,
+        detail = stringResource(if (finger) R.string.vault_keep_note else R.string.vault_keep_no_finger),
+        onClick = { onKeep(!keep) },
+        trailing = { Switch(keep, onKeep, Modifier.testTag("vault-keep")) },
+    )
+    if (keep) {
+        Row(
+            title = stringResource(R.string.vault_unattended),
+            icon = R.drawable.ic_sync,
+            detail = stringResource(R.string.vault_unattended_note),
+            onClick = { onUnattended(!unattended) },
+            trailing = { Switch(unattended, onUnattended, Modifier.testTag("vault-unattended")) },
+        )
+    }
+}
 
 /** What a folder's listing says about a vault in it (SPEC §10.3): read from what is on screen, with no request. */
 enum class VaultSigns {

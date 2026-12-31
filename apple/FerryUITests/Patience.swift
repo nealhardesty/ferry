@@ -44,7 +44,16 @@ enum Patience {
     /// Whether this failure is only a look that got no answer: the wait
     /// goes on and looks again. Outside a wait, and at the third in a row,
     /// it is the failure it says.
+    ///
+    /// Nor is a button on its way a failure while it is waited for: a bar
+    /// that comes in after the device was turned has buttons without a
+    /// place, and there `isHittable` fails the test instead of saying no.
+    /// The wait takes it for a no, and if it stays one, fails by itself.
     static func isUnansweredLook(_ failure: String) -> Bool {
+        if isLooking, failure.contains("Activation point invalid") {
+            print("PATIENCE: IT HAS NO PLACE YET. Looking again.")
+            return true
+        }
         guard isLooking, failure.contains("Timed out while evaluating UI query"),
             unanswered < unansweredInARow
         else { return false }

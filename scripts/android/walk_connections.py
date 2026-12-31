@@ -171,7 +171,7 @@ def try_store(kind, location, base, fields):
         walk.tap(folder)
     walk.see("server.txt")
     walk.press(walk.top_button("More"))
-    walk.tap("Sync This Folder…")
+    walk.tap("Sync to Another Folder…")
     walk.tap("A New Folder on This Phone")
     walk.tap("Start Syncing")
     phone = f"/sdcard/Ferry/{folder}"

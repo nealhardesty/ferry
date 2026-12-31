@@ -447,9 +447,12 @@ final class PDFFlowTests: PDFFlowTestCase {
             XCUIDevice.shared.orientation = .portrait
             XCTAssertEqual(app.state, .runningForeground, name)
             XCTAssertTrue(element(app, "viewer.pdf.position").appears(), "the reader is gone: \(name)")
-            if !element(app, "viewer.more").isHittable {
+            // Where the bars are away, a tap brings them back.
+            let more = element(app, "viewer.more")
+            if !more.isReady(in: app, within: 4) {
                 element(app, "viewer.pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
             }
+            waitHittable(more, "the bars do not come back: \(name)")
         }
     }
 

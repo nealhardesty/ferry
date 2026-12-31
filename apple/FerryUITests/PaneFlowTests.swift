@@ -226,7 +226,10 @@ final class PaneFlowTests: FlowTestCase {
         let before = divider.frame
         let middle = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let by = isPad ? CGVector(dx: 60, dy: 0) : CGVector(dx: 0, dy: 40)
-        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(by))
+        // Slowly: the divider follows from where the drag is recognized, and a
+        // slow Mac recognized a quick one 26 of 40 points late (2026-12-30).
+        middle.press(
+            forDuration: 0.1, thenDragTo: middle.withOffset(by), withVelocity: .slow, thenHoldForDuration: 0.3)
         XCTAssertTrue(
             Patience.until {
                 abs(divider.frame.midX - before.midX) > 20 || abs(divider.frame.midY - before.midY) > 20

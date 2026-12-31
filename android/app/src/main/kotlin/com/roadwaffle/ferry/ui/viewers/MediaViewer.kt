@@ -1,5 +1,6 @@
 package com.roadwaffle.ferry.ui.viewers
 
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -48,13 +49,17 @@ fun MediaViewer(
 ) {
     val context = LocalContext.current
     val core = file.ferry.core
-    var source by remember { mutableStateOf<PlayableFile?>(null) }
+    var source by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(file.path) {
         var held: PlayableFile? = null
         try {
+            if (file.archive != null) {
+                source = Uri.fromFile(file.fetch()).toString()
+                return@LaunchedEffect
+            }
             val address = core.playAddress(file.locationId, file.path)
             held = address
-            source = address
+            source = address.url
             // A paused player asks for nothing, and an address nobody uses ends.
             while (true) {
                 delay((address.idleSeconds.toLong() * 1000 / RENEWALS).coerceAtLeast(1000))
@@ -89,7 +94,7 @@ fun MediaViewer(
                 }
             }
         player.addListener(listener)
-        player.setMediaItem(MediaItem.fromUri(address.url))
+        player.setMediaItem(MediaItem.fromUri(address))
         player.prepare()
         player.play()
         try {
@@ -97,6 +102,12 @@ fun MediaViewer(
         } finally {
             Sound.ends(context, player)
             player.release()
+        }
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            if (player.isPlaying) file.ferry.vaultFiles.used(file.locationId, file.archive?.path ?: file.path)
+            delay(USE_MS)
         }
     }
     // It plays while it is looked at, and does not go on behind other apps.
@@ -129,5 +140,6 @@ fun MediaViewer(
 }
 
 private const val RENEWALS = 4
+private const val USE_MS = 1000L
 private const val CONTROLS_MS = 3000
 private val SOUND = setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")

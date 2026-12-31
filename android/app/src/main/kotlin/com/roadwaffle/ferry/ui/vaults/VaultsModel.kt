@@ -27,6 +27,8 @@ data class VaultFormState(
     val password: String = "",
     val again: String = "",
     val keep: Boolean = false,
+    /** Syncs may use the kept password with nobody there. */
+    val unattended: Boolean = false,
     val working: Boolean = false,
     val problem: Problem? = null,
 ) {
@@ -83,7 +85,7 @@ class VaultsModel(
                         password = form.password,
                         cipher = VaultCipher.AES_GCM,
                         keepPassword = form.keep,
-                        unattended = form.keep,
+                        unattended = form.keep && form.unattended,
                         lockAfterSecs = null,
                     ),
                 ).vault.locationId
@@ -132,8 +134,9 @@ class VaultsModel(
     private suspend fun unlocked(vault: Long): Long? {
         val form = state.value
         val status = core.unlockVault(vault, form.password.ifEmpty { null }, skipUnreadable = false)
-        if (form.keep && !status.vault.keepPassword) {
-            core.updateVault(vault, status.vault.settings(keep = true), form.password)
+        // Nothing typed: it is the kept one that opened it.
+        if (form.keep && form.password.isNotEmpty() && !status.vault.keepPassword) {
+            core.updateVault(vault, status.vault.settings(keep = true, unattended = form.unattended), form.password)
         }
         return status.vault.locationId
     }
@@ -166,5 +169,6 @@ class VaultsModel(
 
 fun uniffi.ferry_ffi.VaultRecord.settings(
     keep: Boolean = keepPassword,
+    unattended: Boolean = this.unattended,
     name: String = this.name,
-) = uniffi.ferry_ffi.VaultSettings(name, lockAfterSecs, keepPassword = keep, unattended = keep)
+) = uniffi.ferry_ffi.VaultSettings(name, lockAfterSecs, keepPassword = keep, unattended = keep && unattended)

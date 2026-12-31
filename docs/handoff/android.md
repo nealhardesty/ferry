@@ -28,13 +28,19 @@ marks as you pass them. All of the above but `git-stores-up` has been done under
 ## Where it stands, 2026-12-30
 
 **Ferry 0.10.0 for Android is on GitHub**, signed with the owner's key. Thumbnails, the Icons view, the swipe to the next
-file and the question before a large copy on mobile data came after it, and no release has them.
+file and the question before a large copy on mobile data came after it, and so did the PDF reader, everyday file work, zips,
+one-tap sync, every option of a sync, App Lock, and pages of Markdown and HTML. No release has them.
+
+**0.10.0 has two faults of privacy, mended since:** an open file stayed readable after its vault locked, and a vault whose
+password was kept opened by an empty field. They are a reason for a release soon.
 
 | Area | State |
 |---|---|
-| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails and icons. No editor or archives. Markdown and HTML show as source |
+| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails, icons, zips and the PDF reader. No editor |
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
-| Vaults | Works in the emulator |
+| Vaults | Works in the emulator. A kept password opens it by fingerprint, tried with the emulator's sensor |
+| App Lock, and a PIN of Ferry's own | Works in the emulator with Android 17, by screen lock, by PIN and by the emulator's finger, and with Android 12. **Not tried with a face or on a real phone** |
+| Named Wi-Fi networks, Tailscale and Battery Saver as conditions | Can be set. Not tried against a real network |
 | Sidebar on wide windows; folding and turning | Works in the emulator. A real Galaxy Fold ran 0.7.0, which was before the sidebar |
 | WebDAV and S3 | Work in the emulator against the test servers: added, browsed, synced both ways, a deletion to the trash |
 | Changing a connection, signing in again, also from the notification | Works in the emulator against Samba |
@@ -57,6 +63,10 @@ devices, name one: `DEVICE=<serial>`. `APK=<file>` walks a file that is already 
 | `make android-walk LONG=1` | A quarter of an hour more | Before 0.9.0, not on it |
 | `make android-walk-wide` | `make android-foldable`, no server | 2026-12-29 with two panes, under WSL2, every step in one go. Pictures in `android/build/wide/` |
 | `make android-walk-panes` | `make android-emulator`, no server | 2026-12-29 under WSL2, every step. Pictures in `android/build/panes/` |
+| `make android-walk-pdf` | An emulator, no server | See below the table |
+| `make android-walk-files` | An emulator, no server | See below the table |
+| `make android-walk-syncs` | An emulator; the last step `stores-up` | See below the table |
+| `make android-walk-lock` | An emulator with no screen lock, which it sets and clears; no server | See below the table |
 | `make android-drive-walk` | A debug APK, an emulator with Chrome, no release copy of Ferry beside it | 2026-12-30 under WSL2, at phone size and with `FORM=unfolded`, beside the sidebar |
 | `make android-git-storage` | An emulator. All of it takes hours; `ONLY="unit kills"` is a beginning | Never run whole. Four tests are known to fail; its script names them |
 | `make android-connected-test` | A device or an emulator | 2026-12-28 |
@@ -74,6 +84,25 @@ that is one cell wide as a list: the new steps `pictures`, `pictures_on_phone`, 
 `late_press` and `mobile_data`; browsing, sharing in, a vault, the viewers, leaving out, WebDAV and S3; Git's clone,
 commit and branch; the panes; and folding. All passed. Not tried: a photo from a real camera, HEIC, a film or a photo on Google
 Drive, and hundreds of large photos in one folder.
+
+**The PDF reader, file work, syncs, App Lock and the panes, 2026-12-31, under WSL2** (debug builds, x86_64). Every step
+of these passed: `android-walk-pdf` on Android 12 in one go and on Android 17 in two parts; `android-walk-files` in one
+go on Android 17, and on Android 12 up to its last step, which passed by itself after a fault was mended (below); `android-walk-syncs` in three parts; `android-walk-lock` on Android 17 in two parts, with fingers of the emulator's
+own, and on Android 12 in one go; `android-walk-panes` in one go. Files dragged out to another app were tried by
+hand on Android 12, from the phone's own files: a small app made for it read each whole, by name and type, and could not
+write. Not tried: dragging out a file that is on a server, a face, a real network's name, Tailscale,
+and any of it on a real phone. A PDF with a password, and search and links in one, on Android 12 to 14 with Google's
+update of the system: not tried either, since the emulator has no such update.
+
+**What was there before, 2026-12-31**, on `f3a6764` or, the later parts, on `ca5ad68`, which changed only the page viewer: the standard walk with Git, WebDAV, S3, closed-app syncing, the
+sign-in steps and a restart of the phone, in parts, on Android 17; the folding walk in two parts; and Google Drive against
+the stand-in on Android 12. Every step passed. For a part of the standard walk with `ONLY`: `told_to_sign_in` needs
+`schedule` before it, and `phone_restarts` needs `schedule,change_while_closed`. Android 12 writes the address a browser
+comes back to in its own log, with Google's one-time code; the code is of no use without what Ferry keeps to itself (PKCE).
+
+**A fault found so, and mended:** a script in an HTML file could send by WebRTC with the internet switched off (SPEC §27,
+2026-12-31). No published release has that viewer. **The emulator's fault, not Ferry's:** films recorded on the emulator with
+Android 17 say "Ferry cannot show this file" there, because its decoder fails; the same files play on Android 12.
 
 ## What is next, in this order
 
@@ -108,12 +137,11 @@ Drive, and hundreds of large photos in one folder.
 **Then build**, by the ranks of `android-parity.md`:
 
 7. **Sorting** (rank 4): done 2026-12-29.
-8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29. Left: dragging out to other apps.
-9. Thumbnails and icons (5) and the next file in a viewer (6): done 2026-12-30. Then Get Info, Duplicate and archives (7), a sync from a folder in
-   one tap (8), looking into a sync before and after it runs (9).
-   Before those: the PDF reader (`parity.md`), beginning with a trial on Android 12.
-10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
-11. The rest of the list in its order: sync options (11), Markdown (12), and 15 to 23.
+8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29; out to other apps 2026-12-30, **not tried**.
+9. Thumbnails and icons (5), the next file in a viewer (6), the PDF reader, Get Info, Duplicate and archives (7), a sync
+   from a folder in one tap (8), looking into a sync before and after it runs (9): done 2026-12-30.
+10. **App Lock, and a fingerprint for vaults** (13): done 2026-12-30.
+11. Sync options (11) and Markdown (12): done 2026-12-30. Then 15 to 23.
 
 **Open faults:** paths in lower case in Review Changes
 (`android-parity.md`, "Faults"); shared storage that once said a repository was not there (V-49, ROADMAP §3: a log

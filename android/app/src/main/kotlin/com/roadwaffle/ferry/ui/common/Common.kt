@@ -258,6 +258,7 @@ fun NameDialog(
     confirm: String,
     initial: String = "",
     onDismiss: () -> Unit,
+    @StringRes label: Int = R.string.folder_name,
     onName: (String) -> Unit,
 ) {
     var name by rememberSaveable { mutableStateOf(initial) }
@@ -281,7 +282,7 @@ fun NameDialog(
                 value = name,
                 onValueChange = { name = it },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("name"),
-                label = { Text(stringResource(R.string.folder_name)) },
+                label = { Text(stringResource(label)) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { done() }),
                 singleLine = true,
