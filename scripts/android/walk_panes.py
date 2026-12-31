@@ -227,7 +227,7 @@ def drag() -> None:
     arrives("Left", "three.txt", there_=False)
     x, y = middle(there(1, "three.txt"))
     to = middle(there(0, "Deep"))
-    shell(f"input draganddrop {x} {y} {to[0]} {to[1]} 700")
+    shell(f"input draganddrop {x} {y} {to[0]} {to[1]} 1500")
     arrives("Left/Deep", "three.txt")
     there(0, "four.txt")
 

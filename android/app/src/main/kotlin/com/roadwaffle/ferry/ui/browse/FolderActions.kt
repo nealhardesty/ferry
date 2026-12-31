@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +31,7 @@ import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.drive.deleteWords
+import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.drive.openedInDrive
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.viewers.Viewer
@@ -38,6 +40,7 @@ import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.isCancelled
 import com.roadwaffle.ferry.words.lastName
+import com.roadwaffle.ferry.words.parentPath
 import com.roadwaffle.ferry.words.problem
 import com.roadwaffle.ferry.words.problemFor
 import kotlinx.coroutines.CancellationException
@@ -121,6 +124,43 @@ fun rememberFileOpener(
             Viewer.of(place.path) != null -> onView(place.locationId, place.path)
             else -> fetch(listOf(place))
         }
+    }
+}
+
+/**
+ * Opens a favorite or a recent file by where it is. What has no content on a Drive is not known from its name, so
+ * there a file Ferry cannot show itself is shown in its folder.
+ */
+@Composable
+fun rememberPathOpener(
+    ferry: Ferry,
+    onView: (Long, String) -> Unit,
+    onFolder: (Long, String) -> Unit,
+): (Long, String) -> Unit {
+    val context = LocalContext.current
+    val fetch = rememberFetch(ferry) { files, paths -> context.show(files.single(), paths.single()) }
+    return { location, path ->
+        when {
+            Viewer.of(path) != null -> onView(location, path)
+
+            ferry.places.state.value
+                .driveOf(location) != null -> onFolder(location, parentPath(path))
+
+            else -> fetch(listOf(ItemPlace(location, path)))
+        }
+    }
+}
+
+/** What a long press on a file in Favorites or Recents offers: the folder it is in, with all that can be done to it. */
+@Composable
+fun ShowInFolder(
+    shown: Boolean,
+    onDismiss: () -> Unit,
+    onFolder: () -> Unit,
+) = DropdownMenu(shown, onDismiss) {
+    MenuItem(R.string.show_in_folder, R.drawable.ic_folder_open) {
+        onDismiss()
+        onFolder()
     }
 }
 

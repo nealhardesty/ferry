@@ -56,12 +56,12 @@ class FolderModel(
     private var loading: Job? = null
     private var arranging: Job? = null
 
-    /** Orders that were chosen and are not kept yet: until then a page read meanwhile knows only the one before. */
+    /** Views that were chosen and are not kept yet: until then a page read meanwhile knows only the one before. */
     private var unkept = 0
 
     init {
         viewModelScope.launch { events.collect(::hear) }
-        // The same folder in the other pane is sorted there too.
+        // The same folder in the other pane is shown so there too.
         viewModelScope.launch {
             arranged.collect { (by, location) ->
                 if (by !== this@FolderModel && location == locationId && state.value.loaded) load(BrowseMode.CACHE_ONLY)
@@ -193,7 +193,11 @@ class FolderModel(
 
     /** Shows this folder in another order, and keeps it for this folder (SPEC §17.4). */
     fun setSort(sort: BrowseSort) {
-        val view = state.value.view?.copy(sort = sort) ?: return
+        state.value.view?.let { setView(it.copy(sort = sort)) }
+    }
+
+    /** Shows this folder another way, and keeps that for this folder (SPEC §17.4). */
+    fun setView(view: FolderViewResolved) {
         // At once: a second choice right after this one must begin from it (SPEC §27, 2026-12-23).
         mutableState.update { it.copy(view = view) }
         unkept += 1
@@ -207,9 +211,9 @@ class FolderModel(
                         path,
                         FolderViewSettings(
                             view = view.view,
-                            sortKey = sort.key,
-                            sortDescending = sort.descending,
-                            foldersFirst = sort.foldersFirst,
+                            sortKey = view.sort.key,
+                            sortDescending = view.sort.descending,
+                            foldersFirst = view.sort.foldersFirst,
                             iconSize = view.iconSize,
                             showHidden = state.value.showHidden.takeIf { isForAll() },
                         ),

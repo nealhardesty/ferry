@@ -12,6 +12,7 @@ import uniffi.ferry_ffi.ClashPolicy
 import uniffi.ferry_ffi.ClashQuestion
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
+import uniffi.ferry_ffi.MobileDataQuestion
 import uniffi.ferry_ffi.TransferKind
 import uniffi.ferry_ffi.TransferRecord
 import uniffi.ferry_ffi.TransferState
@@ -31,6 +32,9 @@ data class TransfersState(
 
     /** The first job that stopped at a name that is taken. */
     val question: ClashQuestion? = active.firstNotNullOfOrNull { it.question }
+
+    /** The first large one that waits to be told that it may use mobile data (SPEC §9.7). */
+    val mobileData: MobileDataQuestion? = active.firstNotNullOfOrNull { it.mobileData }
 }
 
 val TransferRecord.isActive: Boolean get() = state == TransferState.QUEUED || state == TransferState.RUNNING
@@ -46,6 +50,8 @@ class Transfers(
     val state: StateFlow<TransfersState> = mutableState.asStateFlow()
 
     fun begin() {
+        // From now on there is somebody who can answer.
+        core.askBeforeLargeTransfers()
         // Looked at before anything can be shared: what comes in from now on is wanted.
         val left = inbox.listFiles().orEmpty()
         scope.launch {
@@ -125,6 +131,14 @@ class Transfers(
         to: Long,
         folder: String,
     ) = put(core.queueMove(from.locationId, from.paths, to, folder, ClashPolicy.ASK))
+
+    /** It may use mobile data. When Wi-Fi came back a moment ago it goes on by itself, and nothing is asked any more. */
+    fun useMobileData(question: MobileDataQuestion) {
+        scope.launch {
+            quietly { core.useMobileData(question.transferId) }
+            quietly { put(core.transfer(question.transferId)) }
+        }
+    }
 
     fun delete(what: Selection) = put(core.queueDelete(what.locationId, what.paths))
 

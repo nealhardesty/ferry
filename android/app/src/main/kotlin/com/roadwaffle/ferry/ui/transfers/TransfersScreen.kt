@@ -41,6 +41,7 @@ import com.roadwaffle.ferry.ui.common.BackButton
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
+import com.roadwaffle.ferry.ui.wide.AwayFromFold
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.bytes
 import com.roadwaffle.ferry.words.date
@@ -48,6 +49,8 @@ import com.roadwaffle.ferry.words.failure
 import com.roadwaffle.ferry.words.lastName
 import uniffi.ferry_ffi.BrowseItem
 import uniffi.ferry_ffi.ClashChoice
+import uniffi.ferry_ffi.ClashQuestion
+import uniffi.ferry_ffi.MobileDataQuestion
 import uniffi.ferry_ffi.TransferKind
 import uniffi.ferry_ffi.TransferRecord
 import uniffi.ferry_ffi.TransferState
@@ -167,11 +170,58 @@ fun TransferStrip(
     }
 }
 
+/** What a copy or a move stops for until somebody answers, one question at a time. */
+@Composable
+fun TransferQuestions(ferry: Ferry) {
+    val state by ferry.transfers.state.collectAsStateWithLifecycle()
+    val clash = state.question
+    val large = state.mobileData
+    if (clash != null) {
+        ClashDialog(ferry, clash)
+    } else if (large != null) {
+        MobileDataDialog(ferry, large, state.jobs.first { it.id == large.transferId })
+    }
+}
+
+/** A large copy on mobile data, before anything of it is sent or received (SPEC §9.7). */
+@Composable
+private fun MobileDataDialog(
+    ferry: Ferry,
+    question: MobileDataQuestion,
+    job: TransferRecord,
+) = AlertDialog(
+    // Only an answer closes it, or Wi-Fi: the job waits.
+    onDismissRequest = {},
+    title = {
+        AwayFromFold()
+        Text(job.title(LocalContext.current))
+    },
+    text = { Text(question.words(LocalContext.current)) },
+    confirmButton = {
+        TextButton({ ferry.transfers.useMobileData(question) }) { Text(stringResource(R.string.transfers_go_on)) }
+    },
+    dismissButton = {
+        TextButton({ ferry.transfers.stop(question.transferId) }) { Text(stringResource(R.string.cancel)) }
+    },
+)
+
+private fun MobileDataQuestion.words(context: Context): String {
+    if (unknownFiles > 0uL && bytes == 0uL) return context.getString(R.string.mobile_unknown)
+    val words =
+        when {
+            unknownFiles > 0uL -> R.string.mobile_least
+            resumed -> R.string.mobile_most
+            else -> R.string.mobile_size
+        }
+    return context.getString(words, bytes(context, bytes))
+}
+
 /** A name that is taken stops one job, and asks (SPEC §9.1). */
 @Composable
-fun ClashDialog(ferry: Ferry) {
-    val state by ferry.transfers.state.collectAsStateWithLifecycle()
-    val question = state.question ?: return
+private fun ClashDialog(
+    ferry: Ferry,
+    question: ClashQuestion,
+) {
     val context = LocalContext.current
     var all by remember(question.transferId) { mutableStateOf(false) }
 
