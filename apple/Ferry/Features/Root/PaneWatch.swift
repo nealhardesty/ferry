@@ -69,6 +69,7 @@ private struct PaneWatch: UIViewRepresentable {
         }
 
         private func use(_ view: UIView?, at point: CGPoint) {
+            fileUsed(at: point)
             guard let window, let root = window.rootViewController, root.presentedViewController == nil else { return }
             if let view, !view.isDescendant(of: root.view) { return }
             let mirrored = effectiveUserInterfaceLayoutDirection == .rightToLeft
@@ -77,6 +78,19 @@ private struct PaneWatch: UIViewRepresentable {
             if isInTabBar(view) { return }
             if let id = deck?.pane(at: place) { deck?.use(id) }
         }
+
+        /// Something is done in a file that is open, or in what stands over
+        /// it (SPEC §10.5). A sheet over the window belongs to the pane in use.
+        private func fileUsed(at point: CGPoint) {
+            guard let deck else { return }
+            let covered = window?.rootViewController?.presentedViewController != nil
+            let mirrored = effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let place = CGPoint(x: mirrored ? bounds(of: window) - point.x : point.x, y: point.y)
+            let id = covered ? nil : deck.pane(at: place)
+            deck[id ?? deck.active].chrome.used()
+        }
+
+        private func bounds(of window: UIWindow?) -> CGFloat { window?.bounds.width ?? 0 }
 
         private func isInTabBar(_ view: UIView?) -> Bool {
             var here = view

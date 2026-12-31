@@ -85,6 +85,8 @@ final class BrowsePane: Identifiable {
     var askingToLeave: LeaveRequest?
     /// What the open file says of itself: whether it holds unsaved text.
     let chrome = ViewerChrome()
+    /// What was open here and closed as its vault locked.
+    var closedByLock: ClosedByLock?
     /// It wants the foot of the window for itself: its selection's actions,
     /// or a picture alone on the screen.
     var hidesBar = false
@@ -191,6 +193,7 @@ final class BrowsePane: Identifiable {
         syncRoute = nil
         closeSheet()
         viewer = nil
+        closedByLock = nil
         hidesBar = false
     }
 }
@@ -219,6 +222,10 @@ final class BrowseServices {
 
     private(set) var locations: [LocationRecord] = []
     private(set) var vaults: [VaultStatus] = []
+    /// Which vault a location reaches into. Never taken out: a vault that is
+    /// removed closes its files too, and its locations are gone by then.
+    private(set) var insides: [Int64: Int64] = [:]
+    @ObservationIgnored private(set) lazy var vaultUse = VaultUse(core: core)
     /// Locations left out of lists of places: a vault's encrypted files, a
     /// folder a sync made a location for (`PlaceVisibility`).
     private(set) var tuckedAway: Set<Int64> = []
@@ -243,6 +250,8 @@ final class BrowseServices {
     /// Something that failed with nowhere of its own to say so: shown over
     /// the app, so that no tap ends in nothing.
     var problem: Problem?
+    /// One line for a few seconds, once Ferry is in front and unlocked.
+    var notice: String?
     /// The vault a locked folder asked to have unlocked.
     var unlocking: UnlockRequest?
     /// Where the app was when it was last open, read once at launch, and
@@ -288,7 +297,12 @@ final class BrowseServices {
     }
 
     func reloadDefinitions() async {
-        if let found = try? await core.locations() { locations = found }
+        if let found = try? await core.locations() {
+            locations = found
+            for location in found { if let vault = location.vaultId { insides[location.id] = vault } }
+            // Text for a vault that is gone can go nowhere.
+            EditorDrafts.memory.forget(in: Set(insides.keys).subtracting(found.map(\.id)))
+        }
         if let found = try? await core.vaults() { vaults = found }
         tuckedAway = await PlaceVisibility.tuckedAway(core: core, locations: locations, vaults: vaults)
         shareTops = await ShareLevel.tops(core: core, among: locations)
@@ -298,16 +312,25 @@ final class BrowseServices {
 
     private func apply(_ event: Event) async {
         switch event {
-        case .definitionsChanged, .vaultUnlocked, .missed:
+        case .definitionsChanged:
             await reloadDefinitions()
-        case .vaultLocked:
-            // Nothing of a locked vault's files stays in memory (SPEC §10.5).
+        case .vaultUnlocked(let vault):
+            vaultUse.forget(vault)
+            for pane in [deck.main, deck.second] { pane.closedByLock = nil }
+            await reloadDefinitions()
+        case .missed:
+            await reloadDefinitions()
+            // The word of a lock may have been among what was missed.
+            for vault in vaults where !vault.unlocked { closeWhatIsIn(vault: vault.vault.id, because: .stopped) }
+        case .vaultLocked(let vault, let reason):
+            closeWhatIsIn(vault: vault, because: reason)
+            // Nothing of a locked vault's files stays in memory (SPEC §10.5)
+            // but text that was not saved, which would be lost.
             thumbnails.forgetAll()
-            EditorDrafts.memory.forgetAll()
             await reloadDefinitions()
         case .settingChanged(let key)
         where key == "appearance.embellishments" || key == PlaceVisibility.showAllKey
-            || key == SetupSession.vaultStorageKey:
+            || key == SetupSession.vaultStorageKey || key == SettingKey.vaultLockAfterSecs.name:
             await reloadDefinitions()
         default:
             break
@@ -626,6 +649,7 @@ struct BrowseHost: ViewModifier {
 
         var body: some View {
             content
+                .onChange(of: setup?.appLock.isLocked) { _, locked in if locked == true { services.closeAllVaults() } }
                 .task(id: running) {
                     if running { services.start() }
                 }
@@ -645,7 +669,9 @@ struct BrowseHost: ViewModifier {
                     Task { await services.publishSharePlaces(appLock: enabled == true) }
                 }
                 .overlay(alignment: .bottom) {
-                    if let notice = services.shareInbox.notice {
+                    if settled, let notice = services.notice {
+                        ShareNotice(text: notice, symbol: "lock.fill") { services.notice = nil }
+                    } else if let notice = services.shareInbox.notice {
                         ShareNotice(text: notice) { services.shareInbox.notice = nil }
                     }
                 }

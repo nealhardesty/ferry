@@ -546,6 +546,42 @@ fn an_idle_vault_locks_itself() {
     );
 }
 
+/// A viewer asks for the details of the file it shows, now and then, while
+/// its reader is at work in it (SPEC §10.5): each time is a use, answered by
+/// the vault and not from something kept. Left alone, the vault locks.
+#[test]
+fn asking_for_a_files_details_keeps_a_vault_open() {
+    let fixture = Fixture::new();
+    let mut request = fixture.request("Papers");
+    request.lock_after_secs = Some(2);
+    let status = fixture.create(request);
+    let vault = status.vault.id;
+    let inside = status.vault.location_id.unwrap();
+    let core = &fixture.core;
+    let handle = core.shared.registry.vault(vault).unwrap();
+    runtime::block_on(async {
+        core.create_folder(inside, "Letters".into()).await?;
+        // Twice as long as it stays open unused, with a question now and then.
+        for _ in 0..8 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let before = handle.idle_for();
+            core.stat(inside, "Letters".into()).await?;
+            assert!(before >= Duration::from_millis(400), "{before:?}");
+            assert!(handle.idle_for() < Duration::from_millis(400));
+            assert!(core.vault(vault).await?.unlocked);
+        }
+        // Asking how the vault is does not count.
+        for _ in 0..12 {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            if !core.vault(vault).await?.unlocked {
+                return Ok(());
+            }
+        }
+        Err(FerryError::internal("test", "the vault did not lock"))
+    })
+    .unwrap();
+}
+
 #[test]
 fn a_vault_that_never_locks_for_idleness_stays_unlocked() {
     let fixture = Fixture::new();

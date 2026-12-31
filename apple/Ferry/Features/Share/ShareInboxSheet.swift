@@ -91,13 +91,14 @@ struct ShareInboxSheet: View {
 /// the transfer queue. Transfers shows how it goes from there.
 struct ShareNotice: View {
     let text: String
+    var symbol = "tray.and.arrow.down.fill"
     let dismiss: () -> Void
 
     var body: some View {
         Label {
             Text(verbatim: text)
         } icon: {
-            Image(systemName: "tray.and.arrow.down.fill")
+            Image(systemName: symbol)
         }
         .font(.subheadline.weight(.medium))
         .padding(.horizontal, 16)
