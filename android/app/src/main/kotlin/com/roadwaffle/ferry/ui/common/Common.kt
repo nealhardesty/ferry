@@ -114,6 +114,8 @@ fun Row(
     onLongClick: (() -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     lines: Int = 2,
+    /** In the symbol's place, such as a picture of what the row is. */
+    leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) = ListItem(
     modifier =
@@ -123,7 +125,7 @@ fun Row(
             modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick)
         },
     supportingContent = detail?.let { { Text(it, color = detailColor) } },
-    leadingContent = { Symbol(icon, tint = tint) },
+    leadingContent = leading ?: { Symbol(icon, tint = tint) },
     trailingContent = trailing,
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
 ) { Text(title, maxLines = lines, overflow = TextOverflow.Ellipsis) }

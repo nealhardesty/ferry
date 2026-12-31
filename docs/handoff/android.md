@@ -25,14 +25,14 @@ make android-walk                   Ferry from a fresh install, by itself. It st
 Then branch from `master` and begin with "What is next". `make doctor` says what is missing. Correct the guide's ⚠
 marks as you pass them. All of the above but `git-stores-up` has been done under WSL2, with the emulator inside it.
 
-## Where it stands, 2026-12-29
+## Where it stands, 2026-12-30
 
-**Ferry 0.9.0 for Android is on GitHub**, signed with the owner's key. Google Drive, Git, GitHub and changing a
-connection came after it: they are written, pass their unit tests and lint, and no release has them.
+**Ferry 0.10.0 for Android is on GitHub**, signed with the owner's key. Thumbnails, the Icons view, the swipe to the next
+file and the question before a large copy on mobile data came after it, and no release has them.
 
 | Area | State |
 |---|---|
-| Browse, SMB, file work, viewers | Works in the emulator. No editor, archives or thumbnails. Markdown and HTML show as source |
+| Browse, SMB, file work, viewers | Works in the emulator, with thumbnails and icons. No editor or archives. Markdown and HTML show as source |
 | Syncs, also while Ferry is closed; review, conflicts, trash, problems, options, skipped folders | Works in the emulator, with Ferry's process gone too |
 | Vaults | Works in the emulator |
 | Sidebar on wide windows; folding and turning | Works in the emulator. A real Galaxy Fold ran 0.7.0, which was before the sidebar |
@@ -69,6 +69,12 @@ of `make android-walk` but `LONG`, Git's among them with `git_killed` whole and 
 emulator; `android-walk-wide`; `android-walk-panes`; and `android-drive-walk` in both forms. All passed. A file that
 another app writes over in place is not reported by Android and waits for the regular wake (SPEC §27).
 
+**After 0.10.0, 2026-12-30, under WSL2** (debug builds, Android 17, x86_64), with the folder's list turned into a grid
+that is one cell wide as a list: the new steps `pictures`, `pictures_on_phone`, `next_file`, `picture_in_vault`,
+`late_press` and `mobile_data`; browsing, sharing in, a vault, the viewers, leaving out, WebDAV and S3; Git's clone,
+commit and branch; the panes; and folding. All passed. Not tried: a photo from a real camera, HEIC, a film or a photo on Google
+Drive, and hundreds of large photos in one folder.
+
 ## What is next, in this order
 
 **First, prove what is written.** Mend what is found, and say here what passed, on which commit.
@@ -103,9 +109,9 @@ another app writes over in place is not reported by Android and waits for the re
 
 7. **Sorting** (rank 4): done 2026-12-29.
 8. **Two panes** (rank 1), and dragging between them (14): done 2026-12-29. Left: dragging out to other apps.
-9. Thumbnails and icons (5), the next file in a viewer (6), Get Info, Duplicate and archives (7), a sync from a folder in
+9. Thumbnails and icons (5) and the next file in a viewer (6): done 2026-12-30. Then Get Info, Duplicate and archives (7), a sync from a folder in
    one tap (8), looking into a sync before and after it runs (9).
-   After 5 and 6: the PDF reader (`parity.md`), beginning with a trial on Android 12.
+   Before those: the PDF reader (`parity.md`), beginning with a trial on Android 12.
 10. **App Lock, and a fingerprint for vaults** (13): before 11 and 12, because it protects data.
 11. The rest of the list in its order: sync options (11), Markdown (12), and 15 to 23.
 

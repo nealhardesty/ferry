@@ -36,7 +36,9 @@ import uniffi.ferry_ffi.RecentPlace
 fun RecentsScreen(
     ferry: Ferry,
     onOpen: (Long, String) -> Unit,
+    onView: (Long, String) -> Unit,
 ) {
+    val open = rememberPathOpener(ferry, onView, onOpen)
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -71,17 +73,21 @@ fun RecentsScreen(
         LazyColumn(Modifier.padding(padding), contentPadding = readable()) {
             items(list, key = { "${it.locationId}/${it.path}" }) { recent ->
                 val place = places.name(recent.locationId)
+                var menu by remember { mutableStateOf(false) }
                 Row(
                     title = lastName(recent.path).ifEmpty { place },
-                    icon = if (recent.isFolder) R.drawable.ic_folder else R.drawable.ic_draft,
+                    icon = if (recent.isFolder) R.drawable.ic_folder else symbolOf(recent.path),
                     detail = stringResource(R.string.home_state, place, ago(context, recent.openedMs)),
+                    onLongClick = if (recent.isFolder) null else ({ menu = true }),
                     onClick = {
-                        onOpen(
-                            recent.locationId,
-                            if (recent.isFolder) recent.path else parentPath(recent.path),
-                        )
+                        if (recent.isFolder) {
+                            onOpen(recent.locationId, recent.path)
+                        } else {
+                            open(recent.locationId, recent.path)
+                        }
                     },
                 )
+                ShowInFolder(menu, { menu = false }) { onOpen(recent.locationId, parentPath(recent.path)) }
             }
         }
     }

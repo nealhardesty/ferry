@@ -12,7 +12,8 @@ any APK can be walked: the very file that is going to be released too, which
 is shrunk and has no test code in it. What reached the server is read on the
 server, the Samba container of `make stores-up` (its made-up account is in
 scripts/stores/compose.yml); an emulator reaches it at 10.0.2.2. The part
-about git, with a server of its own, is in walk_git.py.
+about git, with a server of its own, is in walk_git.py, thumbnails are in
+walk_pictures.py.
 
 It uninstalls PACKAGE first. app.sh sees to it that SERIAL is an emulator.
 Standard library only.
@@ -34,9 +35,10 @@ import zlib
 
 import walk_connections
 import walk_git
+import walk_pictures
 
 SERIAL, APK, PACKAGE, FAILED = sys.argv[1:5]
-WAIT = 240  # seconds: a busy computer is slow, not broken
+WAIT = int(os.environ.get("WAIT", 240))  # seconds: a busy computer is slow, not broken
 # To go on after a stop, with the emulator as it was left: RESUME=<name>:<step>, and KEEP=1 the time before.
 RESUME = os.environ.get("RESUME", "").partition(":")
 NAME = RESUME[0] or f"walk{int(time.time())}"
@@ -226,11 +228,10 @@ def browse_server() -> None:
     see("Cancel")
     typed(NAME)
     tap("New Folder", last=True)
-    see(NAME)
-    if NAME not in server("ls /shares/ferry").split():
-        raise Stopped("the new folder is not on the server")
+    wait("the new folder on the server", lambda: NAME in server("ls /shares/ferry").split())
     server(f"mkdir {SHARE}/Sub; echo from-the-server >{SHARE}/server.txt; echo deep >{SHARE}/Sub/deep.txt; chown -R ferry {SHARE}")
-    tap(NAME)
+    # Folders that stopped walks left behind can fill the screen above it.
+    reach(NAME)
     see("server.txt")
 
 
@@ -686,9 +687,10 @@ def main() -> int:
         steps.append(asleep)
     walk_git.walk = sys.modules[__name__]
     walk_connections.walk = sys.modules[__name__]
-    globals().update({step.__name__: step for step in walk_connections.STEPS + walk_git.STEPS})
+    walk_pictures.walk = sys.modules[__name__]
+    globals().update({step.__name__: step for step in walk_pictures.STEPS + walk_connections.STEPS + walk_git.STEPS})
     # Before the phone restarts, after the first schedule has asked for what Android must allow.
-    steps[steps.index(phone_restarts) : steps.index(phone_restarts)] = walk_connections.STEPS + walk_git.STEPS
+    steps[steps.index(phone_restarts) : steps.index(phone_restarts)] = walk_pictures.STEPS + walk_connections.STEPS + walk_git.STEPS
     only = os.environ.get("ONLY")
     if only:  # the way to a first sync, then these: ONLY=schedule,change_while_closed
         way = steps[: steps.index(restart) + 1]

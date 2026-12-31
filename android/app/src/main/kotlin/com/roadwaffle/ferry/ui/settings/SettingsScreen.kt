@@ -102,6 +102,7 @@ fun SettingsScreen(
                     detail = stringResource(R.string.git_section_line),
                     onClick = onGit,
                 )
+                FileRows(ferry) { problem = it }
                 SectionTitle(R.string.settings_about)
                 Row(
                     title = stringResource(R.string.settings_version),

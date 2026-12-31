@@ -121,6 +121,13 @@
     <string name="folder_name">Name</string>
     <string name="folder_show_hidden">Show Hidden Files</string>
     <string name="folder_hide_hidden">Hide Hidden Files</string>
+    <string name="view_title">View</string>
+    <string name="view_list">List</string>
+    <string name="view_icons">Icons</string>
+    <string name="icons_size">Icon Size</string>
+    <string name="icons_small">Small</string>
+    <string name="icons_medium">Medium</string>
+    <string name="icons_large">Large</string>
     <string name="sort_by">Sort By</string>
     <string name="sort_name">Name</string>
     <string name="sort_date">Date</string>
@@ -299,6 +306,24 @@
     <string name="recents_clear">Clear Recents</string>
 
     <!-- Settings -->
+    <string name="transfers_at_once">Files at once in a transfer</string>
+    <string name="transfers_wifi">On Wi-Fi</string>
+    <string name="transfers_mobile">On mobile data</string>
+    <string name="transfers_ask">Ask before large transfers on mobile data</string>
+    <string name="transfers_ask_above">Above %1$s</string>
+    <string name="transfers_ask_never">Never ask</string>
+    <string name="transfers_note">How many files of one copy or move go at the same time. Two transfers run at a time. Asking is for transfers you start yourself, not for syncs.</string>
+    <string name="mobile_size">You are on mobile data. This is %1$s.</string>
+    <string name="mobile_least">You are on mobile data. This is at least %1$s; the server does not say how large every file is.</string>
+    <string name="mobile_most">You are on mobile data. This is at most %1$s; files already copied in full are skipped.</string>
+    <string name="mobile_unknown">You are on mobile data, and the server does not say how large this is.</string>
+    <string name="thumbnails_title">Thumbnails</string>
+    <string name="thumbnails_remote">Remote thumbnails</string>
+    <string name="thumbnails_wifi">On Wi-Fi only</string>
+    <string name="thumbnails_always">Always</string>
+    <string name="thumbnails_never">Never</string>
+    <string name="thumbnails_room">Cache size</string>
+    <string name="thumbnails_note">Thumbnails of files in a vault are kept in memory only, never on disk.</string>
     <string name="settings_about">About</string>
     <string name="settings_version">Version</string>
     <string name="licences_title">Acknowledgments</string>
@@ -728,6 +753,8 @@
     <string name="option_filter_none">None</string>
     <string name="option_filter_note">One on each line. *.tmp means every file that ends in .tmp; Cache/ means every folder of that name.</string>
     <!-- Showing files -->
+    <string name="viewer_position">%1$d of %2$d</string>
+    <string name="show_in_folder">Show in Folder</string>
     <string name="viewer_other_app">Open in Another App</string>
     <string name="viewer_cannot">Ferry cannot show this file.</string>
     <string name="viewer_cannot_advice">It may be damaged, locked with a password, or of a kind Ferry does not know. Another app may open it.</string>
