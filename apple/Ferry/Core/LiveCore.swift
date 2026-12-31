@@ -62,6 +62,10 @@ actor LiveCore: CoreClient {
         self.core = core
         // Files an earlier session copied in for an import that has ended.
         Task.detached(priority: .utility) { await ImportStaging.sweep(core: core) }
+        // What the cache still has of documents that are gone, now and later.
+        let events = hub.stream()
+        let live: @Sendable () -> (any CoreClient)? = { [weak self] in self }
+        Task.detached(priority: .utility) { await ReadingCaches.follow(events, live) }
     }
 
     func environmentMonitor() -> EnvironmentMonitor? { monitor }

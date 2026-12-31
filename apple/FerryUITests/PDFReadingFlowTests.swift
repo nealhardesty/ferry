@@ -58,8 +58,13 @@ final class PDFReadingFlowTests: PDFFlowTestCase {
         attach(app, "pdf-continue")
         tapStill(row)
         says(app, "Page 57 of 240", "gone on with")
+        tap(app, "viewer.pdf.position", "the page number")
+        type(app, "80")
+        says(app, "Page 80 of 240", "read on")
         tap(app, "viewer.done", "Done")
         waitGone(element(app, "viewer.screen"), "the viewer")
+        // Recents was under the viewer all the time.
+        waitFor(row, "label CONTAINS 'Page 80 of 240'", "Continue Reading says \(row.label)")
         tap(app, "recents.clear", "Clear")
         waitGone(element(app, "reading.item.Long book.pdf"), "Continue Reading, cleared")
     }

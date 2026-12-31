@@ -88,16 +88,35 @@ struct PDFViewer: View {
             case .settingChanged("security.app_lock"):
                 reader?.speech.tellLockScreen()
                 continue
-            case .folderChanged(let id, let path) where id == context.item.locationId && path == folder: break
+            // Also of a folder above, which may have been moved with it.
+            case .folderChanged(let id, let path)
+            where id == context.item.locationId && (path == folder || path.isEmpty || folder.hasPrefix(path + "/")):
+                break
+            case .definitionsChanged:
+                // Its location may have been removed: then even this fails.
+                let place = try? await services.core.readingPlace(
+                    locationId: context.item.locationId, path: context.item.path)
+                if place == nil, !Task.isCancelled { lose() }
+                continue
             case .missed: break
             default: continue
             }
-            guard
-                let now = try? await services.core.stat(
-                    locationId: context.item.locationId, path: context.item.path)
-            else { continue }
+            let now: FileEntry
+            do {
+                now = try await services.core.stat(locationId: context.item.locationId, path: context.item.path)
+            } catch {
+                if FerryError.from(error).kind() == .notFound { lose() }
+                continue
+            }
+            reader?.found()
             reader?.isReplaced = FileStamp(now) != (newer?.seen ?? file.seen)
         }
+    }
+
+    /// To its end, also if the file is closed meanwhile.
+    private func lose() {
+        guard let reader else { return }
+        Task { await reader.lost() }
     }
 
     private func replaced(_ reader: PDFReader) -> some View {

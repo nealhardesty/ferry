@@ -1,4 +1,3 @@
-import CryptoKit
 import FerryCore
 import Foundation
 import Observation
@@ -19,6 +18,8 @@ final class PDFScans {
     /// Grows with every page that was read: what shows words looks again.
     private(set) var version = 0
 
+    /// Not while the file is not found at its path.
+    @ObservationIgnored var mayKeep = true
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var words: PDFWords?
     @ObservationIgnored private var images: PDFImages?
@@ -105,7 +106,10 @@ final class PDFScans {
 
     private func keep() async {
         guard let file, let words else { return }
-        await PDFScanStore.write(await words.scannedLines(), to: file, stamp: stamp)
+        let stamp = stamp
+        let lines = await words.scannedLines()
+        guard mayKeep, words === self.words else { return }
+        await PDFScanStore.write(lines, to: file, stamp: stamp)
     }
 
     /// The lines of a picture, as parts of it counted from its lower left
@@ -144,55 +148,5 @@ struct PDFScanLine: Codable, Equatable, Sendable {
         return CGRect(
             x: page.minX + part.minX * page.width, y: page.minY + part.minY * page.height,
             width: part.width * page.width, height: part.height * page.height)
-    }
-}
-
-/// What was read is kept as a file for each document, under a name that
-/// says nothing of it.
-enum PDFScanStore {
-    private struct Kept: Codable {
-        var stamp: String
-        var pages: [Int: [PDFScanLine]]
-    }
-
-    /// Documents kept, the ones read last.
-    static let most = 30
-
-    static var folder: URL { URL.cachesDirectory.appending(path: "reading-text", directoryHint: .isDirectory) }
-
-    static func url(_ place: ItemPlace, in folder: URL = Self.folder) -> URL {
-        let name = SHA256.hash(data: Data("\(place.locationId)/\(place.path)".utf8))
-        return folder.appending(path: name.map { String(format: "%02x", $0) }.joined() + ".json")
-    }
-
-    /// Nothing, if the file has changed since.
-    @concurrent
-    static func read(_ url: URL, stamp: String) async -> [Int: [PDFScanLine]]? {
-        guard let data = try? Data(contentsOf: url), let kept = try? JSONDecoder().decode(Kept.self, from: data),
-            kept.stamp == stamp
-        else { return nil }
-        return kept.pages
-    }
-
-    static func clear() {
-        let folder = folder
-        Task.detached { try? FileManager.default.removeItem(at: folder) }
-    }
-
-    @concurrent
-    static func write(_ pages: [Int: [PDFScanLine]], to url: URL, stamp: String) async {
-        guard !pages.isEmpty, let data = try? JSONEncoder().encode(Kept(stamp: stamp, pages: pages)) else { return }
-        let files = FileManager.default
-        let folder = url.deletingLastPathComponent()
-        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: url, options: [.atomic, .completeFileProtection])
-        let there =
-            (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]))
-            ?? []
-        guard there.count > most else { return }
-        func age(_ url: URL) -> Date {
-            (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-        }
-        for old in there.sorted(by: { age($0) > age($1) }).dropFirst(most) { try? files.removeItem(at: old) }
     }
 }

@@ -49,6 +49,11 @@ protocol BrowseCore: Sendable {
     func readingUnderWay(limit: UInt32) async throws -> [ReadingUnderWay]
     /// Out of that list until it is read again; its place is kept.
     func removeReadingUnderWay(locationId: Int64, path: String) async throws
+    /// Every document whose place is kept, none of a vault: of any other
+    /// nothing may stay in the app's cache.
+    func readingDocuments() async throws -> [ReadingDocument]
+    /// For a document that is no longer at its path; its bookmarks stay.
+    func forgetReadingPlace(locationId: Int64, path: String) async throws
     /// Notes that some pages took this long, and answers how long one takes
     /// here, once there is enough to go by. With no pages it only answers.
     func readingPace(locationId: Int64, path: String, ms: UInt64, pages: UInt32) async throws -> UInt64?

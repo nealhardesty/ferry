@@ -404,7 +404,7 @@
                 $0.reading[place]
                     ?? ReadingPlace(
                         layout: $0.readingLayout, page: 0, rightToLeft: false, trimMargins: false, asText: false,
-                        pages: 0)
+                        pages: 0, lastSeen: 0)
             }
         }
 
@@ -422,8 +422,7 @@
             state.withLock { state in
                 let found = state.underWay.enumerated().compactMap { index, place -> ReadingUnderWay? in
                     guard let read = state.reading[place], read.page > 0 else { return nil }
-                    let last = read.page + (read.layout.isTwoPages ? 1 : 0)
-                    guard last + 1 < read.pages else { return nil }
+                    guard max(read.page, read.lastSeen) + 1 < read.pages else { return nil }
                     return ReadingUnderWay(
                         locationId: place.locationId, path: place.path, page: read.page, pages: read.pages,
                         readMs: PreviewData.now - Int64(index) * 3_600_000)
@@ -434,6 +433,17 @@
 
         func removeReadingUnderWay(_ place: ItemPlace) {
             state.withLock { $0.underWay.removeAll { $0 == place } }
+        }
+
+        func readingDocuments() -> [ReadingDocument] {
+            state.withLock { state in
+                state.reading.keys.filter { !state.vaults.contains($0.locationId) }
+                    .map { ReadingDocument(locationId: $0.locationId, path: $0.path) }
+            }
+        }
+
+        func forgetReadingPlace(_ place: ItemPlace) {
+            state.withLock { $0.reading[place] = nil }
         }
 
         /// The core's rule, without the fading.

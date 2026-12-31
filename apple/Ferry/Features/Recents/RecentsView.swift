@@ -11,6 +11,8 @@ struct RecentsView: View {
     /// Documents begun and not finished (SPEC §22.10).
     @State private var underWay: [ReadingUnderWay] = []
     @State private var loaded = false
+    /// How often it was read: only the last answer counts.
+    @State private var reads = 0
     @State private var failure: FerryError?
     @State private var missing: RecentPlace?
 
@@ -65,6 +67,9 @@ struct RecentsView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        // It stays under a file that is opened from it.
+        .onChange(of: pane.viewer == nil) { _, isClosed in if isClosed { Task { await load() } } }
+        .onChange(of: ReadingPicturesNews.shared.version) { Task { await load() } }
     }
 
     @ViewBuilder
@@ -157,9 +162,13 @@ struct RecentsView: View {
     }
 
     private func load() async {
+        reads += 1
+        let mine = reads
         do {
-            recents = try await services.core.recents(folders: nil, limit: 30)
-            underWay = try await services.core.readingUnderWay(limit: ReadingPictures.listed)
+            let found = try await services.core.recents(folders: nil, limit: 30)
+            let begun = try await services.core.readingUnderWay(limit: ReadingPictures.listed)
+            guard mine == reads else { return }
+            (recents, underWay) = (found, begun)
             let places = underWay.map { ItemPlace(locationId: $0.locationId, path: $0.path) }
             await ReadingPictures.forget(but: places)
             failure = nil

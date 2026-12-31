@@ -1,4 +1,3 @@
-import CryptoKit
 import FerryCore
 import SwiftUI
 import UIKit
@@ -17,8 +16,7 @@ enum ReadingPictures {
 
     /// A name that says nothing of the file.
     static func url(_ place: ItemPlace, in folder: URL = Self.folder) -> URL {
-        let name = SHA256.hash(data: Data("\(place.locationId)/\(place.path)".utf8))
-        return folder.appending(path: name.map { String(format: "%02x", $0) }.joined() + ".jpg")
+        folder.appending(path: ReadingCaches.name(of: place) + ".jpg")
     }
 
     @concurrent
@@ -45,8 +43,8 @@ enum ReadingPictures {
     }
 }
 
-/// Tells the rows that a picture has been made: it is, only once the viewer
-/// has closed over them.
+/// Tells Recents, which stays where it is under the viewer, that a document
+/// was left: at once, and again when its picture has been made.
 @MainActor
 @Observable
 final class ReadingPicturesNews {

@@ -100,6 +100,13 @@ final class PDFReader {
     /// What remembers the place; none for an entry of a zip.
     @ObservationIgnored private let keeper: PDFKeeper?
     @ObservationIgnored private var isBeingRead = false
+    /// The file is not at its path any more: nothing more is written down.
+    @ObservationIgnored private(set) var isLost = false
+    /// Whether what is read in its pictures may be kept: with Recents.
+    @ObservationIgnored private var keepsWords = true
+    /// The last page on screen, as it was told.
+    @ObservationIgnored private var told: Int?
+    @ObservationIgnored private var seeing: Task<Void, Never>?
     @ObservationIgnored let canvas = PDFCanvas()
     @ObservationIgnored private(set) var document: PDFDocument?
     /// Until its pages are shown: a password may have to come first.
@@ -145,7 +152,11 @@ final class PDFReader {
         search.startPage = { [weak self] in self?.page ?? 0 }
         search.show = { [weak self] in self?.show(found: $0, current: $1) }
         Self.all.add(self)
-        watch = PDFWatch(canvas.scrolling) { [weak self] in self?.pageChanged() }
+        watch = PDFWatch(canvas.scrolling) { [weak self] in
+            self?.pageChanged()
+        } seen: { [weak self] in
+            self?.watchTheEnd()
+        }
     }
 
     // MARK: Opening
@@ -167,7 +178,10 @@ final class PDFReader {
             bookmarks = ((try? await core.readingBookmarks(locationId: item.locationId, path: item.path)) ?? [])
                 .map(Int.init)
         }
-        if let core { await ReadingOptions.shared.load(from: core) }
+        if let core {
+            await ReadingOptions.shared.load(from: core)
+            keepsWords = (try? await core.settingJSON(key: SettingKey.recentsEnabled.name)) != "false"
+        }
         paper = ReadingOptions.shared.paper.shown(systemIsDark: systemIsDark)
         await take(content)
     }
@@ -213,7 +227,7 @@ final class PDFReader {
         images = content.flatMap { PDFImages($0, password: password) }
         words = content.flatMap { PDFWords($0, password: password) }
         // Nothing is kept of a vault, a zip, or what asked for a password.
-        let keeps = canBookmark && password == nil && stamp != nil
+        let keeps = canBookmark && keepsWords && password == nil && stamp != nil
         scans.take(
             words, images,
             file: keeps ? PDFScanStore.url(ItemPlace(locationId: item.locationId, path: item.path)) : nil,
@@ -243,14 +257,21 @@ final class PDFReader {
             }
         }
         scans.begin()
+        watchTheEnd()
         stayAwake()
         canvas.takeKeys()
     }
 
     /// It has left the screen.
     func endReading() {
-        if isBeingRead { keepPicture() }
+        if isBeingRead {
+            // Two pages may have become one, or the end just come in sight.
+            if lastSeen != told { remember() }
+            tellRecents()
+        }
         isBeingRead = false
+        seeing?.cancel()
+        seeing = nil
         peek = nil
         pageSince = nil
         sleeping?.cancel()
@@ -280,11 +301,20 @@ final class PDFReader {
         }
     }
 
+    /// Recents lists it anew, and its picture when that has been made.
+    private func tellRecents() {
+        Task { [keeper] in
+            await keeper?.settled()
+            ReadingPicturesNews.shared.tell()
+        }
+        keepPicture()
+    }
+
     /// For Continue Reading. Not of what is in a vault, which leaves
     /// nothing on the device, nor of an entry of a zip, nor of a document
     /// with a password.
     private func keepPicture() {
-        guard canBookmark, !askedForPassword, state == .ready, page > 0, let images else { return }
+        guard canBookmark, !isLost, !askedForPassword, state == .ready, page > 0, let images else { return }
         let place = ItemPlace(locationId: item.locationId, path: item.path)
         Task { [page, core, keeper] in
             // Only of what is listed there: the core knows the rules.
@@ -303,12 +333,69 @@ final class PDFReader {
     func isRemembered() async { await keeper?.settled() }
 
     private func remember(chosen: Bool = false) {
-        guard isBeingRead || chosen, state == .ready else { return }
+        guard isBeingRead || chosen, !isLost, state == .ready else { return }
+        let last = lastSeen
+        told = last
         keeper?.keep(
             ReadingPlace(
                 layout: layout, page: UInt32(page), rightToLeft: isRightToLeft, trimMargins: trimsMargins,
-                asText: isAsText, pages: UInt32(count)),
+                asText: isAsText, pages: UInt32(count), lastSeen: UInt32(last)),
             chosen: chosen)
+    }
+
+    /// The last page on screen: of two side by side the second. A scroll
+    /// may end with several in sight, the last never at the top: it counts
+    /// once its middle is seen.
+    private var lastSeen: Int {
+        guard !isPaged || isAsText else { return shownPages.last ?? page }
+        guard !isAsText, !isSetting, let last = document?.page(at: count - 1), sees(count - 1) else { return page }
+        let view = canvas.scrolling
+        let middle = view.convert(last.bounds(for: .cropBox), from: last).midY
+        return (view.bounds.minY...view.bounds.maxY).contains(middle) ? count - 1 : page
+    }
+
+    /// While the last page is in sight of a scroll: whether its middle is.
+    /// Nothing tells of that where the page the scroll is at stays the same.
+    private func watchTheEnd() {
+        guard isBeingRead, !isPaged, seeing == nil, sees(count - 1) else { return }
+        seeing = Task { [weak self] in
+            while !Task.isCancelled, let self, self.isBeingRead, !self.isPaged, self.sees(self.count - 1) {
+                if self.lastSeen == self.count - 1, self.told != self.count - 1 { self.remember() }
+                try? await Task.sleep(for: .milliseconds(400))
+            }
+            if !Task.isCancelled { self?.seeing = nil }
+        }
+    }
+
+    /// The file was not found at its path: it was moved, renamed or
+    /// deleted, or its location removed, while it is open. It can be read
+    /// on, but nothing is remembered any more, and what was written under
+    /// the old path since goes (SPEC §22.10). One that is only being saved
+    /// anew is back after the pause.
+    func lost(after pause: Duration = .seconds(1)) async {
+        guard !isLost, let core else { return }
+        isLost = true
+        scans.mayKeep = false
+        try? await Task.sleep(for: pause)
+        do {
+            _ = try await core.stat(locationId: item.locationId, path: item.path)
+            return found()
+        } catch {
+            guard FerryError.from(error).kind() == .notFound else { return found() }
+        }
+        guard isLost else { return }
+        await keeper?.settled()
+        try? await core.forgetReadingPlace(locationId: item.locationId, path: item.path)
+        await ReadingCaches.forget(ItemPlace(locationId: item.locationId, path: item.path))
+        ReadingPicturesNews.shared.tell()
+    }
+
+    /// It is there, or there again.
+    func found() {
+        guard isLost else { return }
+        isLost = false
+        scans.mayKeep = true
+        remember()
     }
 
     // MARK: How the pages stand
@@ -631,7 +718,7 @@ final class PDFReader {
     // MARK: Bookmarks
 
     func setBookmark(_ on: Bool, on page: Int) {
-        guard canBookmark, let core else { return }
+        guard canBookmark, !isLost, let core else { return }
         Task {
             guard
                 let now = try? await core.setReadingBookmark(
@@ -801,6 +888,7 @@ final class PDFReader {
             }
             guard !Task.isCancelled else { return }
             self?.isSetting = false
+            self?.watchTheEnd()
         }
     }
 
@@ -1026,15 +1114,20 @@ final class PDFKeeper {
 @MainActor
 private final class PDFWatch: NSObject {
     private let changed: () -> Void
+    private let seen: () -> Void
 
-    init(_ view: PDFView, changed: @escaping () -> Void) {
+    init(_ view: PDFView, changed: @escaping () -> Void, seen: @escaping () -> Void) {
         self.changed = changed
+        self.seen = seen
         super.init()
         NotificationCenter.default.addObserver(
             self, selector: #selector(heard), name: .PDFViewPageChanged, object: view)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sighted), name: .PDFViewVisiblePagesChanged, object: view)
     }
 
     @objc private func heard() { changed() }
+    @objc private func sighted() { seen() }
 }
 
 /// Reading a file into a document, away from the main thread.
