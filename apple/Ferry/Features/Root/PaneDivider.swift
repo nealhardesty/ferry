@@ -116,6 +116,7 @@ final class DividerControl: UIView {
         for part in [line, grip, button] { addSubview(part) }
 
         let drag = UIPanGestureRecognizer(target: self, action: #selector(drag(_:)))
+        drag.delegate = self
         let twice = UITapGestureRecognizer(target: self, action: #selector(even))
         twice.numberOfTapsRequired = 2
         let once = UITapGestureRecognizer(target: self, action: #selector(open))
@@ -161,22 +162,37 @@ final class DividerControl: UIView {
     }
 
     @objc private func drag(_ gesture: UIPanGestureRecognizer) {
-        guard let window = superview, let divider = plan.divider else { return }
-        let point = gesture.location(in: window)
-        // The plan counts from the leading edge, which is the right one
-        // where reading goes from right to left.
-        let mirrored = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let along = isSide ? (mirrored ? window.bounds.width - point.x : point.x) : point.y
-        let middle = isSide ? divider.midX : divider.midY
-        let slot = isSide ? (mirrored ? window.bounds.width - frame.midX : frame.midX) : frame.midY
-        switch gesture.state {
-        case .began: held = along - slot
-        case .changed, .ended, .cancelled:
+        guard let window = superview else { return }
+        drag(gesture.state, at: gesture.location(in: window))
+    }
+
+    /// A finger comes down. A drag is known for one only when it has gone
+    /// some way, a long way on a slow device: the divider follows from here
+    /// and not from there.
+    func press(at point: CGPoint) {
+        held = along(point) - along(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
+    /// `point`: in the window.
+    func drag(_ state: UIGestureRecognizer.State, at point: CGPoint) {
+        guard let divider = plan.divider else { return }
+        switch state {
+        case .began, .changed, .ended, .cancelled:
             // From where the divider stands in the plan: a limit may hold it.
-            let to = middle + (along - held - slot)
-            deck.setShare(plan.share(dividerAt: to), of: plan.arrangement, done: gesture.state != .changed)
+            let slot = along(CGPoint(x: frame.midX, y: frame.midY))
+            let to = (isSide ? divider.midX : divider.midY) + (along(point) - held - slot)
+            let done = state == .ended || state == .cancelled
+            deck.setShare(plan.share(dividerAt: to), of: plan.arrangement, done: done)
         default: break
         }
+    }
+
+    /// The plan counts from the leading edge, which is the right one where
+    /// reading goes from right to left.
+    private func along(_ point: CGPoint) -> CGFloat {
+        guard isSide else { return point.y }
+        guard effectiveUserInterfaceLayoutDirection == .rightToLeft, let superview else { return point.x }
+        return superview.bounds.width - point.x
     }
 
     @objc private func even() { PaneMoves(deck: deck).even() }
@@ -203,6 +219,13 @@ final class DividerControl: UIView {
     private func step(_ by: CGFloat) {
         let share = min(max(deck.share(of: plan.arrangement) + by, 0.1), 0.9)
         deck.setShare(share, of: plan.arrangement, done: true)
+    }
+}
+
+extension DividerControl: UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        press(at: touch.location(in: superview))
+        return true
     }
 }
 

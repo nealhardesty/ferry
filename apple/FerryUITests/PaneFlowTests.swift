@@ -223,17 +223,22 @@ final class PaneFlowTests: FlowTestCase {
         }
         let wide = { divider.frame.width > divider.frame.height }
         _ = Patience.until { self.isPad ? !wide() : wide() }
-        let before = divider.frame
+        // At rest: it slides to where it was sent.
+        var before = divider.frame
+        _ = Patience.until {
+            let last = before
+            usleep(300_000)
+            before = divider.frame
+            return before == last
+        }
         let middle = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let by = isPad ? CGVector(dx: 60, dy: 0) : CGVector(dx: 0, dy: 40)
-        // Slowly: the divider follows from where the drag is recognized, and a
-        // slow Mac recognized a quick one 26 of 40 points late (2026-12-30).
-        middle.press(
-            forDuration: 0.1, thenDragTo: middle.withOffset(by), withVelocity: .slow, thenHoldForDuration: 0.3)
+        // Quickly: it goes as far as the finger, however late the drag is known for one.
+        middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(by))
         XCTAssertTrue(
             Patience.until {
-                abs(divider.frame.midX - before.midX) > 20 || abs(divider.frame.midY - before.midY) > 20
-            }, "the divider did not move: \(before) and \(divider.frame)")
+                abs(divider.frame.midX - before.midX - by.dx) < 6 && abs(divider.frame.midY - before.midY - by.dy) < 6
+            }, "the divider did not go as far as the finger: \(before) and \(divider.frame)")
         attach(app, "panes-dragged")
         divider.doubleTap()
         XCTAssertTrue(

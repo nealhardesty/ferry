@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+import UIKit
 
 @testable import Ferry
 
@@ -126,5 +127,35 @@ struct PaneDeckTests {
         #expect(deck.order == [.second] && deck.active == .second)
         deck.restore(order: [], active: nil)
         #expect(deck.order == [.second], "nothing written, nothing changed")
+    }
+
+    @Test("The divider follows from where the finger came down, however late it is known for a drag")
+    func dragging() throws {
+        let (deck, _) = try deck()
+        for size in [CGSize(width: 1210, height: 834), CGSize(width: 402, height: 874)] {
+            for direction in [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft] {
+                let plan = WindowPlan(WindowPlan.Given(size: size, hasTwo: true))
+                let side = plan.arrangement == .side
+                var place = try #require(plan.divider)
+                let window = UIView(frame: CGRect(origin: .zero, size: size))
+                if side, direction == .forceRightToLeft { place.origin.x = size.width - place.maxX }
+                let view = DividerControl(deck: deck)
+                view.semanticContentAttribute = direction
+                view.frame = place
+                window.addSubview(view)
+                view.stand(as: plan)
+                func finger(_ gone: CGFloat) -> CGPoint {
+                    let way = side && direction == .forceRightToLeft ? -gone : gone
+                    return CGPoint(
+                        x: place.midX + (side ? 3 + way : 0), y: place.midY + (side ? 0 : 3 + way))
+                }
+                view.press(at: finger(0))
+                view.drag(.began, at: finger(26))
+                view.drag(.ended, at: finger(40))
+                let middle = side ? plan.divider?.midX : plan.divider?.midY
+                let wanted = plan.share(dividerAt: try #require(middle) + 40)
+                #expect(abs(deck.share(of: plan.arrangement) - wanted) < 0.001)
+            }
+        }
     }
 }
