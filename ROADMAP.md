@@ -298,7 +298,7 @@ Asked for by the owner, after 1.0.
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
 | Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
-| A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | Nothing. High priority, the owner's word of 2026-12-29, not after 1.0. On iPhone and iPad it comes after two panes; where it comes on Android is for the Windows machine to say |
+| A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
 | No marker file on a sync's folders (§4.5) | Medium | Nothing. Decided by the owner on 2026-12-28; high priority, being built now, not after 1.0 |
 
 ### 4.1 Photos: outline
@@ -379,7 +379,7 @@ Android draws its pages in one long list, without zoom, search or links. Both ac
 
 | Platform | How |
 |---|---|
-| iOS and iPadOS | Built on 2026-12-30; the behavior is SPEC §22.10. The system's PDFKit. `PDFView` has all four layouts (`displayMode`, `displaysAsBook`, `usePageViewController`), search, outline, thumbnails and passwords. Turning two pages by a swipe works, with care (SPEC §27, 2026-12-30) |
+| iOS and iPadOS | Built, in 0.11.0 and 0.12.0; the behavior is SPEC §22.10. The system's PDFKit. `PDFView` has all four layouts (`displayMode`, `displaysAsBook`, `usePageViewController`), search, outline, thumbnails and passwords. Turning two pages by a swipe works, with care (SPEC §27, 2026-12-30) |
 | Android | The system's renderer draws pages only. Layouts and page pictures can be built on it. Text search, links and passwords need newer system interfaces or Google's `androidx.pdf`, which was in alpha in July 2026. First a trial: what works on Android 12 |
 
 Order: layouts and the remembered page first, on both; then search and contents; then the rest.

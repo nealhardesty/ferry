@@ -327,10 +327,10 @@ This section gives the rule for each case.
 
 Each side is compared **with its own record in the snapshot, never with the other side**. One side's clock is never compared with the other's, so clock differences between a phone and a server do not matter.
 
-A file is **unchanged** on a side when its size matches the snapshot and one of these holds, tried in order:
+A file is **unchanged** on a side when its size matches the snapshot and so does the first of these that both the file and the snapshot have. That one decides alone: a file with another version tag is changed, though its time be the same (§6.20, 1).
 
-1. The store has version tags, and the tag matches.
-2. The modified time matches to within 2 seconds.
+1. The store's version tag.
+2. The modified time, to within 2 seconds.
 
 Otherwise it is **changed**. A path in the snapshot but not on the side is **deleted**. A path on the side but not in the snapshot is **new**.
 
