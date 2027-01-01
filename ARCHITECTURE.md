@@ -119,7 +119,8 @@ flowchart BT
     ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
     wire[ferry-wire]
     daemon[ferry-daemon] --> ffi & wire
-    cli[ferry-cli] --> ffi & daemon & wire
+    config[ferry-config] --> ffi
+    cli[ferry-cli] --> ffi & config & daemon & wire
     apps([iOS and Android apps]) -.-> ffi
 ```
 
@@ -136,7 +137,8 @@ flowchart BT
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-wire` | What `ferry` and its daemon say to each other, and the socket they say it over (§15.3) | (nothing in the workspace) | Computer |
 | `ferry-daemon` | The lock on the data folder, the daemon's server, the state of every sync (§15) | `ferry-ffi`, `ferry-wire` | Computer |
-| `ferry-cli` | Command-line build over the same API; the daemon's program | `ferry-ffi`, `ferry-daemon`, `ferry-wire` | 1 |
+| `ferry-config` | The setup file: read, checked, changed, made true in the core (§15.4) | `ferry-ffi` | Computer |
+| `ferry-cli` | Command-line build over the same API; the daemon's program | `ferry-ffi`, `ferry-config`, `ferry-daemon`, `ferry-wire` | 1 |
 
 **This table is enforced.** `core/tests/tests/architecture.rs` reads every crate's manifest and fails when a dependency appears that the table does not allow. Changing the table is a design change: update this section and the test in one commit.
 
@@ -146,7 +148,7 @@ Why the graph is this shape:
 - `ferry-vault` depends only on `ferry-store` because a vault *is* a store. The engine never learns that one of its sides is encrypted.
 - `ferry-engine` and `ferry-ops` do not depend on each other. The engine is the automatic path and the operations queue is the manual one; they share stores and the database, not code paths, so a change to manual copying cannot change what sync does.
 - `ferry-git` knows a folder and its remote, not the database. Which location that is, whose token it uses and when it syncs by itself is `ferry-ffi`'s to know. It uses `ferry-store` for one thing: certificates and trust are set up in one place (§7.8).
-- Nothing but `ferry-ffi` sees everything, and nothing sees `ferry-ffi` but the apps and the program for a computer, which is `ferry-cli` with `ferry-daemon`.
+- Nothing but `ferry-ffi` sees everything, and nothing sees `ferry-ffi` but the apps and the program for a computer, which is `ferry-cli` with `ferry-config` and `ferry-daemon`.
 
 ### 4.1 Runtime
 
@@ -1305,7 +1307,7 @@ flowchart LR
 |---|---|---|
 | `ferry-wire` | The messages on the socket, their framing, the socket itself, the calling side. No core types | (nothing in the workspace) |
 | `ferry-config` | `ferry.toml`: reading, checking, changing single lines, and turning it into calls on the core | `ferry-ffi` |
-| `ferry-daemon` | The lock, the socket's server, watchers, the clock, services, the state that the screen shows | `ferry-ffi`, `ferry-config`, `ferry-wire` |
+| `ferry-daemon` | The lock, the socket's server, watchers, the clock, services, the state that the screen shows | `ferry-ffi`, `ferry-wire` |
 | `ferry-tui` | The screen. It sees the daemon and nothing else | `ferry-wire` |
 | `ferry-cli` | The program: its commands, and which of the above runs | All four, and `ferry-ffi` |
 
@@ -1333,7 +1335,7 @@ Frames with a length in front and JSON inside, over a Unix socket in `$XDG_RUNTI
 | From `ferry` | From the daemon |
 |---|---|
 | `hello` version, and which protocol | `hello` the same, or `other_version`; `refused` and why |
-| `run` arguments, folder, whether it is a terminal, the `FERRY_…` variables with `HOME` and `XDG_DATA_HOME` | `started`, then `out` and `err` bytes, and at the end `exit` with the status |
+| `run` arguments, folder, whether it is a terminal, the `FERRY_…` variables with `HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` | `started`, then `out` and `err` bytes, and at the end `exit` with the status |
 | `input` bytes | `want` so many bytes of standard input |
 | `answer` | `ask` a question whose answer is not shown |
 | `opened` | `open` an address in the browser of whoever asked |
@@ -1353,10 +1355,14 @@ Frames with a length in front and JSON inside, over a Unix socket in `$XDG_RUNTI
 
 The database stays what the core works from. `ferry-config` compares the file with it and makes the difference true through the same calls the apps use (`add_sync`, `update_sync`, `add_sync_target`, …), in an order that never leaves a sync with a connection that has gone.
 
-- **Whole or not at all.** Everything is checked before the first call. A failure part-way leaves a mark, and the same comparison finishes the job at the next start: making a difference true is the kind of work that can be repeated.
-- **Identity.** Each table in the database has its name in the file. A rename is recognised as SPEC §28.4 says. Anything in doubt is a removal and an addition, because that is safe: a first run deletes nothing.
-- **A folder of this computer is a location of its own**, so that the checks on a location's top folder (SPEC §6.9, SPEC §6.19) apply to exactly the folder in the file. `name:path` is a folder inside the connection's location (SPEC §6.21).
-- `toml_edit` keeps comments and order.
+- **One `Keeper` for a process** has the file, and one change of the setup happens at a time. `follow` makes a changed file true. A command that changes the setup calls `App::changes_setup` before its first change and `App::record` after the last; what differs between the two looks at the database is written into the file, and nothing else. So a command needs no code for the file, and a new setting needs a line in `ferry-config` alone.
+- **Nothing in `ferry-config` removes** a sync, a connection or a vault: no such call is in it. What the file no longer has is set aside. Therefore no damage to the file can, either.
+- **Mistakes before the first call.** Everything that reading can find is checked first, and then nothing is applied. What only doing can find (a server that is away) holds up that entry alone. A process that ends part-way leaves a mark, and the same comparison finishes the job at the next start: making a difference true is the kind of work that can be repeated.
+- **`setup.json` in the data folder** has the last good text, that mark, what is set aside and what waits. If it is lost, the file counts as one this computer has never seen, and waits for a yes.
+- **Identity.** Each table in the database has its name in the file. A rename is recognised as SPEC §28.4 says. Anything in doubt is set aside and added, because that is safe: a first run deletes nothing.
+- **A folder in the file is a location of its own**, here (`~/x`) and in a connection (`name:path`), so that the checks on a location's top folder (SPEC §6.9, SPEC §6.19) apply to exactly that folder. Its name is what the file writes, which no name of a person's can be. A folder in a vault or in a named location is a folder of a sync (SPEC §6.21).
+- **`toml_edit` keeps comments and order.** After each edit the new text is read again and must say exactly what was meant, or it is not written.
+- **Watching.** `notify` watches the file's folder and is a hint; the daemon looks at the file once a minute anyway.
 
 ### 15.5 Parts that differ by system
 

@@ -190,4 +190,9 @@ pub use crate::working::{
     ArchivePage, FileVersion, OpenFileJob, SaveMode, SaveResult, SmallFile, WorkingCopy,
 };
 
+// Not for the apps: `ferry-config` checks a setup file before anything in it
+// reaches the core, by the core's own rule.
+#[doc(hidden)]
+pub use ferry_engine::trigger::cron_is_valid;
+
 uniffi::setup_scaffolding!();

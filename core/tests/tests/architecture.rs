@@ -37,7 +37,11 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ),
     ("ferry-wire", &[]),
     ("ferry-daemon", &["ferry-ffi", "ferry-wire"]),
-    ("ferry-cli", &["ferry-ffi", "ferry-daemon", "ferry-wire"]),
+    ("ferry-config", &["ferry-ffi"]),
+    (
+        "ferry-cli",
+        &["ferry-ffi", "ferry-config", "ferry-daemon", "ferry-wire"],
+    ),
 ];
 
 fn crates_dir() -> PathBuf {
@@ -119,10 +123,10 @@ fn the_apps_link_exactly_one_crate() {
     // daemon, may depend on ferry-ffi, and ferry-ffi is the only crate that
     // may see everything.
     for (name, deps) in actual() {
-        if name != "ferry-cli" && name != "ferry-daemon" {
+        if !["ferry-cli", "ferry-config", "ferry-daemon"].contains(&name.as_str()) {
             assert!(
                 !deps.contains("ferry-ffi"),
-                "{name} depends on ferry-ffi; only the apps, ferry-cli and ferry-daemon may"
+                "{name} depends on ferry-ffi; only the apps, ferry-cli, ferry-config and ferry-daemon may"
             );
         }
     }
