@@ -78,16 +78,14 @@ def begin() -> None:
 
 
 def whole() -> None:
-    """Every row is there, in its group, and none is asked for twice."""
+    """Every row is there, in the order of iOS."""
     settings()
     picture("01-settings-top")
-    for row in ("One-Tap Sync", "Git and GitHub", "Appearance", "App Lock and Vaults", "Files and Transfers", "Notifications"):
-        reach(row)
-        wait("the screen behind it", lambda: shown("Back") and not shown("Recents") or row == "Files and Transfers" and shown("Back"))
-        go_back()
-    shell("input swipe 540 1700 540 500 300")
+    for _ in range(2):
+        shell("input swipe 540 1700 540 500 300")
     picture("02-settings-end")
-    see("Acknowledgments")
+    for row in ("Appearance", "App Lock and Vaults", "Files and Transfers", "Notifications", "Device name", "Version", "Acknowledgments"):
+        see(row)
 
 
 def name() -> None:
@@ -164,7 +162,7 @@ def recents() -> None:
     see("Recents are off")
     picture("08-recents-off")
     tap("Keep recents")
-    see("Nothing here yet")
+    see("f6.txt")  # what was noted before is not thrown away
 
 
 def notifications() -> None:

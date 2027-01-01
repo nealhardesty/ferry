@@ -27,7 +27,7 @@
     <string name="recents_folders">Folders</string>
     <string name="recents_note">Nothing inside a vault is ever kept in Recents.</string>
     <string name="recents_off">Recents are off</string>
-    <string name="recents_off_advice">Ferry keeps no list of what you open.</string>
+    <string name="recents_off_advice">Nothing you open is listed here.</string>
 
     <!-- Settings › App Lock and Vaults -->
     <string name="vaults_after_note">How long a vault stays unlocked without use. A vault can have a time of its own.</string>
