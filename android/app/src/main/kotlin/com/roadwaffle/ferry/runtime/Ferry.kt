@@ -54,7 +54,7 @@ class Ferry(
         Repositories(core, events, scope) { id, page ->
             Destination.pending.value = Destination.Repository(id, page)
         }
-    val transfers = 
+    val transfers =
         Transfers(
             core,
             events,

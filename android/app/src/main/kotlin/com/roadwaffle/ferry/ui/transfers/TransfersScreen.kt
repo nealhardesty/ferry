@@ -316,8 +316,14 @@ fun TransferRecord.ending(context: Context): String =
 fun TransferRecord.title(context: Context): String {
     val one = sourcePaths.singleOrNull()?.let(::lastName)
     val what =
-        // Nothing is named in or out of a vault (SPEC §10.5), not even how many.
-        if (sourcePaths.isEmpty()) context.getString(R.string.transfer_files) else one ?: context.resources.getQuantityString(R.plurals.items, sourcePaths.size, sourcePaths.size)
+        when {
+            one != null -> one
+
+            // Nothing is named in or out of a vault (SPEC §10.5), not even how many.
+            sourcePaths.isEmpty() -> context.getString(R.string.transfer_files)
+
+            else -> context.resources.getQuantityString(R.plurals.items, sourcePaths.size, sourcePaths.size)
+        }
     val over = state == TransferState.DONE
     return context.getString(
         when (kind) {
