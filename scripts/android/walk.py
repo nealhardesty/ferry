@@ -135,13 +135,17 @@ def press(node: ET.Element) -> None:
 def reach(text: str) -> None:
     """Scrolls down until the words are on the screen, then taps them."""
     end = time.time() + WAIT
-    before, still = None, 0
+    before, still, place = None, 0, None
     while time.time() < end:
         shown = nodes()
         match = [n for n in shown if words(n) == text]
         if match:
-            press(match[0])
-            return
+            # A tap on a list that still moves only stops it.
+            if before is None or match[0].get("bounds") == place:
+                press(match[0])
+                return
+            place = match[0].get("bounds")
+            continue
         # At the end nothing moves any more. A few looks more, since a screen may still be opening.
         now = [(words(n), n.get("bounds")) for n in shown]
         still = still + 1 if now == before else 0
