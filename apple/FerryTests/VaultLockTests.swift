@@ -50,6 +50,36 @@ struct VaultLockTests {
         await BrowseFixture.eventually("it still speaks of the lock") { deck.main.closedByLock == nil }
     }
 
+    /// Whether the vault was unlocked in each list that another one replaced.
+    @MainActor
+    private final class Said {
+        var unlocked: [Bool?] = []
+
+        func follow(_ services: BrowseServices, inside: Int64) {
+            withObservationTracking {
+                _ = services.vaults
+            } onChange: {
+                // Called before the new list is there, by whoever sets it.
+                MainActor.assumeIsolated {
+                    self.unlocked.append(services.vault(inside: inside)?.unlocked)
+                    self.follow(services, inside: inside)
+                }
+            }
+        }
+    }
+
+    @Test("A vault that locks says so before its lists are read again")
+    func rowSaysLocked() async throws {
+        let (core, services, vault) = try await services()
+        let said = Said()
+        said.follow(services, inside: inside)
+        // The sample core still holds it for unlocked, and so does the list
+        // that is read from there: the one between says "locked".
+        core.send(.vaultLocked(vaultId: vault, reason: .user))
+        await BrowseFixture.eventually("the lists were not read again") { said.unlocked.count >= 2 }
+        #expect(said.unlocked == [true, false])
+    }
+
     @Test("The screen on which the vault was locked stays, and a zip of the vault goes")
     func sheetAndZip() async throws {
         let (core, services, vault) = try await services()

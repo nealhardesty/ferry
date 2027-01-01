@@ -310,6 +310,12 @@ final class BrowseServices {
         embellishments = await core.browseSetting(key: "appearance.embellishments") != "false"
     }
 
+    /// At once, and not when the lists have been read again: a row that says
+    /// "unlocked" for that long leads nowhere.
+    private func sayLocked(_ vault: Int64) {
+        vaults = vaults.map { $0.vault.id == vault ? $0.locked : $0 }
+    }
+
     private func apply(_ event: Event) async {
         switch event {
         case .definitionsChanged:
@@ -323,6 +329,7 @@ final class BrowseServices {
             // The word of a lock may have been among what was missed.
             for vault in vaults where !vault.unlocked { closeWhatIsIn(vault: vault.vault.id, because: .stopped) }
         case .vaultLocked(let vault, let reason):
+            sayLocked(vault)
             closeWhatIsIn(vault: vault, because: reason)
             // Nothing of a locked vault's files stays in memory (SPEC §10.5)
             // but text that was not saved, which would be lost.

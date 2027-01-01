@@ -18,6 +18,15 @@ struct ClosedByLock: Equatable {
     }
 }
 
+extension VaultStatus {
+    /// What is known of it once it is locked.
+    var locked: VaultStatus {
+        VaultStatus(
+            vault: vault, unlocked: false, cipher: nil, vaultUuid: nil, abilities: nil, idleSecs: nil,
+            lockAfterSecs: lockAfterSecs, unaudited: unaudited, skippingUnreadable: false)
+    }
+}
+
 extension ViewerRequest {
     /// Where its files are; for the entries of a zip, where the zip is.
     var locationId: Int64? { archive?.locationId ?? items.first?.locationId }
