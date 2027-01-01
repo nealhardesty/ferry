@@ -376,7 +376,6 @@
     "A run that would remove or replace more than this share of a folder, and more than 10 files, stops and needs approval. What a run removes or replaces goes to that folder's trash first." : {},
     "A scheduled run has been overdue since %@." : {},
     "A scheduled run is overdue." : {},
-    "A sign-in that has expired is always told: nothing of that account syncs until it is renewed. “A Background Sync Finished” is off unless you want to hear about every quiet success." : {},
     "A strong password. Make sure you can remember it: there is no way to reset it." : {},
     "A sync" : {},
     "A sync cannot join a folder to itself, or to a folder inside it. Choose another folder." : {},
@@ -1387,6 +1386,7 @@
     "Keep a second copy of what you put in it, until Ferry's vault code has been audited." : {},
     "Keep both versions" : {},
     "Keep recents" : {},
+    "Keep recents is switched off in Settings, under Files and Transfers." : {},
     "Keep some of it private" : {},
     "Keep the Copies" : {},
     "Keep the Password" : {},
@@ -3429,6 +3429,7 @@
         }
       }
     },
+    "“A Sync Failed” also covers an expired sign-in: nothing of that account syncs until you sign in again. “A Background Sync Finished” is off unless you want to hear about every quiet success." : {},
     "“Access blocked: … has not completed the Google verification process”" : {},
     "“Error 400: redirect_uri_mismatch” or “invalid_request”" : {},
     "“Error 401: invalid_client” or “deleted_client”" : {},

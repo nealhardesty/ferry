@@ -23,15 +23,13 @@ stand for several there; keep the two in agreement.
 |---|---|---|---|
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
-| Saving pages of a PDF that come to more than 1 MB. `PDFTakePages.swift` writes them with `createFile`, which the core refuses above 1 MiB (`ferry-ops/src/immediate.rs`, `SMALL_READ_LIMIT`), so the sheet shows an error. `upload` without overwriting has no such limit | SPEC §22.10, Save or Print Pages | Read in the code on the PC, 2027-01-01, not run | Open, soon |
-| With Keep recents switched off, Recents still shows what was noted before: the core stops noting, and the screen asks without looking at the switch | SPEC §18. Android hides it at once (`SettingsStore.recents`) | Read in the code on the PC, 2027-01-01, not run | Open, small |
-| Settings, Notifications says "A sign-in that has expired is always told". For a sync the core ties it to `notify.run_failed`, so with A Sync Failed off it is not | SPEC §21.4. Android says it under A Sync Failed | Read in the code on the PC, 2027-01-01 | Open, small |
 | Help: a link from a page to a screen of Ferry, a page that opens at the words that were searched for, and a test that every button a page names is in the app | SPEC §22.5, "On Android"; `HelpPagesTest.kt` | Android, 2027-01-01 | Open, later |
 
 ## Android owes (the Windows machine)
 
 | Wanted | Behavior | Came from | State |
 |---|---|---|---|
+| Saving pages of a PDF out of a vault leaves no plain file on the way. `TakenPages.kt` writes the made PDF into app storage and gives it to `upload`; `new_file` takes up to 256 MB as bytes since 0.13.0 | SPEC §10.4; ARCHITECTURE §9.1 | The Mac, 2027-01-01, read in the code | Open, small |
 | Everything ranked in [android-parity.md](android-parity.md), "What to build next" | The files and sections named there | iPhone and iPad | In its order there, which is the Windows machine's to change |
 | PDF: Reading Options in one sheet, paper in white, sepia, gray and black with pictures in their colors | SPEC §22.10. `reading.paper` takes the place of `reading.dark_pages`, which the core still declares for Android alone and copied into `reading.paper` once (migration 11). Move to `reading.paper`, then ask for `reading.dark_pages` to be taken out of the core. An app that does not know a value takes white | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | PDF: the line through the book, with the page's picture and chapter | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |

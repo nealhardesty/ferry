@@ -32,7 +32,7 @@ struct NotificationSettingsView: View {
                 Text("Tell me when")
             } footer: {
                 Text(
-                    "A sign-in that has expired is always told: nothing of that account syncs until it is renewed. “A Background Sync Finished” is off unless you want to hear about every quiet success."
+                    "“A Sync Failed” also covers an expired sign-in: nothing of that account syncs until you sign in again. “A Background Sync Finished” is off unless you want to hear about every quiet success."
                 )
             }
 
