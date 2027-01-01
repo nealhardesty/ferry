@@ -31,6 +31,6 @@
 
 - Android's renderer (17) follows a link that is an action (`/A` with GoTo) and passes over one that only names its
   place (`/Dest`), which many documents have. So new documents are written with the action, and `PdfFile.links` gives
-  both kinds, on every Android. `PdfReader.linkAt` does not use it yet.
+  both kinds, on every Android. `PdfReader.linkAt` asks it first.
 - qpdf refuses to open metadata locks below AES, so there is no RC4 document with plain metadata among the tests.
 - Comparing rectangles with MuPDF: it gives them before the page is turned, and does not cut them by a path.

@@ -1,6 +1,7 @@
 package com.roadwaffle.ferry.ui.common
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -9,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -31,6 +33,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun Sheet(
     onDismiss: () -> Unit,
+    /** Whether what is behind it is darkened; not where the sheet changes that, which is then seen at once. */
+    dims: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -43,7 +47,12 @@ fun Sheet(
             if (escape && it.type == KeyEventType.KeyDown) close()
             escape
         }
-    ModalBottomSheet(onDismiss, escapes, sheetState = state) {
+    ModalBottomSheet(
+        onDismiss,
+        escapes,
+        sheetState = state,
+        scrimColor = if (dims) BottomSheetDefaults.ScrimColor else Color.Transparent,
+    ) {
         val view = LocalView.current
         val here = remember(view) { view.findViewTreeNavigationEventDispatcherOwner() }
         if (here == null) {

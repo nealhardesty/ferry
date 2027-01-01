@@ -29,6 +29,7 @@ object Keys {
     const val RECENTS = "recents.enabled"
     const val RECENT_FILES = "recents.files"
     const val RECENT_FOLDERS = "recents.folders"
+    const val CONTINUE_READING = "reading.continue"
 }
 
 /** Every setting as the core keeps it: its JSON, by its key. Empty until the core has answered. */

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reading a PDF: its options, the line through the book, Continue Reading (SPEC §22.10). The words are the iPhone's. -->
+<resources>
+    <string name="reading_options">Reading Options</string>
+    <string name="reading_options_short" translatable="false">Aa</string>
+    <string name="paper">Paper</string>
+    <string name="paper_white">White</string>
+    <string name="paper_sepia">Sepia</string>
+    <string name="paper_gray">Gray</string>
+    <string name="paper_black">Black</string>
+    <string name="paper_auto">Automatic</string>
+    <string name="paper_note">For every document. The file itself is not changed.</string>
+    <string name="reading_this_document">This Document</string>
+    <string name="reading_edges">Tap the Edges to Turn</string>
+    <string name="reading_by_itself">Scroll by Itself</string>
+    <string name="reading_by_itself_note">Slowly on, with buttons for the speed. A finger on the page holds it.</string>
+    <string name="reading_slower">Slower</string>
+    <string name="reading_pause">Pause</string>
+    <string name="reading_on">Scroll On</string>
+    <string name="reading_faster">Faster</string>
+    <string name="reading_stop">Stop Scrolling</string>
+    <string name="reading_line">Through the document</string>
+    <string name="reading_chapter_left">%1$d min left in chapter</string>
+    <string name="reading_left">About %1$s left in this document</string>
+    <string name="reading_go_there">Go There</string>
+    <string name="reading_continue">Continue Reading</string>
+    <string name="reading_percent">%1$d %%</string>
+    <string name="recents_remove">Remove from Recents</string>
+    <string name="recents_gone">That is no longer there</string>
+</resources>

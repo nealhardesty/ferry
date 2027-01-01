@@ -17,6 +17,8 @@ internal fun RecentRows(settings: Settings) {
     if (settings.now.isOn(Keys.RECENTS)) {
         settings.Choice(Keys.RECENT_FILES, R.string.recents_files, R.drawable.ic_draft, counts(5, 10, 20, 50, 100))
         settings.Choice(Keys.RECENT_FOLDERS, R.string.recents_folders, R.drawable.ic_folder, counts(5, 10, 20, 50))
+        // It only hides them: the page of each document stays remembered.
+        settings.Switch(Keys.CONTINUE_READING, R.string.reading_continue, R.drawable.ic_menu_book)
     }
     Note(stringResource(R.string.recents_note))
 }

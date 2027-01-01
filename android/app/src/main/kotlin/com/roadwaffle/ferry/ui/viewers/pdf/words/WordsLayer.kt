@@ -50,7 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.roadwaffle.ferry.R
-import com.roadwaffle.ferry.ui.viewers.isSpokenTo
+import com.roadwaffle.ferry.ui.viewers.pdf.isSpokenTo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

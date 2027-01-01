@@ -2,6 +2,8 @@ package com.roadwaffle.ferry.runtime
 
 import android.content.Context
 import androidx.annotation.Keep
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingCaches
+import com.roadwaffle.ferry.ui.viewers.pdf.ReadingOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -63,6 +65,9 @@ class Ferry(
     /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
     suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
 
+    internal val readingOptions = ReadingOptions(core, scope)
+    internal val readingCaches = ReadingCaches(core, events, scope, folders.caches)
+
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
         scope.launch { quietly { work() } }
@@ -99,6 +104,7 @@ class Ferry(
         thumbnails.begin()
         places.begin()
         vaultFiles.begin()
+        readingCaches.begin()
         takenPages.begin()
         syncs.begin()
         transfers.begin()

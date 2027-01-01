@@ -20,7 +20,7 @@ import walk
 import walk_pdf
 import walk_pictures
 from walk import Stopped, nodes, press, see, shell, tap, wait, words
-from walk_pdf import bars_back, menu, open_, picture, put, size
+from walk_pdf import bars_back, looks as choose, menu, open_, picture, put, size
 
 PICTURES = sys.argv[5]
 PAGES = 6
@@ -170,6 +170,9 @@ def find() -> None:
     walk.typed("harbourmaster")
     see("1 of 1")
     wait("the page without words to be said", lambda: shown("1 page has no text that can be searched"))
+    notice = wait("where it is said", lambda: [n for n in nodes() if "no text that can be searched" in words(n)])[0]
+    if "mInputShown=true" in shell("dumpsys input_method") and int(re.findall(r"\d+", notice.get("bounds"))[3]) > size()[1] * 0.68:
+        raise Stopped("it is said under the keyboard")
     picture("01-found")
     tap("Close")
     see("Contents")
@@ -207,7 +210,7 @@ def select() -> None:
 
 def column() -> None:
     """Two taps fill the width with the column, and two more show the whole page."""
-    menu("One Page")
+    choose("One Page")
     walk_pdf.swipe("left")
     time.sleep(1)
     x, y = on_page(2, 120, 680)
@@ -222,7 +225,7 @@ def column() -> None:
     walk_pdf.twice(size()[0] // 2, size()[1] // 2)
     time.sleep(1.5)
     picture("05-whole-again")
-    menu("Continuous Scroll")
+    choose("Continuous Scroll")
 
 
 def wide_row() -> list[tuple[int, int, int]]:
@@ -234,26 +237,9 @@ def wide_row() -> list[tuple[int, int, int]]:
     return [min((tuple(data[(y * width + x) * 4 : (y * width + x) * 4 + 3]) for y in rows), key=sum) for x in range(width)]
 
 
-def options(entry: str) -> None:
-    """One that leaves the menu open, since there is more to choose."""
-    bars_back()
-    press(walk.top_button("More"))
-    see("Page Layout")
-    wide, high = size()
-    for _ in range(6):
-        if any(words(n) == entry for n in nodes()):
-            break
-        # On its side the menu is longer than the screen.
-        shell(f"input swipe {wide - 300} {high * 3 // 4} {wide - 300} {high // 2} 300")
-        time.sleep(0.5)
-    press(see(entry))
-
-
 def as_text() -> None:
     """Its words without the page, in a size of one's own, and the same when it is opened again."""
-    options("Show as Text")
-    see("100 %")
-    walk.go_back()
+    choose("Show as Text")
     # It begins at the page one was on.
     for _ in range(4):
         if shown("A Quiet Harbour"):
@@ -264,21 +250,26 @@ def as_text() -> None:
     if not shown("the old harbourmaster drank his coffee in the small Café at the end of the pier."):
         raise Stopped("the lines were not put together")
     picture("06-as-text")
-    press(walk.top_button("More"))
+    press(walk.top_button("Reading Options"))
     see("100 %")
     for _ in range(3):
         press(see("Larger Text"))
     see("130 %")
     walk.go_back()
     picture("07-larger")
+    choose("Black")
+    picture("07-black")
+    choose("White")
     opened()
     see("A Quiet Harbour")
     # Drawn line by line, left and right in turn, and read one column after the other.
     see("The first column is read from its top to where it ends, far down the page, before anything else is.")
-    for _ in range(8):
+    wide, high = size()
+    for _ in range(16):
         if shown("It may be a picture."):
             break
-        walk_pdf.swipe("up")
+        # Slowly, or it flies past the page, which is short.
+        shell(f"input swipe {wide // 2} {high * 6 // 10} {wide // 2} {high * 4 // 10} 900")
         time.sleep(0.7)
     see("There is no text on this page. It may be a picture.")
     picture("08-no-text")
@@ -336,6 +327,18 @@ def aloud() -> None:
     wait("it to go on", is_playing)
     press(see("Stop Reading Aloud"))
     wait("the buttons of the lock screen to go", lambda: not media())
+    # Only one of the two moves the pages.
+    menu("Read Aloud")
+    wait("it to speak", is_playing)
+    choose("Scroll by Itself")
+    see("Stop Scrolling")
+    wait("the voice to end as the page moves by itself", lambda: not media())
+    menu("Read Aloud")
+    wait("it to speak", is_playing)
+    wait("the page to stay", lambda: (now := nodes()) and not any(words(n) in ("Stop Scrolling", "Scroll On") for n in now))
+    picture("16-foot")
+    press(see("Stop Reading Aloud"))
+    wait("the buttons of the lock screen to go", lambda: not media())
     if any(words(n) == "Pause" for n in nodes()):
         raise Stopped("its buttons are still there")
 
@@ -356,15 +359,13 @@ def looks() -> None:
         see("Pause")
         picture("13-sideways-large")
         press(see("Stop Reading Aloud"))
-        options("Show as Text")
-        walk.go_back()
+        choose("Show as Text")
         time.sleep(1)
         picture("14-text-sideways")
         shell("settings put system user_rotation 0")
         time.sleep(3)
         picture("15-text-dark-large")
-        options("Show as Text")
-        walk.go_back()
+        choose("Show as Text")
     finally:
         shell("cmd uimode night no; settings put system font_scale 1.0; settings put system user_rotation 0")
 
@@ -401,7 +402,7 @@ def in_a_vault() -> None:
     tap("Copy To…")
     walk.reach("Safe")
     tap("Copy Here")
-    wait("the copy in the vault", lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' -type f").strip())
+    wait("the copy in the vault", lambda: shell("find /sdcard/Ferry/Safe/d -name '*.c9r' ! -name dirid.c9r -type f").strip())
     walk.tab("Browse")
     walk.reach("Safe")
     walk.reach("story.pdf")
@@ -412,7 +413,7 @@ def in_a_vault() -> None:
     wait("it to speak", is_playing)
     if "story" in media():
         raise Stopped("the lock screen names a file in a vault")
-    press(walk.top_button("Show Two Panes"))
+    menu("Show Two Panes")
     press(see("Back", last=True))
     walk.button_of("Safe", "More")
     tap("Lock")

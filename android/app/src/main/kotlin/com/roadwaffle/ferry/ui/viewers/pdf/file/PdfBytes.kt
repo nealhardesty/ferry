@@ -69,7 +69,11 @@ internal class FileBytes(
     /** May be called while another thread reads: that one then fails. */
     override fun close() {
         closed = true
-        from.close()
+        try {
+            from.close()
+        } catch (_: IOException) {
+            // A file that was deleted meanwhile answers so (Android 17, shared storage). Nothing was written.
+        }
     }
 
     private companion object {
