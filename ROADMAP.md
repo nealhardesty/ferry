@@ -287,6 +287,7 @@ The design was checked against documentation. These points can only be settled b
 | **V-53** | From which systemd on can a user's service encrypt and decrypt credentials without root, and do Ubuntu LTS and Debian stable have it? | Secrets on a server (SPEC §28.5) | §4.4, step 5 | |
 | **V-54** | Does Google's sign-in for a Desktop-type client work when the browser is on another computer and the address it ends at is pasted back? | Google Drive on a server (SPEC §28.5) | §4.4, step 6 | |
 | **V-55** | Can a computer go on using a Google sign-in made on an iPhone, with the iPhone's client ID? | Copying a setup from the phone (SPEC §28.11) | After §4.4 | |
+| **V-56** | Can an app on iOS or Android learn which computers a tailnet has: from the Tailscale app, or from Tailscale's web interface with a key that can only read? | Finding Tailscale computers on a phone (§4.9) | §4.9 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -301,6 +302,7 @@ Asked for by the owner, after 1.0.
 | Skip single files while making a sync, and show folder sizes there | Small | New Sync switches whole folders off (SPEC §6.15). A file can be skipped once the sync exists, or by a pattern in `.syncignore` |
 | Photos, basic support | Medium on iOS; nothing on Android | The Swift backend pattern used for iCloud Drive (ARCHITECTURE §7.2) |
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
+| Integrations: secrets from a password manager, S3 presets, instant SMB changes, Git over SSH, finding Tailscale computers (§4.9) | Small to medium each | In §4.9, for each |
 | Ferry on a computer: a daemon and a terminal screen for Mac, Linux and WSL2 (§4.4) | Large | Nothing. Begun on 2027-01-01, not after 1.0 |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
@@ -354,7 +356,7 @@ Asked for on 2026-12-28 as an app for each desktop. **Changed by the owner on 20
 
 Steps 1 to 5 are the first version that can be used. Everything is built on the Mac; WSL2 is tried on the Windows PC (`docs/handoff/two-machines.md`).
 
-**Afterwards, in this order if at all:** the export from and to the phone (V-55, with §4.8); passwords from a command such as a password manager's; changes on SMB servers at once (§5); native Windows.
+**Afterwards, in this order if at all:** the export from and to the phone (V-55, with §4.8); the integrations of §4.9; native Windows.
 
 ### 4.5 No marker file on a sync's folders: outline
 
@@ -462,6 +464,20 @@ phone or a deleted app.
 - **To settle:** a client ID belongs to one platform, so a backup from an iPhone restored on Android keeps it only for
   iPhones; and how a passphrase is remembered for the copies made by themselves.
 
+### 4.9 Integrations: outline
+
+Asked for by the owner on 2027-01-01. In the order they are to be built.
+
+| | What | How | Where | Size |
+|---|---|---|---|---|
+| 1 | **Secrets from a password manager** | The setup file names a command (`op read …`, `bw get …`, `pass show …`) for a connection's secret or a vault's password. Ferry runs it when it needs the secret, and keeps nothing. Not the same as §4.3, which is about filling in passwords on a phone | Computers only: a phone app cannot run a command | Small |
+| 2 | **S3 presets** | New Connection offers Amazon S3, Backblaze B2, Cloudflare R2, Wasabi, MinIO and Other, and asks only what that service needs. The address and the way buckets are addressed follow from it. Each is tried against the real service before its name is listed as tested | Phones and computers | Small |
+| 3 | **Instant changes from SMB servers** | The server tells Ferry when a folder changes (SMB2 CHANGE_NOTIFY), and the sync runs after its usual quiet time. A notice is a hint: every run still compares everything, and the timer stays for servers that send none | The daemon; on a phone only while Ferry is open | Small to medium |
+| 4 | **Git over SSH** | A second transport for libgit2 beside Ferry's own HTTPS one, over the SSH library and the keys that Ferry has since 0.13.0. No more C libraries. The host's key is checked as for any SSH connection | Phones and computers | Medium |
+| 5 | **Finding Tailscale computers** | Adding a connection lists the computers of the tailnet by name | On a computer, from the Tailscale program there. On a phone, if at all, only with an access key of the person's own: ⚠ V-56 | Small; medium on a phone |
+
+1 and 3 need the daemon (§4.4); 2 and 4 do not wait for it.
+
 ## 5. Ideas
 
 Proposed and not committed.
@@ -470,16 +486,17 @@ Proposed and not committed.
 |---|---|---|
 | Files app location on iOS; document provider on Android | Ferry's locations and unlocked vaults inside other apps' pickers. Apple engineers cite a 20 MB memory limit for the extension, so the core must be proven to fit (V-02) | Large |
 | Automatic trusted certificates through Let's Encrypt | No browser warning on any device, for users with their own domain. DNS challenge, so the phone need not be reachable from the internet | Medium |
-| OneDrive and Dropbox | More stores. Each needs its own sign-in work. SFTP: §4.7 | Medium each |
+| OneDrive | The largest cloud Ferry lacks, and part of Windows. Possible later (owner, 2027-01-01). Needs its own sign-in work | Medium |
+| Dropbox | As OneDrive. Possible later (owner, 2027-01-01) | Medium |
+| Immich | Photos from the phone to a photo server of one's own. Possible later (owner, 2027-01-01). Comes after Photos (§4.1) | Medium |
 | Google Drive: shared drives, Shared with Me, exporting Google Docs | Completes Drive | Medium |
 | Google Drive: moving Google documents and shortcuts within one Drive | They can be renamed and deleted, not moved (SPEC §8.5). The queue must try a rename before it asks whether an item has content, and settle a name that is already taken | Small |
 | Google Drive without a client ID | A no-setup mode on the `drive.file` scope that sees only files Ferry created. Suits backup and nothing else | Small |
-| Git over SSH; stash; submodules; large-file storage; a merge-conflict editor | Completes git. SSH needs two more C libraries cross-compiled for both platforms | Medium each |
+| Git: stash; submodules; large-file storage; a merge-conflict editor | Completes git. Git over SSH: §4.9 | Medium each |
 | The UVF vault format; changing a vault password; recovery keys | Keeps pace with Cryptomator. UVF was declared final in December 2026; no date was found for apps creating it by default | Medium |
 | Remote and password-protected zips; other archive formats | | Small each |
 | Searching file contents, with an index | | Large |
 | Resumable uploads | Large files on poor connections | Medium |
-| Instant on-change sync from SMB change notices | The library already supports them | Small |
 | Nested `.ferryignore` files | Matches `.gitignore` behaviour | Small |
 | Wake-on-LAN | Wake a sleeping server. On iOS it needs an entitlement Apple grants on request. It cannot cross a tailnet | Small |
 | Version history | Keep several past versions in a sync's trash and browse them | Medium |
