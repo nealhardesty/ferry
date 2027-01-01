@@ -87,5 +87,8 @@ repositories and history are not in it yet, and `browse` is not built: both belo
   saw it; measuring an idle daemon did. `matters` in `ferry-config/src/watch.rs` leaves those out.
   Since then, in a container: no processor time in 20 seconds, 34 MB. Step 3 watches whole folders and
   will meet the same.
+- **`ferry-config` does let go of two things**, which an earlier report denied: `remove_sync_target`
+  for a folder no longer listed in a sync, `remove_location` for an unnamed folder nothing uses. No
+  file is touched by either; a sync, a connection and a vault are only ever set aside.
 - **The first start of a newly built program can take a Mac a minute**, while it checks it and the disk
   is busy. `start_daemon` in the tests waits for that before it starts to count.

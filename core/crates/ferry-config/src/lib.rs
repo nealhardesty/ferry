@@ -6,9 +6,15 @@
 //! changed, leaving everything else in it as it was.
 //!
 //! What nothing here ever does, whatever is in the file: touch a synced
-//! file, or remove a connection, a location, a vault or a sync. A file that
-//! is missing, empty or wrong changes nothing, and what is no longer in a
-//! right one is set aside until it is back or a command removes it.
+//! file, or remove a connection, a vault or a sync. A file that is missing,
+//! empty or wrong changes nothing, and what is no longer in a right one is
+//! set aside until it is back or a command removes it.
+//!
+//! Two things it does let go of, and both leave every file where it is. A
+//! folder that a right file no longer lists in a sync leaves that sync, and
+//! what was remembered of the pair goes: listed again, it starts with a
+//! first run, which deletes nothing. And a folder that was only known
+//! because the file listed it is forgotten once nothing uses it.
 
 mod file;
 mod made;
