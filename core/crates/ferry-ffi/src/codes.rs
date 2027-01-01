@@ -160,6 +160,41 @@ pub(crate) const CODES: &[Code] = &[
         Family::Reason,
         "The server does not list its shares for this account. Name one share in the connection.",
     ),
+    row(
+        "host_key_unknown",
+        Family::Reason,
+        "Nobody has accepted this computer's key yet.",
+    ),
+    row(
+        "host_key_changed",
+        Family::Reason,
+        "This computer shows another key than the one you accepted.",
+    ),
+    row(
+        "sign_in_method",
+        Family::Reason,
+        "This computer does not take that way of signing in.",
+    ),
+    row(
+        "sign_in_more",
+        Family::Reason,
+        "This computer asks for more than one thing to sign in.",
+    ),
+    row(
+        "no_shell",
+        Family::Reason,
+        "This computer allows files only, and no terminal.",
+    ),
+    row(
+        "no_files",
+        Family::Reason,
+        "This computer allows a terminal only, and no files.",
+    ),
+    row(
+        "no_common_encryption",
+        Family::Reason,
+        "Ferry and this computer have no way of encrypting in common.",
+    ),
     row("too_large", Family::Reason, "It is too large for this."),
     row(
         "names_not_kept",
@@ -687,6 +722,83 @@ pub(crate) const CODES: &[Code] = &[
         Family::Whole,
         "This folder is not in iCloud Drive.",
     ),
+    // A computer over SSH (SPEC §8.12).
+    row(
+        "store.ssh.host-key.unknown",
+        Family::Whole,
+        "Nobody has accepted this computer's key yet. Look at its fingerprint, and accept it if the computer is yours.",
+    ),
+    row(
+        "store.ssh.host-key.changed",
+        Family::Whole,
+        "This computer shows another key than the one you accepted. Nothing was sent. It may have been set up again, or it may be another computer.",
+    ),
+    row(
+        "store.ssh.sign-in.method",
+        Family::Whole,
+        "This computer does not take that way of signing in. Use a key instead of a password, or a password instead of a key.",
+    ),
+    row(
+        "store.ssh.sign-in.more",
+        Family::Whole,
+        "This computer asks for more than one thing to sign in, which Ferry cannot do yet.",
+    ),
+    row(
+        "store.ssh.no-shell",
+        Family::Whole,
+        "This computer allows files only, and no terminal.",
+    ),
+    row(
+        "store.ssh.no-files",
+        Family::Whole,
+        "This computer allows a terminal only, and no files.",
+    ),
+    row(
+        "store.ssh.encryption",
+        Family::Whole,
+        "Ferry and this computer have no way of encrypting in common. Its SSH may be too old.",
+    ),
+    row(
+        "connection.ssh.host.empty",
+        Family::Whole,
+        "Enter the computer's address.",
+    ),
+    row(
+        "connection.ssh.user.empty",
+        Family::Whole,
+        "Enter the user name to sign in with.",
+    ),
+    row(
+        "connection.ssh.folder.in-use",
+        Family::Whole,
+        "Syncs use this connection, and changing where its paths begin would change where they point. Add a new connection for the other folder, or remove the syncs first.",
+    ),
+    row(
+        "connection.ssh.host-key.unreadable",
+        Family::Whole,
+        "The computer's key in the settings cannot be read. Get it from the computer again.",
+    ),
+    row(
+        "connection.ssh.key.passphrase",
+        Family::Whole,
+        "This key has a passphrase. Enter it to use the key.",
+    ),
+    row(
+        "connection.ssh.key.wrong-passphrase",
+        Family::Whole,
+        "That is not the key's passphrase.",
+    ),
+    row(
+        "connection.ssh.key.unreadable",
+        Family::Whole,
+        "That is not a private key Ferry can read.",
+    ),
+    row(
+        "connection.terminal.unsupported",
+        Family::Whole,
+        "Only a computer over SSH has a terminal.",
+    ),
+    row("terminal.ended", Family::Whole, "The terminal has ended."),
 ];
 
 fn find(code: &str) -> Option<&'static Code> {

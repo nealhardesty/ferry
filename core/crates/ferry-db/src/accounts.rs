@@ -111,6 +111,8 @@ text_enum!(
         GoogleDrive => "google_drive",
         /// A WebDAV server (SPEC §8.6).
         WebDav => "webdav",
+        /// A computer over SSH (SPEC §8.12).
+        Ssh => "ssh",
     }
 );
 

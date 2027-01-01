@@ -63,12 +63,15 @@ ssh_read_key(text, passphrase?) -> SshKey        // connection.ssh.key.passphras
 
 Core::terminal_support(connection_id) -> TerminalSupport { shell, mosh }
 Core::open_terminal(connection_id, folder?, TerminalSize { columns, rows }) -> TerminalSession
-TerminalSession: next_output() -> bytes? (waits; none when it has ended), send(bytes), resize(size), close(),
-                 state() -> TerminalState { Connecting, Open, Waiting { since }, Ended { exit_status?, error? } }, over_mosh()
+TerminalSession: next_output() -> bytes? (waits; none when it has ended), send(bytes), resize(size), end(),
+                 state() -> TerminalState { Connecting, Open, Waiting { since_ms }, Ended { exit_status?, error? } }, over_mosh(),
+                 next_state(known) -> TerminalState   // waits until it is another than `known`
 ```
 
 - `folder` is a path of the connection, as Browse has it. The shell starts there; a name can hold anything, so it is quoted in one place, with tests.
 - **What is typed or shown is never logged, kept, or put in an error.**
+- `end()`, not `close()`: UniFFI gives every object in Kotlin a `close()` of its own, which lets go of the object. Letting go of a session ends it too.
+- `open_terminal` comes back at once in `Connecting`. A connection that cannot be made ends the session, and `Ended` carries the error.
 - `Waiting` is mosh's: no word from the computer lately, and the session goes on. Plain SSH ends instead.
 - Output has a limit: an app that does not read makes the server wait, and memory does not grow.
 

@@ -113,6 +113,7 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
         ConnectionKind::S3 => "s3",
         ConnectionKind::GoogleDrive => "drive",
         ConnectionKind::WebDav => "webdav",
+        ConnectionKind::Ssh => "ssh",
     }
 }
 
@@ -148,6 +149,7 @@ fn where_it_is(settings: &ConnectionSettings) -> String {
             Some(folder) => format!("Google Drive, folder {folder}"),
             None => "Google Drive".to_owned(),
         },
+        ConnectionSettings::Ssh { ssh } => format!("ssh://{}@{}:{}", ssh.user, ssh.host, ssh.port),
     }
 }
 

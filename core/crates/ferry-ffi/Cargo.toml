@@ -47,6 +47,7 @@ smb = ["ferry-store/smb"]
 s3 = ["ferry-store/s3"]
 webdav = ["ferry-store/webdav"]
 drive = ["ferry-store/drive"]
+ssh = []
 
 [[bin]]
 name = "uniffi-bindgen"

@@ -50,6 +50,10 @@ pub(crate) fn built() -> Vec<BackendInfo> {
             kind: ConnectionKind::WebDav,
             built: cfg!(feature = "webdav"),
         },
+        BackendInfo {
+            kind: ConnectionKind::Ssh,
+            built: false,
+        },
     ]
 }
 
@@ -100,6 +104,9 @@ pub(crate) fn settings_of(
         DbKind::GoogleDrive => ConnectionSettings::GoogleDrive {
             drive: serde_json::from_value(json).map_err(unreadable)?,
         },
+        DbKind::Ssh => ConnectionSettings::Ssh {
+            ssh: serde_json::from_value(json).map_err(unreadable)?,
+        },
     })
 }
 
@@ -112,6 +119,7 @@ pub(crate) fn settings_json(settings: &ConnectionSettings) -> (DbKind, serde_jso
         ConnectionSettings::GoogleDrive { drive } => {
             (DbKind::GoogleDrive, serde_json::to_value(drive))
         }
+        ConnectionSettings::Ssh { ssh } => (DbKind::Ssh, serde_json::to_value(ssh)),
     };
     (kind, json.unwrap_or(serde_json::Value::Null))
 }
@@ -172,6 +180,10 @@ pub(crate) fn tailnet_of(connection: &ferry_db::Connection) -> Tailnet {
             .chain(smb.away_host)
             .filter(|host| !host.trim().is_empty())
             .collect(),
+        Ok(ConnectionSettings::Ssh { ssh }) => std::iter::once(ssh.host)
+            .chain(ssh.away_host)
+            .filter(|host| !host.trim().is_empty())
+            .collect(),
         Ok(ConnectionSettings::WebDav { webdav }) => vec![host_of_url(&webdav.url).to_owned()],
         Ok(ConnectionSettings::S3 { s3 }) => s3
             .endpoint
@@ -213,6 +225,9 @@ pub(crate) fn layer_config(connection: &ferry_db::Connection) -> LayerConfig {
         Ok(ConnectionSettings::Smb { smb }) if is_tailnet_host(&smb.host) => {
             LayerConfig::tailscale()
         }
+        Ok(ConnectionSettings::Ssh { ssh }) if is_tailnet_host(&ssh.host) => {
+            LayerConfig::tailscale()
+        }
         _ => LayerConfig::default(),
     }
 }
@@ -242,6 +257,7 @@ pub(crate) async fn open(
             "connection.drive.unexpected",
             "a Google Drive is opened through its account",
         )),
+        ConnectionSettings::Ssh { .. } => Err(not_built(crate::ssh::WHAT)),
     }
 }
 
@@ -678,7 +694,7 @@ mod tests {
     #[test]
     fn the_list_of_backends_names_every_kind_once() {
         let kinds: Vec<_> = built().into_iter().map(|b| b.kind).collect();
-        assert_eq!(kinds.len(), 4);
+        assert_eq!(kinds.len(), 5);
         assert!(is_built(ConnectionKind::Smb) == cfg!(feature = "smb"));
     }
 

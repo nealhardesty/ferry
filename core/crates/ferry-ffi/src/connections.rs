@@ -29,6 +29,7 @@ use crate::events::{Definition, Event};
 use crate::job::{Job, JobContext, job_handle};
 use crate::registry::connection_secret;
 use crate::runtime;
+use crate::ssh::SshSettings;
 
 /// The protocol of a connection (SPEC §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, uniffi::Enum)]
@@ -42,6 +43,8 @@ pub enum ConnectionKind {
     GoogleDrive,
     /// A WebDAV server (SPEC §8.6).
     WebDav,
+    /// A computer over SSH: its files and a terminal (SPEC §8.12).
+    Ssh,
 }
 
 impl From<ferry_db::ConnectionKind> for ConnectionKind {
@@ -51,6 +54,7 @@ impl From<ferry_db::ConnectionKind> for ConnectionKind {
             ferry_db::ConnectionKind::S3 => Self::S3,
             ferry_db::ConnectionKind::GoogleDrive => Self::GoogleDrive,
             ferry_db::ConnectionKind::WebDav => Self::WebDav,
+            ferry_db::ConnectionKind::Ssh => Self::Ssh,
         }
     }
 }
@@ -238,6 +242,11 @@ pub enum ConnectionSettings {
         /// Its settings.
         drive: DriveSettings,
     },
+    /// A computer over SSH.
+    Ssh {
+        /// Its settings.
+        ssh: SshSettings,
+    },
 }
 
 impl ConnectionSettings {
@@ -249,6 +258,7 @@ impl ConnectionSettings {
             Self::S3 { .. } => ConnectionKind::S3,
             Self::WebDav { .. } => ConnectionKind::WebDav,
             Self::GoogleDrive { .. } => ConnectionKind::GoogleDrive,
+            Self::Ssh { .. } => ConnectionKind::Ssh,
         }
     }
 
@@ -258,6 +268,7 @@ impl ConnectionSettings {
             Self::S3 { s3 } => (s3.endpoint.clone(), None),
             Self::WebDav { webdav } => (Some(webdav.url.clone()), None),
             Self::GoogleDrive { .. } => (None, None),
+            Self::Ssh { ssh } => (Some(ssh.host.clone()), ssh.away_host.clone()),
         }
     }
 }
@@ -479,6 +490,7 @@ fn target_name(settings: &ConnectionSettings) -> String {
         ConnectionSettings::S3 { s3 } => format!("bucket {}", s3.bucket),
         ConnectionSettings::WebDav { webdav } => webdav.url.clone(),
         ConnectionSettings::GoogleDrive { .. } => "Google Drive".to_owned(),
+        ConnectionSettings::Ssh { ssh } => ssh.host.clone(),
     }
 }
 
@@ -489,6 +501,7 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
         ConnectionKind::S3 => "S3",
         ConnectionKind::GoogleDrive => "Google Drive",
         ConnectionKind::WebDav => "WebDAV",
+        ConnectionKind::Ssh => "Computer over SSH",
     }
 }
 
@@ -802,6 +815,14 @@ impl Shared {
             ConnectionSettings::WebDav { webdav } if webdav.url.trim().is_empty() => invalid(
                 "connection.webdav.url.empty",
                 "a WebDAV connection needs an address",
+            ),
+            ConnectionSettings::Ssh { ssh } if ssh.host.trim().is_empty() => invalid(
+                "connection.ssh.host.empty",
+                "a computer over SSH needs an address",
+            ),
+            ConnectionSettings::Ssh { ssh } if ssh.user.trim().is_empty() => invalid(
+                "connection.ssh.user.empty",
+                "a computer over SSH needs a user name",
             ),
             _ => Ok(()),
         }
@@ -1422,7 +1443,7 @@ mod tests {
     #[test]
     fn every_backend_is_listed() {
         let (core, _dir) = started();
-        assert_eq!(core.backends().len(), 4);
+        assert_eq!(core.backends().len(), 5);
     }
 }
 
