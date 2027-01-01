@@ -106,6 +106,11 @@ class FolderModel(
                 load(BrowseMode.CACHE_THEN_REFRESH)
             }
 
+            is Event.SettingChanged -> {
+                // What a folder starts with, for one that has no view of its own.
+                if (event.key.startsWith("appearance.")) load(BrowseMode.CACHE_ONLY)
+            }
+
             is Event.ConnectionStateChanged -> {
                 // Signed in again, or the server is back: what this folder says of it is no longer true.
                 if (event.state == ConnectionState.OK && state.value.problem != null) {

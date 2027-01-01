@@ -161,6 +161,86 @@ def run_detail() -> None:
     walk.go_back()
 
 
+def conflicts() -> None:
+    """Two files emptied in one folder: each asks, is looked at closely, and becomes what is chosen."""
+    other = "/sdcard/WalkPhotos"
+    lines = "; ".join(f"echo line {n}" for n in range(1, 13))
+    shell(f"({lines}) >{HOME}/WalkPhotos/lines.txt")
+    walk.tab("Syncs")
+    reach("WalkPhotos")
+    walk.sync_now()
+    wait("the lines in both folders", lambda: content(f"{other}/lines.txt").endswith("line 12"))
+    shell(f": >{HOME}/WalkPhotos/lines.txt; : >{HOME}/WalkPhotos/keep.txt")
+    walk.sync_now()
+    see("2 conflicts", part=True)
+    walk.tab("Syncs")
+    tap("2 conflicts to resolve")
+    see("Compare the Two Versions")
+    picture("12-conflicts")
+    reach("lines.txt")  # the nearest “Compare” is the first one's, whichever that is
+    tap("Compare the Two Versions")
+    see("Conflict")
+    see("What to Keep")
+    picture("13-conflict")
+    for _ in range(4):
+        shell("input swipe 540 1700 540 900 300")
+    see("Line by Line")
+    picture("14-line-by-line")
+    try:
+        shell("wm size 2400x1800; wm density 320; cmd uimode night yes")
+        time.sleep(4)
+        for _ in range(4):
+            shell("input swipe 1700 600 1700 1500 300")
+        picture("14-wide-and-dark")
+        shell("wm size reset; wm density reset; cmd uimode night no; settings put system font_scale 2.0")
+        time.sleep(4)
+        picture("14-largest")
+    finally:
+        shell("wm size reset; wm density reset; cmd uimode night no; settings put system font_scale 1.0")
+    time.sleep(4)
+    if content(f"{other}/keep.txt") != "stays" or not content(f"{other}/lines.txt"):
+        raise Stopped("a version was replaced before anybody answered")
+    for _ in range(5):
+        shell("input swipe 540 900 540 2000 300")
+    keep = "Keep the Version in This Phone › WalkPhotos"
+    reach(keep)
+    full = lambda: [name for name in ("keep.txt", "lines.txt") if content(f"{HOME}/WalkPhotos/{name}")]
+    wait("the full version in both folders", lambda: len(full()) == 1)
+    see("Conflicts")
+    reach("Keep Both")
+    see("Nothing to resolve")
+    see("Kept both", part=True)
+    picture("15-resolved")
+    kept = [name for name in shell(f"ls '{other}'").splitlines() if "(conflict" in name]
+    if len(kept) != 1 or not content(f"{other}/{kept[0]}"):
+        raise Stopped(f"Keep Both did not leave both: {kept}")
+    walk.go_back()
+    tap("WalkPhotos")
+    reach("Trash")
+    see("was in This Phone", part=True)
+    picture("16-trash")
+    walk.go_back()
+
+
+def problems() -> None:
+    """A file that cannot be used is told of over every sync, with why, and the way to its folder."""
+    inner = f"{HOME}/WalkPhotos/Inner"
+    shell(f"mkdir -p {inner}; echo x >{inner}/inside.txt; head -c 1 /dev/zero >{inner}/.syncignore")
+    walk.tab("Syncs")
+    tap("WalkPhotos")
+    walk.sync_now()
+    time.sleep(5)
+    walk.tab("Syncs")
+    tap("1 file Ferry could not copy")
+    see("first seen", part=True)
+    picture("17-problems")
+    tap("Show the folder of .syncignore")
+    see("inside.txt")
+    shell(f"rm -r {inner}")
+    for _ in range(3):
+        walk.go_back()
+
+
 def paused() -> None:
     """Left out, a folder gets nothing; taken back in, it gets what it missed."""
     walk.tab("Syncs")
@@ -250,7 +330,7 @@ def main() -> int:
         print(f"ferry: {walk.SERIAL} is not an emulator, and this walk deletes files", file=sys.stderr)
         return 2
     os.makedirs(PICTURES, exist_ok=True)
-    steps = [nowhere_yet, taken_back, one_tap, asks, preview, run_detail, paused, row, options, from_server]
+    steps = [nowhere_yet, taken_back, one_tap, asks, preview, run_detail, conflicts, problems, paused, row, options, from_server]
     only = [name for name in os.environ.get("ONLY", "").split(",") if name]
     if only:
         steps = [step for step in steps if step.__name__ in only]

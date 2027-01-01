@@ -359,7 +359,7 @@ def settle_conflict() -> None:
         wait("the notification of a conflict", lambda: told("conflict"))
     if server(f"cat {SHARE}/server.txt").strip() != "from-the-server":
         raise Stopped("the empty file replaced the one on the server")
-    tap(f"Keep the Version in ferry › {NAME}")
+    reach(f"Keep the Version in ferry › {NAME}")
     wait("the server's version on the phone", lambda: "from-the-server" in shell(f"cat {PHONE}/server.txt"))
     see("Nothing to resolve")
     wait("the conflict's notification to go", lambda: not told("conflict"))

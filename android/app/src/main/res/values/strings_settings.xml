@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings -->
+    <string name="settings_syncs">Syncs and Repositories</string>
+    <string name="settings_general">General</string>
+    <string name="device_name">Device name</string>
+    <string name="device_name_note">Used to name conflict copies, so you can tell which device a file came from.</string>
+
+    <!-- Settings › Appearance -->
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">Follow the system</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="appearance_folders">Folders</string>
+    <string name="default_view">Default view</string>
+    <string name="default_icon_size">Icon size</string>
+    <string name="default_folders_first">Folders first</string>
+    <string name="default_hidden">Show hidden files</string>
+    <string name="appearance_note">What a folder starts with. Each folder remembers the view you choose for it.</string>
+
+    <!-- Settings › Files and Transfers -->
+    <string name="files_settings">Files and Transfers</string>
+    <string name="files_settings_line">How many files at once, Recents and thumbnails</string>
+    <string name="recents_keep">Keep recents</string>
+    <string name="recents_files">Files</string>
+    <string name="recents_folders">Folders</string>
+    <string name="recents_note">Nothing inside a vault is ever kept in Recents.</string>
+    <string name="recents_off">Recents are off</string>
+    <string name="recents_off_advice">Nothing you open is listed here.</string>
+
+    <!-- Settings › App Lock and Vaults -->
+    <string name="vaults_after_note">How long a vault stays unlocked without use. A vault can have a time of its own.</string>
+
+    <!-- Settings › Notifications. The names under “Tell me when” are also those of the channels in Android’s settings. -->
+    <string name="tell_title">Tell me when</string>
+    <string name="tell_overdue">A Scheduled Sync Is Overdue</string>
+    <string name="tell_approval">A Sync Needs Approval</string>
+    <string name="tell_conflict">A Sync Found Conflicts</string>
+    <string name="tell_failed">A Sync Failed</string>
+    <string name="tell_vault">A Sync Is Waiting for a Locked Vault</string>
+    <string name="tell_finished">A Background Sync Finished</string>
+    <string name="tell_note">“A Sync Failed” also tells you when an account needs you to sign in again. “A Background Sync Finished” is off unless you want to hear about every quiet success.</string>
+    <string name="tell_closed">Off in Android’s settings. Tap to turn it on there.</string>
+    <string name="tell_sounds">Sounds and more</string>
+    <string name="tell_sounds_line">How Android shows each of these</string>
+    <string name="tell_here">Ferry posts every notification itself, on this device. Nothing is sent through a server.</string>
+    <string name="tell_off_note">Notifications are off for Ferry, so a late or stopped run is shown only on its row in Syncs.</string>
+    <string name="tell_on">On</string>
+    <string name="tell_off">Off</string>
+</resources>

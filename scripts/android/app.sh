@@ -14,6 +14,7 @@
 #   app.sh files-walk [APK] everyday work with files; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
 #   app.sh lock-walk [APK]  App Lock and a PIN; it sets a screen lock and clears it; needs no server
+#   app.sh settings-walk [APK] each setting, and what it does; needs no server
 #   app.sh drive-walk [APK] Google Drive in an emulator, against a stand-in for Google
 #   app.sh lint             formatting, then Android lint
 #   app.sh fmt              formats the Kotlin sources

@@ -30,8 +30,6 @@ import uniffi.ferry_ffi.StandingState
 
 object Channels {
     const val RUNNING = "running"
-    const val ATTENTION = "attention"
-    const val FINISHED = "finished"
 
     fun make(context: Context) {
         fun channel(
@@ -39,13 +37,17 @@ object Channels {
             importance: Int,
             name: Int,
         ) = NotificationChannelCompat.Builder(id, importance).setName(context.getString(name)).build()
-        NotificationManagerCompat.from(context).createNotificationChannelsCompat(
-            listOf(
-                channel(ATTENTION, NotificationManagerCompat.IMPORTANCE_DEFAULT, R.string.channel_attention),
-                channel(RUNNING, NotificationManagerCompat.IMPORTANCE_LOW, R.string.channel_running),
-                channel(FINISHED, NotificationManagerCompat.IMPORTANCE_LOW, R.string.channel_finished),
-            ),
+        val told =
+            Told.entries.map {
+                val loud = NotificationManagerCompat.IMPORTANCE_DEFAULT
+                channel(it.channel, if (it.quiet) NotificationManagerCompat.IMPORTANCE_LOW else loud, it.title)
+            }
+        val manager = NotificationManagerCompat.from(context)
+        manager.createNotificationChannelsCompat(
+            told + channel(RUNNING, NotificationManagerCompat.IMPORTANCE_LOW, R.string.channel_running),
         )
+        // What there was before each kind had its own (2027-01-01).
+        listOf("attention", "finished").forEach(manager::deleteNotificationChannel)
     }
 }
 
@@ -97,7 +99,8 @@ class Notices(
                                 notice.kind == NoticeKind.CONFLICT -> Destination.Conflicts(sync)
                                 else -> Destination.Sync(sync)
                             }
-                        post(notice.identifier, notice.text(context), to, sync, notice.kind, repository)
+                        val told = Told.of(notice.kind, notice.detail)
+                        post(notice.identifier, notice.text(context), to, sync, notice.kind, told, repository)
                     }
                 }
                 if (notices.size < AT_ONCE.toInt()) return@withLock
@@ -123,7 +126,8 @@ class Notices(
         val run = core.syncRun(runId)
         val unattended = run.trigger in listOf(RunTrigger.SCHEDULED, RunTrigger.ON_CHANGE, RunTrigger.AUTOMATION)
         val failed = run.counts.failed.toInt()
-        if (!unattended || failed == 0 || !isAllowed(context)) return
+        val told = Told.FAILED
+        if (!unattended || failed == 0 || !isAllowed(context) || !core.settingBool(told.setting)) return
         kept.edit { putBoolean(key, true) }
         val name =
             core
@@ -134,7 +138,7 @@ class Notices(
                 title = context.getString(R.string.notice_problems, name),
                 body = context.resources.getQuantityString(R.plurals.notice_problems_body, failed, failed),
             )
-        post("run_problems.sync:$syncId", text, Destination.Sync(syncId), syncId, NoticeKind.RUN_FAILED)
+        post("run_problems.sync:$syncId", text, Destination.Sync(syncId), syncId, NoticeKind.RUN_FAILED, told)
     }
 
     /** Takes back what is no longer true: an approval that was given, an overdue sync that has run. */
@@ -165,12 +169,13 @@ class Notices(
         to: Destination,
         syncId: Long?,
         kind: NoticeKind,
+        told: Told,
         repositoryId: Long? = null,
     ) {
         val open = Destination.intent(context, to)
         val builder =
             NotificationCompat
-                .Builder(context, if (kind == NoticeKind.RUN_FINISHED) Channels.FINISHED else Channels.ATTENTION)
+                .Builder(context, told.channel)
                 .setSmallIcon(if (kind == NoticeKind.RUN_FINISHED) R.drawable.ic_check else R.drawable.ic_warning)
                 .setContentTitle(text.title)
                 .setContentText(text.body)
@@ -229,14 +234,15 @@ class Notices(
         private const val REPOSITORY = "repository"
         private const val KIND = "kind"
 
-        fun isAllowed(context: Context): Boolean {
-            val asked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-            val granted =
-                !asked ||
-                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                    PackageManager.PERMISSION_GRANTED
-            return granted && context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
-        }
+        /** Whether the person said yes to Android's question, which there is since Android 13. */
+        fun isGranted(context: Context): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+
+        fun isAllowed(context: Context): Boolean =
+            isGranted(context) &&
+                context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
         fun withdraw(
             context: Context,
