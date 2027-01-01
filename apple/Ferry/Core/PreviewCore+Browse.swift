@@ -214,6 +214,8 @@
             let fromStore = files.hasStoreThumbnails(item.locationId) && item.kind != .folder
             guard fromStore || ["png", "jpg", "jpeg", "heic", "gif"].contains(item.extension) else { return nil }
             _ = try files.stat(ItemPlace(locationId: item.locationId, path: item.path))
+            // Of a large picture on a server there is no large one (SPEC §9.6).
+            if large, item.locationId == 2, item.size ?? 0 > 4 << 20 { return nil }
             // Vault thumbnails cross as bytes (ARCHITECTURE §9.7); here all do.
             return ThumbnailRef(path: nil, bytes: PreviewContent.picture(named: item.name, side: large ? 512 : 160))
         }

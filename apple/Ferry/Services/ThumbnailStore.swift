@@ -1,4 +1,5 @@
 import FerryCore
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -19,22 +20,34 @@ final class ThumbnailStore {
         cache.totalCostLimit = 48 * 1024 * 1024
     }
 
-    static func key(_ item: BrowseItem, large: Bool) -> String {
-        "\(item.locationId)|\(item.path)|\(item.size ?? 0)|\(item.modifiedMs ?? 0)|\(item.version ?? "")|\(large)"
+    /// `dots`: the side of the square a large one is cut down to fill, as
+    /// the screen counts.
+    static func key(_ item: BrowseItem, large: Bool, dots: Int = 0) -> String {
+        "\(item.locationId)|\(item.path)|\(item.size ?? 0)|\(item.modifiedMs ?? 0)|\(item.version ?? "")|\(large)|\(large ? dots : 0)"
     }
 
     /// A picture already decoded, if there is one.
-    func cached(_ item: BrowseItem, large: Bool) -> UIImage? {
-        cache.object(forKey: Self.key(item, large: large) as NSString)
+    func cached(_ item: BrowseItem, large: Bool, dots: Int = 0) -> UIImage? {
+        cache.object(forKey: Self.key(item, large: large, dots: dots) as NSString)
     }
 
     /// The thumbnail of a row, or `nil` when it has none. `priority`:
     /// higher first; rows on screen ask with a higher one than rows nearby.
-    func image(for item: BrowseItem, large: Bool, priority: Int32 = 10) async -> UIImage? {
-        let key = Self.key(item, large: large) as NSString
+    ///
+    /// Of a large one no more is kept than fills `dots`, the square it is
+    /// shown in (0: all of it): whole it takes 3 MB, and a screen of them
+    /// more than the room there is. Where there is no large one, as for a
+    /// large photo on a server, the small one is shown.
+    func image(for item: BrowseItem, large: Bool, dots: Int = 0, priority: Int32 = 10) async -> UIImage? {
+        let key = Self.key(item, large: large, dots: dots) as NSString
         if let hit = cache.object(forKey: key) { return hit }
-        guard let found = try? await core.thumbnail(item: item, large: large, priority: priority) else { return nil }
-        let image = await Self.decode(found)
+        let asked = [large, false].prefix(large ? 2 : 1)
+        var found: ThumbnailRef?
+        for size in asked where found == nil {
+            do { found = try await core.thumbnail(item: item, large: size, priority: priority) } catch { return nil }
+        }
+        guard let found else { return nil }
+        let image = await Self.decode(found, filling: large ? dots : 0)
         guard let image, !Task.isCancelled else { return image }
         cache.setObject(
             image, forKey: key, cost: Int(image.size.width * image.size.height * image.scale * image.scale * 4))
@@ -76,7 +89,8 @@ final class ThumbnailStore {
     }
 
     @concurrent
-    private static func decode(_ found: ThumbnailRef) async -> UIImage? {
+    private static func decode(_ found: ThumbnailRef, filling dots: Int) async -> UIImage? {
+        if dots > 0, let image = filling(dots, from: found) { return image }
         let image: UIImage? =
             if let bytes = found.bytes {
                 UIImage(data: bytes)
@@ -86,5 +100,32 @@ final class ThumbnailStore {
                 nil
             }
         return await image?.byPreparingForDisplay() ?? image
+    }
+
+    /// The picture as small as it can be and still fill a square of that
+    /// side; `nil` when it is no larger than that.
+    nonisolated static func filling(_ dots: Int, from found: ThumbnailRef) -> UIImage? {
+        let whole = [kCGImageSourceShouldCache: false] as CFDictionary
+        let source: CGImageSource? =
+            if let bytes = found.bytes {
+                CGImageSourceCreateWithData(bytes as CFData, whole)
+            } else if let path = found.path {
+                CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, whole)
+            } else {
+                nil
+            }
+        guard let source,
+            let about = CGImageSourceCopyPropertiesAtIndex(source, 0, whole) as? [CFString: Any],
+            let width = about[kCGImagePropertyPixelWidth] as? Int,
+            let height = about[kCGImagePropertyPixelHeight] as? Int, min(width, height) > dots
+        else { return nil }
+        let longest = (Double(dots) * Double(max(width, height)) / Double(min(width, height))).rounded(.up)
+        let wanted: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(longest),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, wanted as CFDictionary).map { UIImage(cgImage: $0) }
     }
 }

@@ -181,6 +181,16 @@ private struct FolderBody: View {
                     break
                 }
             }
+            // Show in Folder led here.
+            .onChange(of: pane.showing, initial: true) { _, place in
+                guard let place, ref.holds(place) else { return }
+                pane.showing = nil
+                search.query = ""
+                Task { await model.bring(place.path) }
+            }
+            .onChange(of: model.notThere) { _, path in
+                if let path { services.sayNotThere(FileNames.name(of: path)) }
+            }
             // The unlock sheet has gone: whatever was heard or missed
             // meanwhile, a folder still showing "locked" looks again.
             .onChange(of: services.unlocking) { _, request in
@@ -217,7 +227,7 @@ private struct FolderBody: View {
             switch model.phase {
             case .loading where model.view.view == .slideshow:
                 LoadingState()
-            case .loaded where model.view.view == .slideshow && !model.items.isEmpty:
+            case .loaded where model.view.view == .slideshow && !model.items.isEmpty && !marksOther:
                 FolderSlideshow(model: model, immersed: $immersed)
             case .loading, .loaded:
                 rows
@@ -238,6 +248,12 @@ private struct FolderBody: View {
         }
     }
 
+    /// The file to be seen here is none a slideshow shows: a list does.
+    private var marksOther: Bool {
+        guard let marked = model.marked else { return false }
+        return !SlideshowItems.of(model.items).contains { $0.path == marked }
+    }
+
     /// Nothing to list: not yet, or nothing at all.
     private var hasNoRows: Bool { model.phase == .loading || (model.phase == .loaded && model.items.isEmpty) }
 
@@ -255,6 +271,7 @@ private struct FolderBody: View {
             case .list, .slideshow: FolderList(model: model, actions: actions)
             }
         }
+        .bringsIntoSight(model)
         .opacity(hasNoRows ? 0 : 1)
         .allowsHitTesting(!hasNoRows)
         .accessibilityHidden(hasNoRows)

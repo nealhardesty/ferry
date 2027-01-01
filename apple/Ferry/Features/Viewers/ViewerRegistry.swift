@@ -63,8 +63,11 @@ enum ViewerRegistry {
     /// Whether a file joins the swipe through its folder.
     ///
     /// An SVG does not, though it is a picture: its viewer is the editor,
-    /// whose buttons a paged view puts in the bars twice.
+    /// whose buttons a paged view puts in the bars twice. Nor does what
+    /// cannot be opened where it stands: a damaged file (SPEC §10.4), and
+    /// one that is not on this device (§17.3).
     nonisolated static func pages(_ item: BrowseItem) -> Bool {
+        if item.isDamaged || item.source != nil || item.isFerryInternal { return false }
         if item.extension == "svg" { return false }
         return switch FileKind(item) {
         case .image, .video, .audio, .pdf, .document, .spreadsheet, .presentation: true

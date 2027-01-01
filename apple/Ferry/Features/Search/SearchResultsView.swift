@@ -6,6 +6,8 @@ import SwiftUI
 /// plain statement when there are none.
 struct SearchResultsView: View {
     @Environment(BrowseServices.self) private var services
+    @Environment(BrowsePane.self) private var pane
+    @Environment(\.dismissSearch) private var dismissSearch
     @Bindable var search: FolderSearchModel
     let actions: ItemActions
 
@@ -14,7 +16,7 @@ struct SearchResultsView: View {
             Section {
                 ForEach(search.hits, id: \.path) { item in
                     ItemRow(item: item, subtitle: place(of: item)) {
-                        actions.open(item, among: search.hits)
+                        actions.open(item, among: nil)
                     }
                     .contextMenu { ItemMenu(item: item, actions: actions, inFolder: false) }
                     .accessibilityIdentifier("search.hit.\(item.name)")
@@ -51,6 +53,10 @@ struct SearchResultsView: View {
             if search.hits.isEmpty, !search.isSearching, search.failure == nil {
                 ContentUnavailableView.search(text: search.query)
             }
+        }
+        // A hit to be shown in this very folder: the search gives way.
+        .onChange(of: pane.showing) { _, place in
+            if let place, search.ref.holds(place) { dismissSearch() }
         }
         .accessibilityIdentifier("search.results")
     }

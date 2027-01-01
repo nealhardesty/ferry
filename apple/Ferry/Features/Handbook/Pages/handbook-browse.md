@@ -1,6 +1,6 @@
 # Browsing and saving to Ferry
 
-*The four ways to look at a folder, two panes, the one sidebar on iPad, and Save to Ferry from other apps.*
+*The four ways to look at a folder, the next file and the way to its folder, two panes, the one sidebar on iPad, and Save to Ferry from other apps.*
 
 ## Four views of a folder
 
@@ -26,6 +26,12 @@ Tap the arrow beside a folder to open it where it is; tap again to close it. A f
 Swipe to move between pictures. **Play** moves on by itself: a picture stays for 2, 4, 8 or 15 seconds, as you choose, and a film plays to its end before the next begins. The show goes round from the last back to the first. **Full Screen** leaves only the picture; a tap brings the controls back. The screen stays awake while a slideshow plays.
 
 Only pictures and films are shown. The line under the controls says how many other files the folder holds.
+
+## The next file, and its folder
+
+Swipe sideways in an open file for the next one in its folder. It is the same when you opened the file from **Recents**, from **Favorites** or from a search.
+
+To see where such a file is, touch and hold it and choose **Show in Folder**. Its folder opens with the file in sight and marked.
 
 ## Two panes
 
