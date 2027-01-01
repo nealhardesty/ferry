@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The words of a PDF: Show as Text, Read Aloud, selecting and search (SPEC §22.10). -->
+<resources>
+    <string name="pdf_as_text">Show as Text</string>
+    <string name="pdf_as_text_note">Tables and formulas are easier to read on the page itself.</string>
+    <string name="pdf_text_size">Text Size</string>
+    <string name="pdf_text_percent">%1$d %%</string>
+    <string name="pdf_text_smaller">Smaller Text</string>
+    <string name="pdf_text_larger">Larger Text</string>
+    <string name="pdf_no_text">There is no text on this page. It may be a picture.</string>
+    <string name="pdf_show_page">Show the Page</string>
+    <plurals name="pdf_without_text">
+        <item quantity="one">%1$d page has no text that can be searched. It may be a picture.</item>
+        <item quantity="other">%1$d pages have no text that can be searched. They may be pictures.</item>
+    </plurals>
+    <string name="speech">Read Aloud</string>
+    <string name="speech_from_here">Read Aloud from Here</string>
+    <string name="speech_speed">Speed</string>
+    <string name="speech_previous">Previous Sentence</string>
+    <string name="speech_pause">Pause</string>
+    <string name="speech_go_on">Read On</string>
+    <string name="speech_next">Next Sentence</string>
+    <string name="speech_timer">Sleep Timer</string>
+    <string name="speech_timer_off">Off</string>
+    <string name="speech_timer_minutes">%1$d Minutes</string>
+    <string name="speech_timer_chapter">End of Chapter</string>
+    <string name="speech_stop">Stop Reading Aloud</string>
+    <string name="speech_nothing">Nothing to Read Aloud</string>
+    <string name="speech_nothing_note">There are no words from this page on that Ferry can read. The pages may be pictures.</string>
+    <string name="speech_no_engine">This Phone Has No Voice</string>
+    <string name="speech_no_engine_note">Read Aloud speaks with the phone’s own voices, and none is installed or switched on. They are in the system’s settings, under text-to-speech.</string>
+    <string name="speech_no_voice">No Voice for %1$s</string>
+    <string name="speech_no_voice_note">This document is in %1$s, and the phone has no voice for it that works without the internet. You can add one in the system’s settings, or hear it in your usual voice.</string>
+    <string name="speech_failed">The Voice Stopped</string>
+    <string name="speech_failed_note">The phone’s voice could not read this sentence. Read On tries again. Its settings are under text-to-speech.</string>
+    <string name="speech_settings">Open Settings</string>
+    <string name="speech_anyway">Read Anyway</string>
+</resources>
