@@ -130,7 +130,7 @@ def press(node: ET.Element) -> None:
 def reach(text: str) -> None:
     """Scrolls down until the words are on the screen, then taps them."""
     end = time.time() + WAIT
-    before, still = None, 0
+    before, still, again = None, 0, False
     while time.time() < end:
         shown = nodes()
         match = [n for n in shown if words(n) == text]
@@ -140,8 +140,15 @@ def reach(text: str) -> None:
         # At the end nothing moves any more. A few looks more, since a screen may still be opening.
         now = [(words(n), n.get("bounds")) for n in shown]
         still = still + 1 if now == before else 0
-        if still > 5:
+        if still > 5 and again:
             break
+        if still > 5:
+            # Once more from the top: the first look may have been at a screen still opening, and the row passed by.
+            again, before, still = True, None, 0
+            for _ in range(4):
+                shell("input swipe 540 900 540 1700 150")
+            time.sleep(1)
+            continue
         before = now
         shell("input swipe 540 1700 540 900 400")
         time.sleep(1)
