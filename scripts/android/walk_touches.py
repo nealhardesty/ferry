@@ -166,25 +166,25 @@ def focused() -> str:
     return ""
 
 
-def down_to(name: str) -> None:
-    for _ in range(14):
+def go_to(name: str) -> None:
+    for way in ["DPAD_DOWN"] * 8 + ["DPAD_UP"] * 14:
         if name in focused():
             return
-        key("DPAD_DOWN")
+        key(way)
     raise Stopped(f"the arrows do not reach “{name}”")
 
 
 def keys() -> None:
     """A folder by the keyboard alone."""
     folder()
-    down_to("alpha.txt")
+    go_to("alpha.txt")
     picture("focus")
     key(CTRL, "I")
     see("Copy Path")
     picture("key-info")
     key("ESCAPE")
     gone("Copy Path")
-    down_to("beta.txt")
+    go_to("beta.txt")
     key("FORWARD_DEL")
     see("Cancel")
     picture("key-delete")
@@ -204,7 +204,7 @@ def keys() -> None:
     key(CTRL, "A")
     see("3 selected", part=True) if shown("3 selected", part=True) else see("selected", part=True)
     key("ESCAPE")
-    down_to("Inner")
+    go_to("Inner")
     key("ENTER")
     see("This folder is empty")
     key("ESCAPE")
