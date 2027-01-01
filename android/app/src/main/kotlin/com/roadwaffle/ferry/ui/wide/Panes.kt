@@ -3,10 +3,10 @@ package com.roadwaffle.ferry.ui.wide
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -42,19 +42,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -330,7 +333,8 @@ private fun Divider(
     val side = plan.arrangement == Arrangement.SIDE
     val density = LocalDensity.current
     val rightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
-    var at by remember { mutableFloatStateOf(0f) }
+    val stands by rememberUpdatedState(plan.first)
+    var placed by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var menu by remember { mutableStateOf(false) }
     val words = stringResource(R.string.pane_divider)
 
@@ -338,21 +342,40 @@ private fun Divider(
         first: Float,
         done: Boolean,
     ) = shell.setShare(plan.arrangement, PanePlan.share(first, whole.toFloat()), done)
-    val drag =
-        rememberDraggableState { by ->
-            at += (if (side && rightToLeft) -by else by) / density.density
-            move(at, done = false)
-        }
     Box(
         modifier
             .fillMaxSize()
-            .draggable(
-                drag,
-                if (side) Orientation.Horizontal else Orientation.Vertical,
-                // From where it stands, which may be the fold or a limit and not the share that is kept.
-                onDragStarted = { at = plan.first.toFloat() },
-                onDragStopped = { move(at.coerceIn(0f, whole.toFloat()), done = true) },
-            ).pointerInput(plan.arrangement, whole) {
+            .onPlaced { placed = it }
+            .pointerInput(plan.arrangement, whole, rightToLeft) {
+                // Where the finger is in the window: the line moves under it, so nothing is counted from the line.
+                fun along(change: PointerInputChange): Float {
+                    val at = placed?.takeIf { it.isAttached }?.localToWindow(change.position) ?: change.position
+                    return (
+                        if (!side) {
+                            at.y
+                        } else if (rightToLeft) {
+                            -at.x
+                        } else {
+                            at.x
+                        }
+                    ) / density.density
+                }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // From where it stands, which may be the fold or a limit and not the share that is kept, and
+                    // from where the finger came down: what it moved before this was a drag counts too.
+                    val from = stands - along(down)
+                    var last = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    while (last != null) {
+                        val at = from + along(last)
+                        val ends = !last.pressed
+                        move(if (ends) at.coerceIn(0f, whole.toFloat()) else at, done = ends)
+                        last.consume()
+                        if (ends) break
+                        last = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                    }
+                }
+            }.pointerInput(plan.arrangement, whole) {
                 detectTapGestures(
                     onDoubleTap = { move((whole - PanePlan.DIVIDER) / 2f, done = true) },
                     onTap = { menu = true },
