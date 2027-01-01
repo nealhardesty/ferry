@@ -506,6 +506,9 @@ const fn kind_name(kind: ConnectionKind) -> &'static str {
 }
 
 fn failure_words(error: &FerryError) -> &'static str {
+    if error.detail().code == "store.ssh.no-files" {
+        return "it allows a terminal only, and no files";
+    }
     match error.kind() {
         ErrorKind::Auth => "the sign-in was refused",
         ErrorKind::Unreachable => "it did not answer",
@@ -1327,6 +1330,17 @@ mod tests {
             secret: Some("s3cr3t-key".into()),
             account_id: None,
         }
+    }
+
+    #[test]
+    fn a_computer_that_gives_no_files_is_not_blamed_on_the_build() {
+        let error = FerryError::from(
+            ferry_store::Error::unsupported("no sftp").with_reason(ferry_store::Reason::NoFiles),
+        );
+        assert_eq!(
+            failure_words(&error),
+            "it allows a terminal only, and no files"
+        );
     }
 
     #[test]

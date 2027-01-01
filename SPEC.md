@@ -2211,7 +2211,7 @@ Platform requirements in this section were checked against Apple's documentation
 
 Push notifications are not needed.
 
-**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the `_smb._tcp` service type; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
+**Declared**, read from `apple/Ferry/Resources/Info.plist`, `Ferry.entitlements` and the two extensions' files on 2026-12-26: the local network description and the service types `_smb._tcp`, `_ssh._tcp` and `_sftp-ssh._tcp`; the Face ID description; the location when-in-use description (§19.3); the background modes `fetch` and `processing` and the three permitted task identifiers of §19.4; `NSSupportsLiveActivities`; the link scheme `ferry` (§21.3); file sharing and open in place; the export-compliance key; the public iCloud container; the capabilities App Groups, Keychain Sharing, iCloud Documents and Access Wi-Fi Information; the privacy manifest; the exported type `com.roadwaffle.ferry.items`; the three quick actions; several windows on iPad. In the widget extension: the WidgetKit extension point, the export-compliance key, the app group and a privacy manifest. The Shortcuts actions (§21.1) need no key: the build writes their description into the bundle (`Metadata.appintents`).
 
 **Deliberately not declared.** Push (no `aps-environment`, no `remote-notification` mode): every notification and every Live Activity update is made on the device. Time Sensitive notifications. An always-location description. `LSApplicationQueriesSchemes`: Ferry opens `tailscale://` without asking first (§8.8).
 
@@ -2318,7 +2318,7 @@ Every upload to Apple is an export from the United States, TestFlight included, 
 | Check | Why |
 |---|---|
 | The version is `VERSION` and the build number is the commit count | §24; a build number may never repeat |
-| The Face ID and local-network descriptions are present, and `_smb._tcp` is among the Bonjour types | Without them the first use ends the app or finds nothing |
+| The Face ID and local-network descriptions are present, and `_smb._tcp`, `_ssh._tcp` and `_sftp-ssh._tcp` are among the Bonjour types | Without them the first use ends the app or finds nothing |
 | `ITSAppUsesNonExemptEncryption` is present and `NO` | §19.7 |
 | A launch screen, all four orientations on iPad, and an app icon | App Store validation refuses a build without them |
 | The privacy manifest names a reason for each required-reason API the binary actually imports | Read from the binary with `nm`, not from memory |
