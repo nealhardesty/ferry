@@ -108,6 +108,7 @@ both, and it is no fault to look for here.
 - The address is the one the SSH connection reached. On a network with IPv6 only it may be another than before: `Client::move_to`.
 - `State::Connecting` for some seconds means that UDP does not get through: close, and use SSH.
 - Call `network_changed` when the app comes to the front and when the network changes.
+- Wait for `Client::probed` before the first `send`, with a limit: the probe reads the terminal, and would take typed text for the terminal's answers.
 - `send` refuses more than 256 KB waiting.
 - `close` ends the shell. A client that is only dropped does the same; an app that is killed leaves `mosh-server` running there, waiting, as with mosh itself
   (`MOSH_SERVER_NETWORK_TMOUT` in its environment limits that [M]; a week would be sensible).

@@ -3,7 +3,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use ferry_mosh::{Client, Key, Options, Output, Predict, Size, State, SystemSockets, WIDTH_PROBE};
+use ferry_mosh::{Client, Key, Options, Output, Predict, Size, State, SystemSockets};
 use ferry_store::RelPath;
 use ferry_store::backend::ssh::{MoshStart, SshServer};
 
@@ -15,11 +15,11 @@ use crate::error::FerryError;
 /// out of reach that way.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// How long typed text is held back after the first answer. What was typed
-/// while connecting is ready at once, and [`WIDTH_PROBE`] may still be reading
-/// then: it would take the text for the terminal's answers. It gives up after
-/// half a second.
-const PROBING: Duration = Duration::from_millis(700);
+/// How long typed text is held back at most for the probe of widths to end.
+/// It reads the terminal, and would take the text for the terminal's
+/// answers. It says when it is done; a computer on which it cannot say so
+/// gets the text after this all the same.
+const PROBING: Duration = Duration::from_secs(5);
 
 /// How long the last words may take. The client gives up by itself after
 /// four seconds.
@@ -57,13 +57,14 @@ fn size(size: TerminalSize) -> Size {
 }
 
 /// Starts `mosh-server` and a client for it. Nobody is asked anything in
-/// between: the server waits a minute.
+/// between: the server waits a minute. `first` runs before the shell.
 pub(super) async fn start(
     server: &SshServer,
     folder: Option<&RelPath>,
+    first: &str,
     line: &mut Line,
 ) -> Result<Result<Client, NotOverMosh>, FerryError> {
-    let (server, key) = match server.start_mosh(folder, WIDTH_PROBE).await? {
+    let (server, key) = match server.start_mosh(folder, first).await? {
         MoshStart::Started { server, key } => (server, key),
         MoshStart::Missing => return Ok(Err(NotOverMosh::Missing)),
         MoshStart::NoUtf8 => return Ok(Err(NotOverMosh::NoUtf8)),
@@ -134,13 +135,14 @@ pub(super) async fn carry(client: Client, line: &mut Line) {
     };
     let (typed, sizes) = (&mut line.input, &mut line.size);
     let tell = async {
-        let listening = tokio::time::sleep(PROBING);
-        tokio::pin!(listening);
+        let mut listening = false;
+        let probed = tokio::time::timeout(PROBING, client.probed());
+        tokio::pin!(probed);
         loop {
             tokio::select! {
-                () = &mut listening, if !listening.is_elapsed() => {}
+                _ = &mut probed, if !listening => listening = true,
                 Ok(()) = sizes.changed() => client.resize(size(*sizes.borrow_and_update())),
-                Some(bytes) = typed.recv(), if listening.is_elapsed() => {
+                Some(bytes) = typed.recv(), if listening => {
                     // Much is waiting: the line is down, or a great deal was
                     // pasted. It is kept here, and then whoever sends waits.
                     while client.send(&bytes).is_err() {

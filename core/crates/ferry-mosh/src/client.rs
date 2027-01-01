@@ -112,6 +112,7 @@ pub enum State {
 pub struct Client {
     shared: Arc<Shared>,
     state: watch::Receiver<State>,
+    probed: watch::Receiver<bool>,
 }
 
 impl fmt::Debug for Client {
@@ -197,8 +198,13 @@ impl Client {
         let (tell, state) = watch::channel(State::Connecting {
             since: SystemTime::now(),
         });
-        runtime.spawn(talk(Arc::clone(&shared), sockets, tell));
-        Ok(Self { shared, state })
+        let (tell_probed, probed) = watch::channel(false);
+        runtime.spawn(talk(Arc::clone(&shared), sockets, tell, tell_probed));
+        Ok(Self {
+            shared,
+            state,
+            probed,
+        })
     }
 
     fn with<T>(&self, act: impl FnOnce(&mut Session, Duration) -> T) -> T {
@@ -270,6 +276,13 @@ impl Client {
         self.with(Session::close);
     }
 
+    /// Waits until [`WIDTH_PROBE`](crate::WIDTH_PROBE) has ended on the
+    /// computer, or the session has. Never comes back where the probe was
+    /// not put in front of the shell, so give it a limit.
+    pub async fn probed(&self) {
+        let _ = self.probed.clone().wait_for(|probed| *probed).await;
+    }
+
     /// How it stands.
     pub fn state(&self) -> State {
         *self.state.borrow()
@@ -288,7 +301,12 @@ impl Drop for Client {
 }
 
 /// Talks to the server until the session is over.
-async fn talk(shared: Arc<Shared>, sockets: impl Sockets, tell: watch::Sender<State>) {
+async fn talk(
+    shared: Arc<Shared>,
+    sockets: impl Sockets,
+    tell: watch::Sender<State>,
+    tell_probed: watch::Sender<bool>,
+) {
     let mut socket: Option<UdpSocket> = None;
     // When the socket was made, or may be made at the earliest.
     let mut made = Duration::ZERO;
@@ -355,6 +373,8 @@ async fn talk(shared: Arc<Shared>, sockets: impl Sockets, tell: watch::Sender<St
                 }
                 changed
             });
+            let probed = inner.session.probed();
+            tell_probed.send_if_modified(|old| std::mem::replace(old, probed) != probed);
             inner.session.give_up(now);
             inner.session.done(now)
         };

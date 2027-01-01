@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use ferry_mosh::WIDTH_PROBE;
 use ferry_store::RelPath;
 
 use super::mosh::{self, NotOverMosh};
@@ -44,7 +45,7 @@ async fn open(
         let started = tokio::select! {
             biased;
             () = done.cancelled() => return Ok(End::default()),
-            started = mosh::start(&server, folder, line) => started.inspect_err(failed)?,
+            started = mosh::start(&server, folder, WIDTH_PROBE, line) => started.inspect_err(failed)?,
         };
         let why = match started {
             Ok(client) => match mosh::answered(&client, line).await {
