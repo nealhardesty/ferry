@@ -507,11 +507,19 @@ def vault() -> None:
     see(f"{NAME}-vault")
     tap("New Folder")
     see("Cancel")
-    typed("Secret")
+    typed("Hideaway")
     tap("New Folder", last=True)
-    see("Secret")
-    if "vault.cryptomator" not in shell(f"ls {PHONE}-vault") or "Secret" in shell(f"ls -R {PHONE}-vault"):
+    see("Hideaway")
+    if "vault.cryptomator" not in shell(f"ls {PHONE}-vault") or "Hideaway" in shell(f"ls -R {PHONE}-vault"):
         raise Stopped("the vault's files are not on the phone, or show a name")
+    tap("Hideaway")
+    see("This folder is empty")
+    time.sleep(2)
+    if "not debuggable" in shell(f"run-as {PACKAGE} true"):
+        print("        not looked for in Ferry's own storage: this build does not let anybody in", flush=True)
+    elif found := shell(f"run-as {PACKAGE} grep -rl Hideaway . 2>/dev/null").strip():
+        # SPEC §10.5: a name in a vault is not written down anywhere (found in `window.xml`, 2027-01-01).
+        raise Stopped(f"a folder's name in the vault is in Ferry's own storage: {found}")
     tab("Browse")
     button_of(f"{NAME}-vault", "More")
     tap("Lock")
@@ -523,7 +531,7 @@ def vault() -> None:
     see("That password does not open this vault.")
     fill("Password", "walk-the-plank", clear=20)
     tap("Unlock")
-    see("Secret")
+    see("Hideaway")
     tab("Browse")
     button_of(f"{NAME}-vault", "More")
     tap("Remove Vault…")
