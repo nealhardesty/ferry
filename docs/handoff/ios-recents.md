@@ -27,3 +27,16 @@ on the branch `ios-recents`.
 them the stand-in core has `-FerryPreviewRoll YES` (a folder of 100 pictures, one in Recents and one in Favorites) and
 `-FerryPreviewLate 0.5` (what stands above a folder comes half a second after a finger came down).
 
+## Measured, on a simulator on a Mac that was busy with other work
+
+- Opening a file with its folder's list beside it: 1.3 ms with 100 files in the folder, 6 with 1,000, 31 with 5,000;
+  the file alone 0.3. A folder on the device that was never listed: 7, 19 and 112 ms.
+- Medium icons, 300 photos, 8 seconds of scrolling at 2,500 points a second: no more late frames than before (0 to 1 of
+  479, before 1 to 4), and no more memory (at most 26 MB over the start, before 47 to 56).
+- Making the large thumbnail of a 12-megapixel photo takes 6 to 33 ms, the small one 2 to 7.
+
+## Not tested
+
+A real iPhone or iPad; VoiceOver itself (the trait and the action are there, the focus was not listened to); a real
+server or computer over SSH for the next file (the stand-in core, and the real core on a device folder); iCloud Drive.
+
