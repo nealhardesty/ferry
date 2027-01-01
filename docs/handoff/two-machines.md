@@ -52,10 +52,10 @@ The core is shared, and the iPhone app breaks when its interface changes shape. 
 | The reference model in `ferry-engine/tests/model.rs` knows what a version tag says | The Nightly of 2026-12-31 failed (issue 16; `make test-scenarios ONLY=1798717051 CONFIG=release`, and it fails the same way on the PC). **The engine kept its rule, the model does not know it; nothing was lost.** Add-only, the target's version wins: on the target `d1/a.txt` was moved away, Ferry copied it there again, that copy was moved away too, and the first one was moved back. Its bytes, size and time are those of the snapshot, its version tag is not. SPEC §6.20, 1 lets the tag decide, so the engine takes the file for changed, and with the hub's changed too it is a conflict and the target's stays. The model compares bytes only and expects the hub's file there | **Done, 2026-12-31**, with this row: the model knows a file by its identity too, that seed is a test of its own, and 21,000 histories pass. SPEC §6.1 now says what §6.20 says. The engine is unchanged |
 
 **For the Windows machine, 2027-01-01: a new kind of connection is coming, `ConnectionKind.SSH`.** Its API is on the branch `ssh` since
-9e5c2c5, and [ssh.md](ssh.md) is the design. An exhaustive `when` over `ConnectionKind` or `ConnectionSettings` does not compile without the new
+9e5c2c5, and `docs/handoff/ssh.md` there is the design. An exhaustive `when` over `ConnectionKind` or `ConnectionSettings` does not compile without the new
 case. So that Android never fails on `master`: merge `ssh` into your branch now and add the cases, with the form and the terminal to follow, or tell us
 here that the Mac should add the bare cases itself when it merges. Nothing connects yet: every call answers `store.backend.not-built`.
-mosh has been studied with success ([ssh-mosh.md](ssh-mosh.md) on the branch `ssh-mosh`): the terminal view has to be in application cursor mode for it.
+mosh has been studied with success (`docs/handoff/ssh-mosh.md` on the branch `ssh-mosh`): the terminal view has to be in application cursor mode for it.
 
 **Seen in CI by the Windows machine, 2026-12-31:** on `157f555` the second iOS test group failed in two unit tests,
 `PDFReaderTests/restless(act:layout:)` and `PDFReaderTests/forgotten`. Everything else passed. Not looked into here. On `ccfcf33` (run 52997097538) the first group
