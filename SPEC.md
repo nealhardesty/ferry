@@ -29,7 +29,7 @@ What Ferry does, and the exact rule for each case. Two implementers working from
 8. [Stores](#8-stores) · 9. [File operations](#9-file-operations) · 10. [Vaults](#10-vaults) · 11. [Git and GitHub](#11-git-and-github) · 12. [Built-in server and web shares](#12-built-in-server-and-web-shares) · 13. [Configuration export](#13-configuration-export)
 14. [Security and privacy](#14-security-and-privacy) · 15. [Background sync](#15-background-sync)
 16. [The apps: structure and screens](#16-the-apps-structure-and-screens) · 17. [File actions, marks and views](#17-file-actions-marks-and-views) · 18. [Settings](#18-settings) · 19. [iOS and iPadOS project](#19-ios-and-ipados-project) · 20. [Android project](#20-android-project) · 21. [Automation, links, notifications and widgets](#21-automation-links-notifications-and-widgets) · 22. [Viewers, editor and first launch](#22-viewers-editor-and-first-launch)
-23. [Performance targets](#23-performance-targets) · 24. [Versioning and the public surface](#24-versioning-and-the-public-surface) · 25. [What never goes in the repository](#25-what-never-goes-in-the-repository) · 26. [Unverified claims](#26-unverified-claims) · 27. [Field notes](#27-field-notes)
+23. [Performance targets](#23-performance-targets) · 24. [Versioning and the public surface](#24-versioning-and-the-public-surface) · 25. [What never goes in the repository](#25-what-never-goes-in-the-repository) · 26. [Unverified claims](#26-unverified-claims) · 27. [Field notes](#27-field-notes) · 28. [Ferry on a computer](#28-ferry-on-a-computer)
 
 ---
 
@@ -182,6 +182,7 @@ All twenty choices are settled and nothing is open. Each has a number so that co
 | **D-19** | The first run of a sync (2026-12-27, at the owner's request) | It applies without asking when it is plainly safe: it only copies files to a side that lacks them and records files that already match. It still stops and asks when it would raise a conflict, when it would merge two folders that have no file in common, when any other guard trips (§6.9), or when the sync is set to review its first run, a per-sync setting that is off by default (§6.10) | Setting up a sync had too many steps: "I really just want to do the sync, not wait for an approval. Only if it's a dangerous operation should we be waiting for that review." A first run never deletes (P8), so one with no conflict changes no file that exists | Every first run shows its plan and waits, as built until 0.4.0: safe by construction, and a question nobody needed for an empty target |
 
 | **D-20** | Leaving a folder out of a sync (2026-12-28, by the owner) | A `.syncignore` file in the folder. It counts on either side, in any folder; deleting it, from any device or program, resumes the folder. The same is offered while a sync is being made. A single file is still excluded in the database (§6.14, §6.15) | It can be seen and undone without Ferry, and it holds for every device that syncs the folder. "The easy thing is just to delete the file to resume syncs" | An exclusion in the database for folders too, as built through 0.6.0: invisible outside the app, and gone with it |
+| **D-21** | Ferry on a computer (2027-01-01, by the owner) | One terminal program for Mac, Linux and WSL2: a daemon that syncs, a terminal screen and the commands, with the setup in a text file (§28). Devices stay separate; the setup can be copied | Syncing unattended is what is wanted there; the system's own programs show files well. One screen to maintain instead of three apps | A native app for each desktop, as planned on 2026-12-28. Native Windows comes later, if at all |
 
 Identifiers that follow from D-13: the share extension is `com.roadwaffle.ferry.share`, the widgets `com.roadwaffle.ferry.widgets`, the app group `group.com.roadwaffle.ferry`, the iCloud container `iCloud.com.roadwaffle.ferry`. Whether to list the app publicly on either store waits for phase 6.
 
@@ -3251,3 +3252,280 @@ Hard-won facts: things learned by running something and being surprised. Newest 
 | 2026-12-31 | **PDFKit's search for form fields stands still for good once very many documents are shown in a short time.** Each document waits for Vision on a thread of its own, and Vision needs one more of the same threads: with about 95 of them none went on, and every view and document stayed in memory. With a copy for each view thirty files were enough. What starts it is the view's own notification, `PDFViewVisiblePagesChanged`, which it asks for once, as it is made; `removeObserver` takes it away for good, and there is no other effect than that nothing is searched for forms and no words are read in pictures. So only a page without text, and the scroll, are shown by a view that reads, and at most 24 documents are read at once (`PDFSheet.mostRead`) | The page turner's test 105 times in one process, iPhone and iPad: 165 threads, the same ones in three samples. A trial app, iOS 27.3: 200 documents as they are, 269 threads and 194 documents still held after 40 s; 300 with the notification taken away, no search, 28 threads and none held. Not tried on a device |
 | 2027-01-01 | **Cutting a page that a `PDFView` shows can end the app a moment later.** `PDFPage.setBounds` makes PDFKit lay the view out once more, by a block put off on the main queue, and that block reads a null pointer where the view has gone by then (`-[PDFDocumentView layoutDocumentView]`, from `didRotatePageNotification:`). Ferry did that wherever Trim Margins was switched while a file was open, 0.12.0 too. So a document is cut only where no view has it, and the views get a new copy (`PDFCanvas.cut`) | Once in Ferry's own tests, iPhone simulator, iOS 27.3. A trial app that cut the pages and closed the window at once ended 3 times of 3; with the first document cut and a new copy given to the view it lived 3 times of 3, 240 views each |
 | 2027-01-01 | In Compose, a drag measured from the thing that is dragged is measured from something that moves under the finger: `draggable` on the line between two panes put it 128 px too far after one jump of 300 px, and 21 px short, the system's touch slop, after a slow one. The finger's place in the window, counted from where it came down, is exact in both | Measured with `input motionevent` on Android 17, before and after |
+
+---
+
+## 28. Ferry on a computer
+
+Decided by the owner on 2027-01-01 (D-21). On a Mac, on Linux and in Windows through WSL2, Ferry is **one program for the terminal**, `ferry`, that is three things:
+
+- a **daemon** that keeps syncs running with nobody there;
+- a **terminal screen** that shows how they are and sets everything up;
+- the **commands** of §24.6, for scripts and for people who prefer them.
+
+There is no desktop app with windows. Previews, media, a PDF reader and a file manager are left to what the computer already has.
+
+**Nothing in this section is built yet** unless a part says "as built". The order is ROADMAP §4.4, the construction ARCHITECTURE §15.
+
+### 28.1 What it is for
+
+| It does | It does not |
+|---|---|
+| Runs syncs by themselves: on change, on a schedule, after sleep, after a restart | Show or play files |
+| Reaches everything the phone apps reach through the core: SMB, S3, WebDAV, Google Drive, SSH, a folder of this computer | Offer a file manager with two panes. Single copies and listings stay as commands |
+| Uses a vault as a folder of a sync, so that a server can keep an encrypted copy in a bucket | Mount anything as a drive |
+| Keeps chosen Git repositories up to date with the one-button sync (§11) | Edit code, or resolve a merge |
+| Is set up completely from the screen, completely from commands, or from one text file | Need an account, a browser page or a second device |
+| Waits quietly until somebody looks | Send notifications, mail or web calls (§28.8) |
+
+Five rules settle what the rest leaves open:
+
+1. **The promises are the same.** §7 and the guards of §6.9 hold on a computer without exception. Being unattended never makes a run bolder.
+2. **Everything the screen does, a command does.** The screen changes nothing except through a command, and shows which one.
+3. **The setup is a text file the person owns.** The screen and the commands edit that file; they keep no second truth beside it.
+4. **One thing that is stuck stops only itself.** A sync that waits or needs approval holds up no other.
+5. **Nothing listens on the network.** The daemon is reached through a socket file that only its user can open. A server is managed with `ssh -t server ferry`.
+
+### 28.2 One program
+
+| Typed | Result |
+|---|---|
+| `ferry` in a terminal | Opens the screen (§28.9). With no setup yet, the first steps (§28.10) |
+| `ferry` with no terminal | Help, and status 2. A script never hangs on a screen |
+| `ferry <command>` | Runs the command (§24.6) |
+| `ferry daemon …` | Manages the daemon (§28.3) |
+
+**Who does the work.** One process at a time has the data folder open, held by a lock on a file in it. Today nothing prevents two `ferry sync run` from working on one sync at the same moment; the lock ends that.
+
+- **A daemon runs:** every command is carried out *by the daemon*, with its output, its questions and its exit status passed through to the terminal that asked. The commands, their flags, their JSON and their statuses do not change.
+- **No daemon runs:** the command takes the lock and does the work itself, as today. Nothing is started behind anyone's back.
+- **Another command has the lock:** it says which, and waits up to ten seconds, or as long as `--wait` says. Then status 12, *busy*.
+
+A command given to the daemon keeps the folder it was typed in, so relative paths mean what they say. Ctrl-C stops the command, not the daemon. Closing the terminal stops a command that was printing, but not a sync run that it started.
+
+### 28.3 The daemon
+
+| Command | What it does |
+|---|---|
+| `ferry daemon install` | Starts the daemon now and at every login or start of the computer, in the way that computer has (below). Run again, it repairs what is there |
+| `ferry daemon uninstall` | Undoes exactly that. Setup, history and files stay |
+| `ferry daemon start`, `stop`, `restart` | `stop` lets the file under way finish, for up to 30 seconds, and ends the runs as interrupted; the next run carries on (§7, P4) |
+| `ferry daemon run` | Runs it in the foreground, for a container or a supervisor of one's own |
+| `ferry daemon status` | Running or not, since when, which version, started by what |
+| `ferry daemon log [--follow]` | The log of §14.6, with the same rule: no secret and no file content |
+
+| Computer | What `install` uses | To know |
+|---|---|---|
+| Mac | A launch agent of the user, `com.roadwaffle.ferry.daemon` | It runs while the user is logged in. macOS guards Desktop, Documents, Downloads, iCloud Drive and other disks: `install` tries each folder that the setup names and says which one needs permission and where to give it ⚠ V-51 |
+| Linux with systemd | A user service, `ferry.service` | Without `loginctl enable-linger` a user's services stop at logout. On a computer reached only by SSH `install` explains this and offers to turn it on |
+| WSL2 with systemd | The same user service | Windows stops a WSL system soon after its last terminal closes. The daemon keeps it running for as long as it runs itself; `keep_wsl_running = false` turns that off ⚠ V-52 |
+| WSL2 without systemd | A Windows task at login that starts it | `install` says what it will make, and asks first |
+| Anything else | Nothing | It prints the one line, `ferry daemon run`, to put into whatever starts programs there |
+
+It never runs as root. Asked to, it refuses, and says why: files would belong to the wrong user.
+
+**A new version.** A command that finds a daemon of another version says so, and offers to restart it. Runs under way end as with `stop`.
+
+**What it costs when idle** is a target to measure, not a promise: under 40 MB of memory, and no work at all between events beyond one look at the clock a minute.
+
+### 28.4 The setup file
+
+`$XDG_CONFIG_HOME/ferry/ferry.toml`, by default `~/.config/ferry/ferry.toml`, on a Mac too. It is meant to be read, edited by hand and kept in Git.
+
+```toml
+version = 1
+
+[connection.NAS]
+kind = "smb"
+address = "nas.local"
+user = "sam"
+
+[connection.Bucket]
+kind = "s3"
+address = "s3.example.com"
+key_id = "EXAMPLE"
+
+[vault.Private]
+in = "Bucket:backups/private"
+unlock = "stored"                  # or "ask", the default
+
+[sync.Photos]
+folders = ["~/Pictures", "NAS:photos"]
+mode = "two-way"                   # or "mirror", "add-only"
+when = ["change", "every 15 minutes"]
+
+[sync."Papers, encrypted"]
+folders = ["~/Documents/Papers", "Private:"]
+mode = "mirror"
+when = ["02:00"]
+skip = ["*.tmp", "Drafts/"]
+computers = ["mini"]               # only here; without the line, everywhere
+
+[repository.notes]
+folder = "~/notes"
+when = ["change", "every 30 minutes"]
+```
+
+- **A folder** is a path of this computer (`~/…` or `/…`), or `name:path`, where the name is a connection, a vault or a named location. On SMB and S3 the first part of the path is the share or the bucket. The first folder in the list is the first folder of the sync (README).
+- **A missing line means the default.** `ferry config show --all` prints every setting with its value.
+- **No password, key or token is ever in it.** A word that looks like one (`password`, `secret`, `token`) is refused, with the command that stores it properly.
+- **The screen and the commands change only the lines they must.** Comments, order and blank lines stay. The file is written whole to a new file and moved into place, and the version before is kept as `ferry.toml.before`.
+- **If the file changed since the screen read it**, the screen reads it again and applies its one change to the new text. If the same line changed, it shows both and asks.
+
+**What the daemon does with a change** of the file, within a second or two of it being saved:
+
+| The file | The daemon |
+|---|---|
+| Is right | Applies it. A sync that is running finishes its run with the old setup first |
+| Has a mistake anywhere | Applies none of it, goes on with the last good setup, and reports line, column and what would be right. `ferry config check` does the same without applying |
+| Is missing, or empty, and was not before | The same: goes on, and reports it. **A lost file never counts as "remove everything"** |
+| Changes the mode or a folder of a sync that has run | That sync shows its changes and waits for approval once (§6.9, `needs_preview`) |
+| No longer has a sync | The sync is removed from Ferry. No file is touched. Put back later, its first run is a first run, which deletes nothing (P8) |
+| Has a sync under a new name, with the same folders and mode, and the old name is gone | A rename. Its history stays |
+| Is one this computer has never seen (a copied file, a new computer) | Nothing runs yet. `ferry status` and the screen list what would start here, and one yes starts it. Choosing only some writes the `computers` line |
+
+**Kept in the database instead**, because it is not setup: what each sync remembers, history, conflicts, trash, approvals, a pause, and the files told not to sync one by one (§6.14).
+
+### 28.5 Secrets
+
+As in §24.6, the place is chosen once and said out loud, never changed silently. `ferry` picks the first that works, **names it**, and remembers it for this computer. `ferry secrets where` shows it; `ferry secrets move <place>` moves everything to another.
+
+| Order | Place | Works when |
+|---|---|---|
+| 1 | The login keychain | On a Mac |
+| 2 | The desktop's keyring (Secret Service) | On a Linux desktop, and only if it can be read with nobody there. A keyring that stays locked until somebody logs in at the desk does not count |
+| 3 | systemd's encrypted credentials | On a Linux with a systemd new enough to do it for a user ⚠ V-53 |
+| 4 | A file only the user can read | Everywhere. It is not encrypted, and `ferry` says so once, when it is chosen |
+
+**A vault's password** is not kept unless the setup says `unlock = "stored"`. With `"ask"`, its syncs wait after a start until `ferry vault unlock <vault>`, or Unlock on the screen, and then it stays unlocked until the daemon stops or somebody locks it: idleness locks nothing here, because an unattended sync is always idle to a person. The password goes over the daemon's socket, into memory, and nowhere else.
+
+**Google Drive** is signed in to in the browser, with a client ID of the Desktop type (§8.5). On a computer without a browser `ferry drive login` prints the address to open on any other one; the page that then fails to load has the answer in its address, and that address is pasted back ⚠ V-54.
+
+### 28.6 When a sync runs
+
+The rules are those of §5.3 to §5.7. What a computer adds:
+
+- **On change is real.** The daemon watches the folders of this computer and runs the sync once they have been quiet for five seconds. What a watcher reports is a hint; every run still compares everything.
+- **Folders that cannot be watched are looked at on a timer**, every 5 minutes unless the setup says otherwise: Windows folders seen from WSL2 (`/mnt/c`), network mounts, and any folder once the system has no watches left. The sync says so: "Checked every 5 minutes: Windows folders cannot be watched from here."
+- **The other end** is looked at every 15 minutes, and through Google Drive's list of changes, which costs almost nothing.
+- **A new sync** therefore has `when = ["change", "every 15 minutes"]` unless it is given something else. Times (`"02:00"`), intervals and cron expressions (`"cron 0 3 * * 0"`) can be mixed.
+- **After sleep or a restart**, whatever was missed is one run, not one for each time missed.
+- **Conditions** start out empty: any network, on battery too. `only_on_power = true` and `only_on_networks = [...]` exist for laptops.
+- **A disk that is not plugged in** makes its syncs wait. An empty folder where the disk should be does the same through the guard for an empty side (§6.9).
+- **Up to three syncs run at once**, and never two that share a folder.
+
+`ferry pause [<sync>] [for 2h]` holds all syncs, or one, until the time is up or `ferry resume`. A pause outlasts a restart, and the screen and `ferry status` always show it.
+
+### 28.7 Git repositories
+
+Each `[repository.…]` names a folder that is a clone. The daemon does the one-button sync of §11 on its triggers: get, commit, send. Whatever §11 stops for stops here as well and needs a person; the working copy is left as it was. A commit made unattended has the message template of §11, with this computer's name.
+
+### 28.8 What needs a person
+
+The daemon sends nothing. It is asked: on the screen, or with `ferry status`.
+
+```text
+$ ferry status
+2 need you · 1 waiting · 6 fine                       daemon running 12 days
+
+  Papers, encrypted   Needs approval   would delete 412 of 980 files in Private
+                                       ferry sync plan "Papers, encrypted"
+  Photos              1 conflict       IMG_2041.jpg changed in both folders
+                                       ferry sync conflicts Photos
+  Music               Waiting          NAS does not answer, since 09:12
+```
+
+- **What needs somebody is on top, each with the command that deals with it.** What is fine is a number, until `--all`.
+- **`--short`** is one line for a shell prompt or tmux, and nothing at all when all is well: `ferry: 2 need you`. It answers in under 50 ms, and never waits for a server.
+- **`--watch`** keeps it up to date. **`--json`** has everything.
+- **Exit status**: 0 when nothing needs anybody, 20 for problems or conflicts, 21 for needs approval, 23 for a failed run; the worst wins. Waiting is 0: it clears by itself. If no daemon runs, the first line says so, and the status is 25 if the setup has syncs that should be running.
+
+What counts as needing a person: a run that needs approval, a conflict, files that could not be copied in two runs in a row, a sign-in that was refused, a vault to unlock, a full disk, a mistake in the setup file, a repository that stopped, and anything that has waited for more than a day.
+
+### 28.9 The screen
+
+Calm, and readable at 80 by 24. It is a view of the daemon: closing it stops nothing, and several can be open at once.
+
+```text
+ Ferry   1 Syncs  2 Connections  3 Vaults  4 Repositories  5 Activity  6 Settings
+ 2 need you: Papers, encrypted · Photos                            n next one
+────────────────────────────┬───────────────────────────────────────────────────
+ ! Papers, encrypted        │ Photos                                two-way
+ ! Photos                   │ ~/Pictures  ⇄  NAS:photos
+ ~ Music           waiting  │
+ ● Camera             64%   │ 1 conflict      IMG_2041.jpg changed in both
+ ✓ Books             09:41  │ Last run        09:40 · 14 copied · 38 s
+ ✓ Recipes           09:30  │ Next            on change, or 09:55
+ ✓ Music videos      02:00  │ Last 24 hours   ··▂···▁····█··▁···!
+ – Old laptop          off  │
+                            │ s sync now   p preview   c conflicts   e edit
+────────────────────────────┴───────────────────────────────────────────────────
+ Camera: uploading DSC_0192.raw  31 of 48 MB   11 MB/s       : commands   ? keys
+```
+
+| Tab | Shows | Does |
+|---|---|---|
+| **Syncs** | Every sync with its status, the chosen one in full: folders, last and next run, the last 24 hours, problems | New, edit, sync now, stop, preview, approve, resolve, pause, turn off, remove, history, trash and put back |
+| **Connections** | Each with how it is, and what uses it | Add, test, sign in again, edit, remove |
+| **Vaults** | Locked or unlocked, where its encrypted files are, which syncs wait for it | Create, add, unlock, lock, keep the password |
+| **Repositories** | Branch, what is to get and to send, the last sync | Add, clone, sync now, edit, stop syncing |
+| **Activity** | What is being copied, and the runs so far, newest first, each down to its files | Stop, filter, open a run |
+| **Settings** | Defaults, the daemon, where secrets are, the setup file | Change, install the daemon, open the file in `$EDITOR`, check it |
+
+**Keys.** `j` `k` and the arrows move, Enter opens, Esc goes back, Tab changes panes, `1`–`6` change tabs, `/` finds, `n` goes to the next thing that needs somebody, `?` shows the keys that work here, `q` leaves. The mouse works: click, double-click, wheel. `:` opens **the list of all commands**, found by typing a few letters. There is no prefix key, since nothing else runs inside it.
+
+**Rules for it:**
+
+- **Each action says its command.** The list of commands and the foot of every form show what would be typed in a shell, and `y` copies it. Whoever sets up one sync on the screen can script the next ten.
+- **A form is one page**, with the defaults filled in, checked while it is typed in, and with the exact lines that it will put in the setup file shown on request. Adding a connection tries it at once.
+- **A folder is chosen by looking**, on this computer, in any connection, in any unlocked vault; a new one can be made there. That is the one place where files are browsed.
+- **Preview is the centre of trust.** It lists what would be copied, replaced and deleted, in which folder, largest first, and Approve is on that page.
+- **Nothing that is offered is then refused.** Remove says what goes with it, and does all of it after one yes (§16).
+- **Asks only when it matters**: a deletion, an approval, a removal. Never "are you sure you want to leave".
+- **Colour is never the only sign.** Each status has its character and its word. `NO_COLOR`, light and dark terminals, and terminals without Unicode are supported.
+- **The words are the README's.**
+
+**When it opens**, the line under the tabs says what happened since it was last looked at: "Since yesterday 18:04: 31 runs, 412 files, 1 needs you".
+
+**`ferry why <file>`**, and Why? on the screen, answer the question every sync program leaves open: is this file synced, by which sync, what was last done with it and when; or, if not, which rule in which line of which file leaves it out.
+
+### 28.10 The first five minutes
+
+`ferry` on a computer that has no setup shows one page, each part of which can be skipped:
+
+1. **Bring a setup**: a `ferry.toml`, or an export from a phone (§28.11). Or start fresh.
+2. **Where passwords will be kept**: the place found (§28.5), already chosen.
+3. **Connect something**: a server, a bucket, Google Drive, a computer over SSH, or nothing yet.
+4. **Make a sync**: two folders, and Start Syncing.
+5. **Keep it running**: install the daemon, with what that means here.
+
+The same without a screen: `ferry setup --yes`, and then the commands.
+
+### 28.11 From one computer to another, and from the phone
+
+Devices stay separate; only the setup is copied.
+
+- **Computer to computer:** copy `ferry.toml`, by hand, with Git, or `ferry config export`. Then `ferry secrets ask` goes through what is missing and asks for each. `ferry config export --with-secrets` makes one file encrypted with a passphrase instead, in the `age` format of §13.
+- **Phone to computer, and back:** the export of §13. `ferry config import <file>` shows what the file has, lets each item be taken or left, and adds it to `ferry.toml`. A folder of the phone has no counterpart, so its syncs ask for a folder of this computer.
+- **Google Drive** needs a client ID for each kind of device (§8.5). Whether a sign-in made on the phone can be used here with the phone's own client ID is ⚠ V-55.
+- A sync that came from elsewhere starts as a first run. It deletes nothing (P8).
+
+### 28.12 Windows
+
+First WSL2, with the Linux program as it is. Windows folders are reached under `/mnt/c`, looked at on a timer (§28.6), and a Linux system that cannot keep the difference between `a.txt` and `A.txt` there is treated as any other store that cannot (§6).
+
+Native Windows comes later, and is kept possible: the socket, the service, the watcher and the secret store are each behind one interface (ARCHITECTURE §15), and no other part of the daemon or the screen may assume Unix.
+
+### 28.13 Public surface
+
+Added to §24.3: the setup file's format and its `version`, the daemon's commands, `ferry status` with its JSON and statuses, and status 12. The messages between `ferry` and its daemon are *not* public; the two are always the same version.
+
+### 28.14 Left out on purpose
+
+| | Why |
+|---|---|
+| Notifications, mail, web calls | The owner looks at the screen or asks `ferry status`. What a person wants to send can be built on `ferry status --json` |
+| One Ferry managing another over the network | It needs pairing, permissions and a port. SSH does it already |
+| Loosening a guard for a sync | The same guards everywhere |
+| Desktop apps, a menu bar icon, mounting a vault as a drive | D-21 |
+| Running as root for several users | One user, one daemon |

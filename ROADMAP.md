@@ -221,7 +221,7 @@ Open questions to settle: V-14, V-15, V-16.
 | Git: clone, branch, edit, push · one-button up and down · GitHub pull requests | 5 |
 | WebDAV server · web shares · zip download and upload drop area | 6 |
 | Widgets | 6 |
-| SMB server · Mac, Windows and Linux apps · Files app location · Photos | Later (§4, §5) |
+| SMB server · Ferry on a computer (§4.4) · Files app location · Photos | Later (§4, §5) |
 
 ---
 
@@ -282,6 +282,11 @@ The design was checked against documentation. These points can only be settled b
 | **V-47** | Does the Android sign-in work against Google: an Android-type client with "Enable custom URI scheme" on, coming back to `com.roadwaffle.ferry:/oauth2redirect`? Can a project in Personal mode hold a second client beside the iPhone's? Do the wizard's Android steps match the console? Everything so far met only a stand-in for Google | Google Drive on Android (SPEC §8.5) | 4 | |
 | **V-48** | How do *other people's* Android phones get Google Drive, when Google registers Ferry's package name and certificate in one project only? The ways, with sources: `docs/handoff/android-drive.md` | Google Drive on Android for anyone but the first to register (SPEC §8.5) | 4 | |
 | **V-49** | Why did shared storage on Android once say that a repository was not there? Seen once, in a unit test on `/sdcard`. Not seen again in three runs of that test, nor by probes of `HEAD`, `refs/`, `objects/` and `config` while each was replaced and while real git worked beside them. The probes used `stat` and `read`; libgit2 may ask in another way. The log now says which part was missing | Unattended syncs of repositories (SPEC §11.2) | 4 | |
+| **V-51** | Can a launch agent on macOS read Desktop, Documents, iCloud Drive and other disks once the person has allowed it, does that outlast an update of the program, and can Ferry tell "not allowed" from "empty"? What does reading a file do that iCloud has not downloaded? | The daemon on a Mac (SPEC §28.3) | §4.4, step 5 | |
+| **V-52** | Does a daemon keep a WSL2 system running after the last terminal closes, and come back after Windows restarts, with systemd and without? | The daemon in WSL2 (SPEC §28.3) | §4.4, step 5 | |
+| **V-53** | From which systemd on can a user's service encrypt and decrypt credentials without root, and do Ubuntu LTS and Debian stable have it? | Secrets on a server (SPEC §28.5) | §4.4, step 5 | |
+| **V-54** | Does Google's sign-in for a Desktop-type client work when the browser is on another computer and the address it ends at is pasted back? | Google Drive on a server (SPEC §28.5) | §4.4, step 6 | |
+| **V-55** | Can a computer go on using a Google sign-in made on an iPhone, with the iPhone's client ID? | Copying a setup from the phone (SPEC §28.11) | After §4.4 | |
 
 Lower-stakes claims that block nothing are listed in SPEC §26.
 
@@ -296,7 +301,7 @@ Asked for by the owner, after 1.0.
 | Skip single files while making a sync, and show folder sizes there | Small | New Sync switches whole folders off (SPEC §6.15). A file can be skipped once the sync exists, or by a pattern in `.syncignore` |
 | Photos, basic support | Medium on iOS; nothing on Android | The Swift backend pattern used for iCloud Drive (ARCHITECTURE §7.2) |
 | SMB server | Large | A foreground-only experiment; the Rust server library maturing |
-| Mac, Windows and Linux apps (§4.4) | Large each | The core as it stands; a shell for each. Far backlog |
+| Ferry on a computer: a daemon and a terminal screen for Mac, Linux and WSL2 (§4.4) | Large | Nothing. Begun on 2027-01-01, not after 1.0 |
 | Vault passwords from a password manager (§4.3) | Small | A website domain the owner controls |
 | A PDF reader for reading, not only for a look (§4.6) | Medium on iOS, large on Android | On iPhone and iPad built: the reader in 0.11.0, Continue Reading, Show as Text, Read Aloud, Recognize Text and the rest in 0.12.0 (SPEC §22.10). On Android the reader is built, the second part is not (`docs/handoff/parity.md`) |
 | A backup of Ferry's configuration, kept in a folder (§4.8) | Medium | The configuration export (SPEC §13), which is not built |
@@ -333,19 +338,23 @@ Asked for on 2026-12-28. Today a vault's password saved by hand in 1Password or 
 
 Steps 2 and 3 can be built without the domain and help a little alone; the suggestions become automatic only with it. Waits for the owner to have a domain.
 
-### 4.4 Mac, Windows and Linux apps: outline
+### 4.4 Ferry on a computer: the daemon and the terminal screen: outline
 
-Asked for on 2026-12-28, as far backlog: an app for each desktop, fitting its platform, with the same features as the phone apps.
+Asked for on 2026-12-28 as an app for each desktop. **Changed by the owner on 2027-01-01** (SPEC D-21): no desktop apps. Instead one terminal program for Mac, Linux and WSL2, with a daemon that syncs by itself and a screen to set it up. What it does is SPEC §28, how it is built ARCHITECTURE §15. Work on it began the same day, beside 0.13.0.
 
-| Platform | Shell | Notes |
+| Step | Result | Done when |
 |---|---|---|
-| Mac | SwiftUI, sharing most of the iPhone and iPad app | iCloud Drive carries over. A menu-bar item for status; syncs run while the app is closed |
-| Windows | A native shell over the core | A tray icon; a service or a start-up task for unattended syncs |
-| Linux | A native shell over the core | The command-line tool's long-running mode (§5) does the unattended part |
+| **1 · One owner** | The lock on the data folder; the daemon in the foreground; every command carried out by it, the same as alone | The tool's tests pass both ways; the test with many processes finds no second holder |
+| **2 · The setup file** | `ferry.toml`, read, checked, changed by commands, followed when it changes | The generated edits pass; no damage to the file removes a sync |
+| **3 · By itself** | Watching, schedules, sleep, pause, `ferry status`, `ferry why` | A folder's change reaches a server in under ten seconds; a day on the owner's Mac with no attention |
+| **4 · The screen** | All six tabs, the forms, the first five minutes | Everything of SPEC §28.9 without leaving it, at 80×24 |
+| **5 · Keeps running** | `ferry daemon install` on Mac, Linux and WSL2; the places for secrets | It is there again after a restart on each of the three (V-51 to V-53) |
+| **6 · Vaults and Git** | `unlock`, `[repository]`, Drive without a browser | A server keeps an encrypted copy in a bucket through a restart (V-54) |
+| **7 · To install** | Homebrew, an install script, downloads for Mac and Linux on both processors, with checksums | A new computer syncs five minutes after the first command |
 
-A desktop has no limit on background time and can watch folders for changes, so syncs can be instant and unattended there in a way they cannot be on a phone.
+Steps 1 to 5 are the first version that can be used. Everything is built on the Mac; WSL2 is tried on the Windows PC (`docs/handoff/two-machines.md`).
 
-**To talk about when it is scheduled: features only a desktop can have.** The first named is **mounting a vault as a drive**, done by Ferry itself (FUSE on Mac and Linux, its counterpart on Windows) over the vault code the core already has, so that a vault opens in any program without waiting on Cryptomator's own app. The rule of SPEC §10.2 holds there too: from the published format, never from Cryptomator's libraries. Other candidates: mounting any location as a drive, and a Finder or Explorer extension showing sync state.
+**Afterwards, in this order if at all:** the export from and to the phone (V-55, with §4.8); passwords from a command such as a password manager's; changes on SMB servers at once (§5); native Windows.
 
 ### 4.5 No marker file on a sync's folders: outline
 
@@ -477,7 +486,6 @@ Proposed and not committed.
 | Verify on a schedule | A periodic content comparison of both sides | Small |
 | Bandwidth limits and time windows | | Small |
 | A call to a web address after a run | Lets other tools react to a sync | Small |
-| A long-running mode for the command-line tool | Scheduled syncs on a server or desktop | Medium |
 | More viewers: EPUB, tables for CSV, a tree for JSON | The viewer registry makes each a small addition (SPEC §22.1) | Small each |
 | Control Center control on iOS; Quick Settings tile on Android | Run a sync without opening the app | Small |
 | An encrypted thumbnail cache for vaults | Vault thumbnails currently live in memory only | Small |
@@ -505,6 +513,7 @@ Considered for 1.0 and moved out for a stated reason.
 
 | Item | Reason |
 |---|---|
+| Desktop apps with windows; mounting a vault or a location as a drive | Ferry on a computer is a daemon and a terminal screen (SPEC D-21) |
 | iCloud Drive on Android | Apple offers no interface for it |
 | SMB 1 | Insecure and absent from the library |
 | Editing PDFs, images or video | The brief asks for hand-off to another app |

@@ -10,7 +10,7 @@ How Ferry is built, and why it is built that way.
 
 1. [The shape](#1-the-shape) · 2. [Options considered](#2-options-considered) · 3. [What lives where](#3-what-lives-where) · 4. [Crates and runtime](#4-crates-and-runtime) · 5. [Errors, events and logging](#5-errors-events-and-logging)
 6. [The storage interface](#6-the-storage-interface) · 7. [Backends](#7-backends) · 8. [Data model](#8-data-model) · 9. [The boundary between core and apps](#9-the-boundary-between-core-and-apps) · 10. [Platform storage](#10-platform-storage)
-11. [Toolchain and repository layout](#11-toolchain-and-repository-layout) · 12. [Build, release and CI](#12-build-release-and-ci) · 13. [Testing](#13-testing) · 14. [Dependencies](#14-dependencies) · 15. [Mac and Windows later](#15-mac-and-windows-later)
+11. [Toolchain and repository layout](#11-toolchain-and-repository-layout) · 12. [Build, release and CI](#12-build-release-and-ci) · 13. [Testing](#13-testing) · 14. [Dependencies](#14-dependencies) · 15. [The daemon and the terminal screen](#15-the-daemon-and-the-terminal-screen)
 
 ---
 
@@ -1280,11 +1280,99 @@ Nothing in the list is GPL without an exception, so the project can take any lic
 
 ---
 
-## 15. Mac and Windows later
+## 15. The daemon and the terminal screen
 
-Neither is blocked by anything in this design, and the command-line build runs on both from phase 1.
+What they do is SPEC §28. This is how they are built. Nothing here blocks the phone apps, and **nothing in the core knows that it runs in a daemon**. The crates below join the table of §4, and its test, in the commit that creates each.
 
-- **Mac.** The SwiftUI app extends to the Mac with modest work. The iCloud Drive backend carries over.
-- **Windows.** Needs a new shell; community UniFFI generators exist for C#.
+### 15.1 The shape
 
-Both are in ROADMAP §4. The rule that keeps them cheap is the one in §3: decisions in the core, screens thin.
+```mermaid
+flowchart LR
+    subgraph one["ferry, as the daemon"]
+        cmds[commands] --> core[ferry-ffi: Core]
+        sched[schedule, watchers, sleep] --> core
+        conf[setup file] <--> core
+    end
+    term["ferry <command>"] <-->|socket| cmds
+    tui["ferry: the screen"] <-->|socket| cmds
+```
+
+| Crate | Responsibility | May depend on |
+|---|---|---|
+| `ferry-wire` | The messages on the socket, their framing, the socket itself. No core types | (nothing in the workspace) |
+| `ferry-config` | `ferry.toml`: reading, checking, changing single lines, and turning it into calls on the core | `ferry-ffi` |
+| `ferry-daemon` | The lock, the socket's server, watchers, the clock, services, the state that the screen shows | `ferry-ffi`, `ferry-config`, `ferry-wire` |
+| `ferry-tui` | The screen. It sees the daemon and nothing else | `ferry-wire` |
+| `ferry-cli` | The program: its commands, and which of the above runs | All four, and `ferry-ffi` |
+
+**`ferry-tui` cannot depend on `ferry-ffi`.** That is the same rule as for the phone apps, made stricter: the screen cannot decide anything, because it cannot reach anything that decides.
+
+### 15.2 A command in the daemon is the same code
+
+A command today is a function over `App`, which has the core, the output and the way to ask for a password. In the daemon it is *the same function* with an `App` whose core is the daemon's and whose output and questions go over the socket. So there is no second list of operations to keep up to date, and a new command works through the daemon on the day it is written.
+
+What that asks of the commands, and a test holds them to:
+
+- they write only through `Out`, ask only through `prompt`, and read standard input only through `App`; never `println!`, `std::env::current_dir`, `std::env::var` or `std::process::exit`;
+- a relative path is resolved against the caller's folder, which `App` knows;
+- they stop when `App` says that the caller has gone.
+
+### 15.3 The messages
+
+Frames with a length in front and JSON inside, over a Unix socket in `$XDG_RUNTIME_DIR/ferry/`, or in the data folder where there is none. The folder is 0700, the socket 0600, and the daemon checks the user at the other end with the system as well.
+
+| From `ferry` | From the daemon |
+|---|---|
+| `hello` version, and which protocol | `hello` the same, or `other_version` |
+| `run` arguments, folder, whether it is a terminal, its size, the `FERRY_…` variables | `out`, `err` bytes · `ask` a question, hidden or not · `exit` status |
+| `input` bytes, `answer`, `stop` | |
+| `watch` | `state` all of it once, and then each part that changed |
+| `browse` a folder, for choosing one | `entries` |
+
+- **The screen does things with `run`**, as a shell would, and learns with `watch`. It has no message of its own for changing anything. That is what makes SPEC §28.1's second rule true by construction.
+- `state` is small, whole, and made from the core's events and the same records that `--json` prints. A screen that falls behind is sent the newest state, not every one between: a slow terminal never slows the daemon.
+- A frame is at most 1 MiB. Bytes of `cat` and `get` are cut into frames and wait for the reader.
+
+### 15.4 The setup file and the database
+
+The database stays what the core works from. `ferry-config` compares the file with it and makes the difference true through the same calls the apps use (`add_sync`, `update_sync`, `add_sync_target`, …), in an order that never leaves a sync with a connection that has gone.
+
+- **Whole or not at all.** Everything is checked before the first call. A failure part-way leaves a mark, and the same comparison finishes the job at the next start: making a difference true is the kind of work that can be repeated.
+- **Identity.** Each table in the database has its name in the file. A rename is recognised as SPEC §28.4 says. Anything in doubt is a removal and an addition, because that is safe: a first run deletes nothing.
+- **A folder of this computer is a location of its own**, so that the checks on a location's top folder (SPEC §6.9, SPEC §6.19) apply to exactly the folder in the file. `name:path` is a folder inside the connection's location (SPEC §6.21).
+- `toml_edit` keeps comments and order.
+
+### 15.5 Parts that differ by system
+
+Each is a trait in `ferry-daemon` with one file for each system, and a stand-in for tests:
+
+| | Mac | Linux, WSL2 | Windows, later |
+|---|---|---|---|
+| Starting by itself | launchd | systemd, or a Windows task | A service |
+| Watching | FSEvents | inotify; a timer on network and Windows folders | `ReadDirectoryChangesW` |
+| Secrets | Keychain | Secret Service, systemd credentials, a file | Credential Manager |
+| Socket | Unix | Unix | A named pipe |
+| Power, network, sleep | IOKit, SystemConfiguration | `/sys/class/power_supply`, netlink; a jump of the clock for sleep | |
+
+`unsafe` stays forbidden in all of these crates; what needs it comes from a library.
+
+### 15.6 Libraries
+
+| | For | Licence |
+|---|---|---|
+| `ratatui` with `crossterm` | The screen | MIT |
+| `notify` | Watching folders | CC0-1.0, already allowed in `deny.toml` |
+| `toml_edit` | The setup file | MIT or Apache-2.0 |
+| A Secret Service client | The Linux keyring | To be chosen; must pass `make core-deny` and need no C library |
+
+ptyro, another program by Ferry's owner, is the model for how this should feel: a daemon that owns the work, a screen that attaches to it, a command for everything. Its behaviour is the example; the code here is Ferry's own.
+
+### 15.7 Testing
+
+- **The daemon** is run for real, in a folder of its own, against the simulated store and the containers of §13.2. A test kills it at random moments and starts it again: the end state is the same (P4).
+- **Two at once:** many commands from many processes at the same moment, with a daemon and without. Never two holders of the lock, never a lost command.
+- **The setup file:** generated files and generated edits. After each, the database says what the file says; a file with a mistake changes nothing; comments stay byte for byte. Random damage never removes a sync.
+- **Every command, both ways:** the tool's own test suite runs twice, once alone and once through a daemon, and must print the same.
+- **The screen** is drawn into memory and compared with saved pictures in text, at 80×24 and 200×60, in colour and without. Another set drives the real program through a pseudo-terminal.
+- **Services** are tested where they exist: launchd on the Mac; systemd in a container; WSL2 by hand and by script on the Windows PC.
+- **Clock and sleep** come from a stand-in; no test waits for a real minute.
