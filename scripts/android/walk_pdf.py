@@ -626,11 +626,12 @@ def under_way() -> None:
 def continues() -> None:
     """Its switch in Settings."""
     walk.tab("Settings")
-    for _ in range(4):
-        # Settings may still be opening: one look too early, and Back would leave Ferry.
-        if any(any(words(n) == "Files and Transfers" for n in nodes()) or time.sleep(1) for _ in range(5)):
-            break
+    time.sleep(1)
+    # The page of it that was left open hides the tabs.
+    if not any(words(n) == "Syncs" for n in wait("a screen", nodes)):
         walk.go_back()
+    for _ in range(3):
+        shell("input swipe 540 700 540 2000 150")
     walk.reach("Files and Transfers")
     walk.reach("Continue Reading")
     picture("18-settings")
