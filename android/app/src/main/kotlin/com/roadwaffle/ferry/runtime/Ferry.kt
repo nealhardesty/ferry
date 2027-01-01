@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
@@ -50,6 +51,9 @@ class Ferry(
     val thumbnails = Thumbnails(core, events, scope)
     val vaultFiles = VaultFiles(core, events, places.state, scope)
     val drive = DriveSignIns(core, KeystoreSecretStore(folders.secrets, KeystoreKey()), scope, context.packageName)
+
+    /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
+    suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
 
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {

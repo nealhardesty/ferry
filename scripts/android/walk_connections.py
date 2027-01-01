@@ -23,7 +23,10 @@ S3 = "http://127.0.0.1:19000/ferry-test"
 def open_connection(name):
     """Its page, from Settings."""
     walk.tab("Settings")
-    walk.reach(name)
+    walk.reach("Locations and Connections")
+    walk.see("A connection is a server or an account.", part=True)
+    # A location can have the same name, and stands above it.
+    walk.tap(name, last=True)
     walk.see("Locations on it")
 
 

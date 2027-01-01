@@ -414,35 +414,5 @@ private fun CloningNow(
 internal fun CertificateDialog(
     ask: CertificateAsk,
     onAnswer: (Boolean) -> Unit,
-) = AlertDialog(
-    // Only one of the two buttons answers.
-    onDismissRequest = {},
-    confirmButton = {
-        TextButton(
-            { onAnswer(true) },
-            Modifier.testTag("trust"),
-        ) { Text(stringResource(R.string.git_certificate_trust)) }
-    },
-    dismissButton = { TextButton({ onAnswer(false) }) { Text(stringResource(R.string.git_certificate_dont)) } },
-    title = { Text(stringResource(R.string.git_certificate_title)) },
-    text = {
-        Column(
-            Modifier.verticalScrollable(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(stringResource(R.string.git_certificate_body, ask.host))
-            Text(stringResource(R.string.git_certificate_fingerprint), style = MaterialTheme.typography.titleSmall)
-            SelectionContainer {
-                Text(
-                    ask.certificate.fingerprintShown,
-                    Modifier.testTag("fingerprint"),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                )
-            }
-        }
-    },
-)
-
-@Composable
-private fun Modifier.verticalScrollable() =
-    this.then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))
+) = com.roadwaffle.ferry.ui.common
+    .CertificateDialog(ask.host, ask.certificate, onAnswer = onAnswer)

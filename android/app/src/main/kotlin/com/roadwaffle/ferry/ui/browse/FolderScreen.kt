@@ -81,6 +81,7 @@ import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.connections.CheckCertificate
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.drive.DriveSignInHere
 import com.roadwaffle.ferry.ui.drive.LeftOut
@@ -350,6 +351,7 @@ fun FolderScreen(
             state.problem?.takeIf { state.isOld }?.let { problem ->
                 OldContents(places.driveWords(locationId, problem), model::refresh) {
                     SignInAgain(ferry, locationId)
+                    CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) { model.refresh() }
                     DriveSignInHere(places, locationId, problem, onDriveAccount)
                 }
             }
@@ -389,6 +391,9 @@ fun FolderScreen(
                         line {
                             ProblemRow(places.driveWords(locationId, problem))
                             SignInAgain(ferry, locationId)
+                            CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) {
+                                model.refresh()
+                            }
                             if (locked) {
                                 closed[locationId]?.let { why ->
                                     Note(

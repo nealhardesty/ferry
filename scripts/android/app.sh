@@ -11,6 +11,7 @@
 #   app.sh pdf-walk [APK]   the PDF reader; needs no server
 #   app.sh files-walk [APK] everyday work with files; needs no server
 #   app.sh syncs-walk [APK] one tap, previews and runs; the last step needs `make stores-up`
+#   app.sh places-walk [APK] servers, certificates and SD cards; needs `make stores-up`
 #   app.sh lock-walk [APK]  App Lock and a PIN; it sets a screen lock and clears it; needs no server
 #   app.sh drive-walk [APK] Google Drive in an emulator, against a stand-in for Google
 #   app.sh lint             formatting, then Android lint
@@ -220,7 +221,7 @@ connected-test)
         gradle :app:connectedDebugAndroidTest
     fi
     ;;
-walk | panes-walk | pdf-walk | files-walk | syncs-walk | lock-walk)
+walk | panes-walk | pdf-walk | files-walk | syncs-walk | lock-walk | places-walk)
     android_sdk
     choose_device
     # It removes Ferry's debug copy first, with everything it knows: never from a phone.
@@ -244,7 +245,7 @@ walk | panes-walk | pdf-walk | files-walk | syncs-walk | lock-walk)
             "$ANDROID/build/walk-failed.png" "$ANDROID/build/pdf"
         exit
     fi
-    if [ "$mode" = files-walk ] || [ "$mode" = syncs-walk ] || [ "$mode" = lock-walk ]; then
+    if [ "$mode" = files-walk ] || [ "$mode" = syncs-walk ] || [ "$mode" = lock-walk ] || [ "$mode" = places-walk ]; then
         part="${mode%-walk}"
         PYTHONDONTWRITEBYTECODE=1 python3 "$ROOT/scripts/android/walk_$part.py" "$serial" "$apk" "$package" \
             "$ANDROID/build/walk-failed.png" "$ANDROID/build/$part"

@@ -108,8 +108,6 @@
     <string name="state_sign_in">Needs sign-in</string>
     <string name="state_tailscale">Tailscale is off</string>
     <string name="location_remove">Remove Location…</string>
-    <string name="location_remove_title">Remove “%1$s”?</string>
-    <string name="location_remove_body">It leaves Ferry’s list. No file anywhere is touched.</string>
     <string name="location_rename_title">Rename location</string>
 
     <!-- Folder -->
@@ -225,7 +223,6 @@
     <string name="form_folder">Folder (optional)</string>
     <string name="form_folder_body">The folder is where this location starts. Leave it empty for everything.</string>
     <string name="form_test">Test Connection</string>
-    <string name="form_connected">Connected</string>
     <string name="form_untested">Add tests the connection first.</string>
     <string name="form_keeps_secret">Leave the password empty to keep the one Ferry has.</string>
     <string name="connection_open">Connection</string>
@@ -434,10 +431,7 @@
     <string name="settings_access_on">Ferry may use every folder</string>
     <string name="settings_access_off">Not allowed. Tap to allow.</string>
     <string name="settings_locations">Locations</string>
-    <string name="settings_connections">Servers and Accounts</string>
     <string name="settings_none">None yet</string>
-    <string name="connection_remove_title">Remove “%1$s”?</string>
-    <string name="connection_remove_body">Ferry removes the address and the password. No file is deleted anywhere.</string>
 
     <!-- Status of a sync -->
     <string name="status_off">Off</string>
@@ -537,7 +531,7 @@
     <string name="error_tailscale">Tailscale is off</string>
     <string name="error_tailscale_advice">Turn Tailscale on, then try again.</string>
     <string name="error_untrusted">The server’s certificate is not trusted.</string>
-    <string name="error_untrusted_advice">Ferry for Android cannot trust a server’s own certificate yet.</string>
+    <string name="error_untrusted_advice">If the server is yours, check its certificate: Ferry shows it when the connection is tested.</string>
     <string name="error_too_large">The file is too large for this location.</string>
     <string name="error_too_large_advice">Choose another location for this file.</string>
     <string name="error_database">Ferry could not read its own records.</string>
@@ -860,8 +854,6 @@
     <string name="vault_closed_file">The file that was open here was closed when the vault locked.</string>
     <string name="vault_closed_idle">The vault locked because it was not used for a while. The file that was open here was closed.</string>
     <string name="vault_unlocked">Unlocked</string>
-    <string name="vault_remove_title">Remove “%1$s” from Ferry?</string>
-    <string name="vault_remove_body">Its encrypted files stay where they are. You can add it again with its password.</string>
     <string name="vault_here">This folder is a Cryptomator vault</string>
     <string name="vault_here_note">What you see here are its encrypted files. Unlock it to see what is in it. Nothing is moved.</string>
     <string name="vault_here_old">This is a Cryptomator vault of an older format</string>

@@ -25,10 +25,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.PlacesState
+import com.roadwaffle.ferry.runtime.Removing
 import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
 import com.roadwaffle.ferry.ui.VaultSettingsRoute
-import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
@@ -41,6 +41,7 @@ import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.drive.driveOf
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
+import com.roadwaffle.ferry.ui.places.RemovalDialog
 import com.roadwaffle.ferry.ui.vaults.settings
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
@@ -181,7 +182,7 @@ fun LocationMenu(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val connection = places.connections[location.connectionId]
     var renames by remember { mutableStateOf(false) }
-    var removes by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Removing?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
 
     fun attempt(work: suspend () -> Unit) {
@@ -240,9 +241,11 @@ fun LocationMenu(
             onDismiss()
             renames = true
         })
-        DropdownMenuItem({ Text(stringResource(R.string.location_remove)) }, {
+        DropdownMenuItem({
+            Text(stringResource(if (vault == null) R.string.location_remove else R.string.removal_vault_ask))
+        }, {
             onDismiss()
-            removes = true
+            removing = vault?.let { Removing.Vault(it.vault.id) } ?: Removing.Location(location.id)
         })
     }
     if (renames) {
@@ -261,28 +264,7 @@ fun LocationMenu(
             }
         }
     }
-    if (removes) {
-        ConfirmDialog(
-            title =
-                stringResource(
-                    if (vault ==
-                        null
-                    ) {
-                        R.string.location_remove_title
-                    } else {
-                        R.string.vault_remove_title
-                    },
-                    location.name,
-                ),
-            body = stringResource(if (vault == null) R.string.location_remove_body else R.string.vault_remove_body),
-            confirm = stringResource(R.string.remove),
-            onDismiss = { removes = false },
-        ) {
-            attempt {
-                if (vault == null) ferry.core.removeLocation(location.id) else ferry.core.removeVault(vault.vault.id)
-            }
-        }
-    }
+    RemovalDialog(ferry, removing, { removing = null })
     ProblemDialog(problem, { problem = null })
 }
 
