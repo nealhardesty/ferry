@@ -12,8 +12,6 @@ there, not that it was tried on a device. What could not be settled that way say
 
 The order of the work, with what is unproven first, is in [android.md](android.md), "What is next".
 
-**Not to be started yet**, by decision: the text editor on Android.
-
 **Reading the tables**
 
 - Paths on iOS are under `apple/Ferry/`. Paths on Android are under
@@ -51,7 +49,8 @@ Ranked by what the owner would notice first on a phone or an unfolded Galaxy Fol
 | 21 | Slideshow and Tree views | M | **Done** 2027-01-01 |
 | 22 | Links, icon shortcuts, automation from other apps | M | **Done** 2027-01-01 |
 | 23 | Welcome, Diagnostics, keyboard shortcuts, haptics, decoration | M | **Done** 2027-01-01, except the export of the configuration, which the core does not have. Nobody has listened to it with TalkBack |
-| 24 | Text editor | L | Waits for the owner's word |
+| 24 | Text editor | L | The owner's word is there, 2027-01-01: after 0.13.0 |
+| 25 | Everything in [android-catch-up.md](android-catch-up.md) | L | Found by reading both apps again, 2027-01-01. **Where it and the tables below disagree, it is right** |
 
 ## Faults found while reading
 
