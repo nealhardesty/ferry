@@ -23,9 +23,6 @@ stand for several there; keep the two in agreement.
 |---|---|---|---|
 | A copy goes on, with a notification, after Ferry is left, as far as iOS allows; a clone too | android-parity.md | Android | Open, later |
 | Open in another app, from the viewer | android-parity.md | Android | Open, later |
-| Look whether a line above a folder's files that is read later than they are (a repository's bar, a sync's line) can come in out of sight, above the first file | On Android it did, in some folders every time; the list there now begins with a line that is always present (`FolderScreen.kt`) | A fault seen on Android | Open; to be looked at |
-| A file opened from Recents or Favorites can be swiped on from, through the folder it is in, and a long press there offers Show in Folder. `RecentsView.swift` opens the file alone; for Favorites, look | SPEC §16.2, "The next file". On Android both do | Android, 2026-12-30 | Taken, 2027-01-01, branch `ios-recents` |
-| Look whether a tall picture in medium icons is soft: a thumbnail of 256 pixels, cut to a square, has fewer dots than a square of 104 points | On Android the 1,024 pixel one is asked for there, for files on the device only, where it costs no transfer | Seen on Android, 2026-12-30 | Open; to be looked at |
 
 ## Android owes (the Windows machine)
 
@@ -43,6 +40,8 @@ stand for several there; keep the two in agreement.
 | PDF: two taps on a column; a finger held on a link shows where it leads | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | PDF: how much is left in the chapter | SPEC §22.10. `readingPace` counts and decides when there is enough to go by | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
 | PDF: a chapter or a link in the other pane; Notes Beside It | SPEC §22.10 | iPhone and iPad, 2026-12-30, branch `ios-pdf-2` | Open |
+| Show in Folder opens the folder **with the file in sight and marked**, however far down it is, and with hidden files shown for the moment if it is one; a slideshow comes to the picture, a file it does not show is shown in the list. A file that is gone is said to be no longer in the folder. Not offered for a file in a locked vault. On Android the folder opens at its top, and it is always offered | SPEC §16.2, "Show in Folder" | iPhone and iPad, 2027-01-01, branch `ios-recents` | Open |
+| A favorite that is gone is offered for removal when it is opened, as a file in Recents is | SPEC §16.2, "The next file" | iPhone and iPad, 2027-01-01, branch `ios-recents` | Open; look whether Android does |
 
 ## Wanted on both, built on neither
 
@@ -84,3 +83,6 @@ stand for several there; keep the two in agreement.
 | iPhone and iPad: a script in an HTML file could send by WebRTC with the internet switched off. **The fault was there**, and in every build before 0.11.0; scripts now bring the internet with them, as on Android | SPEC §22.1, §27 (2026-12-31), `WebSandboxTests` | 2026-12-31, d40c18d |
 | iPhone and iPad: Dark Pages, Trim Margins and Right to Left no longer stand in the PDF reader's menu, so it cannot stay open over them. They are in Reading Options, which is closed by the person. A choice in a menu that was not taken, twice of 17 on an iPad, is unexplained (SPEC §27, 2026-12-31) | SPEC §22.10 | 2026-12-31, with this row |
 | iPhone and iPad: the divider between two panes no longer trails behind a quick finger | SPEC §16.1, `PaneDivider.swift` | 2026-12-31, with this row |
+| iPhone and iPad: a file opened from Recents, Continue Reading, Favorites or a search can be swiped on from, through its folder, and Show in Folder leads there, to the file | SPEC §16.2, `Features/Browse/FilePlaces.swift` | 2027-01-01, with this row |
+| iPhone and iPad: a line above a folder’s files that is read later than they are comes in in sight and covers none. **The fault is not there**: what stands above is an inset of the list, and the rows make room. `testABarThatComesLateIsInSightAndCoversNoFile` and its neighbor watch it in the list, the icons and the tree | `GitFlowTests.swift` | 2027-01-01, with this row |
+| iPhone and iPad: a tall picture in medium icons is sharp. **The fault was there**: 118 dots across for a phone’s screenshot and 192 for a photo, where an iPhone shows 312. Files on the device are drawn from the 1,024 pixel one now, once their cell stays on screen | SPEC §9.6, `FileIcon.swift`, `ThumbnailStore.swift` | 2027-01-01, with this row |
