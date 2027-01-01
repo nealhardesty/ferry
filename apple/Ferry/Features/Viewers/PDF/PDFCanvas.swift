@@ -201,9 +201,18 @@ final class PDFCanvas: UIView, UIGestureRecognizerDelegate, PDFViewDelegate, Pag
     /// Every view there is, on screen or not.
     private var all: [PDFSheet] { [scrolling] + spare + sheets.values }
 
-    /// These pages were cut in the reader's document, or are whole again.
+    /// These pages were cut in the reader's document, or are whole again. A
+    /// spread that has one is drawn anew; a view that shows none of them
+    /// gets its new copy with its next spread, so that no swipe is cut off.
     func cut(_ pages: some Collection<Int>) {
-        for sheet in all { sheet.cut(pages) }
+        for sheet in all { sheet.isBehind = true }
+        let changed = sheets.values.filter { $0.own.contains(where: pages.contains) && $0.differs }
+        if changed.contains(where: { $0 === pdf }) { cover() }
+        for sheet in changed {
+            sheet.showAgain()
+            light(sheet)
+            mark(sheet)
+        }
     }
 
     /// The pages have been cut, or are whole again.
@@ -569,6 +578,7 @@ final class PDFSheet: PDFView {
     /// and costs next to nothing.
     func take(_ wanted: PDFDocument?) {
         original = wanted
+        isBehind = false
         marks = []
         let copy = wanted?.copy() as? PDFDocument
         if let copy = copy as? PDFShownDocument, let wanted = wanted as? PDFShownDocument {
@@ -628,15 +638,23 @@ final class PDFSheet: PDFView {
         }
     }
 
-    /// Cuts its pages as those of the reader's document are.
-    func cut(_ pages: some Collection<Int>) {
-        guard let document, let original else { return }
-        for index in pages {
-            guard let box = original.page(at: index)?.bounds(for: .cropBox), let page = document.page(at: index),
-                page.bounds(for: .cropBox) != box
-            else { continue }
-            page.setBounds(box, for: .cropBox)
+    /// The pages of the reader's document are cut in another way than when
+    /// this copy was made. The copy itself is never cut: PDFKit lays a view
+    /// out once more, a moment after a page on it was changed, and ends the
+    /// app where the view has gone by then (SPEC §27, 2027-01-01).
+    var isBehind = false
+
+    /// Whether that can be seen in what stands here.
+    var differs: Bool {
+        own.contains { index in
+            document?.page(at: index)?.bounds(for: .cropBox) != original?.page(at: index)?.bounds(for: .cropBox)
         }
+    }
+
+    /// The same spread, on a new copy.
+    func showAgain() {
+        isBehind = true
+        if let spreads { show(own, of: spreads) }
     }
 
     /// One spread, and nothing else of the document.
@@ -647,7 +665,7 @@ final class PDFSheet: PDFView {
         }
         own = pages
         isGoing = true
-        if spreads != wanted || document == nil {
+        if spreads != wanted || document == nil || isBehind {
             // From right to left the first pair stands the wrong way round
             // unless the view gets its document after the rest.
             take(nil)

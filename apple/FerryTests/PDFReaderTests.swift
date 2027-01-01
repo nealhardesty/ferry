@@ -277,6 +277,27 @@ struct PDFReaderTests {
         #expect(page.bounds(for: .cropBox) == whole && shown() == whole)
     }
 
+    /// PDFKit laid a view out once more, a moment after its pages were cut,
+    /// and ended the app where it had gone by then (SPEC §27, 2027-01-01).
+    @Test(
+        "A file may be closed in the moment in which its pages are cut, or whole again",
+        arguments: [ReadingLayout.single, .double, .continuous])
+    func closedWhileCut(layout: ReadingLayout) async throws {
+        let data = PreviewPDF.book(pages: 8)
+        for number in 0..<24 {
+            let (reader, window) = try await onScreen(data, layout)
+            let page = try #require(reader.document?.page(at: 0))
+            let whole = page.bounds(for: .cropBox)
+            reader.setTrimsMargins(true)
+            for _ in 0..<400 where page.bounds(for: .cropBox) == whole { try await Task.sleep(for: .milliseconds(5)) }
+            if number.isMultiple(of: 2) { reader.setTrimsMargins(false) }
+            if number.isMultiple(of: 3) { reader.endReading() }
+            if !number.isMultiple(of: 4) { reader.canvas.removeFromSuperview() }
+            window.isHidden = true
+        }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
     @Test("In a scroll what is found is marked on the pages in sight")
     func markedInScroll() async throws {
         let (reader, window) = try await onScreen(PreviewPDF.book(pages: 60), .continuous)

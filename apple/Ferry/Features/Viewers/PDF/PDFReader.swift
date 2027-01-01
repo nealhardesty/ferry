@@ -828,7 +828,7 @@ final class PDFReader {
         // Not before it has its size: without one the view offers every
         // page of the document to the screen reader at once.
         view.frame = canvas.bounds
-        if view.original !== document || view.document == nil { view.take(document) }
+        if view.original !== document || view.document == nil || view.isBehind { view.take(document) }
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
         view.layoutDocumentView()
