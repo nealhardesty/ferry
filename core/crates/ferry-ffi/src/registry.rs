@@ -82,6 +82,10 @@ pub(crate) struct Registry {
     /// shares they are in.
     #[cfg(feature = "smb")]
     smb_servers: Mutex<HashMap<i64, ferry_store::backend::smb::SmbServer>>,
+    /// The computer of each SSH connection (SPEC §8.12): its locations and
+    /// its terminals share one connection and one sign-in.
+    #[cfg(feature = "ssh")]
+    ssh_servers: Mutex<HashMap<i64, ferry_store::backend::ssh::SshServer>>,
 }
 
 impl std::fmt::Debug for Registry {
@@ -137,6 +141,8 @@ impl Registry {
         locked(&self.layers).remove(&id);
         #[cfg(feature = "smb")]
         locked(&self.smb_servers).remove(&id);
+        #[cfg(feature = "ssh")]
+        locked(&self.ssh_servers).remove(&id);
         self.reach.forget(id);
         let mut stores = locked(&self.stores);
         for location in locations {
@@ -153,6 +159,8 @@ impl Registry {
         locked(&self.stand_ins).clear();
         #[cfg(feature = "smb")]
         locked(&self.smb_servers).clear();
+        #[cfg(feature = "ssh")]
+        locked(&self.ssh_servers).clear();
         self.reach.clear();
     }
 
@@ -248,20 +256,9 @@ impl Shared {
             // Tailscale off, is not tried. The answer would be a timeout
             // a minute long; this one names the cause.
             if self.tailscale_off_for(&location) == Some(backends::Tailnet::Only) {
-                // Not tried, and known why: the connection is waiting
-                // (SPEC §8.10).
-                if let Some(connection) = location.connection_id {
-                    self.note_connection(
-                        connection.0,
-                        ferry_db::ConnectionState::Unreachable,
-                        Some(crate::codes::TAILSCALE_OFF),
-                        false,
-                    );
-                }
-                return Err(ferry_store::Error::unreachable("Tailscale is off")
-                    .with_reason(ferry_store::Reason::TailscaleOff)
-                    .with_retryable(false)
-                    .into());
+                // `Some` only for a location on a connection.
+                let connection = location.connection_id.map_or(0, |id| id.0);
+                return Err(self.not_tried_without_tailscale(connection));
             }
             if let Some(store) = locked(&self.registry.stores).get(&location_id) {
                 return Ok(Arc::clone(store));
@@ -279,27 +276,47 @@ impl Shared {
     /// the app has not reported the device's state, or when the
     /// connection has no tailnet address.
     pub(crate) fn tailscale_off_for(&self, location: &Location) -> Option<backends::Tailnet> {
-        if location.kind != LocationKind::Remote {
+        if location.kind != LocationKind::Remote || !self.knows_tailscale_is_off() {
             return None;
         }
-        {
-            let device = self
-                .environment
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            // Nothing reported yet: nothing is known, so nothing is
-            // refused (the command line never reports).
-            if device.network == crate::core::NetworkKind::Unknown
-                || backends::tailscale_up(&device.tailscale_addresses)
-            {
-                return None;
-            }
+        self.tailscale_off(&self.db.connection(location.connection_id?).ok()?)
+    }
+
+    /// The same of a connection.
+    fn tailscale_off(&self, connection: &ferry_db::Connection) -> Option<backends::Tailnet> {
+        if !self.knows_tailscale_is_off() {
+            return None;
         }
-        let connection = self.db.connection(location.connection_id?).ok()?;
-        match backends::tailnet_of(&connection) {
+        match backends::tailnet_of(connection) {
             backends::Tailnet::No => None,
             some => Some(some),
         }
+    }
+
+    fn knows_tailscale_is_off(&self) -> bool {
+        let device = self
+            .environment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // Nothing reported yet: nothing is known, so nothing is refused (the
+        // command line never reports).
+        device.network != crate::core::NetworkKind::Unknown
+            && !backends::tailscale_up(&device.tailscale_addresses)
+    }
+
+    /// The answer of a connection that is not tried because Tailscale is
+    /// off. It is known why, so the connection is waiting (SPEC §8.10).
+    fn not_tried_without_tailscale(&self, connection_id: i64) -> FerryError {
+        self.note_connection(
+            connection_id,
+            ferry_db::ConnectionState::Unreachable,
+            Some(crate::codes::TAILSCALE_OFF),
+            false,
+        );
+        ferry_store::Error::unreachable("Tailscale is off")
+            .with_reason(ferry_store::Reason::TailscaleOff)
+            .with_retryable(false)
+            .into()
     }
 
     /// Builds the store of a location that is not the inside of a vault.
@@ -376,6 +393,11 @@ impl Shared {
             let server = self.smb_server(connection.id.0, smb, secret)?;
             return Ok(backends::smb_on_server(&server, &root, probed));
         }
+        #[cfg(feature = "ssh")]
+        if let ConnectionSettings::Ssh { ssh } = &settings {
+            let server = self.ssh_server(connection.id.0, ssh, secret)?;
+            return Ok(backends::ssh_on_server(&server, &root, probed));
+        }
         self.open_backend(&settings, secret, account, &root, probed)
             .await
     }
@@ -397,6 +419,60 @@ impl Shared {
             .entry(connection_id)
             .or_insert(server)
             .clone())
+    }
+
+    /// The computer of an SSH connection: the one every location and every
+    /// terminal on it uses, made at the first use.
+    #[cfg(feature = "ssh")]
+    fn ssh_server(
+        &self,
+        connection_id: i64,
+        ssh: &crate::ssh::SshSettings,
+        secret: Option<Zeroizing<String>>,
+    ) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
+        if let Some(server) = self.ssh_server_in_use(connection_id) {
+            return Ok(server);
+        }
+        let server = backends::ssh_server(ssh, secret)?;
+        Ok(locked(&self.registry.ssh_servers)
+            .entry(connection_id)
+            .or_insert(server)
+            .clone())
+    }
+
+    /// The computer of an SSH connection, if anything has used it since the
+    /// connection was last changed.
+    #[cfg(feature = "ssh")]
+    pub(crate) fn ssh_server_in_use(
+        &self,
+        connection_id: i64,
+    ) -> Option<ferry_store::backend::ssh::SshServer> {
+        locked(&self.registry.ssh_servers)
+            .get(&connection_id)
+            .cloned()
+    }
+
+    /// The computer of a saved SSH connection, for a terminal on it.
+    ///
+    /// # Errors
+    ///
+    /// `Unreachable` when it is reached over Tailscale only and Tailscale is
+    /// off; `Auth` when its secret is gone or unreadable.
+    #[cfg(feature = "ssh")]
+    pub(crate) async fn ssh_server_of(
+        &self,
+        connection_id: i64,
+    ) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
+        let ssh = self.ssh_settings_of(connection_id)?;
+        let connection = self.db.connection(ferry_db::ConnectionId(connection_id))?;
+        if self.tailscale_off(&connection) == Some(backends::Tailnet::Only) {
+            return Err(self.not_tried_without_tailscale(connection_id));
+        }
+        if let Some(server) = self.ssh_server_in_use(connection_id) {
+            return Ok(server);
+        }
+        let secret = self.connection_secret(&connection).await?;
+        self.ssh_server(connection_id, &ssh, secret)
     }
 
     /// The backend for a connection's settings: a Drive through its

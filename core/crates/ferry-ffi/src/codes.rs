@@ -791,7 +791,7 @@ pub(crate) const CODES: &[Code] = &[
     row(
         "connection.ssh.key.unreadable",
         Family::Whole,
-        "That is not a private key Ferry can read.",
+        "Ferry cannot read that as a private key. An old one becomes readable with ssh-keygen -p -f and its name, on a computer.",
     ),
     row(
         "connection.terminal.unsupported",
@@ -806,18 +806,22 @@ fn find(code: &str) -> Option<&'static Code> {
 }
 
 /// The stable form of a code from below the boundary. Almost always the
-/// code itself; the exception is the one failure the app must recognise
-/// whatever kind the backend filed it under.
+/// code itself; the exceptions are the failures the app must recognise
+/// whatever kind the backend filed them under, and those of one kind of
+/// connection only.
 pub(crate) fn stable(code: String) -> String {
-    let untrusted = code
-        .rsplit('.')
-        .next()
-        .is_some_and(|last| last == "untrusted_certificate");
-    if untrusted {
-        TLS_UNTRUSTED.to_owned()
-    } else {
-        code
-    }
+    let own = match code.rsplit('.').next() {
+        Some("untrusted_certificate") => TLS_UNTRUSTED,
+        Some("host_key_unknown") => "store.ssh.host-key.unknown",
+        Some("host_key_changed") => "store.ssh.host-key.changed",
+        Some("sign_in_method") => "store.ssh.sign-in.method",
+        Some("sign_in_more") => "store.ssh.sign-in.more",
+        Some("no_shell") => "store.ssh.no-shell",
+        Some("no_files") => "store.ssh.no-files",
+        Some("no_common_encryption") => "store.ssh.encryption",
+        _ => return code,
+    };
+    own.to_owned()
 }
 
 /// Plain English for a code, or `None` for a code this build does not
@@ -905,7 +909,14 @@ mod tests {
     /// its crate, so the match below cannot be made to fail the build;
     /// the list is checked against the store's own test of its codes by
     /// their number.
-    const REASONS: [Reason; 24] = [
+    const REASONS: [Reason; 31] = [
+        Reason::HostKeyUnknown,
+        Reason::HostKeyChanged,
+        Reason::SignInMethod,
+        Reason::SignInMore,
+        Reason::NoShell,
+        Reason::NoFiles,
+        Reason::NoCommonEncryption,
         Reason::TailscaleOff,
         Reason::ShareLevel,
         Reason::SharesNotListed,
@@ -960,6 +971,22 @@ mod tests {
             words_for("store.corrupt.damaged"),
             Some(find("damaged").unwrap().words)
         );
+    }
+
+    #[test]
+    fn every_failure_of_ssh_has_a_code_of_its_own_and_words() {
+        for (reason, code) in [
+            (Reason::HostKeyUnknown, "store.ssh.host-key.unknown"),
+            (Reason::HostKeyChanged, "store.ssh.host-key.changed"),
+            (Reason::SignInMethod, "store.ssh.sign-in.method"),
+            (Reason::SignInMore, "store.ssh.sign-in.more"),
+            (Reason::NoShell, "store.ssh.no-shell"),
+            (Reason::NoFiles, "store.ssh.no-files"),
+            (Reason::NoCommonEncryption, "store.ssh.encryption"),
+        ] {
+            assert_eq!(stable(format!("store.auth.{}", reason.code())), code);
+            assert_eq!(find(code).unwrap().family, Family::Whole);
+        }
     }
 
     #[test]

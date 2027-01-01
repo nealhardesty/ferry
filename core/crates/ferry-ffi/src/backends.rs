@@ -52,7 +52,7 @@ pub(crate) fn built() -> Vec<BackendInfo> {
         },
         BackendInfo {
             kind: ConnectionKind::Ssh,
-            built: false,
+            built: cfg!(feature = "ssh"),
         },
     ]
 }
@@ -72,7 +72,10 @@ pub(crate) fn not_built(what: &str) -> FerryError {
 
 /// The error for a connection that needs a secret the secret store no
 /// longer has.
-#[cfg_attr(not(any(feature = "smb", feature = "s3")), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "smb", feature = "s3", feature = "ssh")),
+    allow(dead_code)
+)]
 pub(crate) fn secret_missing(what: &str) -> FerryError {
     FerryError::new(ErrorKind::Auth, "connection.secret.missing")
         .with_message(format!("the {what} is not in the secret store"))
@@ -257,7 +260,7 @@ pub(crate) async fn open(
             "connection.drive.unexpected",
             "a Google Drive is opened through its account",
         )),
-        ConnectionSettings::Ssh { .. } => Err(not_built(crate::ssh::WHAT)),
+        ConnectionSettings::Ssh { ssh } => open_ssh(ssh, secret, root, probed),
     }
 }
 
@@ -399,6 +402,87 @@ fn open_smb(
     _: Option<Abilities>,
 ) -> Result<Arc<dyn Store>, FerryError> {
     Err(not_built("SMB"))
+}
+
+// ------------------------------------------------------------------- SSH
+
+/// The computer of an SSH connection: one connection to it, which every
+/// location and every terminal shares (`registry.rs` keeps it). Nothing is
+/// contacted yet.
+#[cfg(feature = "ssh")]
+pub(crate) fn ssh_server(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+) -> Result<ferry_store::backend::ssh::SshServer, FerryError> {
+    use crate::ssh::SshSignIn;
+    use ferry_store::backend::ssh::{SshConfig, SshCredentials, SshServer};
+
+    let credentials = match (ssh.sign_in, secret) {
+        (SshSignIn::Password, Some(password)) => SshCredentials::password(password.as_str()),
+        (SshSignIn::Key, Some(key)) => SshCredentials::key(key.as_str()),
+        (SshSignIn::Password, None) => return Err(secret_missing("SSH password")),
+        (SshSignIn::Key, None) => return Err(secret_missing("SSH key")),
+    };
+    // Each address with its own patience: the slower start is Tailscale's,
+    // whichever of the two it is (SPEC §8.8).
+    let patience = |host: &str| {
+        if is_tailnet_host(host) {
+            SshConfig::CONNECT_TIMEOUT_TAILNET
+        } else {
+            SshConfig::CONNECT_TIMEOUT
+        }
+    };
+    let away = ssh.away_host.as_deref().unwrap_or_default();
+    let response = if is_tailnet_host(&ssh.host) || is_tailnet_host(away) {
+        SshConfig::RESPONSE_TIMEOUT_TAILNET
+    } else {
+        SshConfig::RESPONSE_TIMEOUT
+    };
+    let mut config = SshConfig::new(ssh.host.as_str(), ssh.user.trim(), credentials)
+        .with_port(ssh.port)
+        .with_away_host(away)
+        .with_timeouts(patience(&ssh.host), patience(away), response);
+    if let Some(key) = ssh.host_key.as_deref().filter(|key| !key.trim().is_empty()) {
+        config = config.with_host_key(key);
+    }
+    if let Some(folder) = &ssh.folder {
+        config = config.with_folder(folder.as_str());
+    }
+    Ok(SshServer::new(config)?)
+}
+
+/// What a location at `root` on a computer opens as.
+#[cfg(feature = "ssh")]
+pub(crate) fn ssh_on_server(
+    server: &ferry_store::backend::ssh::SshServer,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Arc<dyn Store> {
+    let store = server.store_at(root.clone());
+    Arc::new(match probed {
+        Some(abilities) => store.with_abilities(&abilities),
+        None => store,
+    })
+}
+
+#[cfg(feature = "ssh")]
+fn open_ssh(
+    ssh: &crate::ssh::SshSettings,
+    secret: Option<Zeroizing<String>>,
+    root: &RelPath,
+    probed: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Ok(ssh_on_server(&ssh_server(ssh, secret)?, root, probed))
+}
+
+#[cfg(not(feature = "ssh"))]
+fn open_ssh(
+    _: &crate::ssh::SshSettings,
+    _: Option<Zeroizing<String>>,
+    _: &RelPath,
+    _: Option<Abilities>,
+) -> Result<Arc<dyn Store>, FerryError> {
+    Err(not_built(crate::ssh::WHAT))
 }
 
 // -------------------------------------------------------------------- S3

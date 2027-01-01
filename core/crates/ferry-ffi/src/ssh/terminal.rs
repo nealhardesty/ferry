@@ -225,8 +225,9 @@ impl TerminalSession {
     /// ended and everything was read; [`state`](Self::state) then says how
     /// it ended.
     ///
-    /// Ask again soon: after about half a megabyte nobody has read, the
-    /// computer is made to wait.
+    /// Ask again soon: after about three megabytes nobody has read, the
+    /// computer is made to wait (half a megabyte is kept here, the rest is
+    /// what an SSH connection lets a computer send ahead).
     pub async fn next_output(&self) -> Option<Vec<u8>> {
         let mut output = self.output.lock().await;
         let mut bytes = output.recv().await?;

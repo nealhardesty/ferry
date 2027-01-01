@@ -54,6 +54,24 @@ sha1 = "0.11.0"
 sha2 = "0.11.3"
 subtle = "2.6"
 zeroize = "1.9"
+
+# A computer over SSH (ARCHITECTURE §7.10). Both Apache-2.0.
+russh = { version = "0.67.1", default-features = false, features = [
+    "aws-lc-rs",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "key-ecdsa",
+    "key-rsa",
+    "key-encryption",
+] }
+russh-sftp = { version = "4.0.0", features = ["raw-string"] }
+# What russh reads PKCS#8 keys with. Named here for two old ways of locking a
+# key file, which macOS's ssh-keygen and older OpenSSL write: they are only
+# ever used to open a key a person brings.
+pkcs8 = { version = "0.11.0", default-features = false, features = ["3des", "sha1-insecure"] }
 # ferry-engine (SPEC §6.1): MD5 is what Drive and S3 supply as a content
 # hash; the engine hashes a device file with it to avoid a false conflict.
 md-5 = "0.11.0"

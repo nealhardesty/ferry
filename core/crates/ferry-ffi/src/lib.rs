@@ -161,7 +161,7 @@ pub use crate::settings::SettingRecord;
 pub use crate::skips::{CopiesRemoved, SkippedFolder, SyncCreatedSkipping, UnskipOutcome};
 pub use crate::ssh::{
     SshHostKey, SshKey, SshSettings, SshSignIn, TerminalSession, TerminalSize, TerminalState,
-    TerminalSupport, ssh_host_key, ssh_make_key, ssh_read_key,
+    TerminalSupport, ssh_fingerprint, ssh_host_key, ssh_make_key, ssh_read_key,
 };
 pub use crate::sync_runs::{
     ConflictChoice, ConflictKind, ConflictPage, ConflictRecord, ConflictResolution,
