@@ -92,7 +92,7 @@ fun Layout(
         )
     shell.plan = plan
     val entry by shell.place.controller.currentBackStackEntryAsState()
-    val immersed = entry?.on<ViewerRoute>() == true && (!shell.two || shell.enlarged)
+    val immersed = (entry?.on<ViewerRoute>() == true || shell.filled == shell.active) && (!shell.two || shell.enlarged)
     SideEffect { shell.immersed = immersed }
     // Turned or folded, it does not come back by itself.
     LaunchedEffect(plan.cramped) { shell.dismissSidebar() }
@@ -130,7 +130,7 @@ fun Layout(
                         if (plan.sidebar == SidebarPlace.BESIDE && fold?.upright == true) null else fold,
                         covered = isTask,
                         Modifier.weight(1f).then(
-                            if (tabs != null && !plan.wide) {
+                            if (tabs != null && !plan.wide && !immersed) {
                                 // The tabs stand on the system's bar.
                                 Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                             } else {

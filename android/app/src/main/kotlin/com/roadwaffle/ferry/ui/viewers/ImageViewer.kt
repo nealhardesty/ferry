@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ fun ImageViewer(
         }
     }
     val drawable = picture ?: return Waiting(modifier)
+    LaunchedEffect(drawable, file.slides) { file.slides?.seen = file.path }
     var scale by remember { mutableFloatStateOf(1f) }
     var at by remember { mutableStateOf(Offset.Zero) }
     var space by remember { mutableStateOf(IntSize.Zero) }

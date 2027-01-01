@@ -107,8 +107,8 @@ internal class Shown(
     val onOther: (() -> Unit)?,
     val onCarry: () -> Carrying?,
     val onInfo: () -> Unit,
-    /** Begins selecting, with this one ticked. */
-    val onSelect: () -> Unit,
+    /** Begins selecting, with this one ticked; `null` where it cannot be ticked. */
+    val onSelect: (() -> Unit)?,
     val onDuplicate: () -> Unit,
     val onCompress: () -> Unit,
     val onExtract: () -> Unit,
@@ -116,7 +116,7 @@ internal class Shown(
 
 /** What Git says of it. */
 @Composable
-private fun Shown.words(): String? = git?.let { stringResource(it.words()) }
+internal fun Shown.words(): String? = git?.let { stringResource(it.words()) }
 
 @Composable
 internal fun ItemRow(
@@ -229,7 +229,7 @@ internal val IconSize.side: Dp
         }
 
 @Composable
-private fun ItemMenu(
+internal fun ItemMenu(
     shown: Shown,
     open: Boolean,
     onDismiss: () -> Unit,
@@ -274,9 +274,11 @@ private fun Shown.Items(
         }
         return
     }
-    MenuItem(R.string.select, R.drawable.ic_select_all) {
-        onDismiss()
-        onSelect()
+    if (onSelect != null) {
+        MenuItem(R.string.select, R.drawable.ic_select_all) {
+            onDismiss()
+            onSelect()
+        }
     }
     if (onOther != null) {
         MenuItem(R.string.pane_open_other, R.drawable.ic_splitscreen_side) {
@@ -376,7 +378,7 @@ internal val BrowseItem.isReadable: Boolean get() = !isDamaged
 /** Whether it can be taken somewhere: not a whole share, and not what is not on this device. */
 internal val BrowseItem.isCarried: Boolean get() = isReadable && !isShare && source == null && !isFerryInternal
 
-private fun itemDetail(
+internal fun itemDetail(
     context: Context,
     item: BrowseItem,
 ): String {

@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import uniffi.ferry_ffi.BrowseItem
@@ -65,6 +67,9 @@ class FolderModel(
     private var loading: Job? = null
     private var arranging: Job? = null
 
+    /** The folders that are open in the Tree view. They stay open while a file of theirs is looked at. */
+    internal val tree = FolderTree(core, locationId, viewModelScope) { (locationId to it) in named }
+
     /** Views that were chosen and are not kept yet: until then a page read meanwhile knows only the one before. */
     private var unkept = 0
 
@@ -76,12 +81,19 @@ class FolderModel(
                 if (by !== this@FolderModel && location == locationId && state.value.loaded) load(BrowseMode.CACHE_ONLY)
             }
         }
+        viewModelScope.launch {
+            state
+                .mapNotNull { now -> now.view?.let { it.sort to now.showHidden } }
+                .distinctUntilChanged()
+                .collect { (sort, showHidden) -> tree.arrange(sort, showHidden) }
+        }
         load(BrowseMode.CACHE_THEN_REFRESH)
         measure()
         viewModelScope.launch { quietly { core.noteRecent(locationId, path, isFolder = true) } }
     }
 
     private fun hear(event: Event) {
+        tree.hear(event)
         when (event) {
             is Event.FolderChanged -> {
                 if (isHere(event.locationId, event.path)) load(BrowseMode.CACHE_THEN_REFRESH)
@@ -128,6 +140,7 @@ class FolderModel(
     /** The names in a vault leave the screen with its keys. */
     private fun forget() {
         loading?.cancel()
+        tree.closeAll()
         mutableState.update { it.copy(items = emptyList()) }
         load(BrowseMode.REFRESH)
     }
@@ -175,7 +188,17 @@ class FolderModel(
     fun refresh() {
         mutableState.update { it.copy(refreshing = true) }
         load(BrowseMode.REFRESH)
+        tree.reload(BrowseMode.REFRESH)
         measure()
+    }
+
+    /** Lists the folder a thing is in again: this one, or one that is open in the tree. */
+    private fun loadAround(
+        item: BrowseItem,
+        mode: BrowseMode,
+    ) {
+        load(mode)
+        tree.reload(parentPath(item.path), mode)
     }
 
     private fun load(mode: BrowseMode) {
@@ -316,7 +339,7 @@ class FolderModel(
         } else {
             core.exclude(sync, carried.pairId, carried.path, isFolder = false, removeCopies = false)
         }
-        load(BrowseMode.CACHE_THEN_REFRESH)
+        loadAround(item, BrowseMode.CACHE_THEN_REFRESH)
     }
 
     fun syncAgain(
@@ -329,7 +352,7 @@ class FolderModel(
         } else {
             core.exclusions(sync).filter { it.path == carried.path }.forEach { core.include(it.id) }
         }
-        load(BrowseMode.CACHE_THEN_REFRESH)
+        loadAround(item, BrowseMode.CACHE_THEN_REFRESH)
     }
 
     fun setFavorite(
@@ -337,7 +360,7 @@ class FolderModel(
         on: Boolean,
     ) = attempt {
         if (on) core.addFavourite(locationId, item.path) else core.removeFavourite(locationId, item.path)
-        load(BrowseMode.CACHE_ONLY)
+        loadAround(item, BrowseMode.CACHE_ONLY)
     }
 
     /** Does what this folder was asked for, and says it here when it cannot be begun. */
