@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -51,6 +52,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -72,6 +74,11 @@ import com.roadwaffle.ferry.ui.viewers.pdf.PdfReader
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfScroll
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfState
 import com.roadwaffle.ferry.ui.viewers.pdf.PdfTurns
+import com.roadwaffle.ferry.ui.viewers.pdf.words.PdfSpeech
+import com.roadwaffle.ferry.ui.viewers.pdf.words.SpeechBar
+import com.roadwaffle.ferry.ui.viewers.pdf.words.SpeechTroubles
+import com.roadwaffle.ferry.ui.viewers.pdf.words.TextPages
+import com.roadwaffle.ferry.ui.viewers.pdf.words.TextPaper
 import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.delay
 import uniffi.ferry_ffi.Event
@@ -85,7 +92,8 @@ internal fun PdfViewer(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val reader = remember(file.locationId, file.path) { PdfReader(file, scope) }
+    val context = LocalContext.current
+    val reader = remember(file.locationId, file.path) { PdfReader(file, scope, context) }
     LaunchedEffect(reader) { reader.open() }
     DisposableEffect(reader) { onDispose { reader.close() } }
     val chrome = file.chrome
@@ -164,7 +172,10 @@ private fun Reading(
     val density = LocalDensity.current
     val chrome = file.chrome
     val scrolls = reader.layout == ReadingLayout.CONTINUOUS
-    val list = rememberLazyListState(reader.page)
+    val list = key(reader.asText) { rememberLazyListState(reader.page) }
+    // Where the pages end, so that the voice's buttons cover no line.
+    var voiceRoom by remember { mutableStateOf(0.dp) }
+    val reads = reader.speech.state != PdfSpeech.State.OFF
     val focus = remember { FocusRequester() }
     val tap: (PdfLink?) -> Unit = { link ->
         when {
@@ -222,11 +233,19 @@ private fun Reading(
     BackHandler(reader.finding) { reader.endFinding() }
     Box(
         modifier
-            .then(if (awake && chrome != null) Modifier.keepScreenOn() else Modifier)
-            .onSizeChanged { with(density) { reader.room = Size(it.width.toDp().value, it.height.toDp().value) } }
-            .onPreviewKeyEvent {
+            .then(
+                if (awake && chrome != null &&
+                    reader.speech.state != PdfSpeech.State.SPEAKING
+                ) {
+                    Modifier.keepScreenOn()
+                } else {
+                    Modifier
+                },
+            ).onSizeChanged {
+                with(density) { reader.room = Size(it.width.toDp().value, it.height.toDp().value) }
+            }.onPreviewKeyEvent {
                 !reader.finding &&
-                    reader.press(it, list.layoutInfo.viewportSize.height, list::dispatchRawDelta)
+                    reader.press(context, it, list.layoutInfo.viewportSize.height, list::dispatchRawDelta)
             }.focusRequester(focus)
             .focusable()
             .pointerInput(reader) {
@@ -238,7 +257,36 @@ private fun Reading(
                 }
             },
     ) {
-        if (scrolls) PdfScroll(reader, list, tap) else PdfTurns(reader, tap)
+        val above = Modifier.padding(bottom = if (reads) voiceRoom else 0.dp)
+        when {
+            reader.asText -> {
+                TextPages(
+                    reader.use,
+                    reader.count,
+                    reader.page,
+                    reader.sent,
+                    if (reader.dark) TextPaper(Color.Black, LIGHT_INK) else TextPaper(Color.White, DARK_INK),
+                    reader.search,
+                    list,
+                    bottom = 48.dp,
+                    onArrive = reader::arrived,
+                    onShowPage = {
+                        reader.arrived(it)
+                        reader.showAsText(false)
+                    },
+                    onTap = { tap(null) },
+                    above,
+                )
+            }
+
+            scrolls -> {
+                PdfScroll(reader, list, tap, above)
+            }
+
+            else -> {
+                PdfTurns(reader, tap, above)
+            }
+        }
         Column(
             Modifier.align(Alignment.BottomCenter).padding(12.dp),
             Arrangement.spacedBy(8.dp),
@@ -251,11 +299,40 @@ private fun Reading(
                     Text(stringResource(R.string.pdf_back_to, from + 1), style = MaterialTheme.typography.labelLarge)
                 }
             }
+            if (reader.finding) WithoutText(reader)
             // What stands above it would slide down as it goes, from under the finger.
             PageNumber(reader, stays = reader.replaced || reader.cameFrom != null)
+            // The lowest of all: the number comes and goes with the pages, and the voice turns them by itself.
+            if (reads) {
+                SpeechBar(
+                    reader.speech,
+                    file.ferry,
+                    hasChapters = false,
+                    Modifier.onSizeChanged { voiceRoom = with(density) { it.height.toDp() } + 24.dp },
+                )
+            }
         }
     }
+    if (chrome != null) SpeechTroubles(reader.speech)
     LaunchedEffect(chrome, reader.finding) { if (chrome != null && !reader.finding) focus.requestFocus() }
+}
+
+/** Pages that are pictures are not searched, and that is said. */
+@Composable
+private fun WithoutText(reader: PdfReader) {
+    val without = reader.words.without?.takeIf { it > 0 } ?: return
+    Surface(
+        Modifier.testTag("pdf-without-text"),
+        MaterialTheme.shapes.medium,
+        MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 2.dp,
+    ) {
+        Text(
+            pluralStringResource(R.plurals.pdf_without_text, without, without),
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
 }
 
 @Composable
@@ -335,12 +412,13 @@ private fun Capsule(
 
 /** The keys of SPEC §22.8. */
 private fun PdfReader.press(
+    context: Context,
     event: KeyEvent,
     height: Int,
     scroll: (Float) -> Float,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
-    val scrolls = layout == ReadingLayout.CONTINUOUS
+    val scrolls = asText || layout == ReadingLayout.CONTINUOUS
 
     fun on(by: Int): Boolean {
         stir()
@@ -350,6 +428,7 @@ private fun PdfReader.press(
     if (event.isCtrlPressed) {
         when (event.key) {
             Key.F -> beginFinding()
+            Key.C -> use.copySelected(context)
             Key.Plus, Key.Equals -> zoom = (zoom * STEP).coerceAtMost(MOST_ZOOM)
             Key.Minus -> zoom = (zoom / STEP).coerceAtLeast(1f)
             Key.Zero -> zoom = 1f
@@ -381,8 +460,11 @@ private fun Context.follow(uri: Uri) {
 }
 
 /** With a screen reader a bar that is hidden could not be found again. */
-private fun Context.isSpokenTo() = getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+internal fun Context.isSpokenTo() =
+    getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
 
+private val LIGHT_INK = Color(0xFFE6E6E6)
+private val DARK_INK = Color(0xFF141414)
 private const val AWAKE_MS = 600_000L
 private const val FADES_MS = 3_000L
 private const val LOOKS_MS = 5_000L
