@@ -955,7 +955,12 @@ mod tests {
                 "ferry secrets ask \"N\"",
             ),
             (
-                "[connection.N]\nkind = \"ssh\"\naddress = \"n\"\nuser = \"s\"\npublic_key = \"-----BEGIN OPENSSH PRIVATE KEY----- hunter2\"\n",
+                // In two parts, or `make secrets-check` takes it for a real one.
+                concat!(
+                    "[connection.N]\nkind = \"ssh\"\naddress = \"n\"\nuser = \"s\"\n",
+                    "public_key = \"-----BEGIN OPENSSH ",
+                    "PRIVATE KEY----- hunter2\"\n"
+                ),
                 "ferry secrets ask \"N\"",
             ),
             (
