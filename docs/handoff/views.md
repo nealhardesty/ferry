@@ -39,3 +39,5 @@ of its steps, and pictures are in `android/build/views`.
 - A broadcast that no installed app receives leaves no trace in `dumpsys activity broadcasts`.
 - A run another app starts while Ferry is closed cannot become a foreground service (Android 12 and later), so
   it has WorkManager's ten minutes, and goes on at the next run.
+- The plug-in's page needs the category `DEFAULT`, or an app that opens it by its action alone finds nothing.
+- Answers reach an app that Ferry has never seen without `<queries>` (tried with a small app on Android 17).
