@@ -22,6 +22,10 @@ use crate::error::{ErrorKind, FerryError};
 use crate::runtime;
 
 #[cfg(feature = "ssh")]
+mod carry;
+#[cfg(feature = "ssh")]
+mod mosh;
+#[cfg(feature = "ssh")]
 mod plain;
 pub(crate) mod terminal;
 
@@ -347,13 +351,13 @@ impl crate::core::Shared {
     async fn terminal_support(&self, connection_id: i64) -> Result<TerminalSupport, FerryError> {
         let asked = async {
             let server = self.ssh_server_of(connection_id).await?;
-            Ok(server.has_shell().await?)
+            let shell = server.has_shell().await?;
+            let mosh = shell && server.has_mosh().await?;
+            Ok(TerminalSupport { shell, mosh })
         };
-        let shell = asked
+        asked
             .await
-            .inspect_err(|error| self.note_failure(connection_id, error))?;
-        // Until `ferry-mosh` carries one.
-        Ok(TerminalSupport { shell, mosh: false })
+            .inspect_err(|error| self.note_failure(connection_id, error))
     }
 
     fn open_terminal(
@@ -363,7 +367,8 @@ impl crate::core::Shared {
         size: TerminalSize,
     ) -> Result<Arc<TerminalSession>, FerryError> {
         let (session, line) = terminal::pair(size, &self.root);
-        let carried = plain::carry(Arc::clone(&self), connection_id, folder, line);
+        self.terminals.keep(&session);
+        let carried = carry::carry(Arc::clone(&self), connection_id, folder, line);
         self.tasks.spawn_on(carried, runtime::handle()?.handle());
         Ok(session)
     }

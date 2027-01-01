@@ -11,6 +11,7 @@
 //! | `keys.rs` | The computer's key and the person's own |
 //! | `session.rs` | Connecting, the key check, signing in, coming back |
 //! | `files.rs` | The SFTP channel |
+//! | `mosh.rs` | Starting `mosh-server`, and reading what it answers |
 //! | `quote.rs` | The one place where a path becomes part of a command |
 //! | `terminal.rs` | The channel of a terminal |
 //!
@@ -31,6 +32,7 @@
 mod config;
 mod files;
 mod keys;
+mod mosh;
 mod quote;
 mod session;
 mod terminal;
@@ -59,6 +61,7 @@ use crate::store::{
 
 pub use self::config::{DEFAULT_PORT, SshConfig, SshCredentials};
 pub use self::keys::{HostKey, KeyProblem, SignInKey, make_key, read_key};
+pub use self::mosh::MoshStart;
 pub use self::session::{Output, SshSessionInfo, host_key};
 pub use self::terminal::{TerminalEvent, TerminalInput, TerminalOutput};
 
@@ -159,6 +162,34 @@ impl SshServer {
         let folder = self.folder_for_a_shell(folder);
         let patience = self.sessions.config().response_timeout;
         terminal::open(&link, folder.as_deref(), columns, rows, patience).await
+    }
+
+    /// Whether the computer has `mosh-server`.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in).
+    pub async fn has_mosh(&self) -> Result<bool> {
+        let output = self.sessions.run(quote::has_mosh()).await?;
+        Ok(output
+            .is_some_and(|output| String::from_utf8_lossy(&output.stdout).contains(quote::MOSH)))
+    }
+
+    /// Starts `mosh-server` with the account's shell in `folder`, running
+    /// `first` before it, any text for `sh`. It waits a minute for its
+    /// client, so nobody is to be asked anything between this and that.
+    ///
+    /// # Errors
+    ///
+    /// As [`sign_in`](Self::sign_in). That mosh could not be started is an
+    /// answer and no error.
+    pub async fn start_mosh(&self, folder: Option<&RelPath>, first: &str) -> Result<MoshStart> {
+        let folder = self.folder_for_a_shell(folder);
+        let command = quote::start_mosh(folder.as_deref(), first);
+        let (output, link) = self.sessions.run_here(command).await?;
+        Ok(output.map_or(MoshStart::Failed, |output| {
+            mosh::read(&output.stdout, link.info.peer.ip())
+        }))
     }
 
     /// Ends the connection. The next use makes a new one.
@@ -510,7 +541,7 @@ impl SshStore {
             }
             StatusCode::OpUnsupported => Error::missing_ability(doing),
             StatusCode::BadMessage => self.what_is_wrong_with(files, path).await,
-            _ if needs > 0 => self.why_not_stored(files, doing, needs).await,
+            _ if needs > 0 => self.why_not_stored(files, path, doing, needs).await,
             _ => unexplained(doing),
         };
         error.with_path(path)
@@ -534,12 +565,20 @@ impl SshStore {
         Error::unsupported("the computer cannot hold this name")
     }
 
-    async fn why_not_stored(&self, files: &Arc<Files>, doing: &str, needs: u64) -> Error {
+    async fn why_not_stored(
+        &self,
+        files: &Arc<Files>,
+        path: &RelPath,
+        doing: &str,
+        needs: u64,
+    ) -> Error {
         const READ_ONLY: u64 = 1;
         if !files.facts().usage() {
             return unexplained(doing);
         }
-        let room = match files.room(&self.wire(files, &RelPath::root())).await {
+        // Of the folder it goes to: another disk may begin anywhere.
+        let folder = path.parent().unwrap_or_else(RelPath::root);
+        let room = match files.room(&self.wire(files, &folder)).await {
             Ok(room) => room,
             Err(No::Lost(error)) => return error,
             Err(No::Said(_)) => return unexplained(doing),
@@ -590,8 +629,8 @@ impl SshStore {
         }
         // No step that replaces: the old file goes aside, the new one comes,
         // and only then is the old one removed. Cut off in between, the old
-        // one is still there under a name the engine knows and puts back
-        // (SPEC §6.6).
+        // one is still there under a name that no sync carries away, and that
+        // the next listing in Browse puts back (SPEC §17.5).
         let parent = path.parent().unwrap_or_else(RelPath::root);
         let aside = parent.join(format!(".{}{}{}", path.name(), own::BACKUP_INFIX, unique()))?;
         let aside = self.wire(files, &aside);

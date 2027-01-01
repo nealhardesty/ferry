@@ -115,7 +115,8 @@ flowchart BT
     git[ferry-git] --> store
     serve[ferry-serve] --> store
     serve --> db
-    ffi[ferry-ffi] --> vault & engine & ops & git & serve
+    mosh[ferry-mosh]
+    ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
     cli[ferry-cli] --> ffi
     apps([iOS and Android apps]) -.-> ffi
 ```
@@ -129,6 +130,7 @@ flowchart BT
 | `ferry-ops` | Copy, move, delete, archive, search, thumbnails, the transfer queue | `ferry-store`, `ferry-db` | 2 |
 | `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-store`, for its HTTPS client | 5 |
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
+| `ferry-mosh` | A mosh client of Ferry's own, for a terminal that lives through sleep and changes of network. Knows nothing of SSH or files | (nothing in the workspace) | SSH |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
 
@@ -549,8 +551,9 @@ The cryptography provider is aws-lc-rs, which is what `reqwest`'s `rustls` featu
 | The raw SFTP session | And not the library's file objects: it lets many requests be under way and shows the server's own answer. Its queue has no limit, so the store bounds what it puts there: up to 4 MiB of one file, less when answers take longer than three seconds, because a request waiting behind others would look unanswered |
 | What the server lacks | Is known once the channel for files is open, from the extensions it names, and `abilities()` is corrected then |
 | Breaking a broken line apart from a refusal | The library answers "refused" in both cases. The connection being closed by then, and whether the computer sent a goodbye, tell them apart |
-| Commands | Built in `quote.rs` and nowhere else: `exec /bin/sh -c '…'`, with every byte of a path that is not plain written as an octal number for `printf` |
+| Commands | Built in `quote.rs` and nowhere else: `exec /bin/sh -c '…'`, with every byte of a path that is not plain written as an octal number for `printf`. The command `mosh-server` is to run is itself written so, inside the first |
 | Terminal | `SshServer::terminal` gives two halves, output and input. `ferry-ffi` joins them to a `TerminalSession` through a seam that knows nothing of SSH, so that mosh can be another carrier |
+| mosh | `SshServer::start_mosh` runs `mosh-server` with one command and reads the port and the key from what it prints, which is never shown, not even by Debug. `ferry-ffi` (`ssh/mosh.rs`) gives both to `ferry-mosh` at once, and `ssh/carry.rs` decides between it and SSH. Nothing is taken from the session's input before mosh answered, so the change to SSH loses nothing. The SSH connection is not needed after the start |
 
 ---
 

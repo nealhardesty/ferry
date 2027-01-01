@@ -713,6 +713,13 @@ impl Sessions {
         Ok(found)
     }
 
+    /// As [`run`](Self::run), with the connection it ran on.
+    pub(super) async fn run_here(&self, command: String) -> Result<(Option<Output>, Arc<Link>)> {
+        let link = self.link().await?;
+        let output = self.run_on(&link, command).await?;
+        Ok((output, link))
+    }
+
     /// Runs a command and returns what it printed. `None` when the computer
     /// does not run commands.
     pub(super) async fn run(&self, command: String) -> Result<Option<Output>> {

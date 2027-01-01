@@ -170,6 +170,8 @@ pub(crate) struct Shared {
     /// The app shows the question of a large transfer on mobile data
     /// ([`Core::ask_before_large_transfers`]).
     pub(crate) asks_first: AtomicBool,
+    /// The terminals that are open (`ssh`).
+    pub(crate) terminals: crate::ssh::terminal::Terminals,
     /// What is kept for repositories (`git`).
     pub(crate) git: crate::git::State,
     /// What is kept for unattended sync (`background.rs`).
@@ -277,6 +279,7 @@ impl Core {
                 root: CancellationToken::new(),
                 tasks: TaskTracker::new(),
                 environment: Mutex::new(DeviceEnvironment::default()),
+                terminals: crate::ssh::terminal::Terminals::default(),
                 app_locked: AtomicBool::new(false),
                 asks_first: AtomicBool::new(false),
                 git: crate::git::State::default(),
@@ -454,6 +457,7 @@ impl Core {
     /// whenever one of them changes. Announced as
     /// [`Event::EnvironmentChanged`], only when something really changed.
     pub fn report_environment(&self, environment: DeviceEnvironment) {
+        let mut moved = false;
         let changed = {
             let mut current = self
                 .shared
@@ -463,10 +467,14 @@ impl Core {
             if *current == environment {
                 false
             } else {
+                moved = current.network != environment.network;
                 *current = environment.clone();
                 true
             }
         };
+        if moved {
+            self.shared.terminals.network_changed();
+        }
         if changed {
             self.shared.follow_network();
             self.shared

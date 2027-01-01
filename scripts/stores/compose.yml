@@ -195,6 +195,9 @@ services:
     command: []
     ports:
       - "127.0.0.1:11022:22"
+      # mosh-server takes the first free port from 60001 and says which. The
+      # other servers have none open, which is a firewall to it.
+      - "127.0.0.1:60001-60020:60001-60020/udp"
 
   # Like a server that is not OpenSSH: none of the additions to SFTP.
   ssh-plain:
@@ -222,6 +225,8 @@ services:
     command: ["-o", "UsePAM=yes", "-o", "PasswordAuthentication=no", "-o", "KbdInteractiveAuthentication=yes"]
     ports:
       - "127.0.0.1:11026:22"
+    environment:
+      MOSH: "no"
 
 volumes:
   s3:

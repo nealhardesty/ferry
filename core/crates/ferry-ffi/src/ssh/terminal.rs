@@ -10,11 +10,11 @@
 //! Memory does not grow.
 
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, PoisonError, Weak};
 
 use serde::Serialize;
-use tokio::sync::{Mutex, mpsc, watch};
+use tokio::sync::{Mutex, Notify, mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{ErrorKind, FerryError};
@@ -45,8 +45,10 @@ pub struct TerminalSupport {
     /// Whether the computer gives this account a shell. One that allows
     /// files only does not.
     pub shell: bool,
-    /// Whether mosh can carry it: the connection wants it and the computer
-    /// has `mosh-server`.
+    /// Whether the computer has `mosh-server`, whatever
+    /// [`SshSettings::mosh`](crate::SshSettings) is, so that an app can offer
+    /// mosh while the switch is off. Whether UDP gets through shows only
+    /// when a session is opened.
     pub mosh: bool,
 }
 
@@ -83,6 +85,9 @@ impl TerminalState {
 /// [`PIECE`] bytes.
 const OUTPUT_PIECES: usize = 16;
 
+/// How many texts for the clipboard wait for the app.
+const CLIPBOARDS: usize = 4;
+
 /// The most bytes in one piece of output.
 pub(crate) const PIECE: usize = 32 * 1024;
 
@@ -96,6 +101,10 @@ struct Pane {
     state: watch::Sender<TerminalState>,
     size: watch::Sender<TerminalSize>,
     over_mosh: AtomicBool,
+    /// Why mosh was wanted and does not carry it.
+    not_over_mosh: OnceLock<&'static str>,
+    /// Told when the network may be another.
+    moved: Arc<Notify>,
     /// Cancelled when the app ends the session or lets go of it.
     done: CancellationToken,
 }
@@ -111,6 +120,7 @@ struct Pane {
 pub struct TerminalSession {
     pane: Arc<Pane>,
     output: Mutex<mpsc::Receiver<Vec<u8>>>,
+    clipboard: Mutex<mpsc::Receiver<String>>,
     input: mpsc::Sender<Vec<u8>>,
 }
 
@@ -129,6 +139,8 @@ pub(crate) struct Line {
     /// What the computer sent, in pieces of at most [`PIECE`] bytes.
     /// Waiting for room here is what makes the computer wait.
     pub(crate) output: mpsc::Sender<Vec<u8>>,
+    /// What a program there wants on the clipboard.
+    pub(crate) clipboard: mpsc::Sender<String>,
     /// What the person typed.
     pub(crate) input: mpsc::Receiver<Vec<u8>>,
     /// The size now, and each change of it.
@@ -152,6 +164,23 @@ impl Line {
         self.pane.over_mosh.store(mosh, Ordering::SeqCst);
     }
 
+    /// Says why mosh does not carry the session, though it was to.
+    pub(crate) fn not_over_mosh(&self, code: &'static str) {
+        let _ = self.pane.not_over_mosh.set(code);
+    }
+
+    /// Told each time the network may be another.
+    pub(crate) fn moved(&self) -> Arc<Notify> {
+        Arc::clone(&self.pane.moved)
+    }
+
+    /// Something that says where the session is, while the line is in use.
+    pub(crate) fn stater(&self) -> Stater {
+        Stater {
+            pane: Arc::clone(&self.pane),
+        }
+    }
+
     /// Something that can say the end after the line itself was taken
     /// apart.
     pub(crate) fn ending(&self) -> Ending {
@@ -169,6 +198,40 @@ fn say(pane: &Pane, state: TerminalState) {
         *now = state;
         true
     });
+}
+
+/// Says where a session is, apart from its [`Line`].
+#[cfg_attr(not(feature = "ssh"), allow(dead_code))]
+pub(crate) struct Stater {
+    pane: Arc<Pane>,
+}
+
+#[cfg_attr(not(feature = "ssh"), allow(dead_code))]
+impl Stater {
+    pub(crate) fn say(&self, state: TerminalState) {
+        say(&self.pane, state);
+    }
+}
+
+/// The sessions that are open, for what concerns them all.
+#[derive(Debug, Default)]
+pub(crate) struct Terminals(std::sync::Mutex<Vec<Weak<TerminalSession>>>);
+
+impl Terminals {
+    #[cfg_attr(not(feature = "ssh"), allow(dead_code))]
+    pub(crate) fn keep(&self, session: &Arc<TerminalSession>) {
+        let mut sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        sessions.retain(|session| session.strong_count() > 0);
+        sessions.push(Arc::downgrade(session));
+    }
+
+    /// The device reported another network.
+    pub(crate) fn network_changed(&self) {
+        let sessions = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        for session in sessions.iter().filter_map(Weak::upgrade) {
+            session.network_changed();
+        }
+    }
 }
 
 /// Ends a session, whatever becomes of its carrier: one that stops without
@@ -196,21 +259,26 @@ impl Drop for Ending {
 pub(crate) fn pair(size: TerminalSize, parent: &CancellationToken) -> (Arc<TerminalSession>, Line) {
     let (output, shown) = mpsc::channel(OUTPUT_PIECES);
     let (typed, input) = mpsc::channel(INPUT_PIECES);
+    let (clipboard, clipboards) = mpsc::channel(CLIPBOARDS);
     let (size, sizes) = watch::channel(size.sane());
     let pane = Arc::new(Pane {
         state: watch::Sender::new(TerminalState::Connecting),
         size,
         over_mosh: AtomicBool::new(false),
+        not_over_mosh: OnceLock::new(),
+        moved: Arc::default(),
         done: parent.child_token(),
     });
     let session = Arc::new(TerminalSession {
         pane: Arc::clone(&pane),
         output: Mutex::new(shown),
+        clipboard: Mutex::new(clipboards),
         input: typed,
     });
     let line = Line {
         pane,
         output,
+        clipboard,
         input,
         size: sizes,
     };
@@ -298,6 +366,36 @@ impl TerminalSession {
     #[must_use]
     pub fn over_mosh(&self) -> bool {
         self.pane.over_mosh.load(Ordering::SeqCst)
+    }
+
+    /// Why SSH carries the session although the connection is set to use
+    /// mosh: a code with words of its own
+    /// ([`error_words`](crate::error_words)), to be said once and quietly.
+    /// Nothing is wrong: the terminal works. `None` when mosh carries it, or
+    /// was not wanted. Known once it is open.
+    #[must_use]
+    pub fn not_over_mosh(&self) -> Option<String> {
+        self.pane.not_over_mosh.get().map(|&code| code.to_owned())
+    }
+
+    /// Waits for a text that a program on the computer wants on the
+    /// clipboard. `None` when the session has ended. Whether to ask the
+    /// person, to do it or to ignore it is for the app to decide; nobody has
+    /// to call this.
+    ///
+    /// Over mosh only. Over SSH such a wish is among the bytes of
+    /// [`next_output`](Self::next_output) (`OSC 52`), and the app's terminal
+    /// view must not act on it by itself either.
+    pub async fn next_clipboard(&self) -> Option<String> {
+        self.clipboard.lock().await.recv().await
+    }
+
+    /// The app came back to the front: the computer is spoken to at once, on
+    /// whatever network there is now. A change of network that is reported
+    /// with [`Core::report_environment`](crate::Core::report_environment)
+    /// does this by itself. Does nothing over SSH.
+    pub fn network_changed(&self) {
+        self.pane.moved.notify_one();
     }
 }
 

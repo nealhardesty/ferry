@@ -10,7 +10,9 @@ RUN apk add --no-cache bash dash fish linux-pam mosh openssh-server-pam openssh-
         adduser -D -s "$(command -v $shell)" "ferry-$shell" \
         && echo "ferry-$shell:ferry-test-secret" | chpasswd || exit 1; \
     done \
+ && sed -i '/^cd$/d' /etc/csh.login \
  && rm -f /etc/ssh/ssh_host_*
-# A new host key for each container. Penalties are off: the tests get
+# Alpine's csh.login ends in a bare "cd", which takes every shell home.
+# A new host key for each container, and no mosh in one that asks for that. Penalties are off: the tests get
 # passwords wrong on purpose, and would lock one another out.
-ENTRYPOINT ["/bin/sh", "-c", "ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=yes -o PerSourcePenalties=no -o MaxStartups=100 -o MaxSessions=50 \"$@\"", "sshd"]
+ENTRYPOINT ["/bin/sh", "-c", "[ \"$MOSH\" = no ] && rm -f /usr/bin/mosh-server; ssh-keygen -A >/dev/null && exec /usr/sbin/sshd -D -e -o PasswordAuthentication=yes -o PerSourcePenalties=no -o MaxStartups=100 -o MaxSessions=50 \"$@\"", "sshd"]

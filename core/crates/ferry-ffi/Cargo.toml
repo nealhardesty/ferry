@@ -47,7 +47,7 @@ smb = ["ferry-store/smb"]
 s3 = ["ferry-store/s3"]
 webdav = ["ferry-store/webdav"]
 drive = ["ferry-store/drive"]
-ssh = ["ferry-store/ssh"]
+ssh = ["ferry-store/ssh", "dep:ferry-mosh"]
 
 [[bin]]
 name = "uniffi-bindgen"
@@ -62,6 +62,7 @@ required-features = ["bindgen"]
 doc = false
 
 [dependencies]
+ferry-mosh = { path = "../ferry-mosh", optional = true }
 ferry-store = { path = "../ferry-store" }
 ferry-db = { path = "../ferry-db" }
 ferry-vault = { path = "../ferry-vault" }

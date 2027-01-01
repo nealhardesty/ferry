@@ -799,6 +799,26 @@ pub(crate) const CODES: &[Code] = &[
         "Only a computer over SSH has a terminal.",
     ),
     row("terminal.ended", Family::Whole, "The terminal has ended."),
+    row(
+        "terminal.mosh.missing",
+        Family::Whole,
+        "This computer has no mosh, so the terminal uses SSH. It ends when the connection is lost.",
+    ),
+    row(
+        "terminal.mosh.no-utf8",
+        Family::Whole,
+        "mosh needs a UTF-8 locale, which this computer does not have, so the terminal uses SSH.",
+    ),
+    row(
+        "terminal.mosh.no-answer",
+        Family::Whole,
+        "mosh does not get through to this computer, so the terminal uses SSH. Its UDP ports 60000 to 61000 may be closed.",
+    ),
+    row(
+        "terminal.mosh.failed",
+        Family::Whole,
+        "mosh did not start on this computer, so the terminal uses SSH.",
+    ),
 ];
 
 fn find(code: &str) -> Option<&'static Code> {
