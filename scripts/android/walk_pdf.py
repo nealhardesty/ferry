@@ -569,6 +569,7 @@ def by_itself() -> None:
     tap("Stop Scrolling")
     wait("its buttons to go", lambda: not any(words(n) == "Scroll On" for n in nodes()))
     looks("One Page")
+    go_page(1)
 
 
 def chapters() -> None:
