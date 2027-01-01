@@ -175,7 +175,8 @@ internal class PdfReader(
     private var turns = 0
     private var trimming: Job? = null
     private var searching: Job? = null
-    private var asked = false
+    var askedForPassword = false
+        private set
     private var endSeen = false
     private var told = -1
     private var since: Long? = null
@@ -214,7 +215,7 @@ internal class PdfReader(
                 return
             }
             beside = PdfSource.open(at, password)
-            asked = password != null
+            askedForPassword = password != null
             sizes[0] = found.page(0) { it.size } ?: A4
             // It may have become shorter since.
             page = page.coerceIn(0, found.count - 1)
@@ -241,7 +242,10 @@ internal class PdfReader(
     // What Ferry reads from the file by itself. There may be nothing it can read, and all else works without it.
 
     private val asking = Mutex()
-    private var inside: PdfFile? = null
+
+    /** What Android does not say of the document; `null` where Ferry cannot read it. */
+    var inside by mutableStateOf<PdfFile?>(null)
+        private set
     private var isInside by mutableStateOf<Boolean?>(null)
     private val pictures = mutableStateMapOf<Int, List<Rect>>()
 
@@ -463,7 +467,7 @@ internal class PdfReader(
                 // Read to its end it is not listed any more, and what was listed last may have made room for it.
                 caches.sweep()
                 // None of what is in a vault, nor of what asked for a password.
-                if (!isKept || isLost || asked || index == 0 || pages == null) return@launch
+                if (!isKept || isLost || askedForPassword || index == 0 || pages == null) return@launch
                 val scale = ReadingCaches.SIDE / maxOf(part.width, part.height)
                 pages
                     .draw(index, part, (part.width * scale).toInt(), (part.height * scale).toInt())

@@ -21,6 +21,9 @@
 **Without `PdfFile`** (its `open` gives `null`) there are no chapters, no strokes, no time left, and pictures turn dark
 with their page. Everything else works. The walk says which steps it skipped for that.
 
+**Merging with Save or Print Pages** (pdf-file): both opened the `PdfFile`. Keep `inside` and `askedForPassword` of this
+side, from the other take `taking`, its menu entry and its sheet, and add its check `found.count == count` in `lookInside`.
+
 **Missing:** Notes Beside It (no editor on Android). The card for a link begins at the head of the page it leads to,
 since `PdfLink` does not say how far down it points.
 
