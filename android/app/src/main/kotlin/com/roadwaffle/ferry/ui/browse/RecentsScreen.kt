@@ -51,6 +51,8 @@ import com.roadwaffle.ferry.words.ago
 import com.roadwaffle.ferry.words.lastName
 import com.roadwaffle.ferry.words.parentPath
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import uniffi.ferry_ffi.FerryException
 import uniffi.ferry_ffi.ItemPlace
 import uniffi.ferry_ffi.LocationKind
@@ -82,13 +84,17 @@ fun RecentsScreen(
     var lists by remember { mutableStateOf<RecentsLists?>(null) }
     var gone by remember { mutableStateOf<ItemPlace?>(null) }
 
-    suspend fun load() {
-        var underWay = emptyList<ReadingUnderWay>()
-        var recents = emptyList<RecentPlace>()
-        quietly { underWay = ferry.core.readingUnderWay(ReadingCaches.LISTED) }
-        quietly { recents = ferry.settings.recents(null, LIMIT) }
-        lists = RecentsLists(underWay, recents.filter { !it.isFolder }, recents.filter { it.isFolder })
-    }
+    val loading = remember { Mutex() }
+
+    // One after the other: an answer from before a removal would put the row back.
+    suspend fun load() =
+        loading.withLock {
+            var underWay = emptyList<ReadingUnderWay>()
+            var recents = emptyList<RecentPlace>()
+            quietly { underWay = ferry.core.readingUnderWay(ReadingCaches.LISTED) }
+            quietly { recents = ferry.settings.recents(null, LIMIT) }
+            lists = RecentsLists(underWay, recents.filter { !it.isFolder }, recents.filter { it.isFolder })
+        }
 
     fun change(what: suspend () -> Unit) {
         scope.launch {
