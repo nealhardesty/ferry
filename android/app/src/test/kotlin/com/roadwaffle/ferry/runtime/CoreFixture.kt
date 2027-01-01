@@ -50,6 +50,23 @@ abstract class CoreFixture {
         override fun hiddenName(folder: String) = "$folder (Hidden from Other Apps)"
 
         override fun isAllowed() = allowed
+
+        /** Where cards are put in, each in a folder named by its ID. */
+        var slot: File? = null
+        var cards = emptyList<Volume>()
+
+        override fun volumes() = cards
+
+        /** Android says that something changed. */
+        val changed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+        override val volumeChanges get() = changed
+
+        override fun volumeOf(path: String) =
+            slot
+                ?.let { File(path).relativeToOrNull(it) }
+                ?.path
+                ?.substringBefore('/')
+                ?.takeIf { it != ".." }
     }
 
     /** What the core keeps: passwords, and the sign-ins of accounts. */

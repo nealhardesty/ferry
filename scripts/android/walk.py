@@ -503,8 +503,8 @@ def vault() -> None:
     see("Secret")
     tab("Browse")
     button_of(f"{NAME}-vault", "More")
-    tap("Remove Location…")
-    tap("Remove")
+    tap("Remove Vault…")
+    tap("Remove Vault")
     shell(f"rm -rf {PHONE}-vault")
 
 

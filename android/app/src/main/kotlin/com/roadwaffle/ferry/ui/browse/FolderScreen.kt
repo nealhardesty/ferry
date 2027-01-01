@@ -83,6 +83,7 @@ import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.connections.CheckCertificate
 import com.roadwaffle.ferry.ui.connections.SignInAgain
 import com.roadwaffle.ferry.ui.drive.DriveSignInHere
 import com.roadwaffle.ferry.ui.drive.LeftOut
@@ -252,6 +253,18 @@ fun FolderScreen(
             )
         }
 
+    // What was shown while its card was out says nothing of the card that is in now.
+    val isAway = locationId in places.away
+    var wasAway by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isAway) {
+        if (isAway) {
+            selected = null
+        } else if (wasAway) {
+            model.refresh()
+        }
+        wasAway = isAway
+    }
+
     /** One row, with all that can be done with it. What is [deep] in the tree cannot be ticked. */
     fun shown(
         item: BrowseItem,
@@ -384,7 +397,7 @@ fun FolderScreen(
     var focused by remember { mutableStateOf<String?>(null) }
     val slides = rememberSlideshow(ferry)
     // What is wrong, or still to come, is said by the list.
-    val isSlideshow = kind == ViewKind.SLIDESHOW && state.loaded && (state.problem == null || state.isOld)
+    val isSlideshow = !isAway && kind == ViewKind.SLIDESHOW && state.loaded && (state.problem == null || state.isOld)
     val full = isSlideshow && slides.full
 
     Scaffold(
@@ -422,6 +435,7 @@ fun FolderScreen(
                 },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
+                    if (isAway) return@TopAppBar
                     SymbolButton(R.drawable.ic_search, R.string.search, onClick = onSearch)
                     if (takesNew) {
                         SymbolButton(R.drawable.ic_create_new_folder, R.string.folder_new) { makes = true }
@@ -486,6 +500,14 @@ fun FolderScreen(
             )
         },
     ) { padding ->
+        if (isAway) {
+            return@Scaffold EmptyState(
+                places.location(locationId)?.icon(places) ?: R.drawable.ic_sd_card,
+                stringResource(R.string.card_away_title, places.name(locationId)),
+                stringResource(R.string.card_away_advice),
+                Modifier.padding(padding),
+            )
+        }
         Column(
             Modifier.then(if (full) Modifier.consumeWindowInsets(padding) else Modifier.padding(padding)).fillMaxSize(),
         ) {
@@ -494,6 +516,7 @@ fun FolderScreen(
             state.problem?.takeIf { state.isOld && !full }?.let { problem ->
                 OldContents(places.driveWords(locationId, problem), model::refresh) {
                     SignInAgain(ferry, locationId)
+                    CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) { model.refresh() }
                     DriveSignInHere(places, locationId, problem, onDriveAccount)
                 }
             }
@@ -545,6 +568,9 @@ fun FolderScreen(
                         line {
                             ProblemRow(places.driveWords(locationId, problem))
                             SignInAgain(ferry, locationId)
+                            CheckCertificate(ferry, places.location(locationId)?.connectionId, problem.code) {
+                                model.refresh()
+                            }
                             if (locked) {
                                 closed[locationId]?.let { why ->
                                     Note(

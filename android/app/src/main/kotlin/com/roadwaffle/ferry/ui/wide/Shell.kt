@@ -56,6 +56,8 @@ import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.git.RepositoryRoute
 import com.roadwaffle.ferry.ui.help.HelpPageRoute
 import com.roadwaffle.ferry.ui.help.HelpRoute
+import com.roadwaffle.ferry.ui.places.LocationRoute
+import com.roadwaffle.ferry.ui.places.PlacesRoute
 import kotlinx.serialization.Serializable
 
 /** The bottom of the stack of short tasks: none is open. */
@@ -464,7 +466,8 @@ class Shell(
                 this is GitHubSignInRoute || this is GitSettingsRoute || this is QuickSyncRoute ||
                 this is SecurityRoute || this is PinRoute || this is VaultSettingsRoute ||
                 this is AcknowledgementsRoute || this is LicenceRoute ||
-                this is HelpRoute || this is HelpPageRoute
+                this is HelpRoute || this is HelpPageRoute ||
+                this is PlacesRoute || this is LocationRoute
 
         internal fun textsOf(facts: Map<String, Fact>): List<String> =
             facts.entries.flatMap { (id, fact) -> listOf(id, fact.place.text, fact.root.toString()) }

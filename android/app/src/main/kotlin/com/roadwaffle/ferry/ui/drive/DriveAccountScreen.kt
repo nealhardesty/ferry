@@ -38,6 +38,7 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.runtime.DriveSignIns
 import com.roadwaffle.ferry.runtime.DriveStage
 import com.roadwaffle.ferry.runtime.Ferry
+import com.roadwaffle.ferry.runtime.Removing
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.ui.AddLocationRoute
 import com.roadwaffle.ferry.ui.DriveAccountRoute
@@ -50,6 +51,7 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.places.RemovalDialog
 import com.roadwaffle.ferry.ui.wide.Navigator
 import com.roadwaffle.ferry.ui.wide.composable
 import com.roadwaffle.ferry.ui.wide.readable
@@ -165,14 +167,6 @@ class DriveAccountModel(
         }
     }
 
-    fun disconnect(done: () -> Unit) {
-        val connection = state.value.connection ?: return
-        work {
-            drive.disconnect(connection)
-            done()
-        }
-    }
-
     private fun work(job: suspend () -> Unit) {
         if (state.value.working) return
         mutableState.update { it.copy(working = true, problem = null) }
@@ -284,13 +278,10 @@ fun DriveAccountScreen(
             onConfirm = model::signOut,
         )
     }
-    if (removes) {
-        ConfirmDialog(
-            stringResource(R.string.connection_remove_title, state.connection?.name.orEmpty()),
-            pluralStringResource(R.plurals.drive_disconnect_body, state.locations, state.locations),
-            stringResource(R.string.remove),
-            destructive = true,
-            onDismiss = { removes = false },
-        ) { model.disconnect(onBack) }
-    }
+    RemovalDialog(
+        ferry,
+        state.connection?.takeIf { removes }?.let { Removing.Connection(it.id) },
+        { removes = false },
+        onRemoved = onBack,
+    )
 }

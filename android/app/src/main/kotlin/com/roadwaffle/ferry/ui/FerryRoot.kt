@@ -53,6 +53,7 @@ import com.roadwaffle.ferry.runtime.CoreState
 import com.roadwaffle.ferry.runtime.Destination
 import com.roadwaffle.ferry.runtime.Ferry
 import com.roadwaffle.ferry.runtime.FerryRuntime
+import com.roadwaffle.ferry.runtime.FoundServer
 import com.roadwaffle.ferry.runtime.holds
 import com.roadwaffle.ferry.ui.automation.AutomationScreen
 import com.roadwaffle.ferry.ui.automation.LinkGone
@@ -83,6 +84,10 @@ import com.roadwaffle.ferry.ui.help.help
 import com.roadwaffle.ferry.ui.lock.Guarded
 import com.roadwaffle.ferry.ui.lock.PinPurpose
 import com.roadwaffle.ferry.ui.lock.PinScreen
+import com.roadwaffle.ferry.ui.places.LocationRoute
+import com.roadwaffle.ferry.ui.places.LocationScreen
+import com.roadwaffle.ferry.ui.places.PlacesRoute
+import com.roadwaffle.ferry.ui.places.PlacesScreen
 import com.roadwaffle.ferry.ui.settings.AcknowledgementsScreen
 import com.roadwaffle.ferry.ui.settings.AppearanceScreen
 import com.roadwaffle.ferry.ui.settings.FilesScreen
@@ -152,6 +157,10 @@ import uniffi.ferry_ffi.ItemPlace
     /** The connection that is changed, instead of adding one. */
     val editing: Long? = null,
     val oneShare: Boolean = false,
+    /** A server found on the network, which the form begins with. */
+    val foundName: String? = null,
+    val foundAddress: String = "",
+    val foundPort: Int = 0,
 )
 
 @Serializable data class ConnectionRoute(
@@ -549,7 +558,21 @@ private fun NavGraphBuilder.screens(
             },
             onVault = { nav.navigate(NewVaultRoute) },
             onRepository = { nav.navigate(AddRepositoryRoute) },
+            onFound = {
+                nav.navigate(
+                    ConnectionFormRoute(
+                        ConnectionKind.SMB.name,
+                        foundName = it.name,
+                        foundAddress = it.address,
+                        foundPort = it.port,
+                    ),
+                )
+            },
         )
+    }
+    composable<PlacesRoute> { PlacesScreen(ferry, back) }
+    composable<LocationRoute> { entry ->
+        LocationScreen(ferry, entry.toRoute<LocationRoute>().id) { nav.close(entry) }
     }
     composable<ConnectionRoute> { entry ->
         val id = entry.toRoute<ConnectionRoute>().id
@@ -572,8 +595,9 @@ private fun NavGraphBuilder.screens(
         }
         ConnectionFormScreen(
             ferry,
-            entry.toRoute<ConnectionFormRoute>().kind,
+            route.kind,
             onBack = back,
+            found = route.foundName?.let { FoundServer(it, route.foundAddress, route.foundPort) },
             onAdded = { location ->
                 // Back to where adding began, then into what was added.
                 nav.popBackStack(AddLocationRoute, inclusive = true)

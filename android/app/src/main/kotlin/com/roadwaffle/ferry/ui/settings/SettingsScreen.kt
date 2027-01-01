@@ -2,7 +2,6 @@ package com.roadwaffle.ferry.ui.settings
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -11,11 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -27,35 +26,27 @@ import com.roadwaffle.ferry.runtime.Notices
 import com.roadwaffle.ferry.ui.AcknowledgementsRoute
 import com.roadwaffle.ferry.ui.AppearanceRoute
 import com.roadwaffle.ferry.ui.AutomationRoute
-import com.roadwaffle.ferry.ui.ConnectionRoute
 import com.roadwaffle.ferry.ui.FilesSettingsRoute
 import com.roadwaffle.ferry.ui.NotificationsRoute
 import com.roadwaffle.ferry.ui.QuickSyncRoute
 import com.roadwaffle.ferry.ui.SecurityRoute
-import com.roadwaffle.ferry.ui.browse.words
-import com.roadwaffle.ferry.ui.common.ConfirmDialog
 import com.roadwaffle.ferry.ui.common.NameDialog
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
-import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.batteryRequest
 import com.roadwaffle.ferry.ui.common.openFilesAccess
 import com.roadwaffle.ferry.ui.common.runsWhileAsleep
-import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.git.GitSettingsRoute
 import com.roadwaffle.ferry.ui.help.HelpLink
 import com.roadwaffle.ferry.ui.help.HelpRoute
 import com.roadwaffle.ferry.ui.help.HelpTopic
+import com.roadwaffle.ferry.ui.places.PlacesRoute
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
-import com.roadwaffle.ferry.words.problem
-import kotlinx.coroutines.launch
-import uniffi.ferry_ffi.ConnectionKind
-import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.buildInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,8 +60,6 @@ fun SettingsScreen(
     val places by ferry.places.state.collectAsStateWithLifecycle()
     val lock by ferry.lock.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var removing by remember { mutableStateOf<ConnectionRecord?>(null) }
     var problem by remember { mutableStateOf<Problem?>(null) }
     val settings = rememberSettings(ferry)
     val theme = settings.now.text(Keys.THEME)
@@ -94,6 +83,13 @@ fun SettingsScreen(
             item {
                 SectionTitle(R.string.settings_locations)
                 Row(
+                    title = stringResource(R.string.places_row),
+                    icon = R.drawable.ic_dns,
+                    modifier = Modifier.testTag("settings-places"),
+                    detail = placesLine(places.known.size, places.connections.size),
+                    onClick = { nav.navigate(PlacesRoute) },
+                )
+                Row(
                     title = stringResource(R.string.settings_access),
                     icon = R.drawable.ic_smartphone,
                     detail =
@@ -102,21 +98,6 @@ fun SettingsScreen(
                         ),
                     onClick = context::openFilesAccess,
                 )
-                SectionTitle(R.string.settings_connections)
-                if (places.connections.isEmpty()) Note(stringResource(R.string.settings_none))
-            }
-            items(places.connections.values.sortedBy { it.name.lowercase() }, key = { it.id }) { connection ->
-                Row(
-                    title = connection.name,
-                    icon = R.drawable.ic_dns,
-                    detail = connection.stateWords() ?: connection.kind.words(),
-                    onClick = { nav.navigate(ConnectionRoute(connection.id)) },
-                    trailing = {
-                        SymbolButton(R.drawable.ic_delete, R.string.remove) { removing = connection }
-                    },
-                )
-            }
-            item {
                 SectionTitle(R.string.settings_syncs)
                 Row(
                     title = stringResource(R.string.quick_title),
@@ -196,26 +177,6 @@ fun SettingsScreen(
             }
         }
     }
-    removing?.let { connection ->
-        ConfirmDialog(
-            title = stringResource(R.string.connection_remove_title, connection.name),
-            body =
-                if (connection.kind == ConnectionKind.GOOGLE_DRIVE) {
-                    val on = places.all.count { it.connectionId == connection.id && !it.hidden }
-                    pluralStringResource(R.plurals.drive_disconnect_body, on, on)
-                } else {
-                    stringResource(R.string.connection_remove_body)
-                },
-            confirm = stringResource(R.string.remove),
-            destructive = true,
-            onDismiss = { removing = null },
-        ) {
-            scope.launch {
-                runCatching { ferry.drive.remove(connection) }.onFailure { problem = it.problem() }
-                ferry.places.reload()
-            }
-        }
-    }
     if (naming) {
         NameDialog(
             title = stringResource(R.string.device_name),
@@ -227,3 +188,15 @@ fun SettingsScreen(
     }
     ProblemDialog(problem, { problem = null })
 }
+
+/** "4 locations, 2 connections". */
+@Composable
+private fun placesLine(
+    locations: Int,
+    connections: Int,
+): String =
+    listOf(R.plurals.places_locations to locations, R.plurals.places_count_connections to connections)
+        .filter { it.second > 0 }
+        .map { (words, count) -> pluralStringResource(words, count, count) }
+        .joinToString(", ")
+        .ifEmpty { stringResource(R.string.settings_none) }

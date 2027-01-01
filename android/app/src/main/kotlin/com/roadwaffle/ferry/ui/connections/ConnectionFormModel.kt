@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.roadwaffle.ferry.R
+import com.roadwaffle.ferry.runtime.FoundServer
 import com.roadwaffle.ferry.runtime.quietly
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.isCancelled
@@ -17,16 +18,23 @@ import uniffi.ferry_ffi.ConnectionDraft
 import uniffi.ferry_ffi.ConnectionKind
 import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.ConnectionReport
+import uniffi.ferry_ffi.ConnectionState
+import uniffi.ferry_ffi.ConnectionTestRun
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.LocationDraft
+import uniffi.ferry_ffi.ServerCertificate
 
 data class ConnectionFormState(
     val form: ConnectionForm,
     val busy: Boolean = false,
+    /** The server is being asked, which can be stopped. */
+    val testing: Boolean = false,
     /** The connection last tried and what came of it. */
     val tested: ConnectionDraft? = null,
     val report: ConnectionReport? = null,
     val problem: Problem? = null,
+    /** What was asked about a certificate nobody vouches for, until the person answers. */
+    val certificate: CertificateQuestion? = null,
     /** What needs the shares as they are, so that they cannot be chosen anew. */
     val sharesUse: SharesUse? = null,
     /** Whether that is known. Until it is, they cannot be changed. */
@@ -36,7 +44,19 @@ data class ConnectionFormState(
 
     /** Whether the report still speaks of what is typed now. */
     val isCurrent: Boolean get() = report != null && tested?.copy(name = "") == form.draft().copy(name = "")
+
+    /** It could not be reached: the server may only be elsewhere today, and what was typed can wait for it. */
+    val canSaveForLater: Boolean get() = !busy && isCurrent && report?.state == ConnectionState.UNREACHABLE
 }
+
+data class CertificateQuestion(
+    val host: String,
+    val certificate: ServerCertificate,
+    /** The one trusted until now. */
+    val before: String?,
+    /** What the person was doing when it came up, which goes on once it is trusted. */
+    val then: suspend () -> Unit,
+)
 
 /** A sync or a vault keeps its place by the share: with another one it would point somewhere else. */
 enum class SharesUse(
@@ -55,15 +75,18 @@ class ConnectionFormModel(
     kind: ConnectionKind,
     private val editing: ConnectionRecord? = null,
     oneShare: Boolean = false,
+    found: FoundServer? = null,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
             ConnectionFormState(
-                editing?.let { ConnectionForm.of(it, oneShare) } ?: ConnectionForm(kind),
+                editing?.let { ConnectionForm.of(it, oneShare) }
+                    ?: ConnectionForm(kind).let { if (found == null) it else it.at(found) },
                 sharesKnown = editing == null || kind != ConnectionKind.SMB,
             ),
         )
     val state: StateFlow<ConnectionFormState> = mutableState.asStateFlow()
+    private var run: ConnectionTestRun? = null
 
     init {
         if (editing != null && kind == ConnectionKind.SMB) viewModelScope.launch { learnSharesUse(editing) }
@@ -91,12 +114,38 @@ class ConnectionFormModel(
 
     fun change(edit: (ConnectionForm) -> ConnectionForm) = mutableState.update { it.copy(form = edit(it.form)) }
 
-    fun test() = work { tryIt() }
+    fun test() = work(::justTest)
 
-    fun add(onAdded: (Long) -> Unit) =
-        work {
-            if (tryIt()) onAdded(save(state.value.form))
+    private suspend fun justTest() {
+        tryIt(::justTest)
+    }
+
+    /** Ends a test that takes too long. */
+    fun stopTest() {
+        run?.cancel()
+    }
+
+    fun add(onAdded: (Long) -> Unit) = work { testAndAdd(onAdded) }
+
+    private suspend fun testAndAdd(onAdded: (Long) -> Unit) {
+        if (tryIt { testAndAdd(onAdded) }) onAdded(save(state.value.form))
+    }
+
+    /** Keeps what was typed for a server that is away now. Nothing is asked of it. */
+    fun saveForLater(onAdded: (Long) -> Unit) = work { onAdded(save(state.value.form, reachable = false)) }
+
+    fun answerCertificate(trusts: Boolean) {
+        val question = state.value.certificate ?: return
+        mutableState.update { it.copy(certificate = null) }
+        if (trusts) {
+            change { it.trusting(question.certificate.fingerprint) }
+            work(question.then)
+        } else {
+            mutableState.update { it.copy(problem = refusedCertificate) }
         }
+    }
+
+    fun forgetCertificate() = mutableState.update { it.copy(form = it.form.copy(pin = null), report = null) }
 
     /** Saves what was changed. */
     fun save(onSaved: () -> Unit) =
@@ -105,18 +154,51 @@ class ConnectionFormModel(
             onSaved()
         }
 
-    private suspend fun tryIt(): Boolean {
+    /** [again]: what goes on once a certificate that stopped the test is trusted. */
+    private suspend fun tryIt(again: suspend () -> Unit): Boolean {
         val now = state.value
         if (now.isCurrent && now.report?.ok == true) return true
         val draft = now.form.draft()
-        mutableState.update { it.copy(tested = null, report = null) }
+        mutableState.update { it.copy(tested = null, report = null, testing = true) }
         val run = editing?.let { core.testConnectionEdit(it.id, draft) } ?: core.testConnectionDraft(draft)
-        val report = run.wait()
-        mutableState.update { it.copy(tested = draft, report = report, problem = report.failure?.problem()) }
+        this.run = run
+        val report =
+            try {
+                run.wait()
+            } finally {
+                this.run = null
+                mutableState.update { it.copy(testing = false) }
+            }
+        if (report.failure?.isUntrusted() == true) {
+            val question = question(now.form, again)
+            if (question != null) {
+                mutableState.update { it.copy(certificate = question) }
+                return false
+            }
+        }
+        mutableState.update {
+            it.copy(
+                tested = draft,
+                report = report,
+                problem = report.failure?.problem(now.form.kind),
+            )
+        }
         return report.ok
     }
 
-    private suspend fun save(form: ConnectionForm): Long {
+    /** The certificate the server shows, unless there is none to ask about. Only WebDAV can keep a trusted one. */
+    private suspend fun question(
+        form: ConnectionForm,
+        then: suspend () -> Unit,
+    ): CertificateQuestion? {
+        if (form.kind != ConnectionKind.WEB_DAV) return null
+        return core.presented(form.url.trim(), form.pinned)?.copy(then = then)
+    }
+
+    private suspend fun save(
+        form: ConnectionForm,
+        reachable: Boolean = true,
+    ): Long {
         val connection = core.addConnection(form.draft())
         try {
             return core
@@ -127,7 +209,7 @@ class ConnectionFormModel(
                         path = form.folder.trim().trim('/'),
                         bookmark = null,
                         createFolder = false,
-                        probe = true,
+                        probe = reachable,
                     ),
                 ).id
         } catch (error: Exception) {

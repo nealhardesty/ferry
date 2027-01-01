@@ -8,8 +8,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import uniffi.ferry_ffi.ConnectionRecord
 import uniffi.ferry_ffi.Core
 import uniffi.ferry_ffi.CoreInterface
 import uniffi.ferry_ffi.Event
@@ -58,6 +60,9 @@ class Ferry(
     val drive = DriveSignIns(core, secrets, scope, context.packageName)
     internal val automation = Automation.on(context, core, syncs, secrets)
 
+    /** Takes a connection out with what Ferry keeps for it: a password, or a Drive's sign-in. */
+    suspend fun removeConnection(connection: ConnectionRecord) = drive.remove(connection)
+
     /** Work that ends something and must not stop with the screen that asked for it. */
     fun launch(work: suspend () -> Unit) {
         scope.launch { quietly { work() } }
@@ -94,6 +99,12 @@ class Ferry(
         takenPages.begin()
         syncs.begin()
         transfers.begin()
+        scope.launch {
+            places.state
+                .map { it.away }
+                .distinctUntilChanged()
+                .collect(transfers::away)
+        }
         drive.begin()
         repositories.begin()
         notices.begin()
