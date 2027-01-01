@@ -66,9 +66,61 @@ Field 1, repeated, in order: `{3: {5: columns, 6: rows}}`, `{7: {8: n}}`, `{2: {
 - A full row leaves the cursor in the last column and the next character wraps. The server counts that place as one further right, so its BS from there means "stay in the last
   column", though its own terminal moves to the one before. [E] `abcdef` up to the edge came as `abcdef BS` while the cursor stood in the last column.
 - Three bells between two states come as one.
-- Widths of characters are those of the server's C library, one code point at a time: U+1FAE8 has width 1 on Alpine 3.22 and 2 in today's tables.
+- Widths of characters are those of the server's C library, one code point at a time: U+1FAE8 has width 1 on Alpine 3.22 and 2 in today's tables. On Debian 12 and
+  macOS 27 the server leaves out a character its table does not know.
 
 ### Arrow keys
 
 The server changes `ESC O A` to `ESC [ A` (A to D) when the program has not asked for application cursor keys, and never the other way. It does not tell the client what the program asked for.
 So the app's terminal must always be in application cursor mode (`CSI ?1h`), as `mosh-client` sets it. [E] ten cases, asked from inside the session.
+
+### Where tmux and mosh-server disagree
+
+Inside `tmux`, a blank in color in the last column, and a wide character of which a program overwrites one half, come out differently in `tmux capture-pane`
+and in what the server sends. [E] The unchanged `mosh-client`, run over the same programs, showed the same as ours in both cases. So the tests avoid
+both, and it is no fault to look for here.
+
+## How the client is built
+
+`seal` the cipher and replays · `wire` parts and messages · `screen` the model · `paint` from one screen to another, as bytes · `widths` ·
+`predict` typed text shown early · `session` all of it without network or clock · `client` the socket, the clock and the API.
+
+- **Why a model of a screen is needed.** A change can only be applied to the screen it starts from, and that may be any the server did not give up
+  (above). Once a newer one is shown, the app's terminal is no longer in that state, and bytes cannot be taken back. So the core keeps up to 64 screens,
+  rows shared between them, and writes for the app only what leads from the screen last shown to the newest. A change whose start is missing is not applied and
+  not confirmed; the server then starts from one that was confirmed. When there are too many, one is dropped that was never confirmed, because the
+  server may always count on the others.
+- **The model is ours,** a small one over the parser `vte`: `vt100` does not know blinking or hidden text, and would show text a program hides.
+  It is checked against `vt100` as a second opinion, with up to 40,000 random cases. Where the two differed and it mattered, the terminal inside `mosh-server` was asked.
+- **An app that reads slowly** costs nothing: output is made when it is asked for, in one step to the newest screen.
+- **Characters whose width is in doubt.** Towards the app, text is placed outright and the cursor again after every such character. Towards the server,
+  `WIDTH_PROBE` runs before the shell, asks the terminal inside `mosh-server` where its cursor goes after one character of each version of Unicode, and leaves the
+  answer in the session's clipboard text, from where the client takes it. [E] works on Alpine 3.22, Debian 12 and macOS 27. Of 72,750 characters asked of Alpine, 1,169 differ
+  from today's table and 191 after the probe, of the emoji two (U+1F93B, U+1F946). The rest are rare marks and unassigned numbers. Without the probe, such a
+  character shifts what follows it in its row until that row is drawn again.
+- **The clipboard** (`OSC 52`) never travels in the bytes. It comes apart, as `Output::Clipboard`, and the app decides.
+- **Typed text shown early** follows the paper, with stricter rules, in `predict.rs`. It leaves out arrow keys, typing in the middle of a line, wide characters and the last column.
+
+## What `ferry-ffi` has to do
+
+- Start it as `mosh-server new -c 256 -- sh -c <command>`, where the command is `WIDTH_PROBE` followed by `cd <folder>; exec "$SHELL" -l`, with a UTF-8 locale
+  (`-l LANG=…` is the fallback), and read `MOSH CONNECT <port> <key>`. Without `-c 256` programs are told of 8 colors. Then `Client::start` within 60 seconds.
+- The address is the one the SSH connection reached. On a network with IPv6 only it may be another than before: `Client::move_to`.
+- `State::Connecting` for some seconds means that UDP does not get through: close, and use SSH.
+- Call `network_changed` when the app comes to the front and when the network changes.
+- `send` refuses more than 256 KB waiting.
+- `close` ends the shell. A client that is only dropped does the same; an app that is killed leaves `mosh-server` running there, waiting, as with mosh itself
+  (`MOSH_SERVER_NETWORK_TMOUT` in its environment limits that [M]; a week would be sensible).
+
+## Running the tests
+
+`cargo test --manifest-path core/Cargo.toml -p ferry-mosh` needs nothing. Against the real server, with Docker, half a minute, and five and a half with the silence:
+`cargo test --manifest-path core/Cargo.toml -p ferry-mosh --test real_server -- --ignored`. They build the image `ferry-mosh-test`, and each removes its container.
+There is no make target for them yet: `mk/` is not this part's to change.
+
+## Not done
+
+- Not tried on a phone, nor over a real mobile network; a sleep of the device is only simulated (a clock that jumps, and a dead line).
+- A session cannot go on after the system ended the app. With the key alone it must never be tried: numbers would be used twice under one key.
+- Only `mosh-server` 1.4.0 was tried, and only over IPv4.
+- The largest terminal is 500 by 500.

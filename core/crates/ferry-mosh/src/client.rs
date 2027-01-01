@@ -310,6 +310,7 @@ async fn talk(shared: Arc<Shared>, sockets: impl Sockets, tell: watch::Sender<St
                 Ok(Err(_)) | Err(_) => None,
             };
             made = if socket.is_some() {
+                shared.lock().session.speak(now);
                 now
             } else {
                 now + SOCKET_PAUSE

@@ -65,6 +65,8 @@
 //! output, and the crate logs nothing. Key and typed text are wiped from
 //! memory when they are no longer needed.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 mod client;
 mod paint;
 mod predict;

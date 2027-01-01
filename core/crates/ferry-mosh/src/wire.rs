@@ -5,6 +5,7 @@
 //! sense is `None` and is dropped.
 
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::io::{Read, Write};
 
 use flate2::Compression;
@@ -110,10 +111,9 @@ impl Assembler {
         if part.last {
             open.count = Some(usize::from(part.number) + 1);
         }
-        if !open.parts.contains_key(&part.number) {
+        if let Entry::Vacant(free) = open.parts.entry(part.number) {
             self.held += part.body.len();
-            open.parts
-                .insert(part.number, Zeroizing::new(part.body.to_vec()));
+            free.insert(Zeroizing::new(part.body.to_vec()));
         }
         if open.count == Some(open.parts.len()) {
             let whole = self.drop_message(part.message)?;

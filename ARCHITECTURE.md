@@ -115,7 +115,8 @@ flowchart BT
     git[ferry-git] --> store
     serve[ferry-serve] --> store
     serve --> db
-    ffi[ferry-ffi] --> vault & engine & ops & git & serve
+    mosh[ferry-mosh]
+    ffi[ferry-ffi] --> vault & engine & ops & git & serve & mosh
     cli[ferry-cli] --> ffi
     apps([iOS and Android apps]) -.-> ffi
 ```
@@ -129,6 +130,7 @@ flowchart BT
 | `ferry-ops` | Copy, move, delete, archive, search, thumbnails, the transfer queue | `ferry-store`, `ferry-db` | 2 |
 | `ferry-git` | Working copies, the one-button sync, the GitHub client | `ferry-store`, for its HTTPS client | 5 |
 | `ferry-serve` | The HTTPS and WebDAV server and its certificates; the loopback player | `ferry-store`, `ferry-db` | 2 loopback, 6 shares |
+| `ferry-mosh` | A mosh client of Ferry's own, for a terminal that lives through sleep and changes of network. Knows nothing of SSH or files | (nothing in the workspace) | SSH |
 | `ferry-ffi` | The only crate the apps link. Owns the runtime and exposes the API | All of the above | 1 |
 | `ferry-cli` | Command-line build over the same API | `ferry-ffi` | 1 |
 

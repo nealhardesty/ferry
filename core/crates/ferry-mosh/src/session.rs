@@ -276,7 +276,12 @@ impl Session {
         }
     }
 
-    /// The network changed: say so to the server at once.
+    /// There is a new socket: the server hears from it at once.
+    pub(crate) fn speak(&mut self, now: Duration) {
+        self.confirm_at = Some(now);
+    }
+
+    /// The network changed: say so to the server at once, and repeat quickly.
     pub(crate) fn hurry(&mut self, now: Duration) {
         self.repeats = 0;
         self.confirm_at = Some(now);

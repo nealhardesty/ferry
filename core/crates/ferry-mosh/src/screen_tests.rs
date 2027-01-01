@@ -257,3 +257,26 @@ proptest! {
 fn a_cell_is_small() {
     assert!(size_of::<Cell>() <= 40, "{}", size_of::<Cell>());
 }
+
+/// Recorded: a row whose last column is a blank in color, over older text.
+#[test]
+fn a_colored_blank_in_the_last_column() {
+    let old = screen(
+        20,
+        8,
+        "bash-5.2$ \x1b[?2004hclear; fo\x1b[?25l\x1b[1;20Hr i in $(seq 0 12); \x1b[2;20Hdo\x1b[?25h",
+    );
+    let mut new = old.clone();
+    new.write(b"\x1b[?25l\x1b[1;1H\x1b[0;30m  0\x1b[0;30;44m \x1b[0;31m  1\x1b[0;31;44m \x1b[0;32m  2\x1b[0;32;44m \x1b[0;33m  3\x1b[0;33;44m \x1b[0;34m  4\x1b[1;20H\x1b[0;34;40m \x1b[0;35m  5\x1b[0;35;47m \x1b[0m\x1b[K");
+    assert_eq!(text(&new)[..2], ["  0   1   2   3   4", "  5"]);
+    assert_eq!(new.rows[0][19].style.bg, Color::Index(0));
+    let mut theirs = other_sized(8, 20);
+    theirs.process(&paint(None, &old));
+    theirs.process(&paint(Some(&old), &new));
+    let rows: Vec<String> = theirs.screen().rows(0, 20).collect();
+    assert_eq!(rows[..2], ["  0   1   2   3   4 ", "  5 "]);
+}
+
+fn other_sized(rows: u16, columns: u16) -> vt100::Parser {
+    vt100::Parser::new(rows.try_into().unwrap(), columns.try_into().unwrap(), 0)
+}

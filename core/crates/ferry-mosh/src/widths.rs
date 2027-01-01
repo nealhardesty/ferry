@@ -20,7 +20,7 @@ use unicode_width::UnicodeWidthChar;
 /// client counts with today's table.
 pub const WIDTH_PROBE: &str = concat!(
     r#"s=$(stty -g 2>/dev/null) && { stty raw -echo min 0 time 5; "#,
-    r#"for c in 247\\220 245\\260 245\\261 245\\262 253\\240 253\\250 253\\251 253\\252; "#,
+    r#"for c in 247\\220 245\\260 245\\261 253\\220 253\\240 253\\250 253\\251 253\\252; "#,
     r#"do printf "\r\\360\\237\\$c\033[6n"; done; "#,
     r#"w=$(dd bs=1 count=48 2>/dev/null | tr -dc '0-9;R' | tr 'R' ' '); stty "$s"; "#,
     r#"w=$(for x in $w; do printf %s "${x#*;}"; done); "#,
@@ -220,7 +220,9 @@ impl Widths {
         let wide: Option<Vec<bool>> = answer
             .bytes()
             .map(|b| match b {
-                b'2' => Some(false),
+                // Column 1: glibc and macOS know no width for it, and the
+                // server leaves such a character out.
+                b'1' | b'2' => Some(false),
                 b'3' => Some(true),
                 _ => None,
             })
@@ -270,15 +272,18 @@ mod tests {
     #[test]
     fn the_answer_of_the_probe_sets_the_version() {
         // As Alpine 3.22 answers.
-        let alpine = Widths::from_probe("ferry-widths:33332222").unwrap();
+        let alpine = Widths::from_probe("ferry-widths:33322222").unwrap();
         assert_eq!(
             (
-                alpine.of('\u{1F972}'),
+                alpine.of('\u{1F971}'),
                 alpine.of('\u{1FAE0}'),
                 alpine.of('\u{1FAE8}')
             ),
             (2, 1, 1)
         );
+        // As Debian 12 does, and macOS 27 with one more.
+        let debian = Widths::from_probe("ferry-widths:33333111").unwrap();
+        assert_eq!((debian.of('\u{1FAE0}'), debian.of('\u{1FAE8}')), (2, 1));
         let newest = Widths::from_probe("ferry-widths:33333333\n").unwrap();
         assert_eq!(newest, Widths::default());
         let old = Widths::from_probe("ferry-widths:22222222").unwrap();
