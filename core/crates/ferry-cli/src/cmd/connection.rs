@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ferry_config::Kind;
 use ferry_ffi::{
     ConnectionDraft, ConnectionKind, ConnectionRecord, ConnectionReport, ConnectionSettings,
     ConnectionState, DriveSettings, ErrorKind, S3Settings, SmbSettings, SmbSignIn, SshSettings,
@@ -76,6 +77,12 @@ const ADD: &[Flag] = &[
     Flag::switch("no-test", "do not try the connection before saving it"),
 ];
 
+const TRUST: &[Flag] = &[Flag::value(
+    "host-key",
+    "SHA256",
+    "the fingerprint, once you have checked it",
+)];
+
 pub(crate) const COMMAND: Command = Command {
     name: "connection",
     summary: "add, list, test and remove connections",
@@ -121,6 +128,13 @@ pub(crate) const COMMAND: Command = Command {
             "list the shares an SMB server offers",
             &[],
             shares
+        ),
+        action!(
+            "trust",
+            "<connection>",
+            "ssh: say the fingerprint of the computer's key, or with --host-key accept it",
+            TRUST,
+            trust
         ),
         action!(
             "remove",
@@ -362,7 +376,7 @@ async fn accept_host_key(ssh: &mut SshSettings, given: Option<&str>) -> Result<(
 
 /// Reads the private key a person names, asking for its passphrase when it
 /// has one.
-fn read_identity(app: &App, file: &str) -> Result<ferry_ffi::SshKey, Failure> {
+pub(crate) fn read_identity(app: &App, file: &str) -> Result<ferry_ffi::SshKey, Failure> {
     let text = std::fs::read_to_string(app.at(file)?)
         .map_err(|error| Failure::usage(format!("--identity {file}: {error}")))?;
     let text = zeroize::Zeroizing::new(text);
@@ -389,6 +403,16 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let name = args.next("<name>")?;
     args.done()?;
     let (mut settings, wants_secret) = settings_from(&args)?;
+    app.is_free(Kind::Connection, &name).await?;
+    let written = ferry_config::Connection {
+        settings: settings.clone(),
+        account: None,
+    };
+    if let Some(secret) = written.secret_within() {
+        return Err(Failure::usage(format!(
+            "the settings hold {secret}: leave it out, and give it when you are asked"
+        )));
+    }
     let mut identity = None;
     if let ConnectionSettings::Ssh { ssh } = &mut settings {
         accept_host_key(ssh, args.value("host-key")).await?;
@@ -433,9 +457,38 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             });
         }
     }
+    let change = app.changes_setup().await?;
     let added = core.add_connection(draft).await?;
+    app.record(change).await?;
     app.out
         .result(&added, |added| format!("added\n{}", describe(added)));
+    Ok(())
+}
+
+/// Writes down the key of a computer over SSH whose settings came from a
+/// setup file without one.
+async fn trust(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
+    let connection = app.connection(&args.next("<connection>")?).await?;
+    args.done()?;
+    let mut settings = connection.settings.clone();
+    let ConnectionSettings::Ssh { ssh } = &mut settings else {
+        return Err(Failure::usage(format!(
+            "\"{}\" is not a computer over SSH",
+            connection.name
+        )));
+    };
+    accept_host_key(ssh, args.value("host-key")).await?;
+    let core = app.core().await?;
+    let change = app.changes_setup().await?;
+    let draft = ConnectionDraft {
+        name: connection.name.clone(),
+        settings,
+        secret: None,
+        account_id: connection.account_id,
+    };
+    let updated = core.update_connection(connection.id, draft).await?;
+    app.record(change).await?;
+    app.out.result(&updated, describe);
     Ok(())
 }
 
@@ -506,7 +559,10 @@ async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let connection = app.connection(&args.next("<connection>")?).await?;
     args.done()?;
     let core = app.core().await?;
+    let change = app.changes_setup().await?;
+    change.may_remove(Kind::Connection, &connection.name)?;
     core.remove_connection(connection.id).await?;
+    app.record(change).await?;
     app.out.result(&connection, |connection| {
         format!("removed \"{}\" and its stored secret", connection.name)
     });

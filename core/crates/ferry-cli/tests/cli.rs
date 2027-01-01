@@ -524,7 +524,7 @@ fn a_kept_password_unlocks_later_commands_until_the_vault_is_locked() {
         .ok()
         .json();
     assert_eq!(info["unlocked"], false, "info does not unlock");
-    assert_eq!(info["storage"]["name"], "Papers (encrypted)");
+    assert_eq!(info["storage"]["name"], bench.text("disk/vaults/papers"));
 
     // The password is in the secret store, and only there.
     let secrets = std::fs::read(bench.path("data/secrets.json")).unwrap();
@@ -667,7 +667,7 @@ fn vaults_are_detected_added_described_and_removed() {
     // The locations under a vault cannot be pulled out from under it.
     bench.run(&["location", "remove", "Archive"]).fails(7);
     bench
-        .run(&["location", "remove", "Papers (encrypted)"])
+        .run(&["location", "remove", &bench.text("disk/vaults/papers")])
         .fails(7);
     let removed = bench.run(&["vault", "remove", "Archive"]).ok();
     assert!(removed.out.contains("not touched"));
@@ -686,7 +686,7 @@ fn vaults_are_detected_added_described_and_removed() {
             "add",
             "Back",
             "--in",
-            "Papers (encrypted)",
+            &bench.text("disk/vaults/papers"),
             "--json",
         ])
         .ok()
@@ -1183,7 +1183,9 @@ fn a_new_sync_runs_without_asking_unless_its_first_run_is_risky_or_reviewed() {
     bench.write("b/same.txt", b"same");
 
     let made = bench
-        .run(&["sync", "add", "Pair", "--hub", "A", "--to", "B", "--json"])
+        .run(&[
+            "sync", "add", "Pair", "--on", "manual", "--hub", "A", "--to", "B", "--json",
+        ])
         .ok()
         .json();
     assert_eq!(made["sync"]["settings"]["review_first_run"], false);
@@ -1209,7 +1211,9 @@ fn a_new_sync_runs_without_asking_unless_its_first_run_is_risky_or_reviewed() {
         .ok();
     bench.write("c/same.txt", b"not the same at all");
     bench
-        .run(&["sync", "add", "Other", "--hub", "A", "--to", "C"])
+        .run(&[
+            "sync", "add", "Other", "--on", "manual", "--hub", "A", "--to", "C",
+        ])
         .ok();
     let stopped = bench.run(&["sync", "run", "Other", "--json"]).fails(21);
     let stopped = stopped.json();
@@ -1299,7 +1303,9 @@ fn a_two_way_sync_plans_stops_on_its_first_run_is_approved_and_converges() {
     bench.run(&["sync", "add", "Bad", "--hub", "A"]).fails(2);
 
     let made = bench
-        .run(&["sync", "add", "Pair", "--hub", "A", "--to", "B", "--json"])
+        .run(&[
+            "sync", "add", "Pair", "--on", "manual", "--hub", "A", "--to", "B", "--json",
+        ])
         .ok()
         .json();
     assert_eq!(made["sync"]["settings"]["mode"], "two_way");
@@ -1403,7 +1409,7 @@ fn a_mirror_deletes_nothing_on_its_first_run_asks_about_a_stray_file_and_stops_b
     bench.write("b/only-on-the-target.txt", b"mine");
     bench
         .run(&[
-            "sync", "add", "M", "--hub", "A", "--to", "B", "--mode", "mirror",
+            "sync", "add", "M", "--on", "manual", "--hub", "A", "--to", "B", "--mode", "mirror",
         ])
         .ok();
     // A mirror would remove what only the target has. Not the first time.
@@ -1545,7 +1551,9 @@ fn a_file_changed_on_both_sides_is_kept_twice_and_the_run_says_to_look() {
     let bench = two_folders();
     bench.write("a/note.txt", b"first");
     bench
-        .run(&["sync", "add", "Pair", "--hub", "A", "--to", "B"])
+        .run(&[
+            "sync", "add", "Pair", "--on", "manual", "--hub", "A", "--to", "B",
+        ])
         .ok();
     bench.run(&["sync", "run", "Pair", "--yes"]).ok();
     bench.write("a/note.txt", b"changed at the hub");
@@ -1602,7 +1610,9 @@ fn a_sync_into_a_vault_ferry_created_reads_back_decrypted_and_waits_when_locked(
     bench.write("plain/letters/a.txt", b"a letter, clear at the hub");
     bench.write("plain/big.bin", &vec![9_u8; 80_000]);
     bench
-        .run(&["sync", "add", "Safe", "--hub", "Plain", "--to", "Papers"])
+        .run(&[
+            "sync", "add", "Safe", "--on", "manual", "--hub", "Plain", "--to", "Papers",
+        ])
         .ok();
 
     // With no password to be had, the run does not start: locked (11).
@@ -1673,7 +1683,9 @@ fn a_sync_between_folders_inside_locations_adds_no_place_and_says_why_it_stopped
     // A hub must be a folder that is there; a file is not one. Nothing is
     // made by a refusal.
     let missing = bench
-        .run(&["sync", "add", "P", "--hub", "A:Nope", "--to", "B", "--json"])
+        .run(&[
+            "sync", "add", "P", "--on", "manual", "--hub", "A:Nope", "--to", "B", "--json",
+        ])
         .fails(5);
     assert_eq!(missing.error()["kind"], "not_found", "{}", missing.err);
     let a_file = bench
@@ -1681,6 +1693,8 @@ fn a_sync_between_folders_inside_locations_adds_no_place_and_says_why_it_stopped
             "sync",
             "add",
             "P",
+            "--on",
+            "manual",
             "--hub",
             "A:Photos/file.txt",
             "--to",
@@ -1825,6 +1839,8 @@ fn a_folder_inside_a_vault_is_a_side_of_a_sync() {
             "sync",
             "add",
             "Safe",
+            "--on",
+            "manual",
             "--hub",
             "Plain",
             "--to",

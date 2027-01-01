@@ -91,6 +91,9 @@ impl Bench {
             .spawn()
             .unwrap();
         self.daemon = Some(Daemon(daemon));
+        // The first start of a newly built program can take a Mac a minute
+        // or more, while it checks it: not part of what `until` measures.
+        self.run(&["--version"]).ok();
         // Answered, and not only named: a killed daemon's name stays.
         until("the daemon answers", || {
             self.run(&["daemon", "status"]).status == 0

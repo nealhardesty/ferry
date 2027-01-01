@@ -1,12 +1,14 @@
 //! What every command has to hand: the core, the output, and the ways to
 //! name a location, a connection or a vault on a command line.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::pin::Pin;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use ferry_config::{Change, Home, Keeper, Kind, Place, Where, name_problem};
 use ferry_daemon::lock::{self, DataLock, Holder, Tried};
 use ferry_ffi::{
     BuildInfo, ConnectionRecord, Core, CoreConfig, DeviceEnvironment, ErrorKind, Event,
@@ -31,6 +33,11 @@ use crate::within::Within;
 pub(crate) const ENV_DATA_DIR: &str = "FERRY_DATA_DIR";
 /// The environment variable that chooses the secret store.
 pub(crate) const ENV_SECRETS: &str = "FERRY_SECRETS";
+/// The environment variable that names the setup file.
+pub(crate) const ENV_CONFIG: &str = "FERRY_CONFIG";
+/// The environment variable with this computer's name, where the system's
+/// own is no good: a container gets a new one each time.
+pub(crate) const ENV_COMPUTER: &str = "FERRY_COMPUTER";
 /// The environment variable a vault's password may be given in.
 pub(crate) const ENV_VAULT_PASSWORD: &str = "FERRY_VAULT_PASSWORD";
 /// The environment variable a connection's secret may be given in.
@@ -48,6 +55,10 @@ pub(crate) struct App {
     pub data_dir: PathBuf,
     /// Which secret store is used.
     pub secrets: Choice,
+    /// The setup file.
+    pub setup: Arc<Keeper>,
+    /// The setup file was looked at, as it is once for each command.
+    looked: AtomicBool,
     /// It was asked for, and is not only the default.
     pub secrets_chosen: bool,
     /// `--password-stdin` was given.
@@ -214,6 +225,37 @@ fn default_data_dir(caller: &dyn Caller) -> Result<PathBuf, Failure> {
     }
 }
 
+/// Where the setup file is (SPEC §28.4). A data folder of its own has a
+/// setup of its own in it: two of them never share one by accident.
+fn setup_file(caller: &dyn Caller, data_dir: &Path) -> PathBuf {
+    let given = |name: &str| caller.variable(name).filter(|value| !value.is_empty());
+    if let Some(file) = given(ENV_CONFIG) {
+        return PathBuf::from(file);
+    }
+    let usual = default_data_dir(caller).is_ok_and(|usual| usual == data_dir);
+    let folder = given("XDG_CONFIG_HOME")
+        .filter(|folder| folder.starts_with('/'))
+        .map(PathBuf::from)
+        .or_else(|| given("HOME").map(|home| PathBuf::from(home).join(".config")));
+    match folder {
+        Some(folder) if usual => folder.join("ferry"),
+        _ => data_dir.to_owned(),
+    }
+    .join(ferry_config::FILE_NAME)
+}
+
+/// What this computer is called: the first part of its name in the network.
+fn computer(caller: &dyn Caller) -> String {
+    caller
+        .variable(ENV_COMPUTER)
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| {
+            let system = rustix::system::uname();
+            let name = system.nodename().to_string_lossy();
+            name.split('.').next().unwrap_or_default().to_owned()
+        })
+}
+
 /// This machine's distance from UTC now, in minutes east, as `date`
 /// says it: conflict copies and trash folders are named by local time.
 pub(crate) fn utc_offset_minutes() -> Option<i32> {
@@ -274,11 +316,28 @@ impl App {
             Some(within) => within.secrets,
             None => secrets,
         };
+        let setup = match &within {
+            Some(within) => Arc::clone(&within.setup),
+            None => {
+                let whole = |path: PathBuf| match caller.folder() {
+                    Some(folder) if path.is_relative() => folder.join(path),
+                    _ => path,
+                };
+                Arc::new(Keeper::new(Where {
+                    file: whole(setup_file(caller.as_ref(), &data_dir)),
+                    data_dir: whole(data_dir.clone()),
+                    home: Home::new(caller.variable("HOME").as_deref()),
+                    computer: computer(caller.as_ref()),
+                }))
+            }
+        };
         Ok(Self {
             out: Out::new(args.has("json"), Arc::clone(caller)),
             caller: Arc::clone(caller),
             data_dir,
             secrets,
+            setup,
+            looked: AtomicBool::new(false),
             secrets_chosen,
             password_stdin: args.has("password-stdin"),
             skip_unreadable: AtomicBool::new(false),
@@ -424,6 +483,7 @@ impl App {
     /// completions) never creates a data directory.
     pub(crate) async fn core(&self) -> Result<Arc<Core>, Failure> {
         if let Some(within) = &self.within {
+            self.follow_setup(&within.core).await;
             return Ok(Arc::clone(&within.core));
         }
         if let Some(core) = self.core.get() {
@@ -448,7 +508,125 @@ impl App {
         if let Some(minutes) = utc_offset_minutes() {
             core.set_utc_offset_minutes(minutes);
         }
-        Ok(Arc::clone(self.core.get_or_init(|| core)))
+        let core = Arc::clone(self.core.get_or_init(|| core));
+        self.follow_setup(&core).await;
+        Ok(core)
+    }
+
+    /// Makes a setup file that changed true before the command looks at
+    /// anything, and says so when the file is not used. Once for a command.
+    async fn follow_setup(&self, core: &Arc<Core>) {
+        // These have more to say about it themselves.
+        let themselves = ["ferry config", "ferry daemon"];
+        if self.looked.swap(true, Ordering::SeqCst)
+            || themselves.iter().any(|name| self.what.starts_with(name))
+        {
+            return;
+        }
+        if let Err(error) = self.setup.follow(core, false).await {
+            self.out.note(&Failure::from(error).plainly());
+        }
+    }
+
+    /// For a command that changes the setup, before its first change: what
+    /// it changes in the core is written into the setup file by
+    /// [`App::record`]. Nobody else changes the setup until then.
+    pub(crate) async fn changes_setup(&self) -> Result<Change, Failure> {
+        let core = self.core().await?;
+        // However many are in front, each of them ends: nobody is sent away.
+        let mut begin = pin!(self.setup.begin(&core));
+        let change = match tokio::time::timeout(3 * SAY_SO, begin.as_mut()).await {
+            Ok(change) => change?,
+            Err(_) => {
+                self.out.note("waiting until the setup can be changed");
+                begin.await?
+            }
+        };
+        for note in &change.notes {
+            self.out.note(note);
+        }
+        Ok(change)
+    }
+
+    /// Writes into the setup file what the command changed.
+    pub(crate) async fn record(&self, change: Change) -> Result<(), Failure> {
+        let core = self.core().await?;
+        change.record(&core).await.map_err(|error| {
+            let why = Failure::from(error).plainly();
+            Failure::new(
+                ErrorKind::Conflict,
+                "config.not-written",
+                format!("it was done, but the setup file does not say so: {why}"),
+            )
+        })
+    }
+
+    /// Whether something new may be called `name`: the setup file needs a
+    /// name of its own for each.
+    pub(crate) async fn is_free(&self, kind: Kind, name: &str) -> Result<(), Failure> {
+        if let Some(problem) = name_problem(name) {
+            return Err(Failure::usage(format!("\"{name}\": {problem}")));
+        }
+        let core = self.core().await?;
+        let taken = if kind == Kind::Sync {
+            let syncs = core.syncs().await?;
+            let mut names = syncs.iter().map(|sync| &sync.sync.settings.name);
+            names.any(|known| known == name).then_some("sync")
+        } else if core.connections().await?.iter().any(|c| c.name == name) {
+            Some("connection")
+        } else if core.vaults().await?.iter().any(|v| v.vault.name == name) {
+            Some("vault")
+        } else {
+            let locations = core.locations().await?;
+            let mut named = locations.iter().filter(|location| !location.hidden);
+            named
+                .any(|location| location.name == name)
+                .then_some("location")
+        };
+        match taken {
+            None => Ok(()),
+            Some(what) => Err(Failure::new(
+                ErrorKind::Conflict,
+                "cli.name.taken",
+                format!("there is a {what} called \"{name}\" already: take another name"),
+            )),
+        }
+    }
+
+    /// A folder of this computer given by its path, as the setup file
+    /// writes it. `None`: it is not a path, but may be a name.
+    pub(crate) fn folder_here(&self, text: &str) -> Result<Option<Place>, Failure> {
+        if let Some(rest) = text.strip_prefix("~/") {
+            // A shell makes a path of it, unless it was in quotes.
+            let top = Place::here(&self.caller.variable("HOME").unwrap_or_default());
+            return Ok(Some(Place::here(&format!(
+                "{}/{rest}",
+                top.write(&Home::default())
+            ))));
+        }
+        if !(text.starts_with('/') || text.starts_with("./") || text.starts_with("../")) {
+            return Ok(None);
+        }
+        self.folder_path(text).map(|path| Some(Place::here(&path)))
+    }
+
+    /// The whole path of a folder of this computer to be set up, by the name
+    /// that lasts: without `..`, and in the home folder as `HOME` calls it,
+    /// so that the setup file can say `~/`. The folder a command is typed in
+    /// is known by its real name only, and `HOME` may be a link.
+    pub(crate) fn folder_path(&self, text: &str) -> Result<String, Failure> {
+        let mut path = self.at(text)?;
+        if path.components().any(|part| part == Component::ParentDir) {
+            path = std::fs::canonicalize(&path).unwrap_or(path);
+        }
+        if let Some(home) = self.caller.variable("HOME").map(PathBuf::from)
+            && home.is_absolute()
+            && let Ok(real) = std::fs::canonicalize(&home)
+            && let Ok(rest) = path.strip_prefix(&real)
+        {
+            path = home.join(rest);
+        }
+        Ok(path.to_string_lossy().into_owned())
     }
 
     /// What starting the core found. In a daemon only the first command
@@ -606,6 +784,15 @@ impl App {
     /// The sync called `text`: its name, or its number.
     pub(crate) async fn sync(&self, text: &str) -> Result<ferry_ffi::SyncOverview, Failure> {
         let all = self.core().await?.syncs().await?;
+        // One of the setup file that could not be set up yet.
+        let held = self.setup.held().into_iter().find(|held| {
+            held.kind == Kind::Sync
+                && held.name == text
+                && !all.iter().any(|sync| sync.sync.settings.name == text)
+        });
+        if let Some(held) = held {
+            return Err(Failure::new(ErrorKind::NotFound, "cli.sync.held", held));
+        }
         pick("sync", text, all, |s| {
             (s.sync.id, s.sync.settings.name.as_str())
         })

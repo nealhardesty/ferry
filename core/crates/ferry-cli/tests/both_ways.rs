@@ -82,7 +82,12 @@ const STEPS: &[Step] = &[
     Run(Nothing, &["settings", "list"]),
     Run(Nothing, &["settings", "get", "no.such.key"]),
     // Syncs.
-    Run(Nothing, &["sync", "add", "S", "--hub", "A", "--to", "B"]),
+    Run(
+        Nothing,
+        &[
+            "sync", "add", "S", "--on", "manual", "--hub", "A", "--to", "B",
+        ],
+    ),
     Run(Nothing, &["sync", "list"]),
     Run(Nothing, &["sync", "plan", "S"]),
     Run(Nothing, &["sync", "run", "S"]),
@@ -153,6 +158,21 @@ const STEPS: &[Step] = &[
     Run(Nothing, &["repo", "list"]),
     Run(Nothing, &["repo", "find", "A"]),
     Run(Nothing, &["pr", "list", "nothing"]),
+    // The setup file, which all of this has been written into.
+    Run(Nothing, &["config", "path"]),
+    Run(Nothing, &["config", "show"]),
+    Run(Nothing, &["config", "show", "--all", "--json"]),
+    Run(Nothing, &["config", "check"]),
+    Run(Nothing, &["config", "apply", "--json"]),
+    Write(("data/ferry.toml", Some("version = 1\n[sinc.A]\n"))),
+    Run(Nothing, &["sync", "list"]),
+    Run(Nothing, &["config", "check", "--json"]),
+    Run(Nothing, &["config", "apply"]),
+    Run(Nothing, &["sync", "set", "S", "--disable"]),
+    Run(Nothing, &["config", "restore"]),
+    Run(Nothing, &["sync", "set", "S", "--disable"]),
+    Run(Nothing, &["secrets", "list"]),
+    Run(Nothing, &["secrets", "ask"]),
     Run(Nothing, &["sync", "remove", "S"]),
     Run(Nothing, &["location", "remove", "B"]),
     Run(Nothing, &["location", "remove", "A"]),
@@ -172,6 +192,12 @@ fn without_ids(line: &str) -> String {
     let mut out = String::new();
     let mut rest = line;
     while !rest.is_empty() {
+        // `overdue.sync:1:owed:1798833674099`
+        if let Some(moment) = rest.strip_prefix("owed:") {
+            out.push_str("owed:<moment>");
+            rest = moment.trim_start_matches(|c: char| c.is_ascii_digit());
+            continue;
+        }
         let is_id = |c: char| c.is_ascii_hexdigit() || c == '-';
         let end = rest.find(|c| !is_id(c)).unwrap_or(rest.len());
         let id = &rest[..end];

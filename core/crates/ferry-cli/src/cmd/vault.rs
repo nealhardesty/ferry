@@ -11,6 +11,7 @@
 
 use std::sync::Arc;
 
+use ferry_config::{Kind, Place};
 use ferry_ffi::{
     ErrorKind, FerryError, LocationDraft, LocationKind, LocationRecord, NoticeLevel, VaultCipher,
     VaultCreateRequest, VaultDetection, VaultNotice, VaultSettings, VaultStatus, vault_notices,
@@ -24,8 +25,9 @@ use crate::{Command, action, out};
 
 const IN: Flag = Flag::value(
     "in",
-    "LOCATION[:PATH]",
-    "the folder that holds, or will hold, the encrypted files",
+    "FOLDER",
+    "the folder that holds, or will hold, the encrypted files, as ~/folder, \
+     CONNECTION:folder or LOCATION[:folder]",
 );
 const KEEP: Flag = Flag::switch(
     "keep",
@@ -249,12 +251,10 @@ fn keep_flags(args: &Args) -> Result<(bool, bool), Failure> {
 
 /// The location a vault's files are in: the one named, or a new location
 /// for a folder inside it.
-async fn storage(
-    app: &App,
-    text: &str,
-    vault: &str,
-    create: bool,
-) -> Result<LocationRecord, Failure> {
+async fn storage(app: &App, text: &str, create: bool) -> Result<LocationRecord, Failure> {
+    if let Some(location) = super::sync::folder_side(app, text, create).await? {
+        return Ok(location);
+    }
     let target: Target = app.target(text).await?;
     if target.location.kind == LocationKind::Vault {
         return Err(Failure::new(
@@ -291,8 +291,17 @@ async fn storage(
     if let Some(location) = existing {
         return Ok(location);
     }
+    let name = match target.location.connection_id {
+        Some(id) => {
+            let connections = core.connections().await?;
+            let connection = connections.iter().find(|connection| connection.id == id);
+            let connection = connection.map_or("", |connection| connection.name.as_str());
+            format!("{connection}:{path}")
+        }
+        None => Place::here(&path).write(&app.setup.place().home),
+    };
     let draft = LocationDraft {
-        name: format!("{vault} (encrypted)"),
+        name,
         connection_id: target.location.connection_id,
         path,
         bookmark: None,
@@ -316,7 +325,8 @@ async fn create(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let (keep_password, unattended) = keep_flags(&args)?;
     let lock_after_secs = lock_after_flag(&args)?;
     let core = app.core().await?;
-    let storage = storage(&app, &place, &name, true).await?;
+    app.is_free(Kind::Vault, &name).await?;
+    let storage = storage(&app, &place, true).await?;
     // Look before asking for a password that could not be used.
     match core.detect_vault(storage.id).await? {
         VaultDetection::NotAVault => {}
@@ -341,7 +351,9 @@ async fn create(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         unattended,
         lock_after_secs,
     };
+    let change = app.changes_setup().await?;
     let status = core.create_vault(request).await?;
+    app.record(change).await?;
     app.uses_vault(status.vault.id).await;
     let result = shown(&app, status, caution()).await?;
     app.out.result(&result, |result| {
@@ -355,8 +367,11 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     args.done()?;
     let place = args.required("in")?.to_owned();
     let core = app.core().await?;
-    let storage = storage(&app, &place, &name, false).await?;
+    app.is_free(Kind::Vault, &name).await?;
+    let storage = storage(&app, &place, false).await?;
+    let change = app.changes_setup().await?;
     let status = core.add_vault(storage.id, name).await?;
+    app.record(change).await?;
     let result = shown(&app, status, Vec::new()).await?;
     app.out
         .result(&result, |result| format!("added\n{}", describe(result)));
@@ -497,8 +512,12 @@ async fn unlock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 keep_password: true,
                 unattended,
             };
-            core.update_vault(id, settings, Some(password.as_str().to_owned()))
-                .await?
+            let change = app.changes_setup().await?;
+            let status = core
+                .update_vault(id, settings, Some(password.as_str().to_owned()))
+                .await?;
+            app.record(change).await?;
+            status
         } else {
             status
         }
@@ -546,7 +565,9 @@ async fn lock(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
                 keep_password: false,
                 unattended: false,
             };
+            let change = app.changes_setup().await?;
             core.update_vault(status.vault.id, settings, None).await?;
+            app.record(change).await?;
             forgotten.push(status.vault.name.clone());
         }
         core.lock_vault(status.vault.id)?;
@@ -590,7 +611,11 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             password = Some(app.vault_password(&vault.name, false)?);
         }
     }
+    if settings.name != vault.name {
+        app.is_free(Kind::Vault, &settings.name).await?;
+    }
     app.uses_vault(vault.id).await;
+    let change = app.changes_setup().await?;
     let status = core
         .update_vault(
             vault.id,
@@ -598,6 +623,7 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             password.map(|password| password.as_str().to_owned()),
         )
         .await?;
+    app.record(change).await?;
     let result = shown(&app, status, Vec::new()).await?;
     app.out.result(&result, describe);
     Ok(())
@@ -607,7 +633,10 @@ async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let found = app.vault(&args.next("<vault>")?).await?;
     args.done()?;
     let core = app.core().await?;
+    let change = app.changes_setup().await?;
+    change.may_remove(Kind::Vault, &found.vault.name)?;
     core.remove_vault(found.vault.id).await?;
+    app.record(change).await?;
     app.out.result(&found.vault, |vault| {
         format!(
             "removed \"{}\" from ferry; its files were not touched",

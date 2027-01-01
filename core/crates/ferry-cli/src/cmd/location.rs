@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ferry_config::Kind;
 use ferry_ffi::{LocationAbilities, LocationDraft, LocationKind, LocationRecord, ProbeFinding};
 
 use crate::app::App;
@@ -151,6 +152,7 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let folder = args.maybe();
     args.done()?;
     let core = app.core().await?;
+    app.is_free(Kind::Location, &name).await?;
     let draft = match (args.value("connection"), folder) {
         (Some(_), Some(_)) => {
             return Err(Failure::usage(
@@ -171,7 +173,7 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             }
             // Kept absolute, so the location means the same folder
             // whatever directory a later command is run from.
-            let absolute = std::path::absolute(app.at(&folder)?).map_err(|error| {
+            let absolute = std::path::absolute(app.folder_path(&folder)?).map_err(|error| {
                 Failure::io("cli.location.folder", std::path::Path::new(&folder), &error)
             })?;
             LocationDraft {
@@ -189,7 +191,9 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             ));
         }
     };
+    let change = app.changes_setup().await?;
     let added = core.add_location(draft).await?;
+    app.record(change).await?;
     app.out
         .result(&added, |added| format!("added\n{}", describe(added)));
     Ok(())
@@ -241,7 +245,12 @@ async fn rename(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let name = args.next("<new-name>")?;
     args.done()?;
     let core = app.core().await?;
+    if name != location.name {
+        app.is_free(Kind::Location, &name).await?;
+    }
+    let change = app.changes_setup().await?;
     let renamed = core.rename_location(location.id, name).await?;
+    app.record(change).await?;
     app.out.result(&renamed, |_| String::new());
     Ok(())
 }
@@ -306,7 +315,10 @@ async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let location = app.location(&args.next("<location>")?).await?;
     args.done()?;
     let core = app.core().await?;
+    let change = app.changes_setup().await?;
+    change.may_remove(Kind::Location, &location.name)?;
     core.remove_location(location.id).await?;
+    app.record(change).await?;
     app.out.result(&location, |location| {
         format!(
             "removed \"{}\" from ferry; its files were not touched",

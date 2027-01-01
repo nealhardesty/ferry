@@ -10,13 +10,14 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use ferry_config::{Standing, Watch};
 use ferry_daemon::server::Server;
 use ferry_ffi::{BuildInfo, ErrorKind};
 use ferry_wire::{ConnectError, Connection, DaemonInfo, PROTOCOL, socket};
 use serde::Serialize;
 use tokio::signal::unix::{SignalKind, signal};
 
-use crate::app::{App, utc_offset_minutes};
+use crate::app::{App, ENV_COMPUTER, ENV_CONFIG, utc_offset_minutes};
 use crate::args::{Args, Flag};
 use crate::fail::{EXIT_NO_DAEMON, Failure};
 use crate::within::{Daemon, Within};
@@ -38,6 +39,13 @@ const READY: Duration = Duration::from_secs(30);
 /// How often the distance from UTC is looked at: it changes twice a year,
 /// and when the computer travels.
 const CLOCK: Duration = Duration::from_secs(15 * 60);
+
+/// How often what had to wait in the setup file is tried again, when
+/// nothing else happens.
+const AGAIN: Duration = Duration::from_secs(15 * 60);
+
+/// How soon, when it waits for a run to end.
+const SOON: Duration = Duration::from_secs(2);
 
 const LOG: &[Flag] = &[
     Flag::switch("follow", "go on showing what is added, until interrupted").short('f'),
@@ -140,11 +148,36 @@ struct Shown {
     same_version: bool,
     #[serde(flatten)]
     daemon: Option<DaemonInfo>,
+    setup: SetupShown,
+}
+
+/// The setup file, as `status` shows it.
+#[derive(Serialize)]
+struct SetupShown {
+    file: String,
+    /// What is wrong with it, if something is.
+    problem: Option<String>,
+    /// What in it could not be set up yet.
+    waits: Vec<String>,
+}
+
+impl SetupShown {
+    fn of(app: &App) -> Self {
+        Self {
+            file: app.setup.place().file.to_string_lossy().into_owned(),
+            problem: match app.setup.look() {
+                Standing::Wrong(problem) => Some(problem.to_string()),
+                _ => None,
+            },
+            waits: app.setup.held().iter().map(ToString::to_string).collect(),
+        }
+    }
 }
 
 impl Shown {
-    fn of(info: DaemonInfo) -> Self {
+    fn of(app: &App, info: DaemonInfo) -> Self {
         Self {
+            setup: SetupShown::of(app),
             running: true,
             same_version: info.version == BuildInfo::current().summary()
                 && info.protocol == PROTOCOL,
@@ -159,14 +192,18 @@ fn describe(shown: &Shown) -> String {
     };
     let mut text = format!(
         "running   since {} UTC (process {})\nversion   {}\nstarted   by 'ferry daemon {}'\n\
-         secrets   {}\ndata      {}\n",
+         secrets   {}\ndata      {}\nsetup     {}\n",
         out::time(info.started_ms),
         info.pid,
         info.version,
         info.started_by,
         info.secrets,
         info.data_dir,
+        shown.setup.file,
     );
+    for line in shown.setup.problem.iter().chain(&shown.setup.waits) {
+        text.push_str(&format!("          {line}\n"));
+    }
     if !shown.same_version {
         text.push_str(&format!(
             "This command is ferry {}: 'ferry daemon restart' starts that version.\n",
@@ -234,9 +271,23 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         data_dir: dir.to_string_lossy().into_owned(),
         secrets: app.secrets.name().to_owned(),
     };
-    let within = Arc::new(Within::new(Arc::clone(&core), app.secrets));
-    let server = Server::new(&socket, info, Arc::clone(&core), Arc::new(Daemon(within)))
-        .map_err(no_socket)?;
+    let within = Arc::new(Within::new(
+        Arc::clone(&core),
+        app.secrets,
+        Arc::clone(&app.setup),
+    ));
+    if let Some(folder) = app.setup.place().file.parent() {
+        // So that there is something to watch. Not being able to is no
+        // reason not to run: the file is looked at once a minute anyway.
+        let _ = std::fs::create_dir_all(folder);
+    }
+    let server = Server::new(
+        &socket,
+        info,
+        Arc::clone(&core),
+        Arc::new(Daemon(Arc::clone(&within))),
+    )
+    .map_err(no_socket)?;
     app.say_where(&socket);
     app.out.note(&format!(
         "the daemon is running (process {}); Ctrl-C stops it",
@@ -265,6 +316,7 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
         ended = server.serve(PATIENCE) => ended,
         () = asked_to_stop => true,
         () = clock => true,
+        () = follow(&within) => true,
     };
     if !all_ended {
         core.log_note(
@@ -278,10 +330,58 @@ async fn run(app: Arc<App>, args: Args) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Follows the setup file (SPEC §28.4) for as long as the daemon runs.
+async fn follow(within: &Arc<Within>) {
+    let (core, setup) = (&within.core, &within.setup);
+    let note = |text: String| core.log_note("setup".to_owned(), text);
+    if setup.look() == Standing::Nothing {
+        // What was set up before there was a file is written into one.
+        let written = async { setup.begin(core).await?.record(core).await }.await;
+        if let Err(error) = written {
+            note(format!("not written: {}", Failure::from(error).code()));
+        }
+    }
+    let mut watch = Watch::new(&setup.place().file);
+    let mut before = None;
+    let mut tried = Instant::now();
+    let mut again = true;
+    loop {
+        let now = match within.follow_setup(again).await {
+            Ok(None) => String::new(),
+            // Counts and places: no name belongs in the log.
+            Ok(Some(report)) => format!(
+                "used: {} done, {} waiting",
+                report.done.len(),
+                report.held.len()
+            ),
+            Err(ferry_config::Error::Problem(ferry_config::Problem::Mistakes(mistakes))) => {
+                let first = mistakes.first();
+                let (line, column) = first.map_or((0, 0), |first| (first.line, first.column));
+                format!("not used: config.mistake, line {line}, column {column}")
+            }
+            Err(error) => format!("not used: {}", Failure::from(error).code()),
+        };
+        if !now.is_empty() && before.as_ref() != Some(&now) {
+            note(now.clone());
+            before = Some(now);
+        }
+        if setup.held().iter().any(|held| held.soon) {
+            tokio::time::sleep(SOON).await;
+            again = true;
+        } else {
+            watch.changed().await;
+            again = tried.elapsed() >= AGAIN;
+        }
+        if again {
+            tried = Instant::now();
+        }
+    }
+}
+
 async fn start(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     if let Some(found) = find(&app).await? {
-        app.out.result(&Shown::of(found.info), |shown| {
+        app.out.result(&Shown::of(&app, found.info), |shown| {
             format!("It is running already.\n{}", describe(shown))
         });
         return Ok(());
@@ -321,6 +421,8 @@ async fn launch(app: &App, secrets: Option<&str>) -> Result<Shown, Failure> {
         .arg(data_dir)
         .args(["--wait", &app.wait.as_secs().to_string()])
         .env(ENV_STARTED_BY, "start")
+        .env(ENV_CONFIG, &app.setup.place().file)
+        .env(ENV_COMPUTER, &app.setup.place().computer)
         // No folder is kept in use by it.
         .current_dir("/")
         .stdin(Stdio::null())
@@ -348,7 +450,7 @@ async fn launch(app: &App, secrets: Option<&str>) -> Result<Shown, Failure> {
             }
             // Somebody else may have started one at the same moment.
             if let Ok(Some(found)) = find(app).await {
-                return Ok(Shown::of(found.info));
+                return Ok(Shown::of(app, found.info));
             }
             app.caller.err(&why);
             let status = status
@@ -361,7 +463,7 @@ async fn launch(app: &App, secrets: Option<&str>) -> Result<Shown, Failure> {
         if let Ok(Some(found)) = find(app).await
             && found.info.pid == child.id()
         {
-            return Ok(Shown::of(found.info));
+            return Ok(Shown::of(app, found.info));
         }
         if started.elapsed() > READY + app.wait {
             return Err(cannot(&format!("process {} does not answer", child.id())));
@@ -449,8 +551,9 @@ pub(crate) async fn meet_another_version(app: &App, info: &DaemonInfo) -> Result
 async fn status(app: Arc<App>, args: Args) -> Result<(), Failure> {
     args.done()?;
     let shown = match find(&app).await? {
-        Some(found) => Shown::of(found.info),
+        Some(found) => Shown::of(&app, found.info),
         None => Shown {
+            setup: SetupShown::of(&app),
             running: false,
             same_version: false,
             daemon: None,
@@ -488,13 +591,16 @@ async fn log(app: Arc<App>, args: Args) -> Result<(), Failure> {
     let mut last: VecDeque<String> = VecDeque::new();
     let mut shown_to = 0;
     for file in log_files(&folder) {
-        let bytes = read(&file)?;
+        let mut bytes = read(&file)?;
         if file == newest {
             // A line that is half written is shown when it is whole.
             shown_to = bytes
                 .iter()
                 .rposition(|b| *b == b'\n')
                 .map_or(0, |at| at + 1);
+            if args.has("follow") {
+                bytes.truncate(shown_to);
+            }
         }
         for line in String::from_utf8_lossy(&bytes).lines() {
             last.push_back(line.to_owned());

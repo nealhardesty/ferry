@@ -4,6 +4,7 @@
 pub(crate) mod account;
 pub(crate) mod cat;
 pub(crate) mod completions;
+pub(crate) mod config;
 pub(crate) mod connection;
 pub(crate) mod cp;
 pub(crate) mod daemon;
@@ -25,6 +26,7 @@ pub(crate) mod put;
 pub(crate) mod repo;
 pub(crate) mod rm;
 pub(crate) mod save;
+pub(crate) mod secrets;
 pub(crate) mod settings;
 pub(crate) mod stat;
 pub(crate) mod sync;

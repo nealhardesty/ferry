@@ -97,6 +97,8 @@ pub(crate) use action;
 /// and add one line here.**
 pub(crate) const COMMANDS: &[&Command] = &[
     &cmd::doctor::COMMAND,
+    &cmd::config::COMMAND,
+    &cmd::secrets::COMMAND,
     &cmd::account::COMMAND,
     &cmd::drive::COMMAND,
     &cmd::connection::COMMAND,

@@ -12,11 +12,12 @@
 
 use std::sync::Arc;
 
+use ferry_config::{Kind, Place};
 use ferry_ffi::{
     ConflictChoice, ConflictRecord, ConflictRule, Core, ErrorKind, Event, EventListener,
-    LocationKind, LocationRecord, PairOutcome, PairPlan, PendingGuard, PlanItemRecord, RunOutcome,
-    RunRecord, RunResult, RunTrigger, SyncAction, SyncCreated, SyncDraft, SyncMode, SyncOverview,
-    SyncRun, SyncSide, SyncTrigger, new_sync_draft,
+    LocationDraft, LocationKind, LocationRecord, PairOutcome, PairPlan, PendingGuard,
+    PlanItemRecord, RunOutcome, RunRecord, RunResult, RunTrigger, SyncAction, SyncCreated,
+    SyncDraft, SyncMode, SyncOverview, SyncRun, SyncSide, SyncTrigger, new_sync_draft,
 };
 use serde::Serialize;
 
@@ -67,13 +68,13 @@ const REVIEW_FIRST_RUN: Flag = Flag::switch(
 const ADD: &[Flag] = &[
     Flag::value(
         "hub",
-        "LOCATION[:FOLDER]",
-        "the first folder: in mirror and add-only, files go from it to the others",
+        "FOLDER",
+        "the first folder, as ~/folder, CONNECTION:folder or LOCATION[:folder]: in mirror and add-only, files go from it to the others",
     ),
     Flag::value(
         "to",
-        "LOCATIONS",
-        "the other folders, comma-separated, each LOCATION or LOCATION:FOLDER",
+        "FOLDERS",
+        "the other folders, comma-separated, each written like the first",
     ),
     MODE,
     CONFLICTS,
@@ -103,8 +104,8 @@ const SET: &[Flag] = &[
     Flag::switch("disable", "turn it off: it never runs"),
     Flag::value(
         "add-target",
-        "LOCATION[:FOLDER]",
-        "add another folder: a location, or a folder inside one",
+        "FOLDER",
+        "add another folder, as ~/folder, CONNECTION:folder or LOCATION[:folder]",
     ),
     Flag::value(
         "remove-target",
@@ -500,6 +501,10 @@ async fn name_of(core: &Core, location_id: i64) -> String {
 /// A side a sync already has, as it is shown: a location's name or
 /// number, or `<location>:<folder>`.
 async fn existing_side(app: &App, text: &str) -> Result<LocationRecord, Failure> {
+    let written = app
+        .folder_here(text)?
+        .map(|place| place.write(&app.setup.place().home));
+    let text = written.as_deref().unwrap_or(text);
     if let Ok(location) = app.location(text).await {
         return Ok(location);
     }
@@ -518,11 +523,14 @@ async fn existing_side(app: &App, text: &str) -> Result<LocationRecord, Failure>
         })
 }
 
-/// One side of a sync from the command line: a location, or
-/// `<location>:<folder>` for a folder inside one, a vault's inside
+/// One side of a sync from the command line: a folder of this computer by
+/// its path, `<connection>:<folder>`, a location, or `<location>:<folder>` for a folder inside one, a vault's inside
 /// included. `create`: make the folder when it is not there, as a target's
 /// may be; a hub's must exist.
 async fn side(app: &App, text: &str, create: bool) -> Result<i64, Failure> {
+    if let Some(location) = folder_side(app, text, create).await? {
+        return Ok(location.id);
+    }
     // A whole location needs nothing opened; a folder inside a vault is
     // looked for, so the vault is unlocked first.
     let whole = app.address(text).await?;
@@ -535,6 +543,61 @@ async fn side(app: &App, text: &str, create: bool) -> Result<i64, Failure> {
         .add_sync_folder(target.location.id, target.path.clone(), create)
         .await?
         .id)
+}
+
+/// A folder that is no location yet and needs no name: a path of this
+/// computer, or a folder in a connection. It is called what the setup file
+/// calls it.
+pub(crate) async fn folder_side(
+    app: &App,
+    text: &str,
+    create: bool,
+) -> Result<Option<LocationRecord>, Failure> {
+    let core = app.core().await?;
+    let locations = core.locations().await?;
+    let draft = if let Some(place) = app.folder_here(text)? {
+        let Place::Here(path) = &place else {
+            return Ok(None);
+        };
+        let there = locations
+            .iter()
+            .filter(|location| location.kind == LocationKind::Device && !location.hidden)
+            .find(|location| Place::here(&location.path) == place);
+        if let Some(location) = there {
+            return Ok(Some(location.clone()));
+        }
+        LocationDraft {
+            name: place.write(&app.setup.place().home),
+            connection_id: None,
+            path: path.clone(),
+            bookmark: None,
+            create_folder: create,
+            probe: true,
+        }
+    } else {
+        let Some((name, path)) = text.split_once(':') else {
+            return Ok(None);
+        };
+        let connections = core.connections().await?;
+        let Some(connection) = connections.iter().find(|known| known.name == name) else {
+            return Ok(None);
+        };
+        let path = path.trim_matches('/').to_owned();
+        let called = format!("{name}:{path}");
+        let there = locations.iter().find(|location| location.name == called);
+        if let Some(location) = there {
+            return Ok(Some(location.clone()));
+        }
+        LocationDraft {
+            name: called,
+            connection_id: Some(connection.id),
+            path,
+            bookmark: None,
+            create_folder: create,
+            probe: true,
+        }
+    };
+    Ok(Some(core.add_location(draft).await?))
 }
 
 async fn shown(core: &Core, overview: SyncOverview) -> Result<Shown, Failure> {
@@ -669,6 +732,8 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     let name = args.next("<name>")?;
     args.done()?;
     let core = app.core().await?;
+    app.is_free(Kind::Sync, &name).await?;
+    let change = app.changes_setup().await?;
     let hub = side(&app, args.required("hub")?, false).await?;
     let mut targets = Vec::new();
     for target in args.required("to")?.split(',').map(str::trim) {
@@ -681,8 +746,11 @@ async fn add(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     }
     let mut draft = new_sync_draft(name, hub, targets, SyncMode::TwoWay);
     draft.include_git = args.has("include-git");
+    // As a sync that is written into the setup file (SPEC §28.6).
+    draft.triggers = ferry_config::usual_when();
     apply(&app, &mut draft, &args)?;
     let SyncCreated { sync, warnings } = core.add_sync(draft).await?;
+    app.record(change).await?;
     let mut shown = shown(&core, sync).await?;
     for warning in warnings {
         shown.warnings.push(format!(
@@ -780,6 +848,13 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
         (false, true) => draft.enabled = false,
         (false, false) => {}
     }
+    if draft.name != sync.sync.settings.name {
+        app.is_free(Kind::Sync, &draft.name).await?;
+    }
+    let change = app.changes_setup().await?;
+    if args.has("enable") {
+        change.may_enable(&sync.sync.settings.name)?;
+    }
     if draft != sync.sync.settings {
         core.update_sync(id, draft).await?;
     }
@@ -805,6 +880,7 @@ async fn set(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
             })?;
         core.remove_sync_target(pair.pair_id).await?;
     }
+    app.record(change).await?;
     let shown = shown(&core, core.sync(id).await?).await?;
     app.out.result(&shown, describe);
     Ok(())
@@ -834,7 +910,9 @@ async fn remove(app: Arc<App>, mut args: Args) -> Result<(), Failure> {
     if empty {
         unlock_for(&app, &sync).await?;
     }
+    let change = app.changes_setup().await?;
     core.remove_sync(sync.sync.id, empty).await?;
+    app.record(change).await?;
     app.out.result(&sync, |sync| {
         format!(
             "Removed the sync \"{}\". Its files are where they were, in every folder.",

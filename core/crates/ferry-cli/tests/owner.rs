@@ -25,7 +25,9 @@ fn with_a_long_sync(files: usize) -> Bench {
         .run(&["location", "add", "Two", &bench.text("two"), "--create"])
         .ok();
     bench
-        .run(&["sync", "add", "Pair", "--hub", "One", "--to", "Two"])
+        .run(&[
+            "sync", "add", "Pair", "--on", "manual", "--hub", "One", "--to", "Two",
+        ])
         .ok();
     bench
 }

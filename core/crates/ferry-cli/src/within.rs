@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use ferry_config::Keeper;
 use ferry_daemon::call::Call;
 use ferry_daemon::server::Commands;
 use ferry_ffi::{Core, StartReport};
@@ -19,6 +20,8 @@ pub(crate) struct Within {
     pub core: Arc<Core>,
     /// Where the daemon keeps secrets.
     pub secrets: Choice,
+    /// The daemon's setup file.
+    pub setup: Arc<Keeper>,
     /// Which vaults are open, and for how many commands.
     pub vaults: Vaults,
     /// Held by a command that states the device's circumstances (`ferry
@@ -29,14 +32,53 @@ pub(crate) struct Within {
 }
 
 impl Within {
-    pub(crate) fn new(core: Arc<Core>, secrets: Choice) -> Self {
+    pub(crate) fn new(core: Arc<Core>, secrets: Choice, setup: Arc<Keeper>) -> Self {
         Self {
             vaults: Vaults::new(Arc::clone(&core)),
             core,
             secrets,
+            setup,
             device: Arc::default(),
             told: AtomicBool::new(false),
         }
+    }
+
+    /// Makes a changed setup file true, and with `again` tries what had to
+    /// wait. A vault whose folders are looked for is opened with its stored
+    /// password, if it has one, and locked again.
+    pub(crate) async fn follow_setup(
+        &self,
+        again: bool,
+    ) -> Result<Option<ferry_config::Report>, ferry_config::Error> {
+        let mut report = self.setup.follow(&self.core, again).await?;
+        let waits: Vec<String> = report
+            .iter()
+            .flat_map(|report| &report.held)
+            .filter_map(|held| held.vault.clone())
+            .collect();
+        for name in waits {
+            let vaults = self.core.vaults().await?;
+            let Some(vault) = vaults.iter().find(|has| has.vault.name == name) else {
+                continue;
+            };
+            let id = vault.vault.id;
+            if !vault.vault.keep_password {
+                continue;
+            }
+            self.vaults.command_begins();
+            self.vaults.begin(id, false).await;
+            let more = match self.core.unlock_vault(id, None, false).await {
+                Ok(_) => self.setup.follow(&self.core, true).await,
+                Err(_) => Ok(None),
+            };
+            self.vaults.end(id);
+            self.vaults.command_ends();
+            if let (Some(report), Some(more)) = (&mut report, more?) {
+                report.done.extend(more.done);
+                report.held = more.held;
+            }
+        }
+        Ok(report)
     }
 
     /// What starting the core found, told once: a command alone starts a

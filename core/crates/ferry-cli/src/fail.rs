@@ -51,6 +51,30 @@ impl From<FerryError> for Failure {
     }
 }
 
+impl From<ferry_config::Error> for Failure {
+    fn from(error: ferry_config::Error) -> Self {
+        use ferry_config::{Error, Problem};
+        match error {
+            Error::Core(error) => Self::Core(error),
+            Error::Io(error) => Self::new(
+                ErrorKind::Permission,
+                "config.io",
+                format!("the setup file could not be written: {error}"),
+            ),
+            Error::Words(words) => Self::new(ErrorKind::Conflict, "config.in-use", words),
+            Error::Problem(problem) => Self::new(
+                match problem {
+                    Problem::Missing => ErrorKind::NotFound,
+                    Problem::Unreadable(_) | Problem::Mistakes(_) => ErrorKind::Corrupt,
+                    Problem::Empty | Problem::New => ErrorKind::Conflict,
+                },
+                problem.code(),
+                &problem,
+            ),
+        }
+    }
+}
+
 impl Failure {
     /// A mistake on the command line.
     pub(crate) fn usage(text: impl Into<String>) -> Self {
@@ -120,6 +144,13 @@ impl Failure {
         }
     }
 
+    /// What to tell a person, without the code: for a note beside a result.
+    pub(crate) fn plainly(&self) -> String {
+        let text = self.text();
+        let code = format!(" [{}]", self.code());
+        text.strip_suffix(&code).unwrap_or(&text).to_owned()
+    }
+
     /// What to try next, when there is something.
     pub(crate) fn hint(&self) -> Option<&'static str> {
         let code = self.code();
@@ -129,6 +160,12 @@ impl Failure {
             "cli.daemon.other-version" => {
                 "'ferry daemon restart' starts this version; what is under way goes on afterwards."
             }
+            "config.mistake" | "config.unreadable" => {
+                "Correct that line, or 'ferry config restore' writes the last good file again \
+                 and keeps yours beside it."
+            }
+            "cli.sync.held" => "'ferry config apply' tries it again.",
+            "config.new" => "'ferry config apply --yes' starts it all.",
             "vault.locked" | "vault.password.needed" => {
                 "Give the password at the prompt, in FERRY_VAULT_PASSWORD, or on standard input \
                  with --password-stdin. 'ferry vault unlock NAME --keep' stores it so later \
@@ -191,7 +228,8 @@ pub(crate) const EXIT_TABLE: &[(u8, &str)] = &[
     ),
     (
         9,
-        "damaged data: a vault that fails its checks, a short download",
+        "damaged data: a vault that fails its checks, a short download, a setup file with a \
+         mistake",
     ),
     (10, "out of space or over quota"),
     (11, "locked: a vault that needs its password"),

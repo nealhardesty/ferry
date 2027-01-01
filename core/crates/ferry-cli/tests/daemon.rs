@@ -628,7 +628,9 @@ async fn the_folder_and_the_socket_are_the_owners_alone_and_no_secret_is_shown()
     bench
         .with_password(
             PASSWORD,
-            &["sync", "add", "Secret", "--hub", "V", "--to", "Two:v"],
+            &[
+                "sync", "add", "Secret", "--on", "manual", "--hub", "V", "--to", "Two:v",
+            ],
         )
         .ok();
     bench.with_password(PASSWORD, &["sync", "run", "Secret"]);
@@ -747,9 +749,59 @@ fn a_command_that_names_another_secret_store_is_told_so() {
     Bench::finish(command.output().unwrap()).ok();
 }
 
+/// Gives a command at a terminal of its own, answers its question, and
+/// returns all that was shown and the exit status. `script` is the system's
+/// own tool that gives a command a terminal; `None` where there is none.
+fn at_a_terminal(
+    bench: &Bench,
+    args: &[&str],
+    question: &str,
+    answer: &str,
+) -> Option<(String, i32)> {
+    let ferry = env!("CARGO_BIN_EXE_ferry");
+    let mut script = std::process::Command::new("script");
+    if cfg!(target_os = "macos") {
+        script.args(["-q", "/dev/null", ferry]).args(args);
+    } else {
+        script.args([
+            "-qec",
+            &format!("'{ferry}' {}", args.join(" ")),
+            "/dev/null",
+        ]);
+    }
+    let started = script
+        .env_remove("FERRY_VAULT_PASSWORD")
+        .env("FERRY_DATA_DIR", bench.path("data"))
+        .env("FERRY_SECRETS", "file")
+        .env("HOME", bench.path("home"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn();
+    let Ok(mut script) = started else {
+        eprintln!("\n*** SKIPPED the question at a terminal: there is no 'script' here ***\n");
+        return None;
+    };
+    let mut out = script.stdout.take().unwrap();
+    let mut shown = Vec::new();
+    let mut piece = [0; 1024];
+    while !String::from_utf8_lossy(&shown).contains(question) {
+        let read = out.read(&mut piece).unwrap();
+        assert!(read > 0, "never asked: {}", String::from_utf8_lossy(&shown));
+        shown.extend_from_slice(&piece[..read]);
+    }
+    // Echo is off a moment after a hidden question is written.
+    std::thread::sleep(Duration::from_millis(300));
+    let mut keys = script.stdin.take().unwrap();
+    keys.write_all(format!("{answer}\n").as_bytes()).unwrap();
+    keys.flush().unwrap();
+    out.read_to_end(&mut shown).unwrap();
+    drop(keys);
+    let status = script.wait().unwrap().code().unwrap();
+    Some((String::from_utf8_lossy(&shown).into_owned(), status))
+}
+
 /// The question is asked at the terminal of whoever gave the command, and
-/// what they type does not appear. `script` is the system's own tool that
-/// gives a command a terminal.
+/// what they type does not appear.
 #[test]
 fn a_hidden_question_is_asked_at_the_callers_terminal() {
     for daemon in [false, true] {
@@ -763,42 +815,71 @@ fn a_hidden_question_is_asked_at_the_callers_terminal() {
         if daemon {
             bench.start_daemon();
         }
-        let ferry = env!("CARGO_BIN_EXE_ferry");
-        let mut script = std::process::Command::new("script");
-        if cfg!(target_os = "macos") {
-            script.args(["-q", "/dev/null", ferry, "cat", "V:a.txt"]);
-        } else {
-            script.args(["-qec", &format!("'{ferry}' cat V:a.txt"), "/dev/null"]);
-        }
-        let started = script
-            .env_remove("FERRY_VAULT_PASSWORD")
-            .env("FERRY_DATA_DIR", bench.path("data"))
-            .env("FERRY_SECRETS", "file")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn();
-        let Ok(mut script) = started else {
-            eprintln!("\n*** SKIPPED the hidden question: there is no 'script' here ***\n");
+        let Some((shown, _)) = at_a_terminal(&bench, &["cat", "V:a.txt"], "assword", PASSWORD)
+        else {
             return;
         };
-        let mut out = script.stdout.take().unwrap();
-        let mut shown = Vec::new();
-        let mut piece = [0; 1024];
-        while !String::from_utf8_lossy(&shown).contains("assword") {
-            let read = out.read(&mut piece).unwrap();
-            assert!(read > 0, "never asked: {}", String::from_utf8_lossy(&shown));
-            shown.extend_from_slice(&piece[..read]);
-        }
-        // Echo is off a moment after the question is written.
-        std::thread::sleep(Duration::from_millis(300));
-        let mut keys = script.stdin.take().unwrap();
-        keys.write_all(format!("{PASSWORD}\n").as_bytes()).unwrap();
-        keys.flush().unwrap();
-        out.read_to_end(&mut shown).unwrap();
-        drop(keys);
-        script.wait().unwrap();
-        let shown = String::from_utf8_lossy(&shown);
         assert!(shown.contains("what is inside"), "{daemon}: {shown}");
         assert!(!shown.contains(PASSWORD), "{daemon}: {shown}");
     }
+}
+
+/// At a terminal the daemon of another version is not the end: one yes
+/// restarts it, and the command goes on. Anything else does nothing.
+#[test]
+fn a_yes_restarts_a_daemon_of_another_version_and_the_command_goes_on() {
+    let bench = Bench::new();
+    bench
+        .run(&["location", "add", "Here", "a", "--create"])
+        .ok();
+    let other = pretend(&bench);
+    for answer in ["", "n", "what?"] {
+        let list = ["location", "list"];
+        let Some((shown, status)) = at_a_terminal(&bench, &list, "[y/N]", answer) else {
+            bench.run(&["daemon", "stop"]).ok();
+            other.join().unwrap();
+            return;
+        };
+        assert_eq!(status, 12, "{shown}");
+        assert!(
+            shown.contains("9.9.9") && !shown.contains("Here"),
+            "{shown}"
+        );
+    }
+    let (shown, status) = at_a_terminal(&bench, &["location", "list"], "[y/N]", "y").unwrap();
+    assert_eq!(status, 0, "{shown}");
+    assert!(shown.contains("Here"), "{shown}");
+    other.join().unwrap();
+    let now = bench.run(&["daemon", "status", "--json"]).ok().json();
+    assert_eq!(now["same_version"], true);
+    assert_eq!(now["started_by"], "start");
+    bench.run(&["daemon", "stop"]).ok();
+}
+
+/// `log --follow` shows whole lines as they come, also after the log has
+/// begun a new file, until it is interrupted.
+#[test]
+fn the_log_is_followed_line_by_line_and_into_a_new_file() {
+    let bench = Bench::new();
+    bench.run(&["location", "list"]).ok();
+    let file = bench.path("data/logs/ferry.log");
+    std::fs::write(&file, "one\ntwo\nthree\nhal").unwrap();
+    let args = ["daemon", "log", "--follow", "--lines", "3"];
+    let mut follow = common::Daemon(bench.spawn(&args));
+    let mut lines = BufReader::new(follow.0.stdout.take().unwrap()).lines();
+    let mut next = || lines.next().unwrap().unwrap();
+    assert_eq!([next(), next(), next()], ["one", "two", "three"]);
+    // Half a line is shown when it is whole, and once.
+    let mut log = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&file)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+    log.write_all(b"f a line\nmore\n").unwrap();
+    assert_eq!((next(), next()), ("half a line".into(), "more".into()));
+    std::fs::rename(&file, bench.path("data/logs/ferry.1.log")).unwrap();
+    std::fs::write(&file, "new\n").unwrap();
+    assert_eq!(next(), "new");
+    signal(follow.0.id(), Signal::INT);
+    assert!(!follow.0.wait().unwrap().success());
 }
