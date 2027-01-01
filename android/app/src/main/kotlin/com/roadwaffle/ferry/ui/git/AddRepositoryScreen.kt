@@ -46,6 +46,7 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.connections.PasswordField
 import com.roadwaffle.ferry.ui.transfers.ChooseDestination
 import com.roadwaffle.ferry.ui.wide.readable
@@ -292,6 +293,7 @@ fun AddRepositoryScreen(
                 Row(
                     stringResource(R.string.git_shallow),
                     R.drawable.ic_history,
+                    Modifier.switched(state.shallow),
                     onClick = { model.change { it.copy(shallow = !it.shallow) } },
                     trailing = { Switch(state.shallow, onCheckedChange = null) },
                 )

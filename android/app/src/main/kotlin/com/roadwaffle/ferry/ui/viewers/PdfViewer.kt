@@ -133,7 +133,7 @@ private fun Unshown(
     stringResource(note),
     modifier,
     stringResource(R.string.viewer_other_app),
-    file.onOther,
+    onAction = file.onOther,
 )
 
 @Composable

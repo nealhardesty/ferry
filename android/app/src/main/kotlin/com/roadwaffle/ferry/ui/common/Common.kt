@@ -41,8 +41,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +116,13 @@ fun Note(
     style = MaterialTheme.typography.bodySmall,
 )
 
+/** For a row that is a switch as a whole: it is read aloud as one, with whether it is on. */
+internal fun Modifier.switched(on: Boolean): Modifier =
+    semantics {
+        role = Role.Switch
+        toggleableState = ToggleableState(on)
+    }
+
 /** One row: a symbol, a name, a line under it, and what can be done at its end. */
 @Composable
 fun Row(
@@ -148,8 +159,10 @@ fun EmptyState(
     detail: String?,
     modifier: Modifier = Modifier,
     action: String? = null,
+    /** Under the button, such as the way to its page in Help. */
+    below: (@Composable () -> Unit)? = null,
     onAction: () -> Unit = {},
-) = Empty({ EmptySymbol(icon) }, title, detail, modifier, action, onAction)
+) = Empty({ EmptySymbol(icon) }, title, detail, modifier, action, below, onAction)
 
 /** With a drawing in the symbol's place where there is room, never where something is wrong (SPEC §22.6). */
 @Composable
@@ -160,6 +173,7 @@ internal fun EmptyState(
     detail: String?,
     modifier: Modifier = Modifier,
     action: String? = null,
+    below: (@Composable () -> Unit)? = null,
     onAction: () -> Unit = {},
 ) = Empty(
     { if (hasRoomForDrawing()) Scene(drawing) else EmptySymbol(icon) },
@@ -167,6 +181,7 @@ internal fun EmptyState(
     detail,
     modifier,
     action,
+    below,
     onAction,
 )
 
@@ -182,6 +197,7 @@ private fun Empty(
     detail: String?,
     modifier: Modifier,
     action: String?,
+    below: (@Composable () -> Unit)?,
     onAction: () -> Unit,
 ) = BoxWithConstraints(modifier.fillMaxSize().aboveFold()) {
     // Higher than its place, as with the largest letters, it scrolls; inside a list the list does that.
@@ -202,6 +218,7 @@ private fun Empty(
             )
         }
         if (action != null) Button(onAction) { Text(action, textAlign = TextAlign.Center) }
+        below?.invoke()
     }
 }
 

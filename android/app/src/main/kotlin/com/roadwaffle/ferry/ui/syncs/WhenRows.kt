@@ -32,6 +32,9 @@ import com.roadwaffle.ferry.R
 import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.rememberUnattended
+import com.roadwaffle.ferry.ui.common.switched
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.words.scheduleWords
 import uniffi.ferry_ffi.SyncTrigger
 
@@ -74,6 +77,7 @@ fun WhenRows(
             title = stringResource(R.string.when_change),
             icon = R.drawable.ic_smartphone,
             detail = stringResource(R.string.when_change_body),
+            modifier = Modifier.switched(changes),
             onClick = { onChange(triggers.with(NewSyncModel.onChange, !changes)) },
             trailing = { Switch(changes, onCheckedChange = null) },
         )
@@ -81,10 +85,12 @@ fun WhenRows(
         Row(
             title = stringResource(R.string.when_open),
             icon = R.drawable.ic_sync,
+            modifier = Modifier.switched(opens),
             onClick = { onChange(triggers.with(SyncTrigger.OnOpen, !opens)) },
             trailing = { Switch(opens, onCheckedChange = null) },
         )
         if (schedule == null) Note(stringResource(R.string.when_server_note))
+        HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background)
     }
     if (chooses) {
         ScheduleDialog(schedule, onDismiss = { chooses = false }) {

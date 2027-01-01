@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.rememberLocalNetwork
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
 import com.roadwaffle.ferry.words.SideNames
@@ -214,6 +216,7 @@ fun ReviewScreen(
                         lines = Int.MAX_VALUE,
                     )
                 }
+                item { HelpLink(HelpTopic.SYNC, at = "safety-checks") }
             }
             if (pending == null) {
                 item { Note(stringResource(R.string.preview_body)) }

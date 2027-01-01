@@ -139,7 +139,14 @@ internal fun WelcomeScreen(
                     phone?.let { stringResource(R.string.welcome_ready, it.name) }
                         ?: stringResource(R.string.welcome_set),
                 line = stringResource(if (phone == null) R.string.welcome_set_body else R.string.welcome_ready_body),
-            ) {}
+            ) {
+                Text(
+                    stringResource(R.string.welcome_help),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.EmptyState
 import com.roadwaffle.ferry.ui.common.Symbol
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
@@ -82,6 +84,7 @@ fun SyncsScreen(
                 modifier = Modifier.padding(padding),
                 action = stringResource(R.string.syncs_new),
                 onAction = onNew,
+                below = { HelpLink(HelpTopic.SYNC, words = R.string.help_sync) },
             )
         }
         LazyColumn(Modifier.padding(padding).testTag("syncs"), contentPadding = readable()) {

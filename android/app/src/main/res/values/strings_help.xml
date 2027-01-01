@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Help (SPEC §22.5). The pages themselves are in assets/help. The words are the iPhone's. -->
+<resources>
+    <string name="help">Help</string>
+    <string name="help_line">What Ferry does, page by page</string>
+    <string name="help_search">Search Help</string>
+    <string name="help_search_clear">Clear the Search</string>
+    <string name="help_offline">Short pages, kept on this phone. They read the same with no network.</string>
+    <string name="help_none">Nothing in Help matches “%1$s”</string>
+    <string name="help_none_advice">Try one word, or a shorter one.</string>
+    <string name="help_all">All Help Pages</string>
+    <string name="help_note">Note</string>
+    <string name="help_caution">Caution</string>
+    <string name="help_learn_more">Learn More in Help</string>
+    <string name="help_drive">Google Drive in Help</string>
+    <string name="help_background">How background sync works</string>
+    <string name="help_sync">How a sync works</string>
+</resources>

@@ -32,6 +32,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemDialog
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.lock.PinPurpose
 import com.roadwaffle.ferry.ui.syncs.OneOf
 import com.roadwaffle.ferry.ui.wide.readable
@@ -188,6 +190,7 @@ fun SecurityScreen(
                     )
                 }
             }
+            item { HelpLink(HelpTopic.APP_LOCK) }
         }
     }
     if (asksWhen) {

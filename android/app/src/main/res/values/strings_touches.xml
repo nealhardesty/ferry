@@ -23,6 +23,7 @@
     <string name="welcome_ready_body">Open it to look around. Add more locations, or a vault, from Browse.</string>
     <string name="welcome_set">You’re set</string>
     <string name="welcome_set_body">Add a location whenever you like, from Browse.</string>
+    <string name="welcome_help">Help, in Settings, explains each part of Ferry in plain words.</string>
     <string name="welcome_open">Open It</string>
     <string name="welcome_finish">Start Using Ferry</string>
 

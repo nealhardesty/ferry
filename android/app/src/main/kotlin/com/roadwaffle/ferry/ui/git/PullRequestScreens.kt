@@ -45,6 +45,7 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.SymbolButton
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.common.switched
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitWords
 import com.roadwaffle.ferry.words.Problem
@@ -387,6 +388,7 @@ fun NewPullRequestScreen(
                     Row(
                         stringResource(R.string.git_request_draft),
                         R.drawable.ic_edit,
+                        Modifier.switched(now.draft),
                         onClick = { draft = now.copy(draft = !now.draft) },
                         trailing = { Switch(now.draft, onCheckedChange = null) },
                     )

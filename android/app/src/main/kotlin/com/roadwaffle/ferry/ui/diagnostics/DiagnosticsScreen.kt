@@ -38,6 +38,8 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.settings.Choice
 import com.roadwaffle.ferry.ui.settings.SettingsPage
 import com.roadwaffle.ferry.ui.settings.rememberSettings
@@ -109,6 +111,7 @@ internal fun DiagnosticsScreen(
         onClick = { onPage(ReportRoute) },
     )
     Note(stringResource(R.string.report_note))
+    HelpLink(HelpTopic.TROUBLES)
     SelfTests(ferry)
     Now(ferry)
     Database(ferry)

@@ -43,6 +43,8 @@ import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
 import com.roadwaffle.ferry.ui.common.batteryRequest
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.settings.SettingsPage
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.Problem
@@ -114,6 +116,7 @@ internal fun WakesScreen(
         LazyColumn(Modifier.padding(padding).testTag("wakes"), contentPadding = readable()) {
             item { Allowed(shown.allowance) }
             item { Asked(shown.asks) }
+            item { HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background) }
             item { SectionTitle(R.string.wakes_history) }
             item {
                 Note(

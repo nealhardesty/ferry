@@ -35,6 +35,8 @@ import com.roadwaffle.ferry.ui.common.ProblemRow
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.Waiting
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.SideNames
 import com.roadwaffle.ferry.words.ago
@@ -136,6 +138,7 @@ fun ConflictsScreen(
                         ) { decide(conflict, it) }
                     }
                 }
+                if (conflicts.open.isNotEmpty()) item { HelpLink(HelpTopic.CONFLICTS) }
                 if (conflicts.resolved.isEmpty()) return@LazyColumn
                 item { SectionTitle(R.string.conflicts_resolved) }
                 items(conflicts.resolved, key = { it.id }) { Resolved(it, places.names(it, removed)) }

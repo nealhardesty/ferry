@@ -35,6 +35,9 @@ import com.roadwaffle.ferry.ui.common.Note
 import com.roadwaffle.ferry.ui.common.Row
 import com.roadwaffle.ferry.ui.common.SectionTitle
 import com.roadwaffle.ferry.ui.common.rememberUnattended
+import com.roadwaffle.ferry.ui.common.switched
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.syncs.RadioChoice
 import com.roadwaffle.ferry.ui.wide.readable
 import com.roadwaffle.ferry.words.GitWords
@@ -90,6 +93,7 @@ fun GitSettingsScreen(
             Note(stringResource(R.string.git_your_commits_note))
             SettingField(ferry, Repositories.COMMIT_MESSAGE, R.string.git_message_setting)
             Note(stringResource(R.string.git_message_note))
+            HelpLink(HelpTopic.GIT)
         }
     }
     if (asks && account != null) {
@@ -250,7 +254,7 @@ private fun AutoSync(
     Row(
         stringResource(R.string.git_auto),
         R.drawable.ic_sync,
-        Modifier.testTag("git-auto"),
+        Modifier.testTag("git-auto").switched(on),
         onClick = { set(if (on) RepoAutoSync.Off else automatic.first()) },
         trailing = { Switch(on, onCheckedChange = null) },
     )

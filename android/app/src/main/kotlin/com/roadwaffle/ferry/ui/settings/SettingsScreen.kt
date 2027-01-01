@@ -45,6 +45,9 @@ import com.roadwaffle.ferry.ui.common.runsWhileAsleep
 import com.roadwaffle.ferry.ui.connections.stateWords
 import com.roadwaffle.ferry.ui.diagnostics.DiagnosticsRoute
 import com.roadwaffle.ferry.ui.git.GitSettingsRoute
+import com.roadwaffle.ferry.ui.help.HelpLink
+import com.roadwaffle.ferry.ui.help.HelpRoute
+import com.roadwaffle.ferry.ui.help.HelpTopic
 import com.roadwaffle.ferry.ui.wide.BarButtons
 import com.roadwaffle.ferry.ui.wide.LocalNavigator
 import com.roadwaffle.ferry.ui.wide.readable
@@ -133,6 +136,7 @@ fun SettingsScreen(
                     detail = stringResource(if (awake) R.string.settings_asleep_on else R.string.settings_asleep_off),
                     onClick = if (awake) null else ({ context.startActivity(context.batteryRequest()) }),
                 )
+                HelpLink(HelpTopic.BACKGROUND, words = R.string.help_background)
                 SectionTitle(R.string.settings_general)
                 Row(
                     title = stringResource(R.string.appearance),
@@ -166,6 +170,12 @@ fun SettingsScreen(
                 )
                 Note(stringResource(R.string.device_name_note))
                 SectionTitle(R.string.settings_about)
+                Row(
+                    title = stringResource(R.string.help),
+                    icon = R.drawable.ic_help,
+                    detail = stringResource(R.string.help_line),
+                    onClick = { onPage(HelpRoute) },
+                )
                 Row(
                     title = stringResource(R.string.diagnostics),
                     icon = R.drawable.ic_monitoring,
